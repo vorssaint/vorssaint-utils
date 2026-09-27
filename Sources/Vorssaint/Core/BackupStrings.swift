@@ -43,6 +43,7 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ar: return .ar
         }
     }
 }
@@ -332,5 +333,19 @@ extension BackupFeatureStrings {
         configFileConfirmTitle: "要儲存到設定檔嗎?",
         configFileConfirmFormat: "而家所有設定會寫入 %@,如果檔案已經存在就會被取代。Vorssaint 每次啟動都會套用呢個檔案,所以喺呢度改完設定之後要再儲存一次。",
         configFileAction: "儲存"
+    )
+
+    static let ar = BackupFeatureStrings(
+        title: "النسخ الاحتياطي",
+        description: "انقل إعداداتك إلى Mac آخر: صدّر كل التفضيلات إلى ملف واستوردها هناك. يتضمن الملف نصوص ملاحظات المفكرة. أما سجل الحافظة وعناصر الرف وأذونات النظام فلا تغادر هذا الـ Mac أبدًا.",
+        exportButton: "تصدير الإعدادات…",
+        importButton: "استيراد الإعدادات…",
+        exported: "تم حفظ النسخة الاحتياطية",
+        exportFailed: "تعذّر حفظ النسخة الاحتياطية.",
+        importConfirmTitle: "استيراد هذه الإعدادات؟",
+        importConfirmBody: "ستُستبدل إعداداتك الحالية بإعدادات الملف وسيُعاد تشغيل التطبيق. ولن يُمس أي شيء آخر على هذا الـ Mac.",
+        importMissingIslandBody: "لا تحتوي هذه النسخة على إعدادات الجزيرة الديناميكية. وستبقى إعدادات الجزيرة على هذا الـ Mac كما هي. أعد التصدير من الـ Mac الآخر بإصدار Vorssaint 3.4 أو أحدث لنسخها. وستُستورد بقية الإعدادات ثم يُعاد تشغيل التطبيق.",
+        importAction: "استيراد وإعادة تشغيل",
+        invalidFile: "هذا الملف ليس نسخة احتياطية صالحة من Vorssaint."
     )
 }
