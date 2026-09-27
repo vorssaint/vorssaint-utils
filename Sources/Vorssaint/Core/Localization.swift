@@ -14,6 +14,12 @@ enum CountAgreement {
     /// Slovak and Czech use the whole number. Only 1 takes the first form
     /// and only 2 through 4 take the middle one. Both 21 and 22 take the last.
     case byWholeNumber
+    /// Arabic: the last two digits decide, and the middle slot holds the
+    /// ordinary plural rather than a form of its own. Three through ten of
+    /// every hundred take it, so 103 and 110 do too, while 11 through 99
+    /// return to the singular noun after the numeral. Two goes with them,
+    /// since the dual is a word of its own and never follows a numeral.
+    case byLastTwoDigits
 }
 
 /// Languages the interface can use. The first launch defaults to the system
@@ -37,6 +43,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case zhTW = "zh-TW"
     case zhHK = "zh-HK"
     case ca = "ca"
+    case ar = "ar"
 
     var id: String { rawValue }
 
@@ -46,6 +53,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         switch self {
         case .ru, .uk: return .byLastDigits
         case .sk, .cs: return .byWholeNumber
+        case .ar: return .byLastTwoDigits
         default: return .oneAndMany
         }
     }
@@ -71,6 +79,17 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .zhTW: return "繁體中文（台灣）"
         case .uk: return "Українська"
         case .ca: return "Català"
+        case .ar: return "العربية"
+        }
+    }
+
+    /// Languages written right to left. The app picks its own language instead
+    /// of following the system one, so nothing mirrors the interface on its own:
+    /// every window root reads this and sets the layout direction itself.
+    var isRightToLeft: Bool {
+        switch self {
+        case .ar: return true
+        default: return false
         }
     }
 
@@ -154,6 +173,7 @@ extension Strings {
         case .zhTW: return .zhTW
         case .uk: return .uk
         case .ca: return .ca
+        case .ar: return .ar
         }
     }
 }
@@ -786,23 +806,26 @@ struct Strings {
     let shelfHint: String
     let shelfItemImage: String
     // Three forms, not two: Russian and Ukrainian agree a noun with the number
-    // in front of it as one, as two through four, and as five or more. Every other
+    // in front of it as one, as two through four, and as five or more. Arabic
+    // asks for a middle form too, but on its own boundaries, the ordinary
+    // plural from three through ten of every hundred, so the slot holds what
+    // each language's own rule asks for rather than a fixed range. Every other
     // language here needs only the first and the last, and repeats the last
     // in the middle slot. A pile always holds two or more, so the items count
-    // has no singular of its own.
-    let shelfTooltipItemsFormat: String      // + count, five or more
-    let shelfTooltipItemsFew: String         // + count, two through four
+    // has no singular of its own. `CountAgreement` is what picks between them.
+    let shelfTooltipItemsFormat: String      // + count, the last form
+    let shelfTooltipItemsFew: String         // + count, the middle form
     let shelfTooltipImageSingular: String    // + count == 1
-    let shelfTooltipImageFew: String         // + count, two through four
+    let shelfTooltipImageFew: String         // + count, the middle form
     let shelfTooltipImagePlural: String      // + count
     let shelfTooltipFileSingular: String     // + count == 1
-    let shelfTooltipFileFew: String          // + count, two through four
+    let shelfTooltipFileFew: String          // + count, the middle form
     let shelfTooltipFilePlural: String       // + count
     let shelfTooltipNoteSingular: String     // + count == 1
-    let shelfTooltipNoteFew: String          // + count, two through four
+    let shelfTooltipNoteFew: String          // + count, the middle form
     let shelfTooltipNotePlural: String       // + count
     let shelfTooltipLinkSingular: String     // + count == 1
-    let shelfTooltipLinkFew: String          // + count, two through four
+    let shelfTooltipLinkFew: String          // + count, the middle form
     let shelfTooltipLinkPlural: String       // + count
     let shelfActionOpen: String
     let shelfActionOpenWith: String

@@ -2161,6 +2161,7 @@ enum FeatureCatalogTests {
                 case .zhTW: return .zhTW
                 case .zhHK: return .zhHK
                 case .ca: return .ca
+                case .ar: return .ar
                 }
             }()
             suite.expect(!strings.obPurposeTitle.isEmpty && !strings.obPurposeBody.isEmpty
