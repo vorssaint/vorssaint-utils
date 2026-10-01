@@ -2733,8 +2733,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
         }
         if window === settingsWindow {
-            // Settings is retained after closing, so SwiftUI may not disappear.
-            if AppFeature.geminiLive.isAvailable { MainActor.assumeIsolated { GeminiLiveService.shared.stop() } }
             restoreSettingsLevelAfterWhatsNew()
             // Covers size changes that end without a live resize (zoom).
             saveSettingsWindowSize(window)

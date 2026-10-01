@@ -9,6 +9,8 @@ struct NotchView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
+    @ObservedObject private var gemini = GeminiLiveService.shared
+    @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var updates = UpdateService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @Environment(\.colorSchemeContrast) private var contrast
@@ -372,12 +374,13 @@ struct NotchView: View {
                 // fit their side, never pushing them under the camera; the menu
                 // offers the same actions either way.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { items.trailing; trailingSections(band); updateControl(band); pinMark }
+                    HStack(spacing: 6) { geminiControls; items.trailing; trailingSections(band); updateControl(band); pinMark }
                     HStack(spacing: 6) {
-                        items.trailing; trailingSections(band)
+                        geminiControls; items.trailing; trailingSections(band)
                         NotchUpdateControl(action: service.showUpdate, compact: true); pinMark
                     }
-                    HStack(spacing: 6) { items.trailing; trailingSections(band); pinMark }
+                    HStack(spacing: 6) { geminiControls; items.trailing; trailingSections(band); pinMark }
+                    HStack(spacing: 6) { geminiControls; items.trailing; trailingSections(band) }
                     HStack(spacing: 6) { items.trailing; trailingSections(band) }
                 }
             }
@@ -393,6 +396,35 @@ struct NotchView: View {
         // Drawn here rather than in the page, the row's controls read the
         // island's language for their dates and numbers, as the page does.
         .environment(\.locale, l10n.language.formattingLocale())
+    }
+
+    private var geminiShareSelected: Bool {
+        gemini.isSharingScreen || gemini.isSelectingScreen
+    }
+
+    private func toggleGemini() {
+        service.perform { GeminiLiveController.shared.toggle() }
+    }
+
+    private func toggleGeminiScreenSharing() {
+        service.perform {
+            if geminiShareSelected { gemini.stopSharingScreen() }
+            else { gemini.shareScreen() }
+        }
+    }
+
+    @ViewBuilder private var geminiControls: some View {
+        if AppFeature.geminiLive.isAvailable {
+            let strings = FeatureStrings.geminiLive(l10n.language)
+            NotchIconButton(symbol: "sparkles", title: gemini.state == .idle ? strings.talk : strings.end,
+                            selected: gemini.state != .idle, action: toggleGemini)
+                .accessibilityIdentifier("notch.geminiLive")
+            if gemini.state == .live {
+                NotchIconButton(symbol: "rectangle.on.rectangle", title: geminiShareSelected ? strings.stop : strings.share,
+                                selected: gemini.isSharingScreen, action: toggleGeminiScreenSharing)
+                    .accessibilityIdentifier("notch.geminiLive.shareScreen")
+            }
+        }
     }
 
     /// A page that lays out its leading side itself ends its row with the
@@ -435,6 +467,18 @@ struct NotchView: View {
     /// The island's own actions, on a secondary click anywhere a page has no
     /// menu of its own. The floating buttons and the keys reach them too.
     @ViewBuilder private var islandMenu: some View {
+        if AppFeature.geminiLive.isAvailable {
+            let strings = FeatureStrings.geminiLive(l10n.language)
+            Button(action: toggleGemini) {
+                Label(gemini.state == .idle ? strings.talk : strings.end, systemImage: "sparkles")
+            }
+            if gemini.state == .live {
+                Button(action: toggleGeminiScreenSharing) {
+                    Label(geminiShareSelected ? strings.stop : strings.share, systemImage: "rectangle.on.rectangle")
+                }
+            }
+            Divider()
+        }
         if !service.modules.isEmpty {
             Button(action: service.toggleSections) {
                 Label(service.showingSections ? l10n.s.obBack : text.sectionsTitle, systemImage: "square.grid.2x2")
