@@ -1016,6 +1016,7 @@ enum DefaultsKey {
     static let notchLevelBelow = "notchLevelBelow" // the open island shows volume, brightness and keyboard light readings in a row along its bottom
     static let notchMicrophone = "notchMicrophone"
     static let notchBrightness = "notchBrightness"
+    static let notchLevelPercent = "notchLevelPercent" // volume, brightness and keyboard light notices print their level beside the bar
     static let notchBattery = "notchBattery"
     static let notchClipboard = "notchClipboard"
     static let notchClipboardWindow = "notchClipboardWindow"
@@ -1642,6 +1643,7 @@ enum Defaults {
         DefaultsKey.notchLevelBelow: false,
         DefaultsKey.notchMicrophone: true,
         DefaultsKey.notchBrightness: true,
+        DefaultsKey.notchLevelPercent: true,
         DefaultsKey.notchBattery: true,
         DefaultsKey.notchClipboard: true,
         DefaultsKey.notchClipboardWindow: true,
