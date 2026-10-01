@@ -142,6 +142,7 @@ struct MetricsTests {
                 MenuPanelSectionGateContract.run(suite)
                 StartupGatingTests.run(suite)
             }),
+            ("gemini-live", { GeminiLiveTests.run(suite) }),
             ("shortcut-clearing", { ShortcutClearingTests.run(suite) }),
             ("utilities", {
                 UtilitiesFeatureTests.run(suite)
