@@ -237,7 +237,7 @@ final class AgentUsageStore {
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
             if merged == old.tokens && !pricingChanged {
-                if record.provider == .opencode {
+                if record.provider.reportsCost {
                     let newCost: Double?
                     let isReported: Bool
                     if record.reportedCost {
@@ -278,7 +278,7 @@ final class AgentUsageStore {
             let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
-            if record.provider == .opencode {
+            if record.provider.reportsCost {
                 if record.reportedCost {
                     newCost = record.cost
                     isReported = true
@@ -400,9 +400,9 @@ final class AgentUsageStore {
             let billable = billables[position]
             let date = billable.hasEventTimestamp ? records[position].date : nil
             let priced = AgentPricing.cost(billable, model: records[position].model, at: date)
-            // A zero OpenCode recorded for a model the list still does not
+            // A zero the log recorded for a model the list still does not
             // know stays that reply's cost.
-            let recordedZero = records[position].provider == .opencode && records[position].cost == 0
+            let recordedZero = records[position].provider.reportsCost && records[position].cost == 0
             records[position].cost = priced.cost ?? (recordedZero ? 0 : nil)
             records[position].savings = priced.savings
         }
@@ -641,7 +641,7 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.pi, ".pi/agent/sessions")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
