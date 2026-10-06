@@ -14,13 +14,14 @@ enum BrightnessReconnectTests {
     static var inactive = Set<UInt32>()
     static var system: [UInt32: Float] = [:]
     static var asleep = Set<UInt32>()
+    static var panels = Set<UInt32>()
 
     static func readDock(_ limit: UInt32, _ ids: inout [UInt32], _ count: inout UInt32) -> CGError {
         ids = online.keys.sorted()
         count = UInt32(ids.count)
         return .success
     }
-    static func isPanel(_ id: UInt32) -> UInt32 { 0 }
+    static func isPanel(_ id: UInt32) -> UInt32 { panels.contains(id) ? 1 : 0 }
     static func isAsleep(_ id: UInt32) -> UInt32 { asleep.contains(id) ? 1 : 0 }
     enum BrightnessBridge {
         static let ddcAvailable = true
@@ -60,7 +61,6 @@ enum BrightnessReconnectTests {
         var ddcPendingSteps: [UInt32: (request: UUID, target: UUID, delta: Double)] = [:]
         static let levelTrustWindow: TimeInterval = 3
         func focusKeyDisplay(_ id: UInt32) {}
-        func currentSystemBrightness(for id: UInt32, fallback: Double?) -> Double? { fallback }
         func suspendSpeakerRoutes() {}
         var gamma: [UInt32: Float] = [:]
         var failGammaRead = false
@@ -381,6 +381,62 @@ enum BrightnessReconnectTests {
         scan(dim, [2: b, 3: a], [2: .dead])
         suite.expect(dim.level(2) == 1 && dim.level(3) == 0 && !dim.dimmedDisplays.contains(2),
                      "a replacement cannot inherit gamma and the owner keeps its hardware minimum")
+
+        // The built-in panel reports no serial, so its dim must outlive a
+        // sleep and a closed lid without one.
+        let panelKey = "1552:41040:0"
+        let backlightFloor = Float(BrightnessSupport.builtInBacklightFloor)
+        let quarter = BrightnessSupport.extendedDimmingRange
+        func close(_ value: Double?, _ expected: Double) -> Bool { value.map { abs($0 - expected) < 1e-6 } ?? false }
+        panels = [1]
+        system = [1: 1]
+        let panel = Service()
+        scan(panel, [1: panelKey])
+        suite.expect(panel.level(1) == 1 && panel.routes[1]?.extendedDimming == true
+                     && panel.extendedDimmingPreferred == [1] && panel.writes.isEmpty,
+                     "the built-in panel takes the extra dimming route without touching the picture")
+        move(panel, 1, quarter / 2)
+        suite.expect(system[1] == backlightFloor && close(panel.gamma[1].map(Double.init), 0.6),
+                     "the lower slider holds the backlight at its minimum and dims the picture")
+        suite.expect(close(panel.backlights.level(for: 1, fingerprint: panelKey), Double(backlightFloor)),
+                     "backlight memory keeps the panel's own backlight, not the slider")
+        scan(panel, [1: panelKey])
+        suite.expect(close(panel.level(1), quarter / 2) && close(panel.gamma[1].map(Double.init), 0.6),
+                     "a rescan keeps the built-in slider and its picture")
+        suite.expect(close(panel.currentSystemBrightness(for: 1, fallback: nil), quarter / 2)
+                     && panel.extendedDimmingOwnsStep(1, delta: 0.0625),
+                     "a key press steps from the dimmed picture")
+        panel.displaysWillSleep()
+        panel.displayPowerIsSuspended = false
+        panel.gamma[1] = 1
+        system[1] = 0
+        asleep = [1]
+        scan(panel, [1: panelKey])
+        suite.expect(close(panel.level(1), quarter / 2), "an asleep panel's zero cannot move the dimmed slider")
+        system[1] = backlightFloor
+        asleep = []
+        scan(panel, [1: panelKey])
+        suite.expect(close(panel.level(1), quarter / 2) && close(panel.gamma[1].map(Double.init), 0.6),
+                     "waking puts the built-in dim back")
+        scan(panel, [2: a])
+        panel.gamma[1] = 1
+        scan(panel, [1: panelKey, 2: a])
+        suite.expect(close(panel.level(1), quarter / 2) && close(panel.gamma[1].map(Double.init), 0.6)
+                     && panel.gammaBaselines[1]?.red == [1],
+                     "opening the lid puts the built-in dim back over its own curve")
+        system[1] = 0.5
+        suite.expect(panel.extendedDimmingOwnsStep(1, delta: 0.0625),
+                     "a picture left dimmed behind a raised backlight still takes the press")
+        scan(panel, [1: panelKey])
+        suite.expect((panel.level(1) ?? 0) > 0.6 && panel.gamma[1] == 1 && !panel.dimmedDisplays.contains(1),
+                     "a backlight raised elsewhere restores the picture")
+        suite.expect(!panel.extendedDimmingOwnsStep(1, delta: 0.0625),
+                     "an undimmed panel leaves presses above the seam to the system")
+        move(panel, 1, 0)
+        suite.expect(system[1] == 0 && panel.backlights.level(for: 1, fingerprint: panelKey) == 0,
+                     "the bottom stop turns the backlight off and is remembered as off")
+        panels = []
+        system = [:]
 
         let floor = Service()
         scan(floor, [2: a], [2: .dead])
