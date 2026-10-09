@@ -367,27 +367,46 @@ enum AgentUsageArchiveTests {
         }
     }
 
-    /// Pi's logs are saved like the others, so a cost Pi recorded for a model
-    /// the list does not price has to survive the next launch's repricing.
+    /// The same checkpoint preserves Cursor coverage and Pi-family recorded costs.
     private static func piRecordedCost(_ suite: TestSuite, folder: URL, now: Date) {
-        let log = folder.appending(path: "pi.jsonl")
-        try? Data("""
-        {"type":"session","version":3,"id":"pi-s","timestamp":"2026-09-22T14:00:00.000Z","cwd":"/Users/me/code/web"}
-        {"type":"message","id":"b1","timestamp":"2026-09-22T14:00:01.000Z","message":{"role":"assistant","model":"mystery-pi-model","stopReason":"stop","usage":{"input":100,"output":10,"cacheRead":0,"cacheWrite":0,"reasoning":0,"cost":{"total":0.25}}}}
-
-        """.utf8).write(to: log)
-        let store = AgentUsageStore()
-        let cursor = AgentLogCursor(path: log.path, provider: .pi)
-        AgentLogReader.readAppended(cursor) { line in
-            store.apply(AgentLogParser.parsePi(line, state: &cursor.state, now: now), file: cursor.path, provider: .pi,
-                        tracksTurns: cursor.tracksTurns, parent: cursor.parent, modified: cursor.modified, now: now)
+        let root = AgentLogRoot.canonical(folder).appending(path: ".cursor/projects")
+        let transcript = root.appending(path: "web/agent-transcripts/coverage.jsonl")
+        do {
+            try FileManager.default.createDirectory(at: transcript.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let reply = #"{"role":"assistant","timestamp":"2026-09-22T14:00:00Z","message":{"model":"cursor-fixture"}}"#
+            try Data((reply + "\n").utf8).write(to: transcript)
+        } catch {
+            return suite.expect(false, "the Cursor coverage fixture can be written: \(error)")
         }
-        let contents = AgentUsageArchive.Contents(providers: [.pi], store: store.saved, cursors: [cursor.saved])
-        let decoded = AgentUsageArchive.decode(AgentUsageArchive.encode(contents, build: build), build: build)
-        let resumed = decoded.map { AgentUsageArchive.resume($0, logs: [log.path], since: .distantPast) }
-        let record = resumed?.store.records.first
-        suite.expect(store.records.first?.reportedCost == true && record?.cost == 0.25 && record?.reportedCost == true,
-                     "a cost Pi recorded for an unpriced model is still there after a relaunch")
+        for provider in [AgentProvider.pi, .omp] {
+            let log = folder.appending(path: "\(provider.rawValue).jsonl")
+            try? Data("""
+            {"type":"session","version":3,"id":"pi-s","timestamp":"2026-09-22T14:00:00.000Z","cwd":"/Users/me/code/web"}
+            {"type":"message","id":"b1","timestamp":"2026-09-22T14:00:01.000Z","message":{"role":"assistant","model":"mystery-pi-model","stopReason":"stop","usage":{"input":100,"output":10,"cacheRead":0,"cacheWrite":0,"reasoning":0,"cost":{"total":0.25}}}}
+
+            """.utf8).write(to: log)
+            let store = AgentUsageStore()
+            let cursor = AgentLogCursor(path: log.path, provider: provider)
+            AgentLogReader.readAppended(cursor) { line in
+                store.apply(AgentLogParser.parsePi(line, state: &cursor.state, now: now, provider: provider), file: cursor.path, provider: provider,
+                            tracksTurns: cursor.tracksTurns, parent: cursor.parent, modified: cursor.modified, now: now)
+            }
+            let coverage = AgentLogCursor(path: transcript.path, provider: .cursor, cursorRoot: root)
+            _ = AgentLogReader.readCursor(coverage, into: store, now: now) { _ in }
+            let contents = AgentUsageArchive.Contents(providers: [.cursor, provider], store: store.saved,
+                                                      cursors: [coverage.saved, cursor.saved])
+            let decoded = AgentUsageArchive.decode(AgentUsageArchive.encode(contents, build: build), build: build)
+            let resumed = decoded.map { AgentUsageArchive.resume($0, logs: [transcript.path, log.path],
+                                                                 since: .distantPast, cursorRoot: root) }
+            let record = resumed?.store.records.first { $0.provider == provider }
+            let restoredCoverage = resumed?.cursors[transcript.path]
+            suite.expect(!coverage.state.cursorUnmeteredMinutes.isEmpty && restoredCoverage?.offset == coverage.offset
+                            && restoredCoverage?.state.cursorUnmeteredMinutes == coverage.state.cursorUnmeteredMinutes
+                            && restoredCoverage?.state.cursorUnmeteredModelMinutes == coverage.state.cursorUnmeteredModelMinutes,
+                         "Cursor resumes with its unmetered coverage in the same checkpoint as \(provider.displayName)")
+            suite.expect(record?.cost == 0.25 && record?.reportedCost == true,
+                         "a cost \(provider.displayName) recorded for an unpriced model is still there after a relaunch")
+        }
     }
 
     /// OpenCode's database is read again at each launch. Nothing from it is

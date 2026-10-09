@@ -29,6 +29,7 @@ extension AgentProvider {
         case .copilot: CopilotReader()
         case .cursor: CursorReader()
         case .pi: PiReader()
+        case .omp: PiReader(provider: .omp)
         }
     }
 }
