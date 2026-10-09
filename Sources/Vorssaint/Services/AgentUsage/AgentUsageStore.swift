@@ -636,12 +636,13 @@ struct AgentLogRoot: Equatable {
     static func all(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                     claudeProfile: ClaudeAccountProfile = ClaudeAccountProfile(),
                     providers: Set<AgentProvider> = Set(AgentProvider.allCases)) -> [AgentLogRoot] {
+        // shortcut: Pi-family roots use default directories; add profiles/custom roots when requested.
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects"), (.pi, ".pi/agent/sessions")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.pi, ".pi/agent/sessions"), (.omp, ".omp/agent/sessions")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
