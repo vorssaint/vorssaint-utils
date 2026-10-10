@@ -6,7 +6,7 @@ import Foundation
 /// The coding agents whose session logs the island reads. Their names are
 /// product names and stay untranslated.
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, opencode, copilot, cursor
+    case claude, codex, opencode, copilot, cursor, antigravity
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
         case .cursor: return "Cursor"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -27,6 +28,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "terminal"
         case .copilot: return "infinity"
         case .cursor: return "cursorarrow"
+        case .antigravity: return "sparkles"
         }
     }
 
@@ -152,6 +154,41 @@ struct AgentLiveSession: Equatable, Identifiable {
     var project: String
     var tokens: AgentTokens
     var cost: Double
+    /// Counts of responses applied to this turn, so streamed updates and
+    /// repricing can clear partial/unmetered states when a cost resolves.
+    var pricedResponses: Int
+    var unpricedResponses: Int
+    var unmeteredResponses: Int
+
+    var hasKnownCost: Bool { pricedResponses > 0 }
+    var hasUnknownCost: Bool { unpricedResponses > 0 || unmeteredResponses > 0 }
+    var hasUnmeteredTokens: Bool { unmeteredResponses > 0 }
+
+    init(id: String, provider: AgentProvider, started: Date, lastActivity: Date,
+         model: String, project: String, tokens: AgentTokens, cost: Double,
+         pricedResponses: Int, unpricedResponses: Int, unmeteredResponses: Int) {
+        self.id = id
+        self.provider = provider
+        self.started = started
+        self.lastActivity = lastActivity
+        self.model = model
+        self.project = project
+        self.tokens = tokens
+        self.cost = cost
+        self.pricedResponses = pricedResponses
+        self.unpricedResponses = unpricedResponses
+        self.unmeteredResponses = unmeteredResponses
+    }
+
+    init(id: String, provider: AgentProvider, started: Date, lastActivity: Date,
+         model: String, project: String, tokens: AgentTokens, cost: Double,
+         hasKnownCost: Bool? = nil, hasUnknownCost: Bool = false, hasUnmeteredTokens: Bool = false) {
+        self.init(id: id, provider: provider, started: started, lastActivity: lastActivity,
+                  model: model, project: project, tokens: tokens, cost: cost,
+                  pricedResponses: (hasKnownCost ?? (cost > 0)) ? 1 : 0,
+                  unpricedResponses: hasUnknownCost && !hasUnmeteredTokens ? 1 : 0,
+                  unmeteredResponses: hasUnmeteredTokens ? 1 : 0)
+    }
 }
 
 /// Something worth a moment in the closed island.
