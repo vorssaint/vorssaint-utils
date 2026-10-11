@@ -17,7 +17,7 @@ enum AppFeature: String, CaseIterable {
     case switcher, dockPreview, dockClick, windowMaximizer, windowLayout, autoQuit, spacesOrder
     // Mouse and keyboard
     case scrollInverter, scrollHorizontal, scrollZoom, focusFollowsMouse, smoothScroll, linearScroll, scrollSpeed, mouseAcceleration, mouseNavigation, mouseButtonShortcuts, middleClick,
-         mouseClickDebounce, keyboardDebounce, textSnippets, superKey, quitWindowProtection, trackpadEdgeSliders
+         mouseClickDebounce, keyboardDebounce, textSnippets, superKey, quitWindowProtection, trackpadEdgeSliders, selectionBar
     // Clipboard and files
     case clipboardHistory, pastePlain, finderCutPaste, finderRename, shelf, urlCleaner,
          diskImageInstaller
@@ -109,7 +109,7 @@ extension AppFeature {
             return .windowsDock
         case .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick,
              .keyboardDebounce, .textSnippets, .superKey, .quitWindowProtection, .mouseClickDebounce,
-             .trackpadEdgeSliders:
+             .trackpadEdgeSliders, .selectionBar:
             return .mouseKeyboard
         case .clipboardHistory, .pastePlain, .finderCutPaste, .finderRename, .shelf, .urlCleaner,
              .diskImageInstaller:
@@ -161,6 +161,7 @@ extension AppFeature {
                 UserDefaults.standard.string(forKey: DefaultsKey.superKeySource)
             ).systemImage
         case .mouseClickDebounce: return "cursorarrow.click"
+        case .selectionBar: return "character.cursor.ibeam"
         case .quitWindowProtection: return "shield.lefthalf.filled"
         case .trackpadEdgeSliders: return "slider.vertical.3"
         case .clipboardHistory: return "doc.on.clipboard"
@@ -233,7 +234,7 @@ extension AppFeature {
 
     var availabilityKey: String { DefaultsKey.featureAvailable(rawValue) }
 
-    var isBeta: Bool { self == .fanControl || self == .killProcess || self == .batteryCare || self == .menuBarOrganizer }
+    var isBeta: Bool { self == .fanControl || self == .killProcess || self == .batteryCare || self == .menuBarOrganizer || self == .selectionBar }
 
     /// Availability read straight from defaults. Existing features stay
     /// available on update; explicit beta opt-ins may start unavailable.
@@ -279,6 +280,7 @@ extension AppFeature {
         case .superKey: return [DefaultsKey.superKeyEnabled]
         case .mouseClickDebounce: return [DefaultsKey.mouseClickDebounceEnabled]
         case .trackpadEdgeSliders: return [DefaultsKey.trackpadEdgeSlidersEnabled]
+        case .selectionBar: return [DefaultsKey.selectionBarEnabled]
         case .notchGestures: return [DefaultsKey.notchGesturesEnabled]
         case .notchTimer: return [DefaultsKey.notchTimerEnabled]
         case .notchAccessories: return [DefaultsKey.notchAccessoriesEnabled]
@@ -384,7 +386,7 @@ extension AppFeature {
         case .mouseAcceleration, .spacesOrder:
             return []
         case .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseNavigation, .mouseButtonShortcuts, .middleClick,
-             .keyboardDebounce, .textSnippets, .superKey, .mouseClickDebounce, .trackpadEdgeSliders,
+             .keyboardDebounce, .textSnippets, .superKey, .mouseClickDebounce, .trackpadEdgeSliders, .selectionBar,
              .dockClick, .windowMaximizer, .windowLayout,
              .autoQuit, .quitWindowProtection, .cleaningMode, .pastePlain, .radialMenu,
              // The bar reads other apps' menus and windows and types at the
@@ -523,7 +525,7 @@ extension AppFeature {
             return true
         case .focusFollowsMouse, .scrollHorizontal, .scrollZoom, .linearScroll, .scrollSpeed, .diskImageInstaller, .audioPriority,
              .wallpaper, .killProcess, .portManager, .fanControl, .notchMascot, .spacesOrder, .quitApps, .notchSpotify, .weather, .batteryCare, .menuBarOrganizer, .menuBarHider, .notchHomeAssistant, .dictation,
-             .trackpadEdgeSliders, .bluetoothMenu:
+             .trackpadEdgeSliders, .bluetoothMenu, .selectionBar:
             return false
         }
     }

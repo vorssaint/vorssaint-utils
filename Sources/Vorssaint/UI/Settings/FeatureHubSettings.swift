@@ -1165,6 +1165,7 @@ extension AppFeature {
             return FeatureStrings.mouseClickDebounce(language).title
         case .trackpadEdgeSliders:
             return FeatureStrings.trackpadEdgeSliders(language).title
+        case .selectionBar: return FeatureStrings.selectionBar(language).title
         case .clipboardHistory: return FeatureStrings.clipboard(language).title
         case .pastePlain: return s.pastePlainName
         case .finderCutPaste: return s.cutPasteName
@@ -1265,6 +1266,7 @@ extension AppFeature {
         case .menuBarOrganizer: return MenuBarOrganizerStrings.localized(L10n.shared.language).enabledCaption
         case .trackpadEdgeSliders:
             return FeatureStrings.trackpadEdgeSliders(L10n.shared.language).caption
+        case .selectionBar: return FeatureStrings.selectionBar(L10n.shared.language).caption
         case .clipboardHistory: return hub.descClipboardHistory
         case .pastePlain: return hub.descPastePlain
         case .finderCutPaste: return hub.descFinderCutPaste

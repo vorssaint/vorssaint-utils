@@ -39,6 +39,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case middleClick
     case mouseClickDebounce
     case trackpadEdgeSliders
+    case selectionBar
     case switcher
     case dock
     case dockClick
@@ -73,7 +74,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
             return .general
         case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare: return .energy
         case .scrollDirection, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
-             .middleClick, .mouseClickDebounce, .trackpadEdgeSliders:
+             .middleClick, .mouseClickDebounce, .trackpadEdgeSliders, .selectionBar:
             return .mouse
         case .switcher: return .switcher
         case .dock, .dockClick, .spacesOrder: return .dock
@@ -362,6 +363,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.mouse, sectionAnchor: .mouseClickDebounce)
         case .trackpadEdgeSliders:
             return FeatureSettingsDestination(.mouse, sectionAnchor: .trackpadEdgeSliders)
+        case .selectionBar:
+            return FeatureSettingsDestination(.mouse, sectionAnchor: .selectionBar)
         case .keyboardDebounce: return FeatureSettingsDestination(.keyDebounce)
         case .textSnippets: return FeatureSettingsDestination(.textSnippets)
         case .superKey: return FeatureSettingsDestination(.superKey)
@@ -477,7 +480,7 @@ enum FeatureVisibilitySupport {
         case .monitor: return monitorFeatures
         case .weather: return [.weather]
         case .mouse: return [.scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
-                             .middleClick, .mouseClickDebounce, .trackpadEdgeSliders]
+                             .middleClick, .mouseClickDebounce, .trackpadEdgeSliders, .selectionBar]
         case .switcher: return [.switcher]
         case .dock: return [.dockPreview, .dockClick, .spacesOrder]
         case .windowLayout: return [.windowLayout, .windowMaximizer]

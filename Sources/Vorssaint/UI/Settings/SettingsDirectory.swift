@@ -473,6 +473,9 @@ enum SettingsDirectory {
                                           FeatureStrings.trackpadEdgeSliders(language).sensitivityLabel,
                                           FeatureStrings.trackpadEdgeSliders(language).hapticsLabel,
                                           "trackpad edge", "volume", "brightness"]),
+                                        (.selectionBar,
+                                         [FeatureStrings.selectionBar(language).title,
+                                          "selection", "selected text"]),
                                        ]),
                 SettingsDirectoryItem(page: .switcher, title: s.tabSwitcher, icon: "rectangle.on.rectangle",
                                        featureKeywords: [
