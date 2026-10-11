@@ -176,6 +176,9 @@ enum DefaultsKey {
     static let mixerLowerVolumeOnHeadphonesDisconnect = "mixerLowerVolumeOnHeadphonesDisconnect"
     static let mixerHeadphonesDisconnectVolumePercent = "mixerHeadphonesDisconnectVolumePercent"
     static let mixerHeadphonesDisconnectSilenceAllowed = "mixerHeadphonesDisconnectSilenceAllowed" // one-time: volumes below 10% were rewritten before silence became a choice
+    static let mixerSwitchToOutputOnConnect = "mixerSwitchToOutputOnConnect"
+    static let mixerSwitchToOutputOnConnectUID = "mixerSwitchToOutputOnConnectUID" // output selected when that device connects
+    static let mixerSwitchToOutputOnConnectName = "mixerSwitchToOutputOnConnectName" // last name of that output, shown while it is away
     static let preciseVolumeRollerEnabled = "preciseVolumeRollerEnabled"
     static let soundOutputSwitcherEnabled = "soundOutputSwitcherEnabled"
     static let soundOutputSwitcherShortcut = "soundOutputSwitcherShortcut"
@@ -1407,6 +1410,9 @@ enum Defaults {
         DefaultsKey.mixerLowerVolumeOnHeadphonesDisconnect: false,
         DefaultsKey.mixerHeadphonesDisconnectVolumePercent: defaultMixerHeadphonesDisconnectVolumePercent,
         DefaultsKey.mixerHeadphonesDisconnectSilenceAllowed: false,
+        DefaultsKey.mixerSwitchToOutputOnConnect: false,
+        DefaultsKey.mixerSwitchToOutputOnConnectUID: "",
+        DefaultsKey.mixerSwitchToOutputOnConnectName: "",
         DefaultsKey.preciseVolumeRollerEnabled: false,
         DefaultsKey.soundOutputSwitcherEnabled: false,
         DefaultsKey.soundOutputSwitcherShortcut: GlobalShortcut.soundOutputSwitcherDefault.storageValue,
