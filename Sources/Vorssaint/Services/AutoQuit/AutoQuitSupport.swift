@@ -127,14 +127,24 @@ enum AutoQuitSupport {
 
     /// Exemptions always win over an explicit menu bar app choice. Permission
     /// to quit belongs only to the selected bundle, never to its nested helpers.
+    /// Allowlist mode (issue #2943) quits only listed apps and ignores the
+    /// exception list. Mandatory exceptions and the menu bar rules apply in
+    /// both modes, so listing a menu bar app still needs its Dock opt-in.
     static func isQuitExempt(bundleIdentifier: String?,
                              bundleURL: URL?,
                              isInDock: Bool,
                              exceptions: [String],
-                             dockApps: [String]) -> Bool {
+                             dockApps: [String],
+                             onlyListedApps: Bool = false,
+                             includedApps: [String] = []) -> Bool {
+        let keptRunning = Defaults.mandatoryAutoQuitExceptionBundleIDs + (onlyListedApps ? [] : exceptions)
         if isExcepted(bundleIdentifier: bundleIdentifier,
                       bundleURL: bundleURL,
-                      exceptions: Defaults.mandatoryAutoQuitExceptionBundleIDs + exceptions) {
+                      exceptions: keptRunning) {
+            return true
+        }
+        if onlyListedApps,
+           !isExcepted(bundleIdentifier: bundleIdentifier, bundleURL: bundleURL, exceptions: includedApps) {
             return true
         }
         let allowsMenuBarQuit = bundleIdentifier.map { dockApps.contains($0) } ?? false
