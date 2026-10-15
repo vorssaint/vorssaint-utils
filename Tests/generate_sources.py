@@ -3404,6 +3404,7 @@ def main():
                                    "private struct WindowEdgeSnapDrag {",
                                    "private struct WindowLayoutTarget {",
                                    "private struct WindowPointerGesture {",
+                                   "private final class WindowModifierDragRestore {",
                                    "private struct PendingWindowGesture {",
                                    "private struct WindowGestureTarget {"])
           + "final class Host: Fixture {\n"
@@ -3411,6 +3412,7 @@ def main():
                     .replace("AXIsProcessTrusted()", "WindowEdgeSnapRuntimeTests.accessibilityGranted")
                     .replace("WindowLayoutProcessStartTime(",
                              "WindowEdgeSnapRuntimeTests.readProcessStartTime(")
+                    .replace("element: window", "element: NSNumber(value: window.generation)")
                     for prefix in [
               "    private func observeEdgeSnapEvent(",
               "    private func handlePointerTapEvent(",
@@ -3425,9 +3427,12 @@ def main():
               "    private func makeEdgeSnapDrag(",
               "    private func updateEdgeSnapDrag(",
               "    private func restoreSnappedWindowIfNeeded(",
+              "    private func snappedDragRestoreFrame(",
               "    private func canRestoreSnappedWindow(",
               "    private func edgeSnapWindowIsEligible(",
               "    private func finishSnappedWindowRestore(",
+              "    private func writeSnappedDragPosition(",
+              "    private func consumeSnappedDragRestore(",
               "    private func isSnapped(",
               "    private func cancelSettle(",
               "    private func edgeSnapTarget(",
@@ -3444,12 +3449,21 @@ def main():
               "    private func handleGestureEvent(",
               "    private func gestureChord(",
               "    private func arm(",
-              "    private func promote("])
+              "    private func promote(",
+              "    private func windowKey(",
+              "    private func prepareModifierDragRestore(",
+              "    private func enqueueGestureApply(",
+              "    private func drainGestureApplies()",
+              "    private func flushGestureApplies()",
+              "    private func endGestureAssistiveMode()",
+              "    private func apply(_ gesture: WindowPointerGesture",
+              "    private func restoreModifierDrag("])
           + "}\n}\n")
     write("WindowGestureTargetRuntime.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowGestureTargetRuntimeTests {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
                     for prefix in ["private struct WindowPointerGesture {",
+                                   "private final class WindowModifierDragRestore {",
                                    "private struct PendingWindowGesture {",
                                    "private struct WindowGestureTarget {"])
           + "final class Host: Fixture {\n"
@@ -3461,7 +3475,9 @@ def main():
           + "}\n")
     write("WindowGestureApplyRuntime.swift", "import AppKit\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowGestureApplyRuntimeTests {\n"
-          + declaration(window_directional, "private struct WindowPointerGesture {").replace("private ", "", 1)
+          + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
+                    for prefix in ["private struct WindowPointerGesture {",
+                                   "private final class WindowModifierDragRestore {"])
           + "final class Host: Fixture {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
                     for prefix in [
