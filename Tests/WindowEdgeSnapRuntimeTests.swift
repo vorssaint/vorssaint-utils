@@ -23,6 +23,7 @@ enum WindowEdgeSnapRuntimeTests {
     static var windowExists = true
     static var buttonDown = false
     static var onLookupQueue = false
+    static var onGestureQueue = false
     static var lookupQueueAX = 0
     static var mainAXWhileHeld = 0
     static var mainAXAfterRelease = 0
@@ -55,6 +56,7 @@ enum WindowEdgeSnapRuntimeTests {
     static var suspensionResumes = 0
     static var frameReadable = true
     static var positionAccepted = true
+    static var positionReadbackOffset: CGFloat = 0
     /// A real timer fires at or after its deadline, here a millisecond after,
     /// so a look set for exactly the rest of a pause finds it complete.
     static let timerLatency: TimeInterval = 0.001
@@ -139,8 +141,22 @@ enum WindowEdgeSnapRuntimeTests {
         }
         static let main = Jobs()
         static let lookup = Jobs()
-        init(label: String, qos: DispatchQoS) {}
-        func async(execute: @escaping () -> Void) { Self.lookup.async(execute: execute) }
+        static let gesture = Jobs()
+        private let jobs: Jobs
+        init(label: String, qos: DispatchQoS) {
+            jobs = label == "test gesture" ? Self.gesture : Self.lookup
+        }
+        func async(execute: @escaping () -> Void) { jobs.async(execute: execute) }
+        func sync(execute: () -> Void) {
+            precondition(jobs === Self.gesture)
+            Self.drainGestureWrites()
+            execute()
+        }
+        static func drainGestureWrites() {
+            onGestureQueue = true
+            gesture.runDue()
+            onGestureQueue = false
+        }
         /// The lookup queue's jobs, run the way the real queue runs them, off
         /// the main run loop.
         static func drainLookups() {
@@ -290,6 +306,7 @@ enum WindowEdgeSnapRuntimeTests {
     /// Every question to the window's app. Asked from the main run loop it
     /// holds the taps until that app answers.
     static func countAX() {
+        if onGestureQueue { return }
         if onLookupQueue {
             lookupQueueAX += 1
         } else if buttonDown {
@@ -320,6 +337,10 @@ enum WindowEdgeSnapRuntimeTests {
         var edgeSnapStillCheckGeneration = 0
         var edgeSnapStillCheckPending = false
         let edgeSnapResolveQueue = DispatchQueue(label: "test lookup", qos: .userInitiated)
+        let gestureApplyQueue = DispatchQueue(label: "test gesture", qos: .userInteractive)
+        let gestureApplyLock = NSLock()
+        var pendingGestureApply: (gesture: WindowPointerGesture, pointer: CGPoint)?
+        var gestureApplyDraining = false
         var activeGesture: WindowPointerGesture?
         var pendingGesture: PendingWindowGesture?
         var gestureAssistiveMode: EnhancedUserInterfaceSuspension?
@@ -334,6 +355,7 @@ enum WindowEdgeSnapRuntimeTests {
         var previewFrame: CGRect?
         var placementVisibleFrames: [CGRect] = []
         var placements: [WindowLayoutFrame] = []
+        var restorePresentAtReleaseLookup: Bool?
         var placedActions: [WindowLayoutAction] = []
         let frameTolerance = WindowLayoutGeometry.frameTolerance
         var lastActions: [WindowLayoutWindowKey: WindowLayoutAction] = [:]
@@ -355,7 +377,10 @@ enum WindowEdgeSnapRuntimeTests {
         func onScreenWindowIDs() -> Set<CGWindowID>? { windowExists ? [windowID] : [] }
         func windowsAttribute(_ app: Window) -> [Window]? {
             countAX()
-            if !onLookupQueue, !buttonDown { mainLookupsAfterRelease += 1 }
+            if !onLookupQueue, !buttonDown {
+                mainLookupsAfterRelease += 1
+                restorePresentAtReleaseLookup = !restoreFrames.isEmpty
+            }
             return [Window(pid: processID, id: windowID)]
         }
         func target(from window: Window, app: NSRunningApplication,
@@ -392,7 +417,7 @@ enum WindowEdgeSnapRuntimeTests {
             countAX()
             positionWrites.append(origin)
             guard positionAccepted else { return false }
-            currentFrame.origin = origin
+            currentFrame.origin = CGPoint(x: origin.x + positionReadbackOffset, y: origin.y)
             return true
         }
         func canSetFrame(on window: Window) -> Bool {
@@ -406,25 +431,11 @@ enum WindowEdgeSnapRuntimeTests {
             pendingGesture = nil
             replayedClicks += 1
         }
-        func endGestureAssistiveMode() {}
         func gestureTarget(at point: CGPoint, requiresResize: Bool) -> WindowGestureTarget? {
             guard currentFrame.contains(point), let app = NSRunningApplication(processIdentifier: processID)
             else { return nil }
             return WindowGestureTarget(window: Window(pid: processID, id: windowID), app: app,
                                        frame: WindowLayoutFrame(origin: currentFrame.origin, size: currentFrame.size))
-        }
-        /// The app takes every frame the gesture writes at once.
-        func enqueueGestureApply(_ gesture: WindowPointerGesture, pointer: CGPoint) {
-            switch gesture.kind {
-            case .move:
-                currentFrame.origin = WindowGestureSupport.movedOrigin(from: gesture.originalFrame.origin,
-                                                                       pointerStart: gesture.pointerStart,
-                                                                       pointerNow: pointer)
-            case .resize(let edges):
-                currentFrame = WindowGestureSupport.resizedFrame(from: gesture.originalFrame,
-                                                                 pointerStart: gesture.pointerStart,
-                                                                 pointerNow: pointer, edges: edges)
-            }
         }
         @discardableResult
         func applyPlacement(_ action: WindowLayoutAction, to target: WindowLayoutTarget,
@@ -445,6 +456,7 @@ enum WindowEdgeSnapRuntimeTests {
         windowExists = true
         buttonDown = false
         onLookupQueue = false
+        onGestureQueue = false
         lookupQueueAX = 0
         mainAXWhileHeld = 0
         mainAXAfterRelease = 0
@@ -470,6 +482,7 @@ enum WindowEdgeSnapRuntimeTests {
         suspensionResumes = 0
         frameReadable = true
         positionAccepted = true
+        positionReadbackOffset = 0
         NSScreen.screens = [NSScreen.primary]
         WindowEdgeSnapSupport.isSystemTilingEnabled = false
         WindowEdgeSnapSupport.optionTilingEnabled = true
@@ -477,6 +490,7 @@ enum WindowEdgeSnapRuntimeTests {
         DispatchQueue.main.jobs.removeAll()
         DispatchQueue.main.timers.removeAll()
         DispatchQueue.lookup.jobs.removeAll()
+        DispatchQueue.gesture.jobs.removeAll()
     }
 
     private static func event(_ type: CGEventType, at point: CGPoint, flags: CGEventFlags = []) -> CGEvent {
@@ -520,7 +534,10 @@ enum WindowEdgeSnapRuntimeTests {
         if type == .leftMouseUp { buttonDown = false }
         let input = event(type, at: point, flags: flags)
         let passed = host.handlePointerTapEvent(proxy: nil, type: type, event: input) != nil
-        if runQueuedJobs { DispatchQueue.main.runDue() }
+        if runQueuedJobs {
+            DispatchQueue.drainGestureWrites()
+            DispatchQueue.main.runDue()
+        }
         return passed
     }
 
@@ -781,20 +798,24 @@ enum WindowEdgeSnapRuntimeTests {
         suite.expect(limited.placements.last?.size == minimum,
                      "a new snap in the same drag remembers the confirmed restored size")
 
-        reset()
-        let refusedPosition = Host()
-        prepareRestore(refusedPosition)
-        positionAccepted = false
-        pullRestorable(refusedPosition)
-        let nativePosition = snappedFrame.origin.applying(CGAffineTransform(translationX: 60, y: 50))
-        let positionConfirmed = CGRect(origin: nativePosition, size: restoreSize)
-        suite.expect(currentFrame == positionConfirmed
-                && refusedPosition.edgeSnapDrag?.initialFrame == positionConfirmed
-                && refusedPosition.restoreFrames[restoreKey] == nil,
-                     "a refused position after a successful resize records the confirmed frame, not the requested anchor")
-        send(refusedPosition, .leftMouseUp, edgePoint)
-        suite.expect(refusedPosition.placements.last == WindowLayoutFrame(origin: nativePosition, size: restoreSize),
-                     "snapping after a refused position preserves only the frame that actually existed")
+        for acceptsPosition in [false, true] {
+            reset()
+            let refusedPosition = Host()
+            prepareRestore(refusedPosition)
+            positionAccepted = acceptsPosition
+            positionReadbackOffset = acceptsPosition ? 40 : 0
+            pullRestorable(refusedPosition)
+            let confirmed = WindowLayoutFrame(origin: currentFrame.origin, size: restoreSize)
+            suite.expect(currentFrame.size == restoreSize && positionWrites.count == 1
+                         && refusedPosition.restoreFrames[restoreKey]?.size == restoreSize,
+                         acceptsPosition
+                         ? "a title-bar restore with a mismatched position read-back keeps the saved size"
+                         : "a title-bar restore with a refused position write keeps the saved size")
+            send(refusedPosition, .leftMouseUp, edgePoint)
+            suite.expect(positionWrites.count == 1 && refusedPosition.restoreFrames[restoreKey]?.size == restoreSize
+                         && refusedPosition.placements.last == confirmed,
+                         "snapping after a failed title-bar restore remembers the confirmed frame, not the requested anchor")
+        }
 
         reset()
         let delayed = Host()
@@ -886,9 +907,126 @@ enum WindowEdgeSnapRuntimeTests {
         suite.expect(sizeWrites.isEmpty, "a newer press cancels the older drag's delayed movement check")
     }
 
+    private static func runModifierRestoreTests(_ suite: TestSuite) {
+        let chord: CGEventFlags = [.maskControl, .maskCommand]
+        let start = CGPoint(x: snappedFrame.midX, y: snappedFrame.minY + 15)
+        let first = CGPoint(x: start.x + 60, y: start.y + 50)
+        func pull(_ host: Host) {
+            host.pointerTapDemand = [.gesture, .edgeSnap]
+            hand(host, .leftMouseDown, start, flags: chord)
+            clock += 0.01
+            hand(host, .leftMouseDragged, first, flags: chord)
+            DispatchQueue.drainLookups()
+            DispatchQueue.main.runDue()
+        }
+
+        reset()
+        let restored = Host()
+        prepareRestore(restored)
+        pull(restored)
+        let anchor = EdgeSnapGeometry.restoredFrame(snapped: snappedFrame, restoreSize: restoreSize,
+            pointerStart: start, pointerNow: first, screenFrame: NSScreen.primary.frame)
+        suite.expect(currentFrame == anchor && sizeWrites == [restoreSize]
+                     && restored.restoreFrames[restoreKey] == nil,
+                     "a modifier drag restores the saved size once and positions it under the grab point")
+        let next = CGPoint(x: first.x + 40, y: first.y + 30)
+        hand(restored, .leftMouseDragged, next, flags: chord)
+        suite.expect(currentFrame == anchor.offsetBy(dx: 40, dy: 30) && sizeWrites == [restoreSize],
+                     "subsequent modifier moves use the confirmed anchor without repeating the resize")
+        hand(restored, .leftMouseUp, edgePoint, flags: chord)
+        DispatchQueue.main.drain()
+        suite.expect(restored.placements.last == WindowLayoutFrame(
+            origin: CGPoint(x: anchor.minX - (first.x - start.x), y: anchor.minY - (first.y - start.y)),
+            size: restoreSize),
+                     "snapping again during a restored modifier drag remembers its restored starting frame")
+
+        reset()
+        let quickRelease = Host()
+        prepareRestore(quickRelease)
+        quickRelease.pointerTapDemand = [.gesture, .edgeSnap]
+        hand(quickRelease, .leftMouseDown, start, flags: chord)
+        hand(quickRelease, .leftMouseDragged, first, flags: chord, runQueuedJobs: false)
+        let writeWasQueued = !DispatchQueue.gesture.jobs.isEmpty && sizeWrites.isEmpty
+        hand(quickRelease, .leftMouseUp, edgePoint, flags: chord, runQueuedJobs: false)
+        let releaseFlushedWrite = sizeWrites == [restoreSize] && quickRelease.restoreFrames[restoreKey] != nil
+        DispatchQueue.main.drain()
+        suite.expect(writeWasQueued && releaseFlushedWrite
+                     && quickRelease.restorePresentAtReleaseLookup == false
+                     && quickRelease.placedActions == [.rightHalf],
+                     "a modifier release flushes the queued write and consumes the restore before its snap lookup")
+
+        reset()
+        let suspended = Host()
+        prepareRestore(suspended)
+        enhancedInterfaceEnabled = true
+        suspended.assistiveModeSuspensions[windowID] = EnhancedUserInterfaceSuspension.suspend(
+            forAppOf: Window(pid: processID, id: windowID))
+        let timer = SettleTimer()
+        suspended.settleTimers[windowID] = timer
+        pull(suspended)
+        suite.expect(timer.invalidated && suspended.settleTimers.isEmpty
+                     && suspended.assistiveModeSuspensions.isEmpty && suspended.gestureAssistiveMode != nil
+                     && !enhancedInterfaceEnabled && suspensionResumes == 0,
+                     "a modifier drag cancels the pending settle and keeps the app's assistive flag suspended")
+        hand(suspended, .leftMouseUp, first, flags: chord)
+        suite.expect(enhancedInterfaceEnabled && suspensionResumes == 1 && suspended.gestureAssistiveMode == nil,
+                     "the modifier drag resumes the transferred suspension once at release")
+
+        reset()
+        let optOut = Host()
+        prepareRestore(optOut)
+        restoreEnabled = false
+        pull(optOut)
+        suite.expect(currentFrame.size == snappedFrame.size && sizeWrites.isEmpty
+                     && optOut.restoreFrames[restoreKey]?.size == restoreSize,
+                     "modifier moves also respect the restore-on-drag opt-in")
+
+        reset()
+        let refusedSize = Host()
+        prepareRestore(refusedSize)
+        resizeResponse = .refuse
+        pull(refusedSize)
+        suite.expect(currentFrame == snappedFrame.offsetBy(dx: 60, dy: 50)
+                     && sizeWrites == [restoreSize] && refusedSize.restoreFrames[restoreKey]?.size == restoreSize,
+                     "a refused modifier resize leaves the saved size and still moves from the original anchor")
+        hand(refusedSize, .leftMouseUp, edgePoint, flags: chord)
+        DispatchQueue.main.drain()
+        suite.expect(refusedSize.placements.last == WindowLayoutFrame(origin: currentFrame.origin, size: currentFrame.size),
+                     "snapping after a refused modifier resize remembers the confirmed frame")
+
+        for acceptsPosition in [false, true] {
+            reset()
+            let refusedPosition = Host()
+            prepareRestore(refusedPosition)
+            positionAccepted = acceptsPosition
+            positionReadbackOffset = acceptsPosition ? 40 : 0
+            pull(refusedPosition)
+            suite.expect(currentFrame.size == restoreSize && sizeWrites == [restoreSize] && positionWrites.count == 1
+                         && refusedPosition.restoreFrames[restoreKey]?.size == restoreSize,
+                         acceptsPosition
+                         ? "a modifier restore with a mismatched position read-back keeps the saved size"
+                         : "a modifier restore with a refused position write keeps the saved size")
+            if acceptsPosition {
+                let actual = currentFrame
+                positionReadbackOffset = 0
+                hand(refusedPosition, .leftMouseDragged, next, flags: chord)
+                suite.expect(currentFrame == actual.offsetBy(dx: 40, dy: 30)
+                             && refusedPosition.restoreFrames[restoreKey]?.size == restoreSize,
+                             "the next modifier step follows the actual read-back without jumping or consuming the restore")
+            }
+            hand(refusedPosition, .leftMouseUp, edgePoint, flags: chord)
+            DispatchQueue.main.drain()
+            let confirmed = WindowLayoutFrame(origin: currentFrame.origin, size: currentFrame.size)
+            suite.expect(refusedPosition.restoreFrames[restoreKey]?.size == restoreSize
+                         && refusedPosition.placements.last == confirmed,
+                         "snapping after a failed modifier restore remembers the confirmed frame, not the requested anchor")
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         defer { reset() }
         runRestoreTests(suite)
+        runModifierRestoreTests(suite)
 
         reset()
         reserveStageManager = true

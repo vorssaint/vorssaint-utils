@@ -681,9 +681,11 @@ enum WindowEdgeSnapSupport {
     }
 
     /// Where a window that returns to `restoreSize` goes once the pointer has
-    /// pulled it out of its snapped place. The pointer keeps its relative spot
-    /// along the title bar and its distance below the window's top, and the
-    /// result stays on the display under the pointer. All in Quartz points.
+    /// pulled it out of its snapped place. The pointer keeps its horizontal
+    /// fraction and its distance below the top unless that depth reaches the
+    /// restored height. At that threshold it switches to the original height
+    /// fraction, so the vertical offset can jump there. All in Quartz points,
+    /// with the position constrained by the display under the pointer.
     static func restoredFrame(snapped: CGRect,
                               restoreSize: CGSize,
                               pointerStart: CGPoint,
@@ -692,7 +694,12 @@ enum WindowEdgeSnapSupport {
         let ratio = snapped.width > 0
             ? min(max((pointerStart.x - snapped.minX) / snapped.width, 0), 1)
             : 0.5
-        let grabY = min(max(pointerStart.y - snapped.minY, 0), restoreSize.height)
+        let depth = max(pointerStart.y - snapped.minY, 0)
+        // A modifier drag can start anywhere in the window. Keep a deep
+        // grab at the same fraction when its old depth would put it outside.
+        let grabY = depth >= restoreSize.height && snapped.height > 0
+            ? min(depth / snapped.height, 1) * restoreSize.height
+            : depth
         var origin = CGPoint(x: pointerNow.x - ratio * restoreSize.width,
                              y: pointerNow.y - grabY)
         if let screenFrame {
