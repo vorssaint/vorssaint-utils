@@ -1694,6 +1694,7 @@ def main():
               "    func showBrightness(", "    func showKeyboardLight("])
           + declaration(notch, "    func showVolume(").replace("    func", "    @discardableResult func", 1)
           + declaration(notch, "    func showCurrentVolume(").replace("    func", "    @discardableResult func", 1)
+          + declaration(notch, "    var showsVolumeNotice: Bool {")
           + "}\n}\n")
     scratchpad_service = "Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift"
     scratchpad_view = "Sources/Vorssaint/UI/Notch/NotchScratchpadView.swift"
