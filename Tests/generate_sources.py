@@ -1659,6 +1659,7 @@ def main():
           + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    func syncWithPreferences()")
           + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    private func renewNativeKeyDrain(")
               .replace("private func", "func", 1)
+          + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    func stop()")
           + "}\n}\n")
     write("NotchNotice.swift", "import AppKit\n" + declaration(notch, "struct NotchNotice:"))
     agent_view = "Sources/Vorssaint/UI/Notch/NotchAgentsView.swift"
