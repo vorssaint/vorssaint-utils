@@ -143,6 +143,10 @@ final class WindowLayoutService: ObservableObject {
         let wantsShortcuts = shortcutsEnabled && inputAllowed && !ShortcutCapture.isCapturing
         wantsShortcuts ? registerHotkeys() : unregisterHotkeys()
 
+        // Observation only, so it is not tied to the app-ignore list.
+        WindowStickySnapService.shared.sync(
+            wanted: available && trusted && WindowStickySnapService.isEnabled)
+
         var demand: WindowLayoutPointerDemand = []
         if gestureEnabled && inputAllowed {
             demand.insert(.gesture)
@@ -206,6 +210,7 @@ final class WindowLayoutService: ObservableObject {
         stopEdgeSnapTracking()
         stopPointerTap()
         isGestureRunning = false
+        WindowStickySnapService.shared.stop()
         if let ignoredAppsActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(ignoredAppsActivationObserver)
             self.ignoredAppsActivationObserver = nil
@@ -271,6 +276,7 @@ final class WindowLayoutService: ObservableObject {
             if setFrame(previous, on: target.window, windowKey: target.key) {
                 lastActions.removeValue(forKey: target.key)
                 restoreFrames.removeValue(forKey: target.key)
+                WindowStickySnapService.shared.layoutReleased(target.window)
                 return finish(.success(restored: true))
             }
             frameHistory.record(previous, for: target.key)
@@ -296,6 +302,7 @@ final class WindowLayoutService: ObservableObject {
             // means maximize" rule would still be looking at whatever the
             // window did before it went full screen.
             if applied {
+                WindowStickySnapService.shared.layoutReleased(target.window)
                 if isFullScreen {
                     lastActions.removeValue(forKey: target.key)
                 } else {
@@ -326,6 +333,7 @@ final class WindowLayoutService: ObservableObject {
                         on: target.window,
                         windowKey: target.key) {
                 lastActions[target.key] = action
+                WindowStickySnapService.shared.layoutPlaced(target.window)
                 return finish(.success(restored: false))
             }
             frameHistory.discardLatest(for: target.key)
@@ -424,6 +432,7 @@ final class WindowLayoutService: ObservableObject {
                     cyclePress: cyclePress) {
             if startsRun { restoreFrames[target.key] = historyFrame ?? target.frame }
             lastActions[target.key] = effectiveAction
+            WindowStickySnapService.shared.layoutPlaced(target.window)
             return finish(.success(restored: false))
         }
         frameHistory.discardLatest(for: target.key)
@@ -2724,7 +2733,7 @@ final class WindowLayoutService: ObservableObject {
         return WindowGestureTarget(window: window, app: app, frame: frame)
     }
 
-    private func canSetFrame(on window: AXUIElement) -> Bool {
+    func canSetFrame(on window: AXUIElement) -> Bool {
         canSetPosition(on: window) && canSetSize(on: window)
     }
 
