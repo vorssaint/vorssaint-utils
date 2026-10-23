@@ -278,6 +278,12 @@ enum FanControlPolicy {
         !keyExists || writeSucceeded
     }
 
+    /// A daemon registered under another team can never start, so the stored
+    /// team decides when the registration itself has to be replaced.
+    static func helperTeamChanged(storedTeamID: String, currentTeamID: String) -> Bool {
+        !storedTeamID.isEmpty && storedTeamID != currentTeamID
+    }
+
     static func coolingTargetRPM(minimum: Double, maximum: Double,
                                  level: Int) -> Double? {
         guard validBounds(minimum: minimum, maximum: maximum),

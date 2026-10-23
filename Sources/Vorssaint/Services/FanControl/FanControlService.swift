@@ -31,6 +31,10 @@ final class FanControlService: ObservableObject {
     private var requestGeneration = 0
     private var tickCount = 0
     private var registrationAttemptedVersion: String?
+    // Status replies that never arrived, and whether the swap for them already
+    // ran: an enabled but silent registration is repaired at most once.
+    private var consecutiveStatusFailures = 0
+    private var forcedRepairAttempted = false
     private var observingWorkspace = false
     private var fanControlHistory = FanControlHistory()
 
@@ -109,6 +113,8 @@ final class FanControlService: ObservableObject {
                 try Self.appService.register()
                 UserDefaults.standard.set(Self.helperVersion,
                                           forKey: DefaultsKey.fanControlHelperVersion)
+                UserDefaults.standard.set(FanControlIdentifiers.teamID,
+                                          forKey: DefaultsKey.fanControlHelperTeamID)
                 refreshAccessState()
                 isWorking = false
                 if accessState == .requiresApproval {
@@ -214,6 +220,7 @@ final class FanControlService: ObservableObject {
                     do {
                         try Self.appService.unregister()
                         UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
+                        UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperTeamID)
                         self.refreshAccessState()
                     } catch {
                         self.error = .helperUnavailable
@@ -262,8 +269,11 @@ final class FanControlService: ObservableObject {
         let status = service.status
         if status == .enabled || status == .requiresApproval {
             UserDefaults.standard.set(helperVersion, forKey: DefaultsKey.fanControlHelperVersion)
+            UserDefaults.standard.set(FanControlIdentifiers.teamID,
+                                      forKey: DefaultsKey.fanControlHelperTeamID)
         } else {
             UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperTeamID)
         }
         DispatchQueue.main.async { shared.refresh() }
         return status == .enabled
@@ -404,17 +414,29 @@ final class FanControlService: ObservableObject {
             guard self.finishRequest(generation) else { return }
             guard let response else {
                 self.error = .helperUnavailable
+                self.noteStatusFailure()
                 return
             }
             self.apply(response)
+            self.consecutiveStatusFailures = 0
             // Any decoded reply proves that the installed helper speaks this
             // protocol, even when the hardware itself is unsupported.
             UserDefaults.standard.set(Self.helperVersion,
                                       forKey: DefaultsKey.fanControlHelperVersion)
+            UserDefaults.standard.set(FanControlIdentifiers.teamID,
+                                      forKey: DefaultsKey.fanControlHelperTeamID)
             if response.succeeded, !response.snapshot.isCooling {
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlRecoveryNeeded)
             }
         }
+    }
+
+    private func noteStatusFailure() {
+        consecutiveStatusFailures += 1
+        // An enabled registration that never answers is the failure a version
+        // swap cannot see, so the second one in a launch repeats the swap.
+        guard consecutiveStatusFailures >= 2 else { return }
+        _ = replaceRegistrationIfNeeded(force: true)
     }
 
     private func send(_ operation: @escaping (FanControlXPCProtocol, @escaping (Data) -> Void) -> Void,
@@ -538,11 +560,30 @@ final class FanControlService: ObservableObject {
     /// is registered again. This runs once per app build and only when the user
     /// opens an already-authorized Fan Control surface.
     private func replaceRegistrationIfNeeded() -> Bool {
+        replaceRegistrationIfNeeded(force: false)
+    }
+
+    /// `force` repeats the swap for a registration that stays silent, which no
+    /// stored version can reveal.
+    private func replaceRegistrationIfNeeded(force: Bool) -> Bool {
         let installed = UserDefaults.standard.string(forKey: DefaultsKey.fanControlHelperVersion) ?? ""
         let current = Self.helperVersion
-        guard !installed.isEmpty, installed != current,
-              registrationAttemptedVersion != current,
-              !UserDefaults.standard.bool(forKey: DefaultsKey.fanControlRecoveryNeeded) else { return false }
+        let teamChanged = FanControlPolicy.helperTeamChanged(
+            storedTeamID: UserDefaults.standard.string(forKey: DefaultsKey.fanControlHelperTeamID) ?? "",
+            currentTeamID: FanControlIdentifiers.teamID
+        )
+        // A daemon from another team can never start, so its pending recovery
+        // marker would block the swap forever instead of protecting it.
+        guard teamChanged || force
+                || !UserDefaults.standard.bool(forKey: DefaultsKey.fanControlRecoveryNeeded)
+        else { return false }
+        if force {
+            guard !forcedRepairAttempted else { return false }
+            forcedRepairAttempted = true
+        } else {
+            guard teamChanged || (!installed.isEmpty && installed != current),
+                  registrationAttemptedVersion != current else { return false }
+        }
         registrationAttemptedVersion = current
         isWorking = true
         Self.appService.unregister { error in
@@ -555,9 +596,15 @@ final class FanControlService: ObservableObject {
                 do {
                     try Self.appService.register()
                     UserDefaults.standard.set(current, forKey: DefaultsKey.fanControlHelperVersion)
+                    UserDefaults.standard.set(FanControlIdentifiers.teamID,
+                                              forKey: DefaultsKey.fanControlHelperTeamID)
                     self.isWorking = false
                     self.refreshAccessState()
-                    if self.accessState == .enabled { self.requestStatus() }
+                    if self.accessState == .requiresApproval {
+                        SMAppService.openSystemSettingsLoginItems()
+                    } else if self.accessState == .enabled {
+                        self.requestStatus()
+                    }
                 } catch {
                     self.isWorking = false
                     self.refreshAccessState()
@@ -635,6 +682,7 @@ final class FanControlService: ObservableObject {
             do {
                 try Self.appService.unregister()
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperTeamID)
                 refreshAccessState()
             } catch {
                 self.error = .helperUnavailable
@@ -655,6 +703,7 @@ final class FanControlService: ObservableObject {
             do {
                 try Self.appService.unregister()
                 UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperVersion)
+                UserDefaults.standard.removeObject(forKey: DefaultsKey.fanControlHelperTeamID)
                 self.refreshAccessState()
             } catch {
                 self.error = .helperUnavailable

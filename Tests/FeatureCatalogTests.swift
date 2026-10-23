@@ -1009,6 +1009,14 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.forceTestSatisfied(keyExists: true, writeSucceeded: true)
                 && !FanControlPolicy.forceTestSatisfied(keyExists: true, writeSucceeded: false),
                "the manual-mode fallback needs the force-test override only where the Mac exposes it")
+        suite.expect(!FanControlPolicy.helperTeamChanged(storedTeamID: "", currentTeamID: "3U8MF2VWAW"),
+               "a first registration has no stored team to replace")
+        suite.expect(!FanControlPolicy.helperTeamChanged(storedTeamID: "3U8MF2VWAW",
+                                                         currentTeamID: "3U8MF2VWAW"),
+               "the registered daemon stays registered while its team is unchanged")
+        suite.expect(FanControlPolicy.helperTeamChanged(storedTeamID: "3D485NHW29",
+                                                        currentTeamID: "3U8MF2VWAW"),
+               "a daemon from another signing team has to be registered again")
 
         let defaultCurve = FanControlConfiguration.defaultCurve
         suite.expect(FanControlPolicy.validConfiguration(.manual(level: 0))

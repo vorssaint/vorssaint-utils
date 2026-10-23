@@ -440,6 +440,9 @@ enum DefaultsKey {
     // automatic fan control before this marker can be cleared.
     static let fanControlRecoveryNeeded = "fanControlRecoveryNeeded"
     static let fanControlHelperVersion = "fanControlHelperVersion"
+    // The team that registered the helper. A daemon from another team can
+    // never start, so a different stored value means a new registration.
+    static let fanControlHelperTeamID = "fanControlHelperTeamID"
     // System monitor — per-metric history graphs (each independently toggleable).
     static let monitorGraphCPU = "monitorGraphCPU"
     static let monitorGraphGPU = "monitorGraphGPU"
@@ -1681,6 +1684,7 @@ enum Defaults {
             FanControlAdaptiveSettings.balanced.maximumTemperature,
         DefaultsKey.fanControlRecoveryNeeded: false,
         DefaultsKey.fanControlHelperVersion: "",
+        DefaultsKey.fanControlHelperTeamID: "",
         DefaultsKey.panelNavigationEnabled: true,
         DefaultsKey.monitorGraphCPU: true,
         DefaultsKey.monitorGraphGPU: true,
