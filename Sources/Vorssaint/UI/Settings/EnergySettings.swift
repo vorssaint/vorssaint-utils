@@ -20,6 +20,7 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
     @AppStorage(DefaultsKey.displayVolumeEnabled) private var displayVolume = false
     @AppStorage(DefaultsKey.displayVolumeKeysEnabled) private var displayVolumeKeys = false
+    @AppStorage(DefaultsKey.displayPresetsEnabled) private var displayPresetsEnabled = true
     @AppStorage(DefaultsKey.brightnessKeyStep)
     private var brightnessKeyStep = BrightnessSupport.KeyStep.standard.rawValue
     @AppStorage(DefaultsKey.extraBrightnessEnabled) private var extraBrightnessEnabled = false
@@ -96,6 +97,7 @@ struct EnergySettings: View {
         if focus == nil || focus == .brightness {
             // Displays may have changed since launch (docked, clamshell).
             BrightnessService.shared.refresh()
+            DisplayPresetService.shared.refresh()
         }
     }
 
@@ -318,6 +320,8 @@ struct EnergySettings: View {
                     ForEach(brightness.displays) { display in
                         VStack(alignment: .leading, spacing: 6) {
                             displayRow(display)
+                            DisplayPresetPicker(display: display)
+                                .padding(.leading, 38)
                             if display.isActive, let audio = display.audio {
                                 MonitorSpeakerVolumeRow(displayName: display.name, audio: audio,
                                                         strings: strings, compact: false)
@@ -384,6 +388,14 @@ struct EnergySettings: View {
                             if displayVolumeKeys {
                                 MonitorVolumeKeyControls(strings: strings)
                             }
+                        }
+                        SettingsRow(symbol: "slider.horizontal.3", title: strings.presetsToggle,
+                                    caption: strings.presetsCaption) {
+                            Toggle(strings.presetsToggle, isOn: $displayPresetsEnabled)
+                                .labelsHidden()
+                                .onChange(of: displayPresetsEnabled) { _, _ in
+                                    DisplayPresetService.shared.refresh()
+                                }
                         }
                         if brightnessKeysEnabled || brightnessOSDEnabled || (displayVolume && displayVolumeKeys)
                             || BrightnessSupport.KeyStep.sanitized(brightnessKeyStep) != .standard,
