@@ -9,12 +9,14 @@ if let command = SettingsBackupSupport.command(in: CommandLine.arguments) {
     SettingsBackup.runCommandAndExit(command)
 }
 
+TrackpadGuardWatchdog.runIfRequestedAndExit()
 SuperKeyMappingGuard.runIfRequestedAndExit()
 Defaults.register()
 let configuredFeatureKeys = SettingsBackup.applyConfigFileAtLaunch()
 NotchControlItem.keyboardLightIsSupported = { BrightnessService.keyboardLightIsSupported }
 MouseAccelerationGuard.runIfRequestedAndExit()
 MouseAccelerationService.recoverPendingAtLaunch()
+if TrackpadGuardRecovery.hasPendingEntry { _ = TrackpadGuardRecovery.restorePending() }
 
 if CommandLine.arguments.contains("--selftest") {
     SelfTest.runAndExit()

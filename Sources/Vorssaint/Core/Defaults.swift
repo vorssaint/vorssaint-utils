@@ -72,6 +72,8 @@ enum DefaultsKey {
     static let scrollSpeedEnabled = "scrollSpeedEnabled"   // hold a modifier to multiply mouse wheel distance (issue #521)
     static let scrollSpeedModifier = "scrollSpeedModifier"
     static let scrollSpeedMultiplier = "scrollSpeedMultiplier"
+    static let trackpadGuardEnabled = "trackpadGuardEnabled"
+    static let trackpadGuardApps = "trackpadGuardApps" // shared bundle/path identities, not live recovery state
     static let mouseAccelerationDisabled = "mouseAccelerationDisabled" // sets HIDMouseAcceleration to -1 for mice
     static let smoothScrollResponse = "smoothScrollResponse" // 0...100, higher follows the wheel sooner
     static let smoothScrollCoast = "smoothScrollCoast" // 0...100, higher coasts the same distance out longer
@@ -1303,6 +1305,8 @@ enum Defaults {
         DefaultsKey.scrollSpeedModifier: ScrollHorizontalModifier.option.rawValue,
         DefaultsKey.scrollSpeedMultiplier: ScrollWheelSupport.defaultSpeedMultiplier,
         DefaultsKey.mouseAccelerationDisabled: false,
+        DefaultsKey.trackpadGuardEnabled: false,
+        DefaultsKey.trackpadGuardApps: [String](),
         DefaultsKey.smoothScrollResponse: SmoothScrollSupport.defaultResponse,
         DefaultsKey.smoothScrollCoast: SmoothScrollSupport.defaultCoast,
         DefaultsKey.mouseNavigationEnabled: false,
