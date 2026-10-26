@@ -236,6 +236,7 @@ enum DefaultsKey {
     static let extraBrightnessEnabled = "extraBrightnessEnabled"
     static let extraBrightnessLevel = "extraBrightnessLevel"   // Int percent 0-100
     static let brightnessControlEnabled = "brightnessControlEnabled" // sliders for every display
+    static let brightnessShowAllDisplayModes = "brightnessShowAllDisplayModes" // show every resolution instead of 10% steps
     static let brightnessKeysEnabled = "brightnessKeysEnabled" // brightness keys act on the display under the pointer
     static let brightnessOSDEnabled = "brightnessOSDEnabled" // brightness adjustment overlay
     static let ddcVolumeStep = "ddcVolumeStep" // Double percent of the monitor's range per key press
@@ -1465,6 +1466,7 @@ enum Defaults {
         DefaultsKey.extraBrightnessLevel: 100,
         DefaultsKey.brightnessControlEnabled: false,
         DefaultsKey.brightnessDisplayNames: [String: String](),
+        DefaultsKey.brightnessShowAllDisplayModes: false,
         DefaultsKey.brightnessKeysEnabled: false,
         DefaultsKey.brightnessOSDEnabled: false,
         DefaultsKey.displayVolumeEnabled: false,

@@ -565,7 +565,8 @@ def main():
               "    private func recordDiscoveredTopology(", "    private func discardReplacedDisplay(",
               "    private func displaysWillSleep(", "    private func displaysWokeUp(",
               "    private func reapplyManagedDisplayDisables(", "    private func observeScreenUnlock(",
-              "    private func screensChanged("])
+              "    private func screensChanged(",
+              "    func setDisplayMode("])
           + "}\n}\n")
     write("BrightnessStep.swift", "import CoreGraphics\nimport Foundation\nimport os\n"
           + "extension BrightnessStepTests {\n"

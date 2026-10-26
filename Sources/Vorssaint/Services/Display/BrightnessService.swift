@@ -51,6 +51,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
     var restorationFingerprint: String? = nil
     /// The monitor's speakers, once its channel has been asked about them.
     var audio: Audio? = nil
+    /// Desktop-usable resolution and refresh-rate choices for active displays.
+    var modes: [BrightnessSupport.DisplayModeOption] = []
+    var selectedModeID: Int32? = nil
 }
 
 /// Brightness sliders for every display, built-in and external. The built-in
@@ -1019,6 +1022,8 @@ final class BrightnessService: ObservableObject {
             var disabled = display
             disabled.method = nil
             disabled.isActive = false
+            disabled.modes = []
+            disabled.selectedModeID = nil
             disabled.restorationFingerprint = fingerprint
             managedDisabledDisplays[display.id] = disabled
             knownActiveTopology.remove(display.id)
@@ -1047,7 +1052,11 @@ final class BrightnessService: ObservableObject {
             self.displayControlFailure = failure
             if failure == nil, let index = self.displays.firstIndex(where: { $0.id == id }) {
                 self.displays[index].isActive = enabled
-                if !enabled { self.displays[index].method = nil }
+                if !enabled {
+                    self.displays[index].method = nil
+                    self.displays[index].modes = []
+                    self.displays[index].selectedModeID = nil
+                }
                 // Ownership changed even if macOS briefly reports the same
                 // topology. Invalidate probes started before this transaction.
                 self.refresh(force: true)
@@ -1151,6 +1160,76 @@ final class BrightnessService: ObservableObject {
             }
         }
         switchOn(attempt: 0)
+    }
+
+    /// Applies one of the display's modes in its own transaction. **Main
+    /// thread only**, for the reason `configureDisplay` gives.
+    private static func configureDisplayMode(
+        _ id: CGDirectDisplayID, modeID: Int32
+    ) -> BrightnessSupport.DisplayConfigurationResult {
+        guard Thread.isMainThread else {
+            log.error("refused to change the mode of display \(id) off the main thread")
+            return .failed
+        }
+        guard let mode = matchingDisplayMode(for: id, modeID: modeID) else { return .failed }
+        var reference: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&reference) == .success,
+              let configuration = reference else { return .failed }
+        guard CGConfigureDisplayWithDisplayMode(configuration, id, mode, nil) == .success else {
+            CGCancelDisplayConfiguration(configuration)
+            return .failed
+        }
+        return CGCompleteDisplayConfiguration(configuration, .forSession) == .success ? .success : .failed
+    }
+
+    func setDisplayMode(_ modeID: Int32, for id: CGDirectDisplayID) {
+        guard !isDisplayPending(id),
+              let index = displays.firstIndex(where: { $0.id == id }),
+              displays[index].isActive,
+              displays[index].selectedModeID != modeID,
+              displays[index].modes.contains(where: { $0.id == modeID }) else { return }
+        displayControlFailure = nil
+        guard Self.configureDisplayMode(id, modeID: modeID) == .success else {
+            displayControlFailure = .failed
+            return
+        }
+        displays[index].selectedModeID = modeID
+        refresh(force: true)
+    }
+
+    private static func matchingDisplayMode(for id: CGDirectDisplayID,
+                                            modeID: Int32) -> CGDisplayMode? {
+        let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+        let modes = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
+        return modes.first { $0.ioDisplayModeID == modeID }
+    }
+
+    private static func displayModes(
+        for id: CGDirectDisplayID
+    ) -> (modes: [BrightnessSupport.DisplayModeOption], selectedModeID: Int32?) {
+        let currentModeID = CGDisplayCopyDisplayMode(id)?.ioDisplayModeID
+        let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+        let rawModes = (CGDisplayCopyAllDisplayModes(id, options) as? [CGDisplayMode]) ?? []
+        let candidates = rawModes.map { mode in
+            let flags = mode.ioFlags
+            return BrightnessSupport.DisplayModeOption(
+                id: mode.ioDisplayModeID,
+                width: mode.width,
+                height: mode.height,
+                pixelWidth: mode.pixelWidth,
+                pixelHeight: mode.pixelHeight,
+                refreshRate: mode.refreshRate,
+                isNative: (flags & UInt32(kDisplayModeNativeFlag)) != 0,
+                isDesktopUsable: mode.isUsableForDesktopGUI(),
+                isInterlaced: (flags & UInt32(kDisplayModeInterlacedFlag)) != 0,
+                isStretched: (flags & UInt32(kDisplayModeStretchedFlag)) != 0
+            )
+        }
+        let modes = BrightnessSupport.availableDisplayModes(
+            from: candidates, currentModeID: currentModeID)
+        let selected = BrightnessSupport.resolvedSelectedModeID(
+            currentModeID: currentModeID, availableModes: modes)
+        return (modes, selected)
     }
 
     static func lidClosed() -> Bool? {
@@ -2573,7 +2652,9 @@ final class BrightnessService: ObservableObject {
                                          brightness: previous.brightness,
                                          readable: previous.readable,
                                          canChooseDimming: previous.canChooseDimming,
-                                         brightnessTarget: previous.brightnessTarget)
+                                         brightnessTarget: previous.brightnessTarget,
+                                         modes: previous.modes,
+                                         selectedModeID: previous.selectedModeID)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
@@ -2838,6 +2919,10 @@ final class BrightnessService: ObservableObject {
             && newRoutes[id]?.extendedDimming != true && seenTopology.contains(id) {
             _ = applySoftwareDim(id, value: 1)
         }
+        let modesByID: [CGDirectDisplayID: (modes: [BrightnessSupport.DisplayModeOption], selectedModeID: Int32?)] =
+            Dictionary(uniqueKeysWithValues: built.filter(\.isActive).map {
+                ($0.id, Self.displayModes(for: $0.id))
+            })
         var resolved: [BrightnessDisplay] = []
         var supportsBrightnessOSD = false
         let stale: Bool
@@ -2845,12 +2930,18 @@ final class BrightnessService: ObservableObject {
         stale = generation != rebuildGeneration
         if !stale {
             resolved = built.compactMap { display -> BrightnessDisplay? in
+                var display = display
+                if display.isActive, let modeState = modesByID[display.id] {
+                    display.modes = modeState.modes
+                    display.selectedModeID = modeState.selectedModeID
+                }
                 if !display.isActive || newRoutes[display.id] != nil { return display }
                 // Even without a brightness route, an active physical display is
                 // useful in the generalized Displays surface when it can be
-                // switched on or off.
-                guard display.audio != nil || DisplayConfigurationBridge.configureEnabled != nil else { return nil }
-                var display = display
+                // switched on or off, when its resolution can be changed, or
+                // when it has speakers.
+                guard display.audio != nil || DisplayConfigurationBridge.configureEnabled != nil
+                        || display.modes.count > 1 else { return nil }
                 display.method = nil
                 return display
             }
