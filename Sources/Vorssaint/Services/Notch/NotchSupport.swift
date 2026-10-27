@@ -1621,7 +1621,7 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource
+    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource, defaultBrowser
 
     var preferenceKey: String {
         switch self {
@@ -1635,6 +1635,7 @@ enum NotchEvent: String, CaseIterable {
         case .systemNotification: return DefaultsKey.notchNotificationsEnabled
         case .keyboardLight: return DefaultsKey.notchKeyboardLight
         case .inputSource: return DefaultsKey.notchInputSource
+        case .defaultBrowser: return DefaultsKey.notchDefaultBrowser
         case .volume: return DefaultsKey.notchVolume
         case .brightness: return DefaultsKey.notchBrightness
         case .battery: return DefaultsKey.notchBattery
@@ -1645,7 +1646,7 @@ enum NotchEvent: String, CaseIterable {
 
     var priority: Int {
         switch self {
-        case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
+        case .volume, .brightness, .keyboardLight, .microphone, .inputSource, .defaultBrowser: return 3
         case .capture, .timer, .watch: return 2
         case .battery, .systemNotification, .accessory, .agents: return 1
         case .clipboard, .download, .track: return 0
@@ -1659,7 +1660,7 @@ enum NotchEvent: String, CaseIterable {
         case .timer, .download, .watch: return 6
         case .agents: return 5
         case .battery, .accessory: return 4
-        case .clipboard: return 2.5
+        case .clipboard, .defaultBrowser: return 2.5
         case .capture: return 12
         }
     }
@@ -2096,6 +2097,7 @@ enum NotchSupport {
         case .track: return modules(in: defaults).contains(.music)
         // A layout notice needs no feature of its own, only its own toggle.
         case .inputSource: return true
+        case .defaultBrowser: return AppFeature.defaultBrowser.isAvailable(in: defaults)
         }
     }
 
