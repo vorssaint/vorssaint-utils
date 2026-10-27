@@ -205,6 +205,9 @@ struct GlobalShortcut: Equatable, Hashable {
     // O for "others", beside Quit all on the same layer.
     static let quitAllExceptFrontDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_O),
                                                               modifiers: [.control, .option, .command])
+    // R for rotating to the next browser; B went to the QR reader upstream.
+    static let defaultBrowserDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_R),
+                                                      modifiers: [.control, .option, .command])
     // W for webcam, on the same free control-option-command layer.
     static let cameraPreviewDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_W),
                                                      modifiers: [.control, .option, .command])
