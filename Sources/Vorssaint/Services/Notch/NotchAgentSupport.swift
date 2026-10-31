@@ -92,8 +92,11 @@ enum NotchAgentSupport {
     }
 
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
-                              in defaults: UserDefaults = .standard) -> [AgentProvider] {
-        providers(in: defaults).filter { provider in
+                              claudeFilter: String? = nil, in defaults: UserDefaults = .standard) -> [AgentProvider] {
+        let enabled = providers(in: defaults)
+        // A live session narrowed to one Claude account shows only that account.
+        if enabled.contains(.claude), claudeFilter != nil { return [.claude] }
+        return enabled.filter { provider in
             snapshot.seen.contains(provider)
                 || (provider == .cursor && snapshot.cursorProjectsFound)
                 || (provider == .codex && hasCodexAccounts)
@@ -310,18 +313,31 @@ enum NotchAgentSupport {
     /// Below this width every card takes a row of its own.
     static let pairWidth: CGFloat = 390
 
+    /// The view and its measured height use the same account selection.
+    /// More than one login, or one outside the default folder, gives Claude
+    /// cards before any log is read.
+    static func hasClaudeAccounts(_ accounts: [ClaudeMonitoredAccount]) -> Bool {
+        accounts.count > 1 || accounts.first?.profile.isDefault == false
+    }
+
+    static func claudeAccountIDs(_ accounts: [ClaudeMonitoredAccount], filter: String?) -> [String] {
+        guard hasClaudeAccounts(accounts) else { return [] }
+        return accounts.filter { filter == nil || $0.id == filter }.map(\.id)
+    }
+
     /// Codex homes the person added take the place of Codex's one limits
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
-                      codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      codexAccounts: [String] = [], claudeAccount: String? = nil, claudeAccounts: [String] = [],
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
-                if provider == .claude, let claudeAccount {
-                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+                if provider == .claude {
+                    let accounts = claudeAccounts.isEmpty ? claudeAccount.map { [$0] } ?? [] : claudeAccounts
+                    if !accounts.isEmpty { return accounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) } }
                 }
                 guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
                 return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
