@@ -378,14 +378,17 @@ private struct NotchCalendarEventRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Color(.sRGB, red: event.color.red, green: event.color.green, blue: event.color.blue).opacity(ongoing ? 0.2 : 0.1)),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(Color(.sRGB, red: event.color.red, green: event.color.green, blue: event.color.blue).opacity(ongoing ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)
         }
         .clipped()
     }
+}
+
+extension NotchCalendarColor {
+    var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
 }
 
 /// A timed event yet to start offers its own countdown from its menu, and
@@ -407,6 +410,3 @@ private struct NotchCountdownChoice: ViewModifier {
     }
 }
 
-extension NotchCalendarColor {
-    var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: 1) }
-}
