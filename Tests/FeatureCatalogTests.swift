@@ -2196,16 +2196,21 @@ enum FeatureCatalogTests {
                "energy badges tell the honest mechanism per feature")
         let brightnessEnergyKeys = [DefaultsKey.brightnessKeysEnabled, DefaultsKey.brightnessOSDEnabled,
                                     DefaultsKey.brightnessKeyStep, DefaultsKey.displayVolumeEnabled,
-                                    DefaultsKey.displayVolumeKeysEnabled]
+                                    DefaultsKey.displayVolumeKeysEnabled, DefaultsKey.brightnessControlEnabled,
+                                    DefaultsKey.brightnessWarmthEnabled, DefaultsKey.brightnessWarmthFollowsNightShift]
         let previousBrightnessEnergy = brightnessEnergyKeys.map { UserDefaults.standard.object(forKey: $0) }
         func brightnessEnergy(followsPointer: Bool = false, overlay: Bool = false,
                               step: BrightnessSupport.KeyStep = .standard, speakers: Bool = false,
-                              speakerKeys: Bool = false) -> FeatureEnergyProfile {
+                              speakerKeys: Bool = false, controls: Bool = true, warmth: Bool = false,
+                              followsNightShift: Bool = true) -> FeatureEnergyProfile {
             UserDefaults.standard.set(followsPointer, forKey: DefaultsKey.brightnessKeysEnabled)
             UserDefaults.standard.set(overlay, forKey: DefaultsKey.brightnessOSDEnabled)
             UserDefaults.standard.set(step.rawValue, forKey: DefaultsKey.brightnessKeyStep)
             UserDefaults.standard.set(speakers, forKey: DefaultsKey.displayVolumeEnabled)
             UserDefaults.standard.set(speakerKeys, forKey: DefaultsKey.displayVolumeKeysEnabled)
+            UserDefaults.standard.set(controls, forKey: DefaultsKey.brightnessControlEnabled)
+            UserDefaults.standard.set(warmth, forKey: DefaultsKey.brightnessWarmthEnabled)
+            UserDefaults.standard.set(followsNightShift, forKey: DefaultsKey.brightnessWarmthFollowsNightShift)
             return AppFeature.brightness.energyProfile
         }
         suite.expect(brightnessEnergy() == .idle
@@ -2215,6 +2220,9 @@ enum FeatureCatalogTests {
                 && brightnessEnergy(speakers: true, speakerKeys: true) == .keyboard
                 && brightnessEnergy(step: .half) == .keyboard,
                "brightness listens to the keyboard only while an option answers its keys")
+        suite.expect(brightnessEnergy(followsPointer: true, controls: false, warmth: true) == .periodic
+                && brightnessEnergy(controls: false, warmth: true, followsNightShift: false) == .idle,
+               "the independent filter counts its Night Shift observer but never dormant key options")
         for (key, value) in zip(brightnessEnergyKeys, previousBrightnessEnergy) {
             UserDefaults.standard.set(value, forKey: key)
         }
