@@ -1694,6 +1694,10 @@ enum FeatureCatalogTests {
         suite.expect(!activeSet(.accessibility, on: displayKeys).contains(.brightness)
                 && activeSet(.accessibility, on: displayKeys.union([DefaultsKey.displayVolumeEnabled])).contains(.brightness),
                "a remembered volume key setting requires accessibility only while monitor speakers are enabled")
+        suite.expect(!activeSet(.accessibility, on: [DefaultsKey.brightnessWarmthEnabled,
+                                                   DefaultsKey.brightnessKeysEnabled,
+                                                   DefaultsKey.brightnessOSDEnabled]).contains(.brightness),
+               "warmth alone does not activate dormant brightness key permissions")
         suite.expect(activeSet(.accessibility, on: [DefaultsKey.brightnessControlEnabled],
                                strings: [DefaultsKey.brightnessKeyStep: "quarter"]).contains(.brightness)
                 && !activeSet(.accessibility, on: [DefaultsKey.brightnessControlEnabled],
