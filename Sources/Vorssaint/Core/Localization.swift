@@ -505,6 +505,16 @@ struct Strings {
     let uninstallerSortName: String
     let uninstallerSortSize: String
     let uninstallerSortLastUsed: String
+    let largeFilesName: String
+    let largeFilesIntro: String
+    let largeFilesScan: String
+    let largeFilesMinSize: String
+    let largeFilesOlderThan: String
+    let largeFilesAnyAge: String
+    let largeFilesDaysFormat: String
+    let largeFilesOneYear: String
+    let largeFilesNone: String
+    let largeFilesMoveToTrash: String
     let uninstallerPickerEmpty: String
     let uninstallerEmptyNote: String
     let uninstallerFDANote: String
@@ -516,6 +526,7 @@ struct Strings {
     let uninstallerFoundTitle: String
     let uninstallerSelectedFormat: String   // + selected, total
     let uninstallerSelectAll: String
+    let uninstallerSelectNone: String
     let uninstallerRemove: String
     let uninstallerCancel: String
     let uninstallerConfirmationExpired: String
@@ -1682,6 +1693,16 @@ extension Strings {
         uninstallerSortName: "Nome",
         uninstallerSortSize: "Tamanho",
         uninstallerSortLastUsed: "Último uso",
+        largeFilesName: "Arquivos grandes",
+        largeFilesIntro: "Encontre arquivos grandes na sua pasta pessoal. Nada vem selecionado, e os arquivos removidos vão para a Lixeira.",
+        largeFilesScan: "Encontrar arquivos grandes",
+        largeFilesMinSize: "Maiores que",
+        largeFilesOlderThan: "Não abertos há",
+        largeFilesAnyAge: "Qualquer época",
+        largeFilesDaysFormat: "%d dias",
+        largeFilesOneYear: "1 ano",
+        largeFilesNone: "Nenhum arquivo grande encontrado",
+        largeFilesMoveToTrash: "Mover para a Lixeira",
         uninstallerPickerEmpty: "Nenhum app encontrado",
         uninstallerEmptyNote: "Nada é removido sem a sua confirmação.",
         uninstallerFDANote: "Conceda Acesso Total ao Disco para uma análise mais completa.",
@@ -1693,6 +1714,7 @@ extension Strings {
         uninstallerFoundTitle: "encontrado",
         uninstallerSelectedFormat: "%d de %d selecionados",
         uninstallerSelectAll: "Selecionar tudo",
+        uninstallerSelectNone: "Desmarcar tudo",
         uninstallerRemove: "Mover para a Lixeira",
         uninstallerCancel: "Cancelar",
         uninstallerConfirmationExpired: "Esta confirmação não é mais válida. Revise os itens atuais e confirme de novo.",
@@ -2823,6 +2845,16 @@ extension Strings {
         uninstallerSortName: "Name",
         uninstallerSortSize: "Size",
         uninstallerSortLastUsed: "Last used",
+        largeFilesName: "Large files",
+        largeFilesIntro: "Find big files in your home folder. Nothing is selected until you choose, and removed files go to the Trash.",
+        largeFilesScan: "Find large files",
+        largeFilesMinSize: "Larger than",
+        largeFilesOlderThan: "Not opened in",
+        largeFilesAnyAge: "Any time",
+        largeFilesDaysFormat: "%d days",
+        largeFilesOneYear: "1 year",
+        largeFilesNone: "No large files found",
+        largeFilesMoveToTrash: "Move to Trash",
         uninstallerPickerEmpty: "No apps found",
         uninstallerEmptyNote: "Nothing is removed without your confirmation.",
         uninstallerFDANote: "Grant Full Disk Access for a more thorough scan.",
@@ -2834,6 +2866,7 @@ extension Strings {
         uninstallerFoundTitle: "found",
         uninstallerSelectedFormat: "%d of %d selected",
         uninstallerSelectAll: "Select all",
+        uninstallerSelectNone: "Select none",
         uninstallerRemove: "Move to Trash",
         uninstallerCancel: "Cancel",
         uninstallerConfirmationExpired: "This confirmation is no longer valid. Review the current items and confirm again.",
