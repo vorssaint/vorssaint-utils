@@ -665,8 +665,10 @@ enum NotchCompactTests {
         _ = window.tryToPerform(Selector(("redo:")), with: nil)
         settle(host)
         suite.expect(editor.string == checked && pad.text == checked, "redo updates the task in preview")
-        let selection = (preview.string as NSString).range(of: "one")
-        guard selection.location != NSNotFound else { return suite.expect(false, "the checked task is visible") }
+        // The only task is done, so the reading holds just the closed Completed line.
+        let completed = FeatureStrings.scratchpad(L10n.shared.language).completedTasks
+        let selection = (preview.string as NSString).range(of: completed)
+        guard selection.location != NSNotFound else { return suite.expect(false, "the Completed line is visible") }
         preview.setSelectedRange(selection)
         pad.selectedPadID = pad.pads[1].id
         pad.text = checked
@@ -937,22 +939,22 @@ enum NotchCompactTests {
         }
         let strings = FeatureStrings.scratchpad(L10n.shared.language)
         let shown = storage.string as NSString
-        suite.expect(boxes.count == 3
-                     && shown.range(of: "done").location < shown.range(of: "open").location
-                     && shown.range(of: "open").location < shown.range(of: "new").location,
-                     "the reading draws each task's checklist circle, with done tasks in place")
+        suite.expect(boxes.count == 2 && shown.range(of: "done").location == NSNotFound
+                     && shown.range(of: "open").location < shown.range(of: "new").location
+                     && shown.range(of: strings.completedTasks).location != NSNotFound,
+                     "the reading draws each open task's checklist circle and sets the done ones behind a closed Completed line")
         // The text view alone would offer each box as a link named by the
         // attachment's object replacement character.
         let children = reading.accessibilityChildren() ?? []
         let checks = children.compactMap { $0 as? NSAccessibilityElement }.filter { $0.accessibilityRole() == .checkBox }
-        suite.expect(checks.map { $0.accessibilityLabel() } == ["done", "open", "new"]
-                     && checks.map { ($0.accessibilityValue() as? NSNumber)?.boolValue } == [true, false, false]
+        suite.expect(checks.map { $0.accessibilityLabel() } == ["open", "new"]
+                     && checks.map { ($0.accessibilityValue() as? NSNumber)?.boolValue } == [false, false]
                      && checks.map { $0.accessibilityValueDescription() }
-                         == [strings.taskDone, strings.taskNotDone, strings.taskNotDone]
+                         == [strings.taskNotDone, strings.taskNotDone]
                      && !children.contains {
                          ($0 as? NSAccessibilityElement)?.accessibilityURL()?.scheme == ScratchpadSupport.taskScheme },
                      "VoiceOver meets each box as a checkbox named by its task and said done or not done, not as a bare link")
-        guard boxes.count == 3, let link = boxes[1] else {
+        guard boxes.count == 2, let link = boxes[0] else {
             suite.expect(false, "each checkbox in the reading carries its task's link")
             return
         }
@@ -1035,6 +1037,10 @@ enum NotchCompactTests {
         second.show("Café", base: 16, taskStates: (done: "Hecha", notDone: "Pendiente"), in: other, parse: parse)
         suite.expect(parses == 7 && other.string.utf16.elementsEqual("Café".utf16),
                      "a language change redraws the latest spelling without another parse")
+        // The first note's done task is set aside, so the reading that exposes
+        // both boxes to VoiceOver holds two open tasks.
+        coordinator.show("- [ ] call ann\n- [ ] buy milk", base: 15,
+                         taskStates: (done: "Hecha", notDone: "Pendiente"), in: view, parse: parse)
         var pressed: [Int] = []
         view.onToggleTask = { pressed.append($0) }
         let presses = (view.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
