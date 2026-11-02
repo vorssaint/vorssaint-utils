@@ -42,10 +42,15 @@ enum InstalledApps {
     ///
     /// The walk stops at the next file once `cancel` is set, and a stopped
     /// walk returns nil: a size counted over part of a bundle is never
-    /// reported. `visited` is called after each file and only a test passes it.
+    /// reported or remembered. `visited` is called after each file and only a
+    /// test passes it.
     static func usage(of url: URL, cancel: CleanerSupport.ScanCancellation,
                       visited: (() -> Void)? = nil) -> (size: Int64, lastUsed: Date?)? {
         if cancel.isCancelled { return nil }
+        usageCacheLock.lock()
+        let cached = usageCache[url.path]
+        usageCacheLock.unlock()
+        if let cached, Date().timeIntervalSince(cached.measured) < 600 { return (cached.size, cached.lastUsed) }
         var total: Int64 = 0
         let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
         func allocated(_ item: URL) -> Int64 {
@@ -71,8 +76,16 @@ enum InstalledApps {
            let value = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date {
             lastUsed = value
         }
+        usageCacheLock.lock()
+        usageCache[url.path] = (total, lastUsed, Date())
+        usageCacheLock.unlock()
         return (total, lastUsed)
     }
+
+    /// Measured sizes kept for ten minutes, so reopening a picker does not
+    /// walk every app again.
+    private static let usageCacheLock = NSLock()
+    private static var usageCache: [String: (size: Int64, lastUsed: Date?, measured: Date)] = [:]
 
     static func url(for bundleID: String) -> URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
