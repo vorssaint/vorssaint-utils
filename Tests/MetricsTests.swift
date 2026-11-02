@@ -49,6 +49,8 @@ struct MetricsTests {
                 DiskImageHomebrewTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
                 LargeFileSupportTests.run(suite)
+                DuplicateFileSupportTests.run(suite)
+                StartupItemSupportTests.run(suite)
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
             ("media", { MediaFeatureTests.run(suite) }),
