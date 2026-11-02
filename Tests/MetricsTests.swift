@@ -54,6 +54,7 @@ struct MetricsTests {
                 suite.mark("AppManagementFeatureTests"); AppManagementFeatureTests.run(suite)
                 suite.mark("DiskImageHomebrewTests"); DiskImageHomebrewTests.run(suite)
                 suite.mark("AppUsageMeasurementTests"); AppUsageMeasurementTests.run(suite)
+                suite.mark("LargeFileSupportTests"); LargeFileSupportTests.run(suite)
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
             ("media", { MediaFeatureTests.run(suite) }),
