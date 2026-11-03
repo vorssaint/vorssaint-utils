@@ -36,6 +36,7 @@ extension FeatureStrings {
         case .zhHans: return .zhHans
         case .zhTW, .zhHK: return .zhTW
         case .ar: return .ar
+        case .fa: return .fa
         }
     }
 }
@@ -236,4 +237,14 @@ extension CPUCoreFeatureStrings {
         apps: "التطبيقات التي تستخدم المعالج",
         perCore: "لكل نواة"
     )
+
+    static let fa = CPUCoreFeatureStrings(
+        title: "هسته‌های منطقی CPU",
+        coreFormat: "هستهٔ %d",
+        hint: "هر نوار یک هستهٔ منطقی است. ارتفاع پر شدنِ آن میزان استفاده را نشان می‌دهد، نه کارایی باقی‌مانده را.",
+        superCores: "فوق‌العاده",
+        performanceCores: "کارایی",
+        efficiencyCores: "بهره‌وری",
+        apps: "برنامه‌هایی که CPU مصرف می‌کنند",
+        perCore: "برای هر هسته")
 }

@@ -44,6 +44,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case zhHK = "zh-HK"
     case ca = "ca"
     case ar = "ar"
+    case fa = "fa"
 
     var id: String { rawValue }
 
@@ -80,6 +81,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
         case .uk: return "Українська"
         case .ca: return "Català"
         case .ar: return "العربية"
+        case .fa: return "فارسی"
         }
     }
 
@@ -88,7 +90,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// every window root reads this and sets the layout direction itself.
     var isRightToLeft: Bool {
         switch self {
-        case .ar: return true
+        case .ar, .fa: return true
         default: return false
         }
     }
@@ -176,6 +178,7 @@ extension Strings {
         case .uk: return .uk
         case .ca: return .ca
         case .ar: return .ar
+        case .fa: return .fa
         }
     }
 }
