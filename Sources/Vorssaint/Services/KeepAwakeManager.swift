@@ -77,6 +77,10 @@ final class KeepAwakeManager: ObservableObject {
     private var hasDisplayAssertion = false
     private var endTimer: Timer?
     private var batteryTimer: Timer?
+    private var lidClosedOnBatterySince: Date?
+    /// The lid sleep generation whose session the closed-lid battery limit
+    /// ended; a newer session or restore moves the generation and cancels it.
+    private var batteryLimitSleepGeneration: Int?
     private var mouseJiggleTimer: Timer?
     private var pendingMouseReturn: DispatchWorkItem?
     private var defaultsObserver: AnyCancellable?
@@ -620,6 +624,13 @@ final class KeepAwakeManager: ObservableObject {
             activeAutomationConditions = matches
             activate(end: nil, trigger: .automation)
         case .deactivate:
+            // A closed-lid limit keeps an automatic session that lost its
+            // power going on battery, so unplugging and walking away does not
+            // sleep; the lid staying closed for the limit is what ends it.
+            if clamshellBatteryLimitKeepsSession() { return }
+            // A power update can be the first to see the limit run out.
+            checkClamshellBatteryLimit()
+            guard isActive else { return }
             deactivate(reason: .manual)
         }
     }
@@ -1014,11 +1025,13 @@ final class KeepAwakeManager: ObservableObject {
         guard generation == lidSleepGeneration else { return }
         lidSleepAttemptsRemaining = 0
         guard !isActive || sessionPausedForScreenLock, !clamshellActive else { return }
-        guard BrightnessService.lidClosed() == true, Self.lidSleepIsAllowed() else { return }
+        guard BrightnessService.lidClosed() == true,
+              Self.lidSleepIsAllowed(batteryLimitReached: batteryLimitSleepGeneration == generation) else { return }
         let rootDomain = IOPMFindPowerManagement(kIOMainPortDefault)
         guard rootDomain != 0 else { return }
         let result = IOPMSleepSystem(rootDomain)
         IOServiceClose(rootDomain)
+        Self.log.log("lid sleep requested: IOKit status \(result), \(attemptsLeft - 1) retries left")
         guard result != kIOReturnSuccess, attemptsLeft > 1 else { return }
         if synchronous {
             // The existing bounded retry must finish before quit returns.
@@ -1035,7 +1048,7 @@ final class KeepAwakeManager: ObservableObject {
         }
     }
 
-    private static func lidSleepIsAllowed() -> Bool {
+    private static func lidSleepIsAllowed(batteryLimitReached: Bool) -> Bool {
         let service = IOServiceGetMatchingService(kIOMainPortDefault,
                                                   IOServiceMatching("IOPMrootDomain"))
         guard service != 0 else { return false }
@@ -1043,7 +1056,9 @@ final class KeepAwakeManager: ObservableObject {
         let allowsSleep = IORegistryEntryCreateCFProperty(
             service, kAppleClamshellCausesSleepKey as CFString,
             kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
-        guard allowsSleep == true else { return false }
+        let connectedToPower = SystemInfo.batterySnapshot().map { !$0.isOnBattery }
+        log.log("lid sleep check: lid policy \(String(describing: allowsSleep), privacy: .public), on power \(String(describing: connectedToPower), privacy: .public), battery limit \(batteryLimitReached)")
+        guard allowsSleep == true || batteryLimitReached else { return false }
 
         // The kernel does not republish its lid policy for every assertion
         // change. Read live protections as well, especially display hot-plug.
@@ -1055,8 +1070,8 @@ final class KeepAwakeManager: ObservableObject {
         else { return false }
         return KeepAwakeAutomationSupport.lidSleepIsAllowed(
             systemAllowsSleep: allowsSleep, externalDisplayConnected: hasExternalDisplay(),
-            connectedToPower: SystemInfo.batterySnapshot().map { !$0.isOnBattery },
-            assertions: assertions.values.flatMap { $0 })
+            connectedToPower: connectedToPower,
+            assertions: assertions.values.flatMap { $0 }, batteryLimitReached: batteryLimitReached)
     }
 
     /// If the app died unexpectedly while sleep was disabled, restores normal
@@ -1239,21 +1254,58 @@ final class KeepAwakeManager: ObservableObject {
         stopBatteryWatch()
         let t = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
             self?.checkBattery()
+            self?.checkClamshellBatteryLimit()
         }
         t.tolerance = 5
         RunLoop.main.add(t, forMode: .common)
         batteryTimer = t
         checkBattery()
+        checkClamshellBatteryLimit()
     }
 
     private func stopBatteryWatch() {
         batteryTimer?.invalidate()
         batteryTimer = nil
+        lidClosedOnBatterySince = nil
     }
 
     private func checkBattery() {
         guard isActive, batteryProtectionPercent() != nil else { return }
         deactivate(reason: .battery)
+    }
+
+    /// Ends the session once the lid has stayed closed on battery for the
+    /// chosen limit.
+    private func checkClamshellBatteryLimit() {
+        guard isActive, let deadline = clamshellBatteryDeadline(), deadline <= Date() else { return }
+        deactivate(reason: .timer)
+        // An unplug with the lid already closed leaves the docked lid policy
+        // published, so the sleep after this restore cannot wait for it.
+        batteryLimitSleepGeneration = lidSleepGeneration
+    }
+
+    private func clamshellBatteryLimitKeepsSession() -> Bool {
+        guard clamshellActive, currentEnabledAutomationConditions().contains(.power) else { return false }
+        let deadline = clamshellBatteryDeadline()
+        return KeepAwakeAutomationSupport.keepsSessionOnBattery(
+            limitMinutes: clamshellBatteryLimit(),
+            onBattery: SystemInfo.batterySnapshot()?.isOnBattery == true,
+            deadline: deadline, now: Date())
+    }
+
+    private func clamshellBatteryDeadline() -> Date? {
+        lidClosedOnBatterySince = KeepAwakeAutomationSupport.lidClosedOnBatterySince(
+            previous: lidClosedOnBatterySince,
+            lidClosed: clamshellActive && BrightnessService.lidClosed() == true,
+            onBattery: SystemInfo.batterySnapshot()?.isOnBattery == true,
+            now: Date())
+        return KeepAwakeAutomationSupport.clamshellBatteryDeadline(
+            since: lidClosedOnBatterySince, limitMinutes: clamshellBatteryLimit())
+    }
+
+    private func clamshellBatteryLimit() -> Int {
+        Defaults.sanitizedClamshellBatteryLimit(
+            UserDefaults.standard.integer(forKey: DefaultsKey.clamshellBatteryLimit))
     }
 
     /// The battery level while battery protection would end any session at

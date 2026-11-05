@@ -50,9 +50,14 @@ enum KeepAwakeAutomationSupport {
     /// must not defeat a closed-lid session's battery cutoff. A Mac with an
     /// external display on AC power can report `AppleClamshellCausesSleep = Yes`
     /// while docked. On confirmed battery power the cutoff needs no display list.
+    /// The kernel publishes the policy on lid and charger events, not when
+    /// powerd lifts its docked exception a moment after the unplug, so with the
+    /// lid already closed it still says "no sleep" (#3942). A session the
+    /// closed-lid battery limit ended goes by confirmed battery power instead.
     static func lidSleepIsAllowed(systemAllowsSleep: Bool?, externalDisplayConnected: Bool?,
-                                  connectedToPower: Bool?, assertions: [[String: Any]]?) -> Bool {
-        guard systemAllowsSleep == true, let assertions,
+                                  connectedToPower: Bool?, assertions: [[String: Any]]?,
+                                  batteryLimitReached: Bool = false) -> Bool {
+        guard systemAllowsSleep == true || (batteryLimitReached && connectedToPower == false), let assertions,
               connectedToPower == false || externalDisplayConnected == false else { return false }
         return !assertions.contains { assertion in
             switch assertion["AssertType"] as? String {
@@ -65,6 +70,29 @@ enum KeepAwakeAutomationSupport {
             // the protection is inactive. Released assertions have level zero.
             return appliesToLid && assertion["AssertLevel"] as? Int != 0
         }
+    }
+
+    /// When the lid closed with no power, or the power went with the lid
+    /// already closed; nil as soon as either stops being true.
+    static func lidClosedOnBatterySince(previous: Date?, lidClosed: Bool,
+                                        onBattery: Bool, now: Date) -> Date? {
+        guard lidClosed, onBattery else { return nil }
+        return previous ?? now
+    }
+
+    /// When a closed-lid session on battery has to end so the Mac can sleep;
+    /// nil without a limit, or while the lid is open or the Mac is on power.
+    static func clamshellBatteryDeadline(since: Date?, limitMinutes: Int) -> Date? {
+        guard limitMinutes > 0, let since else { return nil }
+        return since.addingTimeInterval(TimeInterval(limitMinutes) * 60)
+    }
+
+    /// Whether an automatic session that lost its power keeps running: only
+    /// with a closed-lid limit, on battery, and until that limit runs out.
+    static func keepsSessionOnBattery(limitMinutes: Int, onBattery: Bool,
+                                      deadline: Date?, now: Date) -> Bool {
+        guard limitMinutes > 0, onBattery else { return false }
+        return deadline.map { $0 > now } ?? true
     }
 
     static func isScreenLocked(sessionDictionary: [String: Any]?) -> Bool {
