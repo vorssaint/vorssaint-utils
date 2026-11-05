@@ -162,6 +162,8 @@ extension Strings {
         clamshellExplanation: "„Pokračovat se zavřeným víkem“ zcela vypne spánek, dokud je aktivní „Bdělý režim“, a po skončení relace nebo ukončení aplikace se automaticky vrátí zpět. Používejte ho raději při napájení ze sítě.",
         dimScreenOnLidCloseTitle: "Zcela ztmavit obrazovku",
         dimScreenOnLidCloseCaption: "Při zavření víka ztmaví obrazovku a po otevření vrátí jas.",
+        sleepNowTitle: "Uspat nyní",
+        sleepNowCaption: "Ihned uspí Mac a po probuzení obnoví aktuální relaci.",
 
         scrollSection: "Rolování",
         invertMouseScroll: "Obrátit rolování myší",

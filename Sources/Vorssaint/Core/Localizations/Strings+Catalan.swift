@@ -216,6 +216,8 @@ extension Strings {
         clamshellExplanation: "“Continua amb la tapa tancada” desactiva completament el repòs mentre “Mantenir actiu” està activat, i el canvi es desfà automàticament quan s’acaba la sessió o es tanca l’app. És preferible fer-ho servir amb el Mac endollat.",
         dimScreenOnLidCloseTitle: "Enfosqueix la pantalla del tot",
         dimScreenOnLidCloseCaption: "Enfosqueix la pantalla en tancar la tapa i en restaura la brillantor en obrir-la.",
+        sleepNowTitle: "Posa en repòs ara",
+        sleepNowCaption: "Posa el Mac en repòs immediatament i reprèn la sessió actual quan es reactiva.",
         scrollSection: "Desplaçament",
         invertMouseScroll: "Desplaçament invers",
         invertMouseScrollCaption: "Inverteix la direcció de la roda del ratolí.",
