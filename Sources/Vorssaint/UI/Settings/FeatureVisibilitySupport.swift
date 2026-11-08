@@ -424,7 +424,7 @@ extension AppFeature {
         case .notch: return FeatureSettingsDestination(.notch)
         case .notchCalendar: return FeatureSettingsDestination(notch: .module(.calendar))
         case .notchNotifications: return FeatureSettingsDestination(notch: .module(.notifications))
-        case .notchGestures: return FeatureSettingsDestination(notch: .behavior)
+        case .notchGestures, .notchFullscreenMenuBar: return FeatureSettingsDestination(notch: .behavior)
         case .notchTimer: return FeatureSettingsDestination(notch: .module(.timer))
         case .notchAccessories: return FeatureSettingsDestination(notch: .activity)
         case .notchLyrics, .notchQueue, .notchLiveEqualizer:
@@ -486,7 +486,7 @@ enum FeatureVisibilitySupport {
         case .superKey: return [.superKey]
         case .textSnippets: return [.textSnippets]
         case .screenshot: return [.screenshot, .screenRecorder, .screenOCR, .colorPicker]
-        case .notch: return [.notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories, .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchWatch, .notchMascot]
+        case .notch: return [.notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories, .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchWatch, .notchMascot, .notchFullscreenMenuBar]
         case .notchMascot: return [.notchMascot]
         case .radialMenu: return [.radialMenu]
         case .commandBar: return [.commandBar]
