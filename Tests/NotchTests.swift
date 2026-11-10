@@ -1225,6 +1225,79 @@ enum NotchTests {
         }
     }
 
+    /// A camera in a pill below the top edge keeps the hanging island's
+    /// layouts but is drawn as a capsule where macOS draws its own island.
+    /// The system still draws the camera's housing over every window at the
+    /// size of its island at rest, measured on a 1512 by 993 point display:
+    /// 109 by 33 points, 6.5 below the top edge. The closed capsule takes
+    /// exactly that place, so the housing reads as its edge.
+    private static func pillCameraContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 993)
+        let pill = NotchGeometry(screen: screen, safeAreaTop: 40, cameraWidth: 59, layout: .spacious, menuBarHeight: 45)
+        suite.expect(pill.isNotched && pill.hasPillCamera && !pill.floats && pill.floatingGap == 6.5,
+                     "a pill camera draws a capsule and keeps the layouts that leave a physical camera clear")
+        // The system's island at its widest closed reaches 63.5 points from
+        // the camera, and its housing is drawn over every window.
+        suite.expect(pill.cameraWidth / 2 > 63.5 && pill.cameraHeight == 46,
+                     "content keeps clear of the system's island, in a strip centred on it")
+        let bareSize = pill.restingSize(showsContent: false)
+        let bareBody = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: bareSize), gap: pill.floatingGap ?? 0)
+        suite.expect(bareBody.minY == 6.5 && bareBody.maxY == 39.5 && abs(bareBody.width - 109) < 1
+                     && abs(bareBody.midX - bareSize.width / 2) < 0.01,
+                     "the bare capsule takes the system's island at rest, around the camera")
+        suite.expect(pill.collapsed.width >= pill.cameraWidth && pill.restingSize(showsContent: true) == pill.collapsed,
+                     "a capsule showing something keeps its content clear of the system's island")
+        if let rest = pill.systemIslandRest, let gap = pill.floatingGap {
+            let resting = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: rest), gap: gap, rest: rest)
+            let showing = CGSize(width: rest.width + 40, height: rest.height)
+            let strip = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: showing), gap: gap, rest: rest)
+            let open = NotchLayout.capsuleBody(in: CGRect(x: 0, y: 0, width: 560, height: 400), gap: gap, rest: rest)
+            suite.expect(resting.minY == 6.5 && resting.maxY == 39.5 && strip.minY == 2 && strip.maxY == 44
+                         && open.minY == 2 && open.maxY == 398,
+                         "a capsule showing anything covers the system's island as that one grows, and open stays just clear of the top edge")
+            let tall = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: CGSize(width: rest.width, height: 400)),
+                                               gap: gap, rest: rest)
+            suite.expect(tall.minY == 2 && tall.maxY == 398,
+                         "opening taller at the system island's width keeps the same margins")
+            let between = NotchLayout.capsuleBody(in: CGRect(x: 0, y: 0, width: rest.width + 5, height: rest.height),
+                                                  gap: gap, rest: rest)
+            suite.expect(between.minY > strip.minY && between.minY < resting.minY,
+                         "sizes between rest and showing something blend the inset, so a resize never jumps")
+            for size in [rest, showing, CGSize(width: 560, height: 400)] {
+                let body = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: size), gap: gap, rest: rest)
+                let surface = NotchLayout.capsuleSurface(ofBody: body, gap: gap, rest: rest)
+                suite.expect(abs(surface.width - size.width) < 0.01 && abs(surface.height - size.height) < 0.01,
+                             "the surface read back from a drawn capsule is the one it was drawn for")
+            }
+        } else {
+            suite.expect(false, "a pill camera has a resting capsule to take")
+        }
+        let scaled = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1800, height: 1182), safeAreaTop: 34,
+                                   cameraWidth: 50, layout: .spacious, menuBarHeight: 38)
+        let scaledBody = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: scaled.restingSize(showsContent: false)),
+                                                 gap: scaled.floatingGap ?? 0)
+        suite.expect(scaled.hasPillCamera && abs(scaledBody.height - 33 * 34 / 40) < 0.01
+                     && abs(scaledBody.width - 109 * 34 / 40) < 1,
+                     "a smaller housing at another resolution scales the capsule with it")
+        let widened = NotchGeometry(screen: screen, safeAreaTop: 40, cameraWidth: 59, layout: .spacious, menuBarHeight: 45,
+                                    cameraFit: NotchCameraFit(width: 4, height: 0))
+        suite.expect(widened.restingSize(showsContent: false).width > pill.restingSize(showsContent: false).width,
+                     "the camera fit still widens the capsule by hand")
+        let fitted = NotchGeometry(screen: screen, safeAreaTop: 40, cameraWidth: 59, layout: .spacious, menuBarHeight: 45,
+                                   capsuleFit: NotchCapsuleFit(width: 40, height: 4, drop: 20))
+        suite.expect(fitted.restingSize(showsContent: false) == pill.restingSize(showsContent: false)
+                     && fitted.floatingDrop == 0,
+                     "a pill camera follows the camera fit, not the capsule fit meant for displays without one")
+        let notch = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 185, layout: .spacious, menuBarHeight: 32,
+                                  silhouette: .capsule)
+        suite.expect(notch.isNotched && !notch.hasPillCamera && notch.floatingGap == nil && notch.minimumSurfaceWidth == 0
+                     && notch.restingSize(showsContent: false) == CGSize(width: 185, height: 32),
+                     "a notch still hangs from the top edge at its own size")
+        let bare = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24, silhouette: .capsule)
+        suite.expect(!bare.hasPillCamera && bare.floats && bare.minimumSurfaceWidth == 0,
+                     "a display without a camera keeps its own floating capsule")
+    }
+
     private static func simulatedDisplayContracts(_ suite: TestSuite) {
         let screens = [CGRect(x: 0, y: 0, width: 1440, height: 900),
                        CGRect(x: -1920, y: -100, width: 1920, height: 1080),
@@ -2011,6 +2084,7 @@ enum NotchTests {
         noticeLayoutContracts(suite)
         simulatedMenuBoundsContracts(suite)
         simulatedDisplayContracts(suite)
+        pillCameraContracts(suite)
         menuSpaceReuseContracts(suite)
         statusItemDiscoveryContracts(suite)
         menuSpaceOverlapContracts(suite)

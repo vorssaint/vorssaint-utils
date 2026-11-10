@@ -19,7 +19,7 @@ enum NotchPresentationRefreshContract {
         static var shared = Accessibility()
         struct Accessibility { var accessibilityDisplayShouldReduceMotion = false }
     }
-    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, restingLevel = 3 }
+    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, restingLevel = 3, systemIslandLevel = 2 }
     enum NotificationCenter {
         enum Name { case notchMascotRestYields }
         static var `default` = Center()
@@ -145,6 +145,8 @@ enum NotchPresentationRefreshContract {
         }
         func setRestingGlass(_ enabled: Bool) {}
         func setPointerOver(_ over: Bool) {}
+        var coversSystemIsland = false
+        func setCoversSystemIsland(_ covers: Bool) { coversSystemIsland = covers }
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
                      revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {
@@ -176,6 +178,8 @@ enum NotchPresentationRefreshContract {
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
         let objectWillChange = ObservableObjectPublisher()
         var running = true, suspended = false
+        /// Around a pill camera, as the service decides it from its geometry.
+        var coversSystemIsland = false
         var mode = NotchTimerMode.timer
         var session = NotchTimerSession()
         var selected = NotchModule.timer
@@ -703,6 +707,21 @@ enum NotchPresentationRefreshContract {
         suite.expect(resting.panel?.level == NotchPanel.normalLevel && resting.panel?.ignoresMouseEvents == false,
                      "the expanded panel regains normal interaction over a hosted status item")
 
+        let pill = Service()
+        pill.coversSystemIsland = true
+        pill.refreshPresentation(animated: false)
+        suite.expect(pill.panel?.level == NotchPanel.systemIslandLevel && pill.windowHost?.coversSystemIsland == true,
+                     "around a pill camera the island joins the system island's Space and rises over it")
+        pill.coversSystemIsland = false
+        pill.refreshPresentation(animated: false)
+        suite.expect(pill.panel?.level == NotchPanel.normalLevel && pill.windowHost?.coversSystemIsland == false,
+                     "with no system island to cover, the island keeps the usual level and Space, as on any other Mac")
+        pill.geometry.compactSideRoom = 64
+        pill.expanded = false
+        pill.coversSystemIsland = true
+        pill.refreshPresentation(animated: false)
+        suite.expect(pill.panel?.level == NotchPanel.systemIslandLevel,
+                     "at rest the island stays over the system island rather than behind the status items")
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true
         suite.expect(!missionControl.acceptsSystemFeedback && !missionControl.acceptsUserInteraction
