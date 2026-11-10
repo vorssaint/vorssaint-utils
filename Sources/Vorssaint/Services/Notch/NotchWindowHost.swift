@@ -47,6 +47,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var restoringFromMissionControl = false
     var missionControlDidRestore: (() -> Void)?
     private let overlaySpace = NotchOverlaySpace()
+    private let systemIslandSpace = NotchSystemIslandSpace()
     private var concealedForFrameChange = false
     private var restoresKeyAfterFrameChange = false
     /// Ordered out so its frame can move to another display without the window
@@ -95,6 +96,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
         canvas.setFloatingGap(geometry.floatingGap)
+        canvas.systemIslandRest = geometry.systemIslandRest
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
@@ -283,6 +285,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setFloatingGap(geometry.floatingGap)
+        canvas.systemIslandRest = geometry.systemIslandRest
         hidesWhenSettled = hideWhenSettled
         if relocationHidden { panel.holdsWave = !hideWhenSettled }
         if hideWhenSettled {
@@ -359,7 +362,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // reveal at the screen edge, even when reopening at that same size.
         let previousWidth = revealing ? geometry.collapsed.width : canvas.bounds.width
         let previousPath = revealing
-            ? NotchShape(attached: true, radius: 0, floatingGap: geometry.floatingGap)
+            ? NotchShape(attached: true, radius: 0, floatingGap: geometry.floatingGap,
+                         systemIslandRest: geometry.systemIslandRest)
                 .path(in: CGRect(x: 0, y: 0, width: previousWidth, height: 0)).cgPath
             : canvas.visiblePath
         let sameScreen = geometry.screen == currentGeometry.screen
@@ -787,6 +791,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         canvas.setActivationArea(rect, title: title, willPress: willPress, activate: activate)
     }
 
+    /// Joins the Space the system draws its own island in, over it, or
+    /// leaves it, where native menus and dialogs order above the island.
+    func setCoversSystemIsland(_ covers: Bool) {
+        guard covers else { systemIslandSpace.leave(); return }
+        systemIslandSpace.join(panel, screen: currentGeometry.screen)
+    }
+
 #if VORSSAINT_DEVELOPMENT
     func probeOnNextLayout(_ action: @escaping () -> Void) {
         quickAccessContainer?.nextProbeLayout = action
@@ -883,6 +894,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         quickAccessContainer?.setHoverRects([])
         panel.orderOut(nil)
         panel.contentView = nil
+        systemIslandSpace.leave()
         overlaySpace?.close()
         frameProbe?.close()
         frameProbe = nil
@@ -1014,6 +1026,9 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     // the menu bar background. Open surfaces and notices sit above the items.
     static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+    /// Around a pill camera the island also joins the Space of the system's
+    /// own island, whose window sits at `normalLevel`; one above stays over it.
+    static let systemIslandLevel = NSWindow.Level(rawValue: normalLevel.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
     private(set) var shelfPresentationID = UUID()
     var acceptsKeyFocus = false {
@@ -1210,6 +1225,10 @@ private final class NotchCanvas: NSView {
     private var restingGlass = false
     /// Nil hangs the island from the top edge; a capsule floats this far inside it.
     private(set) var floatingGap: CGFloat?
+    /// Around a pill camera, the surface whose capsule takes the system's
+    /// island at rest. It only moves the inset sizes take, so changing it
+    /// leaves a running resize alone.
+    var systemIslandRest: CGSize?
     /// The size the silhouette's model path was drawn for.
     private var silhouetteSize = CGSize.zero
     private var outlineEnabled = false
@@ -1452,7 +1471,7 @@ private final class NotchCanvas: NSView {
     func surfaceSize(of path: CGPath) -> CGSize {
         let box = path.boundingBoxOfPath
         guard !box.isNull else { return .zero }
-        if let floatingGap { return NotchLayout.capsuleSurface(ofBody: box, gap: floatingGap) }
+        if let floatingGap { return NotchLayout.capsuleSurface(ofBody: box, gap: floatingGap, rest: systemIslandRest) }
         return CGSize(width: box.width, height: max(0, box.maxY))
     }
 
@@ -1514,7 +1533,7 @@ private final class NotchCanvas: NSView {
     func silhouettePath(for size: CGSize, offset: CGFloat = 0) -> CGPath {
         var translation = CGAffineTransform(translationX: islandX(size) + offset - silhouette.frame.minX, y: 0)
         let path = NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: size.height),
-                              floatingGap: floatingGap)
+                              floatingGap: floatingGap, systemIslandRest: systemIslandRest)
             .path(in: CGRect(origin: .zero, size: size)).cgPath
         return path.copy(using: &translation) ?? path
     }
