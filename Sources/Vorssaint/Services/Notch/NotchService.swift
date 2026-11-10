@@ -1065,6 +1065,13 @@ final class NotchService: ObservableObject {
     }
 
     var surfaceSize: CGSize {
+        // Around a pill camera every size still covers the system's island.
+        var size = naturalSurfaceSize
+        size.width = max(size.width, geometry.minimumSurfaceWidth)
+        return size
+    }
+
+    private var naturalSurfaceSize: CGSize {
         if let capsule = capsuleSurfaceSize { return capsule }
         if fullscreenCompact { return geometry.bareCutout }
         if captureControls != nil {
@@ -2924,6 +2931,10 @@ final class NotchService: ObservableObject {
             // A simulated cutout yields to the menu bar when it reappears in full screen.
             if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
                 panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
+            } else if coversSystemIsland {
+                // The system island stands where no status item can, so even at
+                // rest the island stays over it rather than behind the items.
+                panel?.setPresentationLevel(NotchPanel.systemIslandLevel)
             } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
                       resting == camera, hoverOpeningEnabled, displayHasMenuBar,
                       let displayID, let host = windowHost {
@@ -2979,6 +2990,8 @@ final class NotchService: ObservableObject {
             else { checkCameraHover() }
         }
         syncRestingMousePolicy()
+        // Once on its display, over the system's island there.
+        windowHost?.setCoversSystemIsland(coversSystemIsland)
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
         // actual bottom inset as the controls collapse or reopen.
@@ -4488,9 +4501,12 @@ final class NotchService: ObservableObject {
         }
         observe(distributed, Notification.Name("com.apple.screensaver.didstart")) { [weak self] in
             self?.updateSession { $0.screenSaverRunning = true }
+            self?.windowHost?.setCoversSystemIsland(false)
         }
         observe(distributed, Notification.Name("com.apple.screensaver.didstop")) { [weak self] in
             self?.updateSession { $0.screenSaverRunning = false }
+            guard let self else { return }
+            self.windowHost?.setCoversSystemIsland(self.coversSystemIsland)
         }
     }
 
@@ -4533,6 +4549,11 @@ final class NotchService: ObservableObject {
         let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }
         observers.append((center, token))
     }
+
+    /// Around a pill camera the island is drawn over the system's own while
+    /// it is shown. The system's Space also shows over a screen saver, so the
+    /// island leaves it for one; a lock takes the whole island down first.
+    private var coversSystemIsland: Bool { geometry.hasPillCamera && !session.screenSaverRunning }
 
     private func updateSession(_ change: (inout NotchSessionState) -> Void) {
         guard running else { return }

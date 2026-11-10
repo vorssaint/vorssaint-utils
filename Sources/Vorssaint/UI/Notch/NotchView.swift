@@ -761,6 +761,9 @@ struct NotchShape: Shape {
     /// A capsule floating this far inside the top and bottom of the rect,
     /// with its own corners, instead of the outline hanging from the edge.
     var floatingGap: CGFloat? = nil
+    /// Around a pill camera, the surface whose capsule takes the system's
+    /// island at rest; see `NotchLayout.capsuleInset`.
+    var systemIslandRest: CGSize? = nil
     var animatableData: CGFloat {
         get { radius }
         set { radius = newValue }
@@ -768,12 +771,15 @@ struct NotchShape: Shape {
 
     /// The island's outline at a surface of `height`, as its display draws it.
     static func island(height: CGFloat, geometry: NotchGeometry) -> NotchShape {
-        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height), floatingGap: geometry.floatingGap)
+        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height), floatingGap: geometry.floatingGap,
+                   systemIslandRest: geometry.systemIslandRest)
     }
 
     func path(in rect: CGRect) -> Path {
         guard attached else { return Path(roundedRect: rect, cornerRadius: radius) }
-        if let floatingGap { return Path(NotchLayout.capsulePath(in: rect, gap: floatingGap)) }
+        if let floatingGap {
+            return Path(NotchLayout.capsulePath(in: rect, gap: floatingGap, rest: systemIslandRest))
+        }
         let shoulder = NotchLayout.shoulder(height: rect.height)
         let bottom = min(radius, rect.height / 2, (rect.width - shoulder * 2) / 2)
         let tangent: CGFloat = 0.55228475
