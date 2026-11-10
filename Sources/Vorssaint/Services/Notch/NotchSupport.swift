@@ -438,6 +438,9 @@ enum NotchLayout {
     static let systemIslandReferenceHousing: CGFloat = 40
     static let systemIslandRestingSize = CGSize(width: 109, height: 33)
     static let systemIslandRestingTop: CGFloat = 6.5
+    /// How much the system's island grows on its right while an app records
+    /// from a microphone, for the orange privacy indicator.
+    static let systemIslandMicrophoneIndicator: CGFloat = 7
     /// The room content leaves around a pill camera. The system draws the
     /// housing of its island over every window, so content keeps clear of
     /// that island at its widest closed, with music and the microphone's
@@ -2334,6 +2337,10 @@ struct NotchGeometry: Equatable {
     /// The system's island at rest around a pill camera, which the closed
     /// capsule's body takes; zero everywhere else.
     private let systemIslandWidth: CGFloat
+    private let systemIslandScale: CGFloat
+    /// An app records from a microphone, so the system's island shows its
+    /// privacy indicator and reaches further right.
+    var systemIslandShowsMicrophone = false
     let layout: NotchSize
     let customWidth: CGFloat
     let customHeight: CGFloat
@@ -2389,6 +2396,7 @@ struct NotchGeometry: Equatable {
         // which follows the camera's housing at every resolution, and the
         // camera fit's width.
         let islandScale = hasPillCamera ? safeAreaTop / NotchLayout.systemIslandReferenceHousing : 0
+        systemIslandScale = islandScale
         systemIslandWidth = max(0, NotchLayout.systemIslandRestingSize.width * islandScale + fit.width)
         // A capsule replaces a simulated cutout. It is as wide as the
         // cutout of the bar it sits in with its usual margins, so a bar hidden
@@ -2448,8 +2456,17 @@ struct NotchGeometry: Equatable {
     /// points like the window around it.
     var minimumSurfaceWidth: CGFloat {
         guard systemIslandWidth > 0 else { return 0 }
-        return (systemIslandWidth + NotchLayout.shoulder(height: stripHeight) * 2).rounded(.up)
+        return (systemIslandWidth + systemIslandIndicatorWidth + NotchLayout.shoulder(height: stripHeight) * 2)
+            .rounded(.up)
     }
+
+    private var systemIslandIndicatorWidth: CGFloat {
+        systemIslandShowsMicrophone ? NotchLayout.systemIslandMicrophoneIndicator * systemIslandScale : 0
+    }
+
+    /// The bare island sits where the system's does: right of the camera by
+    /// half the privacy indicator the system's grows on that side.
+    var systemIslandShift: CGFloat { systemIslandIndicatorWidth / 2 }
 
     /// The surface whose capsule takes the system's island at rest exactly;
     /// nil without a pill camera.
