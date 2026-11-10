@@ -1102,7 +1102,10 @@ final class NotchService: ObservableObject {
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
         if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
-        return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
+        if let named = namedMusicWings { return (named.trailing - named.leading) / 2 }
+        // At the system island's own width, the island sits where that one
+        // does, its privacy indicator included.
+        return surfaceSize.width <= geometry.minimumSurfaceWidth ? geometry.systemIslandShift : 0
     }
 
     /// The open island around the Command Bar: the bar's width within the
@@ -1389,6 +1392,8 @@ final class NotchService: ObservableObject {
         NotchTimerService.shared.stop()
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
+        // Its listeners start with the first pill camera's geometry.
+        NotchMicrophoneActivity.shared.stop()
         let cancelCapture = captureControlsCancel
         endCaptureControls()
         cancelCapture?()
@@ -4178,7 +4183,7 @@ final class NotchService: ObservableObject {
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             cameraWidth = max(0, right.minX - left.maxX)
         } else { cameraWidth = 0 }
-        return NotchGeometry(screen: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
+        var geometry = NotchGeometry(screen: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                              cameraWidth: cameraWidth, physicalCameraX: screen.auxiliaryTopLeftArea?.maxX,
                              layout: NotchSize(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.notchSize) ?? "") ?? .spacious,
                              menuBarHeight: menuBarMeasurements.height(
@@ -4192,6 +4197,13 @@ final class NotchService: ObservableObject {
                              hideMenuBarGap: UserDefaults.standard.bool(forKey: DefaultsKey.notchHideMenuBarGap),
                              outline: UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled),
                              barEdge: 1 / max(1, screen.backingScaleFactor))
+        // Around a pill camera the bare island follows the system's, which
+        // grows for the microphone's privacy indicator.
+        if geometry.hasPillCamera {
+            NotchMicrophoneActivity.shared.start()
+            geometry.systemIslandShowsMicrophone = NotchMicrophoneActivity.shared.isActive
+        }
+        return geometry
     }
 
     private func updateFullscreenVisibility(displayID: CGDirectDisplayID) {
@@ -4347,6 +4359,11 @@ final class NotchService: ObservableObject {
             self?.updateSession { $0.locked = false; $0.screenSaverRunning = false }
             // It slept through the lock and wakes up glad to see you.
             self?.reactMascot(.wakeUp)
+        }
+        NotchMicrophoneActivity.shared.onChange = { [weak self] active in
+            guard let self, self.running, self.geometry.hasPillCamera else { return }
+            self.geometry.systemIslandShowsMicrophone = active
+            self.refreshPresentation()
         }
         observe(distributed, Notification.Name("com.apple.screensaver.didstart")) { [weak self] in
             self?.updateSession { $0.screenSaverRunning = true }

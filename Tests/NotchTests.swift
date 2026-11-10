@@ -1272,6 +1272,28 @@ enum NotchTests {
         } else {
             suite.expect(false, "a pill camera has a resting capsule to take")
         }
+        // While an app records from a microphone the system's island grows 7
+        // points on its right for the privacy indicator; the bare capsule
+        // follows it and keeps its left edge where it was.
+        var recording = pill
+        recording.systemIslandShowsMicrophone = true
+        let recordingSize = recording.restingSize(showsContent: false)
+        let recordingBody = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: recordingSize),
+                                                    gap: recording.floatingGap ?? 0)
+        suite.expect(pill.systemIslandShift == 0 && recording.systemIslandShift == 3.5
+                     && recording.minimumSurfaceWidth == pill.minimumSurfaceWidth + 7
+                     && recordingBody.minY == 6.5 && recordingBody.maxY == 39.5
+                     && abs(recordingBody.width - bareBody.width - 7) < 0.01
+                     && abs(recordingBody.midX - recordingSize.width / 2) < 0.01
+                     && abs((recording.systemIslandShift - recordingBody.width / 2) - -bareBody.width / 2) < 0.01,
+                     "the bare capsule grows on its right with the system's island for the microphone indicator")
+        if let rest = recording.systemIslandRest, let gap = recording.floatingGap {
+            let resting = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: rest), gap: gap, rest: rest)
+            suite.expect(rest.width == recording.minimumSurfaceWidth && resting.minY == 6.5 && resting.maxY == 39.5,
+                         "while recording, the capsule at the system island's width still takes its place exactly")
+        } else {
+            suite.expect(false, "a recording pill camera has a resting capsule to take")
+        }
         let scaled = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1800, height: 1182), safeAreaTop: 34,
                                    cameraWidth: 50, layout: .spacious, menuBarHeight: 38)
         let scaledBody = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: scaled.restingSize(showsContent: false)),
