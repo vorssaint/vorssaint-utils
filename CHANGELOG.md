@@ -18,6 +18,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Click between two points on a fan curve to add a point, then drag it to adjust the temperature and speed. Thanks to @emreertunc.
 - Choose Install all during setup to select every feature your Mac supports. You can change individual selections before continuing. Thanks to @xandev641.
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
+- Give the dictation key (F5) and the Do Not Disturb key (F6) another job: mute or unmute the microphone, or put the Mac to sleep. Each key is its own switch, off until you turn it on. F6 beeps instead of staying silent when sleep is disabled on the Mac.
 
 ### Changed
 - Click a reading in a combined menu bar item to see its details. Click another reading to switch, or the same one again to close it. Thanks to @wiggly-sheets.
