@@ -1110,7 +1110,10 @@ final class NotchService: ObservableObject {
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
         if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
-        return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
+        if let named = namedMusicWings { return (named.trailing - named.leading) / 2 }
+        // At the system island's own width, the island sits where that one
+        // does, its privacy indicator included.
+        return surfaceSize.width <= geometry.minimumSurfaceWidth ? geometry.systemIslandShift : 0
     }
 
     /// The open island around the Command Bar: the bar's width within the
@@ -1397,6 +1400,7 @@ final class NotchService: ObservableObject {
         NotchTimerService.shared.stop()
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
+        NotchMicrophoneActivity.shared.stop()
         let cancelCapture = captureControlsCancel
         endCaptureControls()
         cancelCapture?()
@@ -2932,8 +2936,8 @@ final class NotchService: ObservableObject {
             if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
                 panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
             } else if coversSystemIsland {
-                // The system island stands where no status item can, so even at
-                // rest the island stays over it rather than behind the items.
+                // The system's island stands over the status items, so the
+                // island covering it stays above them even at rest.
                 panel?.setPresentationLevel(NotchPanel.systemIslandLevel)
             } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
                       resting == camera, hoverOpeningEnabled, displayHasMenuBar,
@@ -4278,6 +4282,10 @@ final class NotchService: ObservableObject {
         let screen = screens[index]
         displayID = screen.notchDisplayID
         var next = baseGeometry(for: screen)
+        // Around a pill camera the bare island follows the system's, which
+        // grows for the microphone's privacy indicator.
+        if next.hasPillCamera { NotchMicrophoneActivity.shared.start() } else { NotchMicrophoneActivity.shared.stop() }
+        next.systemIslandShowsMicrophone = NotchMicrophoneActivity.shared.isActive
         let sameMenuBar = next.hasSameMenuBar(as: geometry)
         if sameMenuBar { next.compactSideRoom = geometry.compactSideRoom }
         let access = NotchQuickAccessConfiguration.current()
@@ -4498,6 +4506,12 @@ final class NotchService: ObservableObject {
             self?.updateSession { $0.locked = false; $0.screenSaverRunning = false }
             // It slept through the lock and wakes up glad to see you.
             self?.reactMascot(.wakeUp)
+        }
+        NotchMicrophoneActivity.shared.onChange = { [weak self] active in
+            // A suspended island reads it again as its display comes back.
+            guard let self, self.running, !self.suspended else { return }
+            self.geometry.systemIslandShowsMicrophone = active
+            self.refreshPresentation()
         }
         observe(distributed, Notification.Name("com.apple.screensaver.didstart")) { [weak self] in
             self?.updateSession { $0.screenSaverRunning = true }
