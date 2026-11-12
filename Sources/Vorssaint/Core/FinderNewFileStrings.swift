@@ -397,5 +397,29 @@ struct FinderNewFileStrings {
             templateHelp: "選擇不超過 64 MB 的一般檔案。範本副本儲存在此 Mac；未選擇範本時建立空白檔案。",
             invalidItem: "請輸入選單名稱及有效的檔案名稱與副檔名。"
         ),
+        "id": .init(
+            title: "File baru",
+            description: "Buat dokumen kosong dari menu konteks Finder. File yang sudah ada tidak pernah ditimpa.",
+            enable: "Aktifkan File baru",
+            manage: "Kelola ekstensi Finder",
+            extensionName: "Ekstensi Finder",
+            extensionEnabled: "Aktif",
+            extensionDisabled: "Belum aktif",
+            extensionHelp: "Aktifkan ekstensi Finder app ini di Pengaturan Sistem untuk menampilkan File baru di menu konteks Finder.",
+            cancel: "Batal",
+            error: "Gagal membuat file",
+            text: "Dokumen teks",
+            page: "Finder",
+            customTitle: "Dokumen kustom",
+            addItem: "Tambah dokumen",
+            menuName: "Nama di menu",
+            fileName: "Nama file",
+            suffixLabel: "Ekstensi",
+            templateLabel: "Template",
+            emptyTemplate: "File kosong",
+            defaultContent: "Konten default",
+            templateHelp: "Pilih file biasa maksimal 64 MB. Salinan pribadinya disimpan di Mac ini. Tanpa template, file kosong yang dibuat.",
+            invalidItem: "Masukkan nama di menu serta nama file dan ekstensi yang valid."
+        ),
     ]
 }
