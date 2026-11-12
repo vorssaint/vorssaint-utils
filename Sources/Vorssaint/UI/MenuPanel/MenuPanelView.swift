@@ -73,6 +73,7 @@ struct MenuPanelView: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(DefaultsKey.monitorShowMixer) private var showMixer = true
+    @AppStorage(DefaultsKey.panelShowAudioPriority) private var showAudioPriority = true
     @AppStorage(DefaultsKey.monitorShowSystem) private var showSystem = true
     @AppStorage(DefaultsKey.monitorShowNetwork) private var showNetwork = true
     @AppStorage(DefaultsKey.monitorShowDisk) private var showDisk = true
@@ -295,6 +296,7 @@ struct MenuPanelView: View {
         case .keepAwake: return 250
         case .brightness: return 140
         case .mixer: return 250
+        case .audioPriority: return 380
         case .system: return 460
         case .network: return 190
         case .disk: return 360
@@ -326,7 +328,8 @@ struct MenuPanelView: View {
         switch id {
         case .keepAwake: KeepAwakeCard(collapsible: collapsible)
         case .brightness: if showBrightness { BrightnessSection(collapsible: collapsible) }
-        case .mixer: if showMixer { mixerOrPrioritySection(collapsible: collapsible) }
+        case .mixer: if showMixer { MixerSection(collapsible: collapsible) }
+        case .audioPriority: if showAudioPriority { AudioPrioritySection(collapsible: collapsible) }
         case .system:
             if showSystem {
                 SystemSection(collapsible: collapsible) {
@@ -350,20 +353,10 @@ struct MenuPanelView: View {
         }
     }
 
-    /// Shows the full mixer when installed, or the priority lists on their own.
-    @ViewBuilder
-    private func mixerOrPrioritySection(collapsible: Bool) -> some View {
-        if AppFeature.mixer.isAvailable {
-            MixerSection(collapsible: collapsible)
-        } else {
-            AudioPrioritySection(collapsible: collapsible)
-        }
-    }
-
     /// The rule lives in PanelLayout; reading the @AppStorage values here is
     /// what keeps the tabs refreshing when Settings flips one of them.
     private func isSectionVisible(_ id: PanelSectionID) -> Bool {
-        _ = (showKeepAwake, showBrightness, brightnessEnabled, showMixer, showSystem, showNetwork,
+        _ = (showKeepAwake, showBrightness, brightnessEnabled, showMixer, showAudioPriority, showSystem, showNetwork,
              showDisk, showPower, showFanControl, showUtilities, showControls, showToggles, showWallpaper)
         return PanelLayout.isVisibleInPanel(id)
     }
