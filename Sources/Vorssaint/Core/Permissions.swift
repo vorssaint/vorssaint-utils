@@ -252,7 +252,9 @@ final class Permissions: ObservableObject {
 
     /// Several feature switches call this unconditionally. A partial grant
     /// is a valid choice, not an invitation to prompt for more on every toggle.
-    func requestAccessibility() {
+    /// A feature can pass its own reason so the guide says why that feature
+    /// needs the grant.
+    func requestAccessibility(reason: String? = nil) {
         guard !AXIsProcessTrusted() else {
             refreshActivePermissions()
             return
@@ -260,7 +262,7 @@ final class Permissions: ObservableObject {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         let trusted = AXIsProcessTrustedWithOptions(options)
         refreshActivePermissions()
-        if !trusted { PermissionGuideOverlay.shared.show(for: .accessibility) }
+        if !trusted { PermissionGuideOverlay.shared.show(for: .accessibility, reason: reason) }
     }
 
     /// Shows the system Screen Recording prompt (once per TCC reset) and
