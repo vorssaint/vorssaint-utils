@@ -246,6 +246,7 @@ enum SettingsDirectory {
         let notchEditor = FeatureStrings.notchEditor(language)
         let notchMusic = FeatureStrings.notchMusicExtras(language)
         let notchCalendar = FeatureStrings.notchCalendar(language)
+        let menuBarCalendar = FeatureStrings.menuBarCalendar(language)
         let notchAgents = FeatureStrings.notchAgents(language)
         let notchLowBattery = NotchLowBatteryStrings.localized(language)
         var liquidGlass: [String] = []
@@ -318,7 +319,13 @@ enum SettingsDirectory {
                                        keywords: [s.launchAtLogin, s.languageLabel,
                                                   FeatureStrings.appearance(language).label,
                                                   FeatureStrings.appearance(language).dark,
-                                                  FeatureStrings.feedback(language).sectionTitle] + liquidGlass,
+                                                  FeatureStrings.feedback(language).sectionTitle,
+                                                  menuBarCalendar.title, menuBarCalendar.format,
+                                                  menuBarCalendar.time, menuBarCalendar.date,
+                                                  menuBarCalendar.dateAndTime, menuBarCalendar.weekdayDate,
+                                                  menuBarCalendar.weekdayDateAndTime, menuBarCalendar.customFormat,
+                                                  menuBarCalendar.showSeconds, menuBarCalendar.showNextEvent,
+                                                  menuBarCalendar.showIcon, menuBarCalendar.weekNumbers] + liquidGlass,
                                        // The first title of each feature places its sidebar row,
                                        // so these follow the sidebar's order.
                                        featureKeywords: [
