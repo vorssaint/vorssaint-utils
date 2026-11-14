@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import EventKit
+import SwiftUI
+
+/// The click-open panel: month grid, selected-day agenda, and a way back to
+/// Calendar.app. Native light and dark colors, unlike the island's white UI.
+struct MenuBarCalendarView: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var permissions = Permissions.shared
+    @ObservedObject private var calendar = MenuBarCalendarService.shared
+    @AppStorage(DefaultsKey.menuBarCalendarWeekNumbers) private var weekNumbers = false
+
+    @State private var focus = Date()
+    @State private var selectedDay = Date()
+
+    private var text: MenuBarCalendarStrings { FeatureStrings.menuBarCalendar(l10n.language) }
+    private var calendarText: NotchCalendarStrings { FeatureStrings.notchCalendar(l10n.language) }
+
+    var body: some View {
+        Group {
+            if permissions.calendarAccess == .fullAccess {
+                calendarBody
+            } else {
+                permissionCard
+            }
+        }
+        .frame(width: 350, height: 500)
+        .environment(\.locale, l10n.language.formattingLocale())
+        .onAppear {
+            focus = Date()
+            selectedDay = Date()
+            calendar.load(month: focus)
+        }
+        .onChange(of: focus) { _, month in
+            calendar.load(month: month)
+        }
+    }
+
+    private var calendarBody: some View {
+        VStack(spacing: 0) {
+            header
+            weekdayHeader
+            monthGrid
+            Divider()
+            agenda
+            Divider()
+            footer
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button { shiftMonth(-1) } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.plain)
+            .help(calendarText.previousMonth)
+
+            Text(focus.formatted(.dateTime.month(.wide).year()
+                                    .locale(l10n.language.formattingLocale())))
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+
+            Button { shiftMonth(1) } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.plain)
+            .help(calendarText.nextMonth)
+
+            Button { selectToday() } label: {
+                Image(systemName: "circle.circle")
+            }
+            .buttonStyle(.plain)
+            .help(calendarText.today)
+
+            Button { openSettings() } label: {
+                Image(systemName: "gearshape")
+            }
+            .buttonStyle(.plain)
+            .help(text.title)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var weekdayHeader: some View {
+        HStack(spacing: 0) {
+            if weekNumbers {
+                Text("")
+                    .frame(width: 22)
+            }
+            ForEach(weekdaySymbols, id: \.self) { symbol in
+                Text(symbol)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 4)
+    }
+
+    private var monthGrid: some View {
+        let days = NotchCalendarSupport.monthDays(containing: focus)
+        return VStack(spacing: 2) {
+            ForEach(0..<6, id: \.self) { row in
+                HStack(spacing: 2) {
+                    if weekNumbers, days.count == 42 {
+                        Text(String(NotchCalendarSupport.weekNumber(of: days[row * 7])))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 22)
+                    }
+                    ForEach(0..<7, id: \.self) { column in
+                        let index = row * 7 + column
+                        if index < days.count {
+                            dayCell(days[index])
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+
+    private func dayCell(_ day: Date) -> some View {
+        let events = NotchCalendarSupport.events(calendar.events, on: day)
+        return Button { select(day) } label: {
+            MenuBarCalendarDayCell(
+                day: day, focus: focus, selected: selectedDay, now: Date(),
+                colors: events.prefix(3).map(\.color))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+        .accessibilityValue(events.isEmpty ? "" : calendarText.hasEvents)
+    }
+
+    private var agenda: some View {
+        let events = NotchCalendarSupport.events(calendar.events, on: selectedDay)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(dayTitle)
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if calendar.loading { ProgressView().controlSize(.small) }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+
+            if events.isEmpty {
+                Text(calendarText.emptyDay)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(events) { event in
+                            eventRow(event)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                }
+            }
+        }
+    }
+
+    private func eventRow(_ event: NotchCalendarEvent) -> some View {
+        Button { openCalendar(showing: event) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(event.color.color)
+                    .frame(width: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.title.isEmpty ? calendarText.untitled : event.title)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(2)
+                    Text(timeText(event))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 6) {
+                        Text(event.calendar).lineLimit(1)
+                        if !event.location.isEmpty {
+                            Text("·")
+                            Label(event.location, systemImage: "mappin")
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help(calendarText.openCalendar)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            if let next = NotchCalendarSupport.next(calendar.events, now: Date()) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(calendarText.next)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text(next.title.isEmpty ? calendarText.untitled : next.title)
+                        .font(.caption.weight(.medium))
+                        .lineLimit(1)
+                    Text(NotchCalendarSupport.tileStartText(
+                        next.start, now: Date(),
+                        locale: l10n.language.formattingLocale()))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text(calendarText.empty)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(calendarText.openCalendar) { openCalendar() }
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var permissionCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "calendar")
+                .font(.system(size: 34))
+                .foregroundStyle(.secondary)
+            Text(text.title).font(.headline)
+            Text(permissionCopy)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            if permissions.calendarAccess == .denied || permissions.calendarAccess == .restricted
+                || permissions.calendarAccess == .writeOnly {
+                Button(calendarText.settings) { permissions.openCalendarSettings() }
+            } else {
+                Button(calendarText.allow) { permissions.requestCalendar() }
+                    .disabled(permissions.requestingCalendar)
+            }
+            if permissions.requestingCalendar { ProgressView().controlSize(.small) }
+            if permissions.calendarRequestFailed {
+                Text(calendarText.requestFailed)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+            Button(calendarText.openCalendar) { openCalendar() }
+                .buttonStyle(.link)
+        }
+        .padding(24)
+    }
+
+    private var permissionCopy: String {
+        switch permissions.calendarAccess {
+        case .denied, .restricted, .writeOnly: return calendarText.denied
+        default: return calendarText.permission
+        }
+    }
+
+    private var weekdaySymbols: [String] {
+        let formatter = DateFormatter()
+        formatter.locale = l10n.language.formattingLocale()
+        let symbols = formatter.shortWeekdaySymbols ?? Calendar.current.shortWeekdaySymbols
+        let offset = max(0, Calendar.current.firstWeekday - 1)
+        return Array(symbols[offset...] + symbols[..<offset])
+    }
+
+    private var dayTitle: String {
+        if Calendar.current.isDateInToday(selectedDay) { return calendarText.today }
+        return selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day()
+                                        .locale(l10n.language.formattingLocale()))
+    }
+
+    private func timeText(_ event: NotchCalendarEvent) -> String {
+        guard !event.allDay else { return calendarText.allDay }
+        let locale = l10n.language.formattingLocale()
+        let start = event.start.formatted(.dateTime.hour().minute().locale(locale))
+        let end = event.end.formatted(.dateTime.hour().minute().locale(locale))
+        return "\(start)–\(end)"
+    }
+
+    private func shiftMonth(_ delta: Int) {
+        guard let start = Calendar.current.dateInterval(of: .month, for: focus)?.start,
+              let month = Calendar.current.date(byAdding: .month, value: delta, to: start) else {
+            return
+        }
+        focus = month
+        selectedDay = month
+    }
+
+    private func selectToday() {
+        let now = Date()
+        focus = now
+        selectedDay = now
+    }
+
+    private func select(_ day: Date) {
+        selectedDay = day
+        if !Calendar.current.isDate(day, equalTo: focus, toGranularity: .month) {
+            focus = day
+        }
+    }
+
+    private func openSettings() {
+        SettingsRouter.shared.request(FeatureSettingsDestination(
+            .general, sectionAnchor: .panelConfiguration))
+        (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
+    }
+
+    private func openCalendar(showing event: NotchCalendarEvent? = nil) {
+        guard let application = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "com.apple.iCal") else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        if let url = event.flatMap({ NotchCalendarSupport.eventURL($0) }) {
+            NSWorkspace.shared.open([url], withApplicationAt: application,
+                                    configuration: configuration)
+        } else {
+            NSWorkspace.shared.openApplication(at: application, configuration: configuration)
+        }
+    }
+}
+
+private struct MenuBarCalendarDayCell: View {
+    let day: Date
+    let focus: Date
+    let selected: Date
+    let now: Date
+    let colors: [NotchCalendarColor]
+
+    private var isToday: Bool { Calendar.current.isDate(day, inSameDayAs: now) }
+    private var isSelected: Bool { Calendar.current.isDate(day, inSameDayAs: selected) }
+    private var isInMonth: Bool { Calendar.current.isDate(day, equalTo: focus, toGranularity: .month) }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(day, format: .dateTime.day())
+                .font(.caption.weight(isToday ? .bold : .regular))
+                .foregroundStyle(isSelected ? Color.white
+                                 : (isInMonth ? Color.primary : Color.secondary))
+                .frame(width: 24, height: 24)
+                .background {
+                    if isSelected {
+                        Circle().fill(Color.accentColor)
+                    } else if isToday {
+                        Circle().stroke(Color.accentColor, lineWidth: 1)
+                    }
+                }
+            HStack(spacing: 2) {
+                ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
+                    Circle().fill(color.color).frame(width: 3.5, height: 3.5)
+                }
+            }
+            .frame(height: 4)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+}
