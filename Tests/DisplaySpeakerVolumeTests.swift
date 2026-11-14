@@ -184,6 +184,7 @@ enum DisplaySpeakerVolumeTests {
         func syncKeyTap() {}
         func syncKeyboardBrightnessHotkeys() {}
         func syncDisplayBrightnessHotkeys() {}
+        func syncMonitorInputHotkey() {}
         func installAudioOutputObserver() { audioOutputListener = true }
         func removeAudioOutputObserver() {
             guard audioOutputListener != nil else { return }
