@@ -24,3 +24,7 @@ CLAUDE.md
 *.xcodeproj
 xcuserdata/
 .swiftpm/
+
+# opencode 本地配置
+.opencode/
+

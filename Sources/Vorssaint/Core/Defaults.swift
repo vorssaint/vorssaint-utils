@@ -2026,7 +2026,7 @@ enum Defaults {
         DefaultsKey.screenshotFileNamePattern: "",
         DefaultsKey.screenshotFileNumberStart: 1,
         DefaultsKey.screenshotFileNumberNext: 1,
-        DefaultsKey.screenshotDefaultAction: "",
+        DefaultsKey.screenshotDefaultAction: ScreenshotDefaultAction.edit.rawValue,
         DefaultsKey.screenshotIncludePointer: false,
         DefaultsKey.screenshotShowLastRegion: true,
         DefaultsKey.screenshotHighlightWindows: true,

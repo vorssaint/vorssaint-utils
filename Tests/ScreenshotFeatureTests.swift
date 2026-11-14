@@ -927,6 +927,10 @@ enum ScreenshotFeatureTests {
                 && ScreenshotDefaultAction(rawValue: "saveAndCopy") == .saveAndCopy
                 && ScreenshotDefaultAction(rawValue: "bogus") == nil,
                "after-capture actions decode from their stored raw values")
+        suite.expect(ScreenshotDefaultAction(
+                rawValue: Defaults.registeredDefaults[DefaultsKey.screenshotDefaultAction] as? String ?? "")
+                == ScreenshotDefaultAction.edit,
+               "a setup that never chose an after-capture action opens the editor")
         suite.expect(ScreenshotDefaultAction.allCases.filter(\.copiesToClipboard)
                 == [.saveAndCopy, .copy],
                "only Copy and Save and copy put the capture on the clipboard")
