@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
 - Copy a screenshot directly from Recent Captures. Thanks to @JoSsArNaUd.
 - Choose which apps show window previews in the Dock. You can include or exclude the apps on your list. Thanks to @ywu73 and @pengpoom.
 - You can turn off the pop-up after copying text from the screen. QR codes and empty results still show feedback. Thanks to @ywu73 and @EliezerDimbert.
+- Switch a monitor's input from the keyboard, for example from DisplayPort to HDMI. Turn on Switch monitor input in Displays settings, then press the shortcut (⌃⌥⌘X by default) with the pointer on the monitor. Only monitors that accept an input change from the computer respond, and Displays settings lists them with a menu of their inputs.
 
 ### Changed
 - Clicking a reading in the combined menu bar item opens the panel again, so the panel stays within reach when the app icon is hidden. To open a reading's details instead, turn on “Click a metric to open its details” in Monitor settings. Thanks to @Memphizzz, @Valexander7 and @meng-zui.
