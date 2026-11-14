@@ -195,7 +195,7 @@ extension AppFeature {
         case .notchLiveEqualizer: return "waveform"
         case .notchDownloads: return "arrow.down.circle"
         case .notchNotifications: return "bell"
-        case .notchCalendar: return "calendar"
+        case .notchCalendar: return "calendar.badge.clock"
         case .notchAgents: return "sparkles"
         case .notchWatch: return "eye"
         case .notchMascot: return "face.smiling"

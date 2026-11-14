@@ -2413,9 +2413,10 @@ enum FeatureCatalogTests {
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
                     .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
-                    .panelConfiguration,
+                    .panelConfiguration, .menuBarCalendar,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
+                && SettingsSectionAnchor.menuBarCalendar.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
                 && SettingsSectionAnchor.monitorAlerts.page == .monitor,

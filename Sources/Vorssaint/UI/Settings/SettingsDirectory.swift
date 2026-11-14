@@ -195,11 +195,24 @@ enum SettingsDirectory {
                                    terms: item.terms)
             }
         let hub = FeatureStrings.hub(language)
+        let menuBarCalendar = FeatureStrings.menuBarCalendar(language)
         let featureItems = SettingsSearchSupport.featureItems(language: language) { feature in
             feature.hubTitle(s, hub: hub, language: language)
         }
         var items = SettingsSearchSupport.combinedItems(pageItems: pageItems,
                                                         featureItems: featureItems)
+        items.append(SettingsSearchItem(
+            id: .setting(.menuBarCalendar),
+            destination: FeatureSettingsDestination(
+                .general, sectionAnchor: .menuBarCalendar),
+            title: menuBarCalendar.title, icon: "calendar.badge.clock",
+            keywords: [menuBarCalendar.display, menuBarCalendar.format,
+                       menuBarCalendar.customFormat, menuBarCalendar.time,
+                       menuBarCalendar.date, menuBarCalendar.dateAndTime,
+                       menuBarCalendar.weekdayDate, menuBarCalendar.weekdayDateAndTime,
+                       menuBarCalendar.showSeconds, menuBarCalendar.showNextEvent,
+                       menuBarCalendar.showIcon, menuBarCalendar.weekNumbers],
+            feature: .notchCalendar))
         items.append(SettingsSearchItem(
             id: .setting(.panelConfiguration),
             destination: FeatureSettingsDestination(

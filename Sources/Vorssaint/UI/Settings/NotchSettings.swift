@@ -472,6 +472,13 @@ struct NotchSettings: View {
                 Button(calendar.allow, action: permissions.requestCalendar).disabled(permissions.requestingCalendar)
                 Button(calendar.settings, action: permissions.openCalendarSettings)
             }
+            Button {
+                SettingsRouter.shared.request(FeatureSettingsDestination(
+                    .general, sectionAnchor: .menuBarCalendar))
+            } label: {
+                Label(FeatureStrings.menuBarCalendar(l10n.language).title,
+                      systemImage: "menubar.rectangle")
+            }
             Divider()
             switchRow("calendar.badge.clock", calendar.countdown, caption: calendar.countdownHint,
                       isOn: $calendarCountdown)
