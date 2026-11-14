@@ -451,6 +451,15 @@ enum DefaultsKey {
     static let menuBarLabelStyle = "menuBarLabelStyle"     // compact | classic
     static let menuBarMemoryStyle = "menuBarMemoryStyle"   // dot | percent | both
     static let menuBarDiskStyle = "menuBarDiskStyle"       // percent | free | used
+    // Menu bar calendar — an independent date/time item (opt-in).
+    static let menuBarCalendarEnabled = "menuBarCalendarEnabled"
+    static let menuBarCalendarStyle = "menuBarCalendarStyle"
+    static let menuBarCalendarCustomFormat = "menuBarCalendarCustomFormat"
+    static let menuBarCalendarShowsSeconds = "menuBarCalendarShowsSeconds"
+    static let menuBarCalendarShowsNextEvent = "menuBarCalendarShowsNextEvent"
+    static let menuBarCalendarShowsIcon = "menuBarCalendarShowsIcon"
+    static let menuBarCalendarWeekNumbers = "menuBarCalendarWeekNumbers"
+    static let menuBarCalendarExcluded = "menuBarCalendarExcluded"
     static let monitorMemoryMetric = "monitorMemoryMetric" // used | app
     static let monitorInterval = "monitorIntervalSeconds"  // sampling cadence: 1/2/5
     static let temperatureUnit = "temperatureUnit"          // celsius | fahrenheit
@@ -1759,6 +1768,14 @@ enum Defaults {
         DefaultsKey.menuBarLabelStyle: "compact",
         DefaultsKey.menuBarMemoryStyle: "percent",
         DefaultsKey.menuBarDiskStyle: "percent",
+        DefaultsKey.menuBarCalendarEnabled: false,
+        DefaultsKey.menuBarCalendarStyle: MenuBarCalendarStyle.dateAndTime.rawValue,
+        DefaultsKey.menuBarCalendarCustomFormat: "",
+        DefaultsKey.menuBarCalendarShowsSeconds: false,
+        DefaultsKey.menuBarCalendarShowsNextEvent: true,
+        DefaultsKey.menuBarCalendarShowsIcon: false,
+        DefaultsKey.menuBarCalendarWeekNumbers: false,
+        DefaultsKey.menuBarCalendarExcluded: [String](),
         DefaultsKey.monitorMemoryMetric: "used",
         DefaultsKey.monitorShowSystem: true,
         DefaultsKey.monitorShowNetwork: true,
