@@ -29,6 +29,13 @@ struct MenuBarCalendarSettings: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            Button {
+                SettingsRouter.shared.request(
+                    FeatureSettingsDestination(notch: .module(.calendar)))
+            } label: {
+                Label(text.islandCalendar, systemImage: "rectangle.topthird.inset.filled")
+            }
+            .help(text.islandCalendar)
             Picker(text.format, selection: $styleRaw) {
                 ForEach(MenuBarCalendarStyle.allCases) { option in
                     Text(option.title(text)).tag(option.rawValue)
