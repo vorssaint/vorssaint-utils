@@ -285,6 +285,7 @@ struct MetricsTests {
                 suite.mark("WallpaperThumbnailTests"); WallpaperThumbnailTests.run(suite)
             }),
             ("weather", { WeatherTests.run(suite) }),
+            ("agent-input", { AgentInputContract.run(suite) }),
             ("emoji", { CommandBarEmojiContract.run(suite) }),
         ]
         var selected = Set<String>()
