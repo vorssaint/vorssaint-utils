@@ -239,6 +239,12 @@ final class BrightnessService: ObservableObject {
     /// The level and unmute are separate DDC writes. A newer slider request
     /// inherits the unfinished unmute only on this physical connection.
     private var pendingSpeakerUnmutes: [String: UInt64] = [:]
+    /// The level each monitor's speakers were last known to have, so the next
+    /// key does not have to read it first. Under stateLock.
+    private var speakerBeliefs: [String: BrightnessSupport.SpeakerBelief] = [:]
+    /// Speaker transactions finished so far. Main thread only. A read waiting
+    /// for the keys to go quiet gives way once another transaction finishes.
+    private var speakerTransactions: UInt64 = 0
     private struct PendingAudio {
         let target: BrightnessSupport.SpeakerTarget
         let change: BrightnessSupport.SpeakerChange
@@ -707,6 +713,7 @@ final class BrightnessService: ObservableObject {
         routes = [:]
         pendingLevels = [:]
         speakerLevelRevisions.removeAll()
+        speakerBeliefs.removeAll()
         scannedAudio = false
         audioScanQueued = nil
         writeSequence = 0
@@ -2699,6 +2706,7 @@ final class BrightnessService: ObservableObject {
             let connectedPaths = Set(newAudioRoutes.values.map(\.path))
             speakerLevelRevisions = speakerLevelRevisions.filter { connectedPaths.contains($0.key) }
             pendingSpeakerUnmutes = pendingSpeakerUnmutes.filter { connectedPaths.contains($0.key) }
+            speakerBeliefs = speakerBeliefs.filter { connectedPaths.contains($0.key) }
             scannedAudio = probesAudio
             audioScanQueued = nil
             recordDiscoveredTopology(online: seenTopology, active: activeTopology,
@@ -3244,6 +3252,7 @@ final class BrightnessService: ObservableObject {
         audioLifetime &+= 1
         audioRoutes.removeAll()
         speakerSliderIntents.removeAll()
+        speakerBeliefs.removeAll()
     }
 
     private func suspendSpeakerRoutes() {
@@ -3276,9 +3285,29 @@ final class BrightnessService: ObservableObject {
                                             confirmation: confirmation)
                 }
                 pending.completion(current && result?.accepted == true)
+                self.speakerTransactions &+= 1
+                if current, result != nil { self.scheduleSpeakerVerification(for: pending.target) }
                 self.audioWriteInFlight = false
                 self.drainPendingAudio()
             }
+        }
+    }
+
+    /// A level written without a reading before it is confirmed once the keys
+    /// go quiet: one read, which publishes what the monitor really took. A key
+    /// pressed meanwhile starts a transaction of its own and takes its place.
+    private func scheduleSpeakerVerification(for target: BrightnessSupport.SpeakerTarget) {
+        guard stateLock.withLock({ speakerBeliefs[target.path]?.predicted == true }) else { return }
+        let transactions = speakerTransactions
+        DispatchQueue.main.asyncAfter(deadline: .now() + BrightnessSupport.speakerVerifyDelay) { [weak self] in
+            guard let self, self.speakerTransactions == transactions,
+                  !self.audioWriteInFlight, self.pendingAudio.isEmpty else { return }
+            let panel = BrightnessSupport.SpeakerTarget(displayID: target.displayID, path: target.path,
+                                                       connectionGeneration: target.connectionGeneration)
+            guard self.acceptsSpeakerTarget(panel, requiresKeys: false) else { return }
+            self.pendingAudio.append(PendingAudio(target: panel, change: .verification, requiresKeys: false,
+                                                  levelRevision: nil, sliderFeedback: nil, completion: { _ in }))
+            self.drainPendingAudio()
         }
     }
 
@@ -3336,6 +3365,32 @@ final class BrightnessService: ObservableObject {
         var needsUnmute = pendingSpeakerUnmutes[target.path] == target.connectionGeneration
         var confirmedZeroUnmute = knownZeroUnmute
         let keySettings = pending.requiresKeys ? monitorVolumeKeySettings : MonitorVolumeKeySettings()
+        let generation = target.connectionGeneration
+        let panel = BrightnessSupport.SpeakerTarget(displayID: id, path: target.path, connectionGeneration: generation)
+        // Every exchange with a monitor's speakers is slow, so a level seen
+        // moments ago is stepped from as it stands: one write, no read before
+        // it and none after it. The read that confirms it follows once the keys
+        // go quiet, and a refused write leaves nothing to step from. A slider
+        // write keeps the full transaction, whose readback is what confirms it
+        // for the feedback, as does a monitor still owed an unmute.
+        if pending.sliderFeedback == nil, !needsUnmute, let belief = stateLock.withLock({ speakerBeliefs[target.path] }),
+           let known = BrightnessSupport.knownLevelTarget(
+               for: pending.change, belief: belief, generation: generation,
+               now: ProcessInfo.processInfo.systemUptime, keySettings: keySettings) {
+            let packet = BrightnessSupport.writePacket(code: BrightnessSupport.audioVolumeCode, value: known.raw)
+            let written = ddcSend(to: id, service: route.service, chip: route.chipAddress, packet: packet) {
+                current() && (!pending.requiresKeys || self.monitorVolumeKeySettings == keySettings)
+            }
+            stateLock.withLock {
+                speakerBeliefs[target.path] = written
+                    ? BrightnessSupport.SpeakerBelief(level: known, muted: false, generation: generation,
+                                                      readAt: belief.readAt, predicted: true)
+                    : nil
+            }
+            guard written, current() else { return nil }
+            return (BrightnessDisplay.Audio(target: panel, volume: known.volume, muted: false,
+                                            canToggleMute: endpointIsConnected()), true, nil)
+        }
         func unmuteCeiling(_ maximum: UInt16) -> UInt16 {
             let original = keySettings.ceiling(for: maximum)
             guard pending.requiresKeys else { return original }
@@ -3401,9 +3456,14 @@ final class BrightnessService: ObservableObject {
             sliderWrites.volume = nil
             sliderWrites.muted = nil
         }
+        let readAt = ProcessInfo.processInfo.systemUptime
+        stateLock.withLock {
+            speakerBeliefs[target.path] = result.map {
+                BrightnessSupport.SpeakerBelief(level: $0.level, muted: $0.muted, generation: generation,
+                                                readAt: readAt, predicted: false)
+            }
+        }
         guard let result, current() else { return nil }
-        let panel = BrightnessSupport.SpeakerTarget(displayID: id, path: target.path,
-                                                   connectionGeneration: target.connectionGeneration)
         let confirmed = sliderWrites?.volume == result.level
             || (sliderWrites?.muted != nil && sliderWrites?.muted == result.muted)
         return (BrightnessDisplay.Audio(target: panel, volume: result.level.volume, muted: result.muted,

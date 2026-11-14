@@ -11,6 +11,7 @@ import Foundation
 enum DisplaySpeakerVolumeTests {
     typealias DispatchQueue = MixerOutputAdjustmentContract.DispatchQueue
     typealias Queue = MixerOutputAdjustmentContract.Queue
+    typealias ProcessInfo = MixerOutputAdjustmentContract.ProcessInfo
     struct BrightnessDisplay {
         typealias Audio = BrightnessSupport.MonitorSpeakerOutput
         let id: UInt32
@@ -115,6 +116,8 @@ enum DisplaySpeakerVolumeTests {
         var audioRoutes: [UInt32: AudioRoute] = [:]
         var pendingSpeakerUnmutes: [String: UInt64] = [:]
         var confirmedZeroUnmutes: [String: (entryID: UInt64, chip: UInt32)] = [:]
+        var speakerBeliefs: [String: BrightnessSupport.SpeakerBelief] = [:]
+        var speakerTransactions: UInt64 = 0
         var audioLifetime: UInt64 = 0
         var disabledSpeakerLifetime: UInt64?
         var scannedAudio = false
@@ -239,7 +242,11 @@ enum DisplaySpeakerVolumeTests {
             return whileCurrent() || acceptPartialWrite
         }
         func finish() {
+            // A job that keeps scheduling another would hang the whole suite; stop there and say so.
+            var steps = 0
             while !workQueue.jobs.isEmpty || !audioOutputQueue.jobs.isEmpty || !DispatchQueue.main.jobs.isEmpty {
+                steps += 1
+                precondition(steps < 10_000, "the speaker queues never settled")
                 if !workQueue.jobs.isEmpty { workQueue.runOne() }
                 if !audioOutputQueue.jobs.isEmpty { audioOutputQueue.runOne() }
                 if !DispatchQueue.main.jobs.isEmpty { DispatchQueue.main.runOne() }
