@@ -6,6 +6,7 @@ import Foundation
 struct MenuBarCalendarStrings {
     let title: String
     let description: String
+    let islandCalendar: String
     let display: String
     let format: String
     let customFormat: String
@@ -29,6 +30,7 @@ extension FeatureStrings {
         case .enUS: return MenuBarCalendarStrings(
             title: "Menu Bar Calendar",
             description: "Show the date, time, or your next appointment in the menu bar. Click it for a full calendar with events.",
+            islandCalendar: "Dynamic Island calendar",
             display: "Menu Bar",
             format: "Display",
             customFormat: "Custom format",
@@ -47,6 +49,7 @@ extension FeatureStrings {
         case .ptBR: return MenuBarCalendarStrings(
             title: "Calendário na Barra de Menus",
             description: "Mostre a data, a hora ou o próximo compromisso na barra de menus. Clique para abrir um calendário completo com eventos.",
+            islandCalendar: "Calendário da Dynamic Island",
             display: "Barra de Menus",
             format: "Exibição",
             customFormat: "Formato personalizado",
@@ -65,6 +68,7 @@ extension FeatureStrings {
         case .tr: return MenuBarCalendarStrings(
             title: "Menü Çubuğu Takvimi",
             description: "Tarihi, saati veya sonraki randevunuzu menü çubuğunda gösterin. Etkinliklerle dolu tam takvimi açmak için tıklayın.",
+            islandCalendar: "Dynamic Island takvimi",
             display: "Menü Çubuğu",
             format: "Görünüm",
             customFormat: "Özel biçim",
@@ -83,6 +87,7 @@ extension FeatureStrings {
         case .ru: return MenuBarCalendarStrings(
             title: "Календарь в строке меню",
             description: "Показывайте дату, время или следующую встречу в строке меню. Нажмите, чтобы открыть полный календарь с событиями.",
+            islandCalendar: "Календарь Dynamic Island",
             display: "Строка меню",
             format: "Отображение",
             customFormat: "Свой формат",
@@ -101,6 +106,7 @@ extension FeatureStrings {
         case .es: return MenuBarCalendarStrings(
             title: "Calendario en la barra de menús",
             description: "Muestra la fecha, la hora o tu próxima cita en la barra de menús. Haz clic para abrir un calendario completo con eventos.",
+            islandCalendar: "Calendario de Dynamic Island",
             display: "Barra de menús",
             format: "Visualización",
             customFormat: "Formato personalizado",
@@ -119,6 +125,7 @@ extension FeatureStrings {
         case .sk: return MenuBarCalendarStrings(
             title: "Kalendár v paneli ponúk",
             description: "Zobrazte dátum, čas alebo najbližšiu udalosť v paneli ponúk. Kliknutím otvoríte celý kalendár s udalosťami.",
+            islandCalendar: "Kalendár Dynamic Island",
             display: "Panel ponúk",
             format: "Zobrazenie",
             customFormat: "Vlastný formát",
@@ -137,6 +144,7 @@ extension FeatureStrings {
         case .de: return MenuBarCalendarStrings(
             title: "Kalender in der Menüleiste",
             description: "Zeigen Sie Datum, Uhrzeit oder den nächsten Termin in der Menüleiste. Klicken Sie für einen vollständigen Kalender mit Terminen.",
+            islandCalendar: "Kalender der Dynamic Island",
             display: "Menüleiste",
             format: "Anzeige",
             customFormat: "Benutzerdefiniertes Format",
@@ -155,6 +163,7 @@ extension FeatureStrings {
         case .fr: return MenuBarCalendarStrings(
             title: "Calendrier dans la barre des menus",
             description: "Affichez la date, l’heure ou votre prochain rendez-vous dans la barre des menus. Cliquez pour ouvrir un calendrier complet avec les événements.",
+            islandCalendar: "Calendrier de Dynamic Island",
             display: "Barre des menus",
             format: "Affichage",
             customFormat: "Format personnalisé",
@@ -173,6 +182,7 @@ extension FeatureStrings {
         case .it: return MenuBarCalendarStrings(
             title: "Calendario nella barra dei menu",
             description: "Mostra la data, l’ora o il prossimo appuntamento nella barra dei menu. Fai clic per aprire un calendario completo con gli eventi.",
+            islandCalendar: "Calendario di Dynamic Island",
             display: "Barra dei menu",
             format: "Visualizzazione",
             customFormat: "Formato personalizzato",
@@ -191,6 +201,7 @@ extension FeatureStrings {
         case .ja: return MenuBarCalendarStrings(
             title: "メニューバーカレンダー",
             description: "日付、時刻、次の予定をメニューバーに表示します。クリックすると、予定付きのカレンダーが開きます。",
+            islandCalendar: "Dynamic Islandのカレンダー",
             display: "メニューバー",
             format: "表示",
             customFormat: "カスタム形式",
@@ -209,6 +220,7 @@ extension FeatureStrings {
         case .ko: return MenuBarCalendarStrings(
             title: "메뉴 막대 캘린더",
             description: "메뉴 막대에 날짜, 시간 또는 다음 일정을 표시합니다. 클릭하면 일정이 있는 전체 캘린더가 열립니다.",
+            islandCalendar: "Dynamic Island 캘린더",
             display: "메뉴 막대",
             format: "표시",
             customFormat: "사용자 설정 형식",
@@ -227,6 +239,7 @@ extension FeatureStrings {
         case .zhHans: return MenuBarCalendarStrings(
             title: "菜单栏日历",
             description: "在菜单栏中显示日期、时间或下一个日程。点按可打开包含事件的完整日历。",
+            islandCalendar: "灵动岛日历",
             display: "菜单栏",
             format: "显示",
             customFormat: "自定义格式",
@@ -245,6 +258,7 @@ extension FeatureStrings {
         case .zhTW: return MenuBarCalendarStrings(
             title: "選單列行事曆",
             description: "在選單列顯示日期、時間或下一個行程。按一下即可打開包含行程的完整行事曆。",
+            islandCalendar: "動態島行事曆",
             display: "選單列",
             format: "顯示方式",
             customFormat: "自訂格式",
@@ -263,6 +277,7 @@ extension FeatureStrings {
         case .zhHK: return MenuBarCalendarStrings(
             title: "選單列日曆",
             description: "在選單列顯示日期、時間或下一個日程。按一下即可打開包含日程的完整日曆。",
+            islandCalendar: "動態島日曆",
             display: "選單列",
             format: "顯示方式",
             customFormat: "自訂格式",
@@ -281,6 +296,7 @@ extension FeatureStrings {
         case .uk: return MenuBarCalendarStrings(
             title: "Календар у рядку меню",
             description: "Показуйте дату, час або наступну подію в рядку меню. Натисніть, щоб відкрити повний календар із подіями.",
+            islandCalendar: "Календар Dynamic Island",
             display: "Рядок меню",
             format: "Відображення",
             customFormat: "Власний формат",
