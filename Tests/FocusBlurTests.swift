@@ -85,6 +85,43 @@ enum FocusBlurTests {
                 && SettingsBackupSupport.exportKeys().contains(DefaultsKey.focusBlurRecentCount),
                      "recent windows is a saved mode with a count of two by default")
 
+        // MARK: Ignored apps
+
+        let rules: [String: FocusBlurAppRule] = ["com.example.keep": .keepInPlace, "com.example.hide": .hide]
+        func decide(_ front: String?, own: String? = "com.vorssaint.utils") -> FocusBlurFrontDecision {
+            FocusBlurSupport.frontDecision(frontBundleID: front, ownBundleID: own, rules: rules)
+        }
+        suite.expect(decide("com.example.keep") == .keepInPlace && decide("com.example.hide") == .hide
+                && decide("com.example.other") == .reanchor && decide(nil) == .reanchor,
+                     "a listed app follows its rule and any other app re-anchors the blur")
+        suite.expect(decide("com.vorssaint.utils") == .keepInPlace
+                && FocusBlurSupport.frontDecision(frontBundleID: "com.vorssaint.utils", ownBundleID: "com.vorssaint.utils",
+                                                  rules: [:]) == .keepInPlace
+                && decide("com.vorssaint.utils", own: nil) == .reanchor,
+                     "this app is always ignored, even with nothing listed")
+        suite.expect(FocusBlurSupport.ignoredApps(from: ["a.b": "hide", "c.d": "keepInPlace", "e.f": "bogus",
+                                                         "": "hide", "g.h": 3]) == ["a.b": .hide, "c.d": .keepInPlace]
+                && FocusBlurSupport.ignoredApps(from: nil).isEmpty
+                && FocusBlurSupport.storedValue(["a.b": .hide]) == ["a.b": "hide"],
+                     "the stored list keeps only known behaviors and round trips")
+        let starter = FocusBlurSupport.ignoredApps(from: FocusBlurSupport.starterIgnoredApps)
+        suite.expect(starter.count == FocusBlurSupport.starterIgnoredApps.count
+                && starter.values.allSatisfy { $0 == .keepInPlace }
+                && ["com.apple.Spotlight", "com.apple.DigitalColorMeter", "com.apple.notificationcenterui",
+                    "com.apple.screenshot.launcher"].allSatisfy { starter[$0] != nil },
+                     "the starter list keeps blur in place for system and launcher apps")
+        suite.expect((Defaults.registeredDefaults[DefaultsKey.focusBlurIgnoredApps] as? [String: String])
+                == FocusBlurSupport.starterIgnoredApps
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.focusBlurIgnoredApps),
+                     "the starter list ships as the default and travels with the settings backup")
+        let ignoredSuite = "com.vorssaint.tests.focus-blur-ignored.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: ignoredSuite) {
+            defaults.set(["x.y": "hide"], forKey: DefaultsKey.focusBlurIgnoredApps)
+            suite.expect(FocusBlurSettings.load(from: defaults).ignoredApps == ["x.y": .hide],
+                         "the saved list, not the starter one, is what the overlay reads")
+            defaults.removePersistentDomain(forName: ignoredSuite)
+        }
+
         // MARK: Window server entries
 
         let entry: [String: Any] = [
@@ -141,9 +178,11 @@ enum FocusBlurTests {
         if let defaults = UserDefaults(suiteName: suiteName) {
             defaults.register(defaults: Defaults.registeredDefaults)
             let fresh = FocusBlurSettings.load(from: defaults)
-            suite.expect(fresh == FocusBlurSettings(mode: .activeWindow, blurEnabled: true,
-                                                    tint: FocusBlurRGB(red: 0, green: 0, blue: 0),
-                                                    tintOpacity: 0.5, grainLevel: 0, fadeEnabled: false),
+            var expectedFresh = FocusBlurSettings(mode: .activeWindow, blurEnabled: true,
+                                                  tint: FocusBlurRGB(red: 0, green: 0, blue: 0),
+                                                  tintOpacity: 0.5, grainLevel: 0, fadeEnabled: false)
+            expectedFresh.ignoredApps = FocusBlurSupport.ignoredApps(from: FocusBlurSupport.starterIgnoredApps)
+            suite.expect(fresh == expectedFresh,
                          "a fresh install blurs with a half-opaque black tint, no grain and no fade")
             suite.expect(defaults.bool(forKey: DefaultsKey.focusBlurEnabled) == false
                     && defaults.bool(forKey: DefaultsKey.focusBlurShortcutEnabled) == false,

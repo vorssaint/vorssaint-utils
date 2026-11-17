@@ -416,6 +416,7 @@ struct QuickToolsSettings: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
+                FocusBlurIgnoredAppsList()
             } header: {
                 Text(strings.title)
             }

@@ -184,7 +184,21 @@ final class FocusBlurManager: ObservableObject {
                                                  kCGNullWindowID) as? [[String: Any]] ?? []
         let windows = entries.compactMap(FocusBlurWindowInfo.init(dictionary:))
         let ownNumbers = Set(overlays.map(\.windowNumber).filter { $0 > 0 })
-        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let frontApp = NSWorkspace.shared.frontmostApplication
+        let frontmost = frontApp?.processIdentifier
+        switch FocusBlurSupport.frontDecision(frontBundleID: frontApp?.bundleIdentifier,
+                                              ownBundleID: Bundle.main.bundleIdentifier,
+                                              rules: settings.ignoredApps) {
+        case .hide:
+            overlays.forEach { $0.orderOut(nil) }
+            return
+        case .keepInPlace:
+            // Where the overlay already stands it stays; only a blur that is
+            // not up yet is placed, so enabling it from Settings still shows.
+            if overlays.contains(where: { $0.isVisible }) { return }
+        case .reanchor:
+            break
+        }
         guard let anchor = FocusBlurSupport.anchorWindowNumber(in: windows,
                                                                frontmostPID: frontmost,
                                                                mode: settings.mode,

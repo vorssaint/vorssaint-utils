@@ -56,6 +56,18 @@ struct FocusBlurWindowInfo: Equatable {
     }
 }
 
+/// What Focus Blur does while an ignored app is in front.
+enum FocusBlurAppRule: String, CaseIterable {
+    /// Leave the overlay where it was; the app neither moves nor hides it.
+    case keepInPlace
+    /// Take the overlay away until the app is no longer in front.
+    case hide
+}
+
+enum FocusBlurFrontDecision: Equatable {
+    case reanchor, keepInPlace, hide
+}
+
 struct FocusBlurRGB: Equatable {
     let red: Double
     let green: Double
@@ -76,6 +88,7 @@ struct FocusBlurSettings: Equatable {
     var grainSize: Double = FocusBlurSupport.defaultGrainSize
     var autoColor: Bool = false
     var recentCount: Int = FocusBlurSupport.defaultRecentCount
+    var ignoredApps: [String: FocusBlurAppRule] = [:]
 
     /// `now` only matters while the automatic day/night colour is on.
     static func load(from defaults: UserDefaults = .standard, now: Date = Date()) -> FocusBlurSettings {
@@ -106,7 +119,9 @@ struct FocusBlurSettings: Equatable {
             autoColor: auto,
             recentCount: FocusBlurSupport.sanitizedRecentCount(
                 defaults.object(forKey: DefaultsKey.focusBlurRecentCount) as? Int
-                    ?? FocusBlurSupport.defaultRecentCount))
+                    ?? FocusBlurSupport.defaultRecentCount),
+            ignoredApps: FocusBlurSupport.ignoredApps(
+                from: defaults.dictionary(forKey: DefaultsKey.focusBlurIgnoredApps)))
     }
 }
 
@@ -187,6 +202,53 @@ enum FocusBlurSupport {
         case .activeWindow: return candidates.first?.number
         case .wholeApp: return candidates.last?.number
         case .recentWindows: return nil
+        }
+    }
+
+    // MARK: - Ignored apps
+
+    /// System and launcher apps where moving the overlay when they come to the
+    /// front is unwanted: a launcher or a capture tool should not make the
+    /// blur jump. The person can remove any of them.
+    static let starterIgnoredApps: [String: String] = [
+        "com.apple.Spotlight": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.raycast.macos": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.runningwithcrayons.Alfred": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.1password.1password": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.apple.DigitalColorMeter": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.apple.screenshot.launcher": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.apple.screencaptureui": FocusBlurAppRule.keepInPlace.rawValue,
+        "com.apple.notificationcenterui": FocusBlurAppRule.keepInPlace.rawValue,
+    ]
+
+    /// The stored list, dropping entries with no bundle identifier or an
+    /// unknown behaviour.
+    static func ignoredApps(from stored: [String: Any]?) -> [String: FocusBlurAppRule] {
+        var rules: [String: FocusBlurAppRule] = [:]
+        for (bundleID, value) in stored ?? [:] {
+            let id = bundleID.trimmingCharacters(in: .whitespaces)
+            guard !id.isEmpty, let raw = value as? String, let rule = FocusBlurAppRule(rawValue: raw)
+            else { continue }
+            rules[id] = rule
+        }
+        return rules
+    }
+
+    static func storedValue(_ rules: [String: FocusBlurAppRule]) -> [String: String] {
+        rules.mapValues(\.rawValue)
+    }
+
+    /// What to do when `frontBundleID` comes to the front. This app is always
+    /// ignored and leaves the overlay where it is; a listed app follows its
+    /// rule; anything else gets the overlay re-anchored.
+    static func frontDecision(frontBundleID: String?, ownBundleID: String?,
+                              rules: [String: FocusBlurAppRule]) -> FocusBlurFrontDecision {
+        guard let frontBundleID else { return .reanchor }
+        if frontBundleID == ownBundleID { return .keepInPlace }
+        switch rules[frontBundleID] {
+        case .keepInPlace: return .keepInPlace
+        case .hide: return .hide
+        case nil: return .reanchor
         }
     }
 
