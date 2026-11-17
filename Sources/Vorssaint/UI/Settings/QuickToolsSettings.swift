@@ -14,6 +14,7 @@ struct QuickToolsSettings: View {
     @ObservedObject private var cameraPreview = CameraPreviewService.shared
     @ObservedObject private var scratchpad = ScratchpadService.shared
     @ObservedObject private var brightness = BrightnessService.shared
+    @ObservedObject private var focusBlur = FocusBlurManager.shared
     @AppStorage(DefaultsKey.quickLauncherShortcutEnabled) private var launcherShortcutEnabled = true
     @AppStorage(DefaultsKey.micMuteShortcutEnabled) private var micShortcutEnabled = false
     @AppStorage(DefaultsKey.micMuteFollowCallApps) private var micFollowCallApps = false
@@ -27,6 +28,14 @@ struct QuickToolsSettings: View {
     @AppStorage(DefaultsKey.scratchpadTextSize) private var scratchpadTextSize = ScratchpadSupport.defaultTextSize
     @AppStorage(DefaultsKey.micMuteMenuBarIndicator) private var micMenuBarIndicator = false
     @AppStorage(DefaultsKey.cleaningModeKeepScreenVisible) private var cleaningModeKeepScreenVisible = false
+    @AppStorage(DefaultsKey.focusBlurEnabled) private var focusBlurEnabled = false
+    @AppStorage(DefaultsKey.focusBlurMode) private var focusBlurMode = FocusBlurMode.activeWindow.rawValue
+    @AppStorage(DefaultsKey.focusBlurBlurEnabled) private var focusBlurBlurEnabled = true
+    @AppStorage(DefaultsKey.focusBlurTintColor) private var focusBlurTintColor = FocusBlurSupport.defaultTintHex
+    @AppStorage(DefaultsKey.focusBlurTintOpacity) private var focusBlurTintOpacity = FocusBlurSupport.defaultTintOpacity
+    @AppStorage(DefaultsKey.focusBlurGrainLevel) private var focusBlurGrainLevel = 0.0
+    @AppStorage(DefaultsKey.focusBlurFadeEnabled) private var focusBlurFadeEnabled = false
+    @AppStorage(DefaultsKey.focusBlurShortcutEnabled) private var focusBlurShortcutEnabled = false
 
     var body: some View {
         Form {
@@ -340,6 +349,10 @@ struct QuickToolsSettings: View {
                 }
                 .settingsFormSectionAnchor(.cleaningMode)
             }
+
+            if AppFeature.focusBlur.isAvailable {
+                focusBlurSection
+            }
         }
         .formStyle(.grouped)
     }
@@ -354,6 +367,103 @@ struct QuickToolsSettings: View {
         if micMute.warning == .manualRestore {
             Button(l10n.s.micManualRestoreChecked) { micMute.acknowledgeManualRestore() }
         }
+    }
+
+    private var focusBlurSection: some View {
+        let strings = FocusBlurStrings.localized(l10n.language)
+        return Section {
+            Toggle(strings.title, isOn: $focusBlurEnabled)
+                .onChange(of: focusBlurEnabled) { _, _ in
+                    FocusBlurManager.shared.syncWithPreferences()
+                }
+            Text(strings.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Picker(strings.modeLabel, selection: $focusBlurMode) {
+                Text(strings.modeActiveWindow).tag(FocusBlurMode.activeWindow.rawValue)
+                Text(strings.modeWholeApp).tag(FocusBlurMode.wholeApp.rawValue)
+            }
+            .onChange(of: focusBlurMode) { _, _ in
+                FocusBlurManager.shared.syncWithPreferences()
+            }
+            Toggle(strings.blurToggle, isOn: $focusBlurBlurEnabled)
+                .onChange(of: focusBlurBlurEnabled) { _, _ in
+                    FocusBlurManager.shared.syncWithPreferences()
+                }
+            ColorPicker(strings.tintColor, selection: focusBlurTintBinding, supportsOpacity: false)
+            HStack {
+                Text(strings.tintOpacity)
+                Slider(value: focusBlurTintOpacityBinding, in: FocusBlurSupport.tintOpacityRange)
+                Text(focusBlurTintOpacityBinding.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+            }
+            HStack {
+                Text(strings.grainLevel)
+                Slider(value: focusBlurGrainLevelBinding, in: FocusBlurSupport.grainLevelRange)
+                Text(focusBlurGrainLevelBinding.wrappedValue, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+            }
+            Toggle(strings.fadeToggle, isOn: $focusBlurFadeEnabled)
+                .onChange(of: focusBlurFadeEnabled) { _, _ in
+                    FocusBlurManager.shared.syncWithPreferences()
+                }
+            Toggle(l10n.s.quickToolShortcutToggle, isOn: $focusBlurShortcutEnabled)
+                .onChange(of: focusBlurShortcutEnabled) { _, _ in
+                    FocusBlurManager.shared.syncWithPreferences()
+                }
+            ShortcutPreferenceRow(role: .focusBlur,
+                                  isEnabled: focusBlurShortcutEnabled) {
+                FocusBlurManager.shared.syncWithPreferences()
+            }
+            if focusBlurShortcutEnabled, focusBlur.shortcutRegistrationFailed {
+                Text(l10n.s.shortcutUnavailable)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+        } header: {
+            Text(strings.title)
+        }
+        .settingsFormSectionAnchor(.focusBlur)
+    }
+
+    private var focusBlurTintBinding: Binding<Color> {
+        Binding(
+            get: {
+                let rgb = FocusBlurSupport.rgb(fromHex: focusBlurTintColor)
+                return Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: 1)
+            },
+            set: { newValue in
+                guard let color = NSColor(newValue).usingColorSpace(.sRGB) else { return }
+                focusBlurTintColor = FocusBlurSupport.hex(red: Double(color.redComponent),
+                                                          green: Double(color.greenComponent),
+                                                          blue: Double(color.blueComponent))
+                FocusBlurManager.shared.syncWithPreferences()
+            }
+        )
+    }
+
+    private var focusBlurTintOpacityBinding: Binding<Double> {
+        Binding(
+            get: { FocusBlurSupport.sanitizedTintOpacity(focusBlurTintOpacity) },
+            set: {
+                focusBlurTintOpacity = FocusBlurSupport.sanitizedTintOpacity($0)
+                FocusBlurManager.shared.syncWithPreferences()
+            }
+        )
+    }
+
+    private var focusBlurGrainLevelBinding: Binding<Double> {
+        Binding(
+            get: { FocusBlurSupport.sanitizedGrainLevel(focusBlurGrainLevel) },
+            set: {
+                focusBlurGrainLevel = FocusBlurSupport.sanitizedGrainLevel($0)
+                FocusBlurManager.shared.syncWithPreferences()
+            }
+        )
     }
 
     private var scratchpadBackgroundOpacityBinding: Binding<Double> {

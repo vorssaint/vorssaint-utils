@@ -622,6 +622,8 @@ if (( TEST )); then
         Sources/Vorssaint/Core/NotchLowBatteryStrings.swift
         Sources/Vorssaint/Services/CleaningMode/CleaningUnlockCounter.swift
         Sources/Vorssaint/Services/CleaningMode/CleaningMouseReleaseGate.swift
+        Sources/Vorssaint/Services/DeepWork/FocusBlurSupport.swift
+        Sources/Vorssaint/Core/FocusBlurStrings.swift
         Sources/Vorssaint/Services/Display/ExtraBrightnessSupport.swift
         Sources/Vorssaint/Services/Display/BrightnessSupport.swift
         Sources/Vorssaint/Services/Display/MonitorVolumeKeySettings.swift

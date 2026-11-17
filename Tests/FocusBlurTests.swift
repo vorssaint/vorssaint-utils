@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import CoreGraphics
+import Foundation
+
+/// The decisions Focus Blur makes outside its overlay windows: which window the
+/// overlay sits under, how stored choices are clamped, and how it is wired into
+/// the catalog, shortcuts and settings backup. No window is created.
+enum FocusBlurTests {
+    private static func window(_ number: Int, pid: Int32, layer: Int = 0,
+                               width: CGFloat = 800, height: CGFloat = 600) -> FocusBlurWindowInfo {
+        FocusBlurWindowInfo(number: number, ownerPID: pid, layer: layer,
+                            bounds: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    static func run(_ suite: TestSuite) {
+        // MARK: Anchor window
+
+        // Front to back, the way the window server lists them.
+        let stack = [
+            window(90, pid: 1, layer: 25),                       // another app's floating panel
+            window(40, pid: 7),                                  // front app, topmost
+            window(30, pid: 2),                                  // some other app between
+            window(20, pid: 7),                                  // front app, behind it
+            window(15, pid: 7, width: 40, height: 40),           // front app helper, too small
+            window(10, pid: 7, layer: 24),                       // front app menu level
+        ]
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: stack, frontmostPID: 7, mode: .activeWindow) == 40,
+                     "active window mode anchors to the front app's topmost normal window")
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: stack, frontmostPID: 7, mode: .wholeApp) == 20,
+                     "whole app mode anchors to the front app's lowest visible normal window")
+        let single = [window(5, pid: 3)]
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: single, frontmostPID: 3, mode: .activeWindow) == 5
+                && FocusBlurSupport.anchorWindowNumber(in: single, frontmostPID: 3, mode: .wholeApp) == 5,
+                     "an app with one window anchors to it in both modes")
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: stack, frontmostPID: 99, mode: .activeWindow) == nil
+                && FocusBlurSupport.anchorWindowNumber(in: stack, frontmostPID: nil, mode: .wholeApp) == nil
+                && FocusBlurSupport.anchorWindowNumber(in: [], frontmostPID: 7, mode: .activeWindow) == nil,
+                     "no front app window means nothing to anchor to, so the overlay hides")
+        let onlyHelpers = [window(1, pid: 7, layer: 3), window(2, pid: 7, width: 100, height: 400)]
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: onlyHelpers, frontmostPID: 7, mode: .wholeApp) == nil,
+                     "menus, panels at other layers and windows of 100 points or less are never anchors")
+        let ownOverlay = [window(200, pid: 7, width: 1728, height: 1117), window(41, pid: 7)]
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: ownOverlay, frontmostPID: 7, mode: .activeWindow,
+                                                         excluding: [200]) == 41
+                && FocusBlurSupport.anchorWindowNumber(in: ownOverlay, frontmostPID: 7, mode: .activeWindow) == 200,
+                     "the overlay's own windows are skipped when this app is in front")
+
+        // MARK: Window server entries
+
+        let entry: [String: Any] = [
+            kCGWindowNumber as String: 12,
+            kCGWindowOwnerPID as String: 345,
+            kCGWindowLayer as String: 0,
+            kCGWindowBounds as String: ["X": 10.0, "Y": 20.0, "Width": 640.0, "Height": 480.0] as [String: CGFloat],
+        ]
+        suite.expect(FocusBlurWindowInfo(dictionary: entry)
+                == FocusBlurWindowInfo(number: 12, ownerPID: 345, layer: 0,
+                                       bounds: CGRect(x: 10, y: 20, width: 640, height: 480))
+                && FocusBlurWindowInfo(dictionary: entry)?.isNormalWindow == true,
+                     "a window server entry reads back into the fields the overlay needs")
+        suite.expect(FocusBlurWindowInfo(dictionary: [kCGWindowNumber as String: 1]) == nil,
+                     "an entry without an owner or layer is ignored")
+
+        // MARK: Clamping and colour storage
+
+        suite.expect(FocusBlurSupport.sanitizedTintOpacity(0.5) == 0.5
+                && FocusBlurSupport.sanitizedTintOpacity(0) == 0.1
+                && FocusBlurSupport.sanitizedTintOpacity(7) == 1.0
+                && FocusBlurSupport.sanitizedTintOpacity(-1) == 0.1
+                && FocusBlurSupport.sanitizedTintOpacity(.nan) == FocusBlurSupport.defaultTintOpacity,
+                     "tint opacity stays between 10 and 100 percent and falls back when it is not a number")
+        suite.expect(FocusBlurSupport.sanitizedGrainLevel(0.25) == 0.25
+                && FocusBlurSupport.sanitizedGrainLevel(-3) == 0
+                && FocusBlurSupport.sanitizedGrainLevel(2) == 0.5
+                && FocusBlurSupport.sanitizedGrainLevel(.infinity) == 0,
+                     "film grain stays between 0 and 50 percent and never turns on by accident")
+        suite.expect(FocusBlurSupport.parseHex("FF8000") == FocusBlurRGB(red: 1, green: 128.0 / 255, blue: 0)
+                && FocusBlurSupport.parseHex("#00ff00") == FocusBlurRGB(red: 0, green: 1, blue: 0)
+                && FocusBlurSupport.parseHex("red") == nil
+                && FocusBlurSupport.parseHex("FFF") == nil
+                && FocusBlurSupport.parseHex(nil) == nil,
+                     "stored colours accept six hex digits and nothing else")
+        suite.expect(FocusBlurSupport.rgb(fromHex: "nonsense") == FocusBlurRGB(red: 0, green: 0, blue: 0),
+                     "a broken stored colour falls back to black")
+        suite.expect(FocusBlurSupport.hex(red: 1, green: 128.0 / 255, blue: 0) == "FF8000"
+                && FocusBlurSupport.hex(red: 3, green: -2, blue: .nan) == "FF0000"
+                && FocusBlurSupport.parseHex(FocusBlurSupport.hex(red: 0.2, green: 0.4, blue: 0.6)) != nil,
+                     "colours convert to storage text and back without leaving range")
+        suite.expect(FocusBlurMode.sanitized("wholeApp") == .wholeApp
+                && FocusBlurMode.sanitized("bogus") == .activeWindow
+                && FocusBlurMode.sanitized(nil) == .activeWindow,
+                     "an unknown stored mode keeps the active window behavior")
+        suite.expect(FocusBlurSupport.grainTile?.width == FocusBlurSupport.grainTileSide
+                && FocusBlurSupport.grainTile?.height == FocusBlurSupport.grainTileSide
+                && FocusBlurSupport.grainTile === FocusBlurSupport.grainTile,
+                     "the film grain tile is generated once and reused")
+
+        // MARK: Stored settings
+
+        let suiteName = "com.vorssaint.tests.focus-blur.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: suiteName) {
+            defaults.register(defaults: Defaults.registeredDefaults)
+            let fresh = FocusBlurSettings.load(from: defaults)
+            suite.expect(fresh == FocusBlurSettings(mode: .activeWindow, blurEnabled: true,
+                                                    tint: FocusBlurRGB(red: 0, green: 0, blue: 0),
+                                                    tintOpacity: 0.5, grainLevel: 0, fadeEnabled: false),
+                         "a fresh install blurs with a half-opaque black tint, no grain and no fade")
+            suite.expect(defaults.bool(forKey: DefaultsKey.focusBlurEnabled) == false
+                    && defaults.bool(forKey: DefaultsKey.focusBlurShortcutEnabled) == false,
+                         "nothing is dimmed and no shortcut is claimed until it is switched on")
+            defaults.set("wholeApp", forKey: DefaultsKey.focusBlurMode)
+            defaults.set(false, forKey: DefaultsKey.focusBlurBlurEnabled)
+            defaults.set("3366CC", forKey: DefaultsKey.focusBlurTintColor)
+            defaults.set(40.0, forKey: DefaultsKey.focusBlurTintOpacity)
+            defaults.set(-1.0, forKey: DefaultsKey.focusBlurGrainLevel)
+            defaults.set(true, forKey: DefaultsKey.focusBlurFadeEnabled)
+            let edited = FocusBlurSettings.load(from: defaults)
+            suite.expect(edited.mode == .wholeApp && !edited.blurEnabled && edited.fadeEnabled
+                    && edited.tintOpacity == 1.0 && edited.grainLevel == 0
+                    && edited.tint == FocusBlurSupport.rgb(fromHex: "3366CC"),
+                         "saved choices load, with out-of-range values clamped")
+            defaults.removePersistentDomain(forName: suiteName)
+        } else {
+            suite.expect(false, "the Focus Blur preference suite can be created")
+        }
+        // A reader with nothing registered still lands on the shipped look.
+        let bare = "com.vorssaint.tests.focus-blur-bare.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: bare) {
+            let loaded = FocusBlurSettings.load(from: defaults)
+            suite.expect(loaded.blurEnabled && loaded.tintOpacity == 0.5,
+                         "missing values read as the shipped defaults, not as zero")
+            defaults.removePersistentDomain(forName: bare)
+        }
+
+        // MARK: Catalog, shortcut and backup wiring
+
+        suite.expect(AppFeature.focusBlur.group == .deepWork
+                && AppFeature.features(in: .deepWork) == [.focusBlur]
+                && FeatureGroup.allCases.contains(.deepWork),
+                     "Focus Blur is the Deep Work group")
+        suite.expect(AppFeature.focusBlur.enabledKeys == [DefaultsKey.focusBlurEnabled]
+                && AppFeature.focusBlur.permissions.isEmpty
+                && !AppFeature.focusBlur.installedByDefault
+                && AppFeature.availabilityDefaults[AppFeature.focusBlur.availabilityKey] as? Bool == false,
+                     "Focus Blur needs no permission and ships uninstalled")
+        suite.expect(!AppFeature.focusBlur.symbolName.isEmpty,
+                     "Focus Blur has a symbol")
+        let installSuite = "com.vorssaint.tests.focus-blur-install.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: installSuite) {
+            AppFeature.focusBlur.enableOnFirstInstall(in: defaults, savedValues: [:])
+            suite.expect(!defaults.bool(forKey: DefaultsKey.focusBlurEnabled)
+                    && defaults.persistentDomain(forName: installSuite)?[DefaultsKey.focusBlurEnabled] == nil,
+                         "installing Focus Blur never dims the screen by itself")
+            defaults.removePersistentDomain(forName: installSuite)
+        }
+        suite.expect(GlobalShortcutRole.focusBlur.feature == .focusBlur
+                && GlobalShortcutRole.focusBlur.requiredEnableKeys == [DefaultsKey.focusBlurShortcutEnabled]
+                && GlobalShortcutRole.focusBlur.storageKey == DefaultsKey.focusBlurShortcut
+                && GlobalShortcutRole.focusBlur.defaultShortcut == .focusBlurDefault
+                && GlobalShortcut.focusBlurDefault.isValid
+                && GlobalShortcut(storageValue: GlobalShortcut.focusBlurDefault.storageValue)
+                    == .focusBlurDefault,
+                     "the Focus Blur shortcut role is wired to its own keys and survives storage")
+        suite.expect(GlobalShortcutRole.allCases.filter { $0 != .focusBlur }
+                .allSatisfy { $0.defaultShortcut != .focusBlurDefault },
+                     "no other feature ships the Focus Blur combination")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.focusBlurShortcut] as? String
+                == GlobalShortcut.focusBlurDefault.storageValue,
+                     "the Focus Blur shortcut ships registered")
+        let backupKeys = SettingsBackupSupport.exportKeys()
+        let focusBlurKeys = [DefaultsKey.focusBlurEnabled, DefaultsKey.focusBlurMode,
+                             DefaultsKey.focusBlurBlurEnabled, DefaultsKey.focusBlurTintColor,
+                             DefaultsKey.focusBlurTintOpacity, DefaultsKey.focusBlurGrainLevel,
+                             DefaultsKey.focusBlurFadeEnabled, DefaultsKey.focusBlurShortcutEnabled,
+                             DefaultsKey.focusBlurShortcut, AppFeature.focusBlur.availabilityKey]
+        suite.expect(focusBlurKeys.allSatisfy(backupKeys.contains),
+                     "every Focus Blur preference travels with the settings backup")
+
+        // MARK: Words
+
+        for language in AppLanguage.allCases {
+            let strings = FocusBlurStrings.localized(language)
+            let all = [strings.groupName, strings.title, strings.hubDescription, strings.caption,
+                       strings.modeLabel, strings.modeActiveWindow, strings.modeWholeApp,
+                       strings.blurToggle, strings.tintColor, strings.tintOpacity,
+                       strings.grainLevel, strings.fadeToggle]
+            suite.expect(all.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
+                         "\(language.rawValue) has every Focus Blur string")
+            if language != .enUS {
+                let english = FocusBlurStrings.localized(.enUS)
+                suite.expect(strings.groupName != english.groupName && strings.title != english.title
+                        && strings.hubDescription != english.hubDescription,
+                             "\(language.rawValue) translates the Focus Blur names instead of copying English")
+            }
+        }
+    }
+}
