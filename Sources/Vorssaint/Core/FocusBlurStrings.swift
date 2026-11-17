@@ -16,6 +16,12 @@ struct FocusBlurStrings {
     let tintOpacity: String
     let grainLevel: String
     let fadeToggle: String
+    let autoColorToggle: String
+    let blurStrength: String
+    let fadeHeight: String
+    let grainSize: String
+    let blurSectionTitle: String
+    let textureSectionTitle: String
 
     static func localized(_ language: AppLanguage) -> FocusBlurStrings {
         switch language {
@@ -32,7 +38,13 @@ struct FocusBlurStrings {
                 tintColor: "Tint color",
                 tintOpacity: "Tint opacity",
                 grainLevel: "Film grain",
-                fadeToggle: "Fade from top")
+                fadeToggle: "Fade from top",
+                autoColorToggle: "Automatic day/night color",
+                blurStrength: "Blur strength",
+                fadeHeight: "Fade height",
+                grainSize: "Grain size",
+                blurSectionTitle: "Blur and tint",
+                textureSectionTitle: "Texture")
         case .ptBR:
             return .init(
                 groupName: "Trabalho profundo",
@@ -46,7 +58,13 @@ struct FocusBlurStrings {
                 tintColor: "Cor da tonalidade",
                 tintOpacity: "Opacidade da tonalidade",
                 grainLevel: "Granulação de filme",
-                fadeToggle: "Degradê a partir do topo")
+                fadeToggle: "Degradê a partir do topo",
+                autoColorToggle: "Cor automática dia/noite",
+                blurStrength: "Intensidade do desfoque",
+                fadeHeight: "Altura do degradê",
+                grainSize: "Tamanho da granulação",
+                blurSectionTitle: "Desfoque e tonalidade",
+                textureSectionTitle: "Textura")
         case .tr:
             return .init(
                 groupName: "Derin Çalışma",
@@ -60,7 +78,13 @@ struct FocusBlurStrings {
                 tintColor: "Renk tonu",
                 tintOpacity: "Ton opaklığı",
                 grainLevel: "Film greni",
-                fadeToggle: "Üstten solma")
+                fadeToggle: "Üstten solma",
+                autoColorToggle: "Otomatik gündüz/gece rengi",
+                blurStrength: "Bulanıklık gücü",
+                fadeHeight: "Solma yüksekliği",
+                grainSize: "Gren boyutu",
+                blurSectionTitle: "Bulanıklık ve ton",
+                textureSectionTitle: "Doku")
         case .ru:
             return .init(
                 groupName: "Глубокая работа",
@@ -74,7 +98,13 @@ struct FocusBlurStrings {
                 tintColor: "Цвет затемнения",
                 tintOpacity: "Непрозрачность затемнения",
                 grainLevel: "Зернистость плёнки",
-                fadeToggle: "Затухание сверху")
+                fadeToggle: "Затухание сверху",
+                autoColorToggle: "Автоматический цвет день/ночь",
+                blurStrength: "Сила размытия",
+                fadeHeight: "Высота затухания",
+                grainSize: "Размер зерна",
+                blurSectionTitle: "Размытие и затемнение",
+                textureSectionTitle: "Текстура")
         case .es:
             return .init(
                 groupName: "Trabajo profundo",
@@ -88,7 +118,13 @@ struct FocusBlurStrings {
                 tintColor: "Color del tinte",
                 tintOpacity: "Opacidad del tinte",
                 grainLevel: "Grano de película",
-                fadeToggle: "Degradado desde arriba")
+                fadeToggle: "Degradado desde arriba",
+                autoColorToggle: "Color automático día/noche",
+                blurStrength: "Intensidad del desenfoque",
+                fadeHeight: "Altura del degradado",
+                grainSize: "Tamaño del grano",
+                blurSectionTitle: "Desenfoque y tinte",
+                textureSectionTitle: "Textura")
         case .sk:
             return .init(
                 groupName: "Hlboká práca",
@@ -102,7 +138,13 @@ struct FocusBlurStrings {
                 tintColor: "Farba odtieňa",
                 tintOpacity: "Nepriehľadnosť odtieňa",
                 grainLevel: "Filmové zrno",
-                fadeToggle: "Zoslabenie od vrchu")
+                fadeToggle: "Zoslabenie od vrchu",
+                autoColorToggle: "Automatická farba deň/noc",
+                blurStrength: "Sila rozostrenia",
+                fadeHeight: "Výška zoslabenia",
+                grainSize: "Veľkosť zrna",
+                blurSectionTitle: "Rozostrenie a odtieň",
+                textureSectionTitle: "Textúra")
         case .de:
             return .init(
                 groupName: "Tiefes Arbeiten",
@@ -116,7 +158,13 @@ struct FocusBlurStrings {
                 tintColor: "Tönungsfarbe",
                 tintOpacity: "Tönungsdeckkraft",
                 grainLevel: "Filmkorn",
-                fadeToggle: "Verlauf von oben")
+                fadeToggle: "Verlauf von oben",
+                autoColorToggle: "Automatische Tag-/Nachtfarbe",
+                blurStrength: "Unschärfestärke",
+                fadeHeight: "Verlaufshöhe",
+                grainSize: "Korngröße",
+                blurSectionTitle: "Unschärfe und Tönung",
+                textureSectionTitle: "Textur")
         case .fr:
             return .init(
                 groupName: "Travail en profondeur",
@@ -130,7 +178,13 @@ struct FocusBlurStrings {
                 tintColor: "Couleur de la teinte",
                 tintOpacity: "Opacité de la teinte",
                 grainLevel: "Grain de film",
-                fadeToggle: "Dégradé depuis le haut")
+                fadeToggle: "Dégradé depuis le haut",
+                autoColorToggle: "Couleur automatique jour/nuit",
+                blurStrength: "Intensité du flou",
+                fadeHeight: "Hauteur du dégradé",
+                grainSize: "Taille du grain",
+                blurSectionTitle: "Flou et teinte",
+                textureSectionTitle: "Texture")
         case .it:
             return .init(
                 groupName: "Lavoro profondo",
@@ -144,7 +198,13 @@ struct FocusBlurStrings {
                 tintColor: "Colore della tinta",
                 tintOpacity: "Opacità della tinta",
                 grainLevel: "Grana pellicola",
-                fadeToggle: "Sfumatura dall’alto")
+                fadeToggle: "Sfumatura dall’alto",
+                autoColorToggle: "Colore automatico giorno/notte",
+                blurStrength: "Intensità della sfocatura",
+                fadeHeight: "Altezza della sfumatura",
+                grainSize: "Dimensione della grana",
+                blurSectionTitle: "Sfocatura e tinta",
+                textureSectionTitle: "Texture")
         case .ja:
             return .init(
                 groupName: "ディープワーク",
@@ -158,7 +218,13 @@ struct FocusBlurStrings {
                 tintColor: "オーバーレイの色",
                 tintOpacity: "オーバーレイの不透明度",
                 grainLevel: "フィルムグレイン",
-                fadeToggle: "上からフェード")
+                fadeToggle: "上からフェード",
+                autoColorToggle: "昼夜で色を自動調整",
+                blurStrength: "ぼかしの強さ",
+                fadeHeight: "フェードの高さ",
+                grainSize: "グレインのサイズ",
+                blurSectionTitle: "ぼかしと色合い",
+                textureSectionTitle: "テクスチャ")
         case .ko:
             return .init(
                 groupName: "딥 워크",
@@ -172,7 +238,13 @@ struct FocusBlurStrings {
                 tintColor: "색조 색상",
                 tintOpacity: "색조 불투명도",
                 grainLevel: "필름 그레인",
-                fadeToggle: "위에서 페이드")
+                fadeToggle: "위에서 페이드",
+                autoColorToggle: "낮/밤 자동 색상",
+                blurStrength: "흐림 강도",
+                fadeHeight: "페이드 높이",
+                grainSize: "그레인 크기",
+                blurSectionTitle: "흐림 및 색조",
+                textureSectionTitle: "질감")
         case .uk:
             return .init(
                 groupName: "Глибока робота",
@@ -186,7 +258,13 @@ struct FocusBlurStrings {
                 tintColor: "Колір затемнення",
                 tintOpacity: "Непрозорість затемнення",
                 grainLevel: "Зернистість плівки",
-                fadeToggle: "Згасання зверху")
+                fadeToggle: "Згасання зверху",
+                autoColorToggle: "Автоматичний колір день/ніч",
+                blurStrength: "Сила розмиття",
+                fadeHeight: "Висота згасання",
+                grainSize: "Розмір зерна",
+                blurSectionTitle: "Розмиття й затемнення",
+                textureSectionTitle: "Текстура")
         case .zhHans:
             return .init(
                 groupName: "深度工作",
@@ -200,7 +278,13 @@ struct FocusBlurStrings {
                 tintColor: "色调颜色",
                 tintOpacity: "色调不透明度",
                 grainLevel: "胶片颗粒",
-                fadeToggle: "从顶部渐隐")
+                fadeToggle: "从顶部渐隐",
+                autoColorToggle: "昼夜自动调色",
+                blurStrength: "模糊强度",
+                fadeHeight: "渐隐高度",
+                grainSize: "颗粒大小",
+                blurSectionTitle: "模糊与色调",
+                textureSectionTitle: "质感")
         case .zhTW:
             return .init(
                 groupName: "深度工作",
@@ -214,7 +298,13 @@ struct FocusBlurStrings {
                 tintColor: "色調顏色",
                 tintOpacity: "色調不透明度",
                 grainLevel: "底片顆粒",
-                fadeToggle: "從頂部淡出")
+                fadeToggle: "從頂部淡出",
+                autoColorToggle: "日夜自動調色",
+                blurStrength: "模糊強度",
+                fadeHeight: "淡出高度",
+                grainSize: "顆粒大小",
+                blurSectionTitle: "模糊與色調",
+                textureSectionTitle: "質感")
         case .zhHK:
             return .init(
                 groupName: "深度工作",
@@ -228,7 +318,13 @@ struct FocusBlurStrings {
                 tintColor: "色調顏色",
                 tintOpacity: "色調不透明度",
                 grainLevel: "菲林顆粒",
-                fadeToggle: "由頂部淡出")
+                fadeToggle: "由頂部淡出",
+                autoColorToggle: "日夜自動調色",
+                blurStrength: "模糊強度",
+                fadeHeight: "淡出高度",
+                grainSize: "顆粒大小",
+                blurSectionTitle: "模糊與色調",
+                textureSectionTitle: "質感")
         }
     }
 }

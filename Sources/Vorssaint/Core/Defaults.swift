@@ -350,6 +350,10 @@ enum DefaultsKey {
     static let focusBlurTintOpacity = "focusBlurTintOpacity"   // 0.1...1.0
     static let focusBlurGrainLevel = "focusBlurGrainLevel"     // 0...0.5; 0 means no grain
     static let focusBlurFadeEnabled = "focusBlurFadeEnabled"   // top-to-bottom fade of the tint
+    static let focusBlurAutoColor = "focusBlurAutoColor"       // tint follows the time of day
+    static let focusBlurStrength = "focusBlurStrength"         // blur view opacity, 0.1...1.0
+    static let focusBlurFadeHeight = "focusBlurFadeHeight"     // 0.1...2.0, share of the screen height
+    static let focusBlurGrainSize = "focusBlurGrainSize"       // 0.25...2.0, grain scale
     static let focusBlurShortcutEnabled = "focusBlurShortcutEnabled"
     static let focusBlurShortcut = "focusBlurShortcut"
     static let panelUtilityURLCleaner = "panelUtilityURLCleaner"
@@ -1685,6 +1689,10 @@ enum Defaults {
         DefaultsKey.focusBlurTintOpacity: FocusBlurSupport.defaultTintOpacity,
         DefaultsKey.focusBlurGrainLevel: 0.0,
         DefaultsKey.focusBlurFadeEnabled: false,
+        DefaultsKey.focusBlurAutoColor: false,
+        DefaultsKey.focusBlurStrength: FocusBlurSupport.defaultStrength,
+        DefaultsKey.focusBlurFadeHeight: FocusBlurSupport.defaultFadeHeight,
+        DefaultsKey.focusBlurGrainSize: FocusBlurSupport.defaultGrainSize,
         DefaultsKey.focusBlurShortcutEnabled: false,
         DefaultsKey.focusBlurShortcut: GlobalShortcut.focusBlurDefault.storageValue,
         DefaultsKey.panelUtilityURLCleaner: true,

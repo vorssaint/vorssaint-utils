@@ -35,6 +35,10 @@ struct QuickToolsSettings: View {
     @AppStorage(DefaultsKey.focusBlurTintOpacity) private var focusBlurTintOpacity = FocusBlurSupport.defaultTintOpacity
     @AppStorage(DefaultsKey.focusBlurGrainLevel) private var focusBlurGrainLevel = 0.0
     @AppStorage(DefaultsKey.focusBlurFadeEnabled) private var focusBlurFadeEnabled = false
+    @AppStorage(DefaultsKey.focusBlurAutoColor) private var focusBlurAutoColor = false
+    @AppStorage(DefaultsKey.focusBlurStrength) private var focusBlurStrength = FocusBlurSupport.defaultStrength
+    @AppStorage(DefaultsKey.focusBlurFadeHeight) private var focusBlurFadeHeight = FocusBlurSupport.defaultFadeHeight
+    @AppStorage(DefaultsKey.focusBlurGrainSize) private var focusBlurGrainSize = FocusBlurSupport.defaultGrainSize
     @AppStorage(DefaultsKey.focusBlurShortcutEnabled) private var focusBlurShortcutEnabled = false
 
     var body: some View {
@@ -371,63 +375,111 @@ struct QuickToolsSettings: View {
 
     private var focusBlurSection: some View {
         let strings = FocusBlurStrings.localized(l10n.language)
-        return Section {
-            Toggle(strings.title, isOn: $focusBlurEnabled)
-                .onChange(of: focusBlurEnabled) { _, _ in
-                    FocusBlurManager.shared.syncWithPreferences()
-                }
-            Text(strings.caption)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Picker(strings.modeLabel, selection: $focusBlurMode) {
-                Text(strings.modeActiveWindow).tag(FocusBlurMode.activeWindow.rawValue)
-                Text(strings.modeWholeApp).tag(FocusBlurMode.wholeApp.rawValue)
-            }
-            .onChange(of: focusBlurMode) { _, _ in
-                FocusBlurManager.shared.syncWithPreferences()
-            }
-            Toggle(strings.blurToggle, isOn: $focusBlurBlurEnabled)
-                .onChange(of: focusBlurBlurEnabled) { _, _ in
-                    FocusBlurManager.shared.syncWithPreferences()
-                }
-            ColorPicker(strings.tintColor, selection: focusBlurTintBinding, supportsOpacity: false)
-            HStack {
-                Text(strings.tintOpacity)
-                Slider(value: focusBlurTintOpacityBinding, in: FocusBlurSupport.tintOpacityRange)
-                Text(focusBlurTintOpacityBinding.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-            }
-            HStack {
-                Text(strings.grainLevel)
-                Slider(value: focusBlurGrainLevelBinding, in: FocusBlurSupport.grainLevelRange)
-                Text(focusBlurGrainLevelBinding.wrappedValue, format: .percent.precision(.fractionLength(0)))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, alignment: .trailing)
-            }
-            Toggle(strings.fadeToggle, isOn: $focusBlurFadeEnabled)
-                .onChange(of: focusBlurFadeEnabled) { _, _ in
-                    FocusBlurManager.shared.syncWithPreferences()
-                }
-            Toggle(l10n.s.quickToolShortcutToggle, isOn: $focusBlurShortcutEnabled)
-                .onChange(of: focusBlurShortcutEnabled) { _, _ in
-                    FocusBlurManager.shared.syncWithPreferences()
-                }
-            ShortcutPreferenceRow(role: .focusBlur,
-                                  isEnabled: focusBlurShortcutEnabled) {
-                FocusBlurManager.shared.syncWithPreferences()
-            }
-            if focusBlurShortcutEnabled, focusBlur.shortcutRegistrationFailed {
-                Text(l10n.s.shortcutUnavailable)
+        return Group {
+            Section {
+                Toggle(strings.title, isOn: $focusBlurEnabled)
+                    .onChange(of: focusBlurEnabled) { _, _ in
+                        FocusBlurManager.shared.syncWithPreferences()
+                    }
+                Text(strings.caption)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.secondary)
+                Picker(strings.modeLabel, selection: $focusBlurMode) {
+                    Text(strings.modeActiveWindow).tag(FocusBlurMode.activeWindow.rawValue)
+                    Text(strings.modeWholeApp).tag(FocusBlurMode.wholeApp.rawValue)
+                }
+                .onChange(of: focusBlurMode) { _, _ in
+                    FocusBlurManager.shared.syncWithPreferences()
+                }
+                Toggle(l10n.s.quickToolShortcutToggle, isOn: $focusBlurShortcutEnabled)
+                    .onChange(of: focusBlurShortcutEnabled) { _, _ in
+                        FocusBlurManager.shared.syncWithPreferences()
+                    }
+                ShortcutPreferenceRow(role: .focusBlur,
+                                      isEnabled: focusBlurShortcutEnabled) {
+                    FocusBlurManager.shared.syncWithPreferences()
+                }
+                if focusBlurShortcutEnabled, focusBlur.shortcutRegistrationFailed {
+                    Text(l10n.s.shortcutUnavailable)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            } header: {
+                Text(strings.title)
             }
-        } header: {
-            Text(strings.title)
+            .settingsFormSectionAnchor(.focusBlur)
+
+            Section {
+                Toggle(strings.blurToggle, isOn: $focusBlurBlurEnabled)
+                    .onChange(of: focusBlurBlurEnabled) { _, _ in
+                        FocusBlurManager.shared.syncWithPreferences()
+                    }
+                if focusBlurBlurEnabled {
+                    focusBlurSlider(strings.blurStrength, binding: focusBlurStrengthBinding,
+                                    range: FocusBlurSupport.strengthRange)
+                }
+                Toggle(strings.autoColorToggle, isOn: $focusBlurAutoColor)
+                    .onChange(of: focusBlurAutoColor) { _, _ in
+                        FocusBlurManager.shared.syncWithPreferences()
+                    }
+                ColorPicker(strings.tintColor, selection: focusBlurTintBinding, supportsOpacity: false)
+                    .disabled(focusBlurAutoColor)
+                focusBlurSlider(strings.tintOpacity, binding: focusBlurTintOpacityBinding,
+                                range: FocusBlurSupport.tintOpacityRange)
+            } header: {
+                Text(strings.blurSectionTitle)
+            }
+
+            Section {
+                Toggle(strings.fadeToggle, isOn: $focusBlurFadeEnabled)
+                    .onChange(of: focusBlurFadeEnabled) { _, _ in
+                        FocusBlurManager.shared.syncWithPreferences()
+                    }
+                if focusBlurFadeEnabled {
+                    focusBlurSlider(strings.fadeHeight, binding: focusBlurFadeHeightBinding,
+                                    range: FocusBlurSupport.fadeHeightRange)
+                }
+                focusBlurSlider(strings.grainLevel, binding: focusBlurGrainLevelBinding,
+                                range: FocusBlurSupport.grainLevelRange)
+                focusBlurSlider(strings.grainSize, binding: focusBlurGrainSizeBinding,
+                                range: FocusBlurSupport.grainSizeRange)
+            } header: {
+                Text(strings.textureSectionTitle)
+            }
         }
-        .settingsFormSectionAnchor(.focusBlur)
+    }
+
+    private func focusBlurSlider(_ title: String, binding: Binding<Double>,
+                                 range: ClosedRange<Double>) -> some View {
+        HStack {
+            Text(title)
+            Slider(value: binding, in: range)
+            Text(binding.wrappedValue, format: .number.precision(.fractionLength(2)))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .trailing)
+        }
+    }
+
+    private func focusBlurClamped(_ binding: Binding<Double>,
+                                  _ clamp: @escaping (Double) -> Double) -> Binding<Double> {
+        Binding(get: { clamp(binding.wrappedValue) },
+                set: {
+                    binding.wrappedValue = clamp($0)
+                    FocusBlurManager.shared.syncWithPreferences()
+                })
+    }
+
+    private var focusBlurStrengthBinding: Binding<Double> {
+        focusBlurClamped($focusBlurStrength, FocusBlurSupport.sanitizedStrength)
+    }
+
+    private var focusBlurFadeHeightBinding: Binding<Double> {
+        focusBlurClamped($focusBlurFadeHeight, FocusBlurSupport.sanitizedFadeHeight)
+    }
+
+    private var focusBlurGrainSizeBinding: Binding<Double> {
+        focusBlurClamped($focusBlurGrainSize, FocusBlurSupport.sanitizedGrainSize)
     }
 
     private var focusBlurTintBinding: Binding<Color> {

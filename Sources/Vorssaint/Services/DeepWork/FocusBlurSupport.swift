@@ -69,18 +69,62 @@ struct FocusBlurSettings: Equatable {
     var tintOpacity: Double
     var grainLevel: Double
     var fadeEnabled: Bool
+    var blurStrength: Double = FocusBlurSupport.defaultStrength
+    var fadeHeight: Double = FocusBlurSupport.defaultFadeHeight
+    var grainSize: Double = FocusBlurSupport.defaultGrainSize
+    var autoColor: Bool = false
 
-    static func load(from defaults: UserDefaults = .standard) -> FocusBlurSettings {
-        FocusBlurSettings(
+    /// `now` only matters while the automatic day/night colour is on.
+    static func load(from defaults: UserDefaults = .standard, now: Date = Date()) -> FocusBlurSettings {
+        let auto = defaults.bool(forKey: DefaultsKey.focusBlurAutoColor)
+        var tint = FocusBlurSupport.rgb(fromHex: defaults.string(forKey: DefaultsKey.focusBlurTintColor))
+        if auto {
+            tint = FocusBlurSupport.dayNightTint(hourOfDay: FocusBlurSupport.hourOfDay(now)).rgb
+        }
+        return FocusBlurSettings(
             mode: .sanitized(defaults.string(forKey: DefaultsKey.focusBlurMode)),
             blurEnabled: defaults.object(forKey: DefaultsKey.focusBlurBlurEnabled) as? Bool ?? true,
-            tint: FocusBlurSupport.rgb(fromHex: defaults.string(forKey: DefaultsKey.focusBlurTintColor)),
+            tint: tint,
             tintOpacity: FocusBlurSupport.sanitizedTintOpacity(
                 defaults.object(forKey: DefaultsKey.focusBlurTintOpacity) as? Double
                     ?? FocusBlurSupport.defaultTintOpacity),
             grainLevel: FocusBlurSupport.sanitizedGrainLevel(
                 defaults.double(forKey: DefaultsKey.focusBlurGrainLevel)),
-            fadeEnabled: defaults.bool(forKey: DefaultsKey.focusBlurFadeEnabled))
+            fadeEnabled: defaults.bool(forKey: DefaultsKey.focusBlurFadeEnabled),
+            blurStrength: FocusBlurSupport.sanitizedStrength(
+                defaults.object(forKey: DefaultsKey.focusBlurStrength) as? Double
+                    ?? FocusBlurSupport.defaultStrength),
+            fadeHeight: FocusBlurSupport.sanitizedFadeHeight(
+                defaults.object(forKey: DefaultsKey.focusBlurFadeHeight) as? Double
+                    ?? FocusBlurSupport.defaultFadeHeight),
+            grainSize: FocusBlurSupport.sanitizedGrainSize(
+                defaults.object(forKey: DefaultsKey.focusBlurGrainSize) as? Double
+                    ?? FocusBlurSupport.defaultGrainSize),
+            autoColor: auto)
+    }
+}
+
+/// Hue, saturation and brightness, each 0...1.
+struct FocusBlurHSB: Equatable {
+    let hue: Double
+    let saturation: Double
+    let brightness: Double
+
+    var rgb: FocusBlurRGB {
+        let h = (hue - hue.rounded(.down)) * 6
+        let sector = Int(h)
+        let fraction = h - Double(sector)
+        let p = brightness * (1 - saturation)
+        let q = brightness * (1 - saturation * fraction)
+        let t = brightness * (1 - saturation * (1 - fraction))
+        switch sector {
+        case 0: return FocusBlurRGB(red: brightness, green: t, blue: p)
+        case 1: return FocusBlurRGB(red: q, green: brightness, blue: p)
+        case 2: return FocusBlurRGB(red: p, green: brightness, blue: t)
+        case 3: return FocusBlurRGB(red: p, green: q, blue: brightness)
+        case 4: return FocusBlurRGB(red: t, green: p, blue: brightness)
+        default: return FocusBlurRGB(red: brightness, green: p, blue: q)
+        }
     }
 }
 
@@ -88,6 +132,12 @@ enum FocusBlurSupport {
     static let defaultTintHex = "000000"
     static let defaultTintOpacity = 0.5
     static let tintOpacityRange: ClosedRange<Double> = 0.1...1.0
+    static let strengthRange: ClosedRange<Double> = 0.1...1.0
+    static let defaultStrength = 1.0
+    static let fadeHeightRange: ClosedRange<Double> = 0.1...2.0
+    static let defaultFadeHeight = 1.0
+    static let grainSizeRange: ClosedRange<Double> = 0.25...2.0
+    static let defaultGrainSize = 1.0
     static let grainLevelRange: ClosedRange<Double> = 0...0.5
 
     // MARK: - Choosing the window the overlay sits under
@@ -123,6 +173,54 @@ enum FocusBlurSupport {
     static func sanitizedGrainLevel(_ value: Double) -> Double {
         guard value.isFinite else { return grainLevelRange.lowerBound }
         return min(max(value, grainLevelRange.lowerBound), grainLevelRange.upperBound)
+    }
+
+    static func sanitizedStrength(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultStrength }
+        return min(max(value, strengthRange.lowerBound), strengthRange.upperBound)
+    }
+
+    static func sanitizedFadeHeight(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultFadeHeight }
+        return min(max(value, fadeHeightRange.lowerBound), fadeHeightRange.upperBound)
+    }
+
+    static func sanitizedGrainSize(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultGrainSize }
+        return min(max(value, grainSizeRange.lowerBound), grainSizeRange.upperBound)
+    }
+
+    // MARK: - Day and night tint
+
+    /// Hours past midnight, with minutes as a fraction.
+    static func hourOfDay(_ date: Date, calendar: Calendar = .current) -> Double {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60
+    }
+
+    /// The automatic tint for a time of day (0..<24): deep red through the
+    /// night, deep blue to cyan in the morning, cyan to yellow-green at
+    /// midday, then orange and back to deep red in the evening.
+    static func dayNightTint(hourOfDay time: Double) -> FocusBlurHSB {
+        let t = time.isFinite ? min(max(time, 0), 24) : 12
+        if t < 6 {
+            return FocusBlurHSB(hue: 0.02, saturation: 0.9, brightness: 0.4)
+        } else if t < 10 {
+            let p = (t - 6) / 4
+            return FocusBlurHSB(hue: 0.65 - p * 0.15, saturation: 0.7, brightness: 0.7 + p * 0.2)
+        } else if t < 14 {
+            let p = (t - 10) / 4
+            return FocusBlurHSB(hue: 0.50 - p * 0.25, saturation: 0.6, brightness: 0.95)
+        } else if t < 18 {
+            let p = (t - 14) / 4
+            return FocusBlurHSB(hue: 0.25 - p * 0.20, saturation: 0.75 + p * 0.1,
+                                brightness: 0.95 - p * 0.15)
+        } else if t < 20 {
+            let p = (t - 18) / 2
+            return FocusBlurHSB(hue: 0.05 - p * 0.03, saturation: 0.85 + p * 0.1,
+                                brightness: 0.8 - p * 0.4)
+        }
+        return FocusBlurHSB(hue: 0.02, saturation: 0.95, brightness: 0.4)
     }
 
     // MARK: - Tint colour storage

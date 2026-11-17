@@ -174,9 +174,81 @@ enum FocusBlurTests {
                              DefaultsKey.focusBlurBlurEnabled, DefaultsKey.focusBlurTintColor,
                              DefaultsKey.focusBlurTintOpacity, DefaultsKey.focusBlurGrainLevel,
                              DefaultsKey.focusBlurFadeEnabled, DefaultsKey.focusBlurShortcutEnabled,
+                             DefaultsKey.focusBlurAutoColor, DefaultsKey.focusBlurStrength,
+                             DefaultsKey.focusBlurFadeHeight, DefaultsKey.focusBlurGrainSize,
                              DefaultsKey.focusBlurShortcut, AppFeature.focusBlur.availabilityKey]
         suite.expect(focusBlurKeys.allSatisfy(backupKeys.contains),
                      "every Focus Blur preference travels with the settings backup")
+
+        // MARK: Day and night tint
+
+        func near(_ x: Double, _ y: Double) -> Bool { abs(x - y) < 0.0001 }
+        let night = FocusBlurSupport.dayNightTint(hourOfDay: 3)
+        let lateEvening = FocusBlurSupport.dayNightTint(hourOfDay: 22.5)
+        suite.expect(near(night.hue, lateEvening.hue) && near(night.brightness, lateEvening.brightness)
+                && near(night.hue, 0.02) && near(night.brightness, 0.4),
+                     "late night and late evening share the deep red")
+        let sunrise = FocusBlurSupport.dayNightTint(hourOfDay: 6)
+        let midMorning = FocusBlurSupport.dayNightTint(hourOfDay: 8)
+        let tenOClock = FocusBlurSupport.dayNightTint(hourOfDay: 10)
+        suite.expect(near(sunrise.hue, 0.65) && near(midMorning.hue, 0.575)
+                && near(tenOClock.hue, 0.50) && near(tenOClock.brightness, 0.95),
+                     "the morning runs from deep blue to cyan")
+        let noon = FocusBlurSupport.dayNightTint(hourOfDay: 12)
+        let twoPM = FocusBlurSupport.dayNightTint(hourOfDay: 14)
+        suite.expect(near(noon.hue, 0.375) && near(twoPM.hue, 0.25),
+                     "midday runs from cyan to yellow-green")
+        let sixPM = FocusBlurSupport.dayNightTint(hourOfDay: 18)
+        let sevenPM = FocusBlurSupport.dayNightTint(hourOfDay: 19)
+        suite.expect(near(sixPM.hue, 0.05) && near(sixPM.brightness, 0.8)
+                && near(sevenPM.hue, 0.035) && near(sevenPM.brightness, 0.6)
+                && near(FocusBlurSupport.dayNightTint(hourOfDay: 20).hue, 0.02),
+                     "the evening fades from orange to deep red")
+        suite.expect((0..<96).allSatisfy {
+                    let tint = FocusBlurSupport.dayNightTint(hourOfDay: Double($0) / 4).rgb
+                    return [tint.red, tint.green, tint.blue].allSatisfy { (0...1).contains($0) }
+                } && FocusBlurSupport.dayNightTint(hourOfDay: .nan) == FocusBlurSupport.dayNightTint(hourOfDay: 12),
+                     "every time of day gives a valid colour, and a bad time reads as noon")
+        suite.expect(FocusBlurHSB(hue: 0, saturation: 1, brightness: 1).rgb == FocusBlurRGB(red: 1, green: 0, blue: 0)
+                && FocusBlurHSB(hue: 1.0 / 3, saturation: 1, brightness: 1).rgb
+                    == FocusBlurRGB(red: 0, green: 1, blue: 0)
+                && FocusBlurHSB(hue: 0.5, saturation: 0, brightness: 0.5).rgb
+                    == FocusBlurRGB(red: 0.5, green: 0.5, blue: 0.5),
+                     "hue, saturation and brightness convert to the expected colours")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let halfPastNine = Date(timeIntervalSince1970: 9.5 * 3600)
+        suite.expect(FocusBlurSupport.hourOfDay(halfPastNine, calendar: calendar) == 9.5,
+                     "the time of day counts minutes as a fraction of the hour")
+
+        // MARK: Strength, fade height, grain size
+
+        suite.expect(FocusBlurSupport.sanitizedStrength(0) == 0.1 && FocusBlurSupport.sanitizedStrength(3) == 1
+                && FocusBlurSupport.sanitizedStrength(.nan) == 1
+                && FocusBlurSupport.sanitizedFadeHeight(0) == 0.1 && FocusBlurSupport.sanitizedFadeHeight(9) == 2
+                && FocusBlurSupport.sanitizedFadeHeight(1.2) == 1.2
+                && FocusBlurSupport.sanitizedGrainSize(0) == 0.25 && FocusBlurSupport.sanitizedGrainSize(9) == 2
+                && FocusBlurSupport.sanitizedGrainSize(.infinity) == 1,
+                     "blur strength, fade height and grain size stay in their ranges")
+        let looksSuite = "com.vorssaint.tests.focus-blur-looks.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: looksSuite) {
+            defaults.register(defaults: Defaults.registeredDefaults)
+            let fresh = FocusBlurSettings.load(from: defaults)
+            suite.expect(fresh.blurStrength == 1 && fresh.fadeHeight == 1 && fresh.grainSize == 1 && !fresh.autoColor,
+                         "a fresh install blurs at full strength with automatic colour off")
+            defaults.set("3366CC", forKey: DefaultsKey.focusBlurTintColor)
+            defaults.set(true, forKey: DefaultsKey.focusBlurAutoColor)
+            defaults.set(0.0, forKey: DefaultsKey.focusBlurStrength)
+            let auto = FocusBlurSettings.load(from: defaults, now: Date(timeIntervalSince1970: 0))
+            let expected = FocusBlurSupport.dayNightTint(
+                hourOfDay: FocusBlurSupport.hourOfDay(Date(timeIntervalSince1970: 0))).rgb
+            suite.expect(auto.tint == expected && auto.autoColor && auto.blurStrength == 0.1,
+                         "automatic colour overrides the picked colour, and a stored strength is clamped")
+            defaults.set(false, forKey: DefaultsKey.focusBlurAutoColor)
+            suite.expect(FocusBlurSettings.load(from: defaults).tint == FocusBlurSupport.rgb(fromHex: "3366CC"),
+                         "the picked colour returns when automatic colour is off")
+            defaults.removePersistentDomain(forName: looksSuite)
+        }
 
         // MARK: Words
 
@@ -185,7 +257,9 @@ enum FocusBlurTests {
             let all = [strings.groupName, strings.title, strings.hubDescription, strings.caption,
                        strings.modeLabel, strings.modeActiveWindow, strings.modeWholeApp,
                        strings.blurToggle, strings.tintColor, strings.tintOpacity,
-                       strings.grainLevel, strings.fadeToggle]
+                       strings.grainLevel, strings.fadeToggle, strings.autoColorToggle,
+                       strings.blurStrength, strings.fadeHeight, strings.grainSize,
+                       strings.blurSectionTitle, strings.textureSectionTitle]
             suite.expect(all.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
                          "\(language.rawValue) has every Focus Blur string")
             if language != .enUS {

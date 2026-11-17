@@ -27,6 +27,7 @@ final class FocusBlurManager: ObservableObject {
     private var screenObserver: NSObjectProtocol?
     private var clickMonitor: Any?
     private var pendingReorder: DispatchWorkItem?
+    private var autoColorTimer: Timer?
 
     private init() {
         hotkey.onPress = { [weak self] in self?.toggle() }
@@ -63,6 +64,7 @@ final class FocusBlurManager: ObservableObject {
             settings = loaded
             start()
         }
+        syncAutoColorTimer()
     }
 
     /// Flips the saved switch, the way the Command Bar row and the shortcut do.
@@ -87,11 +89,27 @@ final class FocusBlurManager: ObservableObject {
 
     /// Removes every observer and window. Idempotent.
     func stop() {
+        autoColorTimer?.invalidate()
+        autoColorTimer = nil
         pendingReorder?.cancel()
         pendingReorder = nil
         removeObservers()
         tearDownOverlays()
         if isRunning { isRunning = false }
+    }
+
+    /// The day/night tint is re-read once a minute, and only while the overlay
+    /// is up and the automatic colour is on.
+    private func syncAutoColorTimer() {
+        guard isRunning, settings.autoColor else {
+            autoColorTimer?.invalidate()
+            autoColorTimer = nil
+            return
+        }
+        guard autoColorTimer == nil else { return }
+        autoColorTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.syncWithPreferences()
+        }
     }
 
     private func installObservers() {
@@ -217,17 +235,18 @@ final class FocusBlurOverlayWindow: NSWindow {
 
     private static func makeContentView(size: NSSize, settings: FocusBlurSettings) -> NSView {
         let bounds = NSRect(origin: .zero, size: size)
-        let root: NSView
+        // A plain container, so the blur's own opacity never fades the tint.
+        let root = NSView(frame: bounds)
+        root.wantsLayer = true
         if settings.blurEnabled {
             let effect = NSVisualEffectView(frame: bounds)
             effect.blendingMode = .behindWindow
             effect.state = .active
             effect.material = .hudWindow
-            root = effect
-        } else {
-            let plain = NSView(frame: bounds)
-            plain.wantsLayer = true
-            root = plain
+            // The public API has no blur radius, so strength fades the blur in.
+            effect.alphaValue = CGFloat(settings.blurStrength)
+            effect.autoresizingMask = [.width, .height]
+            root.addSubview(effect)
         }
         root.autoresizingMask = [.width, .height]
 
@@ -241,7 +260,7 @@ final class FocusBlurOverlayWindow: NSWindow {
             gradient.colors = [tint.withAlphaComponent(0).cgColor,
                                tint.withAlphaComponent(settings.tintOpacity).cgColor]
             gradient.locations = [0, 0.5]
-            gradient.startPoint = CGPoint(x: 0.5, y: 1)
+            gradient.startPoint = CGPoint(x: 0.5, y: settings.fadeHeight)
             gradient.endPoint = CGPoint(x: 0.5, y: 0)
             // A layer-hosting view: the layer goes in before layers are switched on.
             tintView.layer = gradient
@@ -253,7 +272,7 @@ final class FocusBlurOverlayWindow: NSWindow {
         root.addSubview(tintView)
 
         if settings.grainLevel > 0, let tile = FocusBlurSupport.grainTile {
-            let side = CGFloat(FocusBlurSupport.grainTileSide)
+            let side = CGFloat(FocusBlurSupport.grainTileSide) * CGFloat(settings.grainSize)
             let pattern = NSImage(cgImage: tile, size: NSSize(width: side, height: side))
             let grainView = NSView(frame: bounds)
             grainView.autoresizingMask = [.width, .height]
