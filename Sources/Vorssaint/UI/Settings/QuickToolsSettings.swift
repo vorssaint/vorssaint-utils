@@ -36,6 +36,7 @@ struct QuickToolsSettings: View {
     @AppStorage(DefaultsKey.focusBlurGrainLevel) private var focusBlurGrainLevel = 0.0
     @AppStorage(DefaultsKey.focusBlurFadeEnabled) private var focusBlurFadeEnabled = false
     @AppStorage(DefaultsKey.focusBlurAutoColor) private var focusBlurAutoColor = false
+    @AppStorage(DefaultsKey.focusBlurRecentCount) private var focusBlurRecentCount = FocusBlurSupport.defaultRecentCount
     @AppStorage(DefaultsKey.focusBlurStrength) private var focusBlurStrength = FocusBlurSupport.defaultStrength
     @AppStorage(DefaultsKey.focusBlurFadeHeight) private var focusBlurFadeHeight = FocusBlurSupport.defaultFadeHeight
     @AppStorage(DefaultsKey.focusBlurGrainSize) private var focusBlurGrainSize = FocusBlurSupport.defaultGrainSize
@@ -375,6 +376,7 @@ struct QuickToolsSettings: View {
 
     private var focusBlurSection: some View {
         let strings = FocusBlurStrings.localized(l10n.language)
+        let more = FocusBlurMoreStrings.localized(l10n.language)
         return Group {
             Section {
                 Toggle(strings.title, isOn: $focusBlurEnabled)
@@ -387,9 +389,19 @@ struct QuickToolsSettings: View {
                 Picker(strings.modeLabel, selection: $focusBlurMode) {
                     Text(strings.modeActiveWindow).tag(FocusBlurMode.activeWindow.rawValue)
                     Text(strings.modeWholeApp).tag(FocusBlurMode.wholeApp.rawValue)
+                    Text(more.modeRecentWindows).tag(FocusBlurMode.recentWindows.rawValue)
                 }
                 .onChange(of: focusBlurMode) { _, _ in
                     FocusBlurManager.shared.syncWithPreferences()
+                }
+                if focusBlurMode == FocusBlurMode.recentWindows.rawValue {
+                    Stepper(more.recentCountLabel + ": " + String(FocusBlurSupport.sanitizedRecentCount(focusBlurRecentCount)),
+                            value: Binding(get: { FocusBlurSupport.sanitizedRecentCount(focusBlurRecentCount) },
+                                           set: {
+                                               focusBlurRecentCount = FocusBlurSupport.sanitizedRecentCount($0)
+                                               FocusBlurManager.shared.syncWithPreferences()
+                                           }),
+                            in: FocusBlurSupport.recentCountRange)
                 }
                 Toggle(l10n.s.quickToolShortcutToggle, isOn: $focusBlurShortcutEnabled)
                     .onChange(of: focusBlurShortcutEnabled) { _, _ in

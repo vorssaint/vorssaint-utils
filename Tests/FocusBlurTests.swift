@@ -47,6 +47,44 @@ enum FocusBlurTests {
                 && FocusBlurSupport.anchorWindowNumber(in: ownOverlay, frontmostPID: 7, mode: .activeWindow) == 200,
                      "the overlay's own windows are skipped when this app is in front")
 
+        // MARK: Recent windows
+
+        let desk = [
+            window(95, pid: 9, layer: 25),                       // floating panel
+            window(80, pid: 1),                                  // most recent, app 1
+            window(70, pid: 2),                                  // app 2
+            window(65, pid: 2, width: 60, height: 500),          // too narrow to matter
+            window(60, pid: 3),                                  // app 3
+            window(50, pid: 1),                                  // app 1 again
+            window(300, pid: 77),                                // this app's own panel
+        ]
+        func recent(_ count: Int, excluding own: Set<Int> = []) -> Int? {
+            FocusBlurSupport.anchorWindowNumber(in: desk, frontmostPID: 1, mode: .recentWindows,
+                                                excluding: own, recentCount: count, ownPID: 77)
+        }
+        suite.expect(recent(2) == 70 && recent(3) == 60 && recent(4) == 50,
+                     "recent windows mode anchors below the Nth most recent window across apps")
+        suite.expect(recent(1) == 70 && recent(9) == 50,
+                     "the count is kept between two and four")
+        suite.expect(recent(2, excluding: [70]) == 60,
+                     "the overlay's own windows never count as recent windows")
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: [window(300, pid: 77), window(1, pid: 3, layer: 3)],
+                                                         frontmostPID: 1, mode: .recentWindows,
+                                                         recentCount: 2, ownPID: 77) == nil,
+                     "no usable window means nothing to anchor to")
+        let few = [window(10, pid: 4), window(11, pid: 5)]
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: few, frontmostPID: nil, mode: .recentWindows,
+                                                         recentCount: 4) == 11,
+                     "with fewer windows than the count, every one stays sharp")
+        suite.expect(FocusBlurSupport.anchorWindowNumber(in: desk, frontmostPID: 1, mode: .activeWindow) == 80
+                && FocusBlurSupport.anchorWindowNumber(in: desk, frontmostPID: 1, mode: .wholeApp) == 50,
+                     "the other modes still follow the front app")
+        suite.expect(FocusBlurMode.sanitized("recentWindows") == .recentWindows
+                && FocusBlurSupport.sanitizedRecentCount(0) == 2 && FocusBlurSupport.sanitizedRecentCount(9) == 4
+                && Defaults.registeredDefaults[DefaultsKey.focusBlurRecentCount] as? Int == 2
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.focusBlurRecentCount),
+                     "recent windows is a saved mode with a count of two by default")
+
         // MARK: Window server entries
 
         let entry: [String: Any] = [
@@ -260,6 +298,11 @@ enum FocusBlurTests {
                        strings.grainLevel, strings.fadeToggle, strings.autoColorToggle,
                        strings.blurStrength, strings.fadeHeight, strings.grainSize,
                        strings.blurSectionTitle, strings.textureSectionTitle]
+            let more = FocusBlurMoreStrings.localized(language)
+            suite.expect([more.modeRecentWindows, more.recentCountLabel, more.ignoredTitle, more.ignoredCaption,
+                          more.addAppButton, more.removeButton, more.behaviorLabel, more.keepInPlace,
+                          more.hideBlur].allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
+                         "\(language.rawValue) has every Focus Blur recent windows and ignore list string")
             suite.expect(all.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
                          "\(language.rawValue) has every Focus Blur string")
             if language != .enUS {

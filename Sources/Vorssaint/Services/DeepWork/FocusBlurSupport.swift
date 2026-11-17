@@ -10,6 +10,8 @@ enum FocusBlurMode: String, CaseIterable {
     case activeWindow
     /// Every visible window of the front app stays sharp.
     case wholeApp
+    /// The few most recently used windows stay sharp, whichever apps own them.
+    case recentWindows
 
     static func sanitized(_ raw: String?) -> FocusBlurMode {
         raw.flatMap(FocusBlurMode.init(rawValue:)) ?? .activeWindow
@@ -73,6 +75,7 @@ struct FocusBlurSettings: Equatable {
     var fadeHeight: Double = FocusBlurSupport.defaultFadeHeight
     var grainSize: Double = FocusBlurSupport.defaultGrainSize
     var autoColor: Bool = false
+    var recentCount: Int = FocusBlurSupport.defaultRecentCount
 
     /// `now` only matters while the automatic day/night colour is on.
     static func load(from defaults: UserDefaults = .standard, now: Date = Date()) -> FocusBlurSettings {
@@ -100,7 +103,10 @@ struct FocusBlurSettings: Equatable {
             grainSize: FocusBlurSupport.sanitizedGrainSize(
                 defaults.object(forKey: DefaultsKey.focusBlurGrainSize) as? Double
                     ?? FocusBlurSupport.defaultGrainSize),
-            autoColor: auto)
+            autoColor: auto,
+            recentCount: FocusBlurSupport.sanitizedRecentCount(
+                defaults.object(forKey: DefaultsKey.focusBlurRecentCount) as? Int
+                    ?? FocusBlurSupport.defaultRecentCount))
     }
 }
 
@@ -138,6 +144,14 @@ enum FocusBlurSupport {
     static let defaultFadeHeight = 1.0
     static let grainSizeRange: ClosedRange<Double> = 0.25...2.0
     static let defaultGrainSize = 1.0
+    static let recentCountRange = 2...4
+    static let defaultRecentCount = 2
+    /// Recent-windows mode ignores windows smaller than this on either side.
+    static let minimumRecentSide: CGFloat = 80
+
+    static func sanitizedRecentCount(_ value: Int) -> Int {
+        min(recentCountRange.upperBound, max(recentCountRange.lowerBound, value))
+    }
     static let grainLevelRange: ClosedRange<Double> = 0...0.5
 
     // MARK: - Choosing the window the overlay sits under
@@ -152,7 +166,19 @@ enum FocusBlurSupport {
     static func anchorWindowNumber(in windows: [FocusBlurWindowInfo],
                                    frontmostPID: Int32?,
                                    mode: FocusBlurMode,
-                                   excluding ownNumbers: Set<Int> = []) -> Int? {
+                                   excluding ownNumbers: Set<Int> = [],
+                                   recentCount: Int = defaultRecentCount,
+                                   ownPID: Int32? = nil) -> Int? {
+        if mode == .recentWindows {
+            // Across every app, front to back: the Nth most recent normal
+            // window. Fewer windows than that, and the last one is the anchor.
+            let recent = windows.filter {
+                $0.layer == 0 && $0.bounds.width >= minimumRecentSide && $0.bounds.height >= minimumRecentSide
+                    && !ownNumbers.contains($0.number) && $0.ownerPID != ownPID
+            }
+            guard !recent.isEmpty else { return nil }
+            return recent[min(sanitizedRecentCount(recentCount), recent.count) - 1].number
+        }
         guard let frontmostPID else { return nil }
         let candidates = windows.filter {
             $0.ownerPID == frontmostPID && $0.isNormalWindow && !ownNumbers.contains($0.number)
@@ -160,6 +186,7 @@ enum FocusBlurSupport {
         switch mode {
         case .activeWindow: return candidates.first?.number
         case .wholeApp: return candidates.last?.number
+        case .recentWindows: return nil
         }
     }
 

@@ -188,7 +188,9 @@ final class FocusBlurManager: ObservableObject {
         guard let anchor = FocusBlurSupport.anchorWindowNumber(in: windows,
                                                                frontmostPID: frontmost,
                                                                mode: settings.mode,
-                                                               excluding: ownNumbers) else {
+                                                               excluding: ownNumbers,
+                                                               recentCount: settings.recentCount,
+                                                               ownPID: ProcessInfo.processInfo.processIdentifier) else {
             overlays.forEach { $0.orderOut(nil) }
             return
         }

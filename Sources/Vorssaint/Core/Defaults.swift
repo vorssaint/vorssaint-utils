@@ -355,6 +355,7 @@ enum DefaultsKey {
     static let focusBlurFadeHeight = "focusBlurFadeHeight"     // 0.1...2.0, share of the screen height
     static let focusBlurGrainSize = "focusBlurGrainSize"       // 0.25...2.0, grain scale
     static let focusBlurShortcutEnabled = "focusBlurShortcutEnabled"
+    static let focusBlurRecentCount = "focusBlurRecentCount"   // windows kept sharp in recent-windows mode, 2...4
     static let focusBlurShortcut = "focusBlurShortcut"
     static let panelUtilityURLCleaner = "panelUtilityURLCleaner"
     static let panelUtilityUninstaller = "panelUtilityUninstaller"
@@ -1694,6 +1695,7 @@ enum Defaults {
         DefaultsKey.focusBlurFadeHeight: FocusBlurSupport.defaultFadeHeight,
         DefaultsKey.focusBlurGrainSize: FocusBlurSupport.defaultGrainSize,
         DefaultsKey.focusBlurShortcutEnabled: false,
+        DefaultsKey.focusBlurRecentCount: FocusBlurSupport.defaultRecentCount,
         DefaultsKey.focusBlurShortcut: GlobalShortcut.focusBlurDefault.storageValue,
         DefaultsKey.panelUtilityURLCleaner: true,
         DefaultsKey.panelUtilityUninstaller: true,
