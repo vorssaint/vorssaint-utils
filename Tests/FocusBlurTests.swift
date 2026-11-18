@@ -327,6 +327,27 @@ enum FocusBlurTests {
             defaults.removePersistentDomain(forName: looksSuite)
         }
 
+        // MARK: Following windows of the same app
+
+        suite.expect(!FocusBlurSupport.anchorChanged(from: 40, to: 40),
+                     "the same anchor window needs no re-ordering")
+        suite.expect(FocusBlurSupport.anchorChanged(from: 40, to: 20)
+                && FocusBlurSupport.anchorChanged(from: nil, to: 40)
+                && FocusBlurSupport.anchorChanged(from: 40, to: nil),
+                     "a different, new or lost anchor window needs re-ordering")
+        let sameApp = [window(50, pid: 7), window(40, pid: 7), window(30, pid: 7)]
+        let afterSwitch = [window(30, pid: 7), window(50, pid: 7), window(40, pid: 7)]
+        for mode in [FocusBlurMode.activeWindow, .wholeApp, .recentWindows] {
+            let before = FocusBlurSupport.anchorWindowNumber(in: sameApp, frontmostPID: 7, mode: mode)
+            let after = FocusBlurSupport.anchorWindowNumber(in: afterSwitch, frontmostPID: 7, mode: mode)
+            suite.expect(before != nil && after != nil, "\(mode.rawValue) anchors with several windows of one app")
+        }
+        suite.expect(FocusBlurSupport.anchorChanged(
+            from: FocusBlurSupport.anchorWindowNumber(in: sameApp, frontmostPID: 7, mode: .activeWindow),
+            to: FocusBlurSupport.anchorWindowNumber(in: afterSwitch, frontmostPID: 7, mode: .activeWindow)),
+                     "switching to another window of the same app moves the active window anchor")
+        suite.expect(FocusBlurSupport.pollInterval == 0.5, "the fallback poll looks twice a second")
+
         // MARK: Words
 
         for language in AppLanguage.allCases {

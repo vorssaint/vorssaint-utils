@@ -28,6 +28,12 @@ final class FocusBlurManager: ObservableObject {
     private var clickMonitor: Any?
     private var pendingReorder: DispatchWorkItem?
     private var autoColorTimer: Timer?
+    /// Follows window switches inside the front app while Accessibility is granted.
+    private let windowObserver = FocusBlurWindowObserver()
+    /// The fallback without Accessibility: a light look at the front window.
+    private var pollTimer: Timer?
+    /// The window the overlay was last placed under.
+    private var lastAnchor: Int?
 
     private init() {
         hotkey.onPress = { [weak self] in self?.toggle() }
@@ -84,6 +90,7 @@ final class FocusBlurManager: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
         installObservers()
+        windowObserver.onChange = { [weak self] in self?.scheduleReorder(after: 0.05) }
         rebuildOverlays()
     }
 
@@ -93,6 +100,9 @@ final class FocusBlurManager: ObservableObject {
         autoColorTimer = nil
         pendingReorder?.cancel()
         pendingReorder = nil
+        stopPolling()
+        windowObserver.detach()
+        lastAnchor = nil
         removeObservers()
         tearDownOverlays()
         if isRunning { isRunning = false }
@@ -178,8 +188,9 @@ final class FocusBlurManager: ObservableObject {
 
     /// Places every overlay directly below the anchor window, or hides them
     /// when the front app has no window on screen.
-    private func reorder() {
+    private func reorder(onlyIfAnchorChanged: Bool = false) {
         guard isRunning else { return }
+        defer { syncWindowFollowing() }
         let entries = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                  kCGNullWindowID) as? [[String: Any]] ?? []
         let windows = entries.compactMap(FocusBlurWindowInfo.init(dictionary:))
@@ -205,12 +216,50 @@ final class FocusBlurManager: ObservableObject {
                                                                excluding: ownNumbers,
                                                                recentCount: settings.recentCount,
                                                                ownPID: ProcessInfo.processInfo.processIdentifier) else {
+            lastAnchor = nil
             overlays.forEach { $0.orderOut(nil) }
             return
         }
+        let visible = overlays.contains { $0.isVisible }
+        if onlyIfAnchorChanged, visible, !FocusBlurSupport.anchorChanged(from: lastAnchor, to: anchor) { return }
+        lastAnchor = anchor
         for overlay in overlays {
             overlay.order(.below, relativeTo: anchor)
         }
+    }
+
+    // MARK: - Following windows of the same app
+
+    /// Watches the front app through Accessibility when it is granted; without
+    /// it, polls the front window while an overlay is up. Never both.
+    private func syncWindowFollowing() {
+        guard isRunning else { return }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var observing = false
+        // A direct trust check, so a grant made while the blur is up counts at
+        // the next re-anchor; the feature does not depend on the permission.
+        if let front, AXIsProcessTrusted() {
+            observing = windowObserver.attach(to: front)
+        } else {
+            windowObserver.detach()
+        }
+        if !observing, overlays.contains(where: { $0.isVisible }) {
+            startPolling()
+        } else {
+            stopPolling()
+        }
+    }
+
+    private func startPolling() {
+        guard pollTimer == nil else { return }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: FocusBlurSupport.pollInterval, repeats: true) { [weak self] _ in
+            self?.reorder(onlyIfAnchorChanged: true)
+        }
+    }
+
+    private func stopPolling() {
+        pollTimer?.invalidate()
+        pollTimer = nil
     }
 }
 

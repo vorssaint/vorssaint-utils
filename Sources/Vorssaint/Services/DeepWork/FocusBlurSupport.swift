@@ -205,6 +205,15 @@ enum FocusBlurSupport {
         }
     }
 
+    /// How often the front window is looked at when Accessibility is not granted.
+    static let pollInterval: TimeInterval = 0.5
+
+    /// Whether the overlay needs placing again: it has not been placed yet, or
+    /// the window it should sit under is a different one.
+    static func anchorChanged(from previous: Int?, to current: Int?) -> Bool {
+        previous != current
+    }
+
     // MARK: - Ignored apps
 
     /// System and launcher apps where moving the overlay when they come to the
