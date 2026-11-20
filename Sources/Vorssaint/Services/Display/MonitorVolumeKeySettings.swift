@@ -36,6 +36,14 @@ struct MonitorVolumeKeySettings: Equatable {
         return (nearest + Double(direction)) / stepsPerRange
     }
 
+    /// The level a press is expected to leave, on a percent grid, before
+    /// the monitor's own range confirms it.
+    func expectedLevel(from current: Double, direction: Int, fine: Bool) -> Double {
+        let raw = UInt16((min(1, max(0, current)) * 100).rounded())
+        let proposed = requestedLevel(from: current, direction: direction, fine: fine)
+        return boundedStep(from: raw, maximum: 100, to: proposed).map { Double($0) / 100 } ?? current
+    }
+
     func ceiling(for maximum: UInt16) -> UInt16 {
         UInt16(Int(maximum) * maximumPercent / 100)
     }
