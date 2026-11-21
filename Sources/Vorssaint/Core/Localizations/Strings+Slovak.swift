@@ -755,6 +755,8 @@ extension Strings {
         monitorMenuBarSection: "V lište s ponukami",
         monitorMenuBarPreview: "Náhľad lišty s ponukami",
         monitorMenuBarCaption: "Vyberte, čo sa zobrazí vedľa ikony v lište s ponukami.",
+        monitorAverageFanRPM: "Priemerné otáčky",
+        monitorAverageFanRPMCaption: "Zobrazí jednu priemernú hodnotu otáčok namiesto údaju pre každý ventilátor.",
         monitorCombineTemperatures: "Spojiť využitie a teplotu",
         monitorCombineTemperaturesCaption: "Keď sú pre tú istú položku zapnuté využitie aj teplota, zobrazia sa v jednom bloku.",
         monitorSeparateMenuBarMetrics: "Rozdeliť metriky do samostatných položiek",

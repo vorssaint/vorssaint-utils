@@ -755,6 +755,8 @@ extension Strings {
         monitorMenuBarSection: "Menü çubuğunda",
         monitorMenuBarPreview: "Menü çubuğu önizlemesi",
         monitorMenuBarCaption: "Menü çubuğunda simgenin yanında ne görüneceğini seç.",
+        monitorAverageFanRPM: "Ortalama RPM",
+        monitorAverageFanRPMCaption: "Her fan için ayrı bir okuma yerine tek bir ortalama RPM değeri gösterir.",
         monitorCombineTemperatures: "Kullanımı ve sıcaklığı birleştir",
         monitorCombineTemperaturesCaption: "Aynı öğe için kullanım ve sıcaklık etkinse, bunları tek blokta göster.",
         monitorSeparateMenuBarMetrics: "Metrikleri kendi öğelerine ayır",

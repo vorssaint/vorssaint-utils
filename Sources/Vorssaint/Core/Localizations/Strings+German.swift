@@ -755,6 +755,8 @@ extension Strings {
         monitorMenuBarSection: "In der Menüleiste",
         monitorMenuBarPreview: "Vorschau der Menüleiste",
         monitorMenuBarCaption: "Wähle, was neben dem Symbol in der Menüleiste erscheint.",
+        monitorAverageFanRPM: "Durchschnittsdrehzahl",
+        monitorAverageFanRPMCaption: "Zeigt eine gemittelte Drehzahl statt eines eigenen Werts pro Lüfter an.",
         monitorCombineTemperatures: "Auslastung und Temperatur kombinieren",
         monitorCombineTemperaturesCaption: "Wenn Auslastung und Temperatur desselben Elements aktiv sind, erscheinen sie in einem Block.",
         monitorSeparateMenuBarMetrics: "Messwerte in eigene Elemente trennen",

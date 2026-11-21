@@ -755,6 +755,8 @@ extension Strings {
         monitorMenuBarSection: "メニューバー",
         monitorMenuBarPreview: "メニューバーのプレビュー",
         monitorMenuBarCaption: "メニューバーのアイコンの横に表示する項目を選びます。",
+        monitorAverageFanRPM: "平均 RPM",
+        monitorAverageFanRPMCaption: "ファンごとの読み取り値ではなく、平均 RPM を 1 つ表示します。",
         monitorCombineTemperatures: "使用率と温度をまとめる",
         monitorCombineTemperaturesCaption: "同じ項目の使用率と温度が有効な場合、1つのブロックにまとめて表示します。",
         monitorSeparateMenuBarMetrics: "メトリクスを個別の項目に分ける",
