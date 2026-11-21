@@ -161,9 +161,15 @@ struct MenuBarMetricsPreview: View {
                 .foregroundStyle(.white)
                 .frame(width: 14.2, height: 14.2)
         case let .metricBlock(label, value, minimumValue, style, pressure, warning):
+            // Segments carry the standard reserve; the status item turns it
+            // into the active spacing's reserve when it draws. Use that same
+            // reserve here so the preview narrows with ultra and keeps the
+            // width once a reading has grown.
             metricBlock(label: label,
                         value: value,
-                        minimumValue: minimumValue,
+                        minimumValue: MenuBarSpacingSupport.reserve(label: label,
+                                                                    value: value,
+                                                                    standard: minimumValue),
                         style: style,
                         pressure: pressure,
                         warning: warning)
@@ -251,7 +257,9 @@ struct MenuBarMetricsPreview: View {
                         .font(.system(size: style == .readable ? 13 : 12,
                                       weight: .semibold,
                                       design: .monospaced))
-                        .frame(minWidth: metricValueMinWidth(minimumValue: minimumValue, style: style),
+                        .frame(minWidth: MenuBarRenderer.metricValueReservedWidth(value: value,
+                                                                                   minimumValue: minimumValue,
+                                                                                   style: style),
                                alignment: .center)
                 }
             }
@@ -317,21 +325,6 @@ struct MenuBarMetricsPreview: View {
         let rgb = MenuBarUsageBarSupport.rgb(for: hex,
                                              fallback: MenuBarUsageBarSupport.defaultNormalColor)
         return Color(red: rgb.red, green: rgb.green, blue: rgb.blue)
-    }
-
-    private func metricValueMinWidth(minimumValue: String, style: MenuBarBlockStyle) -> CGFloat {
-        switch minimumValue {
-        case "100% 999°":
-            return style == .readable ? 62 : 56
-        case "100%", "999°":
-            return style == .readable ? 33 : 30
-        case "99W":
-            return style == .readable ? 28 : 25
-        case "100%+9":
-            return style == .readable ? 50 : 46
-        default:
-            return 0
-        }
     }
 
     private func dotColor(_ pressure: MemoryPressure) -> Color {
