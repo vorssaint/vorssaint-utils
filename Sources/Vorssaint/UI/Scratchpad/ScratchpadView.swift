@@ -295,6 +295,7 @@ struct ScratchpadView: View {
                             completesTaskBoxes: true,
                             continuesLists: true,
                             onCommandReturn: { service.togglePreview() },
+                            onSwipe: { service.navigate($0) },
                             isActive: !service.isPreviewing,
                             onCreate: { view in
                                 PlainTextEditor.trackDocument(in: view, text: service.$text) { [service] in service.selectedPadID }
@@ -325,7 +326,8 @@ struct ScratchpadView: View {
                                 isCurrent: { [service, id = service.selectedPadID] in
                                     service.isPreviewing && service.selectedPadID == id
                                 },
-                                onToggleTask: { service.toggleTask(box: $0) })
+                                onToggleTask: { service.toggleTask(box: $0) },
+                                onSwipe: { service.navigate($0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -593,11 +595,13 @@ struct MarkdownPreview: NSViewRepresentable {
     /// Called with the text offset of the box whose checkbox is clicked; the
     /// owner edits the text, and the preview follows from it.
     var onToggleTask: ((Int) -> Void)?
+    var onSwipe: ((ScratchpadDirection) -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
         // The same text view `scrollableTextView()` makes, as the subclass that
         // answers a click on a checkbox and points its cursor at it.
-        let scroll = NSScrollView()
+        let scroll = ScratchpadScrollView()
+        scroll.onSwipe = onSwipe
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -624,6 +628,7 @@ struct MarkdownPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
+        (nsView as? ScratchpadScrollView)?.onSwipe = onSwipe
         guard let textView = nsView.documentView as? TaskPreviewTextView else { return }
         connect(textView, to: context.coordinator)
         context.coordinator.show(source, base: baseSize, taskStates: taskStates, in: textView)

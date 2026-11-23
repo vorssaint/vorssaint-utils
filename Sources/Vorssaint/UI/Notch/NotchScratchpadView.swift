@@ -128,6 +128,7 @@ struct NotchScratchpadView: View {
                                         completesTaskBoxes: true,
                                         continuesLists: true,
                                         onCommandReturn: { pad.togglePreview() },
+                                        onSwipe: { pad.navigate($0, through: editor.view) },
                                         isActive: !pad.isPreviewing) { view in
                             PlainTextEditor.trackDocument(in: view, text: pad.$text) { [pad] in pad.selectedPadID }
                             view.insertionPointColor = .white
@@ -146,7 +147,8 @@ struct NotchScratchpadView: View {
                                             isCurrent: { [pad, id = pad.selectedPadID] in
                                                 pad.isPreviewing && pad.selectedPadID == id
                                             },
-                                            onToggleTask: { pad.toggleTask(box: $0, through: editor.view) })
+                                            onToggleTask: { pad.toggleTask(box: $0, through: editor.view) },
+                                            onSwipe: { pad.navigate($0, through: editor.view) })
                         } else if pad.text.isEmpty {
                             Text(text.placeholder)
                                 .font(.system(size: textSize))
