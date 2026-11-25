@@ -11,6 +11,7 @@ The volume mixer can control audio from apps such as the iOS Simulator. Clipboar
 
 ### Added
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
+- Clean URL site rules accept `*`: a name ending in `*` removes every parameter that starts with it, and a lone `*` removes every parameter on that site. A `*` saved for all sites stays a plain name. Instagram share links carry a tracker whose name changes on every share, such as `avpt`, `hvrq` or `cnvx`, so `instagram.com` with `*` cleans them all.
 
 ### Changed
 - Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
