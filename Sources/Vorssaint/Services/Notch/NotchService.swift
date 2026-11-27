@@ -224,6 +224,15 @@ final class NotchService: ObservableObject {
     private var activityPickerMenuOpen = false
     private var hoverState = NotchHoverState()
     private var openedByHover = false
+    @Published private(set) var remindersFocusRequest = 0
+    var showsRemindersPage: Bool {
+        expanded && selected == .reminders && !showingSections && !showingAppPanel && !showingCommandBar
+            && selectedMetric == nil && captureControls == nil
+    }
+    var remindersWantsFocus: Bool { showsRemindersPage && !openedByHover }
+    var remindersDatePickerOpen = false
+
+    var isComposingText: Bool { (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true }
     /// A click inside the open island, which may be what brings another app forward.
     private var clickedSinceOpening = false
     /// Whether the open detail was reached from inside the island, so Escape
@@ -252,6 +261,7 @@ final class NotchService: ObservableObject {
             || (expanded && selected == .scratchpad && ScratchpadService.shared.modalInteractionActive)
             || (expanded && showingAppPanel && WallpaperService.shared.isChoosingSource)
             || (expanded && !showingSections && selected == .calendar && Permissions.shared.keepsCalendarPrompt)
+            || (showsRemindersPage && (remindersDatePickerOpen || Permissions.shared.keepsRemindersPrompt))
             || (expanded && !showingSections && selected == .files && fileInteractionActive)
             || CameraPreviewService.shared.keepsNotchPermissionPrompt
             || (expanded && !showingSections && selected == .tools && (QuickLauncherService.shared.activeUtility != nil || QuickLauncherService.shared.isEditing))
@@ -1505,7 +1515,10 @@ final class NotchService: ObservableObject {
         inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
         installEventMonitors()
         syncVisibleConsumers()
-        if takeFocus { panel.makeKey() }
+        if takeFocus {
+            panel.makeKey()
+            if destination == .reminders && !appPanel && !sections && metric == nil { remindersFocusRequest &+= 1 }
+        }
         if feedback, changesPresentation { provideHapticFeedback() }
         if closesCommandBar { commandBarDidClose() }
     }

@@ -111,6 +111,7 @@ enum NotchDestinationContract {
         var peeking = false
         var pinned = false
         var openedByHover = false
+        var remindersFocusRequest = 0
         var inside = false
         var notice: NotchNotice?
         var noticeExpanded = false
@@ -168,6 +169,16 @@ enum NotchDestinationContract {
         focus.collapse()
         focus.open(.controls, takeFocus: false)
         suite.expect(!focus.showsKeyboardFocus, "hover opening starts without an automatic focus indicator")
+        defaults.set(true, forKey: DefaultsKey.notchRemindersEnabled)
+        let reminderPage = Service()
+        reminderPage.open(.reminders, takeFocus: false)
+        suite.expect(reminderPage.selected == .reminders && reminderPage.remindersFocusRequest == 0
+                     && reminderPage.panel?.keyRequests == 0,
+                     "hovering opens Reminders without taking keyboard focus")
+        reminderPage.open(.reminders)
+        suite.expect(reminderPage.remindersFocusRequest == 1 && reminderPage.panel?.keyRequests == 1,
+                     "opening Reminders explicitly takes focus even if already visible")
+        defaults.set(false, forKey: DefaultsKey.notchRemindersEnabled)
         scratchpadContracts(defaults: defaults, suite: suite)
         reopeningContracts(defaults: defaults, suite: suite)
         countdownContracts(defaults: defaults, suite: suite)

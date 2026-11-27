@@ -12,6 +12,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Microphone | Yes | Your voice in a screen recording, only when you turn it on |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
+| Reminders | Yes | Read, add and complete Apple Reminders in the notch |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
 | Files and Folders | Yes | Monitoring downloads in a folder you choose |
 | Notifications | Yes | Keep awake, battery, Monitor and update alerts |
@@ -89,6 +90,10 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
 ## Calendars
 
 The optional notch calendar asks for access when you press its permission button. macOS calls this full calendar access; Vorssaint uses it only to read appointments and never modifies them. If access is denied, the calendar shows a System Settings shortcut while the rest of the notch remains available. Event content stays on this Mac.
+
+## Reminders
+
+The optional Reminders section asks for full Reminders access when you press its permission button. Vorssaint uses EventKit to display open reminders and to add or complete them when you ask. Vorssaint does not keep a copy of your tasks. Apple handles syncing for iCloud lists. If you deny access, you can enable it later in System Settings.
 
 ## Bluetooth
 

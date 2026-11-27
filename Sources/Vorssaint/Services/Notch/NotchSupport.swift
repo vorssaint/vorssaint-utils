@@ -7,7 +7,7 @@ import Foundation
 import CoreGraphics
 
 enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
+    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch, reminders
     var id: String { rawValue }
 
     var symbol: String {
@@ -22,6 +22,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .downloads: return "arrow.down.circle"
         case .notifications: return "bell"
         case .calendar: return "calendar"
+        case .reminders: return "checklist"
         case .clipboard: return "doc.on.clipboard"
         case .captures: return "camera.viewfinder"
         case .files: return "tray.full"
@@ -46,6 +47,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .system: return "i"
         case .tools: return "t"
         case .calendar: return "a"
+        case .reminders: return "u"
         case .notifications: return "n"
         case .timer: return "r"
         case .camera: return "w"
@@ -64,6 +66,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .downloads: return AppFeature.notchDownloads.isAvailable(in: defaults)
         case .notifications: return AppFeature.notchNotifications.isAvailable(in: defaults)
         case .calendar: return AppFeature.notchCalendar.isAvailable(in: defaults)
+        case .reminders: return AppFeature.notchReminders.isAvailable(in: defaults)
         case .mixer: return AppFeature.mixer.isAvailable(in: defaults)
         case .tools: return AppFeature.quickLauncher.isAvailable(in: defaults)
         case .clipboard: return AppFeature.clipboardHistory.isAvailable(in: defaults)
@@ -1858,6 +1861,7 @@ enum NotchSupport {
                 && ($0 != .timer || defaults.bool(forKey: DefaultsKey.notchTimerEnabled))
                 && ($0 != .camera || defaults.bool(forKey: DefaultsKey.notchCameraEnabled))
                 && ($0 != .calendar || defaults.bool(forKey: DefaultsKey.notchCalendarEnabled))
+                && ($0 != .reminders || defaults.bool(forKey: DefaultsKey.notchRemindersEnabled))
                 && ($0 != .notifications || defaults.bool(forKey: DefaultsKey.notchNotificationsEnabled))
                 && ($0 != .agents || defaults.bool(forKey: DefaultsKey.notchAgentsEnabled))
                 && ($0 != .watch || defaults.bool(forKey: DefaultsKey.notchWatchEnabled))
@@ -2788,7 +2792,7 @@ struct NotchGeometry: Equatable {
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
             // Lists and previews fill the chosen content budget.
-            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .watch:
+            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .watch, .reminders:
                 contentHeight = budget
             }
         }

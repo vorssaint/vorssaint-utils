@@ -19,6 +19,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
     @AppStorage(DefaultsKey.notchCameraEnabled) private var cameraEnabled = true
     @AppStorage(DefaultsKey.notchAccessoriesEnabled) private var accessoriesEnabled = true
+    @AppStorage(DefaultsKey.notchRemindersEnabled) private var remindersEnabled = false
     @AppStorage(DefaultsKey.notchCalendarEnabled) private var calendarEnabled = true
     @AppStorage(DefaultsKey.notchCalendarCountdown) private var calendarCountdown = false
     @AppStorage(DefaultsKey.notchCalendarCountdownLead) private var calendarCountdownLead = NotchCalendarSupport.defaultCountdownLeadMinutes
@@ -463,6 +464,8 @@ struct NotchSettings: View {
         case .downloads:
             NotchDownloadsSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
+        case .reminders:
+            NotchRemindersSettings()
         case .calendar:
             let calendar = FeatureStrings.notchCalendar(l10n.language)
             Text(calendar.permission).font(.callout).foregroundStyle(.secondary)
@@ -875,6 +878,7 @@ struct NotchSettings: View {
         case .files: return .shelf
         case .tools: return .quickLauncher
         case .calendar: return .notchCalendar
+        case .reminders: return .notchReminders
         case .notifications: return .notchNotifications
         case .timer: return .notchTimer
         case .camera: return .cameraPreview
@@ -1055,11 +1059,13 @@ struct NotchSettings: View {
             (module != .timer || timerEnabled) && (module != .camera || cameraEnabled)
                 && (module != .calendar || calendarEnabled) && (module != .notifications || notificationsEnabled)
                 && (module != .agents || agentsEnabled) && (module != .watch || watchEnabled)
+                && (module != .reminders || remindersEnabled)
                 && !hidden.split(separator: ",").contains(Substring(module.rawValue))
         } set: { shown in
             if module == .timer { timerEnabled = shown }
             if module == .camera { cameraEnabled = shown }
             if module == .calendar { calendarEnabled = shown }
+            if module == .reminders { remindersEnabled = shown }
             if module == .notifications { notificationsEnabled = shown }
             if module == .agents { agentsEnabled = shown }
             if module == .watch { watchEnabled = shown }

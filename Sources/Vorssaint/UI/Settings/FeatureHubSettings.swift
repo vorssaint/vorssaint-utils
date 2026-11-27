@@ -945,6 +945,8 @@ struct PermissionsPortalSections: View {
             case .denied, .undetermined: return .missing
             case .unknown: return .unknown
             }
+        case .reminders:
+            return permissions.remindersAccess == .fullAccess ? .granted : .missing
         case .calendar:
             return permissions.calendarAccess == .fullAccess ? .granted : .missing
         case .camera:
@@ -1074,6 +1076,7 @@ private struct PermissionPortalRow: View {
         switch permission {
         case .accessibility, .screenRecording, .fullDiskAccess: return true
         case .notifications: return Permissions.shared.notifications == .undetermined
+        case .reminders: return Permissions.shared.canRequestReminders
         case .calendar: return Permissions.shared.calendarAccess == .notDetermined
             || Permissions.shared.calendarAccess == .writeOnly
         case .camera: return Permissions.shared.camera == .undetermined
@@ -1094,6 +1097,7 @@ private struct PermissionPortalRow: View {
                 Permissions.shared.refresh()
             }
         case .calendar: Permissions.shared.requestCalendar()
+        case .reminders: Permissions.shared.requestReminders()
         case .camera: Permissions.shared.requestCamera()
         case .microphone: Permissions.shared.requestMicrophone()
         case .filesAndFolders, .automationFinder, .automationPlayback, .audioCapture,
@@ -1113,6 +1117,7 @@ private struct PermissionPortalRow: View {
         case .audioCapture: Permissions.shared.openAudioCaptureSettings()
         case .microphone: Permissions.shared.openMicrophoneSettings()
         case .calendar: Permissions.shared.openCalendarSettings()
+        case .reminders: Permissions.shared.openRemindersSettings()
         case .camera: Permissions.shared.openCameraSettings()
         case .appManagement: Permissions.shared.openAppManagementSettings()
         }
@@ -1196,6 +1201,7 @@ extension AppFeature {
         case .notchLiveEqualizer: return FeatureStrings.notchMusicExtras(language).liveEqualizer
         case .notchDownloads: return FeatureStrings.notchFiles(language).downloadsTitle
         case .notchCalendar: return FeatureStrings.notchCalendar(language).title
+        case .notchReminders: return FeatureStrings.notchReminders(language).title
         case .notchAgents: return FeatureStrings.notchAgents(language).title
         case .notchWatch: return FeatureStrings.notchWatch(language).title
         case .notchMascot: return FeatureStrings.notchMascot(language).title
@@ -1283,6 +1289,7 @@ extension AppFeature {
         case .notchLiveEqualizer: return FeatureStrings.notchMusicExtras(L10n.shared.language).liveEqualizerDescription
         case .notchDownloads: return FeatureStrings.notchFiles(L10n.shared.language).downloadsDescription
         case .notchCalendar: return FeatureStrings.notchCalendar(L10n.shared.language).description
+        case .notchReminders: return FeatureStrings.notchReminders(L10n.shared.language).description
         case .notchAgents: return FeatureStrings.notchAgents(L10n.shared.language).hubDescription
         case .notchWatch: return FeatureStrings.notchWatch(L10n.shared.language).description
         case .notchMascot: return FeatureStrings.notchMascot(L10n.shared.language).hubDescription
@@ -1329,6 +1336,7 @@ extension AppPermission {
         case .audioCapture: return hub.permAudioCapture
         case .microphone: return FeatureStrings.recorder(L10n.shared.language).microphonePermissionName
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).title
+        case .reminders: return FeatureStrings.notchReminders(L10n.shared.language).title
         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permName
         case .appManagement: return FeatureStrings.settingsCategories(L10n.shared.language).appManagement
         }
@@ -1347,6 +1355,7 @@ extension AppPermission {
         case .microphone:
             return FeatureStrings.recorder(L10n.shared.language).microphonePermissionExplain
         case .calendar: return FeatureStrings.notchCalendar(L10n.shared.language).permission
+        case .reminders: return FeatureStrings.notchReminders(L10n.shared.language).permission
         case .camera: return FeatureStrings.cameraPreview(L10n.shared.language).permExplain
         case .appManagement: return hub.explainAppManagement
         }

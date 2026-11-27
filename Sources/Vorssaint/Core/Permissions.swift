@@ -27,6 +27,18 @@ final class Permissions: ObservableObject {
     /// Camera access for the preview mirror. The status read is free, so it
     /// rides the same refresh() moments as the rest.
     @Published private(set) var camera: CameraPermissionState = .unknown
+    @Published private(set) var remindersAccess = EKEventStore.authorizationStatus(for: .reminder)
+    @Published private(set) var requestingReminders = false
+    @Published private(set) var remindersRequestFailed = false
+    private var remindersPermissionResolution: TimeInterval?
+
+    var canRequestReminders: Bool { remindersAccess == .notDetermined || remindersAccess == .writeOnly }
+    var keepsRemindersPrompt: Bool {
+        NotchSupport.keepsPermissionSurface(requesting: requestingReminders,
+                                            resolvedAt: remindersPermissionResolution,
+                                            now: ProcessInfo.processInfo.systemUptime)
+    }
+
     @Published private(set) var calendarAccess = EKEventStore.authorizationStatus(for: .event)
     @Published private(set) var requestingCalendar = false
     @Published private(set) var calendarRequestFailed = false
@@ -135,6 +147,7 @@ final class Permissions: ObservableObject {
         refreshActivePermissions()
         refreshNotificationPermission()
         refreshCameraPermission()
+        refreshRemindersAccess()
         calendarAccess = EKEventStore.authorizationStatus(for: .event)
         refreshMicrophonePermission()
         // Checking Full Disk Access means asking the system about protected
@@ -361,6 +374,31 @@ final class Permissions: ObservableObject {
             }
         }
     }
+
+    func refreshRemindersAccess() {
+        let status = EKEventStore.authorizationStatus(for: .reminder)
+        if remindersAccess != status { remindersAccess = status }
+    }
+
+    func requestReminders() {
+        refreshRemindersAccess()
+        guard canRequestReminders, !requestingReminders else { return }
+        requestingReminders = true
+        remindersRequestFailed = false
+        let store = EKEventStore()
+        store.requestFullAccessToReminders { [weak self, store] _, _ in
+            _ = store
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.remindersPermissionResolution = ProcessInfo.processInfo.systemUptime
+                self.requestingReminders = false
+                self.refreshRemindersAccess()
+                self.remindersRequestFailed = self.canRequestReminders
+            }
+        }
+    }
+
+    func openRemindersSettings() { open(pane: "Privacy_Reminders") }
 
     func openCalendarSettings() {
         open(pane: "Privacy_Calendars")
