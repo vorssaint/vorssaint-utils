@@ -149,7 +149,10 @@ struct MetricsTests {
             ("notch-level", { NotchSliderEditingTests.run(suite) }),
             ("agents", {
                 NotchAgentTests.run(suite)
-                MainActor.assumeIsolated { LidLogoCompletionCueTests.run(suite) }
+                MainActor.assumeIsolated {
+                    LidLogoCompletionCueTests.run(suite)
+                    LidLogoWorkingCueTests.run(suite)
+                }
             }),
             ("features", {
                 FeatureCatalogTests.run(suite)
