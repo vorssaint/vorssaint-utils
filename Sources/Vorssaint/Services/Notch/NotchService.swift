@@ -233,6 +233,12 @@ final class NotchService: ObservableObject {
     var remindersDatePickerOpen = false
 
     var isComposingText: Bool { (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true }
+
+    func moveRemindersCaretToEnd(of text: String) {
+        guard showsRemindersPage, let editor = panel?.firstResponder as? NSTextView,
+              editor.isFieldEditor, editor.string == text, !editor.hasMarkedText() else { return }
+        editor.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
+    }
     /// A click inside the open island, which may be what brings another app forward.
     private var clickedSinceOpening = false
     /// Whether the open detail was reached from inside the island, so Escape

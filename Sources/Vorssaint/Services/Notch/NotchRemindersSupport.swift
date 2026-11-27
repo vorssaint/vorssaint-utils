@@ -62,6 +62,36 @@ struct NotchReminder: Identifiable, Sendable {
     }
 }
 
+/// A date edit changes the calendar day while preserving any assigned time.
+enum NotchReminderDateEdit: Sendable {
+    case unchanged, day(DateComponents), remove
+
+    func applying(to original: DateComponents?) -> DateComponents? {
+        switch self {
+        case .unchanged: return original
+        case .remove: return nil
+        case .day(var day):
+            day.hour = original?.hour
+            day.minute = original?.minute
+            day.second = original?.second
+            day.nanosecond = original?.nanosecond
+            day.timeZone = original?.timeZone
+            return day
+        }
+    }
+
+    /// The absolute alarm can be the date shown in Apple Reminders, even if
+    /// a previous write changed only the deadline. Anchor on the first alarm
+    /// so the chosen day also repairs a schedule that already drifted.
+    static func alarmDayShift(from firstAlarm: Date, to due: DateComponents, calendar: Calendar) -> Int? {
+        var day = due
+        day.calendar = nil
+        guard let deadline = calendar.date(from: day) else { return nil }
+        return calendar.dateComponents([.day], from: calendar.startOfDay(for: firstAlarm),
+                                       to: calendar.startOfDay(for: deadline)).day
+    }
+}
+
 struct NotchReminderDraft: Equatable, Sendable {
     var title = ""
     var date: Date?

@@ -6,7 +6,7 @@ import Combine
 @preconcurrency import EventKit
 
 private enum NotchRemindersError: Error {
-    case noAccess, readFailed, noDefaultList, invalidTarget, readOnly
+    case noAccess, readFailed, noDefaultList, invalidTarget, readOnly, missingReminder
 }
 
 private actor NotchRemindersStore {
@@ -54,8 +54,60 @@ private actor NotchRemindersStore {
         let item = EKReminder(eventStore: store)
         item.calendar = target
         item.title = draft.trimmedTitle
-        item.dueDateComponents = draft.date.map { NotchReminder.captureDate($0) }
+        if let date = draft.date {
+            applyDateEdit(.day(NotchReminder.captureDate(date)), to: item)
+        }
         try store.save(item, commit: true)
+    }
+
+    func edit(_ id: String, title: String?, date: NotchReminderDateEdit) throws -> NotchReminder {
+        try requireAccess()
+        guard let item = store.calendarItem(withIdentifier: id) as? EKReminder, item.refresh(), !item.isCompleted else {
+            throw NotchRemindersError.missingReminder
+        }
+        guard let calendar = item.calendar, calendar.allowsContentModifications else {
+            throw NotchRemindersError.readOnly
+        }
+        if let title, item.title != title { item.title = title }
+        applyDateEdit(date, to: item)
+        if item.hasChanges {
+            do {
+                try store.save(item, commit: true)
+            } catch {
+                item.rollback()
+                throw error
+            }
+        }
+        return NotchReminder(id: id, title: item.title ?? "", list: Self.list(calendar), due: item.dueDateComponents)
+    }
+
+    private func applyDateEdit(_ edit: NotchReminderDateEdit, to item: EKReminder) {
+        if case .unchanged = edit { return }
+        let due = edit.applying(to: item.dueDateComponents ?? item.startDateComponents)
+        if item.startDateComponents != due { item.startDateComponents = due }
+        if item.dueDateComponents != due { item.dueDateComponents = due }
+
+        let alarms = item.alarms ?? []
+        let scheduled = alarms.compactMap { $0.structuredLocation == nil ? $0.absoluteDate : nil }
+        guard let first = scheduled.min() else { return }
+        guard let due else {
+            item.alarms = alarms.filter { $0.absoluteDate == nil || $0.structuredLocation != nil }
+            return
+        }
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = due.timeZone ?? .autoupdatingCurrent
+        guard let days = NotchReminderDateEdit.alarmDayShift(from: first, to: due, calendar: calendar),
+              days != 0 else { return }
+        // Absolute alarms do not follow the other dates. Move them by calendar
+        // days so their wall-clock times survive daylight saving transitions.
+        item.alarms = alarms.map { alarm in
+            guard alarm.structuredLocation == nil, let oldDate = alarm.absoluteDate,
+                  let newDate = calendar.date(byAdding: .day, value: days, to: oldDate),
+                  let moved = alarm.copy() as? EKAlarm else { return alarm }
+            moved.absoluteDate = newDate
+            return moved
+        }
     }
 
     func complete(_ id: String) throws {
@@ -211,6 +263,24 @@ final class NotchRemindersService: ObservableObject {
                 }
             }
             refresh()
+        }
+    }
+
+    func edit(_ reminder: NotchReminder, title: String?, date: NotchReminderDateEdit) async -> Bool {
+        let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard reminder.list.writable, title != "", beginWrite() else { return false }
+        defer {
+            operations.finishWrite()
+            refresh()
+        }
+        do {
+            let updated = try await store.edit(reminder.id, title: title, date: date)
+            if let index = reminders.firstIndex(where: { $0.id == reminder.id }) {
+                reminders[index] = updated
+            }
+            return true
+        } catch {
+            return false
         }
     }
 

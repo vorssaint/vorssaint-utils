@@ -12,9 +12,25 @@ struct NotchRemindersView: View {
     @Environment(\.notchSettingsPreview) private var preview
     @AppStorage(DefaultsKey.notchRemindersLists) private var listPreference = Data()
     @FocusState private var titleFocused: Bool
+    @FocusState private var editFocused: Bool
+    @State private var rowEdit: RowEdit?
+    @State private var savingEdit = false
     @State private var page = UUID()
     @State private var pickingDate = false
+    @State private var pickingRowDate = false
     @State private var pickerDate = Date()
+
+    private struct RowEdit {
+        let id: String
+        let original: String
+        var value: String
+        var date: NotchReminderDateEdit = .unchanged
+        var failed = false
+
+        var trimmed: String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    private var datePickerOpen: Bool { pickingDate || pickingRowDate }
 
     private let tint = Color(red: 0.49, green: 0.75, blue: 1)
 
@@ -31,6 +47,7 @@ struct NotchRemindersView: View {
                         listRail(lists, selection: selectedLists) { id in
                             listPreference = NotchReminderListFilter.encode(id.map { [$0] } ?? [])
                         }
+                        .disabled(rowEdit != nil)
                     }
                     if let failure = reminders.writeFailure {
                         Text(message(for: failure)).font(.caption).foregroundStyle(.orange)
@@ -62,6 +79,7 @@ struct NotchRemindersView: View {
         .onAppear { if !preview { reminders.show(page) } }
         .onDisappear {
             if !preview {
+                rowEdit = nil
                 reminders.hide(page)
                 notch.remindersDatePickerOpen = false
                 notch.setPageLayer(.reminders, close: nil)
@@ -69,14 +87,29 @@ struct NotchRemindersView: View {
         }
         .onChange(of: notch.remindersFocusRequest) { _, _ in if !preview { focusTitle() } }
         .onChange(of: permissions.remindersAccess) { _, access in
-            if access != .fullAccess { pickingDate = false }
+            if access != .fullAccess {
+                pickingDate = false
+                pickingRowDate = false
+                rowEdit = nil
+            }
         }
+        .onChange(of: reminders.reminders.map(\.id)) { _, ids in
+            if let id = rowEdit?.id, !ids.contains(id) {
+                pickingRowDate = false
+                rowEdit = nil
+            }
+        }
+        .onChange(of: rowEdit?.id) { _, _ in if !preview { updatePageLayer() } }
         .onChange(of: reminders.added) { _, _ in if !preview { focusTitle(force: true) } }
-        .onChange(of: pickingDate) { _, open in
+        .onChange(of: datePickerOpen) { _, open in
             guard !preview else { return }
             notch.remindersDatePickerOpen = open
-            notch.setPageLayer(.reminders, close: open ? { pickingDate = false } : nil)
-            if !open { focusTitle(force: true) }
+            updatePageLayer()
+            if !open, rowEdit != nil {
+                if !savingEdit { editFocused = true }
+            } else if !open {
+                focusTitle(force: true)
+            }
         }
     }
 
@@ -107,12 +140,17 @@ struct NotchRemindersView: View {
                 pickerDate = reminders.draft.date ?? Date()
                 pickingDate = true
             }
-            .popover(isPresented: $pickingDate, arrowEdge: .bottom) { datePicker }
+            .popover(isPresented: $pickingDate, arrowEdge: .bottom) {
+                datePicker {
+                    reminders.draft.date = $0
+                    pickingDate = false
+                }
+            }
             if let lists = reminders.lists, lists.contains(where: \.writable) || reminders.draft.listID != nil {
                 targetMenu(lists)
             }
         }
-        .disabled(reminders.writing)
+        .disabled(reminders.writing || rowEdit != nil)
     }
 
     private var addGlyph: some View {
@@ -204,21 +242,15 @@ struct NotchRemindersView: View {
         return lists.first { $0.id == id }?.title ?? text.invalidTarget
     }
 
-    private var datePicker: some View {
+    private func datePicker(apply: @escaping (Date?) -> Void) -> some View {
         VStack(spacing: 8) {
             DatePicker(text.dueDate, selection: $pickerDate, displayedComponents: .date)
                 .datePickerStyle(.graphical)
                 .labelsHidden()
             HStack {
-                Button(text.noDate) {
-                    reminders.draft.date = nil
-                    pickingDate = false
-                }
+                Button(text.noDate) { apply(nil) }
                 Spacer()
-                Button(text.applyDate) {
-                    reminders.draft.date = pickerDate
-                    pickingDate = false
-                }
+                Button(text.applyDate) { apply(pickerDate) }
             }
         }
         .frame(width: 260)
@@ -256,21 +288,27 @@ struct NotchRemindersView: View {
     }
 
     private func row(_ item: NotchReminder, calendar: Calendar) -> some View {
-        HStack(spacing: 9) {
+        let editing = rowEdit?.id == item.id
+        return HStack(alignment: editing ? .top : .center, spacing: 9) {
             Button { reminders.complete(item) } label: {
                 completionGlyph
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 8))
-            .disabled(!item.list.writable || reminders.writing)
+            .disabled(!item.list.writable || reminders.writing || rowEdit != nil)
             .accessibilityLabel("\(text.complete) · \(item.title)")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title.isEmpty ? text.untitled : item.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(2)
-                Text(item.list.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: editing ? 5 : 2) {
+                rowTitle(item)
+                if editing, let edit = rowEdit {
+                    rowDateButton(item, edit: edit, calendar: calendar)
+                    if edit.failed {
+                        Text(text.editSaveFailed).font(.caption).foregroundStyle(.orange)
+                    }
+                } else {
+                    Text(item.list.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            Spacer(minLength: 4)
-            if let date = item.dueDate(calendar: calendar) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !editing, let date = item.dueDate(calendar: calendar) {
                 let locale = l10n.language.formattingLocale()
                 Text(date, format: displayStyle(for: item, calendar: calendar, locale: locale))
                     .font(.caption).foregroundStyle(.secondary)
@@ -280,6 +318,120 @@ struct NotchRemindersView: View {
         .padding(.vertical, 8)
         .frame(minHeight: 46)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private func rowTitle(_ item: NotchReminder) -> some View {
+        let label = item.title.isEmpty ? text.untitled : item.title
+        let heading = Text(label).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+        if let edit = rowEdit, edit.id == item.id {
+            TextField(text.editTitle, text: Binding(
+                get: { rowEdit?.value ?? "" },
+                set: {
+                    rowEdit?.value = $0
+                    rowEdit?.failed = false
+                }))
+                .textFieldStyle(.plain)
+                .font(.system(size: 14, weight: .semibold))
+                .focused($editFocused)
+                .disabled(savingEdit)
+                .task {
+                    editFocused = true
+                    await Task.yield()
+                    guard editFocused, rowEdit?.id == item.id, rowEdit?.value == edit.value else { return }
+                    notch.moveRemindersCaretToEnd(of: edit.value)
+                }
+                .onSubmit { saveEdit(for: item) }
+        } else if item.list.writable {
+            Button {
+                titleFocused = false
+                rowEdit = RowEdit(id: item.id, original: item.title, value: item.title)
+                notch.open(.reminders)
+            } label: {
+                heading.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(rowEdit != nil || reminders.writing || pickingDate)
+            .help(text.editTitle)
+            .accessibilityLabel("\(text.editTitle) · \(label)")
+        } else {
+            heading
+        }
+    }
+
+    private func rowDateButton(_ item: NotchReminder, edit: RowEdit, calendar: Calendar) -> some View {
+        let due = edit.date.applying(to: item.due)
+        let displayed = NotchReminder(id: item.id, title: item.title, list: item.list, due: due)
+        let date = displayed.dueDate(calendar: calendar)
+        let zone = due?.timeZone ?? calendar.timeZone
+        let label = date?.formatted(displayStyle(for: displayed, calendar: calendar,
+                                                locale: l10n.language.formattingLocale())) ?? text.addDate
+        return Button {
+            pickerDate = date ?? Date()
+            pickingRowDate = true
+        } label: {
+            Label(label, systemImage: "calendar")
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .frame(height: 24)
+                .background(.white.opacity(0.08), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(NotchButtonStyle(cornerRadius: 12))
+        .accessibilityLabel(date == nil ? text.addDate : "\(text.dueDate) · \(label)")
+        .disabled(savingEdit)
+        .popover(isPresented: $pickingRowDate, arrowEdge: .bottom) {
+            datePicker { day in
+                rowEdit?.date = day.map { .day(NotchReminder.captureDate($0, timeZone: zone)) } ?? .remove
+                pickingRowDate = false
+                saveEdit(for: item)
+            }
+            .environment(\.timeZone, zone)
+        }
+    }
+
+    private func saveEdit(for item: NotchReminder) {
+        guard let edit = rowEdit, edit.id == item.id, !savingEdit, !pickingRowDate,
+              !notch.isComposingText else { return }
+        let title = edit.value == edit.original ? nil : edit.trimmed
+        guard title != "" else {
+            editFocused = true
+            return
+        }
+        if title == nil || title == item.title, case .unchanged = edit.date {
+            cancelRowEdit()
+            return
+        }
+        savingEdit = true
+        Task {
+            let saved = await reminders.edit(item, title: title, date: edit.date)
+            savingEdit = false
+            guard rowEdit?.id == item.id else { return }
+            if saved { cancelRowEdit() }
+            else {
+                rowEdit?.failed = true
+                editFocused = true
+            }
+        }
+    }
+
+    private func cancelRowEdit() {
+        guard !savingEdit else { return }
+        editFocused = false
+        rowEdit = nil
+    }
+
+    private func updatePageLayer() {
+        if pickingRowDate {
+            notch.setPageLayer(.reminders, close: { pickingRowDate = false })
+        } else if pickingDate {
+            notch.setPageLayer(.reminders, close: { pickingDate = false })
+        } else if rowEdit != nil {
+            notch.setPageLayer(.reminders, close: cancelRowEdit)
+        } else {
+            notch.setPageLayer(.reminders, close: nil)
+        }
     }
 
     private var completionGlyph: some View {
@@ -326,7 +478,7 @@ struct NotchRemindersView: View {
         guard notch.remindersWantsFocus || force else { return }
         Task { @MainActor in
             await Task.yield()
-            if notch.showsRemindersPage, !pickingDate,
+            if notch.showsRemindersPage, !pickingDate, rowEdit == nil,
                permissions.remindersAccess == .fullAccess {
                 titleFocused = true
             }

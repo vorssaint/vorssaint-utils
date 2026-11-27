@@ -52,6 +52,29 @@ enum NotchRemindersTests {
                      && timed.group(at: date(27, 18, 1), calendar: calendar) == .overdue
                      && undated.group(at: date(27), calendar: calendar) == .undated,
                      "clock deadlines and undated rows use different boundaries")
+        let zonedDue = DateComponents(timeZone: TimeZone(identifier: "America/New_York"),
+                                     year: 2026, month: 11, day: 27, hour: 18, minute: 20)
+        let newDay = NotchReminder.captureDate(date(28), timeZone: calendar.timeZone)
+        let movedDue = NotchReminderDateEdit.day(newDay).applying(to: zonedDue)
+        suite.expect(movedDue?.day == 28 && movedDue?.hour == 18 && movedDue?.minute == 20
+                     && movedDue?.timeZone == zonedDue.timeZone,
+                     "moving a reminder to another day preserves its assigned time and zone")
+        let newlyDated = NotchReminderDateEdit.day(newDay).applying(to: nil)
+        suite.expect(newlyDated?.day == 28 && newlyDated?.hour == nil && newlyDated?.timeZone == nil,
+                     "adding a day to an undated reminder gives it an all-day deadline")
+        suite.expect(NotchReminderDateEdit.unchanged.applying(to: zonedDue) == zonedDue
+                     && NotchReminderDateEdit.remove.applying(to: zonedDue) == nil,
+                     "title-only edits preserve the deadline and date removal clears it")
+
+        var eastern = Calendar(identifier: .gregorian)
+        eastern.timeZone = TimeZone(identifier: "America/New_York")!
+        let oldAlarm = eastern.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 18))!
+        let newDeadline = DateComponents(timeZone: eastern.timeZone, year: 2026, month: 3, day: 9, hour: 18)
+        let shift = NotchReminderDateEdit.alarmDayShift(from: oldAlarm, to: newDeadline, calendar: eastern)
+        let movedAlarm = shift.flatMap { eastern.date(byAdding: .day, value: $0, to: oldAlarm) }
+        suite.expect(shift == 2 && movedAlarm == eastern.date(from: newDeadline),
+                     "moving a reminder repairs an old absolute alarm and keeps its local time across DST")
+
         let reminders = [undated, timed, allDay]
         suite.expect(NotchReminder.visible(reminders, selectedLists: [], calendar: calendar).map(\.id)
                      == ["allDay", "timed", "undated"],
