@@ -208,6 +208,7 @@ struct MetricsTests {
             }),
             ("network", {
                 suite.mark("NetworkFeatureTests"); NetworkFeatureTests.run(suite)
+                suite.mark("NetworkUsageTests"); NetworkUsageTests.run(suite)
                 suite.mark("SpeedTestTests"); SpeedTestTests.run(suite)
                 NetworkAddressTests.run { suite.expect($0, $1) }
             }),
