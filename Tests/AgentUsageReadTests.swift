@@ -25,6 +25,11 @@ enum AgentUsageReadTests {
                 line($0)
             }
         }
+        static func readCursor(_ cursor: AgentLogCursor, into store: AgentUsageStore, now: Date,
+                               since horizon: Date = .distantPast, shouldContinue: () -> Bool, report: (AgentUsageEvent) -> Void) -> Bool {
+            AgentUsageProductionLogReader.readCursor(cursor, into: store, now: now, since: horizon,
+                                                    shouldContinue: shouldContinue, report: report)
+        }
         static func readAppended(_ cursor: AgentLogCursor, since horizon: Date = .distantPast, shouldContinue: () -> Bool,
                                  including: ((Data, Range<Int>) -> Bool)? = nil,
                                  line: (Data) -> Void) {
@@ -38,9 +43,10 @@ enum AgentUsageReadTests {
 
     enum AgentUsageArchive {
         static func load() -> AgentUsageReadProductionArchive.Contents? { nil }
-        static func resume(_ contents: AgentUsageReadProductionArchive.Contents, logs: Set<String>, since horizon: Date)
-            -> (store: AgentUsageStore, cursors: [String: AgentLogCursor], unchanged: Bool) {
-            AgentUsageReadProductionArchive.resume(contents, logs: logs, since: horizon)
+        static func resume(_ contents: AgentUsageReadProductionArchive.Contents, logs: Set<String>, since horizon: Date,
+                           cursorRoot: URL?, shouldContinue: () -> Bool) -> AgentUsageReadProductionArchive.Resumed? {
+            AgentUsageReadProductionArchive.resume(contents, logs: logs, since: horizon, cursorRoot: cursorRoot,
+                                                  shouldContinue: shouldContinue)
         }
     }
 
@@ -69,13 +75,13 @@ enum AgentUsageReadTests {
         var cursors: [String: AgentLogCursor] = [:]
         var store = AgentUsageStore()
         var enabled: Set<AgentProvider> = []
+        var readerClaudeProfile = ClaudeAccountProfile()
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()
         var publications: [AgentUsageSnapshot] = []
         var events: [AgentUsageEvent] = []
         var savedMark: Int?
-        var progressMark: Int { 0 }
         func saveProgress() {}
         func startTimer() {}
         func loadPrices() {}
@@ -145,6 +151,7 @@ enum AgentUsageReadTests {
                 case .codex: entries += AgentLogParser.parseCodex(line, state: &cursor.state, now: now)
                 case .opencode: entries += AgentLogParser.parseOpenCode(line, state: &cursor.state, now: now)
                 case .copilot: entries += AgentLogParser.parseCopilot(line, state: &cursor.state, now: now)
+                case .cursor: entries += AgentLogParser.parseCursor(line, state: &cursor.state, now: now)
                 }
             }
             if provider == .copilot {
@@ -178,6 +185,8 @@ enum AgentUsageReadTests {
             suite.expect(!host.read(file.path, provider: provider), "a cancelled reading consumes no more entries")
         }
         startup(suite, folder: folder.appending(path: "home"), cases: cases)
+        codexThreads(suite, folder: folder)
+        cursorPolling(suite, folder: folder, now: now)
 
         let openFile = folder.appending(path: "copilot-open.jsonl")
         let openLines = [
@@ -230,6 +239,211 @@ enum AgentUsageReadTests {
         watcher.filesChanged([], rescan: true)
         suite.expect(Set(watcher.cursors.keys) == [real.path] && watcher.store.records.count == 1,
                      "Copilot rescans use the same path boundary and do not duplicate live activity")
+    }
+
+    private static func cursorPolling(_ suite: TestSuite, folder: URL, now: Date) {
+        let host = Host()
+        let providers: Set<AgentProvider> = [.claude, .cursor]
+        let claude = folder.appending(path: "claude.jsonl")
+        _ = host.read(claude.path, provider: .claude)
+        let before = host.store.snapshot(plans: [:], providers: providers, now: now)
+        let projects = AgentLogRoot.canonical(folder).appending(path: ".cursor/projects", directoryHint: .isDirectory)
+        let directory = projects.appending(path: "demo/agent-transcripts")
+        let file = directory.appending(path: "session.jsonl")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let root = AgentLogRoot(provider: .cursor, url: AgentLogRoot.canonical(projects))
+            let prompt = Data((#"{"role":"user","message":{"content":[]}}"# + "\n").utf8)
+            try prompt.write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-10)], ofItemAtPath: file.path)
+            host.enabled = providers
+            suite.expect(host.read(file.path, provider: .cursor, cursorRoot: root.url)
+                            && host.store.live.contains { $0.provider == .cursor },
+                         "startup can read a Cursor prompt under its explicit root before the watcher starts")
+            host.watch([root])
+            // Replace the row in place, preserving its byte length and inode.
+            let bytes = Data((#"{"type":"turn_ended","status":"success"}"# + "\n").utf8)
+            suite.expect(bytes.count == prompt.count, "the polling fixture preserves the transcript size")
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.write(contentsOf: bytes)
+            try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+            suite.expect(host.pollOpenLogs(within: 60) && !host.store.live.contains { $0.provider == .cursor },
+                         "polling sees a same-size Cursor rewrite without a file event")
+            let after = host.store.snapshot(plans: [:], providers: providers, now: now, cursorProjectsFound: true)
+            suite.expect(before.usage(.today).total.tokens.total > 0 && before.periods == after.periods
+                            && before.days == after.days && before.hours == after.hours,
+                         "Cursor activity leaves the other agents' totals, chart units and rankings unchanged")
+            let outside = folder.appending(path: "empty-fixture.jsonl")
+            try Data().write(to: outside)
+            let linked = directory.appending(path: "linked.jsonl")
+            try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: outside)
+            host.filesChanged([linked.path], rescan: false)
+            suite.expect(host.cursors[linked.path] == nil && host.store.live.isEmpty,
+                         "a file event for a linked transcript leaves no session or cursor")
+            try handle.seekToEnd()
+            try handle.write(contentsOf: prompt)
+            host.filesChanged([file.path], rescan: false)
+            suite.expect(host.store.live.contains { $0.provider == .cursor },
+                         "the same watcher continues to admit regular Cursor transcripts")
+            host.watch([])
+            _ = host.pollOpenLogs(within: 60)
+            suite.expect(host.cursors[file.path] == nil && !host.store.live.contains { $0.provider == .cursor }
+                            && host.events.isEmpty,
+                         "polling drops an active session whose root is no longer watched without issuing a finish")
+        } catch {
+            suite.expect(false, "could not prepare the Cursor polling fixture: \(error)")
+        }
+    }
+
+    private static func codexThreads(_ suite: TestSuite, folder: URL) {
+        let now = Date().timeIntervalSince1970
+        let host = Host()
+        host.store.reportsTransitions = true
+        func write(_ name: String, _ lines: [String], append: Bool = false, into target: Host? = nil) -> URL {
+            let file = folder.appending(path: name)
+            let data = Data((lines.joined(separator: "\n") + "\n").utf8)
+            if append, let handle = try? FileHandle(forWritingTo: file) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else { try? data.write(to: file) }
+            _ = (target ?? host).read(file.path, provider: .codex)
+            return file
+        }
+        // Editing an earlier message reverts the thread: its turn stops, and
+        // the thread goes on in a log named after it and a new rollout.
+        let thread = "01a14017-9c92-7862-8f2a-2019293313fe"
+        let original = write("rollout-2026-10-16T10-00-00-\(thread).jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now - 30),"payload":{"id":"\#(thread)","source":"vscode"}}"#,
+            #"{"type":"event_msg","timestamp":\#(now - 29),"payload":{"type":"task_started"}}"#
+        ])
+        suite.expect(host.store.live.count == 1, "a new Codex main thread is live")
+        _ = write(original.lastPathComponent, [
+            #"{"type":"event_msg","timestamp":\#(now - 20),"payload":{"type":"turn_aborted"}}"#
+        ], append: true)
+        let reverted = write("rollout-2026-10-16T10-20-00-\(thread)_01a14099-0000-7000-8000-000000000001.jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now - 10),"payload":{"id":"\#(thread)","source":"vscode"}}"#,
+            #"{"type":"event_msg","timestamp":\#(now - 9),"payload":{"type":"task_started"}}"#,
+            #"{"type":"token_usage_record","timestamp":\#(now - 8),"payload":{"response_id":"revert-response","usage":{"input_tokens":10,"output_tokens":4}}}"#,
+            #"{"type":"event_msg","timestamp":\#(now - 8),"payload":{"type":"token_count","rate_limits":{"plan_type":"plus","primary":{"used_percent":35,"window_minutes":300}}}}"#
+        ])
+        suite.expect(host.store.live.count == 1 && host.store.live.first?.id == reverted.path
+                        && host.store.live.first?.tokens.total == 14 && host.store.records.count == 1
+                        && host.store.limits[.codex] != nil && host.events.isEmpty,
+                     "a reverted Codex thread goes on in its underscored log with its live turn, usage and limits")
+        // Subagents, Guardian reviews and memory tasks have ordinary log
+        // names, and a child can copy its parent's history, metadata included.
+        let children = [("spawned", #"{"subagent":{"thread_spawn":{"parent_thread_id":"\#(thread)","depth":1}}}"#),
+                        ("guardian", #"{"subagent":{"other":"guardian"}}"#),
+                        ("compact", #"{"subagent":"compact"}"#),
+                        ("memory", #"{"internal":"memory_consolidation"}"#)]
+        for (index, (kind, source)) in children.enumerated() {
+            let file = write("child\(index).jsonl", [
+                #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"child-\#(index)","source":\#(source)}}"#,
+                #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"\#(thread)","source":"vscode"}}"#,
+                #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"task_started"}}"#
+            ])
+            suite.expect(host.cursors[file.path]?.tracksTurns == false
+                            && host.cursors[file.path]?.state.session == "child-\(index)" && host.store.live.count == 1,
+                         "a Codex \(kind) log keeps its own metadata and owns no turn when its parent's is copied after it")
+        }
+        // A subagent's responses count toward its thread's turn and keep it
+        // working while the thread only waits on it.
+        host.store.closeIdleTurns(now: Date(timeIntervalSince1970: now + 600), after: 120)
+        suite.expect(host.store.live.isEmpty, "a quiet Codex thread stops showing as working")
+        _ = write("worker.jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now + 580),"payload":{"id":"worker","session_id":"\#(thread)","parent_thread_id":"\#(thread)","source":{"subagent":{"thread_spawn":{"parent_thread_id":"\#(thread)","depth":1}}}}}"#,
+            #"{"type":"event_msg","timestamp":\#(now + 580),"payload":{"type":"task_started"}}"#,
+            #"{"type":"token_usage_record","timestamp":\#(now + 590),"payload":{"response_id":"worker-response","usage":{"input_tokens":6,"output_tokens":1}}}"#
+        ])
+        suite.expect(host.store.live.count == 1 && host.store.live.first?.id == reverted.path
+                        && host.store.live.first?.tokens.total == 21,
+                     "a Codex subagent's responses count toward its thread's turn and keep it working while the thread waits")
+        let saved = AgentUsageReadProductionArchive.Contents(providers: [.codex], store: host.store.saved,
+                                                             cursors: host.cursors.values.map(\.saved))
+        let encoded = AgentUsageReadProductionArchive.encode(saved, build: "codex-thread-test")
+        let decoded = AgentUsageReadProductionArchive.decode(encoded, build: "codex-thread-test")
+        suite.expect(decoded == saved, "Codex thread identity survives an archive round trip")
+        if let decoded {
+            let restored = AgentUsageReadProductionArchive.resume(decoded, logs: Set(host.cursors.keys), since: .distantPast)
+            suite.expect(restored.cursors[reverted.path]?.tracksTurns == true
+                            && restored.cursors[folder.appending(path: "child0.jsonl").path]?.tracksTurns == false,
+                         "restored Codex cursors preserve main and subagent identity without rereading metadata")
+            let restoredHost = Host()
+            restoredHost.cursors = restored.cursors
+            restoredHost.store = restored.store
+            _ = write("worker.jsonl", [
+                #"{"type":"token_usage_record","timestamp":\#(now + 595),"payload":{"response_id":"worker-response-2","usage":{"input_tokens":2,"output_tokens":1}}}"#
+            ], append: true, into: restoredHost)
+            suite.expect(restoredHost.store.live.first?.id == reverted.path && restoredHost.store.live.first?.tokens.total == 24,
+                         "a restored Codex subagent finds its thread's log again")
+            _ = write("child0.jsonl", [
+                #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"\#(thread)","source":"vscode"}}"#,
+                #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"task_started"}}"#,
+                #"{"type":"token_usage_record","timestamp":\#(now),"payload":{"response_id":"child-response","usage":{"input_tokens":3,"output_tokens":2}}}"#
+            ], append: true, into: restoredHost)
+            _ = write(reverted.lastPathComponent, [
+                #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"task_complete"}}"#
+            ], append: true, into: restoredHost)
+            suite.expect(restoredHost.store.live.isEmpty && restoredHost.store.records.count == 4,
+                         "after cache restore a child adds usage without a turn and the reverted thread's task finishes")
+        }
+        _ = write(reverted.lastPathComponent, [
+            #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"task_complete","duration_ms":9000}}"#
+        ], append: true)
+        suite.expect(host.store.live.isEmpty && host.events.count == 1,
+                     "the reverted thread's task ends exactly once and clears the running indicator")
+        // A subagent can be read before its thread's log, and that log can move.
+        let early = Host()
+        let other = "01a14099-2222-7000-8000-000000000003"
+        _ = write("early-child.jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"early-child","session_id":"\#(other)","source":{"subagent":{"other":"guardian"}}}}"#,
+            #"{"type":"token_usage_record","timestamp":\#(now),"payload":{"response_id":"early-1","usage":{"input_tokens":1,"output_tokens":1}}}"#
+        ], into: early)
+        let otherLog = write("rollout-2026-10-16T11-00-00-\(other).jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now - 5),"payload":{"id":"\#(other)","source":"vscode"}}"#,
+            #"{"type":"event_msg","timestamp":\#(now - 5),"payload":{"type":"task_started"}}"#
+        ], into: early)
+        _ = write("early-child.jsonl", [
+            #"{"type":"token_usage_record","timestamp":\#(now + 1),"payload":{"response_id":"early-2","usage":{"input_tokens":2,"output_tokens":2}}}"#
+        ], append: true, into: early)
+        suite.expect(early.store.live.first?.id == otherLog.path && early.store.live.first?.tokens.total == 4,
+                     "a Codex subagent read before its thread's log counts toward it once that log is read")
+        let moved = folder.appending(path: "moved-\(otherLog.lastPathComponent)")
+        try? FileManager.default.moveItem(at: otherLog, to: moved)
+        _ = early.read(otherLog.path, provider: .codex)
+        _ = early.read(moved.path, provider: .codex)
+        _ = write("early-child.jsonl", [
+            #"{"type":"token_usage_record","timestamp":\#(now + 2),"payload":{"response_id":"early-3","usage":{"input_tokens":3,"output_tokens":3}}}"#
+        ], append: true, into: early)
+        suite.expect(early.store.live.first?.id == moved.path && early.store.live.first?.tokens.total == 6,
+                     "a Codex subagent follows its thread's log when the log moves")
+        // Logs from before per-response records report running totals, which
+        // a child's copy of its parent's history repeats.
+        let totals = Host()
+        let parentTotals = #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"output_tokens":10},"last_token_usage":{"input_tokens":100,"output_tokens":10}}}}"#
+        _ = write("totals-parent.jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"totals-parent","source":"cli"}}"#,
+            parentTotals
+        ], into: totals)
+        _ = write("totals-child.jsonl", [
+            #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"totals-child","source":{"subagent":"review"}}}"#,
+            #"{"type":"session_meta","timestamp":\#(now),"payload":{"id":"totals-parent","source":"cli"}}"#,
+            parentTotals,
+            #"{"type":"event_msg","timestamp":\#(now),"payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":130,"output_tokens":15},"last_token_usage":{"input_tokens":30,"output_tokens":5}}}}"#
+        ], into: totals)
+        suite.expect(totals.store.records.count == 2 && totals.store.records.map(\.tokens.total).reduce(0, +) == 145
+                        && totals.cursors[folder.appending(path: "totals-child.jsonl").path]?.state.session == "totals-child",
+                     "a Codex child's copy of its parent's running totals is not counted again")
+        let legacy = AgentLogCursor(path: folder.appending(path: "legacy_main.jsonl").path, provider: .codex)
+        _ = AgentLogParser.parseCodex(Data(#"{"type":"session_meta","payload":{"id":"legacy"}}"#.utf8),
+                                      state: &legacy.state, now: Date())
+        let custom = AgentLogCursor(path: folder.appending(path: "custom_client.jsonl").path, provider: .codex)
+        _ = AgentLogParser.parseCodex(Data(#"{"type":"session_meta","payload":{"id":"custom","source":{"custom":"editor"}}}"#.utf8),
+                                      state: &custom.state, now: Date())
+        suite.expect(legacy.tracksTurns && custom.tracksTurns,
+                     "Codex threads with no source or a custom client own their turns whatever the file name")
     }
 
     private static func startup(_ suite: TestSuite, folder: URL, cases: [(AgentProvider, [String])]) {

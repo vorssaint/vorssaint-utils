@@ -14,7 +14,6 @@ struct PanelUninstallerView: View {
     @State private var dropTargeted = false
     @State private var showingAppPicker = false
     @State private var pendingHomebrewRemoval: AppUninstaller.HomebrewRemovalConfirmation?
-    @State private var showHomebrewDetails = false
 
     var onClose: () -> Void
 
@@ -22,18 +21,24 @@ struct PanelUninstallerView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             content
+            UninstallerHomebrewLastLog(compact: true)
         }
         .dropDestination(for: URL.self) { urls, _ in
             let selected = selectFirstApp(from: urls)
-            if selected {
+            // The empty state explains a refusal, so the list gives way to it too.
+            if selected || uninstaller.refusal != nil {
                 showingAppPicker = false
             }
             return selected
         } isTargeted: { dropTargeted = $0 }
-        .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
+        .onAppear {
+            PanelInteractionState.shared.viewKeepsPopoverOpen = true
+            uninstaller.clearRefusal()
+        }
         .onDisappear {
             PanelInteractionState.shared.viewKeepsPopoverOpen = false
             dismissHomebrewRemovalConfirmation()
+            uninstaller.clearRefusal()
         }
         .alert(l10n.s.homebrewConfirmUninstallTitle,
                isPresented: homebrewRemovalConfirmationPresented,
@@ -91,6 +96,10 @@ struct PanelUninstallerView: View {
         VStack(spacing: 10) {
             dropZone
 
+            if let refusal = uninstaller.refusal {
+                UninstallRefusalNote(refusal: refusal, compact: true)
+            }
+
             Button {
                 choose()
             } label: {
@@ -114,7 +123,7 @@ struct PanelUninstallerView: View {
     }
 
     private var appPickerState: some View {
-        AppPickerView(compact: true) {
+        AppPickerView(compact: true, emptyNote: l10n.s.uninstallerPickerHiddenNote) {
             showingAppPicker = false
         } onSelect: { url in
             showingAppPicker = false
@@ -293,7 +302,16 @@ struct PanelUninstallerView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
+                MixedStateCheckbox(
+                    title: l10n.s.uninstallerSelectAll,
+                    isOn: uninstaller.bulkSelection == .all,
+                    isMixed: uninstaller.bulkSelection == .some,
+                    isEnabled: !uninstaller.isRemoving && !uninstaller.items.isEmpty,
+                    fontSize: 11
+                ) {
+                    uninstaller.setAllIncluded(uninstaller.bulkSelection.nextInclude)
+                }
                 Text(String(format: l10n.s.uninstallerSelectedFormat,
                             uninstaller.items.filter(\.include).count, uninstaller.items.count))
                     .font(.system(size: 11, weight: .medium))
@@ -324,7 +342,7 @@ struct PanelUninstallerView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .tint(.red)
-                .disabled(!uninstaller.items.contains(where: \.include)
+                .disabled(!uninstaller.canRemoveSelected
                           || (uninstaller.selectedHomebrewPackage != nil && homebrew.isBusy))
             }
         }
@@ -366,18 +384,13 @@ struct PanelUninstallerView: View {
 
     @ViewBuilder
     private var homebrewStatus: some View {
-        if let package = uninstaller.selectedHomebrewPackage {
+        if uninstaller.homebrewCheckFailed {
+            UninstallerHomebrewFailureNote(onRetry: uninstaller.retryHomebrewCheck)
+        } else if let package = uninstaller.selectedHomebrewPackage {
             if let status = homebrew.operationStatus,
                status.action == .uninstall,
                status.package?.id == package.id {
-                HomebrewOperationStatusView(status: status,
-                                            log: homebrew.log,
-                                            terminalFallbackCommand: homebrew.terminalFallbackCommand,
-                                            compact: true,
-                                            showDetails: $showHomebrewDetails,
-                                            onCancel: homebrew.cancelOperation,
-                                            onClear: homebrew.clearLog,
-                                            onOpenTerminal: homebrew.openTerminalFallback)
+                HomebrewOperationOutputView(homebrew: homebrew, output: .status(status), compact: true)
                 if let tap = homebrew.untrustedTap {
                     HomebrewTrustCard(tap: tap, compact: true)
                 }

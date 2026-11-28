@@ -49,8 +49,7 @@ jobs:
 
       # Cross-compiles the x86_64 slices on the arm64 runner's SDK, then runs
       # the x86_64 test binary under Rosetta, matching how the fork builds and
-      # tests on real Intel Sequoia hardware. The recorder codec preference
-      # suite pins the H.264 choice the Intel slices must keep.
+      # tests on real Intel Sequoia hardware.
       - name: Unit tests (x86_64 binary under Rosetta)
         run: VORSSAINT_TARGET=x86_64-apple-macosx14.0 ./build.sh --test
 
