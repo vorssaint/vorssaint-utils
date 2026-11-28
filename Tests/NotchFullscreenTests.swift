@@ -10,10 +10,12 @@ enum NotchFullscreenTests {
         static let standard = Preferences()
         final class Preferences {
             var enabled = false
+            var hoverBelowMenuBar = false
             var preciseVolume = false
             func bool(forKey key: String) -> Bool {
                 switch key {
                 case DefaultsKey.notchHideInFullscreen: return enabled
+                case DefaultsKey.notchHoverBelowMenuBar: return hoverBelowMenuBar
                 case DefaultsKey.preciseVolumeRollerEnabled: return preciseVolume
                 default: return false
                 }
@@ -68,6 +70,7 @@ enum NotchFullscreenTests {
     }
     class State {
         var running = true, suspended = false, hiddenInFullscreen = false
+        var hoverBelowMenuBarOnDisplay = false
         var hoverEmphasized = false
         var panel: Bool? = true
         var windowHost: Host? = Host()
@@ -177,11 +180,44 @@ enum NotchFullscreenTests {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHoverInFullscreen] as? Bool == false
                      && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchHoverInFullscreen),
                      "fullscreen hover is a separate opt-in included in settings backup")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHoverBelowMenuBar] as? Bool == false
+                     && SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchHoverBelowMenuBar),
+                     "hovering below the full-screen menu bar is opt-in and included in settings backup")
         appFullscreenChecks(topology, suite)
+        hoverBelowMenuBarChecks(topology, suite)
         fullscreenMotionChecks(topology, suite)
         appFullscreenWindowChecks(suite)
         volumeLaunchChecks(suite)
         volumeLifecycleChecks(topology, suite)
+    }
+
+    private static func hoverBelowMenuBarChecks(_ topology: Topology, _ suite: TestSuite) {
+        defer {
+            UserDefaults.standard.hoverBelowMenuBar = false
+            NotchAppFullscreen.covered = []
+        }
+        UserDefaults.standard.enabled = false
+        UserDefaults.standard.hoverBelowMenuBar = true
+        SpaceWindowBridge.value = topology
+        let service = Service()
+        var display: CGDirectDisplayID = 2
+        service.screenUpdate = { [unowned service] in service.updateFullscreenVisibility(displayID: display) }
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(service.hoverBelowMenuBarOnDisplay && !service.hiddenInFullscreen && service.collapses == 0
+                     && service.refreshAnimations == [false] && service.consumerSyncs == 0,
+                     "a visible island refreshes its hover area when its display enters a fullscreen Space")
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(service.refreshes == 1, "unchanged Space leaves the current hover presentation alone")
+        display = 1
+        NotchAppFullscreen.covered = [1]
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(!service.hoverBelowMenuBarOnDisplay && service.refreshAnimations == [false, false],
+                     "a borderless app or fullscreen on another display leaves the desktop hover area at its usual size")
+        display = 2
+        service.updateFullscreenVisibility(displayID: display)
+        UserDefaults.standard.hoverBelowMenuBar = false
+        service.updateFullscreenVisibility(displayID: display)
+        suite.expect(!service.hoverBelowMenuBarOnDisplay, "turning off the hover area takes effect inside fullscreen")
     }
 
     private static func appFullscreenChecks(_ topology: Topology, _ suite: TestSuite) {

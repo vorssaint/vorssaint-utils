@@ -308,6 +308,7 @@ enum SettingsDirectory {
             .init([notchEditor.activationTime], notch: .behavior, when: hoverDelay),
             .init([notchEditor.closeTime], notch: .behavior, when: hoverDelay && state.on(DefaultsKey.notchHoverExpands)),
             .init([notch.hoverInFullscreen], notch: .behavior, when: hideFullscreen),
+            .init([notch.hoverBelowMenuBar], notch: .behavior, when: state.hardware.notchedDisplay),
         ] + [AppFeature.screenshot, .screenRecorder, .screenOCR, .colorPicker].map {
             SettingsSearchTerms([notch.captureActivity], feature: $0, notch: .module(.captures))
         }

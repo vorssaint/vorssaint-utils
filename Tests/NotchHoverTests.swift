@@ -90,6 +90,7 @@ enum NotchHoverTests {
     class State {
         var noticeFitsInPlace = false
         func schedulePointerFollow() {}
+        var hoverBelowMenuBarOnDisplay = false
         var hiddenInFullscreen = false
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
         var showsSystemFeedback = true, routesNotices = true
@@ -591,6 +592,45 @@ enum NotchHoverTests {
                 }
             } else { for handler in Array(NSEvent.global.values) { handler(event) } }
         }
+        for local in [false, true] {
+            let service = fixture(physical: true)
+            service.hoverBelowMenuBarOnDisplay = true
+            let camera = service.geometry.physicalCamera!
+            let below = CGPoint(x: camera.midX, y: camera.minY - 8)
+            service.syncHiddenHoverMonitoring()
+            follow(to: CGPoint(x: camera.minX - 3, y: below.y), local: local)
+            DispatchQueue.main.advance(1)
+            suite.expect(service.openings == 0, "passing beside the camera leaves the foreground app alone")
+            follow(to: below, local: local)
+            DispatchQueue.main.advance(0.1)
+            suite.expect(service.openings == 0, "hover below the menu bar respects the opening delay")
+            follow(to: CGPoint(x: below.x, y: below.y - 100), local: local)
+            DispatchQueue.main.advance(1)
+            suite.expect(service.openings == 0, "leaving the strip before the delay cancels its opening")
+            follow(to: below, local: local)
+            DispatchQueue.main.advance(1)
+            suite.expect(service.openings == 1 && service.openedByHover && !service.pinned,
+                         "hovering below the native fullscreen menu bar opens the island without a click")
+            leave(service)
+            DispatchQueue.main.advance(2)
+            suite.expect(!service.expanded && service.closures == 1,
+                         "an island opened from below closes when the pointer leaves")
+        }
+        let disabled = fixture(physical: true)
+        disabled.syncHiddenHoverMonitoring()
+        suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
+                     "the standard physical notch needs no movement observers")
+        disabled.hoverBelowMenuBarOnDisplay = true
+        UserDefaults.standard.enabled = false
+        disabled.syncHiddenHoverMonitoring()
+        suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
+                     "click-to-open does not watch the area below the camera")
+        let simulated = fixture()
+        simulated.hoverBelowMenuBarOnDisplay = true
+        simulated.syncHiddenHoverMonitoring()
+        suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
+                     "a display without a camera keeps its original hover target")
+
         let margin = openWithPointerInMargin()
         let island = margin.windowHost!.rect
         suite.expect(margin.expanded && margin.inside && margin.hoverWork == nil

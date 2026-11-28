@@ -303,6 +303,8 @@ final class NotchService: ObservableObject {
     private var appFullscreenDisplays: Set<CGDirectDisplayID> = []
     /// Whether a full-screen Space, not an app's own full screen, hides the island.
     private var hiddenByFullscreenSpace = false
+    /// The interactive display is in a native full-screen Space with the lower hover area enabled.
+    private var hoverBelowMenuBarOnDisplay = false
     /// Set while an app's own full screen ends, so the hidden island returns with motion.
     private var revealingFromAppFullscreen = false
     private var menuSpaceReading = false
@@ -493,6 +495,17 @@ final class NotchService: ObservableObject {
     private var watchesHiddenHover: Bool {
         hiddenUntilHover || (hiddenAtRestInFullscreen && !dragPlaceholder && captureControls == nil
             && hoverOpeningEnabled)
+    }
+
+    /// Continue the camera's hover target below the menu bar without adding
+    /// a window over the foreground app or intercepting its mouse events.
+    private var belowMenuBarHoverArea: CGRect? {
+        guard hoverBelowMenuBarOnDisplay, hoverOpeningEnabled, !expanded, !peeking,
+              !pinned, !heldDrag, !dragPlaceholder, notice == nil, captureControls == nil,
+              let camera = geometry.physicalCamera else { return nil }
+        let height: CGFloat = 16
+        let top = min(camera.minY, geometry.screen.maxY - geometry.menuBarHeight)
+        return CGRect(x: camera.minX, y: top - height, width: camera.width, height: height)
     }
 
     /// A Mac without a battery has no charge to show, so a saved battery
@@ -1397,6 +1410,7 @@ final class NotchService: ObservableObject {
         syncPanelKey()
         hiddenInFullscreen = false
         hiddenByFullscreenSpace = false
+        hoverBelowMenuBarOnDisplay = false
     }
 
     /// Opening without a page shows what the closed island is already
@@ -1589,9 +1603,13 @@ final class NotchService: ObservableObject {
         let point = NSEvent.mouseLocation
         let wasInside = inside
         let showedPicker = showsCompactActivityPicker
-        inside = watchesHiddenHover ? geometry.contains(point, in: geometry.collapsed)
-            && windowHost?.isConcealedForMissionControl == false
-            : windowHost?.containsHover(point) == true || pointerOverChildWindow(point)
+        if belowMenuBarHoverArea?.contains(point) == true {
+            inside = windowHost?.isConcealedForMissionControl == false
+        } else {
+            inside = watchesHiddenHover ? geometry.contains(point, in: geometry.collapsed)
+                && windowHost?.isConcealedForMissionControl == false
+                : windowHost?.containsHover(point) == true || pointerOverChildWindow(point)
+        }
         hoverState.update(pointerInside: inside)
         // The music strip names its song only while the pointer stays on the
         // island: leaving ends it, and a name left from before goes on return.
@@ -1652,7 +1670,8 @@ final class NotchService: ObservableObject {
                       self.captureControls == nil, (self.notice == nil || self.hiddenUntilHover), !self.dragPlaceholder,
                       self.hoverOpeningEnabled,
                       self.windowHost?.blocksHoverReveal() == false,
-                      self.geometry.contains(NSEvent.mouseLocation, in: self.watchesHiddenHover ? self.geometry.collapsed : self.surfaceSize) else { return }
+                      self.geometry.contains(NSEvent.mouseLocation, in: self.watchesHiddenHover ? self.geometry.collapsed : self.surfaceSize)
+                        || self.belowMenuBarHoverArea?.contains(NSEvent.mouseLocation) == true else { return }
                 // Following the closed island ends as it opens or peeks.
                 self.removeHoverExitMonitors()
                 if UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverExpands) {
@@ -2769,7 +2788,9 @@ final class NotchService: ObservableObject {
         // Closing can shrink the island away from a pointer that has not moved,
         // with no boundary crossing to report it. Only a pointer still over the
         // island may keep its next approach from opening it.
-        if windowHost?.containsHover(NSEvent.mouseLocation) != true { hoverState.update(pointerInside: false) }
+        let pointer = NSEvent.mouseLocation
+        hoverState.update(pointerInside: windowHost?.containsHover(pointer) == true
+                          || belowMenuBarHoverArea?.contains(pointer) == true)
         let activationRect: CGRect
         if captureControls != nil {
             activationRect = captureControlsCollapsed ? CGRect(origin: .zero, size: size) : .zero
@@ -2823,18 +2844,23 @@ final class NotchService: ObservableObject {
             hoverWork?.cancel(); hoverWork = nil
             removeHoverExitMonitors()
         }
-        guard running, !suspended, watchesHiddenHover, windowHost != nil else {
+        guard running, !suspended, watchesHiddenHover || belowMenuBarHoverArea != nil, windowHost != nil else {
             removeHiddenHoverMonitors()
             return
         }
         guard hiddenHoverMonitors.isEmpty else { return }
-        // The window is ordered out, so native tracking areas cannot see entry.
-        // Observe movement without intercepting the menu bar or polling at rest.
-        if let token = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] _ in
-            self?.hover(true)
+        // Native tracking areas cannot see an ordered-out window or the area
+        // below it. Observe movement without consuming the foreground app's events.
+        let follow = { [weak self] in
+            guard let self, self.watchesHiddenHover || self.inside || self.hoverState.suppressed
+                    || self.belowMenuBarHoverArea?.contains(NSEvent.mouseLocation) == true else { return }
+            self.hover(true)
+        }
+        if let token = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: { _ in
+            follow()
         }) { hiddenHoverMonitors.append(token) }
-        if let token = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { [weak self] event in
-            self?.hover(true)
+        if let token = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { event in
+            follow()
             return event
         }) { hiddenHoverMonitors.append(token) }
     }
@@ -3709,8 +3735,11 @@ final class NotchService: ObservableObject {
         // A game's own full screen leaves the desktop Space in place, so the
         // frontmost app's windows are read when the Space is not full screen.
         let enabled = UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
-        let bySpace = enabled
+        let lowerHover = UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverBelowMenuBar)
+        let fullscreenSpace = (enabled || lowerHover)
             && SpaceWindowBridge.topology()?.isFullscreen(on: displayID, separateSpaces: NSScreen.screensHaveSeparateSpaces) == true
+        hoverBelowMenuBarOnDisplay = lowerHover && fullscreenSpace
+        let bySpace = enabled && fullscreenSpace
         let hidden = bySpace || (enabled && NotchAppFullscreen.coveredDisplays().contains(displayID))
         hiddenByFullscreenSpace = bySpace
         guard hidden != hiddenInFullscreen else { return }
@@ -3735,19 +3764,23 @@ final class NotchService: ObservableObject {
     }
 
     private func fullscreenEnvironmentDidChange() {
-        // Only the opt-in option depends on Spaces and the active app.
         guard running, !suspended,
               hiddenInFullscreen || UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
+                || hoverBelowMenuBarOnDisplay || UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverBelowMenuBar)
         else { return }
         let wasHidden = hiddenInFullscreen
         let wasBySpace = hiddenByFullscreenSpace
+        let hadLowerHover = hoverBelowMenuBarOnDisplay
         updateScreen()
         // Each copy follows full screen on its own display.
         updateFullscreenDisplays()
         syncMirrors()
         // An unchanged state must not cut short a transition on screen, such
         // as the island closing after a click in another app.
-        guard hiddenInFullscreen != wasHidden else { return }
+        guard hiddenInFullscreen != wasHidden else {
+            if hadLowerHover != hoverBelowMenuBarOnDisplay { refreshPresentation(animated: false) }
+            return
+        }
         syncVisibleConsumers()
         // A full-screen Space already slides the screen, so the island hides and
         // returns at once there. An app's own full screen changes nothing else
