@@ -1627,6 +1627,17 @@ enum NotchEvent: String, CaseIterable {
         }
     }
 
+    /// Key feedback. While the island hides for a full-screen app the keys
+    /// go back to macOS, which shows its own indicator, so these never move
+    /// the island to another display.
+    var answersKeyPress: Bool {
+        switch self {
+        case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return true
+        case .battery, .clipboard, .capture, .systemNotification, .timer, .accessory, .download,
+             .agents, .track, .watch: return false
+        }
+    }
+
     var duration: TimeInterval {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 1.6
@@ -2097,6 +2108,17 @@ enum NotchSupport {
 
     /// A notice the pointer holds open is being read. Only the same kind of
     /// message or something the user just did may take its place.
+    /// The display a notice moves the island to when a full-screen app hides
+    /// the island on its own display. With the island on every display, a copy
+    /// still showing elsewhere means that display can show the notice; the
+    /// first one in screen order takes it. Nil leaves the island where it is.
+    static func noticeDisplay(for event: NotchEvent, islandDisplay: CGDirectDisplayID?,
+                              hiddenInFullscreen: Bool, displays: [CGDirectDisplayID],
+                              visibleCopies: Set<CGDirectDisplayID>) -> CGDirectDisplayID? {
+        guard hiddenInFullscreen, !event.answersKeyPress else { return nil }
+        return displays.first { $0 != islandDisplay && visibleCopies.contains($0) }
+    }
+
     static func shouldReplace(_ current: NotchEvent?, with incoming: NotchEvent, held: Bool = false) -> Bool {
         guard let current else { return true }
         if held { return incoming == current || incoming.priority > current.priority }
