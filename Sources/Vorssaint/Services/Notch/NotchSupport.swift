@@ -1597,6 +1597,8 @@ enum NotchQuickAccessLayout {
 
 enum NotchEvent: String, CaseIterable {
     case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, track, microphone, watch, inputSource
+    /// The system output went to every connected pair of headphones at once.
+    case sharedHeadphones
 
     var preferenceKey: String {
         switch self {
@@ -1611,6 +1613,8 @@ enum NotchEvent: String, CaseIterable {
         case .keyboardLight: return DefaultsKey.notchKeyboardLight
         case .inputSource: return DefaultsKey.notchInputSource
         case .volume: return DefaultsKey.notchVolume
+        // About where the sound plays, so it follows the volume notice's switch.
+        case .sharedHeadphones: return DefaultsKey.notchVolume
         case .brightness: return DefaultsKey.notchBrightness
         case .battery: return DefaultsKey.notchBattery
         case .clipboard: return DefaultsKey.notchClipboard
@@ -1621,7 +1625,9 @@ enum NotchEvent: String, CaseIterable {
     var priority: Int {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .inputSource: return 3
-        case .capture, .timer, .watch: return 2
+        // Above accessory notices, so the connect notices that led to it
+        // cannot replace it before it is read.
+        case .capture, .timer, .watch, .sharedHeadphones: return 2
         case .battery, .systemNotification, .accessory, .agents: return 1
         case .clipboard, .download, .track: return 0
         }
@@ -1633,7 +1639,7 @@ enum NotchEvent: String, CaseIterable {
         case .systemNotification, .track: return 3
         case .timer, .download, .watch: return 6
         case .agents: return 5
-        case .battery, .accessory: return 4
+        case .battery, .accessory, .sharedHeadphones: return 4
         case .clipboard: return 2.5
         case .capture: return 12
         }
@@ -2038,7 +2044,7 @@ enum NotchSupport {
             && modules(in: defaults).contains(.agents)
         case .systemNotification: return NotchNotificationSupport.isEnabled(in: defaults)
         case .keyboardLight: return AppFeature.brightness.isAvailable(in: defaults)
-        case .volume: return AppFeature.mixer.isAvailable(in: defaults)
+        case .volume, .sharedHeadphones: return AppFeature.mixer.isAvailable(in: defaults)
         case .microphone: return AppFeature.micMute.isAvailable(in: defaults)
         case .brightness:
             return AppFeature.brightness.isAvailable(in: defaults)

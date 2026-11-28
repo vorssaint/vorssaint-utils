@@ -16,6 +16,8 @@ struct MixerOutputDevice: Identifiable, Equatable {
     let isDefault: Bool
     let isHeadphones: Bool
     let isAirPlay: Bool
+    /// Classic or Low Energy Bluetooth, the outputs shared headphones join.
+    let isBluetooth: Bool
     let canBeDefaultOutput: Bool
     let canBeDefaultSystemOutput: Bool
     let priorityTier: MixerRoutingSupport.PriorityTier
@@ -2668,6 +2670,8 @@ final class AppVolumeMixer: ObservableObject {
                                                 dataSourceName: dataSourceName,
                                                 terminalTypes: terminalTypes),
                                              isAirPlay: transportType == kAudioDeviceTransportTypeAirPlay,
+                                             isBluetooth: transportType == kAudioDeviceTransportTypeBluetooth
+                                                || transportType == kAudioDeviceTransportTypeBluetoothLE,
                                              canBeDefaultOutput: canBeDefaultOutput,
                                              canBeDefaultSystemOutput: canBeDefaultSystemOutput,
                                              priorityTier: MixerRoutingSupport.PriorityTier(
@@ -2692,6 +2696,7 @@ final class AppVolumeMixer: ObservableObject {
                                              isDefault: false,
                                              isHeadphones: false,
                                              isAirPlay: true,
+                                             isBluetooth: false,
                                              canBeDefaultOutput: false,
                                              canBeDefaultSystemOutput: false,
                                              priorityTier: .hardware,

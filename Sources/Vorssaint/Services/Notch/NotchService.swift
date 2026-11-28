@@ -2408,7 +2408,8 @@ final class NotchService: ObservableObject {
         open(selectedNotice.event == .download ? .downloads : selectedNotice.event == .timer ? .timer
              : selectedNotice.event == .accessory ? .system : selectedNotice.event == .systemNotification ? .notifications
              : selectedNotice.event == .clipboard ? .clipboard : selectedNotice.event == .agents ? .agents
-             : selectedNotice.event == .track ? .music : selectedNotice.event == .microphone ? .mixer
+             : selectedNotice.event == .track ? .music
+             : selectedNotice.event == .microphone || selectedNotice.event == .sharedHeadphones ? .mixer
              : selectedNotice.event == .watch ? .watch : .controls)
         // The notice grows into the page it led to, and stays gone after it closes.
         if expanded, (notice ?? departingNotice)?.clickTarget == selectedNotice.clickTarget { dismissNotice() }
@@ -2491,6 +2492,16 @@ final class NotchService: ObservableObject {
         return show(NotchNotice(event: .microphone, title: "",
                                 detail: muted ? text.micMutedHUD : text.micUnmutedHUD,
                                 symbol: muted ? "mic.slash.fill" : "mic.fill", mascot: muted ? .hush : .perk))
+    }
+
+    /// Sharing started, or headphones joined it. Clicking it opens the mixer,
+    /// where the share can be stopped.
+    @discardableResult
+    func showSharedHeadphones(names: [String]) -> Bool {
+        guard noticeCanPresent, !names.isEmpty else { return false }
+        let text = MixerSharedHeadphonesStrings.localized(L10n.shared.language)
+        return show(NotchNotice(event: .sharedHeadphones, title: text.noticeTitle,
+                                detail: names.joined(separator: " + "), symbol: "headphones"))
     }
 
     /// A partial result is confirmed by the floating panel alone, so the

@@ -296,6 +296,9 @@ final class FeatureRuntime: ObservableObject {
         .diskImageInstaller: { DiskImageInstallerService.shared.syncWithPreferences() },
         .mixer: {
             PreciseVolumeRollerService.shared.syncWithPreferences()
+            // First: turning the mixer off ends a share while the device list
+            // still says where the sound goes back to.
+            SharedHeadphonesOutput.shared.syncWithPreferences()
             AppVolumeMixer.shared.syncWithPreferences()
             AudioInputDeviceManager.shared.syncWithPreferences()
         },
