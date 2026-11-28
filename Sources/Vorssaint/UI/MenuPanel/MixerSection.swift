@@ -15,6 +15,7 @@ struct MixerSection: View {
     @ObservedObject private var inputManager = AudioInputDeviceManager.shared
     @ObservedObject private var audioPriority = AudioPriorityService.shared
     @ObservedObject private var micMute = MicMuteService.shared
+    @ObservedObject private var sharedHeadphones = SharedHeadphonesOutput.shared
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var windowsGlass = false
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var islandGlass = false
     @AppStorage(DefaultsKey.mixerAppArrangement)
@@ -189,10 +190,58 @@ struct MixerSection: View {
                 }
             }
 
+            sharedHeadphonesControl
+
             if universalOutputDevices.isEmpty {
                 inputMessage(l10n.s.mixerSystemOutputNoDevices, systemImage: "speaker.slash")
             }
         }
+    }
+
+    /// Offered once two or more headphones are connected; while sharing, it
+    /// says so and offers the way back.
+    @ViewBuilder
+    private var sharedHeadphonesControl: some View {
+        let strings = MixerSharedHeadphonesStrings.localized(l10n.language)
+        if SharedHeadphonesOutput.isSharedDevice(mixer.currentOutputDeviceUID) {
+            HStack(spacing: 8) {
+                Image(systemName: "headphones")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Text(strings.sharingCaption)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                Button(strings.stop) {
+                    sharedHeadphones.stopSharing(devices: mixer.outputDevices)
+                }
+                .controlSize(.small)
+            }
+        } else if sharedHeadphonesMemberCount > 0 {
+            HStack(spacing: 8) {
+                Image(systemName: "headphones")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Button(String(format: strings.playFormat, sharedHeadphonesMemberCount)) {
+                    sharedHeadphones.startSharing(devices: mixer.outputDevices,
+                                                  currentUID: mixer.currentOutputDeviceUID)
+                }
+                .controlSize(.small)
+                .help(strings.playHelp)
+                Spacer(minLength: 0)
+            }
+        }
+        if sharedHeadphones.lastFailed {
+            inputMessage(strings.failed, systemImage: "exclamationmark.triangle")
+        }
+    }
+
+    private var sharedHeadphonesMemberCount: Int {
+        SharedHeadphonesOutput.memberUIDs(in: mixer.outputDevices).count
     }
 
     private var systemSoundOutputPicker: some View {
@@ -556,6 +605,8 @@ struct MixerOptionsControls: View {
     private var headphonesDisconnectVolumePercent = Defaults.defaultMixerHeadphonesDisconnectVolumePercent
     @AppStorage(DefaultsKey.preciseVolumeRollerEnabled)
     private var preciseVolumeRollerEnabled = false
+    @AppStorage(DefaultsKey.mixerAutoShareHeadphones)
+    private var autoShareHeadphones = true
     @State private var showListChooser = false
     var includeSharedAudioFeatures = true
 
@@ -565,6 +616,7 @@ struct MixerOptionsControls: View {
                 inactiveAppsVisibilityToggle
             }
             headphoneDisconnectProtectionToggle
+            sharedHeadphonesAutoToggle
             preciseVolumeRollerToggle
             if includeSharedAudioFeatures, AppFeature.soundOutputSwitcher.isAvailable {
                 SoundOutputSwitcherControls()
@@ -615,6 +667,23 @@ struct MixerOptionsControls: View {
                         .frame(width: 38, alignment: .trailing)
                 }
             }
+        }
+    }
+
+    private var sharedHeadphonesAutoToggle: some View {
+        let strings = MixerSharedHeadphonesStrings.localized(l10n.language)
+        return VStack(alignment: .leading, spacing: 3) {
+            Toggle(strings.autoToggle, isOn: $autoShareHeadphones)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5, weight: .medium))
+                .onChange(of: autoShareHeadphones) { _, _ in
+                    SharedHeadphonesOutput.shared.preferencesChanged()
+                }
+
+            Text(strings.autoCaption)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
