@@ -197,6 +197,7 @@ final class NotchService: ObservableObject {
     private var screenEdgePress: (area: CGRect, point: CGPoint, notice: NotchNotice?)?
     private var captureControlsMonitors: [Any] = []
     private var hiddenHoverMonitors: [Any] = []
+    private let fullscreenCursorGuard = NotchFullscreenCursorGuard()
     private var hoverExitMonitors: [Any] = []
     private var hoverWork: DispatchWorkItem?
     /// Set by a notice that replaces one of its own kind, for the refresh it
@@ -505,7 +506,9 @@ final class NotchService: ObservableObject {
               let camera = geometry.physicalCamera else { return nil }
         let height: CGFloat = 16
         let top = min(camera.minY, geometry.screen.maxY - geometry.menuBarHeight)
-        return CGRect(x: camera.minX, y: top - height, width: camera.width, height: height)
+        let widthSource = UserDefaults.standard.bool(forKey: DefaultsKey.notchGuardFullscreenMenuBar)
+            && windowHost?.panel.isVisible == true ? windowHost?.visibleFrame ?? camera : camera
+        return CGRect(x: widthSource.minX, y: top - height, width: widthSource.width, height: height)
     }
 
     /// A Mac without a battery has no charge to show, so a saved battery
@@ -1325,6 +1328,7 @@ final class NotchService: ObservableObject {
     }
 
     private func tearDownPresentation() {
+        fullscreenCursorGuard.stop()
         cancelRelocation()
         screenRefreshWork?.cancel(); screenRefreshWork = nil
         stopAppFullscreenMonitoring()
@@ -3707,6 +3711,31 @@ final class NotchService: ObservableObject {
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
+        syncFullscreenCursorGuard(primaryTop: screens.first?.frame.maxY)
+    }
+
+    private func syncFullscreenCursorGuard(primaryTop: CGFloat?) {
+        guard running, !suspended, hoverBelowMenuBarOnDisplay, hoverOpeningEnabled,
+              UserDefaults.standard.bool(forKey: DefaultsKey.notchGuardFullscreenMenuBar),
+              geometry.physicalCamera != nil, windowHost != nil, let primaryTop else {
+            fullscreenCursorGuard.stop()
+            return
+        }
+        fullscreenCursorGuard.start(primaryTop: primaryTop) { [weak self] point in
+            self?.guardedFullscreenPoint(point)
+        }
+    }
+
+    private func guardedFullscreenPoint(_ point: CGPoint) -> CGPoint? {
+        guard let camera = geometry.physicalCamera else { return nil }
+        let compactInset = max(geometry.menuBarHeight, geometry.screen.maxY - camera.minY) + 8
+        guard point.y <= geometry.screen.maxY, point.y > geometry.screen.maxY - compactInset,
+              !heldDrag, !dragPlaceholder, !fileInteractionActive,
+              let host = windowHost, host.panel.isVisible, host.panel.alphaValue > 0,
+              !host.isConcealedForMissionControl else { return nil }
+        return NotchFullscreenCursorGuard.destination(at: point, screen: geometry.screen,
+            visibleIsland: host.visibleFrame, expanded: expanded || peeking || notice != nil || captureControls != nil,
+            compactInset: compactInset)
     }
 
     /// The island's geometry on a display, before its menus are measured.

@@ -1888,6 +1888,7 @@ enum NotchTests {
         outlineRoomContracts(suite)
         musicLabelContracts(suite)
         NotchPanelTests.run { suite.expect($0, $1) }
+        NotchFullscreenCursorGuardTests.run { suite.expect($0, $1) }
         NotchHoverTests.run(suite)
         NotchScreenEdgeClickTests.run(suite)
         NotchClickElsewhereTests.run(suite)

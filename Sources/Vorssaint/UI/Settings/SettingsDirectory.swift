@@ -30,7 +30,8 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
             DefaultsKey.notchHideInFullscreen, DefaultsKey.notchHoverInFullscreen, DefaultsKey.notchOpenOnHover,
-            DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
+            DefaultsKey.notchHoverBelowMenuBar, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands,
+            DefaultsKey.notchAgentsClaude,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
@@ -309,6 +310,8 @@ enum SettingsDirectory {
             .init([notchEditor.closeTime], notch: .behavior, when: hoverDelay && state.on(DefaultsKey.notchHoverExpands)),
             .init([notch.hoverInFullscreen], notch: .behavior, when: hideFullscreen),
             .init([notch.hoverBelowMenuBar], notch: .behavior, when: state.hardware.notchedDisplay),
+            .init([notch.guardFullscreenMenuBar], notch: .behavior,
+                  when: state.hardware.notchedDisplay && state.on(DefaultsKey.notchHoverBelowMenuBar)),
         ] + [AppFeature.screenshot, .screenRecorder, .screenOCR, .colorPicker].map {
             SettingsSearchTerms([notch.captureActivity], feature: $0, notch: .module(.captures))
         }
