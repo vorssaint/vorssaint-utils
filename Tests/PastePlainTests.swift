@@ -46,22 +46,40 @@ enum PastePlainTests {
     final class TransientPaste {
         static let shared = TransientPaste()
         var pastedText: String?
+        var targetPID: pid_t?
+        var busy = false
+        var postFails = false
         var originalPastes = 0
         var registeredDuringPost: Bool?
         weak var host: Service?
-        func paste(_ text: String, willPostShortcut: (() -> Void)?,
-                   didPostShortcut: (() -> Void)?) -> Bool {
+        func paste(_ text: String, targetPID: pid_t? = nil,
+                   willPostShortcut: (() -> Void)?,
+                   didPostShortcut: (() -> Void)?,
+                   didFail: (() -> Void)? = nil) -> Bool {
+            self.targetPID = targetPID
+            guard !busy else { return false }
             pastedText = text
-            return post(willPostShortcut, didPostShortcut)
+            return post(willPostShortcut, didPostShortcut, didFail)
         }
-        func pasteCurrentContents(willPostShortcut: (() -> Void)?,
-                                  didPostShortcut: (() -> Void)?) -> Bool {
+        func pasteCurrentContents(targetPID: pid_t? = nil,
+                                  willPostShortcut: (() -> Void)?,
+                                  didPostShortcut: (() -> Void)?,
+                                  didFail: (() -> Void)? = nil) -> Bool {
+            self.targetPID = targetPID
+            guard !busy else { return false }
             originalPastes += 1
-            return post(willPostShortcut, didPostShortcut)
+            return post(willPostShortcut, didPostShortcut, didFail)
         }
-        private func post(_ willPost: (() -> Void)?, _ didPost: (() -> Void)?) -> Bool {
+        private func post(_ willPost: (() -> Void)?, _ didPost: (() -> Void)?,
+                          _ didFail: (() -> Void)?) -> Bool {
             willPost?()
             registeredDuringPost = host?.hotkey.registered
+            if postFails {
+                // The paste was admitted and then failed, like a snapshot or
+                // key post the lane could not complete.
+                didFail?()
+                return true
+            }
             didPost?()
             return true
         }
@@ -88,6 +106,7 @@ enum PastePlainTests {
         static var pending: (() -> Void)?
         static func postPasteWhenModifiersReleased(attempt: Int,
                                                   expectedChangeCount: Int,
+                                                  targetPID: pid_t?,
                                                   willPost: (() -> Void)?,
                                                   didPost: (() -> Void)?,
                                                   didFail: (() -> Void)?,
@@ -104,6 +123,9 @@ enum PastePlainTests {
             board.reads = 0
             board.dataReads = 0
             transient.pastedText = nil
+            transient.targetPID = nil
+            transient.busy = false
+            transient.postFails = false
             transient.originalPastes = 0
             transient.registeredDuringPost = nil
             GlobalShortcut.standardPaste = true
@@ -197,10 +219,32 @@ enum PastePlainTests {
         let entryContent: [AppKit.NSPasteboard.PasteboardType: Data] = [.string: Data("clipboard".utf8)]
         let entryHost = service(entryContent)
         entryHost.hasNativeMatchStyle = true
-        entryHost.pasteAsPlainText("entry text")
+        _ = entryHost.pasteAsPlainText("entry text")
         suite.expect(transient.pastedText == "entry text" && transient.originalPastes == 0
                      && entryHost.nativeAttempts == 0 && board.contents == entryContent,
                      "a history entry pastes its own text as plain text without reading or rewriting the clipboard")
+
+        // The history row closes before this starts, so a refused admission
+        // and a post that fails have to reach its failure handler; nothing
+        // else can tell the person the entry stayed unpasted.
+        let aimedHost = service(entryContent)
+        _ = aimedHost.pasteAsPlainText("aimed entry", targetPID: 400)
+        suite.expect(transient.targetPID == 400,
+                     "a history entry carries its destination process to the transient paste")
+
+        let busyHost = service(entryContent)
+        transient.busy = true
+        var busyFailures = 0
+        suite.expect(!busyHost.pasteAsPlainText("busy entry", didFail: { busyFailures += 1 })
+                     && transient.pastedText == nil && busyFailures == 1,
+                     "a history entry does not paste over another transient paste, and reports it")
+
+        let failedHost = service(entryContent)
+        transient.postFails = true
+        var postFailures = 0
+        suite.expect(failedHost.pasteAsPlainText("lost entry", didFail: { postFailures += 1 })
+                     && postFailures == 1,
+                     "a history entry reports a transient paste that did not post")
 
         let custom = service([.png: Data([0, 1])])
         GlobalShortcut.standardPaste = false

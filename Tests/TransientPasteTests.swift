@@ -43,6 +43,18 @@ enum TransientPasteTests {
         }
     }
 
+    /// The app the synthesized ⌘V will reach when it is posted.
+    enum NSWorkspace {
+        static let shared = Workspace()
+        static var frontmostPID: pid_t?
+        final class Workspace {
+            struct Application { let processIdentifier: pid_t }
+            var frontmostApplication: Application? {
+                NSWorkspace.frontmostPID.map(Application.init(processIdentifier:))
+            }
+        }
+    }
+
     final class PromisedImage: NSObject, NSPasteboardItemDataProvider {
         var reads = 0
         func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
@@ -72,6 +84,7 @@ enum TransientPasteTests {
             CGEvent.inserted = []
             CGEvent.keyUps = 0
             CGEventSource.held = .maskCommand
+            NSWorkspace.frontmostPID = nil
             pasteboard.clearContents()
             pasteboard.setString("original", forType: .string)
             pasteboard.setData(rich, forType: .rtf)
@@ -114,6 +127,34 @@ enum TransientPasteTests {
 
         suite.expect(pasteboard.data(forType: .rtf) == rich,
                      "successful paste preserves the original rich-text flavor")
+
+        // The paste waits for the held modifiers and the clipboard before the
+        // keys go out, so an app that took the front in the meantime must not
+        // receive the entry aimed at the app behind the panel.
+        reset()
+        before = 0; posted = 0; failed = 0
+        NSWorkspace.frontmostPID = 900
+        suite.expect(host.paste("aimed", targetPID: 901, willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
+                     "a paste aimed at a process is admitted")
+        pump { pasteboard.string(forType: .string) == "aimed" }
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(before == 0 && posted == 0 && failed == 1
+                     && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "a paste whose target lost the front is cancelled before any key")
+
+        reset()
+        posted = 0; failed = 0
+        NSWorkspace.frontmostPID = 902
+        suite.expect(host.paste("aimed", targetPID: 902, didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }),
+                     "the paste is still admitted while its target waits behind the panel")
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(posted == 1 && failed == 0 && CGEvent.inserted == ["aimed"],
+                     "a paste whose target still holds the front posts once")
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.6))
 
         reset()
         posted = 0; failed = 0

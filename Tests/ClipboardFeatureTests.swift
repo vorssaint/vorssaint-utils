@@ -52,9 +52,12 @@ enum ClipboardFeatureTests {
         final class App {
             let isTerminated: Bool
             let bundleIdentifier: String?
-            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer") {
+            let processIdentifier: pid_t
+            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer",
+                 processIdentifier: pid_t = 4242) {
                 self.isTerminated = isTerminated
                 self.bundleIdentifier = bundleIdentifier
+                self.processIdentifier = processIdentifier
             }
             func activate(options: [Int]) { host?.events.append("activate") }
         }
@@ -73,13 +76,49 @@ enum ClipboardFeatureTests {
             func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) { work() }
         }
         typealias DispatchQueue = Queue
+        /// Records what the plain-text action asks the paste service to do,
+        /// including the process it must still be aimed at.
+        final class Plain {
+            static let shared = Plain()
+            var text: String?
+            var targetPID: pid_t?
+            var refusal = false
+            var failAfterStart = false
+            func pasteAsPlainText(_ text: String, targetPID: pid_t?,
+                                  didFail: (() -> Void)?) -> Bool {
+                self.text = text
+                self.targetPID = targetPID
+                QuickPasteHost.host?.events.append("plain")
+                if refusal {
+                    didFail?()
+                    return false
+                }
+                if failAfterStart { didFail?() }
+                return true
+            }
+        }
+        typealias PastePlainService = Plain
         static var host: QuickPasteHost?
         var events: [String] = []
         var trusted = true
         var promptedForAccessibility = false
-        init() { Self.host = self }
+        var pasteTargetApp: App?
+        var copiedEntries: [ClipboardHistoryEntry] = []
+        init() {
+            Self.host = self
+            Plain.shared.text = nil
+            Plain.shared.targetPID = nil
+            Plain.shared.refusal = false
+            Plain.shared.failAfterStart = false
+        }
         func AXIsProcessTrusted() -> Bool { trusted }
         static func postPasteShortcut() { host?.events.append("paste") }
+        func hideHistoryWindow() { events.append("hide") }
+        func copy(_ entry: ClipboardHistoryEntry, completion: @escaping (Bool) -> Void) {
+            copiedEntries.append(entry)
+            events.append("copy")
+            completion(true)
+        }
     }
 
     /// Runs the production source check against the apps that came to the
@@ -1954,6 +1993,54 @@ enum ClipboardFeatureTests {
             suite.expect(host.events.isEmpty,
                    "quick paste with no target app stays a silent copy, found \(host.events)")
         }
+
+        // The plain-text action closes the panel first, so where a synthetic
+        // ⌘V cannot land it has to leave the entry on the clipboard for a
+        // manual paste instead of doing nothing at all.
+        let plainEntry = ClipboardHistoryEntry(text: "Plain entry text")
+        for (label, app, expected) in [
+            ("no target", nil as QuickPasteHost.App?, ["hide", "copy"]),
+            ("a remote desktop session",
+             QuickPasteHost.App(isTerminated: false, bundleIdentifier: "com.microsoft.rdc.macos"),
+             ["hide", "activate", "copy"]),
+        ] {
+            let host = QuickPasteHost()
+            host.pasteTargetApp = app
+            host.pasteQuickEntryAsPlainText(plainEntry)
+            suite.expect(host.events == expected
+                         && host.copiedEntries == [plainEntry]
+                         && QuickPasteHost.Plain.shared.text == nil,
+                   "paste as plain text falls back to a plain copy with \(label), found \(host.events)")
+        }
+        let terminatedPlain = QuickPasteHost()
+        terminatedPlain.pasteTargetApp = QuickPasteHost.App(isTerminated: true)
+        terminatedPlain.pasteQuickEntryAsPlainText(plainEntry)
+        suite.expect(terminatedPlain.events == ["hide", "beep", "copy"]
+                     && terminatedPlain.copiedEntries == [plainEntry],
+               "paste as plain text into a terminated app copies and says so, found \(terminatedPlain.events)")
+
+        let plainTarget = QuickPasteHost()
+        plainTarget.pasteTargetApp = QuickPasteHost.App(isTerminated: false, processIdentifier: 8123)
+        plainTarget.pasteQuickEntryAsPlainText(plainEntry)
+        suite.expect(plainTarget.events == ["hide", "activate", "plain"]
+                     && QuickPasteHost.Plain.shared.text == plainEntry.text
+                     && QuickPasteHost.Plain.shared.targetPID == 8123
+                     && plainTarget.copiedEntries.isEmpty,
+               "paste as plain text hands the entry and its target process to the paste service, found \(plainTarget.events)")
+
+        let refusedPlain = QuickPasteHost()
+        refusedPlain.pasteTargetApp = QuickPasteHost.App(isTerminated: false)
+        QuickPasteHost.Plain.shared.refusal = true
+        refusedPlain.pasteQuickEntryAsPlainText(plainEntry)
+        suite.expect(refusedPlain.events == ["hide", "activate", "plain", "beep"],
+               "paste as plain text beeps when the paste service refuses the entry, found \(refusedPlain.events)")
+
+        let failedPlain = QuickPasteHost()
+        failedPlain.pasteTargetApp = QuickPasteHost.App(isTerminated: false)
+        QuickPasteHost.Plain.shared.failAfterStart = true
+        failedPlain.pasteQuickEntryAsPlainText(plainEntry)
+        suite.expect(failedPlain.events == ["hide", "activate", "plain", "beep"],
+               "paste as plain text beeps when the paste fails after it starts, found \(failedPlain.events)")
 
     }
 }

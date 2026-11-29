@@ -911,7 +911,8 @@ def main():
           + "".join(declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                                prefix).replace("private func", "func", 1)
                     for prefix in ["    private func pasteIntoPreviousApp(",
-                                   "    private func withPreviousApp("])
+                                   "    private func withPreviousApp(",
+                                   "    func pasteQuickEntryAsPlainText("])
           + "}\n")
     write("ClipboardPanelPlacement.swift", "import AppKit\n"
           + "extension ClipboardFeatureTests.PanelPlacementHost {\n"

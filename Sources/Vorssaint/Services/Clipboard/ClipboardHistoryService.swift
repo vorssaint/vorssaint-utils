@@ -1384,7 +1384,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// No target means the window opened over Vorssaint itself or an app
     /// without a Dock icon, where a pick is only a copy and stays silent.
     private func pasteIntoPreviousApp(_ app: NSRunningApplication?) {
-        withPreviousApp(app) { [weak self] in
+        _ = withPreviousApp(app) { [weak self] in
             guard let self else { return }
             guard AXIsProcessTrusted() else {
                 if promptedForAccessibility {
@@ -1400,19 +1400,22 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     /// Brings the app the panel was opened over back to the front and waits
-    /// for its activation to land before `paste` runs. Shared by a normal
-    /// paste and by a paste as plain text, which posts through the
-    /// paste-plain service instead.
+    /// for its activation to land before `paste` runs. Returns false when no
+    /// synthetic paste can be delivered there — no target, a terminated app
+    /// or a remote desktop client that rebuilds the keyboard — so a caller
+    /// can fall back instead of closing the panel and doing nothing.
     private func withPreviousApp(_ app: NSRunningApplication?,
-                                 paste: @escaping () -> Void) {
-        guard let app else { return }
+                                 paste: @escaping () -> Void) -> Bool {
+        guard let app else { return false }
         guard !app.isTerminated else {
             NSSound.beep()
-            return
+            return false
         }
         app.activate(options: [])
-        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
+        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier)
+        else { return false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: paste)
+        return true
     }
 
     /// Pastes one entry as plain text, keeping its formatting out of the
@@ -1426,8 +1429,20 @@ final class ClipboardHistoryService: ObservableObject {
         let target = pasteTargetApp
         hideHistoryWindow()
         pasteTargetApp = nil
-        withPreviousApp(target) {
-            PastePlainService.shared.pasteAsPlainText(entry.text)
+        guard let target, withPreviousApp(target, paste: {
+            // A refused admission, a snapshot that could not be taken and a
+            // key post that did not happen all arrive here, and the panel is
+            // already gone: the sound is how the person learns the entry was
+            // not pasted.
+            _ = PastePlainService.shared.pasteAsPlainText(entry.text,
+                                                          targetPID: target.processIdentifier,
+                                                          didFail: { NSSound.beep() })
+        }) else {
+            // Same fallback as an ordinary pick where a synthetic ⌘V cannot
+            // land: leave the entry on the clipboard for a manual paste. The
+            // entry is text, so that copy is already the plain text asked for.
+            copy(entry) { if !$0 { NSSound.beep() } }
+            return
         }
     }
 
