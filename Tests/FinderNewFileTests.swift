@@ -333,7 +333,8 @@ enum FinderNewFileTests {
             suite.expect(try entries().isEmpty, "failed publication cleans staging and leaves no final file")
 
             let retry = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory)
-            suite.expect(retry == first && (try Data(contentsOf: retry)) == payload,
+            let retryContents = try Data(contentsOf: retry)
+            suite.expect(retry == first && retryContents == payload,
                          "retry after failure uses the original filename with complete contents")
             suite.expect(try entries() == ["Untitled.xlsx"], "successful publication cleans staging")
             try manager.removeItem(at: retry)
