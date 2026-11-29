@@ -35,9 +35,13 @@ final class LayoutFixService: ObservableObject {
     /// The app in front, mirrored for the tap: keys belong to the app they
     /// were typed in.
     private var frontmostProcessID: Int32 = 0
+    /// The app in front is on the feature's exception list: its keys are
+    /// never kept.
+    private var frontmostIsExcepted = false
 
     // Main thread only.
     private var observers: [NSObjectProtocol] = []
+    private var exceptionsObservation: AnyCancellable?
     private var distributedObservers: [NSObjectProtocol] = []
     private(set) var layouts: [LayoutFixLayout] = []
     private(set) var recency: [String] = []
@@ -99,6 +103,9 @@ final class LayoutFixService: ObservableObject {
         // app starts over, and the Accessibility Keyboard types into the app
         // that was already in front.
         noteFrontmost(NSWorkspace.shared.frontmostApplication)
+        exceptionsObservation = MouseAppExceptions.shared.$lists
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.noteFrontmost(NSWorkspace.shared.frontmostApplication) }
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] note in
@@ -109,6 +116,7 @@ final class LayoutFixService: ObservableObject {
     private func stopObserving() {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
+        exceptionsObservation = nil
         distributedObservers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         distributedObservers.removeAll()
     }
@@ -160,7 +168,27 @@ final class LayoutFixService: ObservableObject {
 
     private func noteFrontmost(_ app: NSRunningApplication?) {
         guard let app, app.bundleIdentifier != AssistiveKeyboard.bundleID else { return }
-        inputLock.withLock { frontmostProcessID = app.processIdentifier }
+        // A focus change, even with no click or key, ends the cycle: the next
+        // tap must not delete in the app that took focus.
+        endCycle()
+        let excepted = Self.isExcepted(app)
+        inputLock.withLock {
+            frontmostProcessID = app.processIdentifier
+            frontmostIsExcepted = excepted
+            if excepted { buffer.apply(.reset, key: nil) }
+        }
+    }
+
+    private static func isExcepted(_ app: NSRunningApplication?) -> Bool {
+        MouseAppExceptionSupport.isExcepted(app?.bundleIdentifier,
+                                            exceptions: Set(MouseAppExceptions.shared.lists[.layoutFix] ?? []))
+    }
+
+    private func endCycle() {
+        cycle = nil
+        cycleGeneration = nil
+        cycleProcessID = nil
+        cycleField = nil
     }
 
     private func noteOwnKeyWindow() {
@@ -187,9 +215,10 @@ final class LayoutFixService: ObservableObject {
     /// after the last retype: any key typed since ends the cycle.
     private var cycle: LayoutFixCycle?
     private var cycleGeneration: UInt64?
-    /// The cycle's word was typed before a click: only a field that shows it
-    /// may be retyped.
-    private var cycleNeedsFieldCheck = false
+    /// The app and the field the cycle typed into. A later tap continues
+    /// only there; another app in front ends the cycle.
+    private var cycleProcessID: pid_t?
+    private var cycleField: SelectedTextReader.FocusedTextSelection?
 
     /// Runs one fix on the main thread, once the trigger's modifiers are up:
     /// typed while ⌥ is still down, every character would come out as ⌥-text.
@@ -213,19 +242,18 @@ final class LayoutFixService: ObservableObject {
         let generation = snapshot.generation
         guard isRunning, !IsSecureEventInputEnabled(), NSApp.keyWindow == nil,
               let app = NSWorkspace.shared.frontmostApplication else { return }
-        let exceptions = Set(MouseAppExceptions.shared.lists[.layoutFix] ?? [])
-        guard !MouseAppExceptionSupport.isExcepted(app.bundleIdentifier, exceptions: exceptions) else { return }
+        guard !Self.isExcepted(app) else { return }
         let processID = app.processIdentifier
 
         let now = inputLock.withLock { buffer.generation }
-        if var current = cycle, cycleGeneration == now {
+        if var current = cycle, cycleGeneration == now, cycleProcessID == processID {
             let shown = current.shown
             let next = current.advance()
             retype(current, from: shown, to: next, processID: processID, generation: now,
-                   needsFieldCheck: cycleNeedsFieldCheck)
+                   sameFieldAs: cycleField)
             return
         }
-        cycle = nil
+        endCycle()
         // Keys typed after the tap: the word it was meant for is gone.
         let fresh = now == generation
         let owner = inputLock.withLock { buffer.ownerProcessID }
@@ -249,15 +277,14 @@ final class LayoutFixService: ObservableObject {
                                        hasWord: word != nil,
                                        selectionIsCompletion: completion) {
         case .selection:
-            if let selected = field.flatMap({ $0.text(in: $0.range) }),
-               fixSelection(selected, generation: now) { return }
+            if let field, let selected = field.text(in: field.range),
+               fixSelection(selected, in: field, processID: processID, generation: now) { return }
             NSSound.beep()
         case .selectionTooLong:
             NSSound.beep()
         case .lastWord:
             guard let word else { return }
-            fixWord(word.word, trailingSpaces: word.trailingSpaces, processID: processID, generation: now,
-                    needsFieldCheck: word.needsFieldCheck)
+            fixWord(word.word, trailingSpaces: word.trailingSpaces, processID: processID, generation: now)
         case .nothing:
             // A stray tap of the key with nothing typed stays silent.
             break
@@ -265,7 +292,7 @@ final class LayoutFixService: ObservableObject {
     }
 
     private func fixWord(_ word: [LayoutFixKey], trailingSpaces spaces: Int, processID: pid_t,
-                         generation: UInt64, needsFieldCheck: Bool) {
+                         generation: UInt64) {
         // A dead key composes two keys into one character: the counts differ.
         guard !LayoutFixSupport.containsDeadKey(word, layouts: layouts),
               let originalText = LayoutFixSupport.renderOriginal(word, layouts: layouts)
@@ -283,12 +310,13 @@ final class LayoutFixService: ObservableObject {
         let shown = started.shown
         let next = started.advance()
         retype(started, from: shown, to: next, processID: processID, generation: generation,
-               needsFieldCheck: needsFieldCheck)
+               sameFieldAs: nil)
     }
 
     /// Types the best reading over the selection. Later taps continue from
     /// the typed text, which then sits right before the caret.
-    private func fixSelection(_ text: String, generation: UInt64) -> Bool {
+    private func fixSelection(_ text: String, in field: SelectedTextReader.FocusedTextSelection,
+                              processID: pid_t, generation: UInt64) -> Bool {
         let currentID = inputLock.withLock { currentLayoutID }
         let available = Set(NSSpellChecker.shared.availableLanguages)
         guard let found = LayoutFixSupport.selectionCandidates(text: text, layouts: layouts,
@@ -313,7 +341,8 @@ final class LayoutFixService: ObservableObject {
         }
         if switched { noteRecent(target) }
         cycle = started
-        cycleNeedsFieldCheck = false
+        cycleProcessID = processID
+        cycleField = field
         return true
     }
 
@@ -321,14 +350,17 @@ final class LayoutFixService: ObservableObject {
     /// that the field really ends with it, then switches the input source.
     private func retype(_ updated: LayoutFixCycle, from shown: LayoutFixCandidate,
                         to next: LayoutFixCandidate, processID: pid_t, generation: UInt64,
-                        needsFieldCheck: Bool) {
+                        sameFieldAs previous: SelectedTextReader.FocusedTextSelection?) {
         let spaces = String(repeating: " ", count: updated.trailingSpaces)
         let expected = shown.text + spaces
         let field = SelectedTextReader.focusedTextSelection(processID: processID, timeout: 0.15,
                                                             includingCaret: true)
         let check = LayoutFixSupport.fieldGuard(selection: field?.range, textLength: field?.textLength ?? 0,
                                                 expected: expected) { field?.text(in: $0) }
-        guard check != .mismatch, !(needsFieldCheck && check == .unknown) else { return abandon() }
+        // Only a field that shows the text deletes it, and a later tap only
+        // in the field the cycle typed into.
+        guard let field, LayoutFixSupport.allowsDeleting(check),
+              previous.map(field.isSameField(as:)) ?? true else { return abandon() }
         // Asking the field takes time; a key typed meanwhile sits after the
         // word, and the backspaces would take it instead.
         guard inputLock.withLock({ buffer.generation }) == generation else { return abandon() }
@@ -362,15 +394,15 @@ final class LayoutFixService: ObservableObject {
         }
         if switched { noteRecent(target) }
         cycle = updated
-        cycleNeedsFieldCheck = needsFieldCheck
+        cycleProcessID = processID
+        cycleField = field
     }
 
     /// The field is not what the buffer says: nothing is deleted, and the
     /// buffer starts over from here.
     private func abandon() {
         NSSound.beep()
-        cycle = nil
-        cycleGeneration = nil
+        endCycle()
         resetBuffer()
     }
 
@@ -559,8 +591,9 @@ final class LayoutFixService: ObservableObject {
             return
         }
         guard type == .keyDown else { return }
-        // Keys typed into Vorssaint's own windows are not the app's text.
-        guard !inputLock.withLock({ ownWindowIsKey }) else { return resetBuffer() }
+        // Keys typed into Vorssaint's own windows are not the app's text, and
+        // an app on the exception list keeps its keys to itself.
+        guard !inputLock.withLock({ ownWindowIsKey || frontmostIsExcepted }) else { return resetBuffer() }
         let action = LayoutFixSupport.bufferAction(keyCode: keyCode,
                                                    command: flags.contains(.maskCommand),
                                                    control: flags.contains(.maskControl))

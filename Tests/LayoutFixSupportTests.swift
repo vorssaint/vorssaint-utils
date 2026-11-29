@@ -554,7 +554,7 @@ enum LayoutFixSupportTests {
                          "a caret after fewer characters than the word is still a mismatch")
         }
 
-        suite.run("LayoutFix clickKeepsTheWordForAFieldCheck") {
+        suite.run("LayoutFix clickKeepsTheWord") {
             func typed(_ codes: [UInt16]) -> LayoutFixBuffer {
                 var buffer = LayoutFixBuffer()
                 for key in keys(codes, in: abc.id) { buffer.apply(.append, key: key) }
@@ -565,12 +565,12 @@ enum LayoutFixSupportTests {
             clicked.noteClick()
             suite.expect(clicked.generation != before, "a click ends a cycle")
             let kept = clicked.wordForFix()
-            suite.expect(kept?.word.count == 6 && kept?.needsFieldCheck == true,
-                         "the word before a toolbar click stays, but only a field that confirms it may be fixed")
+            suite.expect(kept?.word.count == 6,
+                         "the word before a toolbar click stays; the field check decides whether it is still there")
             var after = clicked
             for key in keys([9, 11, 4], in: abc.id) { after.apply(.append, key: key) }
             let fresh = after.wordForFix()
-            suite.expect(fresh?.word.map(\.keyCode) == [9, 11, 4] && fresh?.needsFieldCheck == false,
+            suite.expect(fresh?.word.map(\.keyCode) == [9, 11, 4],
                          "a word typed after the click is ordinary")
             var split = typed([5, 4, 11])
             split.noteClick()
@@ -583,7 +583,7 @@ enum LayoutFixSupportTests {
             suite.expect(erased.keys.isEmpty && erased.wordForFix() == nil,
                          "a backspace after a click deletes at an unknown place, so the old keys go")
             var plain = typed([5, 4])
-            suite.expect(plain.wordForFix()?.needsFieldCheck == false, "no click, no extra check")
+            suite.expect(plain.wordForFix()?.word.count == 2, "no click, the whole word")
             plain.apply(.reset, key: nil)
             plain.noteClick()
             suite.expect(plain.wordForFix() == nil, "nothing typed, nothing to fix")
@@ -599,6 +599,14 @@ enum LayoutFixSupportTests {
             buffer.noteTyping(in: 20)
             suite.expect(buffer.keys.isEmpty && buffer.ownerProcessID == 20,
                          "typing in another app starts over")
+        }
+
+        suite.run("LayoutFix deletesOnlyAfterAPositiveMatch") {
+            suite.expect(LayoutFixSupport.allowsDeleting(.match), "the field ends with the word")
+            suite.expect(LayoutFixSupport.allowsDeleting(.matchCapitalized), "the system capitalized it")
+            suite.expect(!LayoutFixSupport.allowsDeleting(.mismatch), "something else is there")
+            suite.expect(!LayoutFixSupport.allowsDeleting(.unknown),
+                         "a field that cannot be read could hold unrelated text before the caret")
         }
 
         suite.run("LayoutFix autoCapitalizedWordMatches") {

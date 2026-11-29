@@ -58,6 +58,11 @@ enum SelectedTextReader {
         /// that when it is short. Nil when it answers neither, when it is too
         /// long to copy whole, or when the time the selection was asked with is
         /// spent. Asked the same way, never a role.
+        /// Whether `other` was read from the same element as this one.
+        func isSameField(as other: FocusedTextSelection) -> Bool {
+            CFEqual(element, other.element)
+        }
+
         func text(in range: NSRange) -> String? {
             var cfRange = CFRange(location: range.location, length: range.length)
             if let parameter = AXValueCreate(.cfRange, &cfRange),

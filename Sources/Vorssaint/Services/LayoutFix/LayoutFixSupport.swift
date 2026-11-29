@@ -67,7 +67,7 @@ struct LayoutFixBuffer {
     private(set) var ownerProcessID: Int32?
     /// How many keys were typed before the last click. A click on a toolbar
     /// leaves the caret where it was, a click in the text moves it: the keys
-    /// before it are kept, but only a field that confirms them may be fixed.
+    /// before it are kept, and the field check tells which it was.
     private(set) var clickIndex: Int?
 
     mutating func noteClick() {
@@ -75,13 +75,12 @@ struct LayoutFixBuffer {
         generation &+= 1
     }
 
-    /// The word a tap would fix. A word never spans a click; one typed
-    /// before the last click needs the field to confirm it.
-    func wordForFix() -> (word: [LayoutFixKey], trailingSpaces: Int, needsFieldCheck: Bool)? {
+    /// The word a tap would fix. A word never spans a click.
+    func wordForFix() -> (word: [LayoutFixKey], trailingSpaces: Int)? {
         if let clickIndex, clickIndex < keys.count {
-            return LayoutFixSupport.lastWord(Array(keys[clickIndex...])).map { ($0.word, $0.trailingSpaces, false) }
+            return LayoutFixSupport.lastWord(Array(keys[clickIndex...]))
         }
-        return LayoutFixSupport.lastWord(keys).map { ($0.word, $0.trailingSpaces, clickIndex != nil) }
+        return LayoutFixSupport.lastWord(keys)
     }
 
     mutating func noteTyping(in processID: Int32) {
@@ -649,6 +648,13 @@ enum LayoutFixSupport {
         let all = layoutFixDeviceModifierBits.values.reduce(0, |)
         let own = layoutFixDeviceModifierBits[keyCode] ?? 0
         return flags & (all & ~own) != 0
+    }
+
+    /// Backspaces go out only when the field shows the text they delete. A
+    /// field that cannot be read may hold anything before the caret: an
+    /// inline correction, a caret moved by the app.
+    static func allowsDeleting(_ check: LayoutFixGuard) -> Bool {
+        check == .match || check == .matchCapitalized
     }
 
     static func ownEvent(userData: Int64, isPosted: Bool) -> LayoutFixOwnEvent {
