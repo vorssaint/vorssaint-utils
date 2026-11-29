@@ -448,7 +448,10 @@ final class AgentUsageService: ObservableObject {
                 stopped = true
             }
             // After the logs, so a turn its last lines ended ends as usual.
-            guard self.closeEndedTurns(self.watchedRoots) || read || stopped else { return }
+            let ended = self.closeEndedTurns(self.watchedRoots)
+            // A session quit mid-turn reports no finished turn, yet used the limits too.
+            if ended { self.claudeSessionEnded() }
+            guard ended || read || stopped else { return }
             self.checkLimits()
             self.schedulePublish()
         }
@@ -552,6 +555,17 @@ final class AgentUsageService: ObservableObject {
         }
         monitor.start(queue: queue)
         network = monitor
+    }
+
+    /// Hands a Claude Code session that ended while working to the main
+    /// thread, which checks the account as after a finished turn. Runs on `queue`.
+    private func claudeSessionEnded() {
+        let session = readerSession
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.running, !self.paused, self.session == session,
+                  self.providers.contains(.claude) else { return }
+            self.checkClaudeAfterTurn()
+        }
     }
 
     /// The logs whose turn waits on a shell command of its own; a subagent's
