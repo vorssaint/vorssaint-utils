@@ -47,10 +47,10 @@ struct VibeReader: AgentHarnessReader {
         guard tokens.total > 0 else { return [] }
         // The totals cover the whole session and grow with each save; one key
         // per session keeps the largest reading. The files name no model, so
-        // no list price applies.
+        // no list price applies, and count no responses, so none is recorded.
         return [.usage(key: "vibe:\(state.session)", record: AgentUsageRecord(
             provider: .vibe, date: date, model: "", project: state.project, session: state.session,
-            tokens: tokens, cost: nil, savings: 0), billable: AgentBillable(tokens: tokens, isAggregate: true))]
+            requests: 0, tokens: tokens, cost: nil, savings: 0), billable: AgentBillable(tokens: tokens, isAggregate: true))]
     }
 
     /// One object for `parse` from a unified session's `CURRENT`: the

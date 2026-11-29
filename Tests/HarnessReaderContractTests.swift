@@ -166,10 +166,12 @@ enum HarnessReaderContractTests {
         if case .usage(let key, let record, let billable)? = counted.first, counted.count == 1 {
             suite.expect(key == "vibe:a1b2c3" && record.provider == .vibe && record.session == "a1b2c3"
                             && record.project == "app" && record.model.isEmpty && record.cost == nil
+                            && record.requests == 0
                             && record.date == AgentTimestamp.parse("2026-09-21T23:42:45.078Z")
                             && record.tokens == AgentTokens(input: 700, cacheRead: 500, output: 300)
                             && billable.tokens == record.tokens && billable.isAggregate,
-                         "a Vibe session's metadata counts its running totals once, keyed by session, with cached input apart")
+                         "a Vibe session's metadata counts its running totals once, keyed by session, with cached input apart"
+                            + " and no response count it does not record")
         } else {
             suite.expect(false, "a Vibe session's metadata counts exactly one usage record")
         }
@@ -319,7 +321,7 @@ enum HarnessReaderContractTests {
         AgentLogReader.readAppended(cursor, line: consume)
         suite.expect(read.count == 1 && read.first.map {
             $0.tokens == AgentTokens(input: 400, cacheRead: 600, output: 200) && $0.session == id
-                && $0.project == "app" && $0.model.isEmpty && $0.cost == nil
+                && $0.project == "app" && $0.model.isEmpty && $0.cost == nil && $0.requests == 0
                 && $0.date == Date(timeIntervalSince1970: 1_790_000_300)
         } == true, "a unified Vibe session counts its projected totals once, cached input apart, at its last update")
 
