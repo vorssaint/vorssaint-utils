@@ -227,7 +227,14 @@ enum MenuPanelRecoveryTests {
         weak var fadingPopoverWindow: NSWindow?
         var popoverIsReopening = false
         var metricAnchorSwitchSerial = 0
-        var activeMetricReading: MenuBarMetric?
+        private var storedMetricReading: MenuBarMetric?
+        var activeMetricReading: MenuBarMetric? {
+            get {
+                guard MenuPanelFocus.shared.activeMetric != nil else { return nil }
+                return storedMetricReading
+            }
+            set { storedMetricReading = newValue }
+        }
         var scheduledReanchors = 0
         func scheduleMetricAnchorSwitch(to metric: String, anchoredTo button: NSStatusBarButton,
                                         anchorRect: NSRect) {
@@ -765,6 +772,20 @@ enum MenuPanelRecoveryTests {
             NSAnimationContext.finish()
             expect(!host.popover.isShown && MenuPanelFocus.shared.activeMetric == nil,
                    "the metric stays closed when the old fade finishes")
+        }
+        do {
+            let host = setup(present: false)
+            let reading = MenuBarMetric(detailKind: "cpu")
+            host.showMetricPanel(for: reading, anchoredTo: host.statusController.button!,
+                                 anchorRect: host.statusController.button!.bounds)
+            expect(host.popover.isShown && MenuPanelFocus.shared.activeMetric == "cpu" && host.popover.attempts == 1,
+                   "clicking a reading opens its detail")
+            MenuPanelFocus.shared.clearMetricFocus()
+            host.showMetricPanel(for: reading, anchoredTo: host.statusController.button!,
+                                 anchorRect: host.statusController.button!.bounds)
+            expect(host.popover.isShown && MenuPanelFocus.shared.activeMetric == "cpu"
+                   && host.scheduledReanchors == 1,
+                   "going back and clicking the same reading reopens its detail instead of closing the panel")
         }
         for interruptFade in [false, true] {
             let (host, source) = trackingSetup()

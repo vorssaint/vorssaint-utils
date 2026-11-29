@@ -47,9 +47,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var panelActivationObservers: [NSObjectProtocol] = []
     private var popoverCloseReason: PanelCloseReason?
     private var metricAnchorSwitchSerial = 0
-    /// The reading last clicked in the menu bar. A second click on the same
-    /// reading closes the panel; a click on a different one switches to it.
-    private var activeMetricReading: MenuBarMetric?
+    private var storedMetricReading: MenuBarMetric?
+    /// The reading last clicked in the menu bar, while its detail is what the
+    /// panel shows. The detail header's back button changes the focus without
+    /// telling us, so the stored reading alone would still look active.
+    private var activeMetricReading: MenuBarMetric? {
+        get {
+            guard MenuPanelFocus.shared.activeMetric != nil else { return nil }
+            return storedMetricReading
+        }
+        set { storedMetricReading = newValue }
+    }
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
     private var inputSourceRestorationPending = false
@@ -588,7 +596,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             NotchService.shared.showMetric(detailKind, toggle: true); return
         }
         if popoverIsOpen {
-            if activeMetricReading == metric {
+            if activeMetricReading == metric,
+               MenuPanelFocus.shared.activeMetric == detailKind {
                 activeMetricReading = nil
                 metricAnchorSwitchSerial &+= 1
                 MenuPanelFocus.shared.clearMetricFocus()
