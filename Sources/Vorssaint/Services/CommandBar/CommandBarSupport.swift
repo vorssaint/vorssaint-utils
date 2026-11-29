@@ -114,6 +114,26 @@ struct CommandBarDeferredRowShortcut {
     }
 }
 
+/// One app scan runs at a time, reading the added folders as they were when
+/// it started. A change to them meanwhile asks for another scan once it
+/// lands; otherwise the older scan would publish the folders it was given.
+struct CommandBarAppScan {
+    private var folders: String?
+
+    /// Whether a scan of `folders` may start now.
+    mutating func start(folders: String) -> Bool {
+        guard self.folders == nil else { return false }
+        self.folders = folders
+        return true
+    }
+
+    /// Ends the running scan. True when the folders changed while it ran.
+    mutating func finish(currentFolders: String) -> Bool {
+        defer { folders = nil }
+        return folders.map { $0 != currentFolders } ?? false
+    }
+}
+
 private extension CommandBarPresentationLifecycle.Surface {
     var isLoadingHome: Bool {
         if case .loadingHome = self { return true }

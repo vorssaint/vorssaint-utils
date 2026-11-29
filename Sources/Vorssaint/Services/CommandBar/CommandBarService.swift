@@ -178,6 +178,7 @@ final class CommandBarService: ObservableObject {
     /// The opening whose answers are waiting on the coalesced rebuild.
     private var pendingAnswerRefresh: UUID?
     @Published private(set) var appsLoading = false
+    private var appScan = CommandBarAppScan()
     private var pendingAppShortcut = CommandBarRowShortcuts.PendingAppLaunch()
     private var windowsLoading = false
     private var windowsLoadedAt: Date?
@@ -3007,12 +3008,12 @@ final class CommandBarService: ObservableObject {
     }
 
     private func loadAppsIfNeeded(for id: UUID) {
-        guard AppFeature.commandBar.isAvailable, !appsLoading else { return }
+        let foldersRaw = UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? ""
+        guard AppFeature.commandBar.isAvailable, appScan.start(folders: foldersRaw) else { return }
         appsLoading = true
         let listsUninstallable = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerCommandBarEnabled)
-        let appFolders = CommandBarFileSearchSupport.decodeList(
-            UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? "")
+        let appFolders = CommandBarFileSearchSupport.decodeList(foldersRaw)
             .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
@@ -3027,6 +3028,11 @@ final class CommandBarService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.appsLoading = false
+                // Folders added or removed while this scan ran: its list is
+                // already behind, so another starts once this one is in.
+                let rescans = self.appScan.finish(currentFolders:
+                    UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? "")
+                defer { if rescans { self.loadAppsIfNeeded(for: self.presentationID) } }
                 guard AppFeature.commandBar.isAvailable else { return }
                 // Each open rescans the disk, and the answer is nearly always
                 // the list the bar is already showing. Rebuilding and ranking

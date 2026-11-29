@@ -2093,6 +2093,21 @@ enum CommandBarFeatureTests {
                     isVisible: true),
                "a shared cache completion never mutates a hidden panel")
 
+        // A slow external folder can still be scanning when the list of
+        // added folders changes; that scan's answer is then already stale.
+        var appScan = CommandBarAppScan()
+        suite.expect(appScan.start(folders: "~/Apps") && !appScan.start(folders: "~/Apps\n/Volumes/Disk/Apps"),
+               "one app scan runs at a time")
+        suite.expect(appScan.finish(currentFolders: "~/Apps\n/Volumes/Disk/Apps")
+                && appScan.start(folders: "~/Apps\n/Volumes/Disk/Apps"),
+               "folders changed during a scan ask for another, which may start at once")
+        suite.expect(!appScan.finish(currentFolders: "~/Apps\n/Volumes/Disk/Apps"),
+               "a scan of the current folders asks for nothing more")
+        suite.expect(appScan.start(folders: "") && appScan.finish(currentFolders: "~/Apps"),
+               "adding the first folder during a scan also asks for another")
+        var idleScan = CommandBarAppScan()
+        suite.expect(!idleScan.finish(currentFolders: "~/Apps"),
+               "with no scan running there is nothing to repeat")
         var deferredShortcut = CommandBarDeferredRowShortcut()
         deferredShortcut.schedule("action.trash", for: firstBarPresentation)
         suite.expect(deferredShortcut.key(for: secondBarPresentation) == nil
