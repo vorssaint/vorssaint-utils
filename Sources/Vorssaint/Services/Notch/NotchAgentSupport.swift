@@ -95,11 +95,12 @@ enum NotchAgentSupport {
         }
     }
 
-    /// One source of readings stays on, so the page never opens with
-    /// nothing to read: the last agent whose logs are read, or the Gemini
-    /// card, which reads no log and can be the only one.
-    static func keepsSource(agentsOn: Int, antigravityQuota: Bool) -> Bool {
-        agentsOn > 0 || antigravityQuota
+    /// One source of readings stays visible, so the page never opens with
+    /// nothing to show: the last agent whose logs are read, or the Gemini
+    /// card, which reads no log and counts only while the Limits card it
+    /// sits in is shown.
+    static func keepsSource(agentsOn: Int, antigravityQuota: Bool, limitsShown: Bool) -> Bool {
+        agentsOn > 0 || (antigravityQuota && limitsShown)
     }
 
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
