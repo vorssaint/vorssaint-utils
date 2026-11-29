@@ -239,7 +239,7 @@ enum FinderNewFileTests {
 
         let mainRunLoop = CFRunLoopGetMain()
         let modes: [(String, CFRunLoopMode)] = [
-            ("default", kCFRunLoopDefaultMode),
+            ("default", CFRunLoopMode.defaultMode),
             ("modalPanel", CFRunLoopMode(rawValue: RunLoop.Mode.modalPanel.rawValue as CFString))
         ]
 
