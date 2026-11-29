@@ -16,29 +16,46 @@ enum ActivityMonitorLauncher {
     private static let launchTimeout: TimeInterval = 5
     private static let pollInterval: TimeInterval = 0.1
 
+    private static let generationLock = NSLock()
+    private static var generation = 0
+
     static func open(_ tab: Tab) {
         let fallback = URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")
         let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) ?? fallback
         NSWorkspace.shared.open(url)
+        let request = nextGeneration()
 
         // Without Accessibility the app still opens, on whichever tab it used
         // last. A prompt here would interrupt a plain "open" action.
         guard Permissions.shared.accessibility else { return }
         DispatchQueue.global(qos: .userInitiated).async {
-            select(tab)
+            select(tab, request: request)
         }
     }
 
-    private static func select(_ tab: Tab) {
+    /// A newer request wins, so a slow toolbar leaves only the last choice.
+    private static func nextGeneration() -> Int {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        generation &+= 1
+        return generation
+    }
+
+    private static func isCurrent(_ request: Int) -> Bool {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return generation == request
+    }
+
+    private static func select(_ tab: Tab, request: Int) {
         let deadline = Date().addingTimeInterval(launchTimeout)
         while Date() < deadline {
+            guard isCurrent(request) else { return }
             if let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first,
                app.isFinishedLaunching,
                let button = tabButton(pid: app.processIdentifier, tab: tab),
+               isCurrent(request),
                AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
-                DispatchQueue.main.async {
-                    app.activate(options: [])
-                }
                 return
             }
             Thread.sleep(forTimeInterval: pollInterval)
