@@ -28,7 +28,7 @@ final class CommandBarFileSearch {
     /// Called on the main thread when results for some query become ready.
     var onResult: (() -> Void)?
 
-    private var cache: [String: [String]] = [:]
+    private var cache: [String: CommandBarFileSearchSupport.Found] = [:]
     private var inFlight: Set<String> = []
     private var pendingWorkItem: DispatchWorkItem?
     private var generation = 0
@@ -55,9 +55,9 @@ final class CommandBarFileSearch {
         stopActiveQuery()
     }
 
-    /// The paths already found for exactly this query, or nil while nothing
+    /// What was already found for exactly this query, or nil while nothing
     /// has been asked for it yet.
-    func cachedPaths(for query: String) -> [String]? {
+    func cachedResult(for query: String) -> CommandBarFileSearchSupport.Found? {
         cache[query]
     }
 
@@ -65,10 +65,14 @@ final class CommandBarFileSearch {
     /// answered, or already being answered, is left alone.
     func schedule(query: String, scopes: [String], patterns: [String]) {
         currentQuery = query
-        guard !scopes.isEmpty,
-              CommandBarFileSearchSupport.expression(for: query) != nil,
-              cache[query] == nil, !inFlight.contains(query)
-        else { return }
+        guard !scopes.isEmpty, CommandBarFileSearchSupport.expression(for: query) != nil else {
+            // Text with nothing to ask still makes the last search stale.
+            pendingWorkItem?.cancel()
+            pendingWorkItem = nil
+            stopActiveQuery()
+            return
+        }
+        guard cache[query] == nil, !inFlight.contains(query) else { return }
         // The newest query is the only one worth waiting for: a search whose
         // text the person has already typed past must never land.
         pendingWorkItem?.cancel()
@@ -95,30 +99,39 @@ final class CommandBarFileSearch {
         inFlight.insert(query)
         searchQueue.async { [weak self] in
             guard let self else { return }
-            let found = self.search(expression: expression,
-                                    scopes: scopes,
-                                    sort: parsed.sort,
-                                    limit: parsed.isFocused
-                                        ? CommandBarFileSearchSupport.focusedCandidateLimit
-                                        : CommandBarFileSearchSupport.candidateLimit,
-                                    cancellationGeneration: runCancellationGeneration)
-            // Spotlight cannot match a path, so the words that name a folder
-            // are checked here, before the order is settled.
-            let matching = found.filter {
-                CommandBarFileSearchSupport.matchesPathWords(
-                    path: $0.path, words: parsed.pathWords, homeDirectory: home)
-            }
-            let paths = CommandBarFileSearchSupport.offerable(
-                paths: CommandBarFileSearchSupport.sorted(matching, by: parsed.sort),
-                patterns: patterns,
-                isPackage: { Self.isPackage(atPath: $0) })
+            // `~/Code/` is asked inside that folder, not filtered out of a
+            // capped answer from every scope.
+            let narrowed = CommandBarFileSearchSupport.narrowedScopes(
+                scopes, pathWords: parsed.pathWords, homeDirectory: home)
+            let limit = parsed.isFocused
+                ? CommandBarFileSearchSupport.focusedCandidateLimit
+                : CommandBarFileSearchSupport.candidateLimit
+            let found = CommandBarFileSearchSupport.collect(
+                expression: expression,
+                sort: parsed.sort,
+                run: { current in
+                    self.search(expression: current, scopes: narrowed, sort: parsed.sort,
+                                limit: limit, cancellationGeneration: runCancellationGeneration)
+                },
+                keep: { candidates in
+                    // Spotlight cannot match a path, so the words that name
+                    // a folder are checked here, before the order is settled.
+                    let matching = candidates.filter {
+                        CommandBarFileSearchSupport.matchesPathWords(
+                            path: $0.path, words: parsed.pathWords, homeDirectory: home)
+                    }
+                    return CommandBarFileSearchSupport.offerable(
+                        paths: CommandBarFileSearchSupport.sorted(matching, by: parsed.sort),
+                        patterns: patterns,
+                        isPackage: { Self.isPackage(atPath: $0) })
+                })
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == runGeneration else { return }
                 self.inFlight.remove(query)
-                guard self.activeQueryLock.withLock({
+                guard let found, self.activeQueryLock.withLock({
                     self.cancellationGeneration == runCancellationGeneration
                 }) else { return }
-                self.cache[query] = paths
+                self.cache[query] = found
                 guard CommandBarFileSearchSupport.shouldPublishResult(
                     for: query, currentQuery: self.currentQuery) else { return }
                 self.onResult?()
@@ -133,17 +146,21 @@ final class CommandBarFileSearch {
                         sort: CommandBarFileSearchSupport.SortOrder,
                         limit: Int,
                         cancellationGeneration runGeneration: Int)
-        -> [CommandBarFileSearchSupport.Candidate] {
+        -> CommandBarFileSearchSupport.Batch? {
+        func isCancelled() -> Bool {
+            activeQueryLock.withLock { cancellationGeneration != runGeneration }
+        }
+        let empty = CommandBarFileSearchSupport.Batch(candidates: [], isTruncated: false)
         let liveScopes = scopes.filter(Self.isSearchableDirectory)
-        guard !liveScopes.isEmpty else { return [] }
+        guard !liveScopes.isEmpty else { return isCancelled() ? nil : empty }
         guard let query = MDQueryCreate(kCFAllocatorDefault, expression as CFString, nil, nil)
-        else { return [] }
+        else { return isCancelled() ? nil : empty }
         let canStart = activeQueryLock.withLock {
             guard cancellationGeneration == runGeneration else { return false }
             activeQuery = (runGeneration, query)
             return true
         }
-        guard canStart else { return [] }
+        guard canStart else { return nil }
         defer {
             activeQueryLock.withLock {
                 if activeQuery?.generation == runGeneration { activeQuery = nil }
@@ -151,11 +168,16 @@ final class CommandBarFileSearch {
         }
         MDQuerySetMaxCount(query, CFIndex(limit))
         MDQuerySetSearchScope(query, liveScopes as CFArray, 0)
-        guard MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
+        guard MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) else {
+            return isCancelled() ? nil : empty
+        }
         let count = MDQueryGetResultCount(query)
         var candidates: [CommandBarFileSearchSupport.Candidate] = []
         candidates.reserveCapacity(min(count, limit))
         for index in 0..<count {
+            // A stopped query keeps its answers; reading thousands of them
+            // for text already typed past would hold up the next search.
+            if index % 64 == 0, isCancelled() { return nil }
             guard let raw = MDQueryGetResultAtIndex(query, index) else { continue }
             let item = unsafeBitCast(raw, to: MDItem.self)
             guard let path = MDItemCopyAttribute(item, kMDItemPath) as? String else { continue }
@@ -172,7 +194,8 @@ final class CommandBarFileSearch {
             }
             candidates.append(candidate)
         }
-        return candidates
+        guard !isCancelled() else { return nil }
+        return CommandBarFileSearchSupport.Batch(candidates: candidates, isTruncated: count >= limit)
     }
 
     /// Stops the synchronous Spotlight query itself, not merely its callback.

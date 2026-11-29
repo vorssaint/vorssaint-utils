@@ -2032,7 +2032,9 @@ final class CommandBarService: ObservableObject {
         if foundFiles > shownFiles {
             result.append(CommandBarCatalog.showAllFilesEntry(
                 count: foundFiles,
-                isCapped: fileRows.count >= CommandBarFileSearchSupport.resultLimit,
+                // Spotlight may have stopped at its limit before the
+                // exclusions, so a short list is not necessarily all of them.
+                isCapped: fileSearch.cachedResult(for: trimmed)?.isTruncated ?? false,
                 bar: bar) { [weak self] in self?.setCategory(.files) })
         }
         return result
@@ -2047,9 +2049,9 @@ final class CommandBarService: ObservableObject {
             fileSearch.cancelPending()
             return []
         }
-        if let paths = fileSearch.cachedPaths(for: trimmed) {
+        if let found = fileSearch.cachedResult(for: trimmed) {
             fileSearch.cancelPending()
-            return CommandBarCatalog.fileEntries(paths, bar: bar)
+            return CommandBarCatalog.fileEntries(found.paths, bar: bar)
         }
         fileSearch.schedule(query: trimmed, scopes: fileScopeCache, patterns: fileIgnoreCache)
         return []

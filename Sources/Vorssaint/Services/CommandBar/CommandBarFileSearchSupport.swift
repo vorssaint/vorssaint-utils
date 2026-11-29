@@ -439,6 +439,92 @@ enum CommandBarFileSearchSupport {
         return ordered.map(\.path)
     }
 
+    /// A folder word written from the home, `~/Code/`, names one folder, so
+    /// Spotlight is asked only inside it rather than across every scope and
+    /// then filtered: a capped answer from the whole home could miss every
+    /// file in it. A scope inside that folder stays as it is, and a scope
+    /// beside it goes, because nothing in it could match.
+    static func narrowedScopes(_ scopes: [String],
+                               pathWords: [String],
+                               homeDirectory: String) -> [String] {
+        let home = standardized(homeDirectory)
+        func folded(_ path: String) -> String {
+            path.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        }
+        var result = scopes
+        for word in pathWords where word.hasPrefix("~") {
+            let folder = standardized(expandingTilde(word, home: home))
+            let wanted = folded(folder)
+            var seen = Set<String>()
+            result = result.compactMap { scope -> String? in
+                let have = folded(scope)
+                if wanted == have || wanted.hasPrefix(have + "/") {
+                    // The scope's own spelling for the part it already names.
+                    return scope + folder.dropFirst(scope.count)
+                }
+                return have.hasPrefix(wanted + "/") ? scope : nil
+            }
+            .filter { seen.insert($0).inserted }
+        }
+        return result
+    }
+
+    /// One answer from Spotlight, and whether it stopped at the limit.
+    struct Batch {
+        var candidates: [Candidate]
+        var isTruncated: Bool
+    }
+
+    /// The files worth showing for one query, and whether more may exist
+    /// than are listed: Spotlight stopped at its limit, or the list did.
+    struct Found: Equatable {
+        var paths: [String]
+        var isTruncated: Bool
+    }
+
+    /// Spotlight's limit is applied before any order, so a capped answer to
+    /// `ext:pdf sort:modified` is any five thousand PDFs, not the newest.
+    /// These bounds are asked first, narrowest first: an answer that came
+    /// back whole holds every file past the bound, so once it has a list's
+    /// worth the top of it is the top of all of them.
+    static func narrowingClauses(for order: SortOrder) -> [String] {
+        switch order {
+        case .modified:
+            return [1, 7, 30, 365].map { "kMDItemFSContentChangeDate >= $time.today(-\($0))" }
+        case .size:
+            return [1_073_741_824, 104_857_600, 10_485_760, 1_048_576]
+                .map { "kMDItemFSSize >= \($0)" }
+        case .name, .path:
+            return []
+        }
+    }
+
+    /// Asks Spotlight through `run`, bound by bound, and stops at the first
+    /// answer that is complete and long enough, or at the unbounded one. An
+    /// answer that hit the limit is joined with the last complete one, so
+    /// the files past that bound, the top of the list, are never lost to it.
+    /// `keep` turns raw answers into the listed paths; `run` answering nil
+    /// means the search was cancelled.
+    static func collect(expression: String,
+                        sort: SortOrder,
+                        run: (String) -> Batch?,
+                        keep: ([Candidate]) -> [String]) -> Found? {
+        let bounded = narrowingClauses(for: sort).map { "\(expression) && \($0)" }
+        var complete: [Candidate] = []
+        for (index, current) in (bounded + [expression]).enumerated() {
+            guard let batch = run(current) else { return nil }
+            if batch.isTruncated {
+                return Found(paths: keep(complete + batch.candidates), isTruncated: true)
+            }
+            let paths = keep(batch.candidates)
+            if index == bounded.count || paths.count >= resultLimit {
+                return Found(paths: paths, isTruncated: paths.count >= resultLimit)
+            }
+            complete = batch.candidates
+        }
+        return nil
+    }
+
     // MARK: - What is stored
 
     /// One path or pattern per line, which is what makes the lists readable in

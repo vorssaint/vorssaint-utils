@@ -980,6 +980,61 @@ enum CommandBarFeatureTests {
                 && CommandBarFileSearchSupport.sorted(sortCandidates, by: .modified)
                     == ["/b/zeta.txt", "/a/Alpha.txt", "/c/beta.txt"],
                "name and path sort A to Z, size and date put the biggest and newest first")
+        let homeScopes = ["/Users/x/Code", "/Users/x/Documents", "/Users/x/Desktop"]
+        suite.expect(CommandBarFileSearchSupport.narrowedScopes(
+                    homeScopes, pathWords: ["~/code/App/"], homeDirectory: "/Users/x")
+                    == ["/Users/x/Code/App"]
+                && CommandBarFileSearchSupport.narrowedScopes(
+                    homeScopes, pathWords: ["~/"], homeDirectory: "/Users/x") == homeScopes
+                && CommandBarFileSearchSupport.narrowedScopes(
+                    homeScopes, pathWords: ["Code/"], homeDirectory: "/Users/x") == homeScopes
+                && CommandBarFileSearchSupport.narrowedScopes(
+                    homeScopes, pathWords: ["~/Library/"], homeDirectory: "/Users/x").isEmpty
+                && CommandBarFileSearchSupport.narrowedScopes(
+                    ["/Users/x/Code/App", "/Users/x/Notes"], pathWords: ["~/Code/"],
+                    homeDirectory: "/Users/x") == ["/Users/x/Code/App"],
+               "a folder word from the home narrows the scopes to that folder, and only it")
+        // Spotlight caps an answer before ordering it. Six thousand PDFs, the
+        // ten newest last in Spotlight's order and so outside a capped batch.
+        let today = Date(timeIntervalSince1970: 1_000_000_000)
+        let day: TimeInterval = 86_400
+        let pdfs = (0..<6_000).map { index in
+            CommandBarFileSearchSupport.Candidate(
+                path: "/Users/x/Documents/\(index).pdf",
+                modified: index >= 5_990 ? today.addingTimeInterval(Double(index - 6_000))
+                                         : today.addingTimeInterval(-800 * day))
+        }
+        var asked: [String] = []
+        func spotlight(_ expression: String) -> CommandBarFileSearchSupport.Batch? {
+            asked.append(expression)
+            var matching = pdfs
+            if let range = expression.range(of: #"today\(-\d+\)"#, options: .regularExpression),
+               let days = Double(expression[range].dropFirst(7).dropLast()) {
+                matching = pdfs.filter { $0.modified! >= today.addingTimeInterval(-days * day) }
+            }
+            let limit = CommandBarFileSearchSupport.focusedCandidateLimit
+            return .init(candidates: Array(matching.prefix(limit)),
+                         isTruncated: matching.count >= limit)
+        }
+        let keepNewest: ([CommandBarFileSearchSupport.Candidate]) -> [String] = {
+            CommandBarFileSearchSupport.offerable(
+                paths: CommandBarFileSearchSupport.sorted($0, by: .modified),
+                patterns: [], isPackage: { _ in false })
+        }
+        let newest = CommandBarFileSearchSupport.collect(
+            expression: "ext", sort: .modified, run: spotlight, keep: keepNewest)
+        suite.expect(newest?.paths.first == "/Users/x/Documents/5999.pdf"
+                && newest?.paths.prefix(10).allSatisfy { $0 >= "/Users/x/Documents/5990.pdf" } == true
+                && newest?.paths.count == CommandBarFileSearchSupport.resultLimit
+                && newest?.isTruncated == true,
+               "the newest files beyond Spotlight's limit still lead a sort by date")
+        asked = []
+        let byName = CommandBarFileSearchSupport.collect(
+            expression: "ext", sort: .name, run: spotlight, keep: { $0.map(\.path) })
+        suite.expect(asked == ["ext"] && byName?.isTruncated == true
+                && CommandBarFileSearchSupport.collect(
+                    expression: "ext", sort: .modified, run: { _ in nil }, keep: keepNewest) == nil,
+               "a name sort asks once and says it was capped, and a cancelled search answers nothing")
         suite.expect(CommandBarPreferences.rankBias(for: .files)
                     < CommandBarPreferences.rankBias(for: .actions)
                 && CommandBarPreferences.rankBias(for: .apps)
