@@ -61,6 +61,14 @@ enum URLCleaning {
         ],
     ]
 
+    /// Built-in site names that are only tracking on a product page. On a
+    /// product, Amazon's `keywords` is the search that led there; on
+    /// `/gp/search?keywords=…` it is the search itself, which is what the
+    /// person meant to share.
+    private static let productOnlyParameters: [String: Set<String>] = [
+        "amazon.com": ["keywords"],
+    ]
+
     /// Sites that run one copy of themselves per country with the same
     /// parameters. Each regional domain reads the rules of the key it maps
     /// to, so Settings shows one row for Amazon rather than twenty identical
@@ -77,6 +85,10 @@ enum URLCleaning {
     /// left spelled as it is, since cleaning only ever deletes.
     private static let amazonProductPath = try? NSRegularExpression(
         pattern: #"^/[^/]+(/(?:dp|gp/product)/[A-Z0-9]{10}/?)$"#)
+
+    /// Any Amazon product path, with or without a title in front.
+    private static let amazonAnyProductPath = try? NSRegularExpression(
+        pattern: #"(?:^|/)(?:dp|gp/product)/[A-Z0-9]{10}/?$"#)
 
     /// A cleaned link and the names taken out of it, so every surface that
     /// cleans can say what it removed instead of only that something changed.
@@ -180,9 +192,15 @@ enum URLCleaning {
         let matcher = Self.matcher(siteKeys: siteKeys, rules: rules)
         var removed: [String] = []
         let head = String(scalars[..<(queryStart ?? fragmentStart)])
-        let cleanedHead = siteKeys.contains("amazon.com")
-            ? Self.cleanedAmazonHead(head, matcher: matcher, removed: &removed)
-            : head
+        var queryMatcher = matcher
+        var cleanedHead = head
+        if siteKeys.contains("amazon.com") {
+            let amazon = Self.cleanedAmazonHead(head, matcher: matcher, removed: &removed)
+            cleanedHead = amazon.head
+            if !amazon.isProduct {
+                queryMatcher = Self.matcher(siteKeys: siteKeys, rules: rules, onProductPage: false)
+            }
+        }
 
         var tail = String(scalars[(queryStart ?? fragmentStart)...])
         if let queryStart {
@@ -191,7 +209,7 @@ enum URLCleaning {
             let kept = query.split(separator: "&", omittingEmptySubsequences: false)
                 .filter { pair in
                     let name = Self.decodedName(ofRawPair: pair)
-                    guard matcher.matches(name) else { return true }
+                    guard queryMatcher.matches(name) else { return true }
                     removedFromQuery = true
                     if !removed.contains(name) { removed.append(name) }
                     return false
@@ -212,27 +230,38 @@ enum URLCleaning {
     /// it answers to the same rule. The title is not a tracker and is not
     /// reported: when it is all a link carries, the automatic rewrite leaves
     /// the copy alone, as it does any copy with nothing to remove.
-    private static func cleanedAmazonHead(_ head: String, matcher: Matcher, removed: inout [String]) -> String {
+    ///
+    /// `isProduct` says whether the path names a product, with or without its
+    /// `/ref=…` segment, so names such as `keywords` that are only tracking
+    /// there can be kept everywhere else.
+    private static func cleanedAmazonHead(_ head: String, matcher: Matcher,
+                                          removed: inout [String]) -> (head: String, isProduct: Bool) {
         let scalars = head.unicodeScalars
         guard let authority = head.range(of: "://"),
               let pathStart = scalars[authority.upperBound...].firstIndex(of: "/") else {
-            return head
+            return (head, false)
         }
         let origin = String(scalars[..<pathStart])
         var path = String(scalars[pathStart...])
 
+        var pathWithoutRef = path
         if let lastSlash = path.unicodeScalars.lastIndex(of: "/"),
-           path.unicodeScalars[path.unicodeScalars.index(after: lastSlash)...].starts(with: "ref=".unicodeScalars),
-           matcher.matches("ref") {
+           path.unicodeScalars[path.unicodeScalars.index(after: lastSlash)...].starts(with: "ref=".unicodeScalars) {
             // A path of only the segment keeps its slash.
-            path = lastSlash == path.unicodeScalars.startIndex ? "/" : String(path.unicodeScalars[..<lastSlash])
-            removed.append("ref")
+            pathWithoutRef = lastSlash == path.unicodeScalars.startIndex
+                ? "/" : String(path.unicodeScalars[..<lastSlash])
+            if matcher.matches("ref") {
+                path = pathWithoutRef
+                removed.append("ref")
+            }
         }
+        let isProduct = amazonAnyProductPath?.firstMatch(
+            in: pathWithoutRef, range: NSRange(pathWithoutRef.startIndex..., in: pathWithoutRef)) != nil
         if let product = amazonProductPath?.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)),
            let kept = Range(product.range(at: 1), in: path) {
             path = String(path[kept])
         }
-        return origin + path
+        return (origin + path, isProduct)
     }
 
     static func ruleGroups(rules: Rules) -> [RuleGroup] {
@@ -345,7 +374,9 @@ enum URLCleaning {
         }
     }
 
-    private static func matcher(siteKeys: [String], rules: Rules) -> Matcher {
+    /// Off a product page, the built-in names in `productOnlyParameters` are
+    /// left out. A name the person added to the site themselves still applies.
+    private static func matcher(siteKeys: [String], rules: Rules, onProductPage: Bool = true) -> Matcher {
         let disabledGlobally = rules.disabled[allSites] ?? []
         var names = trackedParameters.filter {
             !$0.hasPrefix("utm_") && !disabledGlobally.contains($0)
@@ -353,7 +384,8 @@ enum URLCleaning {
         names.formUnion((rules.added[allSites] ?? []).subtracting(disabledGlobally))
         for site in siteKeys {
             let disabled = rules.disabled[site] ?? []
-            names.formUnion((hostParameters[site] ?? []).filter { !disabled.contains($0) })
+            let productOnly = onProductPage ? [] : productOnlyParameters[site] ?? []
+            names.formUnion((hostParameters[site] ?? []).subtracting(productOnly).filter { !disabled.contains($0) })
             names.formUnion((rules.added[site] ?? []).subtracting(disabled))
         }
         return Matcher(names: names, matchesUTMPrefix: !disabledGlobally.contains(utmWildcard))
