@@ -84,10 +84,61 @@ enum QuickToolsSupport {
 
     /// One recognized line of screen text with its normalized position
     /// (bottom-left origin, as Vision reports it).
-    struct RecognizedLine {
+    struct RecognizedLine: Equatable {
         let text: String
         let x: Double
         let y: Double
+    }
+
+    /// The text of one screen capture as it went to the clipboard. The
+    /// confirmation keeps it so a click can copy the same capture again with
+    /// or without line breaks, without running recognition a second time.
+    struct RecognizedCopy: Equatable {
+        let lines: [RecognizedLine]
+        var removesLineBreaks: Bool
+
+        var text: String {
+            QuickToolsSupport.joinedRecognizedText(lines, removingLineBreaks: removesLineBreaks)
+        }
+    }
+
+    /// The state of one Screen OCR copy confirmation. It tracks the captured
+    /// lines and the pasteboard change count produced by its latest copy so
+    /// toggling line breaks only rewrites the clipboard while the clipboard
+    /// still holds this capture. Once anything else is copied, later toggles
+    /// still update the preference and report that only the setting changed.
+    struct OCRConfirmationState: Equatable {
+        enum ToggleOutcome: Equatable {
+            /// The clipboard still held this capture, so the reformatted text
+            /// should replace it.
+            case recopy(String)
+            /// Another copy changed the clipboard, so only the preference
+            /// changed and the clipboard stays untouched.
+            case settingOnly
+        }
+
+        private(set) var copy: RecognizedCopy
+        /// The pasteboard change count from this confirmation's latest copy,
+        /// or `nil` once another copy has taken over the clipboard.
+        private(set) var clipboardChangeCount: Int?
+
+        init(copy: RecognizedCopy, clipboardChangeCount: Int) {
+            self.copy = copy
+            self.clipboardChangeCount = clipboardChangeCount
+        }
+
+        mutating func applyToggle(removesLineBreaks: Bool, currentChangeCount: Int) -> ToggleOutcome {
+            copy.removesLineBreaks = removesLineBreaks
+            guard let expected = clipboardChangeCount, currentChangeCount == expected else {
+                clipboardChangeCount = nil
+                return .settingOnly
+            }
+            return .recopy(copy.text)
+        }
+
+        mutating func recordClipboardWrite(changeCount: Int) {
+            clipboardChangeCount = changeCount
+        }
     }
 
     /// Joins recognized lines in natural reading order: top to bottom, left

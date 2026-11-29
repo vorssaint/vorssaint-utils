@@ -2426,12 +2426,31 @@ def main():
           + "}\n")
     write("ScreenTextCompletion.swift", "import Foundation\n"
           + "extension ScreenTextCompletionTests {\nfinal class ScreenTextService: State {\n"
+          + declaration(screen_text, "    private final class Confirmation {")
+              .replace("private final class", "final class", 1)
           + "".join(declaration(screen_text, prefix).replace("private func", "func", 1)
                     for prefix in ["    func copyText(", "    func receiveUnifiedCapture(",
                                    "    private func recognize(", "    func syncWithPreferences()",
                                    "    func suspend()", "    private func cancelSession()",
-                                   "    enum Outcome:"])
+                                   "    enum Outcome:", "    private func confirm(",
+                                   "    private func setRemovesLineBreaks("])
           + "}\n}\n")
+    quick_tool_hud = "Sources/Vorssaint/Services/QuickTools/QuickToolHUD.swift"
+    write("QuickToolToggleLayout.swift", "import AppKit\nimport SwiftUI\n"
+          + "extension ScreenTextCompletionTests {\n"
+          + "enum HUDLayout {\n"
+          + "    static let messageWidthLimit: CGFloat = 360\n"
+          + declaration(quick_tool_hud, "    struct ToggleFace:")
+          + declaration(quick_tool_hud, "    private static func uniqueStrings(")
+              .replace("private static func", "static func", 1)
+          + "}\n"
+          + declaration(quick_tool_hud, "private final class QuickToolToggleModel:")
+              .replace("private final class", "final class", 1)
+              .replace("QuickToolHUD.ToggleFace", "HUDLayout.ToggleFace")
+          + declaration(quick_tool_hud, "private struct QuickToolToggleView:")
+              .replace("private struct", "struct", 1)
+              .replace("QuickToolHUD.messageWidthLimit", "HUDLayout.messageWidthLimit")
+          + "}\n")
     write("ScreenshotShareCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\nfinal class Controller: State {\n"
           + "".join(declaration(preview, prefix).replace("private func", "func", 1)
