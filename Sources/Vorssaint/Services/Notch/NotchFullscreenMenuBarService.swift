@@ -200,36 +200,50 @@ final class NotchFullscreenMenuBarService {
         return Support.displayAwakeOwners(byPID, owner: ResponsibleProcess.owner(of:))
     }
 
-    /// Is any input device running, other than Vorssaint's own? The signal
-    /// behind the orange privacy dot; reading it needs no permission.
+    /// Is any app capturing audio input? Read per process, not per device:
+    /// a device's running state covers its whole interface, so a USB headset
+    /// or audio interface playing the video would pass for a live microphone.
+    /// Reading it needs no permission.
     private static func microphoneInUse() -> Bool {
         func address(_ selector: AudioObjectPropertySelector,
                      _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
             AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
         }
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        var devicesAddress = address(kAudioHardwarePropertyDevices)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(system, &devicesAddress, 0, nil, &size) == noErr, size > 0 else { return false }
-        var devices = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &devicesAddress, 0, nil, &size, &devices) == noErr else { return false }
-        return devices.contains { device in
+        func objects(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                     _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+            var listAddress = address(selector, scope)
+            var size: UInt32 = 0
+            guard AudioObjectGetPropertyDataSize(object, &listAddress, 0, nil, &size) == noErr, size > 0 else { return [] }
+            var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+            guard AudioObjectGetPropertyData(object, &listAddress, 0, nil, &size, &list) == noErr else { return [] }
+            return list
+        }
+        func read<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+            var valueAddress = address(selector)
+            var size = UInt32(MemoryLayout<T>.size)
+            return withUnsafeMutablePointer(to: &value) { pointer in
+                AudioObjectGetPropertyData(object, &valueAddress, 0, nil, &size, UnsafeMutableRawPointer(pointer)) == noErr
+            }
+        }
+        func inputDevice(_ device: AudioObjectID) -> Support.AudioInputDevice {
+            var name: Unmanaged<CFString>?
+            let named = read(device, kAudioObjectPropertyName, &name)
             var streams = address(kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput)
             var streamBytes: UInt32 = 0
-            guard AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &streamBytes) == noErr,
-                  streamBytes > 0 else { return false }
-            var running = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
-            var value: UInt32 = 0
-            var valueSize = UInt32(MemoryLayout<UInt32>.size)
-            guard AudioObjectGetPropertyData(device, &running, 0, nil, &valueSize, &value) == noErr, value != 0
-            else { return false }
-            var nameAddress = address(kAudioObjectPropertyName)
-            var name: Unmanaged<CFString>?
-            var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-            let named = AudioObjectGetPropertyData(device, &nameAddress, 0, nil, &nameSize, &name) == noErr
-            let deviceName = named ? name?.takeRetainedValue() as String? : nil
-            return !MicMuteSupport.isOwnDevice(name: deviceName ?? "")
+            let counted = AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &streamBytes) == noErr
+            return Support.AudioInputDevice(name: named ? name?.takeRetainedValue() as String? : nil,
+                                            hasInputStreams: counted ? streamBytes > 0 : nil)
         }
+        let clients = objects(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyProcessObjectList)
+            .map { process -> Support.AudioClient in
+                var running: UInt32 = 0
+                let captures = read(process, kAudioProcessPropertyIsRunningInput, &running) && running != 0
+                let devices = captures
+                    ? objects(process, kAudioProcessPropertyDevices, kAudioObjectPropertyScopeInput).map(inputDevice)
+                    : []
+                return Support.AudioClient(capturesInput: captures, inputDevices: devices)
+            }
+        return Support.microphoneInUse(clients)
     }
 
     /// Native Accessibility only, from each full-screen window covering most
