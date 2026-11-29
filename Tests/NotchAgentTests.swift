@@ -252,6 +252,12 @@ enum NotchAgentTests {
         suite.expect(AgentPriceList.newer(early, late) == late && AgentPriceList.newer(late, early) == late
                         && AgentPriceList.newer(nil, early) == early && AgentPriceList.newer(early, nil) == early,
                      "the newer of the shipped and downloaded lists wins")
+        let novemberCache = AgentPriceList.decode(priceJSON(updated: "2026-11-24"))
+        let selected = AgentPriceList.newer(shipped, novemberCache)
+        let geminiModels = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon",
+                            "gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash"]
+        suite.expect(selected.map { list in geminiModels.allSatisfy { AgentPricing.price(for: $0, in: list) != nil } } == true,
+                     "a cached November 24 list cannot hide the seven bundled Gemini prices")
         suite.expect(!AgentPricing.install(shipped), "installing the list in use changes nothing")
 
         // A newer list prices the history again.
