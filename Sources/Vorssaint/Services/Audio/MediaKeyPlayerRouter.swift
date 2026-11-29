@@ -19,6 +19,10 @@ final class MediaKeyPlayerRouter {
     private var source: CFRunLoopSource?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var lastActivePID: Int32?
+    /// A player brought forward before the snapshot listed it.
+    private var pendingActivationPID: Int32?
+    /// A refresh asked for from the tap, run once on the next main turn.
+    private var refreshScheduled = false
     private var players: [MediaKeyPlayerSupport.Player] = []
     /// Dictionary events per player, looked up when a key is routed.
     private var events: [Int32: [MediaKeyPlayerSupport.Command: NotchMusicAutomationCapabilities.Event]] = [:]
@@ -78,6 +82,8 @@ final class MediaKeyPlayerRouter {
         clearRoutedKeys()
         consentRequestedPIDs.removeAll()
         refreshGeneration &+= 1
+        refreshScheduled = false
+        pendingActivationPID = nil
         players = []
         events = [:]
         audioActivity.stop()
@@ -95,10 +101,19 @@ final class MediaKeyPlayerRouter {
                          NSWorkspace.didActivateApplicationNotification] {
                 workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                     guard let self else { return }
-                    if name == NSWorkspace.didActivateApplicationNotification,
-                       let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                       self.players.contains(where: { $0.pid == app.processIdentifier }) {
-                        self.lastActivePID = app.processIdentifier
+                    let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                        .processIdentifier
+                    if name == NSWorkspace.didActivateApplicationNotification, let pid {
+                        if self.players.contains(where: { $0.pid == pid }) {
+                            self.lastActivePID = pid
+                            self.pendingActivationPID = nil
+                        } else {
+                            // Possibly a player the snapshot has not seen yet.
+                            self.pendingActivationPID = pid
+                        }
+                    } else if name == NSWorkspace.didTerminateApplicationNotification,
+                              pid != nil, pid == self.pendingActivationPID {
+                        self.pendingActivationPID = nil
                     }
                     self.refreshPlayers()
                 })
@@ -188,8 +203,8 @@ final class MediaKeyPlayerRouter {
                 routedKeys[key.code] = RoutedKey(pid: pid, press: appleEvent,
                                                  scan: scan, resume: available[.resume])
                 if scan == nil { sendPlayback(appleEvent, to: pid) }
-                // Consent can be revoked at any time; recheck it off the tap.
-                refreshPlayers()
+                // Consent can be revoked at any time; recheck it after the tap.
+                scheduleRefresh()
                 return nil
             }
         }
@@ -216,6 +231,19 @@ final class MediaKeyPlayerRouter {
         sendQueue.async { [weak self] in
             guard let self else { return }
             for code in Array(self.activeScrubs.keys) { self.finishScrub(code) }
+        }
+    }
+
+    /// The tap callback must return without enumerating apps, so it only
+    /// asks for a refresh; presses before it runs share that one refresh.
+    private func scheduleRefresh() {
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.refreshScheduled else { return }
+            self.refreshScheduled = false
+            guard !self.workspaceObservers.isEmpty else { return }
+            self.refreshPlayers()
         }
     }
 
@@ -250,6 +278,9 @@ final class MediaKeyPlayerRouter {
                 guard self.refreshGeneration == generation, !self.workspaceObservers.isEmpty else { return }
                 self.players = players
                 self.events = events
+                (self.lastActivePID, self.pendingActivationPID) = MediaKeyPlayerSupport.resolveActivation(
+                    pending: self.pendingActivationPID, lastActivePID: self.lastActivePID,
+                    players: players, scannedPIDs: Set(apps.map(\.0)))
             }
         }
     }
@@ -297,14 +328,20 @@ final class MediaKeyPlayerRouter {
                                            targetDescriptor: NSAppleEventDescriptor(processIdentifier: pid),
                                            returnID: AEReturnID(kAutoGenerateReturnID),
                                            transactionID: AETransactionID(kAnyTransactionID))
+        guard let message = event.aeDesc else { return .refused }
         // A playback action is never retried: a timeout may follow delivery.
-        do {
-            let reply = try event.sendEvent(options: [.waitForReply, .neverInteract, .dontRecord], timeout: 1)
-            return .init(sendError: nil,
-                         replyError: reply.paramDescriptor(forKeyword: keyErrorNumber).map { Int($0.int32Value) })
-        } catch {
-            return .init(sendError: (error as NSError).code, replyError: nil)
-        }
+        // AESendMessage keeps the transport status apart from the reply, so
+        // a player answering with an error is not mistaken for no answer.
+        var replyDesc = AEDesc()
+        let status = AESendMessage(message, &replyDesc,
+                                   AESendMode(kAEWaitReply) | AESendMode(kAENeverInteract)
+                                       | AESendMode(kAEDontRecord),
+                                   60) // ticks: one second
+        let reply = NSAppleEventDescriptor(aeDescNoCopy: &replyDesc)
+        let replyError = status == noErr && reply.descriptorType != typeNull
+            ? reply.paramDescriptor(forKeyword: keyErrorNumber).map { Int($0.int32Value) }
+            : nil
+        return .init(transportError: Int(status), replyError: replyError)
     }
 }
 

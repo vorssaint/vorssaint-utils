@@ -148,11 +148,15 @@ enum MediaKeyPlayerSupport {
         /// The player answered with an error, or the event never left.
         case refused
 
-        /// errAETimeout is the only failure that may follow delivery. A
-        /// reply error counts as the player's answer, whichever way the
-        /// sender reports it.
-        init(sendError: Int?, replyError: Int?) {
-            switch sendError ?? replyError ?? 0 {
+        /// A reply is the player's answer, whatever error it carries, even
+        /// -1712 (errAETimeout). Without one, a transport errAETimeout is the
+        /// only failure that may follow delivery.
+        init(transportError: Int, replyError: Int?) {
+            if transportError == 0, let replyError {
+                self = replyError == 0 ? .delivered : .refused
+                return
+            }
+            switch transportError {
             case 0: self = .delivered
             case -1712: self = .unanswered
             default: self = .refused
@@ -243,6 +247,18 @@ enum MediaKeyPlayerSupport {
         return players.max {
             ($0.launched ?? .distantPast, -$0.pid) < ($1.launched ?? .distantPast, -$1.pid)
         }?.pid
+    }
+
+    /// A player brought forward before any snapshot listed it stays pending
+    /// until one can tell: it becomes the last active player once a snapshot
+    /// lists it as a player, and is dropped once a snapshot saw the app and
+    /// found it is not one. A snapshot that did not see it keeps it waiting.
+    static func resolveActivation(pending: Int32?, lastActivePID: Int32?, players: [Player],
+                                  scannedPIDs: Set<Int32>) -> (lastActivePID: Int32?, pending: Int32?) {
+        guard let pending else { return (lastActivePID, nil) }
+        if players.contains(where: { $0.pid == pending }) { return (pending, nil) }
+        if scannedPIDs.contains(pending) { return (lastActivePID, nil) }
+        return (lastActivePID, pending)
     }
 
     /// Sends and consent prompts are queued off the tap, so they can still be

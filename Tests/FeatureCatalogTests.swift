@@ -325,23 +325,28 @@ enum FeatureCatalogTests {
                      "a held track key scans only when the player can resume after release")
         do {
             typealias Outcome = MediaKeyPlayerSupport.SendOutcome
-            let timedOut = Outcome(sendError: -1712, replyError: nil)
-            suite.expect(Outcome(sendError: nil, replyError: nil) == .delivered
-                         && Outcome(sendError: nil, replyError: 0) == .delivered
+            let delivered = Outcome(transportError: 0, replyError: nil)
+            let timedOut = Outcome(transportError: -1712, replyError: nil)
+            let answeredTimeout = Outcome(transportError: 0, replyError: -1712)
+            suite.expect(delivered == .delivered
+                         && Outcome(transportError: 0, replyError: 0) == .delivered
                          && timedOut == .unanswered,
                          "an answer without an error is delivery and a missed reply is not a refusal")
-            suite.expect(timedOut.mayHaveStarted && Outcome(sendError: nil, replyError: nil).mayHaveStarted,
+            suite.expect(answeredTimeout == .refused && !answeredTimeout.mayHaveStarted
+                         && answeredTimeout.needsRefresh,
+                         "a reply carrying -1712 is the player's answer, not a transport timeout")
+            suite.expect(timedOut.mayHaveStarted && delivered.mayHaveStarted,
                          "a scan the player may still run keeps its resume, so the release ends it")
-            suite.expect(Outcome(sendError: nil, replyError: -1708) == .refused
-                         && Outcome(sendError: -10_000, replyError: nil) == .refused
-                         && Outcome(sendError: -1743, replyError: nil) == .refused
-                         && Outcome(sendError: -600, replyError: nil) == .refused
-                         && !Outcome(sendError: nil, replyError: -1708).mayHaveStarted,
+            suite.expect(Outcome(transportError: 0, replyError: -1708) == .refused
+                         && Outcome(transportError: -10_000, replyError: nil) == .refused
+                         && Outcome(transportError: -1743, replyError: nil) == .refused
+                         && Outcome(transportError: -600, replyError: nil) == .refused
+                         && !Outcome(transportError: 0, replyError: -1708).mayHaveStarted,
                          "a scan the player answered with an error, or that never left, keeps no resume")
-            suite.expect(Outcome(sendError: -1743, replyError: nil).needsRefresh
-                         && Outcome(sendError: nil, replyError: -1708).needsRefresh
+            suite.expect(Outcome(transportError: -1743, replyError: nil).needsRefresh
+                         && Outcome(transportError: 0, replyError: -1708).needsRefresh
                          && !timedOut.needsRefresh
-                         && !Outcome(sendError: nil, replyError: nil).needsRefresh,
+                         && !delivered.needsRefresh,
                          "a refusal refreshes the players so revoked consent hands keys back, a busy player does not")
         }
         suite.expect(mediaKey(0) == nil && mediaKey(1) == nil && mediaKey(7) == nil
@@ -367,6 +372,25 @@ enum FeatureCatalogTests {
                 && route([firstPlayer, secondPlayer]) == .player(50)
                 && route([]) == .system,
                "with nothing sounding the player last brought forward wins, then the one launched last")
+        do {
+            // The second player came forward before any snapshot listed it.
+            let unseen = MediaKeyPlayerSupport.resolveActivation(pending: 50, lastActivePID: 40,
+                                                                 players: [firstPlayer], scannedPIDs: [40])
+            let listed = MediaKeyPlayerSupport.resolveActivation(pending: unseen.pending, lastActivePID: unseen.lastActivePID,
+                                                                 players: [firstPlayer, secondPlayer],
+                                                                 scannedPIDs: [40, 50])
+            suite.expect(unseen.lastActivePID == 40 && unseen.pending == 50
+                         && listed.lastActivePID == 50 && listed.pending == nil
+                         && route([firstPlayer, secondPlayer], lastActive: listed.lastActivePID) == .player(50),
+                         "a player brought forward before the snapshot listed it wins once the snapshot lists it")
+            let notPlayer = MediaKeyPlayerSupport.resolveActivation(pending: 60, lastActivePID: 40,
+                                                                    players: [firstPlayer], scannedPIDs: [40, 60])
+            suite.expect(notPlayer.lastActivePID == 40 && notPlayer.pending == nil
+                         && MediaKeyPlayerSupport.resolveActivation(pending: nil, lastActivePID: 40,
+                                                                   players: [firstPlayer], scannedPIDs: [40])
+                             == (40, nil),
+                         "an app the snapshot saw and found not to be a player leaves the last player selected")
+        }
         suite.expect(route([player(40, "com.example.player", launched: 100, commands: [.back])],
                            command: .previous) == .player(40),
                      "a player with back track but no previous track can still handle the previous key")
