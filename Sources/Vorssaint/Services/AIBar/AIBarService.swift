@@ -46,6 +46,7 @@ final class AIBarService: ObservableObject {
     // MARK: Lifecycle
 
     func syncWithPreferences() {
+        retireSharedKey()
         let available = AppFeature.aiBar.isAvailable
         let enabled = available && UserDefaults.standard.bool(forKey: DefaultsKey.aiBarShortcutEnabled)
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.aiBarShortcut, fallback: .aiBarDefault)
@@ -53,6 +54,16 @@ final class AIBarService: ObservableObject {
         shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
                                                   storageKey: DefaultsKey.aiBarShortcut)
         if !available { hide() }
+    }
+
+    private static var sharedKeyRetired = false
+
+    /// Earlier builds kept one key for every endpoint. It is never read, so it
+    /// is removed once per launch rather than left until settings is opened.
+    private func retireSharedKey() {
+        guard !Self.sharedKeyRetired else { return }
+        Self.sharedKeyRetired = true
+        AIBarKeychainStore().discardSharedKey()
     }
 
     func toggle() { isVisible ? hide() : show() }
@@ -135,8 +146,10 @@ final class AIBarService: ObservableObject {
                 switch error as? AIBarClient.Failure {
                 case .notConfigured: text = strings.notConfigured
                 case .insecureEndpoint: text = strings.insecureEndpoint
-                case .status(let code), .redirected(let code):
+                case .status(let code), .redirected(let code, nil):
                     text = String(format: strings.unreachableFormat, "HTTP \(code)")
+                case .redirected(_, let target?):
+                    text = String(format: strings.endpointMovedFormat, target)
                 case .network(let detail): text = String(format: strings.unreachableFormat, detail)
                 default: text = strings.cannot
                 }

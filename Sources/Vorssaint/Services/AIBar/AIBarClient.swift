@@ -56,6 +56,15 @@ enum AIBarKeychain {
     }
 }
 
+/// The Keychain as the settings field's store.
+struct AIBarKeychainStore: AIBarKeyStoring {
+    func read(for endpoint: String) -> String? { AIBarKeychain.read(for: endpoint) }
+    @discardableResult func write(_ key: String, for endpoint: String) -> Bool {
+        AIBarKeychain.write(key, for: endpoint)
+    }
+    func discardSharedKey() { AIBarKeychain.discardSharedKey() }
+}
+
 /// A client for any `/chat/completions` endpoint that speaks the OpenAI
 /// shape: Ollama, LM Studio, OpenAI, OpenRouter and the like. It sends the
 /// prompt it is given and nothing else, holds no connection between requests
@@ -67,7 +76,8 @@ enum AIBarClient {
         case network(String)
         case status(Int)
         /// The server answered with a redirect, which is never followed.
-        case redirected(Int)
+        /// The status, and where the server pointed, when that is a usable address.
+        case redirected(Int, String?)
         case malformed
     }
 
@@ -128,12 +138,31 @@ enum AIBarClient {
         return request
     }
 
+    /// Where a refused redirect pointed, for the message that asks the person
+    /// to update the address: an absolute http(s) address without credentials,
+    /// query or fragment, and short enough for one line. The server chose it,
+    /// so nothing else of it is shown.
+    static func redirectTarget(location: String?, from base: URL?) -> String? {
+        guard let location = location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty,
+              let resolved = URL(string: location, relativeTo: base)?.absoluteURL,
+              var parts = URLComponents(url: resolved, resolvingAgainstBaseURL: true),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              parts.host?.isEmpty == false else { return nil }
+        parts.user = nil
+        parts.password = nil
+        parts.query = nil
+        parts.fragment = nil
+        guard let text = parts.string else { return nil }
+        return text.count <= 120 ? text : String(text.prefix(119)) + "…"
+    }
+
     private static func send(_ request: URLRequest) async throws -> Data {
         do {
             let (data, response) = try await session.data(for: request)
             // A refused redirect ends the task with the redirect response itself.
             if let status = (response as? HTTPURLResponse)?.statusCode, (300..<400).contains(status) {
-                throw Failure.redirected(status)
+                let location = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location")
+                throw Failure.redirected(status, redirectTarget(location: location, from: request.url))
             }
             if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
                 throw Failure.status(status)

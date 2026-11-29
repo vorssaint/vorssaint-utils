@@ -199,6 +199,7 @@ struct MetricsTests {
             ("network", {
                 NetworkFeatureTests.run(suite)
                 SpeedTestTests.run(suite)
+                AIBarRedirectTests.run(suite)
                 NetworkAddressTests.run { suite.expect($0, $1) }
             }),
             ("app-updates", {

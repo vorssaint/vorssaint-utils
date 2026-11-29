@@ -57,6 +57,118 @@ enum AIBarTests {
         suite.expect(AIBarKeychain.account(for: "") == nil && AIBarKeychain.account(for: "not a url") == nil,
                      "no endpoint, no key: nothing falls back to a shared one")
 
+        // MARK: Settings key field follows the endpoint
+
+        final class MemoryKeys: AIBarKeyStoring {
+            var items: [String: String] = [:]
+            var writes: [String] = []
+            var legacy: String? = "legacy-shared-key"
+            func discardSharedKey() { legacy = nil }
+            func read(for endpoint: String) -> String? {
+                AIBarKeychain.account(for: endpoint).flatMap { items[$0] }
+            }
+            @discardableResult func write(_ key: String, for endpoint: String) -> Bool {
+                guard let account = AIBarKeychain.account(for: endpoint) else { return false }
+                writes.append(account)
+                let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                items[account] = trimmed.isEmpty ? nil : trimmed
+                return true
+            }
+        }
+        let alpha = "https://alpha.test/v1", beta = "https://beta.test/v1"
+
+        let keys = MemoryKeys()
+        keys.write("alpha-key", for: alpha)
+        keys.writes = []
+
+        // Typing a new address passes through partial and invalid origins; the
+        // field follows each one, and none of them stores or clears anything.
+        var field = "alpha-key"
+        var address = alpha
+        let typed = ["https://beta.test/v", "https://b", "https://", "https:/", "h", "", "https://beta.test/v1"]
+        for next in typed {
+            field = AIBarKeyEditing.switched(typed: field, from: address, to: next, in: keys)
+            address = next
+        }
+        suite.expect(keys.writes.isEmpty, "typing an address never writes or clears a key on the way")
+        suite.expect(keys.read(for: alpha) == "alpha-key", "the key of the old endpoint survives the edit")
+        suite.expect(field == "" && keys.read(for: beta) == nil,
+                     "a new origin starts with an empty field and no key to send")
+
+        // An edited key stays with the endpoint it was typed under.
+        field = "beta-key"
+        field = AIBarKeyEditing.switched(typed: field, from: beta, to: alpha, in: keys)
+        suite.expect(keys.read(for: beta) == "beta-key", "a key typed for one endpoint is stored for it")
+        suite.expect(field == "alpha-key", "returning to an endpoint shows its own key")
+        suite.expect(keys.read(for: alpha) == "alpha-key", "the other endpoint's key is left alone")
+
+        // Clearing the field removes only the key of the endpoint it showed.
+        field = ""
+        field = AIBarKeyEditing.switched(typed: field, from: alpha, to: beta, in: keys)
+        suite.expect(keys.read(for: alpha) == nil && keys.read(for: beta) == "beta-key" && field == "beta-key",
+                     "an emptied field clears its own endpoint's key only")
+
+        // Closing the pane saves an edit for the endpoint on screen, and nothing otherwise.
+        keys.writes = []
+        AIBarKeyEditing.save("beta-key", for: beta, in: keys)
+        suite.expect(keys.writes.isEmpty, "closing the pane without an edit writes nothing")
+        AIBarKeyEditing.save("beta-key-2", for: beta, in: keys)
+        suite.expect(keys.read(for: beta) == "beta-key-2" && keys.read(for: alpha) == nil,
+                     "closing the pane saves an edit for the endpoint on screen")
+
+        // A key can never reach another origin through the field.
+        let spoofs = ["https://beta.test.evil.test/v1", "http://beta.test/v1", "https://beta.test:8443/v1"]
+        for other in spoofs {
+            let shown = AIBarKeyEditing.switched(typed: "beta-key-2", from: beta, to: other, in: keys)
+            suite.expect(shown == "" && keys.read(for: other) == nil,
+                         "\(other) does not inherit the key of beta.test")
+        }
+
+        // A key needs an origin to live under, so the field closes without one.
+        for open in ["", "https://", "h", "not a url", "ftp://x.test/v1"] {
+            suite.expect(!AIBarKeyEditing.canEdit(open), "the key field is closed for '\(open)'")
+        }
+        suite.expect(AIBarKeyEditing.canEdit(alpha) && AIBarKeyEditing.canEdit("http://localhost:11434/v1"),
+                     "the key field is open for a real endpoint")
+
+        // The shared key earlier builds kept is removed, and no other key goes with it.
+        let migrated = MemoryKeys()
+        migrated.write("alpha-key", for: alpha)
+        suite.expect(migrated.read(for: alpha) == "alpha-key" && migrated.legacy != nil, "a legacy key is present")
+        migrated.discardSharedKey()
+        suite.expect(migrated.legacy == nil && migrated.read(for: alpha) == "alpha-key",
+                     "discarding the shared key leaves every per-origin key alone")
+
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.aiBar(language)
+            suite.expect(strings.endpointMovedFormat.components(separatedBy: "%@").count == 2,
+                         "\(language) names the new address exactly once when an endpoint moved")
+            suite.expect(!strings.apiKeyNeedsEndpoint.isEmpty && !strings.apiKeyNeedsEndpoint.contains("%"),
+                         "\(language) explains the closed key field")
+        }
+
+        // MARK: Where a refused redirect pointed
+
+        let base = URL(string: "https://api.example.test/v1/chat/completions")
+        suite.expect(AIBarClient.redirectTarget(location: "https://new.example.test/v2/chat/completions", from: base)
+                        == "https://new.example.test/v2/chat/completions",
+                     "an absolute location is shown as it is")
+        suite.expect(AIBarClient.redirectTarget(location: "/v2/chat/completions", from: base)
+                        == "https://api.example.test/v2/chat/completions",
+                     "a relative location is resolved against the request")
+        suite.expect(AIBarClient.redirectTarget(location: "https://user:pass@new.example.test/v2?token=abc#frag", from: base)
+                        == "https://new.example.test/v2",
+                     "credentials, query and fragment never reach the message")
+        for unusable in [nil, "", "   ", "javascript:alert(1)", "file:///etc/passwd", "ftp://x.test/", "https://"] {
+            suite.expect(AIBarClient.redirectTarget(location: unusable, from: base) == nil,
+                         "'\(unusable ?? "nil")' is no address to show")
+        }
+        suite.expect(AIBarClient.redirectTarget(location: "https://x.test/v1", from: nil) == "https://x.test/v1",
+                     "an absolute location needs no base")
+        let long = AIBarClient.redirectTarget(location: "https://x.test/" + String(repeating: "a", count: 400), from: base)
+        suite.expect((long?.count ?? 999) <= 120 && long?.hasSuffix("…") == true,
+                     "a long location is cut to one line")
+
         // MARK: Redirects
 
         // The delegate is called directly; the task is never resumed, so nothing touches the network.

@@ -69,6 +69,41 @@ enum AIBarEndpoint {
     }
 }
 
+/// Where keys are kept, one per endpoint origin. The Keychain is the real
+/// store; tests use memory.
+protocol AIBarKeyStoring {
+    func read(for endpoint: String) -> String?
+    @discardableResult func write(_ key: String, for endpoint: String) -> Bool
+    /// Removes the one shared key earlier builds kept for every endpoint.
+    func discardSharedKey()
+}
+
+/// The rules the settings key field follows as the endpoint above it changes.
+/// Kept out of the view so they can be tested without one.
+enum AIBarKeyEditing {
+    /// A key belongs to an origin, so an address with none (half typed, or not
+    /// an endpoint at all) has nowhere to keep one. The field is closed then,
+    /// instead of taking text that would be dropped without a word.
+    static func canEdit(_ endpoint: String) -> Bool {
+        AIBarEndpoint.origin(endpoint) != nil
+    }
+
+    /// Writes only an edited key, so passing through an origin while typing an
+    /// address never stores or clears anything for it.
+    static func save(_ key: String, for endpoint: String, in store: AIBarKeyStoring) {
+        guard key != (store.read(for: endpoint) ?? "") else { return }
+        store.write(key, for: endpoint)
+    }
+
+    /// The endpoint changed: what was typed stays with the previous origin and
+    /// the field shows the key of the new one, empty when it has none.
+    static func switched(typed key: String, from previous: String, to current: String,
+                         in store: AIBarKeyStoring) -> String {
+        save(key, for: previous, in: store)
+        return store.read(for: current) ?? ""
+    }
+}
+
 enum AIBarPrompt {
     /// The level a given endpoint is allowed, from the two settings.
     static func level(baseURL: String, local: AIBarContextLevel, remote: AIBarContextLevel) -> AIBarContextLevel {
