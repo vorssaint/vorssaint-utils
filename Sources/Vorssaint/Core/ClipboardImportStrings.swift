@@ -32,9 +32,9 @@ struct ClipboardImportStrings {
 
 extension ClipboardImportStrings {
     static let enUS = ClipboardImportStrings(
-        title: "Couldn't paste",
+        title: "Couldn’t paste",
         emptyBody: "The clipboard is empty.",
-        incompatibleBody: "The clipboard doesn't contain a file, image, link, or text the shelf can use.",
+        incompatibleBody: "The clipboard doesn’t contain a file, image, link, or text the shelf can use.",
         okButton: "OK")
 
     static let ptBR = ClipboardImportStrings(
@@ -76,7 +76,7 @@ extension ClipboardImportStrings {
     static let fr = ClipboardImportStrings(
         title: "Impossible de coller",
         emptyBody: "Le presse-papiers est vide.",
-        incompatibleBody: "Le presse-papiers ne contient aucun fichier, image, lien ou texte utilisable par l'étagère.",
+        incompatibleBody: "Le presse-papiers ne contient aucun fichier, image, lien ou texte utilisable par l’étagère.",
         okButton: "OK")
 
     static let it = ClipboardImportStrings(
