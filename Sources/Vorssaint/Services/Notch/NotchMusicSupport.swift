@@ -51,6 +51,10 @@ struct NotchPlayback: Equatable {
         first?.commandContext == second?.commandContext && first?.track.appPID == second?.track.appPID
     }
 
+    /// A live stream reports no length, so it has no timeline to show and
+    /// the player keeps no room for one.
+    var showsTimeline: Bool { duration > 0 }
+
     func position(at date: Date) -> TimeInterval {
         min(duration, max(0, elapsed + (isPlaying ? max(0, date.timeIntervalSince(sampledAt)) * rate : 0)))
     }

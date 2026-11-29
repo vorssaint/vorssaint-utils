@@ -489,7 +489,7 @@ struct NotchView: View {
             size.height = max(size.height, NotchLayout.mixerMinimumHeight)
         case .music:
             size.height = max(size.height, NotchLayout.musicPlayerHeight(band: service.expandedGeometry.musicBandHeight,
-                                                                         playing: music.playback != nil,
+                                                                         playing: music.playback?.showsTimeline == true,
                                                                          showVolume: service.musicShowsVolume))
         case .files:
             // One shelf tile and its vertical insets; the actions are in the top row.
