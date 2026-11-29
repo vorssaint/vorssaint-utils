@@ -2189,6 +2189,8 @@ enum AppManagementFeatureTests {
                "the alert shows its own window at the level a modal alert would use")
         suite.expect(!alert.window.hidesOnDeactivate,
                "the alert stays on screen when another app becomes active")
+        suite.expect(alert.window.collectionBehavior == [.canJoinAllSpaces, .fullScreenAuxiliary],
+               "the alert can activate and accept clicks over full-screen Spaces")
         suite.expect(alert.buttons.map(\.keyEquivalent) == ["\r", "\u{1b}"],
                "Return and Escape still answer the alert")
 
