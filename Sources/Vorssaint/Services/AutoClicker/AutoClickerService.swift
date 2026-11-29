@@ -11,23 +11,130 @@ final class AutoClickerService: ObservableObject {
 
     static let shared = AutoClickerService()
 
+    private static let screenLockNotification = Notification.Name("com.apple.screenIsLocked")
+    private static let screenUnlockNotification = Notification.Name("com.apple.screenIsUnlocked")
+
     @Published private(set) var isRunning: Bool = false
     @Published private(set) var clickCount: Int = 0
     @Published private(set) var currentMacroStepIndex: Int?
     @Published var macros: [AutoClickerMacro] = []
     @Published var selectedMacroId: UUID?
 
-    private var timer: DispatchSourceTimer?
-    private var macroStopSemaphore: DispatchSemaphore?
-    private var runningFlag = false
-    private let queue = DispatchQueue(label: "com.vorssaint.autoclicker", qos: .userInteractive)
     private let hotkey = QuickToolHotkey(id: 90)
     private var globalEscapeMonitor: Any?
     private var localEscapeMonitor: Any?
-    private let lock = NSLock()
+    private let monitorLock = NSLock()
+    private let sessionLock = NSLock()
+    private var screenLocked: Bool
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var distributedObservers: [NSObjectProtocol] = []
+    private lazy var runner: AutoClickerRunner = {
+        AutoClickerRunner(
+            sessionActive: { [weak self] in
+                self?.isSessionActiveForClicking() ?? false
+            },
+            clickExecutor: { point, warpCursor, button, clickCount in
+                AutoClickerService.postClick(
+                    at: point,
+                    warpCursor: warpCursor,
+                    button: button,
+                    clickCount: clickCount
+                )
+            },
+            onStateChange: { [weak self] state in
+                guard let self else { return }
+                self.isRunning = state.isRunning
+                self.clickCount = state.clickCount
+                self.currentMacroStepIndex = state.currentMacroStepIndex
+                if !state.isRunning {
+                    self.removeEscapeMonitors()
+                }
+            }
+        )
+    }()
 
     private init() {
+        let initialSession = CGSessionCopyCurrentDictionary() as? [String: Any]
+        self.screenLocked = KeepAwakeAutomationSupport.isScreenLocked(sessionDictionary: initialSession)
         loadMacros()
+        observeSessionLifecycle()
+    }
+
+    deinit {
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for observer in workspaceObservers { workspaceCenter.removeObserver(observer) }
+        let distributedCenter = DistributedNotificationCenter.default()
+        for observer in distributedObservers { distributedCenter.removeObserver(observer) }
+        removeEscapeMonitors()
+    }
+
+    // MARK: - Session Lifecycle
+
+    private func observeSessionLifecycle() {
+        SessionActivity.shared.onChange { [weak self] _ in
+            self?.stop()
+        }
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.sessionDidResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.stop()
+            },
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.stop()
+            },
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.screensDidSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.stop()
+            },
+        ]
+
+        let distributedCenter = DistributedNotificationCenter.default()
+        distributedObservers = [
+            distributedCenter.addObserver(
+                forName: Self.screenLockNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.sessionLock.withLock { self.screenLocked = true }
+                self.stop()
+            },
+            distributedCenter.addObserver(
+                forName: Self.screenUnlockNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.sessionLock.withLock { self.screenLocked = false }
+            },
+        ]
+    }
+
+    private func isSessionActiveForStart() -> Bool {
+        let locked = sessionLock.withLock { screenLocked }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        return AutoClickerSessionState.isSessionActive(
+            sessionDictionary: session,
+            consoleActive: SessionActivity.shared.isActive,
+            screenLocked: locked
+        )
+    }
+
+    private func isSessionActiveForClicking() -> Bool {
+        let locked = sessionLock.withLock { screenLocked }
+        return SessionActivity.shared.isActive && !locked
     }
 
     // MARK: - Macro Persistence & CRUD
@@ -132,7 +239,7 @@ final class AutoClickerService: ObservableObject {
     // MARK: - Toggle
 
     func toggle() {
-        if isRunning {
+        if isRunning || runner.isRunning {
             stop()
         } else {
             start()
@@ -152,180 +259,73 @@ final class AutoClickerService: ObservableObject {
     }
 
     private func startInternal() {
-        guard !isRunning else { return }
+        guard !isRunning, !runner.isRunning else { return }
+        guard isSessionActiveForStart() else { return }
 
         guard Permissions.shared.accessibility else {
             Permissions.shared.requestAccessibility()
             return
         }
 
+        removeEscapeMonitors()
+
         let mode = AutoClickerMode(
             rawValue: UserDefaults.standard.string(forKey: DefaultsKey.autoClickerMode) ?? "single"
         ) ?? .single
 
+        let started: Bool
         switch mode {
         case .single:
-            startSingleClicker()
-        case .macro:
-            startMacroRunner()
-        }
-    }
-
-    private func startSingleClicker() {
-        lock.lock()
-        runningFlag = true
-        lock.unlock()
-
-        clickCount = 0
-        currentMacroStepIndex = nil
-        isRunning = true
-
-        let intervalMs = max(
-            UserDefaults.standard.integer(forKey: DefaultsKey.autoClickerIntervalMs),
-            10
-        )
-        let interval = intervalMs == 0 ? 100 : intervalMs
-
-        let button = AutoClickerButton(
-            rawValue: UserDefaults.standard.string(forKey: DefaultsKey.autoClickerButton) ?? "left"
-        ) ?? .left
-
-        let repeatLimit = UserDefaults.standard.integer(forKey: DefaultsKey.autoClickerRepeatLimit)
-        let targetMode = AutoClickerTargetMode(
-            rawValue: UserDefaults.standard.string(forKey: DefaultsKey.autoClickerTargetMode) ?? "cursor"
-        ) ?? .cursor
-        let fixedPoint = CGPoint(
-            x: UserDefaults.standard.double(forKey: DefaultsKey.autoClickerTargetX),
-            y: UserDefaults.standard.double(forKey: DefaultsKey.autoClickerTargetY)
-        )
-
-        let sourceTimer = DispatchSource.makeTimerSource(queue: queue)
-        sourceTimer.schedule(
-            deadline: .now(),
-            repeating: .milliseconds(interval)
-        )
-        sourceTimer.setEventHandler { [weak self] in
-            guard let self else { return }
-            let point = targetMode == .fixedPoint
-                ? fixedPoint
-                : (CGEvent(source: nil)?.location ?? .zero)
-            self.performClick(
-                at: point,
-                warpCursor: targetMode == .fixedPoint,
-                button: button,
-                clickCount: 1,
-                repeatLimit: repeatLimit
+            let rawInterval = UserDefaults.standard.integer(forKey: DefaultsKey.autoClickerIntervalMs)
+            let interval = AutoClickerCoordinates.clampedDelayMs(rawInterval == 0 ? 100 : rawInterval)
+            let button = AutoClickerButton(
+                rawValue: UserDefaults.standard.string(forKey: DefaultsKey.autoClickerButton) ?? "left"
+            ) ?? .left
+            let repeatLimit = UserDefaults.standard.integer(forKey: DefaultsKey.autoClickerRepeatLimit)
+            let targetMode = AutoClickerTargetMode(
+                rawValue: UserDefaults.standard.string(forKey: DefaultsKey.autoClickerTargetMode) ?? "cursor"
+            ) ?? .cursor
+            let fixedPoint = CGPoint(
+                x: UserDefaults.standard.double(forKey: DefaultsKey.autoClickerTargetX),
+                y: UserDefaults.standard.double(forKey: DefaultsKey.autoClickerTargetY)
             )
+            started = runner.startSingle(
+                intervalMs: interval,
+                button: button,
+                repeatLimit: repeatLimit,
+                targetMode: targetMode,
+                fixedPoint: fixedPoint
+            )
+        case .macro:
+            guard let macro = selectedMacro, !macro.steps.isEmpty else { return }
+            started = runner.startMacro(steps: macro.steps, repeatCount: macro.repeatCount)
         }
-        sourceTimer.resume()
-        timer = sourceTimer
 
-        installEscapeMonitors()
-    }
-
-    private func startMacroRunner() {
-        guard let macro = selectedMacro, !macro.steps.isEmpty else { return }
-
-        let semaphore = DispatchSemaphore(value: 0)
-        lock.lock()
-        runningFlag = true
-        macroStopSemaphore = semaphore
-        lock.unlock()
-
-        clickCount = 0
-        currentMacroStepIndex = 0
-        isRunning = true
-
-        installEscapeMonitors()
-
-        let steps = macro.steps
-        let repeatLimit = macro.repeatCount
-
-        queue.async { [weak self] in
-            guard let self else { return }
-            var cycle = 0
-            while self.shouldContinueRunning() {
-                if repeatLimit > 0 && cycle >= repeatLimit {
-                    break
-                }
-
-                for (index, step) in steps.enumerated() {
-                    guard self.shouldContinueRunning() else { break }
-
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, self.isRunning else { return }
-                        self.currentMacroStepIndex = index
-                    }
-
-                    let point = CGPoint(x: step.x, y: step.y)
-                    self.performClick(
-                        at: point,
-                        warpCursor: true,
-                        button: step.button,
-                        clickCount: step.clickCount,
-                        repeatLimit: 0
-                    )
-
-                    let delay = AutoClickerCoordinates.clampedDelayMs(step.delayAfterMs)
-                    if semaphore.wait(timeout: .now() + .milliseconds(delay)) == .success {
-                        break
-                    }
-                }
-
-                cycle += 1
-            }
-
-            self.stop()
+        if started && runner.isRunning {
+            installEscapeMonitors()
         }
-    }
-
-    private func shouldContinueRunning() -> Bool {
-        lock.lock()
-        let active = runningFlag
-        lock.unlock()
-        return active
     }
 
     func stop() {
-        lock.lock()
-        runningFlag = false
-        timer?.cancel()
-        timer = nil
-        macroStopSemaphore?.signal()
-        macroStopSemaphore = nil
-
-        if let monitor = globalEscapeMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalEscapeMonitor = nil
-        }
-        if let monitor = localEscapeMonitor {
-            NSEvent.removeMonitor(monitor)
-            localEscapeMonitor = nil
-        }
-        lock.unlock()
-
-        DispatchQueue.main.async { [weak self] in
-            self?.isRunning = false
-            self?.currentMacroStepIndex = nil
-        }
+        removeEscapeMonitors()
+        runner.stop()
     }
 
     // MARK: - Click Performance
 
-    private func performClick(
+    private static func postClick(
         at point: CGPoint,
         warpCursor: Bool,
         button: AutoClickerButton,
-        clickCount: Int,
-        repeatLimit: Int
-    ) {
-        guard shouldContinueRunning() else { return }
+        clickCount: Int
+    ) -> Bool {
+        guard AutoClickerCoordinates.isValidPoint(point) else { return false }
 
         if warpCursor {
             CGWarpMouseCursorPosition(point)
         }
 
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
 
         let count = max(1, min(clickCount, 2))
         for clickState in 1...count {
@@ -334,14 +334,14 @@ final class AutoClickerService: ObservableObject {
                 mouseType: button.cgEventTypeDown,
                 mouseCursorPosition: point,
                 mouseButton: button.cgMouseButton
-            ) else { return }
+            ) else { return false }
 
             guard let up = CGEvent(
                 mouseEventSource: source,
                 mouseType: button.cgEventTypeUp,
                 mouseCursorPosition: point,
                 mouseButton: button.cgMouseButton
-            ) else { return }
+            ) else { return false }
 
             down.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
             up.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
@@ -359,29 +359,54 @@ final class AutoClickerService: ObservableObject {
             }
         }
 
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.isRunning else { return }
-            self.clickCount += 1
-            if repeatLimit > 0, self.clickCount >= repeatLimit {
-                self.stop()
-            }
-        }
+        return true
     }
 
     // MARK: - Escape Monitors
 
     private func installEscapeMonitors() {
-        globalEscapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        removeEscapeMonitors()
+
+        let globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == UInt16(kVK_Escape) {
                 self?.stop()
             }
         }
 
-        localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        let localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == UInt16(kVK_Escape) {
                 self?.stop()
             }
             return event
+        }
+
+        monitorLock.withLock {
+            globalEscapeMonitor = globalMonitor
+            localEscapeMonitor = localMonitor
+        }
+    }
+
+    private func removeEscapeMonitors() {
+        let (globalMonitor, localMonitor) = monitorLock.withLock { () -> (Any?, Any?) in
+            let monitors = (globalEscapeMonitor, localEscapeMonitor)
+            globalEscapeMonitor = nil
+            localEscapeMonitor = nil
+            return monitors
+        }
+
+        let remove = {
+            if let globalMonitor {
+                NSEvent.removeMonitor(globalMonitor)
+            }
+            if let localMonitor {
+                NSEvent.removeMonitor(localMonitor)
+            }
+        }
+
+        if Thread.isMainThread {
+            remove()
+        } else {
+            DispatchQueue.main.async(execute: remove)
         }
     }
 }

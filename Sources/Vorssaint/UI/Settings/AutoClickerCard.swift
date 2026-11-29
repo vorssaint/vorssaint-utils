@@ -173,7 +173,7 @@ struct AutoClickerCard: View {
 
             if autoClickerTargetMode == AutoClickerTargetMode.fixedPoint.rawValue {
                 HStack(spacing: 10) {
-                    Text(String(format: text.coordinatesFormat, Int(autoClickerTargetX.rounded()), Int(autoClickerTargetY.rounded())))
+                    Text(String(format: text.coordinatesFormat, AutoClickerCoordinates.roundedCoordinateInt(autoClickerTargetX), AutoClickerCoordinates.roundedCoordinateInt(autoClickerTargetY)))
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
@@ -397,7 +397,7 @@ struct AutoClickerCard: View {
                 .frame(width: 26, alignment: .leading)
                 .foregroundStyle(isActiveStep ? Color.accentColor : Color.secondary)
 
-            Text(String(format: text.coordinatesFormat, Int(step.x.rounded()), Int(step.y.rounded())))
+            Text(String(format: text.coordinatesFormat, AutoClickerCoordinates.roundedCoordinateInt(step.x), AutoClickerCoordinates.roundedCoordinateInt(step.y)))
                 .font(.caption.monospacedDigit())
                 .frame(width: 110, alignment: .leading)
 
@@ -439,7 +439,7 @@ struct AutoClickerCard: View {
                 get: { Double(step.delayAfterMs) / 1000.0 },
                 set: { newSeconds in
                     updateStep(step.id, in: macro) {
-                        $0.delayAfterMs = AutoClickerCoordinates.clampedDelayMs(Int((newSeconds * 1000.0).rounded()))
+                        $0.delayAfterMs = AutoClickerCoordinates.clampedDelayMs(fromSeconds: newSeconds)
                     }
                 }
             ), format: .number.precision(.fractionLength(0...2)))

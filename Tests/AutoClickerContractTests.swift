@@ -36,6 +36,16 @@ enum AutoClickerContractTests {
             suite.expect(clampedStep.delayAfterMs == 10, "delay clamped to >= 10ms")
             suite.expect(clampedStep.clickCount == 2, "clickCount clamped to 1...2")
 
+            let maxDelayStep = AutoClickerMacroStep(
+                x: 10,
+                y: 20,
+                button: .left,
+                delayAfterMs: Int.max,
+                clickCount: 0
+            )
+            suite.expect(maxDelayStep.delayAfterMs == AutoClickerCoordinates.maxDelayMs, "delay clamped to <= maxDelayMs")
+            suite.expect(maxDelayStep.clickCount == 1, "clickCount clamped to >= 1")
+
             let macro = AutoClickerMacro(
                 name: "Farm Loop",
                 steps: [
@@ -54,6 +64,125 @@ enum AutoClickerContractTests {
             suite.expect(AutoClickerMacroStore.decode("not-json").isEmpty, "invalid JSON decodes to empty")
         }
 
+        suite.run("autoclicker-decoded-validation-and-delay-bounds") {
+            // Bounded delay conversion from seconds must never trap on extreme or non-finite values.
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: Double.greatestFiniteMagnitude) == AutoClickerCoordinates.maxDelayMs,
+                "greatestFiniteMagnitude clamps to maxDelayMs without trapping"
+            )
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: 1e20) == AutoClickerCoordinates.maxDelayMs,
+                "large finite seconds clamps to maxDelayMs"
+            )
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: .infinity) == AutoClickerCoordinates.maxDelayMs,
+                "+infinity clamps to maxDelayMs"
+            )
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: -.infinity) == AutoClickerCoordinates.minDelayMs,
+                "-infinity clamps to minDelayMs"
+            )
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: .nan) == AutoClickerCoordinates.minDelayMs,
+                "NaN clamps to minDelayMs"
+            )
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: -5.0) == AutoClickerCoordinates.minDelayMs,
+                "negative seconds clamps to minDelayMs"
+            )
+            suite.expect(
+                AutoClickerCoordinates.clampedDelayMs(fromSeconds: 0.25) == 250,
+                "normal seconds converts accurately"
+            )
+
+            // Coordinate formatting helper must never trap on extreme or non-finite values.
+            suite.expect(AutoClickerCoordinates.roundedCoordinateInt(.nan) == 0, "NaN coordinate sanitizes to 0")
+            suite.expect(AutoClickerCoordinates.roundedCoordinateInt(.infinity) == 0, "Inf coordinate sanitizes to 0")
+            suite.expect(
+                AutoClickerCoordinates.roundedCoordinateInt(Double.greatestFiniteMagnitude) == Int(AutoClickerCoordinates.maxCoordinate),
+                "huge finite coordinate clamps safely"
+            )
+
+            // Decoded steps must clamp delayAfterMs, clickCount, and repeatCount.
+            let stepID = UUID()
+            let macroID = UUID()
+            let clampedJSON = """
+            [
+              {
+                "id": "\(macroID.uuidString)",
+                "name": "Restored",
+                "repeatCount": -9,
+                "steps": [
+                  {
+                    "id": "\(stepID.uuidString)",
+                    "x": 150.5,
+                    "y": 240.25,
+                    "button": "left",
+                    "delayAfterMs": -100,
+                    "clickCount": 0
+                  },
+                  {
+                    "id": "\(UUID().uuidString)",
+                    "x": 300.0,
+                    "y": 400.0,
+                    "button": "right",
+                    "delayAfterMs": 99999999,
+                    "clickCount": 9
+                  }
+                ]
+              }
+            ]
+            """
+            let restored = AutoClickerMacroStore.decode(clampedJSON)
+            suite.expect(restored.count == 1, "restored macro decodes")
+            suite.expect(restored.first?.repeatCount == 0, "decoded repeatCount clamped to >= 0")
+            suite.expect(restored.first?.steps.count == 2, "restored steps count")
+            suite.expect(restored.first?.steps[0].delayAfterMs == AutoClickerCoordinates.minDelayMs, "decoded low delay clamped")
+            suite.expect(restored.first?.steps[0].clickCount == 1, "decoded low clickCount clamped")
+            suite.expect(restored.first?.steps[1].delayAfterMs == AutoClickerCoordinates.maxDelayMs, "decoded high delay clamped")
+            suite.expect(restored.first?.steps[1].clickCount == 2, "decoded high clickCount clamped")
+
+            // Decoded steps with out-of-bounds coordinates must be rejected without dropping other valid macros.
+            let validMacroID = UUID()
+            let mixedMacrosJSON = """
+            [
+              {
+                "id": "\(validMacroID.uuidString)",
+                "name": "Valid",
+                "repeatCount": 2,
+                "steps": [
+                  {
+                    "id": "\(UUID().uuidString)",
+                    "x": 120.0,
+                    "y": 240.0,
+                    "button": "left",
+                    "delayAfterMs": 100,
+                    "clickCount": 1
+                  }
+                ]
+              },
+              {
+                "id": "\(UUID().uuidString)",
+                "name": "Corrupted",
+                "repeatCount": 1,
+                "steps": [
+                  {
+                    "id": "\(UUID().uuidString)",
+                    "x": 1e20,
+                    "y": 200.0,
+                    "button": "left",
+                    "delayAfterMs": 100,
+                    "clickCount": 1
+                  }
+                ]
+              }
+            ]
+            """
+            let decodedMixed = AutoClickerMacroStore.decode(mixedMacrosJSON)
+            suite.expect(decodedMixed.count == 1, "corrupted macro is dropped while valid macro is preserved")
+            suite.expect(decodedMixed.first?.id == validMacroID, "preserved macro matches valid macro ID")
+        }
+
         suite.run("autoclicker-coordinates") {
             let maxY: CGFloat = 1080
             let cg = AutoClickerCoordinates.cgPoint(fromAppKitPoint: CGPoint(x: 250, y: 880), primaryScreenMaxY: maxY)
@@ -62,6 +191,155 @@ enum AutoClickerContractTests {
             suite.expect(appKit.x == 250 && appKit.y == 880, "CGPoint to AppKit round-trips")
             suite.expect(AutoClickerCoordinates.clampedDelayMs(0) == 10, "delay min 10")
             suite.expect(AutoClickerCoordinates.clampedDelayMs(250) == 250, "delay preserves >= 10")
+            suite.expect(AutoClickerCoordinates.clampedDelayMs(Int.max) == AutoClickerCoordinates.maxDelayMs, "delay max clamped")
+        }
+
+        suite.run("autoclicker-session-gating-and-cleanup") {
+            let onConsoleKey = kCGSessionOnConsoleKey as String
+            suite.expect(
+                AutoClickerSessionState.isSessionActive(sessionDictionary: [onConsoleKey: true, "CGSSessionScreenIsLocked": false]),
+                "active unlocked session allowed"
+            )
+            suite.expect(
+                !AutoClickerSessionState.isSessionActive(sessionDictionary: [onConsoleKey: false, "CGSSessionScreenIsLocked": false]),
+                "switched-away session blocked"
+            )
+            suite.expect(
+                !AutoClickerSessionState.isSessionActive(sessionDictionary: [onConsoleKey: true, "CGSSessionScreenIsLocked": true]),
+                "locked session blocked"
+            )
+            suite.expect(
+                !AutoClickerSessionState.isSessionActive(sessionDictionary: nil, consoleActive: false, screenLocked: false),
+                "consoleActive false blocked"
+            )
+            suite.expect(
+                !AutoClickerSessionState.isSessionActive(sessionDictionary: nil, consoleActive: true, screenLocked: true),
+                "screenLocked true blocked"
+            )
+
+            // Runner refuses to start when session is inactive.
+            let stateLock = NSLock()
+            var isSessionActive = false
+            var postedClicks = 0
+            let runner = AutoClickerRunner(
+                workerQueue: DispatchQueue(label: "com.vorssaint.autoclicker.test.session", qos: .userInteractive),
+                stateQueue: .main,
+                sessionActive: { stateLock.withLock { isSessionActive } },
+                clickExecutor: { _, _, _, _ in
+                    stateLock.withLock { postedClicks += 1 }
+                    return true
+                }
+            )
+
+            let startedWhileInactive = runner.startSingle(
+                intervalMs: 10,
+                button: .left,
+                repeatLimit: 0,
+                targetMode: .fixedPoint,
+                fixedPoint: CGPoint(x: 100, y: 100)
+            )
+            suite.expect(!startedWhileInactive, "single clicker does not start when session is inactive")
+            suite.expect(!runner.isRunning, "runner remains stopped when start rejected")
+
+            let macroStep = AutoClickerMacroStep(x: 120, y: 140, button: .left, delayAfterMs: 500, clickCount: 1)
+            let macroStartedWhileInactive = runner.startMacro(steps: [macroStep], repeatCount: 0)
+            suite.expect(!macroStartedWhileInactive, "macro runner does not start when session is inactive")
+
+            // Start macro in active session, then lock/switch session and verify it stops and never resumes on unlock.
+            stateLock.withLock { isSessionActive = true }
+            let startedMacro = runner.startMacro(steps: [macroStep], repeatCount: 0)
+            suite.expect(startedMacro, "macro starts in active session")
+            usleep(40_000)
+
+            stateLock.withLock { isSessionActive = false }
+            runner.handleSessionInterruption()
+            let countAtLock = stateLock.withLock { postedClicks }
+            suite.expect(!runner.isRunning, "macro stops on session lock/change")
+
+            // Unlock session — runner must NOT resume clicking on its own.
+            stateLock.withLock { isSessionActive = true }
+            usleep(80_000)
+            let countAfterUnlock = stateLock.withLock { postedClicks }
+            suite.expect(countAfterUnlock == countAtLock, "unlocking session does not resume clicking")
+            suite.expect(!runner.isRunning, "runner stays stopped after unlock")
+
+            // Starting a fresh run immediately after stopping clears pending work and is not killed by stale teardown.
+            let secondStart = runner.startSingle(
+                intervalMs: 10,
+                button: .left,
+                repeatLimit: 2,
+                targetMode: .fixedPoint,
+                fixedPoint: CGPoint(x: 200, y: 200)
+            )
+            suite.expect(secondStart, "new run starts cleanly after prior interruption")
+            usleep(80_000)
+            let countAfterSecondRun = stateLock.withLock { postedClicks }
+            suite.expect(countAfterSecondRun == countAfterUnlock + 2, "new run completes its exact click count without interference")
+            suite.expect(!runner.isRunning, "runner stops after reaching repeat limit")
+        }
+
+        suite.run("autoclicker-single-click-limit-while-main-thread-delayed") {
+            let countLock = NSLock()
+            var postedClicks = 0
+            var observedStates: [AutoClickerRunner.State] = []
+
+            let runner = AutoClickerRunner(
+                workerQueue: DispatchQueue(label: "com.vorssaint.autoclicker.test.limit", qos: .userInteractive),
+                stateQueue: .main,
+                sessionActive: { true },
+                clickExecutor: { _, _, _, _ in
+                    countLock.withLock { postedClicks += 1 }
+                    return true
+                },
+                onStateChange: { state in
+                    observedStates.append(state)
+                }
+            )
+
+            let started = runner.startSingle(
+                intervalMs: 10,
+                button: .left,
+                repeatLimit: 1,
+                targetMode: .fixedPoint,
+                fixedPoint: CGPoint(x: 100, y: 150)
+            )
+            suite.expect(started, "one-click run starts")
+
+            // Delay the main thread far longer than the 10ms interval so main-queue updates cannot run.
+            usleep(120_000)
+
+            let clicksWhileMainDelayed = countLock.withLock { postedClicks }
+            suite.expect(clicksWhileMainDelayed == 1, "worker enforces repeatLimit == 1 while main thread is delayed (got \(clicksWhileMainDelayed))")
+            suite.expect(!runner.isRunning, "runner already stopped on worker before main thread resumes")
+
+            // Let main queue drain and confirm no extra clicks occur and final UI state is stopped with 1 click.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let finalClicks = countLock.withLock { postedClicks }
+            suite.expect(finalClicks == 1, "total posted clicks remains 1 after main thread drains")
+            suite.expect(observedStates.last?.isRunning == false, "final published state is stopped")
+            suite.expect(observedStates.last?.clickCount == 1, "final published clickCount is 1")
+        }
+
+        suite.run("autoclicker-service-and-ui-contracts") {
+            let serviceSource = (try? String(
+                contentsOfFile: "Sources/Vorssaint/Services/AutoClicker/AutoClickerService.swift",
+                encoding: .utf8
+            )) ?? ""
+            suite.expect(serviceSource.contains("SessionActivity.shared.onChange"), "service observes SessionActivity changes")
+            suite.expect(serviceSource.contains("com.apple.screenIsLocked"), "service observes screen lock")
+            suite.expect(serviceSource.contains("com.apple.screenIsUnlocked"), "service observes screen unlock")
+            suite.expect(serviceSource.contains("sessionDidResignActiveNotification"), "service observes session resign")
+            suite.expect(serviceSource.contains("isSessionActiveForStart()"), "service checks CGSession state at start")
+            suite.expect(serviceSource.contains("isSessionActiveForClicking()"), "service gates runner on active session")
+
+            let cardSource = (try? String(
+                contentsOfFile: "Sources/Vorssaint/UI/Settings/AutoClickerCard.swift",
+                encoding: .utf8
+            )) ?? ""
+            suite.expect(
+                cardSource.contains("AutoClickerCoordinates.clampedDelayMs(fromSeconds: newSeconds)"),
+                "AutoClickerCard bounds delay seconds before Int conversion"
+            )
         }
 
         suite.run("autoclicker-feature-catalog") {
