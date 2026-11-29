@@ -32,10 +32,24 @@ enum EmbedFixing {
         /// Only a post is rewritten. A profile, a feed or a search keeps its
         /// own address, as fixers answer those badly or not at all.
         let path: NSRegularExpression
+        /// A query item the post needs, such as the video id of a YouTube
+        /// watch link. Its value must be a plain id, not empty.
+        var requiredQueryItem: String?
 
-        func matches(host: String, path value: String) -> Bool {
-            hosts.contains(host)
-                && path.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil
+        func matches(host: String, components: URLComponents) -> Bool {
+            let value = components.percentEncodedPath
+            guard hosts.contains(host),
+                  path.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil else {
+                return false
+            }
+            guard let requiredQueryItem else { return true }
+            return components.queryItems?.contains {
+                $0.name == requiredQueryItem && $0.value.map(Source.isID) == true
+            } == true
+        }
+
+        private static func isID(_ value: String) -> Bool {
+            !value.isEmpty && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }
         }
     }
 
@@ -151,7 +165,9 @@ enum EmbedFixing {
             id: "youtube", name: "YouTube",
             sources: [
                 Source(hosts: ["youtube.com", "m.youtube.com"], base: "youtube.com",
-                       path: pattern(#"^/(?:watch$|shorts/[\w-]+)"#)),
+                       path: pattern(#"^/watch$"#), requiredQueryItem: "v"),
+                Source(hosts: ["youtube.com", "m.youtube.com"], base: "youtube.com",
+                       path: pattern(#"^/shorts/[\w-]+"#)),
                 Source(hosts: ["youtu.be"], base: "youtu.be", path: shortLink),
             ],
             services: [Service(id: "koutube", name: "Koutube",
@@ -182,9 +198,8 @@ enum EmbedFixing {
             return nil
         }
         if host.hasPrefix("www.") { host.removeFirst(4) }
-        let path = components.percentEncodedPath
         for platform in platforms {
-            guard let source = platform.sources.first(where: { $0.matches(host: host, path: path) }) else {
+            guard let source = platform.sources.first(where: { $0.matches(host: host, components: components) }) else {
                 continue
             }
             guard let service = service(for: platform, choices: choices),

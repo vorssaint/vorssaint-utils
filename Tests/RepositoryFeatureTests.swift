@@ -287,6 +287,12 @@ enum RepositoryFeatureTests {
              "a Bluesky post goes to FxEmbed"),
             ("https://youtu.be/abc", ["youtube": "koutube"], "https://koutu.be/abc",
              "YouTube is fixed once a service is chosen for it"),
+            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42", ["youtube": "koutube"],
+             "https://koutube.com/watch?v=dQw4w9WgXcQ&t=42", "a YouTube watch link with a video id"),
+            ("https://m.youtube.com/watch?feature=share&v=a-b_1", ["youtube": "koutube"],
+             "https://koutube.com/watch?feature=share&v=a-b_1", "a YouTube video id after other query items"),
+            ("https://www.youtube.com/shorts/abc", ["youtube": "koutube"], "https://koutube.com/shorts/abc",
+             "a YouTube short"),
         ] as [(String, EmbedFixing.Choices, String, String)] {
             expectEqual(EmbedFixing.fix(link, choices: choices)?.url ?? "", expected, "embed fixer: \(what)")
         }
@@ -298,6 +304,10 @@ enum RepositoryFeatureTests {
             ("https://x.com:8443/user/status/123", [:], "a link with a port"),
             ("https://x.com/user/status/123", ["x": EmbedFixing.off], "a site switched off"),
             ("https://youtu.be/abc", [:], "YouTube by default"),
+            ("https://www.youtube.com/watch", ["youtube": "koutube"], "a YouTube watch page with no video"),
+            ("https://www.youtube.com/watch?v=", ["youtube": "koutube"], "a YouTube watch link with an empty video id"),
+            ("https://www.youtube.com/watch?list=PL1", ["youtube": "koutube"], "a YouTube playlist watch link"),
+            ("https://www.youtube.com/watch?v=a%20b", ["youtube": "koutube"], "a YouTube video id that is not an id"),
         ] as [(String, EmbedFixing.Choices, String)] {
             suite.expect(EmbedFixing.fix(link, choices: choices) == nil, "embed fixer leaves alone \(what)")
         }
