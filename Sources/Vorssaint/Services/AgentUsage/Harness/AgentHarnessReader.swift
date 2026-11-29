@@ -28,6 +28,7 @@ extension AgentProvider {
         case .opencode: OpenCodeReader()
         case .copilot: CopilotReader()
         case .muse: nil
+        case .cursor: CursorReader()
         }
     }
 }
