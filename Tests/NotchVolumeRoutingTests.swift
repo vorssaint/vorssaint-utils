@@ -70,6 +70,8 @@ enum NotchVolumeRoutingTests {
         var monitorVolumeKeysHeld: [BrightnessSupport.VolumeKeyAction: BrightnessSupport.SpeakerTarget] = [:]
         var monitorFeedbackPreview: (target: BrightnessSupport.SpeakerTarget, volume: Double, muted: Bool?)?
         var monitorFeedbackRevision: UInt64 = 0
+        var monitorFeedbackConfirmed: (target: BrightnessSupport.SpeakerTarget, uid: String?, volume: Double, muted: Bool?)?
+        var monitorMutePending: (target: BrightnessSupport.SpeakerTarget, revision: UInt64)?
         static func showMonitorFeedback(level: Double, muted: Bool?, displayID: CGDirectDisplayID) {
             NotchService.shared.showVolume(level, muted: muted)
         }
@@ -707,6 +709,39 @@ enum NotchVolumeRoutingTests {
         rapidSpeakers.finish()
         suite.expect(rapidSpeakers.raw == 4 && NotchService.shared.shownLevels == [0.03, 0.04],
                      "the completed burst leaves the confirmed bar at its previewed level")
+
+        service = reset()
+        let interruptedBurst = DisplaySpeakerVolumeTests.connect(AppVolumeMixer.shared, raw: 4)
+        AppVolumeMixer.shared.currentOutputDeviceUID = "monitor-output"
+        _ = monitorPress(0x0a00, flags: fine)
+        DispatchQueue.main.runOne()
+        _ = monitorPress(0x0a01, flags: fine)
+        DispatchQueue.main.runOne()
+        interruptedBurst.onRead = { [weak interruptedBurst] code in
+            guard code == BrightnessSupport.audioVolumeCode, let interruptedBurst,
+                  interruptedBurst.raw == 5 else { return }
+            interruptedBurst.onRead = { [weak interruptedBurst] code in
+                if code == BrightnessSupport.audioVolumeCode {
+                    interruptedBurst?.rejectVolumeRead = true
+                }
+            }
+        }
+        interruptedBurst.finish()
+        suite.expect(NotchService.shared.shownLevels == [0.05, 0.06, 0.05],
+                     "a failed second read restores the first write's confirmed level")
+
+        service = reset()
+        let muting = DisplaySpeakerVolumeTests.connect(AppVolumeMixer.shared, raw: 4, muted: false)
+        _ = route(.mute, states: [0x0a00])
+        _ = monitorPress(0x0a00, flags: fine)
+        DispatchQueue.main.runOne()
+        DispatchQueue.main.runOne()
+        suite.expect(NotchService.shared.shownLevels.isEmpty,
+                     "volume up waits for a pending mute before drawing feedback")
+        muting.finish()
+        suite.expect(muting.nativeMuted == false
+                     && NotchService.shared.shownLevels == [Double(muting.raw) / 100],
+                     "only the confirmed increase is shown after the pending mute (shown: \(NotchService.shared.shownLevels))")
 
         enum ReleaseChange: CaseIterable {
             case defaultBeforeRelease, reusedDeviceID, missingUID, newKeyAfterRead, routeAfterRead, defaultAfterRead

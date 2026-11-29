@@ -26,6 +26,8 @@ final class PreciseVolumeRollerService: ObservableObject {
     private var monitorVolumeKeysHeld: [BrightnessSupport.VolumeKeyAction: BrightnessSupport.SpeakerTarget] = [:]
     private var monitorFeedbackPreview: (target: BrightnessSupport.SpeakerTarget, volume: Double, muted: Bool?)?
     private var monitorFeedbackRevision: UInt64 = 0
+    private var monitorFeedbackConfirmed: (target: BrightnessSupport.SpeakerTarget, uid: String?, volume: Double, muted: Bool?)?
+    private var monitorMutePending: (target: BrightnessSupport.SpeakerTarget, revision: UInt64)?
     /// Island steps bypass the system, so its volume click plays on release here.
     /// Waits for both the release and the last step's adjustment, so a failed
     /// step forwarded to macOS never plays a second click.
@@ -108,6 +110,8 @@ final class PreciseVolumeRollerService: ObservableObject {
         nativeDrainWork = nil
         monitorVolumeKeysHeld = [:]
         monitorFeedbackPreview = nil
+        monitorFeedbackConfirmed = nil
+        monitorMutePending = nil
         monitorFeedbackRevision &+= 1
     }
 
@@ -341,13 +345,25 @@ final class PreciseVolumeRollerService: ObservableObject {
             playFeedbackIfReady()
         }
 
+        let outputUID = mixer.currentOutputDeviceUID
+        monitorFeedbackConfirmed = (target, outputUID, output.volume, output.muted)
+        monitorFeedbackRevision &+= 1
+        let revision = monitorFeedbackRevision
+
         if action == .toggleMute {
+            monitorFeedbackPreview = nil
+            monitorMutePending = (target, revision)
             mixer.requestOutputMuteToggle { result in
                 let confirmed = mixer.monitorOutput
                 let applied = result == .applied && confirmed?.target == target
-                if applied, let confirmed {
-                    Self.showMonitorFeedback(level: confirmed.volume, muted: confirmed.muted,
-                                             displayID: target.displayID)
+                if self.monitorMutePending?.revision == revision { self.monitorMutePending = nil }
+                if applied, let confirmed, self.monitorFeedbackConfirmed?.target == target,
+                   self.monitorFeedbackConfirmed?.uid == outputUID {
+                    self.monitorFeedbackConfirmed = (target, outputUID, confirmed.volume, confirmed.muted)
+                    if self.monitorFeedbackRevision == revision {
+                        Self.showMonitorFeedback(level: confirmed.volume, muted: confirmed.muted,
+                                                 displayID: target.displayID)
+                    }
                 }
                 finishClick(applied: applied)
             }
@@ -359,12 +375,9 @@ final class PreciseVolumeRollerService: ObservableObject {
         let muted = prior?.muted ?? output.muted
         let settings = BrightnessService.shared.monitorVolumeKeySettings
         guard case let .step(direction) = action else { return }
-        let outputUID = mixer.currentOutputDeviceUID
-        monitorFeedbackRevision &+= 1
-        let revision = monitorFeedbackRevision
         // A raise from silence can trigger an unmute with its own DDC recovery.
         let preview: (volume: Double, muted: Bool?)?
-        if direction > 0, muted == true || volume == 0 {
+        if monitorMutePending?.target == target || (direction > 0 && (muted == true || volume == 0)) {
             preview = nil
             monitorFeedbackPreview = nil
         } else {
@@ -383,12 +396,17 @@ final class PreciseVolumeRollerService: ObservableObject {
             let confirmed = mixer.monitorOutput
             let applied = result == .applied && confirmed?.target == target
             defer { finishClick(applied: applied) }
+            if applied, let confirmed, self.monitorFeedbackConfirmed?.target == target,
+               self.monitorFeedbackConfirmed?.uid == outputUID {
+                self.monitorFeedbackConfirmed = (target, outputUID, confirmed.volume, confirmed.muted)
+            }
             guard self.monitorFeedbackRevision == revision else { return }
             self.monitorFeedbackPreview = nil
             guard let confirmed, confirmed.target == target else {
                 if preview != nil, confirmed == nil, result != .applied,
-                   outputUID != nil, mixer.currentOutputDeviceUID == outputUID {
-                    Self.showMonitorFeedback(level: output.volume, muted: output.muted,
+                   outputUID != nil, mixer.currentOutputDeviceUID == outputUID,
+                   let last = self.monitorFeedbackConfirmed, last.target == target, last.uid == outputUID {
+                    Self.showMonitorFeedback(level: last.volume, muted: last.muted,
                                              displayID: target.displayID)
                 }
                 return
