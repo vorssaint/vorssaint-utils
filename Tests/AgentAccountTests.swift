@@ -7,6 +7,8 @@ import Foundation
 final class AgentAccountTestSecrets: ClaudeSecretStore {
     private(set) var items: [String: String] = [:]
     private(set) var writes = 0
+    /// The longest value `write` takes, as `security` has one.
+    var room = Int.max
     /// Runs after each read, as Claude Code can change the item meanwhile.
     var afterRead: (() -> Void)?
 
@@ -21,9 +23,12 @@ final class AgentAccountTestSecrets: ClaudeSecretStore {
     }
 
     func write(_ value: String, service: String, account: String) throws {
+        guard value.utf8.count <= room else { throw ClaudeKeychainError(message: "too long") }
         writes += 1
         self[service, account] = value
     }
+
+    func capacity(service: String, account: String) -> Int { room }
 
     func delete(service: String, account: String) throws {
         self[service, account] = nil
@@ -181,10 +186,16 @@ enum AgentAccountTests {
         suite.expect((try? keychain.read(service: "Some Service", account: "me")) == value,
                      "only the newline the tool adds is taken off what it prints")
 
-        let long = String(repeating: "x", count: 3_000)
-        let storedLong: Void? = try? keychain.write(long, service: "Some Service", account: "me")
-        suite.expect(storedLong != nil && how() == "arguments" && (try? keychain.read(service: "Some Service", account: "me")) == long,
-                     "a value too long for one line of stdin still gets stored")
+        let full = String(repeating: "x", count: keychain.capacity(service: "Some Service", account: "me"))
+        let storedFull: Void? = try? keychain.write(full, service: "Some Service", account: "me")
+        let fullLine = ClaudeKeychain.addCommand(service: "Some Service", account: "me",
+                                                 hex: Data(full.utf8).map { String(format: "%02x", $0) }.joined())
+        suite.expect(storedFull != nil && fullLine.utf8.count <= ClaudeKeychain.maximumLine
+                        && (try? keychain.read(service: "Some Service", account: "me")) == full,
+                     "a value as long as the capacity fits on one line of stdin")
+        suite.expect(fails { try keychain.write(full + "x", service: "Some Service", account: "me") } && how() != "arguments"
+                        && (try? keychain.read(service: "Some Service", account: "me")) == full,
+                     "a longer value is refused, never passed among the arguments, and the item keeps what it had")
 
         let deleted: Void? = try? keychain.delete(service: "Some Service", account: "me")
         let again: Void? = try? keychain.delete(service: "Some Service", account: "me")

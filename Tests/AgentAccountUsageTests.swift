@@ -123,6 +123,13 @@ enum AgentAccountUsageTests {
                         && AgentAccountTests.json(refreshed.rotated)["mcpOAuth"] != nil,
                      "the new tokens come back to be stored, with everything else of the credential kept")
 
+        world.secrets.room = expired.count + ClaudeCodeLogin.refreshGrowth - 1
+        let cramped = fetch(expired, [tokenAnswer, usageAnswer])
+        world.secrets.room = .max
+        suite.expect(failure(cramped.limits) == .unavailable("the login is too long to be stored again after a refresh")
+                        && cramped.wire.requests.isEmpty && cramped.rotated == nil,
+                     "a login without room in the Keychain for its new tokens is not refreshed, so its refresh token is not spent")
+
         let dead = fetch(expired, [AgentHTTPResponse(status: 400, body: Data(#"{"error":"invalid_grant","error_description":"Refresh token not found"}"#.utf8))])
         suite.expect(failure(dead.limits) == .needsLogin && dead.rotated == nil && dead.wire.requests.count == 1,
                      "a refresh token the provider no longer knows means the login needs a new sign-in")

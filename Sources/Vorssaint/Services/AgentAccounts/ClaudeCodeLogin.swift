@@ -16,6 +16,9 @@ enum ClaudeCodeLogin {
     static let clientID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
     /// A token this close to its end is refreshed first, as Claude Code does.
     static let expiryMargin: TimeInterval = 5 * 60
+    /// How many bytes a refresh may add to a credential: new tokens of
+    /// another length and new scopes. Far more than they ever differ by.
+    static let refreshGrowth = 256
     /// Keys of the credential that belong to this Mac, not to an account: a
     /// swap keeps the live values, or every MCP server would sign out with it.
     static let machineKeys = ["mcpOAuth", "mcpOAuthClientConfig", "mcpXaaIdp", "mcpXaaIdpConfig", "pluginSecrets"]
@@ -442,13 +445,13 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
             rotated = current
         }
         if ClaudeCodeLogin.isExpired(current, now: now()) {
-            if active { current = try refreshLive(account.id, rotated: &rotated) } else { current = try refresh(current) }
+            if active { current = try refreshLive(account.id, rotated: &rotated) } else { current = try refresh(current, of: account.id) }
             rotated = current
         }
         var answer = try ask(current)
         // A copy's token can end before its time, as after a sign-in elsewhere.
         if answer.status == 401, !active, rotated == nil {
-            current = try refresh(current)
+            current = try refresh(current, of: account.id)
             rotated = current
             answer = try ask(current)
         }
@@ -474,11 +477,19 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
         return answer
     }
 
-    /// New tokens for a credential. The refresh token is used up by asking,
-    /// so whatever comes back has to be stored.
-    private func refresh(_ credential: Data) throws -> Data {
+    /// New tokens for the credential of login `id`. The refresh token is
+    /// used up by asking, so whatever comes back has to be stored: in the
+    /// login's copy, and in the live item when it is the live login. A
+    /// credential without room to grow in both is not refreshed at all.
+    private func refresh(_ credential: Data, of id: AgentAccount.ID) throws -> Data {
         guard let tokens = ClaudeCodeLogin.tokens(credential), !tokens.refresh.isEmpty else {
             throw AgentUsageFailure.needsLogin
+        }
+        // The copies sit in the same Keychain as the live login.
+        let room = min(secrets.capacity(service: ClaudeCodeLogin.service, account: account),
+                       secrets.capacity(service: ClaudeCredentialCopies.service, account: id))
+        guard credential.count + ClaudeCodeLogin.refreshGrowth <= room else {
+            throw AgentUsageFailure.unavailable("the login is too long to be stored again after a refresh")
         }
         var request = AgentHTTP.request(ClaudeCodeLogin.tokenURL)
         request.httpMethod = "POST"
@@ -507,7 +518,7 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
             throw AgentUsageFailure.unavailable("the live login changed")
         }
         guard ClaudeCodeLogin.isExpired(live.credential, now: now()) else { return live.credential }
-        let fresh = try refresh(live.credential)
+        let fresh = try refresh(live.credential, of: id)
         rotated = fresh
         do { try writeLive(fresh) } catch {
             throw AgentUsageFailure.unavailable("the refreshed login could not be stored: \(error)")

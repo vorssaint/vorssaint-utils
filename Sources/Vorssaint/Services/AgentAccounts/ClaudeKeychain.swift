@@ -8,7 +8,10 @@ import Foundation
 protocol ClaudeSecretStore {
     /// Nil when there is no such item.
     func read(service: String, account: String) throws -> String?
+    /// Fails, storing nothing, for a value longer than `capacity`.
     func write(_ value: String, service: String, account: String) throws
+    /// The longest value, in UTF-8 bytes, that `write` can store for an item.
+    func capacity(service: String, account: String) -> Int
     /// Deleting an item that is not there succeeds.
     func delete(service: String, account: String) throws
 }
@@ -50,19 +53,25 @@ struct ClaudeKeychain: ClaudeSecretStore {
         return Self.decoded(text)
     }
 
+    /// The value goes in on stdin only, where no other process can see it.
+    /// One that does not fit on a line is refused, never passed as an argument.
     func write(_ value: String, service: String, account: String) throws {
+        guard value.utf8.count <= capacity(service: service, account: account) else {
+            throw ClaudeKeychainError(message: "the value is too long for one line of stdin")
+        }
         let hex = Data(value.utf8).map { String(format: "%02x", $0) }.joined()
-        let line = Self.addCommand(service: service, account: account, hex: hex)
-        // Over stdin the secret never shows in the process list. A value too
-        // long for one line has no other way in than the arguments.
-        let result = line.utf8.count <= Self.maximumLine
-            ? try run(["-i"], input: Data(line.utf8))
-            : try run(["add-generic-password", "-U", "-a", account, "-s", service, "-X", hex])
+        let result = try run(["-i"], input: Data(Self.addCommand(service: service, account: account, hex: hex).utf8))
         // The interactive tool exits with 0 whatever its command returned, so
         // only reading the item back says that it was stored.
         guard result.status == 0, try read(service: service, account: account) == value else {
             throw ClaudeKeychainError(message: "add-generic-password did not store the item (\(result.status))")
         }
+    }
+
+    /// What is left of a line of stdin beside the command, at two hex
+    /// digits per byte.
+    func capacity(service: String, account: String) -> Int {
+        (Self.maximumLine - Self.addCommand(service: service, account: account, hex: "").utf8.count) / 2
     }
 
     func delete(service: String, account: String) throws {
