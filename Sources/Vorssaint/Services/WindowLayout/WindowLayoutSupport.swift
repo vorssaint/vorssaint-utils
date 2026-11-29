@@ -878,11 +878,16 @@ enum WindowLayoutGeometry {
         case .bottomRight:
             origin.x = targetRect.maxX - size.width
             origin.y = targetRect.minY
-        case .marginMaximize, .center, .decreaseSize, .increaseSize:
+        case .marginMaximize, .center:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.midY - size.height / 2
         case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen:
             break
+        case .decreaseSize, .increaseSize:
+            return CGRect(x: targetRect.midX - size.width / 2,
+                          y: targetRect.midY - size.height / 2,
+                          width: size.width,
+                          height: size.height).integral
         }
 
         if size.width <= visibleFrame.width {

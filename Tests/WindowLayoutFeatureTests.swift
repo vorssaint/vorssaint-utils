@@ -937,6 +937,21 @@ enum WindowLayoutFeatureTests {
                                                        visibleFrame: visibleFrame)
                == CGRect(x: 0, y: 270, width: 1440, height: 400),
                "middle third centers a larger window on its strip")
+        let hangingResizeWindow = CGRect(x: -60, y: 10, width: 520, height: 420)
+        let hangingResizeVisibleFrame = CGRect(x: 0, y: 40, width: 1000, height: 700)
+        let hangingResizeKeepsCenter = [WindowLayoutAction.decreaseSize, .increaseSize].allSatisfy { action in
+            let target = WindowLayoutGeometry.rect(for: action,
+                                                   current: hangingResizeWindow,
+                                                   visibleFrame: hangingResizeVisibleFrame)
+            let anchored = WindowLayoutGeometry.anchoredRect(for: action,
+                                                              targetRect: target,
+                                                              actualSize: target.size,
+                                                              visibleFrame: hangingResizeVisibleFrame)
+            return abs(anchored.midX - hangingResizeWindow.midX) <= 0.5
+                && abs(anchored.midY - hangingResizeWindow.midY) <= 0.5
+        }
+        suite.expect(hangingResizeKeepsCenter,
+                     "window resizing preserves the center when it hangs past the display edge and Dock")
         suite.expect(WindowLayoutGeometry.rect(for: .leftHalf, current: currentWindow, visibleFrame: visibleFrame,
                                          windowGap: 16)
                == CGRect(x: 0, y: 40, width: 712, height: 860),
