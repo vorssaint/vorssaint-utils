@@ -380,7 +380,6 @@ struct NotchView: View {
                         NotchUpdateControl(action: service.showUpdate, compact: true); pinMark
                     }
                     HStack(spacing: 6) { geminiControls; items.trailing; trailingSections(band); pinMark }
-                    HStack(spacing: 6) { geminiControls; items.trailing; trailingSections(band) }
                     HStack(spacing: 6) { items.trailing; trailingSections(band) }
                 }
             }
