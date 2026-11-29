@@ -64,6 +64,13 @@ enum ClaudeCodeLogin {
                       expiresAt: AgentLogParser.seconds(oauth["expiresAt"]))
     }
 
+    /// A credential Claude Code left signed out: no `claudeAiOauth`, or one
+    /// whose access token `claude auth logout` emptied.
+    static func isSignedOut(_ credential: [String: Any]) -> Bool {
+        guard let oauth = credential["claudeAiOauth"], !(oauth is NSNull) else { return true }
+        return (oauth as? [String: Any])?["accessToken"] as? String == ""
+    }
+
     static func isExpired(_ credential: Data, now: Date) -> Bool {
         guard let expires = tokens(credential)?.expiresAt else { return false }
         return now >= expires.addingTimeInterval(-expiryMargin)
@@ -349,11 +356,21 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
     /// Writes a file of the login; a test makes one fail to see the rest put back.
     var write: (Data, URL) throws -> Void = AgentLoginFiles.write
 
+    /// Signed out is no item, or one that keeps only this Mac's own keys. Any
+    /// other item whose tokens or owner cannot be read throws: a swap would
+    /// replace a login it does not understand.
     func readLive() throws -> AgentLiveLogin? {
-        guard let credential = try liveCredential(), ClaudeCodeLogin.tokens(credential) != nil,
+        guard let credential = try liveCredential() else { return nil }
+        guard let root = ClaudeCodeLogin.object(credential) else {
+            throw AgentLoginError.unreadable("the live credential is not a JSON object")
+        }
+        if ClaudeCodeLogin.isSignedOut(root) { return nil }
+        guard ClaudeCodeLogin.tokens(credential) != nil,
               let config = try? Data(contentsOf: ClaudeCodeLogin.configURL(home: home)),
               let identity = ClaudeCodeLogin.liveIdentity(in: config),
-              let who = ClaudeCodeLogin.identity(identity) else { return nil }
+              let who = ClaudeCodeLogin.identity(identity) else {
+            throw AgentLoginError.unreadable("the live login's tokens or owner could not be read")
+        }
         return AgentLiveLogin(id: who.id, provider: .claude, email: who.email, organization: who.organization,
                               identity: identity, credential: credential)
     }

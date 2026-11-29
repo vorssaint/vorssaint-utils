@@ -120,12 +120,16 @@ struct CodexLoginAdapter: AgentLoginAdapter {
     var limits: (_ codexHome: URL?) -> Result<AgentLimits, AgentCodexServer.Failure>
     var processes: () -> Int = CodexLogin.runningProcesses
 
+    /// Signed out is no `auth.json`. One that is there but names no login
+    /// that can be read throws, so a swap leaves its bytes as they are.
     func readLive() throws -> AgentLiveLogin? {
         let url = CodexLogin.authURL(home: home)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         guard let auth = try? Data(contentsOf: url) else { throw AgentLoginError.unreadable("auth.json could not be read") }
         if CodexLogin.isUnsupported(auth) { throw AgentLoginError.unsupported }
-        guard let who = CodexLogin.identity(auth) else { return nil }
+        guard let who = CodexLogin.identity(auth) else {
+            throw AgentLoginError.unreadable("auth.json holds no login that can be read")
+        }
         return AgentLiveLogin(id: who.id, provider: .codex, email: who.email, organization: who.plan,
                               identity: Data(), credential: auth)
     }

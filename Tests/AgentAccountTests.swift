@@ -388,10 +388,18 @@ enum AgentAccountTests {
         try? Data("not json".utf8).write(to: world.configURL)
         let writes = world.secrets.writes
         let unparseable = world.switcher.switch(to: "acct-a/org-a")
-        suite.expect(isNone { try world.adapter.readLive() } && unparseable == .failure(.copyUnavailable(".claude.json is not a JSON object"))
+        suite.expect(fails { try world.adapter.readLive() }
+                        && unparseable == .failure(.copyUnavailable("the live login's tokens or owner could not be read"))
                         && world.secrets.writes == writes,
-                     "a config file that cannot be read stops the swap before anything is written")
+                     "a config file that names nobody for the live tokens stops the swap before anything is written")
         world.signIn("b")
+
+        for garbled in ["not json", #"{"claudeAiOauth":{"token":"at-b"}}"#] {
+            world.live = garbled
+            suite.expect(fails { try world.adapter.readLive() } && world.switcher.switch(to: "acct-a/org-a") != .success(.switched)
+                            && world.live == garbled && world.secrets.writes == writes,
+                         "a live credential whose tokens cannot be read is not taken for signed out, and is left as it is")
+        }
 
         // Signed out: the item is left without tokens, as after `claude auth logout`.
         world.live = #"{"claudeAiOauth":{"accessToken":"","refreshToken":""},"mcpOAuth":{"kept":true}}"#
@@ -446,6 +454,12 @@ enum AgentAccountTests {
         var unsupported = false
         do { _ = try adapter.readLive() } catch AgentLoginError.unsupported { unsupported = true } catch {}
         suite.expect(unsupported, "an API key's login has no plan to swap and is told apart from signed out")
+        for broken in ["{not json", "", #"{"auth_mode":"chatgpt","tokens":{"id_token":"a.b"}}"#] {
+            try? Data(broken.utf8).write(to: CodexLogin.authURL(home: home))
+            var unreadable = false
+            do { _ = try adapter.readLive() } catch AgentLoginError.unreadable { unreadable = true } catch {}
+            suite.expect(unreadable, "an auth.json whose login cannot be read is told apart from signed out")
+        }
         suite.expect(CodexLogin.isCodex("/Users/someone/.nvm/versions/node/v24/lib/node_modules/@openai/codex/vendor/codex/codex")
                         && CodexLogin.isCodex("/opt/homebrew/bin/codex-aarch64-apple-darwin")
                         && !CodexLogin.isCodex("/usr/local/bin/node") && !CodexLogin.isCodex("/Applications/Codex.app/Contents/MacOS/Codex"),
@@ -491,5 +505,10 @@ enum AgentAccountTests {
         try? key.write(to: live)
         suite.expect(switcher.switch(to: "c0de-1") == .failure(.unsupported) && (try? Data(contentsOf: live)) == key,
                      "an API key's login is not replaced")
+        let odd = Data(#"{"auth_mode":"chatgpt","tokens":{"access_token":"at-3"}}"#.utf8)
+        try? odd.write(to: live)
+        suite.expect(switcher.switch(to: "c0de-1") == .failure(.copyUnavailable("auth.json holds no login that can be read"))
+                        && (try? Data(contentsOf: live)) == odd,
+                     "an auth.json whose login cannot be read is not replaced")
     }
 }
