@@ -1728,10 +1728,14 @@ final class NotchService: ObservableObject {
     /// A mirrored banner waits under the pointer, as the native one does, and
     /// a deliberate hover opens its whole message in place. With "Open on
     /// hover" off the hold is a no-op, so the banner still expires on its own.
-    private func holdNotification(_ id: UUID) {
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover) else { return }
+    /// Returns whether the pointer holds the banner instead of its timer.
+    @discardableResult
+    private func holdNotification(_ id: UUID) -> Bool {
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover) else { return false }
         noticeWork?.cancel(); noticeWork = nil
-        guard !noticeExpanded, !hoverState.suppressed else { return }
+        // An opened preview is already held under the pointer.
+        if noticeExpanded { return true }
+        guard !hoverState.suppressed else { return false }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.hoverWork = nil
@@ -1745,6 +1749,7 @@ final class NotchService: ObservableObject {
         hoverWork = work
         let delay = NotchSupport.sanitizedHoverDelay(UserDefaults.standard.double(forKey: DefaultsKey.notchHoverDelay))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        return true
     }
 
     /// Leaving closes an opened preview; a banner that was only held gets its
@@ -2363,11 +2368,12 @@ final class NotchService: ObservableObject {
         }
         if let mascotFrom { bridgeMascotIntoNotice(incoming, from: mascotFrom) }
         // A banner arriving under the pointer is held at once, whether the
-        // pointer was already inside or an opening was pending.
+        // pointer was already inside or an opening was pending. A hold that
+        // cannot take it, as with "Open on hover" off, leaves it its timer.
         if let id = incoming.notificationID, holdsNotification, windowHost?.containsHover(NSEvent.mouseLocation) == true {
             hoverWork?.cancel(); hoverWork = nil
             inside = true
-            holdNotification(id)
+            if !holdNotification(id) { scheduleNoticeDismissal(after: incoming.event.duration) }
         } else {
             scheduleNoticeDismissal(after: incoming.event.duration)
         }

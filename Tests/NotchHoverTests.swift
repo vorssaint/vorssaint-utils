@@ -1708,6 +1708,20 @@ enum NotchHoverTests {
         DispatchQueue.main.advance(0.2)
         expect(clickOnly.notice == nil, "and then expires without waiting for the pointer to leave")
 
+        let clickOnlyArrival = fixture(false)
+        UserDefaults.standard.enabled = false
+        clickOnlyArrival.hover(true)
+        expect(clickOnlyArrival.inside && clickOnlyArrival.openings == 0 && !clickOnlyArrival.noticeExpanded,
+               "precondition: the pointer rests on a click-only island")
+        expect(clickOnlyArrival.show(banner("Arriving under the pointer")),
+               "a banner arrives while the pointer is already over the island")
+        expect(clickOnlyArrival.noticeWork != nil && !clickOnlyArrival.noticeExpanded && clickOnlyArrival.hoverWork == nil,
+               "without opening on hover an arriving banner still gets its timer under the pointer")
+        DispatchQueue.main.advance(2.9)
+        expect(clickOnlyArrival.notice != nil, "the arriving banner keeps its full display time")
+        DispatchQueue.main.advance(0.2)
+        expect(clickOnlyArrival.notice == nil, "then expires under the pointer that never left")
+
         let preview = fixture(false)
         UserDefaults.standard.expands = false
         arrive(preview)
@@ -1920,5 +1934,8 @@ enum NotchHoverTests {
         expect(held.show(banner("ok")) && held.windowHost?.containsHover(NSEvent.mouseLocation) == true
                && held.noticeWork == nil,
                "a message arriving over a banner held near its end stays under the pointer")
+        DispatchQueue.main.advance(0.26)
+        expect(held.noticeExpanded && held.notice?.detail == "ok" && held.noticeWork == nil,
+               "a message arriving under a resting pointer opens in place and stays held there")
     }
 }
