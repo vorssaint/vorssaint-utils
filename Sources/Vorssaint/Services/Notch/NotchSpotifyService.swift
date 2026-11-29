@@ -136,7 +136,9 @@ final class NotchSpotifyService: ObservableObject {
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: NotchSpotifySupport.callbackPort)!)
         parameters.allowLocalEndpointReuse = true
         guard let listener = try? NWListener(using: parameters) else { return false }
-        listener.newConnectionHandler = { [weak self] connection in
+        // Bound to this listener, so a callback from an earlier sign-in cannot
+        // end or finish a newer one.
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
             connection.start(queue: .main)
             connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, _, _ in
                 let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
@@ -144,8 +146,8 @@ final class NotchSpotifyService: ObservableObject {
                 let response = NotchSpotifySupport.callbackResponse(
                     page: callback == .invalid ? nil : FeatureStrings.notchSpotify(L10n.shared.language).signedIn)
                 connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
-                Task { @MainActor [weak self] in
-                    guard let self, self.connection == .connecting else { return }
+                Task { @MainActor [weak self, weak listener] in
+                    guard let self, let listener, self.listener === listener, self.connection == .connecting else { return }
                     switch callback {
                     case .invalid: return // A favicon or a stray request; keep waiting.
                     case .denied: self.stopListener(); self.connection = self.tokens == nil ? .failed : .connected
@@ -156,10 +158,10 @@ final class NotchSpotifyService: ObservableObject {
                 }
             }
         }
-        listener.stateUpdateHandler = { [weak self] state in
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard case .failed = state else { return }
-            Task { @MainActor [weak self] in
-                guard let self, self.connection == .connecting else { return }
+            Task { @MainActor [weak self, weak listener] in
+                guard let self, let listener, self.listener === listener, self.connection == .connecting else { return }
                 self.stopListener()
                 self.connection = .failed
             }
