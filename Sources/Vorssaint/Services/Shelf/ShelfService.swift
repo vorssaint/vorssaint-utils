@@ -1319,6 +1319,14 @@ final class ShelfService: ObservableObject {
         removeItems(goneForever.map(\.id))
     }
 
+    /// A double click opens only the tile it landed on. Its first click may
+    /// already have added that tile to an existing selection, so that click
+    /// path stays scoped to the tile; the context menu keeps the
+    /// multi-selection through `fileURLsForActions`.
+    func fileURLs(opening item: Item) -> [URL] {
+        fileURLs(in: [item])
+    }
+
     /// File actions use the current multi-selection when the clicked tile is
     /// part of it; otherwise they stay scoped to that tile. Batches flatten to
     /// their leaves just like an external drag.
