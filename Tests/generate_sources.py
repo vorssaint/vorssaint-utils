@@ -1591,6 +1591,10 @@ def main():
           + availability_declaration("Sources/Vorssaint/UI/Settings/RadialMenuSettings.swift",
                                      "    private var availableQuickToggles:").replace("private var", "var", 1)
           + "}\n}\n")
+    write("BrowserPickerDefaultBrowserRuntime.swift", "import AppKit\nextension BrowserPickerDefaultBrowserTests {\n"
+          + declaration("Sources/Vorssaint/Services/BrowserPicker/BrowserPickerDefaultBrowser.swift",
+                        "enum BrowserPickerDefaultBrowser {")
+          + "}\n")
     write("OverlayPanelDeclaration.swift", "import AppKit\n"
           + declaration("Sources/Vorssaint/UI/OverlayPanel.swift", "class OverlayPanel:"))
     shelf = "Sources/Vorssaint/Services/Shelf/ShelfService.swift"

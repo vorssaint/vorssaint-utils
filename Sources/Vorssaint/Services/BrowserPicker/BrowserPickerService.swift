@@ -15,7 +15,11 @@ final class BrowserPickerService: ObservableObject {
     @Published private(set) var choices: [BrowserPickerChoice] = []
     /// Browsers whose profile list macOS kept from this app.
     @Published private(set) var withheldProfiles: [String] = []
+    /// Every web link comes here.
     @Published private(set) var isDefaultBrowser = false
+    /// Some web links come here: all of them, or the http or https ones left
+    /// by a declined confirmation or another app's change.
+    @Published private(set) var receivesLinks = false
     @Published private(set) var isChangingDefault = false
     /// The link the picker is asking about, and how many wait behind it.
     @Published private(set) var pendingURL: URL?
@@ -48,7 +52,7 @@ final class BrowserPickerService: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         rules = BrowserPickerRules.decode(defaults.data(forKey: DefaultsKey.browserPickerRules))
-        isDefaultBrowser = BrowserPickerDefaultBrowser.isThisApp
+        refreshDefaultState()
     }
 
     // MARK: Lifecycle
@@ -61,11 +65,13 @@ final class BrowserPickerService: ObservableObject {
         refreshDefaultState()
         guard !AppFeature.browserPicker.isAvailable else { return }
         dropPendingLinks()
-        if isDefaultBrowser { setDefaultBrowser(false) }
+        if receivesLinks { setDefaultBrowser(false) }
     }
 
     func refreshDefaultState() {
-        isDefaultBrowser = BrowserPickerDefaultBrowser.isThisApp
+        let owned = BrowserPickerDefaultBrowser.ownedSchemes
+        isDefaultBrowser = owned == BrowserPickerDefaultBrowser.schemes
+        receivesLinks = !owned.isEmpty
     }
 
     /// Asks macOS to send web links here, or back to the previous browser.
@@ -77,7 +83,7 @@ final class BrowserPickerService: ObservableObject {
             self.isChangingDefault = false
             self.refreshDefaultState()
             // The feature may have been uninstalled while macOS was asking.
-            if on, self.isDefaultBrowser, !AppFeature.browserPicker.isAvailable { self.setDefaultBrowser(false) }
+            if on, self.receivesLinks, !AppFeature.browserPicker.isAvailable { self.setDefaultBrowser(false) }
         }
         if on {
             BrowserPickerDefaultBrowser.makeThisAppDefault(defaults: defaults, completion: finish)
@@ -86,8 +92,12 @@ final class BrowserPickerService: ObservableObject {
         }
     }
 
+    /// Named after the https browser, which most links go to, unless this
+    /// app holds only http.
     var previousBrowserName: String? {
-        BrowserPickerDefaultBrowser.previousBrowser(defaults: defaults).map(BrowserPickerBrowsers.displayName(of:))
+        let scheme = BrowserPickerDefaultBrowser.ownedSchemes == ["http"] ? "http" : "https"
+        return BrowserPickerDefaultBrowser.previousBrowser(for: scheme, defaults: defaults)
+            .map(BrowserPickerBrowsers.displayName(of:))
     }
 
     /// Browsers come and go rarely, so the list is read again in the
@@ -133,7 +143,7 @@ final class BrowserPickerService: ObservableObject {
             if !restoreAskedForStrayLinks {
                 restoreAskedForStrayLinks = true
                 refreshDefaultState()
-                if isDefaultBrowser { setDefaultBrowser(false) }
+                if receivesLinks { setDefaultBrowser(false) }
             }
             return
         }
@@ -145,7 +155,8 @@ final class BrowserPickerService: ObservableObject {
     /// With the feature gone but this app still the default, links go to the
     /// browser that had them before rather than nowhere.
     private func passThrough(_ url: URL) {
-        guard let browser = BrowserPickerDefaultBrowser.previousBrowser(defaults: defaults) else { return }
+        let scheme = url.scheme?.lowercased() ?? "https"
+        guard let browser = BrowserPickerDefaultBrowser.previousBrowser(for: scheme, defaults: defaults) else { return }
         NSWorkspace.shared.open([url], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration())
     }
 

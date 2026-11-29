@@ -265,7 +265,7 @@ enum BrowserPickerTests {
         let exported = SettingsBackupSupport.exportKeys()
         suite.expect(exported.contains(DefaultsKey.browserPickerRules),
             "rules travel with a settings backup")
-        suite.expect(!exported.contains(DefaultsKey.browserPickerPreviousBrowser),
-            "the previous browser stays on this Mac")
+        suite.expect(!exported.contains(DefaultsKey.browserPickerPreviousBrowsers),
+            "the previous browsers stay on this Mac")
     }
 }

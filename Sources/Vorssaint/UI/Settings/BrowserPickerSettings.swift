@@ -85,12 +85,14 @@ struct BrowserPickerSettings: View {
             if service.isChangingDefault {
                 ProgressView().controlSize(.small)
             }
-            if service.isDefaultBrowser {
+            // With only http or only https here, both are offered.
+            if service.receivesLinks {
                 Button(String(format: strings.restoreFormat, service.previousBrowserName ?? "Safari")) {
                     service.setDefaultBrowser(false)
                 }
                 .disabled(service.isChangingDefault)
-            } else {
+            }
+            if !service.isDefaultBrowser {
                 Button(strings.makeDefault) { service.setDefaultBrowser(true) }
                     .buttonStyle(.borderedProminent)
                     .disabled(service.isChangingDefault)

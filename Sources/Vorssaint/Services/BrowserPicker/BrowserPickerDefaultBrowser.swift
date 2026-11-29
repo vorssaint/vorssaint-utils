@@ -4,28 +4,34 @@
 import AppKit
 
 /// Makes this app the system's web browser, so clicked links reach the picker,
-/// and gives the role back to the browser that had it before.
+/// and gives the role back to the browsers that had it before.
 ///
 /// macOS asks the person to confirm each change, so every call can end without
 /// the change; the state is always read back from the system, never assumed.
+/// http and https are separate roles: each remembers its own browser, and only
+/// a role this app still holds is given back.
 enum BrowserPickerDefaultBrowser {
     static let schemes = ["http", "https"]
-    private static let probe = URL(string: "https://example.com")!
 
-    /// The app macOS currently opens web links with.
-    static var currentHandler: URL? {
-        NSWorkspace.shared.urlForApplication(toOpen: probe)
+    /// The app macOS currently opens links of `scheme` with.
+    static func handler(for scheme: String) -> URL? {
+        NSWorkspace.shared.urlForApplication(toOpen: URL(string: "\(scheme)://example.com")!)
     }
 
-    static var isThisApp: Bool {
-        guard let handler = currentHandler else { return false }
-        return Bundle(url: handler)?.bundleIdentifier == Bundle.main.bundleIdentifier
+    /// The schemes whose links come to this app now.
+    static var ownedSchemes: [String] {
+        schemes.filter { isThisApp(handler(for: $0)) }
     }
 
-    /// The browser links go back to: the one that was default before this app
-    /// took over, while it is still installed, or Safari.
-    static func previousBrowser(defaults: UserDefaults = .standard) -> URL? {
-        if let bundleID = defaults.string(forKey: DefaultsKey.browserPickerPreviousBrowser),
+    private static func isThisApp(_ app: URL?) -> Bool {
+        guard let app else { return false }
+        return Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier
+    }
+
+    /// The browser `scheme` links go back to: the one that had them before this
+    /// app took over, while it is still installed, or Safari.
+    static func previousBrowser(for scheme: String, defaults: UserDefaults = .standard) -> URL? {
+        if let bundleID = remembered(defaults)[scheme],
            !BrowserPickerBrowsers.isVorssaint(bundleID),
            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
             return url
@@ -33,44 +39,54 @@ enum BrowserPickerDefaultBrowser {
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari")
     }
 
-    /// Remembers the current browser, then asks macOS to make this app the
-    /// default. `completion` runs on the main queue with the resulting state.
+    private static func remembered(_ defaults: UserDefaults) -> [String: String] {
+        defaults.dictionary(forKey: DefaultsKey.browserPickerPreviousBrowsers) as? [String: String] ?? [:]
+    }
+
+    /// Remembers each scheme's current browser, then asks macOS to make this
+    /// app the default. `completion` runs on the main queue, true once every
+    /// web link comes here.
     static func makeThisAppDefault(defaults: UserDefaults = .standard, completion: @escaping (Bool) -> Void) {
-        if let handler = currentHandler, let bundleID = Bundle(url: handler)?.bundleIdentifier,
-           !BrowserPickerBrowsers.isVorssaint(bundleID) {
-            defaults.set(bundleID, forKey: DefaultsKey.browserPickerPreviousBrowser)
+        var previous = remembered(defaults)
+        for scheme in schemes {
+            // A scheme this app already holds keeps the browser it had before.
+            guard let handler = handler(for: scheme), let bundleID = Bundle(url: handler)?.bundleIdentifier,
+                  !BrowserPickerBrowsers.isVorssaint(bundleID) else { continue }
+            previous[scheme] = bundleID
         }
-        setDefault(Bundle.main.bundleURL) { completion(isThisApp) }
+        defaults.set(previous, forKey: DefaultsKey.browserPickerPreviousBrowsers)
+        let thisApp = Bundle.main.bundleURL
+        apply(schemes.map { (scheme: $0, app: thisApp) }[...]) { completion(ownedSchemes == schemes) }
     }
 
-    /// Hands web links back to the previous browser. Does nothing when another
-    /// browser already took over in the meantime.
+    /// Gives each scheme this app still holds back to its own previous
+    /// browser. `completion` runs on the main queue, true once no web link
+    /// comes here.
     static func restorePrevious(defaults: UserDefaults = .standard, completion: @escaping (Bool) -> Void) {
-        guard isThisApp, let previous = previousBrowser(defaults: defaults) else {
-            completion(true)
-            return
+        let changes = ownedSchemes.compactMap { scheme in
+            previousBrowser(for: scheme, defaults: defaults).map { (scheme: scheme, app: $0) }
         }
-        setDefault(previous) { completion(!isThisApp) }
+        apply(changes[...]) { completion(ownedSchemes.isEmpty) }
     }
 
-    /// One scheme at a time: macOS shows its confirmation for the first and
-    /// may apply the answer to both, so the second is asked only if needed.
-    private static func setDefault(_ appURL: URL, schemes: ArraySlice<String> = ArraySlice(schemes),
-                                   completion: @escaping () -> Void) {
-        guard let scheme = schemes.first else {
+    /// One scheme at a time, each read again just before it is asked: macOS
+    /// may apply the first answer to both, and another app may change one
+    /// meanwhile. Only a move to or from this app is asked for, so a scheme
+    /// already here needs no question and one another app took is left alone.
+    private static func apply(_ changes: ArraySlice<(scheme: String, app: URL)>, completion: @escaping () -> Void) {
+        guard let change = changes.first else {
             DispatchQueue.main.async(execute: completion)
             return
         }
-        let current = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "\(scheme)://example.com")!)
-        guard current?.standardizedFileURL != appURL.standardizedFileURL else {
-            setDefault(appURL, schemes: schemes.dropFirst(), completion: completion)
+        guard isThisApp(handler(for: change.scheme)) != isThisApp(change.app) else {
+            apply(changes.dropFirst(), completion: completion)
             return
         }
-        NSWorkspace.shared.setDefaultApplication(at: appURL, toOpenURLsWithScheme: scheme) { error in
+        NSWorkspace.shared.setDefaultApplication(at: change.app, toOpenURLsWithScheme: change.scheme) { error in
             DispatchQueue.main.async {
                 // A declined confirmation leaves the rest alone too.
                 guard error == nil else { return completion() }
-                setDefault(appURL, schemes: schemes.dropFirst(), completion: completion)
+                apply(changes.dropFirst(), completion: completion)
             }
         }
     }
