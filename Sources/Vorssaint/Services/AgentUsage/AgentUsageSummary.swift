@@ -293,7 +293,7 @@ final class AgentUsageSummaryCache {
     }
 
     func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
-                  live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
+                  live: [AgentLiveSession], quiet: [AgentLiveSession] = [], plans: [AgentProvider: AgentPlan],
                   providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
         accumulatedRecords = 0
@@ -338,6 +338,8 @@ final class AgentUsageSummaryCache {
         result.limits = limits.filter { providers.contains($0.key) }
         result.plans = plans.filter { providers.contains($0.key) }
         result.live = live.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        result.quiet = quiet.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        result.providers = providers
         result.seen.formUnion(result.limits.keys)
         result.seen.formUnion(result.live.map(\.provider))
         var claude: [AgentUsageRecord] = []
