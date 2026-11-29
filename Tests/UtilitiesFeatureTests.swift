@@ -1691,9 +1691,8 @@ enum UtilitiesFeatureTests {
         final class BrowserFixture {
             struct WindowState {
                 var tabs: [String]
-                var index: Int = 0
+                var selectedIndex: Int = 0
                 var wraps: Bool = true
-                var ignorePrevious: Bool = false
             }
 
             var windows: [String: WindowState]
@@ -1714,7 +1713,7 @@ enum UtilitiesFeatureTests {
 
             func title(of window: String) -> String? {
                 guard let state = windows[window], !state.tabs.isEmpty else { return nil }
-                return state.tabs[state.index]
+                return state.tabs[state.selectedIndex]
             }
 
             func runScan(
@@ -1747,17 +1746,15 @@ enum UtilitiesFeatureTests {
                             switch direction {
                             case .next:
                                 if state.wraps {
-                                    state.index = (state.index + 1) % state.tabs.count
-                                } else if state.index + 1 < state.tabs.count {
-                                    state.index += 1
+                                    state.selectedIndex = (state.selectedIndex + 1) % state.tabs.count
+                                } else if state.selectedIndex + 1 < state.tabs.count {
+                                    state.selectedIndex += 1
                                 }
                             case .previous:
-                                if !state.ignorePrevious {
-                                    if state.wraps {
-                                        state.index = (state.index - 1 + state.tabs.count) % state.tabs.count
-                                    } else if state.index > 0 {
-                                        state.index -= 1
-                                    }
+                                if state.wraps {
+                                    state.selectedIndex = (state.selectedIndex - 1 + state.tabs.count) % state.tabs.count
+                                } else if state.selectedIndex > 0 {
+                                    state.selectedIndex -= 1
                                 }
                             }
                             self.windows[current] = state
@@ -1779,12 +1776,12 @@ enum UtilitiesFeatureTests {
             focused: "W1")
         let foundOutcome = foundSingle.runScan(trackTitle: "Midnight City")
         suite.expect(foundOutcome == .found
-                && foundSingle.windows["W1"]?.index == 2
+                && foundSingle.windows["W1"]?.selectedIndex == 2
                 && foundSingle.presses.map(\.direction) == [.next, .next]
                 && foundSingle.raises.isEmpty,
                "keyboard scan stops immediately on a matching later tab without rewinding")
 
-        // Multi-window match: starting window misses by wrapping, second window matches.
+        // Multi-window match: starting window misses (and rewinds to its original tab), second window matches.
         let foundSecond = BrowserFixture(
             order: ["W1", "W2"],
             windows: [
@@ -1795,12 +1792,168 @@ enum UtilitiesFeatureTests {
         let foundSecondOutcome = foundSecond.runScan(trackTitle: "Midnight City")
         suite.expect(foundSecondOutcome == .found
                 && foundSecond.focused == "W1"
-                && foundSecond.windows["W1"]?.index == 1
-                && foundSecond.windows["W2"]?.index == 0
-                && !foundSecond.presses.contains(where: { $0.direction == .previous }),
+                && foundSecond.windows["W1"]?.selectedIndex == 1
+                && foundSecond.windows["W2"]?.selectedIndex == 0
+                && foundSecond.presses.filter({ $0.window == "W1" && $0.direction == .previous }).isEmpty,
                "keyboard scan checks the starting front window first and stops on a match in another window")
 
-        // 2a. User leaves the browser mid-scan -> cancels immediately, zero further keystrokes, no restore.
+        // 2. Duplicate starting title mid-window -> rewinds exact 2 steps back to index 0 (not index 2).
+        let dupStartMid = BrowserFixture(
+            order: ["W1"],
+            windows: ["W1": .init(tabs: ["New Tab", "Docs", "New Tab", "Mail"], selectedIndex: 0)],
+            focused: "W1")
+        let dupStartMidOutcome = dupStartMid.runScan(trackTitle: "Midnight City")
+        suite.expect(dupStartMidOutcome == .missed
+                && dupStartMid.presses.map(\.direction) == [.next, .next, .previous, .previous]
+                && dupStartMid.windows["W1"]?.selectedIndex == 0,
+               "a duplicate starting title mid-window rewinds exact steps back to index 0 instead of stopping on the duplicate")
+
+        // 3a. 50-tab cap miss with repeated startTitle both mid-window and at the 50th tab -> lands on exact index 0.
+        var capRepeatedTabs = (0..<60).map { "Tab \($0)" }
+        capRepeatedTabs[0] = "Home"
+        capRepeatedTabs[50] = "Home"
+        let capRepeated = BrowserFixture(
+            order: ["W1"],
+            windows: ["W1": .init(tabs: capRepeatedTabs, selectedIndex: 0)],
+            focused: "W1")
+        capRepeated.onPress = { count, _, direction in
+            // Make an intermediate tab also share startTitle before rewind crosses it.
+            if direction == .next, count == RadialNowPlayingSupport.maximumCycledTabs {
+                capRepeated.windows["W1"]?.tabs[25] = "Home"
+            }
+        }
+        let capRepeatedOutcome = capRepeated.runScan(trackTitle: "Midnight City")
+        let capRepeatedNext = capRepeated.presses.filter { $0.direction == .next }.count
+        let capRepeatedPrev = capRepeated.presses.filter { $0.direction == .previous }.count
+        suite.expect(capRepeatedOutcome == .missed
+                && capRepeatedNext == RadialNowPlayingSupport.maximumCycledTabs
+                && capRepeatedPrev == RadialNowPlayingSupport.maximumCycledTabs
+                && capRepeated.windows["W1"]?.selectedIndex == 0,
+               "a 50-tab cap miss with repeated startTitle at tab 25 and tab 50 does not stop rewind early and returns to index 0")
+
+        // 3b. Non-zero starting index (index 1) when index 0 shares startTitle -> returns to exact index 1.
+        let nonZeroWrap = BrowserFixture(
+            order: ["W1"],
+            windows: ["W1": .init(tabs: ["Home", "Home", "Docs", "Mail", "Calendar"], selectedIndex: 1)],
+            focused: "W1")
+        let nonZeroWrapOutcome = nonZeroWrap.runScan(trackTitle: "Midnight City")
+        let nonZeroWrapNext = nonZeroWrap.presses.filter { $0.direction == .next }.count
+        let nonZeroWrapPrev = nonZeroWrap.presses.filter { $0.direction == .previous }.count
+        suite.expect(nonZeroWrapOutcome == .missed
+                && nonZeroWrapNext == 4
+                && nonZeroWrapPrev == 4
+                && nonZeroWrap.windows["W1"]?.selectedIndex == 1,
+               "starting on index 1 when index 0 shares its title rewinds exact steps back to index 1")
+
+        // 3c. Non-zero starting index hitting the 50-tab cap with repeated startTitle -> returns to exact index 1.
+        var nonZeroCapTabs = (0..<60).map { "Tab \($0)" }
+        nonZeroCapTabs[0] = "Home"
+        nonZeroCapTabs[1] = "Home"
+        nonZeroCapTabs[51] = "Home"
+        let nonZeroCap = BrowserFixture(
+            order: ["W1"],
+            windows: ["W1": .init(tabs: nonZeroCapTabs, selectedIndex: 1)],
+            focused: "W1")
+        nonZeroCap.onPress = { count, _, direction in
+            if direction == .next, count == RadialNowPlayingSupport.maximumCycledTabs {
+                nonZeroCap.windows["W1"]?.tabs[20] = "Home"
+            }
+        }
+        let nonZeroCapOutcome = nonZeroCap.runScan(trackTitle: "Midnight City")
+        suite.expect(nonZeroCapOutcome == .missed
+                && nonZeroCap.presses.filter({ $0.direction == .next }).count == RadialNowPlayingSupport.maximumCycledTabs
+                && nonZeroCap.presses.filter({ $0.direction == .previous }).count == RadialNowPlayingSupport.maximumCycledTabs
+                && nonZeroCap.windows["W1"]?.selectedIndex == 1,
+               "a 50-tab cap miss starting on index 1 with repeated titles rewinds back to exact index 1")
+
+        // 3d. Multi-window 50-tab cap miss restores the starting front window (not blindly windows.first).
+        let capMiss = BrowserFixture(
+            order: ["W1", "W2"],
+            windows: [
+                "W1": .init(tabs: ["W1-0", "W1-1"]),
+                "W2": .init(tabs: (0..<60).map { "W2-\($0)" }),
+            ],
+            focused: "W2")
+        let capMissOutcome = capMiss.runScan(trackTitle: "Midnight City")
+        let capW2Next = capMiss.presses.filter { $0.window == "W2" && $0.direction == .next }.count
+        let capW2Prev = capMiss.presses.filter { $0.window == "W2" && $0.direction == .previous }.count
+        suite.expect(capMissOutcome == .missed
+                && capW2Next == RadialNowPlayingSupport.maximumCycledTabs
+                && capW2Prev == RadialNowPlayingSupport.maximumCycledTabs
+                && capMiss.windows["W2"]?.selectedIndex == 0
+                && capMiss.windows["W1"]?.selectedIndex == 0
+                && capMiss.focused == "W2"
+                && capMiss.raises == ["W1", "W2"],
+               "hitting the 50-tab cap rewinds back to the starting tab and restores the original front window")
+
+        // 4a. Consecutive duplicate titles after advancing -> unchanged == 2 rewinds exact pressesSent back to index 0.
+        let consecutiveAfterDocs = BrowserFixture(
+            order: ["W1", "W2"],
+            windows: [
+                "W1": .init(tabs: ["Mail", "Notes"]),
+                "W2": .init(tabs: ["Docs", "New Tab", "New Tab", "New Tab"], selectedIndex: 0),
+            ],
+            focused: "W2")
+        let consecutiveAfterDocsOutcome = consecutiveAfterDocs.runScan(trackTitle: "Midnight City")
+        let dupW2Next = consecutiveAfterDocs.presses.filter { $0.window == "W2" && $0.direction == .next }.count
+        let dupW2Prev = consecutiveAfterDocs.presses.filter { $0.window == "W2" && $0.direction == .previous }.count
+        suite.expect(consecutiveAfterDocsOutcome == .missed
+                && dupW2Next == 3
+                && dupW2Prev == 3
+                && consecutiveAfterDocs.windows["W2"]?.selectedIndex == 0
+                && consecutiveAfterDocs.windows["W1"]?.selectedIndex == 0
+                && consecutiveAfterDocs.focused == "W2"
+                && consecutiveAfterDocs.raises == ["W1", "W2"],
+               "consecutive identical titles after advancing rewind all presses sent back to exact index 0 and restore the starting window")
+
+        // 4b. All consecutive identical titles from the start -> unchanged == 2 rewinds exact 2 presses back to index 0.
+        let allSameTitles = BrowserFixture(
+            order: ["W1"],
+            windows: ["W1": .init(tabs: ["New Tab", "New Tab", "New Tab"], selectedIndex: 0)],
+            focused: "W1")
+        let allSameOutcome = allSameTitles.runScan(trackTitle: "Midnight City")
+        suite.expect(allSameOutcome == .missed
+                && allSameTitles.presses.map(\.direction) == [.next, .next, .previous, .previous]
+                && allSameTitles.windows["W1"]?.selectedIndex == 0,
+               "windows with consecutive identical titles from tab 0 rewind exact presses back to index 0")
+
+        // 5. Natural 2-tab wrap -> rewinds exact 2 steps, lands back on index 0, restores starting window.
+        let twoTabWrap = BrowserFixture(
+            order: ["W1", "W2"],
+            windows: [
+                "W1": .init(tabs: ["Mail", "Notes"], selectedIndex: 0),
+                "W2": .init(tabs: ["Start", "Other"], selectedIndex: 0),
+            ],
+            focused: "W2")
+        let twoTabWrapOutcome = twoTabWrap.runScan(trackTitle: "Midnight City")
+        let twoTabW2Dirs = twoTabWrap.presses.filter { $0.window == "W2" }.map(\.direction)
+        let twoTabW1Dirs = twoTabWrap.presses.filter { $0.window == "W1" }.map(\.direction)
+        suite.expect(twoTabWrapOutcome == .missed
+                && twoTabW2Dirs == [.next, .next, .previous, .previous]
+                && twoTabW1Dirs == [.next, .next, .previous, .previous]
+                && twoTabWrap.windows["W2"]?.selectedIndex == 0
+                && twoTabWrap.windows["W1"]?.selectedIndex == 0
+                && twoTabWrap.focused == "W2"
+                && twoTabWrap.raises == ["W1", "W2"],
+               "a 2-tab natural wrap rewinds exact 2 steps to index 0 and restores the starting window")
+
+        // 6. 1-tab window -> stays at index 0 and restores starting window.
+        let singleTabWindow = BrowserFixture(
+            order: ["W1", "W2"],
+            windows: [
+                "W1": .init(tabs: ["Mail", "Notes"], selectedIndex: 0),
+                "W2": .init(tabs: ["Only"], selectedIndex: 0),
+            ],
+            focused: "W2")
+        let singleTabOutcome = singleTabWindow.runScan(trackTitle: "Midnight City")
+        suite.expect(singleTabOutcome == .missed
+                && singleTabWindow.windows["W2"]?.selectedIndex == 0
+                && singleTabWindow.windows["W1"]?.selectedIndex == 0
+                && singleTabWindow.focused == "W2"
+                && singleTabWindow.raises == ["W1", "W2"],
+               "a single-tab window stays at index 0 and restores the starting window on a miss")
+
+        // 7a. User leaves the browser mid-scan -> cancels immediately, zero further keystrokes, no restore.
         let leftApp = BrowserFixture(
             order: ["W1", "W2"],
             windows: [
@@ -1814,14 +1967,14 @@ enum UtilitiesFeatureTests {
         let leftAppOutcome = leftApp.runScan(trackTitle: "Midnight City")
         suite.expect(leftAppOutcome == .cancelled
                 && leftApp.presses.filter({ $0.window == "W1" }).count == 1
-                && !leftApp.presses.contains(where: { $0.direction == .previous })
+                && leftApp.presses.filter({ $0.window == "W1" && $0.direction == .previous }).isEmpty
                 && leftApp.raises == ["W1"],
                "switching away from the browser mid-scan cancels immediately with no rewind and no window restore")
 
-        // 2b. User leaves the browser while waiting for a title change -> aborts poll immediately.
+        // 7b. User leaves the browser while waiting for a title change -> aborts poll immediately.
         let leftDuringPoll = BrowserFixture(
             order: ["W1"],
-            windows: ["W1": .init(tabs: ["Only Tab"], wraps: false)],
+            windows: ["W1": .init(tabs: ["Only Tab"])],
             focused: "W1")
         leftDuringPoll.onPoll = { poll in
             if poll == 2 { leftDuringPoll.active = false }
@@ -1833,7 +1986,7 @@ enum UtilitiesFeatureTests {
                 && leftDuringPoll.raises.isEmpty,
                "leaving the browser during a title-change poll cancels on the next check without another keystroke")
 
-        // 2c. User leaves the browser mid-rewind -> stops rewinding immediately and does not restore.
+        // 7c. User leaves the browser mid-rewind -> stops rewinding immediately and does not restore.
         let leftDuringRewind = BrowserFixture(
             order: ["W1", "W2"],
             windows: [
@@ -1854,7 +2007,20 @@ enum UtilitiesFeatureTests {
                 && leftDuringRewind.raises == ["W1"],
                "leaving the browser mid-rewind cancels immediately with zero further rewind keys and no window restore")
 
-        // 3. User switches to a different browser window mid-scan -> cancels immediately, no further keys, no restore.
+        // 7d. User leaves the browser during a same-title rewind wait -> stops immediately with zero further keys.
+        let leftDuringSameTitleRewind = BrowserFixture(
+            order: ["W1"],
+            windows: ["W1": .init(tabs: ["Docs", "New Tab", "New Tab", "New Tab"], selectedIndex: 0)],
+            focused: "W1")
+        leftDuringSameTitleRewind.onPress = { _, _, direction in
+            if direction == .previous { leftDuringSameTitleRewind.active = false }
+        }
+        let leftSameTitleOutcome = leftDuringSameTitleRewind.runScan(trackTitle: "Midnight City")
+        suite.expect(leftSameTitleOutcome == .cancelled
+                && leftDuringSameTitleRewind.presses.filter({ $0.direction == .previous }).count == 1,
+               "leaving the browser during a same-title rewind cancels immediately with zero further keystrokes")
+
+        // 8. User switches to a different browser window mid-scan -> cancels immediately, no further keys, no restore.
         let switchedWindow = BrowserFixture(
             order: ["W1", "W2", "W3"],
             windows: [
@@ -1870,99 +2036,24 @@ enum UtilitiesFeatureTests {
         suite.expect(switchedWindowOutcome == .cancelled
                 && switchedWindow.presses.filter({ $0.window == "W1" }).count == 1
                 && switchedWindow.presses.filter({ $0.window == "W3" }).isEmpty
-                && !switchedWindow.presses.contains(where: { $0.direction == .previous })
+                && switchedWindow.presses.filter({ $0.window == "W1" && $0.direction == .previous }).isEmpty
                 && switchedWindow.focused == "W3"
                 && switchedWindow.raises == ["W1"],
                "switching to another browser window mid-scan cancels immediately and respects the user's chosen window")
 
-        // 4. Miss hitting the 50-tab cap -> rewinds back to starting tab and restores starting front window.
-        let capMiss = BrowserFixture(
-            order: ["W1", "W2"],
-            windows: [
-                "W1": .init(tabs: ["W1-0", "W1-1"]),
-                "W2": .init(tabs: (0..<60).map { "W2-\($0)" }),
-            ],
-            focused: "W2")
-        let capMissOutcome = capMiss.runScan(trackTitle: "Midnight City")
-        let capW2Next = capMiss.presses.filter { $0.window == "W2" && $0.direction == .next }.count
-        let capW2Prev = capMiss.presses.filter { $0.window == "W2" && $0.direction == .previous }.count
-        suite.expect(capMissOutcome == .missed
-                && capW2Next == RadialNowPlayingSupport.maximumCycledTabs
-                && capW2Prev == RadialNowPlayingSupport.maximumCycledTabs
-                && capMiss.windows["W2"]?.index == 0
-                && capMiss.windows["W1"]?.index == 0
-                && capMiss.focused == "W2"
-                && capMiss.raises == ["W1", "W2"],
-               "hitting the 50-tab cap rewinds back to the starting tab and restores the original front window")
-
-        // 5a. Miss hitting unchanged-title bailout after advancing -> rewinds to starting tab and restores window.
-        let unchangedMiss = BrowserFixture(
-            order: ["W1", "W2"],
-            windows: [
-                "W1": .init(tabs: ["Mail", "Notes"]),
-                "W2": .init(tabs: ["Docs", "Inbox", "Calendar"], wraps: false),
-            ],
-            focused: "W2")
-        let unchangedOutcome = unchangedMiss.runScan(trackTitle: "Midnight City")
-        let unchangedW2Next = unchangedMiss.presses.filter { $0.window == "W2" && $0.direction == .next }.count
-        let unchangedW2Prev = unchangedMiss.presses.filter { $0.window == "W2" && $0.direction == .previous }.count
-        suite.expect(unchangedOutcome == .missed
-                && unchangedW2Next == 4
-                && unchangedW2Prev == 2
-                && unchangedMiss.windows["W2"]?.index == 0
-                && unchangedMiss.windows["W1"]?.index == 0
-                && unchangedMiss.focused == "W2"
-                && unchangedMiss.raises == ["W1", "W2"],
-               "bailing out after two unchanged titles rewinds the exact steps taken and restores the starting window")
-
-        // 5b. Rewind stops early when the window stops changing titles on Control-Page Up too.
-        let stuckRewind = BrowserFixture(
-            order: ["W1"],
-            windows: ["W1": .init(tabs: (0..<12).map { "Tab \($0)" }, wraps: false, ignorePrevious: true)],
-            focused: "W1")
-        let stuckRewindOutcome = stuckRewind.runScan(trackTitle: "Midnight City", maximumTabs: 8)
-        let stuckPrevCount = stuckRewind.presses.filter { $0.direction == .previous }.count
-        suite.expect(stuckRewindOutcome == .missed && stuckPrevCount == 2,
-               "rewind stops early when Control-Page Up produces no title change")
-
-        // 6. Miss wrapping naturally back to starting tab -> does not over-rewind, restores starting window.
-        let wrapMiss = BrowserFixture(
-            order: ["W1", "W2"],
-            windows: [
-                "W1": .init(tabs: ["Mail", "Notes"]),
-                "W2": .init(tabs: ["Docs", "Inbox", "Calendar"]),
-            ],
-            focused: "W2")
-        let wrapOutcome = wrapMiss.runScan(trackTitle: "Midnight City")
-        suite.expect(wrapOutcome == .missed
-                && !wrapMiss.presses.contains(where: { $0.direction == .previous })
-                && wrapMiss.windows["W2"]?.index == 0
-                && wrapMiss.windows["W1"]?.index == 0
-                && wrapMiss.focused == "W2"
-                && wrapMiss.raises == ["W1", "W2"],
-               "wrapping naturally back to the first tab sends no rewind keystrokes and still restores the starting window")
-
-        // Single-tab window that never changes title sends no rewind keystrokes.
-        let singleTabMiss = BrowserFixture(
-            order: ["W1"],
-            windows: ["W1": .init(tabs: ["Only Tab"], wraps: false)],
-            focused: "W1")
-        let singleTabOutcome = singleTabMiss.runScan(trackTitle: "Midnight City")
-        suite.expect(singleTabOutcome == .missed
-                && singleTabMiss.presses.map(\.direction) == [.next, .next]
-                && singleTabMiss.raises.isEmpty,
-               "a single-tab window bails out after two unchanged presses without rewinding")
-
-        // Duplicate adjacent tab titles in the middle still rewind all the way back to the starting tab.
+        // Duplicate adjacent tab titles in the middle still rewind all the way back to index 0 on a cap miss.
         let duplicateMid = BrowserFixture(
             order: ["W1"],
-            windows: ["W1": .init(tabs: ["Start", "New Tab", "New Tab", "Other", "More", "End"])],
+            windows: ["W1": .init(tabs: ["Start", "New Tab", "New Tab", "Other", "More", "End"], selectedIndex: 0)],
             focused: "W1")
         let duplicateMidOutcome = duplicateMid.runScan(trackTitle: "Midnight City", maximumTabs: 5)
-        suite.expect(duplicateMidOutcome == .missed && duplicateMid.windows["W1"]?.index == 0,
-               "adjacent tabs sharing a title still rewind cleanly back to the starting tab on a cap miss")
+        suite.expect(duplicateMidOutcome == .missed
+                && duplicateMid.presses.filter({ $0.direction == .next }).count == 5
+                && duplicateMid.presses.filter({ $0.direction == .previous }).count == 5
+                && duplicateMid.windows["W1"]?.selectedIndex == 0,
+               "adjacent tabs sharing a title still rewind cleanly back to index 0 on a cap miss")
 
-        // 7. Superseding scan cancels the previous scan via TabScanGate.
+        // 9. Superseding scan cancels the previous scan via TabScanGate.
         let gate = RadialNowPlayingSupport.TabScanGate()
         let firstToken = gate.begin()
         var secondToken: UInt64?
@@ -1991,7 +2082,7 @@ enum UtilitiesFeatureTests {
         let secondOutcome = secondFixture.runScan(
             trackTitle: "Another Track",
             isCurrent: { secondToken.map(gate.isCurrent) ?? false })
-        suite.expect(secondOutcome == .found && secondFixture.windows["W1"]?.index == 1,
+        suite.expect(secondOutcome == .found && secondFixture.windows["W1"]?.selectedIndex == 1,
                "the superseding scan proceeds normally under its own generation token")
 
         // Unmatchable short track titles send zero keystrokes.

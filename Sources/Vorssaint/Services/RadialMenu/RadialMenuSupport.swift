@@ -682,8 +682,9 @@ enum RadialNowPlayingSupport {
     /// Steps through a Firefox-family browser's windows with Control-Page Down
     /// when its tab bar is hidden from Accessibility. Cancels immediately if
     /// the user switches apps/windows or a newer request supersedes the scan;
-    /// rewinds back to the starting tab and restores the starting front window
-    /// when every window misses.
+    /// rewinds every step sent so repeated tab titles still land back on the
+    /// original tab, and restores the starting front window when every window
+    /// misses.
     @discardableResult
     static func scanWindowsByKeyboard<Window: Equatable>(
         windows: [Window],
@@ -718,23 +719,34 @@ enum RadialNowPlayingSupport {
             return .unchanged
         }
 
-        func rewind(window: Window, to startTitle: String, currentTitle: String, stepsTaken: Int) -> TabScanOutcome {
-            guard stepsTaken > 0, currentTitle != startTitle else { return .missed }
-            var current = currentTitle
-            var unchanged = 0
-            for _ in 0..<stepsTaken {
+        /// Rewinds the exact number of forward presses sent. Titles alone
+        /// cannot prove restoration when another tab shares `startTitle`, so
+        /// rewind never exits early on title equality or an unchanged poll.
+        func rewind(window: Window, visitedTitles: [String]) -> TabScanOutcome {
+            guard visitedTitles.count > 1 else { return .missed }
+            var current = visitedTitles[visitedTitles.count - 1]
+            for step in stride(from: visitedTitles.count - 2, through: 0, by: -1) {
                 guard canContinue(expecting: window) else { return .cancelled }
                 pressTab(.previous)
-                switch waitForTitleChange(of: window, from: current) {
-                case .cancelled:
-                    return .cancelled
-                case .unchanged:
-                    unchanged += 1
-                    if unchanged == 2 { return .missed }
-                case .changed(let previous):
-                    unchanged = 0
-                    current = previous
-                    if current == startTitle { return .missed }
+                let expected = visitedTitles[step]
+                if expected != current {
+                    switch waitForTitleChange(of: window, from: current) {
+                    case .cancelled:
+                        return .cancelled
+                    case .changed(let title):
+                        current = title
+                    case .unchanged:
+                        break
+                    }
+                } else {
+                    for _ in 0..<2 {
+                        sleepBetweenPolls()
+                        guard canContinue(expecting: window) else { return .cancelled }
+                        if let title = windowTitle(window), title != current {
+                            current = title
+                            break
+                        }
+                    }
                 }
             }
             return .missed
@@ -744,8 +756,8 @@ enum RadialNowPlayingSupport {
             guard canContinue(expecting: window) else { return .cancelled }
             guard let start = windowTitle(window) else { return .missed }
             if playingTabIndex(tabTitles: [start], trackTitle: trackTitle) != nil { return .found }
+            var visitedTitles = [start]
             var current = start
-            var stepsTaken = 0
             var unchanged = 0
             for _ in 0..<maximumTabs {
                 guard canContinue(expecting: window) else { return .cancelled }
@@ -754,25 +766,26 @@ enum RadialNowPlayingSupport {
                 case .cancelled:
                     return .cancelled
                 case .unchanged:
+                    visitedTitles.append(current)
                     unchanged += 1
                     if unchanged == 2 {
-                        return rewind(window: window, to: start, currentTitle: current, stepsTaken: stepsTaken)
+                        return rewind(window: window, visitedTitles: visitedTitles)
                     }
                 case .changed(let next):
-                    stepsTaken += unchanged + 1
+                    visitedTitles.append(next)
                     unchanged = 0
                     current = next
                     switch tabCycleStep(startTitle: start, currentTitle: current, trackTitle: trackTitle) {
                     case .found:
                         return .found
                     case .wrapped:
-                        return .missed
+                        return rewind(window: window, visitedTitles: visitedTitles)
                     case .next:
                         continue
                     }
                 }
             }
-            return rewind(window: window, to: start, currentTitle: current, stepsTaken: stepsTaken)
+            return rewind(window: window, visitedTitles: visitedTitles)
         }
 
         guard isCurrent(), isAppActive() else { return .cancelled }
