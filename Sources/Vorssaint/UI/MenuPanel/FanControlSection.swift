@@ -99,8 +99,7 @@ struct FanControlCardContent: View {
         VStack(alignment: .leading, spacing: 10) {
             statusHeader
 
-            if !fallbackFanSpeeds.isEmpty,
-               snapshot.fans.isEmpty || error == .helperUnavailable {
+            if showsFallbackSpeeds {
                 fallbackFanRows
             } else if !snapshot.fans.isEmpty {
                 fanRows
@@ -224,7 +223,7 @@ struct FanControlCardContent: View {
             SpinningIcon(
                 systemName: cooling ? "fanblades.fill" : "fanblades",
                 color: cooling ? .systemCyan : .secondaryLabelColor,
-                revolutionsPerSecond: FanControlPolicy.iconRevolutionsPerSecond(fans: snapshot.fans)
+                revolutionsPerSecond: iconRevolutionsPerSecond
             )
             .frame(width: 24, height: 22)
 
@@ -247,6 +246,24 @@ struct FanControlCardContent: View {
             Spacer()
             if isWorking { ProgressView().controlSize(.small) }
         }
+    }
+
+    /// The fan rows show live speeds read without the helper when it has no
+    /// fans to report or the connection to it is lost.
+    private var showsFallbackSpeeds: Bool {
+        !fallbackFanSpeeds.isEmpty && (snapshot.fans.isEmpty || error == .helperUnavailable)
+    }
+
+    /// The icon follows the same reading as the fan rows. A lost helper leaves
+    /// its last sample in place; without a live reading the icon stands still
+    /// rather than keep the old pace.
+    var iconRevolutionsPerSecond: Double {
+        if showsFallbackSpeeds {
+            return FanControlPolicy.iconRevolutionsPerSecond(fallbackSpeeds: fallbackFanSpeeds,
+                                                             maxima: snapshot.fans)
+        }
+        guard error != .helperUnavailable else { return 0 }
+        return FanControlPolicy.iconRevolutionsPerSecond(fans: snapshot.fans)
     }
 
     private var fanRows: some View {

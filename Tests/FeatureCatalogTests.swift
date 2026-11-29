@@ -1077,6 +1077,13 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.iconRevolutionsPerSecond(fans: [fan(0, actual: .nan),
                                                                     fan(1, actual: 6_000)]) == 2,
                "the fan icon caps at full speed and ignores readings that cannot be measured")
+        let maxima = [fan(0, actual: 2_000), fan(1, actual: 2_000)]
+        suite.expect(FanControlPolicy.iconRevolutionsPerSecond(fallbackSpeeds: [3_000, 0], maxima: maxima) == 0.5
+                && FanControlPolicy.iconRevolutionsPerSecond(fallbackSpeeds: [0, 0], maxima: maxima) == 0
+                && FanControlPolicy.iconRevolutionsPerSecond(fallbackSpeeds: [3_000, 6_000],
+                                                             maxima: [fan(1, actual: 0)]) == 2
+                && FanControlPolicy.iconRevolutionsPerSecond(fallbackSpeeds: [3_000], maxima: []) == 0,
+               "live fan speeds pair with each fan's known maximum, and a speed with no known maximum sets no pace")
         let coolingTemperature = [
             FanControlTemperatureReading(source: .hottestSoC, celsius: 59),
         ]

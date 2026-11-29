@@ -346,10 +346,26 @@ enum FanControlPolicy {
     /// The card's fan icon follows the fans' measured share of their maximum
     /// speed: still at 0 RPM, and two turns a second at full speed.
     static func iconRevolutionsPerSecond(fans: [FanControlFanReading]) -> Double {
-        let shares = fans.compactMap { fan -> Double? in
-            guard validReading(fan.actualRPM), fan.maximumRPM.isFinite,
-                  fan.maximumRPM > 0 else { return nil }
-            return min(1, fan.actualRPM / fan.maximumRPM)
+        iconRevolutionsPerSecond(readings: fans.map { ($0.actualRPM, $0.maximumRPM) })
+    }
+
+    /// Live speeds read without the helper carry no maxima. A fan's maximum
+    /// belongs to the hardware, so the helper's last report for that fan still
+    /// applies; a speed without one cannot set a pace and is left out.
+    static func iconRevolutionsPerSecond(fallbackSpeeds: [Double],
+                                         maxima fans: [FanControlFanReading]) -> Double {
+        let maxima = Dictionary(fans.map { ($0.index, $0.maximumRPM) },
+                                uniquingKeysWith: { first, _ in first })
+        return iconRevolutionsPerSecond(readings: fallbackSpeeds.enumerated().compactMap { index, speed in
+            maxima[index].map { (speed, $0) }
+        })
+    }
+
+    private static func iconRevolutionsPerSecond(readings: [(actual: Double, maximum: Double)]) -> Double {
+        let shares = readings.compactMap { reading -> Double? in
+            guard validReading(reading.actual), reading.maximum.isFinite,
+                  reading.maximum > 0 else { return nil }
+            return min(1, reading.actual / reading.maximum)
         }
         guard !shares.isEmpty else { return 0 }
         return iconMaximumRevolutionsPerSecond * shares.reduce(0, +) / Double(shares.count)
