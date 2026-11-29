@@ -53,5 +53,9 @@ enum AntigravityQuotaTests {
                         && NotchAgentSupport.tiles(cards: [.live], providers: [], antigravityQuota: true).isEmpty
                         && !NotchAgentSupport.tiles(cards: cards, providers: [.cursor]).contains(quotaTile),
                      "the opt-in Gemini card is visible on its own and follows the Limits card setting")
+        suite.expect(NotchAgentSupport.keepsSource(agentsOn: 0, antigravityQuota: true)
+                        && !NotchAgentSupport.keepsSource(agentsOn: 0, antigravityQuota: false)
+                        && NotchAgentSupport.keepsSource(agentsOn: 1, antigravityQuota: false),
+                     "the last agent can go while the Gemini card is on, and the card stays on while it is the only source")
     }
 }
