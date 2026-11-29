@@ -1064,6 +1064,14 @@ enum PointerInputFeatureTests {
             targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),
                "hover leaves the active app alone when its focused window cannot be read")
+        suite.expect(FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: nil, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, targetAppIsFinder: true),
+               "hover leaves the desktop for a Finder window")
+        suite.expect(!FocusFollowsMouseSupport.shouldActivate(
+            targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
+            focusedWindowSharesRoot: false, targetAppIsFrontmost: true, targetAppIsFinder: true),
+               "hover does not reactivate Finder's focused window")
         suite.expect(!FocusFollowsMouseSupport.shouldActivate(
             targetWindowID: 42, focusedWindowID: 42, focusedWindowBlocksTarget: false,
             focusedWindowSharesRoot: false, targetAppIsFrontmost: true),

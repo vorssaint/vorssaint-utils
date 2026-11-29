@@ -182,12 +182,14 @@ final class FocusFollowsMouseService {
                     self.finishEvaluation(evaluation, succeeded: false)
                     return
                 }
+                let targetAppIsFinder = app.bundleIdentifier == Defaults.finderBundleIdentifier
                 guard FocusFollowsMouseSupport.shouldActivate(
                     targetWindowID: target.windowID,
                     focusedWindowID: target.focusedWindowID,
                     focusedWindowBlocksTarget: target.focusedWindowBlocksTarget,
                     focusedWindowSharesRoot: target.focusedWindowSharesRoot,
-                    targetAppIsFrontmost: targetAppIsFrontmost) else {
+                    targetAppIsFrontmost: targetAppIsFrontmost,
+                    targetAppIsFinder: targetAppIsFinder) else {
                     self.finishEvaluation(evaluation, succeeded: true)
                     return
                 }
@@ -204,7 +206,9 @@ final class FocusFollowsMouseService {
                     let activation = WindowActivator.supersedePendingActivations(for: target.processID)
                     SpaceWindowBridge.focusWithoutRaise(
                         target.windowID, ownerPID: target.processID,
-                        replacing: targetAppIsFrontmost ? target.focusedWindowID : nil,
+                        replacing: targetAppIsFrontmost
+                            ? (target.focusedWindowID ?? (targetAppIsFinder ? Self.finderDesktopWindow(at: evaluation.point, ownerPID: target.processID) : nil))
+                            : nil,
                         while: { isCurrent() && WindowActivator.isCurrentActivation(activation) },
                         completion: { [weak self] succeeded in
                             self?.finishEvaluation(evaluation, succeeded: succeeded)
@@ -225,6 +229,22 @@ final class FocusFollowsMouseService {
     /// receives just the ID and never needs a system-wide Accessibility query.
     static func receivingWindow(at axPoint: CGPoint) -> CGWindowID? {
         WindowServerSupport.receivingWindow(at: axPoint)
+    }
+
+    private static func finderDesktopWindow(at point: CGPoint, ownerPID: pid_t) -> CGWindowID? {
+        guard let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        let desktopLevel = Int(CGWindowLevelForKey(.desktopIconWindow))
+        for info in list where (info[kCGWindowOwnerPID as String] as? pid_t) == ownerPID
+            && (info[kCGWindowLayer as String] as? Int) == desktopLevel {
+            guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds),
+                  frame.contains(point),
+                  let number = info[kCGWindowNumber as String] as? CGWindowID
+            else { continue }
+            return number
+        }
+        return nil
     }
 
     private func target(at point: CGPoint, processID: pid_t) -> Target? {

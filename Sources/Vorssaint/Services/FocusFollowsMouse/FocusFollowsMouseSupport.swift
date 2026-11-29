@@ -53,11 +53,12 @@ enum FocusFollowsMouseSupport {
                                focusedWindowID: CGWindowID?,
                                focusedWindowBlocksTarget: Bool,
                                focusedWindowSharesRoot: Bool,
-                               targetAppIsFrontmost: Bool) -> Bool {
+                               targetAppIsFrontmost: Bool,
+                               targetAppIsFinder: Bool = false) -> Bool {
         guard targetAppIsFrontmost else { return true }
         // Games may not expose focus through Accessibility. Reasserting it can
         // release their captured pointer, so require a known different window.
-        guard let focusedWindowID else { return false }
+        guard let focusedWindowID else { return targetAppIsFinder }
         // A sheet or a modal window keeps focus and macOS hands it straight
         // back, so asking for the window it blocks only flickers. A list of
         // suggestions or a popover belongs to the window it hangs from, and
