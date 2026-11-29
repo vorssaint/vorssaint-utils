@@ -779,10 +779,6 @@ final class ClipboardHistoryService: ObservableObject {
                 return
             }
             guard !source.excluded, let content = result.content else { return }
-            if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
-               let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
-                NSSound(named: sound)?.play()
-            }
             // A copy out of the history's own panel, such as text selected in
             // the preview, is of an entry already there, and its app stays.
             let keepsSource = source.fromHistoryPanel
@@ -1029,6 +1025,12 @@ final class ClipboardHistoryService: ObservableObject {
         }
         latestPasteboardEntry = entry
         capturedEntry.send(entry)
+        // Only a copy history accepted sounds: filtered, empty, ignored and
+        // temporary writes return before here, and a restore only touches.
+        if UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryCopySound),
+           let sound = UserDefaults.standard.string(forKey: DefaultsKey.clipboardHistoryCopySoundName) {
+            NSSound(named: sound)?.play()
+        }
     }
 
     private func normalizeEntryOrder() {

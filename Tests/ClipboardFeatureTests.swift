@@ -1666,12 +1666,30 @@ enum ClipboardPreviewContract {
             struct Preferences {
                 var skipSensitive = Defaults.registeredDefaults[
                     DefaultsKey.clipboardHistoryFilterSensitiveText] as? Bool ?? true
+                var copySound = false
+                var copySoundName = "Glass"
                 func bool(forKey key: String) -> Bool {
-                    key == DefaultsKey.clipboardHistoryFilterSensitiveText && skipSensitive
+                    switch key {
+                    case DefaultsKey.clipboardHistoryFilterSensitiveText: return skipSensitive
+                    case DefaultsKey.clipboardHistoryCopySound: return copySound
+                    default: return false
+                    }
                 }
-                func string(forKey key: String) -> String? { nil }
+                func string(forKey key: String) -> String? {
+                    key == DefaultsKey.clipboardHistoryCopySoundName ? copySoundName : nil
+                }
             }
             static var standard = Preferences()
+        }
+        /// Records the sounds a capture would play instead of playing them.
+        final class NSSound {
+            static var played: [String] = []
+            private let name: String
+            init?(named name: String) { self.name = name }
+            @discardableResult func play() -> Bool {
+                Self.played.append(name)
+                return true
+            }
         }
         let capturedEntry = PassthroughSubject<ClipboardHistoryEntry, Never>()
         func looksSensitive(_ text: String) -> Bool {

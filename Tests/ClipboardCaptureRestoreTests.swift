@@ -65,6 +65,8 @@ enum ClipboardCaptureRestoreTests {
         defer {
             board.releaseGlobally()
             Fixture.UserDefaults.standard.skipSensitive = false
+            Fixture.UserDefaults.standard.copySound = false
+            Fixture.NSSound.played = []
             Fixture.Lane.shared.pending = nil
             Fixture.Lane.shared.defersDelivery = false
         }
@@ -179,6 +181,45 @@ enum ClipboardCaptureRestoreTests {
             suite.expect(notices == 2 && service.latestPasteboardEntry?.text == "A",
                          "a restore after history \(boundary) is handled as a fresh copy")
         }
+
+        // The copy sound marks a copy history actually saved, nothing else.
+        Fixture.NSSound.played = []
+        let silent = start()
+        copy("Unheard", to: silent)
+        suite.expect(silent.entries.map(\.text) == ["Unheard"] && Fixture.NSSound.played.isEmpty,
+                     "a saved copy is silent while the copy sound is off")
+        let sounding = start()
+        Fixture.UserDefaults.standard.copySound = true
+        Fixture.UserDefaults.standard.copySoundName = "Tink"
+        defer { Fixture.UserDefaults.standard.copySound = false }
+        copy("A", to: sounding)
+        suite.expect(Fixture.NSSound.played == ["Tink"],
+                     "an accepted copy plays the chosen sound once")
+        copy("B", to: sounding)
+        copy("A", to: sounding)
+        suite.expect(Fixture.NSSound.played.count == 3,
+                     "copying a saved entry again is accepted and sounds again")
+        Fixture.NSSound.played = []
+        copy("   ", to: sounding)
+        Fixture.UserDefaults.standard.skipSensitive = true
+        copy(credential, to: sounding)
+        Fixture.UserDefaults.standard.skipSensitive = false
+        Fixture.Sources.shared.excluded = true
+        copy("Ignored app text", to: sounding)
+        Fixture.Sources.shared.excluded = false
+        copy("Concealed text", to: sounding, mark: "org.nspasteboard.ConcealedType")
+        copy("Temporary text", to: sounding, mark: transient)
+        suite.expect(Fixture.NSSound.played.isEmpty,
+                     "empty, filtered, ignored, concealed and temporary writes stay silent")
+        let restoring = start()
+        copy("A", to: restoring)
+        let original = restoring.latestPasteboardEntry
+        Fixture.NSSound.played = []
+        copy("Temporary text", to: restoring, mark: transient)
+        copy("A", to: restoring)
+        suite.expect(original != nil && restoring.latestPasteboardEntry?.id == original?.id
+                     && Fixture.NSSound.played.isEmpty,
+                     "restoring the saved entry after a temporary write stays silent")
 
         let stopped = start()
         copy("A", to: stopped)
