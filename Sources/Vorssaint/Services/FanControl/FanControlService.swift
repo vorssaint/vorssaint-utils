@@ -18,9 +18,7 @@ final class FanControlService: ObservableObject {
 
     @Published private(set) var accessState: AccessState = .notRegistered
     @Published private(set) var snapshot: FanControlSnapshot = .empty
-    // A confirmed reading can coexist with an earlier command error after a restore.
-    private(set) var controlStatusConfirmed = false
-    @Published private(set) var initialFanSpeeds: [Double]? = []
+    private(set) var readingState = FanControlReadingState.pending
     @Published private(set) var error: FanControlErrorCode?
     @Published private(set) var isWorking = false
     @Published private(set) var interruption: FanControlInterruption? = {
@@ -145,7 +143,6 @@ final class FanControlService: ObservableObject {
     func panelDidDisappear(_ id: UUID) {
         guard visiblePanels.remove(id) != nil, visiblePanels.isEmpty else { return }
         pendingPanelRead = nil
-        if initialFanSpeeds?.isEmpty == false { initialFanSpeeds = [] }
         stopIdleWorkIfPossible()
     }
 
@@ -153,20 +150,14 @@ final class FanControlService: ObservableObject {
         guard !checkingUnregister, requestInFlight == nil, pendingPanelRead == nil else { return }
         let read = UUID()
         pendingPanelRead = read
-        let needsFanSpeeds = initialFanSpeeds?.isEmpty == true && error == nil
-        readPanelAccess(includeFanSpeeds: needsFanSpeeds) { state, speeds in
+        readPanel { state, localResponse in
             guard self.pendingPanelRead == read else { return }
+            self.pendingPanelRead = nil
             if self.accessState != state { self.accessState = state }
-            if self.initialFanSpeeds != nil, !speeds.isEmpty { self.initialFanSpeeds = speeds }
-            if state == .enabled {
-                self.pendingPanelRead = nil
-                self.requestStatus(checkRegistration: true)
+            if let localResponse {
+                self.publishReading(localResponse)
             } else {
-                self.readLocalProbe { response in
-                    guard self.pendingPanelRead == read else { return }
-                    self.pendingPanelRead = nil
-                    self.publishReading(response)
-                }
+                self.requestStatus(checkRegistration: true)
             }
         }
     }
@@ -780,10 +771,9 @@ final class FanControlService: ObservableObject {
     }
 
     private func publishReading(_ response: FanControlResponse) {
-        controlStatusConfirmed = response.succeeded
+        readingState = response.succeeded ? .confirmed : .unconfirmed
         snapshot = response.snapshot
         error = response.error
-        if initialFanSpeeds != nil { initialFanSpeeds = nil }
     }
 
     private func recordInterruption(_ reason: FanControlStopReason?, applyFailed: Bool = false) {
@@ -903,34 +893,18 @@ final class FanControlService: ObservableObject {
         }
     }
 
-    // Both reads run on the probe queue. Fan RPM needs only a few known SMC
-    // keys, so the card can display it before temperature discovery finishes.
-    private func readPanelAccess(includeFanSpeeds: Bool,
-                                 completion: @escaping (AccessState, [Double]) -> Void) {
+    private func readPanel(completion: @escaping (AccessState, FanControlResponse?) -> Void) {
         probeQueue.async {
             let state = Self.registeredAccessState
-            let preview = includeFanSpeeds ? try? self.localHardware()?.telemetrySnapshot() : nil
-            let speeds = preview?.fans.map(\.actualRPM) ?? []
-            DispatchQueue.main.async { completion(state, speeds) }
+            // An enabled helper supplies its own status over XPC.
+            let localResponse = state == .enabled ? nil : self.localProbeResponse()
+            DispatchQueue.main.async { completion(state, localResponse) }
         }
     }
 
-    // Accessed only on probeQueue.
-    private func localHardware() -> FanControlHardware? {
-        if probeHardware == nil { probeHardware = FanControlHardware() }
-        return probeHardware
-    }
-
-    private func readLocalProbe(completion: @escaping (FanControlResponse) -> Void) {
-        probeQueue.async {
-            let response = self.localProbeResponse()
-            DispatchQueue.main.async { completion(response) }
-        }
-    }
-
-    // All local probe outcomes go back through the same visit check.
     private func localProbeResponse() -> FanControlResponse {
-        guard let probe = localHardware() else { return .failure(.unsupportedHardware) }
+        if probeHardware == nil { probeHardware = FanControlHardware() }
+        guard let probe = probeHardware else { return .failure(.unsupportedHardware) }
         do {
             let snapshot = try probe.readOnlySnapshot()
             if snapshot.fans.contains(where: \.isManuallyControlled) {

@@ -160,12 +160,15 @@ enum FanControlResumeContract {
         static let log = Logger(subsystem: "com.vorssaint.tests", category: "FanControlResume")
         var pendingPanelRead: UUID?
         var snapshot = FanControlSnapshot.empty
-        var controlStatusConfirmed = false
-        var initialFanSpeeds: [Double]? = []
-        var onReadPanelAccess: ((Bool, @escaping (AccessState, [Double]) -> Void) -> Void)?
-        func readPanelAccess(includeFanSpeeds: Bool, completion: @escaping (AccessState, [Double]) -> Void) {
-            if let onReadPanelAccess { onReadPanelAccess(includeFanSpeeds, completion) }
-            else { completion(Self.appService.status ?? accessState, []) }
+        var readingState = FanControlReadingState.pending
+        var onReadPanel: ((@escaping (AccessState, FanControlResponse?) -> Void) -> Void)?
+        func readPanel(completion: @escaping (AccessState, FanControlResponse?) -> Void) {
+            if let onReadPanel {
+                onReadPanel(completion)
+            } else {
+                let state = Self.appService.status ?? accessState
+                completion(state, state == .enabled ? nil : .success(.empty))
+            }
         }
         var accessState = AccessState.enabled
         var error: FanControlErrorCode?
@@ -212,11 +215,6 @@ enum FanControlResumeContract {
         func scheduleResumeAttempt(after delay: TimeInterval) { scheduledResumes.append(delay) }
         func cancelResumeAttempt() { scheduledResumes.removeAll() }
         func authorize() { events.append("authorize") }
-        var onLocalProbe: ((@escaping (FanControlResponse) -> Void) -> Void)?
-        func readLocalProbe(completion: @escaping (FanControlResponse) -> Void) {
-            events.append("probe")
-            onLocalProbe?(completion)
-        }
         func startObservingSystemState() { observing = true }
         func stopObservingSystemState() {
             guard observing else { return }
@@ -256,59 +254,30 @@ enum FanControlResumeContract {
         }
         var storedResume: String? { defaults.string(forKey: DefaultsKey.fanControlResumeConfiguration) }
 
-        reset(resume: false, stored: nil)
-        var panelReads: [(Service.AccessState, [Double]) -> Void] = []
-        service.onReadPanelAccess = { _, reply in panelReads.append(reply) }
-        service.panelDidAppear(panelID)
-        service.refresh()
-        suite.expect(panelReads.count == 1 && service.proxy.statusReads == 0 && service.events.isEmpty,
-                     "opening the panel returns while access is pending and shares that lookup with a refresh")
-        service.panelDidDisappear(panelID)
-        service.panelDidAppear(panelID)
-        panelReads.first?(.enabled, [900])
-        suite.expect(service.initialFanSpeeds == [] && service.proxy.statusReads == 0,
-                     "an old visit cannot update the reopened panel or connect to the helper")
-        panelReads.last?(.notRegistered, [1200])
-        suite.expect(service.initialFanSpeeds == [1200] && service.snapshot.fans.isEmpty
-                        && service.events == ["probe"] && service.proxy.writes.isEmpty,
-                     "early RPM is display-only while the full local snapshot is pending")
-        service.applyStatus(.success(.empty))
-        suite.expect(service.initialFanSpeeds == nil,
-                     "a confirmed System response with empty telemetry retires the startup RPM and spinner")
-
         for result: FanControlResponse in [.success(.empty), .failure(.unsupportedHardware),
                                             .failure(.alreadyControlled, snapshot: idleHelper().statusResponse().snapshot)] {
             reset(resume: false, stored: nil)
-            var probes: [(FanControlResponse) -> Void] = []
-            var includeSpeeds: [Bool] = []
-            Service.appService.status = .notRegistered
-            service.onLocalProbe = { probes.append($0) }
-            service.onReadPanelAccess = { include, reply in
-                includeSpeeds.append(include)
-                reply(.notRegistered, [1000])
-            }
+            var reads: [(Service.AccessState, FanControlResponse?) -> Void] = []
+            service.onReadPanel = { reads.append($0) }
             service.panelDidAppear(panelID)
             service.refresh()
-            suite.expect(probes.count == 1 && service.initialFanSpeeds == [1000],
-                         "polls share the full probe after the early RPM arrives")
+            suite.expect(reads.count == 1 && service.readingState == .pending,
+                         "polls share the pending registration and local telemetry read")
             service.panelDidDisappear(panelID)
-            var newAccess: ((Service.AccessState, [Double]) -> Void)?
-            service.onReadPanelAccess = { include, reply in includeSpeeds.append(include); newAccess = reply }
             service.panelDidAppear(panelID)
-            probes.first?(result)
-            suite.expect(includeSpeeds == [true, true] && service.initialFanSpeeds == []
+            reads.first?(.notRegistered, result)
+            suite.expect(reads.count == 2 && service.accessState == .enabled && service.readingState == .pending
                             && service.snapshot == .empty && service.error == nil,
-                         "a closed visit's local result cannot end loading or supply RPM during the next approval check")
-            newAccess?(.notRegistered, [1500])
+                         "a closed visit cannot publish registration, readings or errors to the reopened panel")
             let notch = UUID()
             service.panelDidAppear(notch)
             service.panelDidDisappear(panelID)
-            suite.expect(probes.count == 2 && service.initialFanSpeeds == [1500] && service.timer != nil,
-                         "moving from the menu bar to the notch preserves the current probe and polling")
-            probes.last?(result)
-            suite.expect(service.initialFanSpeeds == nil && service.snapshot == result.snapshot
-                            && service.error == result.error,
-                         "the remaining panel receives its own full probe including telemetry-only failures")
+            suite.expect(reads.count == 2 && service.timer != nil,
+                         "moving from the menu bar to the notch preserves the current read and polling")
+            reads.last?(.notRegistered, result)
+            suite.expect(service.readingState == (result.succeeded ? .confirmed : .unconfirmed)
+                            && service.snapshot == result.snapshot && service.error == result.error,
+                         "the remaining panel receives its own complete reading")
             service.panelDidDisappear(notch)
             suite.expect(service.timer == nil, "closing the last idle fan panel stops polling")
         }
@@ -325,11 +294,11 @@ enum FanControlResumeContract {
             service.statusResponse = lateResponse
             oldReply?()
             suite.expect(service.proxy.statusReads == 2 && service.requestInFlight == .read
-                            && service.initialFanSpeeds == [] && service.error == nil,
+                            && service.readingState == .pending && service.error == nil,
                          "abandoning an idle helper connection isolates its late status from the next visit")
             service.statusResponse = .success(.empty)
             newReply?()
-            suite.expect(service.initialFanSpeeds == nil && service.requestInFlight == nil,
+            suite.expect(service.readingState == .confirmed && service.requestInFlight == nil,
                          "a current empty helper reply completes the new visit")
         }
 
@@ -340,12 +309,12 @@ enum FanControlResumeContract {
             service.panelDidDisappear(panelID)
             let savedResume = storedResume
             Service.appService.status = approval
-            var replyToOpeningRead: ((Service.AccessState, [Double]) -> Void)?
-            service.onReadPanelAccess = { _, reply in replyToOpeningRead = reply }
+            var replyToOpeningRead: ((Service.AccessState, FanControlResponse?) -> Void)?
+            service.onReadPanel = { replyToOpeningRead = $0 }
             service.panelDidAppear(panelID)
             service.proxy.holdNextApply = true
             service.applyConfiguration(manual)
-            replyToOpeningRead?(.enabled, [])
+            replyToOpeningRead?(.enabled, nil)
             if approval == .requiresApproval {
                 suite.expect(service.accessState == .requiresApproval && service.proxy.writes.isEmpty
                                 && !defaults.bool(forKey: DefaultsKey.fanControlRecoveryNeeded)
@@ -997,12 +966,11 @@ enum FanControlResumeContract {
                 set: { defaults.set($0, forKey: DefaultsKey.fanControlMode) }
             )).modeBinding
         }
-        func renderCard(apply: ((FanControlConfiguration) -> Void)? = nil) -> NSHostingView<FanControlCardContent> {
+        func renderCard(fallbackFanSpeeds: [Double] = [], apply: ((FanControlConfiguration) -> Void)? = nil) -> NSHostingView<FanControlCardContent> {
             let card = FanControlCardContent(
-                strings: strings, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: [],
+                strings: strings, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: fallbackFanSpeeds,
                 accessState: service.accessState, error: service.error, isWorking: service.isWorking,
-                loadingFirstReading: service.initialFanSpeeds != nil && service.error == nil,
-                controlStatusConfirmed: service.controlStatusConfirmed,
+                readingState: service.readingState,
                 systemControlUnconfirmed: service.awaitingSystemControl, interruption: service.interruption,
                 mode: mode, coolingLevel: .constant(defaults.values[DefaultsKey.fanControlCoolingLevel] as? Int ?? 100),
                 curves: .constant([FanControlConfiguration.defaultCurve]),
@@ -1066,8 +1034,27 @@ enum FanControlResumeContract {
             return
         case .firstReading:
             expectFeedback(status: strings.checkingControl, message: nil, "the initial accessible status waits for evidence")
-            service.initialFanSpeeds = [1200]
-            expectFeedback(status: strings.checkingControl, message: nil, "RPM alone cannot confirm System control")
+            let pending = texts(renderCard()).map { $0.text }
+            suite.expect(pending.contains(strings.fanSpeed) && pending.contains("—"),
+                         "the first reading displays one unknown speed without guessing fan count or RPM")
+            let pendingNotch = texts(renderCard(fallbackFanSpeeds: [1375])).map { $0.text }
+            suite.expect(pendingNotch.contains(String(format: strings.currentRPMFormat, 1375))
+                            && pendingNotch.contains(strings.checkingControl) && !pendingNotch.contains("—"),
+                         "the notch may already know RPM while control status is still pending")
+            service.applyStatus(idleHelper().statusResponse())
+            let measured = texts(renderCard()).map { $0.text }
+            suite.expect(!measured.contains("—") && service.snapshot.fans.contains { fan in
+                measured.contains(String(format: strings.currentRPMFormat, Int(fan.actualRPM.rounded())))
+            }, "the full reading replaces the dash with measured RPM")
+            service.statusResponse = nil
+            service.requestStatus()
+            let lost = texts(renderCard()).map { $0.text }
+            suite.expect(lost.contains("—") && service.snapshot.fans.allSatisfy { fan in
+                !lost.contains(String(format: strings.currentRPMFormat, Int(fan.actualRPM.rounded())))
+            }, "a transport failure cannot label a cached speed as current")
+            let notch = texts(renderCard(fallbackFanSpeeds: [1450])).map { $0.text }
+            suite.expect(notch.contains(String(format: strings.currentRPMFormat, 1450)) && !notch.contains("—"),
+                         "the notch can still show its own measured speed when the helper is unavailable")
             service.applyStatus(.success(.empty))
             expectFeedback(status: strings.systemControl, message: nil, "confirmed System can have empty telemetry")
             Service.shared = Service()

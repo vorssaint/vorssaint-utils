@@ -27,12 +27,11 @@ struct FanControlSection: View {
             FanControlCardContent(strings: strings,
                                   betaLabel: l10n.s.betaBadge,
                                   snapshot: service.snapshot,
-                                  fallbackFanSpeeds: displayedFallbackSpeeds,
+                                  fallbackFanSpeeds: fallbackFanSpeeds,
                                   accessState: service.accessState,
                                   error: service.error,
                                   isWorking: service.isWorking,
-                                  loadingFirstReading: service.initialFanSpeeds != nil && service.error == nil,
-                                  controlStatusConfirmed: service.controlStatusConfirmed,
+                                  readingState: service.readingState,
                                   systemControlUnconfirmed: service.awaitingSystemControl,
                                   interruption: service.interruption,
                                   mode: modeBinding,
@@ -48,11 +47,6 @@ struct FanControlSection: View {
                 .onDisappear { service.panelDidDisappear(panelID) }
                 .onChange(of: resume) { _, _ in service.resumePreferenceDidChange() }
         }
-    }
-
-    private var displayedFallbackSpeeds: [Double] {
-        if !fallbackFanSpeeds.isEmpty { return fallbackFanSpeeds }
-        return service.error == nil ? service.initialFanSpeeds ?? [] : []
     }
 
     private var modeBinding: Binding<FanControlMode> {
@@ -92,8 +86,7 @@ struct FanControlCardContent: View {
     let accessState: FanControlService.AccessState
     let error: FanControlErrorCode?
     let isWorking: Bool
-    let loadingFirstReading: Bool
-    let controlStatusConfirmed: Bool
+    let readingState: FanControlReadingState
     let systemControlUnconfirmed: Bool
     let interruption: FanControlInterruption?
     @Binding var mode: FanControlMode
@@ -109,11 +102,19 @@ struct FanControlCardContent: View {
         VStack(alignment: .leading, spacing: 10) {
             statusHeader
 
-            if !fallbackFanSpeeds.isEmpty,
+            if !fallbackFanSpeeds.isEmpty, error != .noFans,
                snapshot.fans.isEmpty || error == .helperUnavailable {
                 fallbackFanRows
-            } else if !snapshot.fans.isEmpty {
+            } else if !snapshot.fans.isEmpty, error != .helperUnavailable {
                 fanRows
+            } else if error != .noFans {
+                HStack {
+                    Text(strings.fanSpeed)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(verbatim: "—")
+                }
+                .font(.system(size: 10.5))
             }
 
             if error != .helperUnavailable, error != .controlFailed {
@@ -228,8 +229,10 @@ struct FanControlCardContent: View {
         }
     }
 
+    private var loadingFirstReading: Bool { readingState == .pending && error == nil }
+
     private var statusHeader: some View {
-        let cooling = snapshot.isCooling && controlStatusConfirmed && !systemControlUnconfirmed
+        let cooling = snapshot.isCooling && readingState == .confirmed && !systemControlUnconfirmed
         return HStack(spacing: 8) {
             Image(systemName: cooling ? "fanblades.fill" : "fanblades")
                 .font(.system(size: 17, weight: .semibold))
@@ -255,7 +258,7 @@ struct FanControlCardContent: View {
                     .accessibilityIdentifier("fanControl.status")
             }
             Spacer()
-            if isWorking || loadingFirstReading { ProgressView().controlSize(.small) }
+            if isWorking { ProgressView().controlSize(.small) }
         }
     }
 
@@ -349,7 +352,7 @@ struct FanControlCardContent: View {
     private var statusText: String {
         if systemControlUnconfirmed { return strings.controlUnconfirmed }
         if loadingFirstReading { return strings.checkingControl }
-        guard controlStatusConfirmed else { return strings.controlUnconfirmed }
+        guard readingState == .confirmed else { return strings.controlUnconfirmed }
         guard snapshot.isCooling else { return strings.systemControl }
         let level = snapshot.coolingLevel ?? FanControlPolicy.defaultCoolingLevel
         switch snapshot.configuration?.mode ?? .manual {
@@ -376,7 +379,7 @@ struct FanControlCardContent: View {
         case .alreadyControlled: return strings.alreadyControlled
         case .unsupportedHardware: return strings.unsupported
         case .helperUnavailable: return strings.helperUnavailable
-        case .controlFailed where !systemControlUnconfirmed: return controlStatusConfirmed ? strings.failed : nil
+        case .controlFailed where !systemControlUnconfirmed: return readingState == .confirmed ? strings.failed : nil
         case .authorizationRequired: return strings.approvalCaption
         case .controlFailed, .noFans, .none: break
         }
