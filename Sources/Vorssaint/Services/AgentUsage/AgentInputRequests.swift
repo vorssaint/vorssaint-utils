@@ -32,8 +32,12 @@ struct AgentInputRequest: Equatable, Identifiable {
 enum AgentInputSupport {
     /// Next to Claude Code's own files, where its hook can write without
     /// knowing which Vorssaint build reads it.
-    static func folder(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: ".claude/vorssaint/needs-input", directoryHint: .isDirectory)
+    /// In the Claude profile AI agents follows, so each profile's hook and
+    /// waits stay its own.
+    static func folder(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                       profile: ClaudeAccountProfile = .selected()) -> URL {
+        ClaudeHookSetup.vorssaintFolder(home: home, profile: profile)
+            .appending(path: "needs-input", directoryHint: .isDirectory)
     }
 
     /// A request left behind, as by a session that was killed mid-question,
@@ -80,13 +84,28 @@ enum AgentInputSupport {
         guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return ([], []) }
         var requests: [AgentInputRequest] = []
         var stale: [URL] = []
-        for name in names where name.hasSuffix(".json") {
+        for name in names where name.hasSuffix(".json") && isSessionID(String(name.dropLast(".json".count))) {
             let url = folder.appending(path: name)
-            guard let data = try? Data(contentsOf: url), data.count < 8192,
-                  let request = parse(data, fileName: name) else { continue }
+            guard let data = boundedContents(of: url), let request = parse(data, fileName: name) else { continue }
             if isStale(request, now: now) { stale.append(url) } else { requests.append(request) }
         }
         return (requests.sorted { $0.since < $1.since }, stale)
+    }
+
+    /// The hook writes a few hundred bytes; anything bigger is not its file.
+    static let maxFileSize = 8192
+
+    /// A regular file's contents when it is small enough, checked before
+    /// reading and bounded while reading, so a leftover never loads whole.
+    /// Links are not followed.
+    static func boundedContents(of url: URL) -> Data? {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, size <= maxFileSize,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxFileSize + 1), data.count <= maxFileSize else { return nil }
+        return data
     }
 
     /// Requests that were not there before, for the notice.
@@ -105,13 +124,22 @@ final class AgentInputMonitor: ObservableObject {
     /// A session that has just started waiting.
     let arrived = PassthroughSubject<AgentInputRequest, Never>()
 
-    private let folder: URL
+    private(set) var folder: URL
+    /// The folder to watch now: the selected Claude profile's.
+    private let currentFolder: () -> URL
+    private var profileObserver: NSObjectProtocol?
     private var source: DispatchSourceFileSystemObject?
     private var sweep: Timer?
     private var pendingReload: DispatchWorkItem?
+    /// Folder reads happen here, never on the main thread.
+    private let queue = DispatchQueue(label: "com.vorssaint.agent-input", qos: .utility)
+    /// Bumped whenever watching stops or moves, so a read that finishes
+    /// late never publishes the old folder's waits.
+    private var generation = 0
 
-    init(folder: URL = AgentInputSupport.folder()) {
-        self.folder = folder
+    init(folder: @escaping () -> URL = { AgentInputSupport.folder() }) {
+        currentFolder = folder
+        self.folder = folder()
     }
 
     var isRunning: Bool { source != nil }
@@ -119,6 +147,19 @@ final class AgentInputMonitor: ObservableObject {
     /// Starts watching; harmless when already watching.
     func start() {
         guard source == nil else { return }
+        folder = currentFolder()
+        // Switching Claude profiles moves the hook's folder with it.
+        if profileObserver == nil {
+            profileObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                self.use(folder: self.currentFolder())
+            }
+        }
+        watch()
+    }
+
+    private func watch() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let descriptor = open(folder.path, O_EVTONLY)
         guard descriptor >= 0 else { return }
@@ -139,12 +180,29 @@ final class AgentInputMonitor: ObservableObject {
     }
 
     func stop() {
+        stopWatching()
+        if let profileObserver { NotificationCenter.default.removeObserver(profileObserver) }
+        profileObserver = nil
+    }
+
+    private func stopWatching() {
+        generation += 1
         source?.cancel()
         source = nil
         sweep?.invalidate()
         sweep = nil
         pendingReload?.cancel()
         if !requests.isEmpty { requests = [] }
+    }
+
+    /// Watches another folder, as after switching Claude profiles: the old
+    /// folder's waits go at once, and watching resumes only if it was on.
+    func use(folder: URL) {
+        guard folder.standardizedFileURL != self.folder.standardizedFileURL else { return }
+        let wasRunning = isRunning
+        stopWatching()
+        self.folder = folder
+        if wasRunning { watch() }
     }
 
     /// The hook writes a file in a few steps; one read after they settle.
@@ -156,11 +214,18 @@ final class AgentInputMonitor: ObservableObject {
     }
 
     private func reload(announce: Bool) {
-        let (current, stale) = AgentInputSupport.read(folder: folder, now: Date())
-        for url in stale { try? FileManager.default.removeItem(at: url) }
-        let arrivals = announce ? AgentInputSupport.arrivals(current, after: requests) : []
-        if current != requests { requests = current }
-        for request in arrivals { arrived.send(request) }
+        let folder = folder
+        let generation = generation
+        queue.async { [weak self] in
+            let (current, stale) = AgentInputSupport.read(folder: folder, now: Date())
+            for url in stale { try? FileManager.default.removeItem(at: url) }
+            DispatchQueue.main.async {
+                guard let self, self.generation == generation, self.isRunning else { return }
+                let arrivals = announce ? AgentInputSupport.arrivals(current, after: self.requests) : []
+                if current != self.requests { self.requests = current }
+                for request in arrivals { self.arrived.send(request) }
+            }
+        }
     }
 
     /// Brings forward the app the session runs in, the Claude app when the
