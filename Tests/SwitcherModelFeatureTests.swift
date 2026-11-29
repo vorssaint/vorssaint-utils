@@ -5208,11 +5208,16 @@ enum SwitcherModelFeatureTests {
                                                  systemDragGestureEnabled: false,
                                                  keyClick: true) == .transform,
                "a key + click needs no fingers on a trackpad, so a mouse works too")
-        suite.expect(MiddleClickSupport.actionForClick(fingerCount: 3, frameAge: 0.05, settledFor: 0.2,
+        suite.expect(MiddleClickSupport.actionForClick(fingerCount: 0, frameAge: 9, settledFor: 0,
                                                  sinceLastTransformEnd: 0.1,
                                                  systemDragGestureEnabled: false,
                                                  keyClick: true) == .transform,
-               "two quick key + clicks are a double click, not a bounce to drop")
+               "two quick key + clicks from a mouse are a double click, not a bounce to drop")
+        suite.expect(MiddleClickSupport.actionForClick(fingerCount: 3, frameAge: 0.05, settledFor: 0.2,
+                                                 sinceLastTransformEnd: 0.1,
+                                                 systemDragGestureEnabled: false,
+                                                 keyClick: true) == .swallow,
+               "a key + click with the press fingers on the trackpad still drops its bounce")
         suite.expect(MiddleClickSupport.actionForClick(fingerCount: 1, frameAge: 0.05, settledFor: 0.2,
                                                  sinceLastTransformEnd: nil,
                                                  systemDragGestureEnabled: false,

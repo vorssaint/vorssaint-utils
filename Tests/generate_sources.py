@@ -648,19 +648,27 @@ def main():
           + "extension MiddleClickTrackpadContract {\nfinal class Service: Fixture {\n"
           + middle_click_lifecycle
           + "}\n}\n")
-    # The click handler and its recovery release run as written; only the
-    # recovery release's posting is recorded instead of reaching WindowServer.
+    # The click handler, its recovery release and the light tap run as written;
+    # only what they post is recorded instead of reaching WindowServer.
     middle_click = "Sources/Vorssaint/Services/MiddleClick/MiddleClickService.swift"
-    middle_click_release = declaration(middle_click, "    private func releaseHeldMiddleButton(").replace("private ", "", 1)
-    for posting, recording in [("event?.postToPid(targetPID)", "record(event, to: targetPID)"),
-                               ("event?.post(tap: .cghidEventTap)", "record(event, to: nil)")]:
-        if middle_click_release.count(posting) != 1:
-            raise ValueError(f"Expected one {posting!r} in the middle click release")
-        middle_click_release = middle_click_release.replace(posting, recording)
+    middle_click_posting = ""
+    for prefix, postings in [
+            ("    private func releaseHeldMiddleButton(",
+             [("event?.postToPid(targetPID)", "record(event, to: targetPID)"),
+              ("event?.post(tap: .cghidEventTap)", "record(event, to: nil)")]),
+            ("    private func postMiddleTap(",
+             [("down.post(tap: .cghidEventTap)", "record(down, to: nil)"),
+              ("up.post(tap: .cghidEventTap)", "record(up, to: nil)")])]:
+        posting_source = declaration(middle_click, prefix).replace("private ", "", 1)
+        for posting, recording in postings:
+            if posting_source.count(posting) != 1:
+                raise ValueError(f"Expected one {posting!r} in {prefix.strip()}")
+            posting_source = posting_source.replace(posting, recording)
+        middle_click_posting += posting_source
     write("MiddleClickTap.swift", "import ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension MiddleClickTapTests.Service {\n"
           + declaration(middle_click, "    private func handle(type:").replace("private ", "", 1)
-          + middle_click_release
+          + middle_click_posting
           + "}\n")
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
     write("MiddleClickPanelCaption.swift", "import Foundation\n"

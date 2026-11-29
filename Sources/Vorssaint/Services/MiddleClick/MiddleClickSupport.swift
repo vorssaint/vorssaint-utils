@@ -82,9 +82,11 @@ enum MiddleClickSupport {
     /// owns three-finger touches: it synthesizes clicks from unpressed
     /// contact that are indistinguishable from real presses here, so the
     /// press moves to four fingers, as the tap does (issue #2061). A key +
-    /// click is a deliberate chord, not a touch to interpret, so it skips all
-    /// of that: finger counts say nothing about a mouse, and two quick ones
-    /// are a real double click rather than a synthesizer bounce.
+    /// click is a deliberate chord, not a touch to interpret, so it needs no
+    /// fingers or settling: finger counts say nothing about a mouse, and two
+    /// quick ones from a mouse are a real double click. With the press fingers
+    /// on the trackpad it is still a trackpad press, though, and its bounce is
+    /// dropped like any other.
     static func actionForClick(fingerCount: Int,
                                frameAge: TimeInterval,
                                settledFor: TimeInterval,
@@ -92,18 +94,23 @@ enum MiddleClickSupport {
                                systemDragGestureEnabled: Bool,
                                keyClick: Bool = false,
                                fingerPressOn: Bool = true) -> MiddleClickClickAction {
-        if keyClick { return .transform }
-        guard fingerPressOn else { return .passThrough }
-        let pressFingers = systemDragGestureEnabled ? 4 : 3
-        guard fingerCount == pressFingers, frameAge >= 0, frameAge <= fingerFreshness else {
-            return .passThrough
-        }
-        if let sinceLastTransformEnd, sinceLastTransformEnd >= 0,
+        let fingers = pressFingersOnPad(fingerCount: fingerCount, frameAge: frameAge,
+                                        systemDragGestureEnabled: systemDragGestureEnabled)
+        guard keyClick || (fingerPressOn && fingers) else { return .passThrough }
+        if fingers, let sinceLastTransformEnd, sinceLastTransformEnd >= 0,
            sinceLastTransformEnd < repeatGuard {
             return .swallow
         }
-        guard settledFor >= minimumSettle else { return .passThrough }
+        guard keyClick || settledFor >= minimumSettle else { return .passThrough }
         return .transform
+    }
+
+    /// Whether the trackpad shows a press's fingers right now: three, or four
+    /// while the system's three-finger drag owns three.
+    static func pressFingersOnPad(fingerCount: Int, frameAge: TimeInterval,
+                                  systemDragGestureEnabled: Bool) -> Bool {
+        fingerCount == (systemDragGestureEnabled ? 4 : 3)
+            && frameAge >= 0 && frameAge <= fingerFreshness
     }
 
     // MARK: - Key + click (opt-in)
