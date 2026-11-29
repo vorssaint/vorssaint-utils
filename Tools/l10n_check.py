@@ -334,17 +334,27 @@ def quote_problems(v):
         i += 2
     return probs
 
-FMT = re.compile(r'%(?:(\d+)\$)?[-+0#]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|q|L|z|t|j)?([@dDiuUxXoOfFeEgGcCsSpaA%])')
+FMT = re.compile(r'%(?:(\d+)\$)?[-+0#]*(\*(?:\d+\$)?|\d+)?(?:\.(\*(?:\d+\$)?|\d+))?(?:hh|h|ll|l|q|L|z|t|j)?([@dDiuUxXoOfFeEgGcCsSpaA%])')
+SAME = {'i': 'd', 'D': 'd', 'u': 'd', 'U': 'd', 'F': 'f', 'E': 'e', 'G': 'g', 'X': 'x', 'C': 'c', 'S': 's'}
 
 def placeholders(v):
-    """the format arguments a string expects, as a sorted list: %d and %ld
-    count the same, %% is not an argument, and %1$@ counts as one %@"""
-    out = []
+    """the type of each format argument, in argument order: %d and %ld
+    count the same, %% is not an argument, a * width or precision takes an
+    integer argument of its own, and %2$@ is the second argument wherever it
+    stands, so a translation may reorder numbered arguments"""
+    slots, nxt = {}, 1
+    def take(pos, t):
+        nonlocal nxt
+        if pos is None: pos, nxt = nxt, nxt + 1
+        pos = int(pos)
+        slots[pos] = t if slots.get(pos, t) == t else f'{slots[pos]}|{t}'
     for m in FMT.finditer(v or ''):
-        c = m.group(2)
+        pos, width, prec, c = m.groups()
         if c == '%': continue
-        out.append({'i': 'd', 'D': 'd', 'u': 'd', 'U': 'd', 'F': 'f', 'E': 'e', 'G': 'g', 'X': 'x', 'C': 'c', 'S': 's'}.get(c, c))
-    return sorted(out)
+        for star in (width, prec):
+            if star and star[0] == '*': take(star[1:-1] or None, 'd')
+        take(pos, SAME.get(c, c))
+    return [slots.get(i, 'unused') for i in range(1, max(slots, default=0) + 1)]
 
 def interpolations(v):
     return len(re.findall(r'\\\(', v or ''))
@@ -389,9 +399,12 @@ def run(git, head, base, lang, blame=True, history=(), exclude=()):
             add('M1', it['path'], it['line'], f'{typ}.{lang}: {len(miss)} required field(s) missing: {", ".join(miss[:8])}{" …" if len(miss) > 8 else ""}', fields=miss)
         if extra:
             add('M1', it['path'], it['line'], f'{typ}.{lang}: field(s) main no longer declares: {", ".join(extra[:8])}', fields=extra)
+        twice = sorted({l for l in labels if labels.count(l) > 1})
+        if twice:
+            add('M1', it['path'], it['line'], f'{typ}.{lang}: field(s) given more than once: {", ".join(twice[:8])}', fields=twice)
         order = [l for l in labels if l in d['all']]
         want = [f for f in d['all'] if f in order]
-        if order != want and not miss and not extra:
+        if order != want and not miss and not extra and not twice:
             k = next(i for i, (x, y) in enumerate(zip(order, want)) if x != y)
             add('M1', it['path'], it['line'], f'{typ}.{lang}: fields out of order from {order[k]} (main expects {want[k]} here); the initializer will not compile')
         if it.get('trailing'):
