@@ -2390,6 +2390,13 @@ enum CommandBarFeatureTests {
         suite.expect(msk("1pm et in london, tokyo, sydney")?.formatted.hasPrefix("6:00") == true
                 && msk("1pm et in london, tokyo, sydney")?.detail.contains("Tokyo") == true,
                "several places on one card keep the first as the answer")
+        // The letters "pst" name an hour, "pt" names a place.
+        suite.expect(msk("jul 4 12pm pst in utc")?.formatted.hasPrefix("8:00") == true,
+               "a typed pst keeps standard time in July, when the coast is on daylight time")
+        suite.expect(msk("jul 4 12pm pdt in utc")?.formatted.hasPrefix("7:00") == true,
+               "a typed pdt keeps the daylight offset it spells")
+        suite.expect(msk("jul 4 12pm pt in utc")?.formatted.hasPrefix("7:00") == true,
+               "a regional name follows the season, so pt in July is daylight time")
         // The same questions in the language the interface is in.
         suite.expect(msk("дней до 9 апреля", Locale(identifier: "ru_RU"))?.formatted == "150 дней",
                "a countdown in Russian")

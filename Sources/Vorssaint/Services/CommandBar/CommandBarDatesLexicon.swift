@@ -250,6 +250,7 @@ extension CommandBarDates {
             candidate -= 1
         }
         // An offset is a place too: "utc+5:30", "gmt-3".
+        if folded.count == 1, let zone = fixedOffsetZones[folded[0]] { return zone }
         if folded.count == 1, let zone = offsetZone(folded[0]) { return zone }
         return nil
     }
@@ -261,7 +262,10 @@ extension CommandBarDates {
         guard !words.isEmpty else { return nil }
         let name = words.map(foldedWord).joined(separator: " ")
         if let zone = zonesByCity[name] { return zone }
-        if words.count == 1, let zone = offsetZone(words[0]) { return zone }
+        if words.count == 1 {
+            if let zone = fixedOffsetZones[foldedWord(words[0])] { return zone }
+            if let zone = offsetZone(words[0]) { return zone }
+        }
         return nil
     }
 
@@ -297,6 +301,59 @@ extension CommandBarDates {
         return city.replacingOccurrences(of: "_", with: " ")
     }
 
+    // MARK: - Offsets the letters name
+
+    /// Abbreviations that spell an hour rather than a place: "pst" is UTC-8 in
+    /// every month, so a July question that says "pst" is not quietly answered
+    /// in daylight time. Regional names ("pt", "pacific", "et") stay seasonal,
+    /// because they name where the clock is, not which hour it keeps.
+    static let fixedOffsetZones: [String: TimeZone] = {
+        var map: [String: TimeZone] = [:]
+        func add(_ names: [String], _ hours: Int, _ minutes: Int = 0) {
+            guard let zone = TimeZone(secondsFromGMT: hours * 3600 + minutes * 60) else { return }
+            for name in names { map[CommandBarSearch.normalized(name)] = zone }
+        }
+        add(["pst"], -8)
+        add(["pdt"], -7)
+        add(["mst"], -7)
+        add(["mdt"], -6)
+        add(["cst"], -6)
+        add(["cdt"], -5)
+        add(["est"], -5)
+        add(["edt"], -4)
+        add(["gmt"], 0)
+        add(["bst"], 1)
+        add(["cet", "met"], 1)
+        add(["cest", "mest"], 2)
+        add(["eet"], 2)
+        add(["eest"], 3)
+        add(["wet"], 0)
+        add(["west"], 1)
+        add(["msk"], 3)
+        add(["jst"], 9)
+        add(["kst"], 9)
+        add(["hkt"], 8)
+        add(["sgt"], 8)
+        // "ist" is India's standard time here; Israel and Ireland write the
+        // same letters, and a launcher cannot ask which one was meant.
+        add(["ist"], 5, 30)
+        add(["aest"], 10)
+        add(["aedt"], 11)
+        add(["acst"], 9, 30)
+        add(["acdt"], 10, 30)
+        add(["awst", "awt"], 8)
+        add(["nzst"], 12)
+        add(["nzdt"], 13)
+        add(["brt"], -3)
+        add(["brst"], -2)
+        add(["art"], -3)
+        add(["clt"], -4)
+        add(["clst"], -3)
+        add(["cot"], -5)
+        add(["pet"], -5)
+        return map
+    }()
+
     // MARK: - Places the database does not name
 
     /// Everyday names, abbreviations, airport codes and the cities macOS
@@ -309,34 +366,16 @@ extension CommandBarDates {
             for name in names { map[CommandBarSearch.normalized(name)] = identifier }
         }
 
-        // Abbreviations read as regions, not as fixed offsets: "pst" in July
+        // Abbreviations read as regions, not as fixed offsets: "pt" in July
         // is Pacific daylight time, and the person meant the place, not the
-        // number the letters spell.
-        add(["pst", "pdt", "pt", "pacific"], "America/Los_Angeles")
-        add(["mst", "mdt", "mt", "mountain"], "America/Denver")
-        add(["cst", "cdt", "ct", "central"], "America/Chicago")
-        add(["est", "edt", "et", "eastern"], "America/New_York")
-        add(["bst", "gmt", "uk time"], "Europe/London")
-        add(["cet", "cest", "met", "mest", "central european"], "Europe/Paris")
-        add(["eet", "eest"], "Europe/Athens")
-        add(["wet", "west"], "Europe/Lisbon")
-        add(["msk"], "Europe/Moscow")
-        add(["jst"], "Asia/Tokyo")
-        add(["kst"], "Asia/Seoul")
-        add(["hkt"], "Asia/Hong_Kong")
-        add(["sgt"], "Asia/Singapore")
-        // "ist" is India's standard time here; Israel and Ireland write the
-        // same letters, and a launcher cannot ask which one was meant.
-        add(["ist"], "Asia/Kolkata")
-        add(["aest", "aedt"], "Australia/Sydney")
-        add(["acst", "acdt"], "Australia/Adelaide")
-        add(["awst", "awt"], "Australia/Perth")
-        add(["nzst", "nzdt"], "Pacific/Auckland")
-        add(["brt", "brst"], "America/Sao_Paulo")
-        add(["art"], "America/Argentina/Buenos_Aires")
-        add(["clt", "clst"], "America/Santiago")
-        add(["cot"], "America/Bogota")
-        add(["pet"], "America/Lima")
+        // number the letters spell. Names that spell an offset ("pst", "pdt")
+        // are not here: those keep the hour they wrote, see `fixedOffsetZones`.
+        add(["pt", "pacific"], "America/Los_Angeles")
+        add(["mt", "mountain"], "America/Denver")
+        add(["ct", "central"], "America/Chicago")
+        add(["et", "eastern"], "America/New_York")
+        add(["uk time"], "Europe/London")
+        add(["central european"], "Europe/Paris")
         add(["utc", "z", "universal"], "UTC")
 
         // Cities typed short.
