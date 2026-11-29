@@ -1005,7 +1005,8 @@ final class AgentUsageService: ObservableObject {
             }
             let reading = readable ? profile.read(home: home) : nil
             kept[account.id] = (modified: modified, prices: prices, plan: reading?.plan,
-                                login: .init(identity: reading?.identity, observed: reading?.observed ?? observed))
+                                login: .init(identity: reading?.identity, observed: reading?.observed ?? observed,
+                                             plan: reading?.plan))
         }
         additionalClaudePlans = kept
     }

@@ -1080,9 +1080,10 @@ enum ClaudeMultiAccountTests {
         service.refresh(force: true)
         suite.expect(begun() && state(1)?.checking == true && state(2)?.checking == true,
                      "the race fixture runs one check and queues the other")
-        service.loginChanged(to: .init(identity: login("b2"), observed: now()), for: accounts[2].id)
-        suite.expect(state(2)?.identity == login("b2") && state(2)?.limits == nil,
-                     "a login seen while its account waits for a check shows at once and drops the previous allowance")
+        let pro = AgentPlan(name: "Pro", monthlyPrice: 20)
+        service.loginChanged(to: .init(identity: login("b2"), observed: now(), plan: pro), for: accounts[2].id)
+        suite.expect(state(2)?.identity == login("b2") && state(2)?.limits == nil && state(2)?.plan == pro,
+                     "a login seen while its account waits for a check shows at once with its plan and drops the previous allowance")
         service.loginChanged(to: .init(identity: login("a2"), observed: now()), for: accounts[1].id)
         suite.expect(state(1)?.identity == login("a2") && state(1)?.limits == nil,
                      "a login seen while its account's check runs shows at once and drops the previous allowance")

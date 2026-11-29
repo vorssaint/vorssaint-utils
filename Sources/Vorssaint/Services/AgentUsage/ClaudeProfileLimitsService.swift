@@ -21,10 +21,12 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
     var failures = 0
     var id: String { account.id }
 
-    /// A login seen in an account's profile, dated like `Reading.observed`.
+    /// A login seen in an account's profile, dated like `Reading.observed`,
+    /// with the plan the profile names for it.
     struct Login: Equatable {
         var identity: ClaudeAccountProfile.Identity?
         var observed: TimeInterval
+        var plan: AgentPlan? = nil
     }
 
     /// Whether a profile reading taken at `observed` is at least as new as
@@ -163,6 +165,7 @@ final class ClaudeProfileLimitsService: ObservableObject {
         guard profiled.contains(id), let index = states.firstIndex(where: { $0.id == id }),
               states[index].accepts(login.observed),
               states[index].adopt(login.identity, observed: login.observed) else { return }
+        states[index].plan = login.plan
         // The previous login's failures set no delay for this one.
         states[index].failure = nil
         states[index].failures = 0
