@@ -673,20 +673,26 @@ final class AppUninstaller: ObservableObject {
         let allowedRoots = scanRoots(home: home)
         let homeURL = URL(fileURLWithPath: home, isDirectory: true)
         // The hidden folder itself is the leftover: its name must be the app's
-        // own identifier, and it must still sit directly below home without a
-        // symlink in between. Home is never a scan root, only this check's
-        // boundary.
-        let hiddenLeftovers = UninstallerSupport.hiddenHomeFolders(home: homeURL).filter {
-            UninstallerSupport.hiddenHomeFolderMatches($0.lastPathComponent, identity: identity)
-                && UninstallerSupport.removalPathIsSafe($0, within: homeURL)
+        // own identifier or display name, and it must still sit directly below
+        // home without a symlink in between. Home is never a scan root, only
+        // this check's boundary.
+        let hiddenLeftovers = UninstallerSupport.hiddenHomeFolders(home: homeURL).compactMap {
+            folder -> (url: URL, match: UninstallerSupport.HiddenHomeMatch)? in
+            guard let match = UninstallerSupport.hiddenHomeFolderMatch(
+                    folder.lastPathComponent, identity: identity),
+                  UninstallerSupport.removalPathIsSafe(folder, within: homeURL) else { return nil }
+            return (folder, match)
         }
-        let hiddenLeftoverPaths = Set(hiddenLeftovers.map(\.standardizedFileURL.path))
+        let hiddenLeftoverPaths = Set(hiddenLeftovers.map { $0.url.standardizedFileURL.path })
 
+        // A root below home is opened only while every entry from home to it
+        // is a real directory, so a linked ancestor cannot redirect the scan.
         let folders = UninstallerSupport.searchFolders(
             home: homeURL,
             darwinCache: darwinUserDirectory(_CS_DARWIN_USER_CACHE_DIR),
-            darwinTemp: darwinUserDirectory(_CS_DARWIN_USER_TEMP_DIR)
-        )
+            darwinTemp: darwinUserDirectory(_CS_DARWIN_USER_TEMP_DIR),
+            identity: identity
+        ).filter { UninstallerSupport.scanRootIsSafe($0.url, home: homeURL) }
         // Each folder is listed and matched on its own, and Spotlight is one
         // more lookup, so they all run side by side. Matches keep the order
         // they had one after another: the folders in turn, then Spotlight.
@@ -709,12 +715,23 @@ final class AppUninstaller: ObservableObject {
         paths += matches.joined()
 
         // The hidden folder itself is already verified above, and the scan
-        // above only produced entries below their roots.
-        for folderURL in hiddenLeftovers {
+        // above only produced entries below their roots. Its matched owner
+        // travels with the row so removal can recheck exclusivity instead of
+        // treating the folder as unowned.
+        for (folderURL, match) in hiddenLeftovers {
+            // A name-only match keeps the app's exclusive bundle identifier as
+            // its owner, the same fallback other name matches use, and stays
+            // unchecked because the name alone does not prove ownership.
+            let ownerBundleID = match.bundleID ?? (match.groupID == nil
+                ? identity.bundleIDs.min(by: { $0.count < $1.count })
+                : nil)
+            guard match.groupID != nil || ownerBundleID != nil else { continue }
             paths.append(ScanCandidate(url: folderURL, category: .support,
-                                       ownerBundleID: nil, ownerGroupID: nil,
-                                       evidenceBundleID: nil,
-                                       confidence: .exact, include: true))
+                                       ownerBundleID: match.groupID == nil ? ownerBundleID : nil,
+                                       ownerGroupID: match.groupID,
+                                       evidenceBundleID: match.bundleID,
+                                       confidence: match.confidence,
+                                       include: match.confidence == .exact))
         }
 
         // Last line of defense: nothing outside the scanned roots (or the app
@@ -725,15 +742,15 @@ final class AppUninstaller: ObservableObject {
             if path == appPath {
                 return !UninstallerSupport.isSymbolicLink(candidate.url)
             }
-            // A hidden home folder is its own root, so the folder matches the
-            // root exactly instead of sitting below it.
+            // A hidden home folder is its own root, so the folder matches no
+            // root as a descendant; home is its parent boundary instead.
             guard let root = allowedRoots.first(where: { path.hasPrefix($0.path + "/") })
-                    ?? allowedRoots.first(where: {
-                        $0.standardizedFileURL.path == path && hiddenLeftoverPaths.contains(path)
-                    }) else {
+                    ?? (hiddenLeftoverPaths.contains(path) ? homeURL : nil) else {
                 return false
             }
-            return UninstallerSupport.removalPathIsSafe(candidate.url, within: root)
+            return UninstallerSupport.removalPathIsSafe(
+                candidate.url,
+                within: UninstallerSupport.removalBoundary(for: root, home: homeURL))
         }
         return safe
             .compactMap { candidate -> Leftover? in
@@ -1078,20 +1095,23 @@ final class AppUninstaller: ObservableObject {
         if path == targetURL.standardizedFileURL.path {
             return !UninstallerSupport.isSymbolicLink(url)
         }
-        guard let root = scanRoots(home: NSHomeDirectory()).first(where: {
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        guard let root = scanRoots(home: home.path).first(where: {
             path.hasPrefix($0.path + "/")
-        }) ?? hiddenHomeRoot(at: path) else { return false }
-        return UninstallerSupport.removalPathIsSafe(url, within: root)
+        }) ?? hiddenHomeRoot(at: path, home: home) else { return false }
+        return UninstallerSupport.removalPathIsSafe(
+            url, within: UninstallerSupport.removalBoundary(for: root, home: home))
     }
 
     /// A hidden home folder can be removed as itself, but only while it still
-    /// sits directly below home with no symlink from it up to there.
-    private static func hiddenHomeRoot(at path: String) -> URL? {
-        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-        return UninstallerSupport.hiddenHomeFolders(home: home).first {
+    /// sits directly below home. Home is the parent boundary for that check,
+    /// so the folder does not have to be its own strict descendant.
+    private static func hiddenHomeRoot(at path: String, home: URL) -> URL? {
+        guard URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL.path
+                == home.standardizedFileURL.path else { return nil }
+        return UninstallerSupport.hiddenHomeFolders(home: home).contains {
             $0.standardizedFileURL.path == path
-                && UninstallerSupport.removalPathIsSafe($0, within: home)
-        }
+        } ? home : nil
     }
 
     private static func allBundleIDs(in appURL: URL, fm: FileManager) -> Set<String> {
