@@ -228,16 +228,17 @@ final class URLCleanerService: ObservableObject {
             }
         }
         var linkMetadata: Data?
-        // A preview of the original post would send a rich paste back to the
-        // site the fixer stands in for, so a fixed link goes without it and
-        // the app it is pasted into asks the fixer for its own.
-        if cleaned.embedService == nil, types.contains(URLCleanerLinkMetadata.pasteboardType.rawValue) {
+        if types.contains(URLCleanerLinkMetadata.pasteboardType.rawValue) {
             let data = pasteboard.data(forType: URLCleanerLinkMetadata.pasteboardType)
             guard !token.isCancelled, pasteboard.changeCount == changeCount else {
                 return PollResult(changeCount: changeCount, cleaned: nil)
             }
+            // A preview of another link leaves the copy alone, fixed or not.
+            // A preview of the original post would send a rich paste back to
+            // the site the fixer stands in for, so a fixed link goes without
+            // it and the app it is pasted into asks the fixer for its own.
             switch URLCleanerLinkMetadata.rewrite(data, matching: text, rules: cleaningRules) {
-            case .preserved(let data): linkMetadata = data
+            case .preserved(let data): if cleaned.embedService == nil { linkMetadata = data }
             case .discard: break
             case .incompatible: return PollResult(changeCount: changeCount, cleaned: nil)
             }

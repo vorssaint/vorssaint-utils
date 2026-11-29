@@ -159,6 +159,25 @@ enum URLCleanerMetadataTests {
         suite.expect(poll()?.cleaned == nil && board.changeCount == imageCount,
                      "Safari metadata does not bypass the protection for image markup")
 
+        // With the embed fixer on, Safari's preview of the same post is
+        // dropped for the fixed link, and a preview of another link still
+        // leaves the whole copy alone.
+        Host.embedFixes = [:]
+        let post = "https://x.com/user/status/123"
+        let fixedPost = "https://fixupx.com/user/status/123"
+        place(archive(metadata(original: post, destination: post)), text: post)
+        suite.expect(poll()?.cleaned?.url == fixedPost && board.string(forType: .string) == fixedPost
+                     && board.data(forType: metadataType) == nil,
+                     "an embed-fixed link drops Safari's preview of the original post")
+        let otherPostData = archive(metadata(original: "https://x.com/other/status/9",
+                                             destination: "https://x.com/other/status/9"))
+        place(otherPostData, text: post)
+        let otherPostCount = board.changeCount
+        suite.expect(poll()?.cleaned == nil && board.changeCount == otherPostCount
+                     && board.string(forType: .string) == post && board.data(forType: metadataType) == otherPostData,
+                     "a Safari preview of another link leaves the copy intact with the embed fixer on")
+        Host.embedFixes = nil
+
         board.clearContents()
         let items = (0..<2).map { _ -> NSPasteboardItem in
             let item = NSPasteboardItem()
