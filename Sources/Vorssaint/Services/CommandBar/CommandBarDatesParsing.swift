@@ -170,7 +170,8 @@ extension CommandBarDates {
         // "9/4", "9jul".
         if let dated = scanDate(tokens, index, context) {
             index = dated.next
-            return context.moment(at: dated.date, hasTime: false, zone: context.zone)
+            return context.moment(at: dated.date, hasTime: false, zone: context.zone,
+                                  yearInferred: dated.yearInferred)
         }
 
         // A clock on its own means today, at that time.
@@ -195,15 +196,16 @@ extension CommandBarDates {
 
     /// Reads a date at `index`. Years are optional and, when missing, the
     /// nearest one wins: a date three days in the past means three days ago,
-    /// not eleven months from now.
+    /// not eleven months from now. `yearInferred` says whether the year the
+    /// caller sees came out of the text or out of that guess.
     static func scanDate(_ tokens: [String], _ index: Int, _ context: Context)
-        -> (date: Date, next: Int)? {
+        -> (date: Date, next: Int, yearInferred: Bool)? {
         let token = tokens[index]
 
         // "19.2.27", "25/12", "9/4": dots are day first, slashes follow the
         // Mac's own order.
         if let written = scanNumericDate(token, context) {
-            return (written, index + 1)
+            return (written.date, index + 1, written.yearInferred)
         }
 
         // "9jul", "25aug": a day and a month typed as one word.
@@ -213,7 +215,7 @@ extension CommandBarDates {
             if !digits.isEmpty, !rest.isEmpty, let day = Int(digits), (1...31).contains(day),
                let month = months[foldedWord(String(rest))],
                let date = nearestDate(month: month, day: day, year: nil, context) {
-                return (date, index + 1)
+                return (date, index + 1, true)
             }
         }
 
@@ -225,7 +227,7 @@ extension CommandBarDates {
             if let year = yearNumber(tokens[index + 1]) {
                 guard let date = nearestDate(month: month, day: 1, year: year, context)
                 else { return nil }
-                return (date, index + 2)
+                return (date, index + 2, false)
             }
             guard let day = dayNumber(tokens[index + 1]),
                   (1...31).contains(day) else { return nil }
@@ -236,7 +238,7 @@ extension CommandBarDates {
                 next += 1
             }
             guard let date = nearestDate(month: month, day: day, year: year, context) else { return nil }
-            return (date, next)
+            return (date, next, year == nil)
         }
 
         // "25 august", "9 april", "29th of october", "3 may 1990".
@@ -251,13 +253,14 @@ extension CommandBarDates {
                 next += 1
             }
             guard let date = nearestDate(month: month, day: day, year: year, context) else { return nil }
-            return (date, next)
+            return (date, next, year == nil)
         }
         return nil
     }
 
     /// "19.2.27", "28.8", "25/12", "12/25/2026", "19.2.2027".
-    static func scanNumericDate(_ token: String, _ context: Context) -> Date? {
+    static func scanNumericDate(_ token: String, _ context: Context)
+        -> (date: Date, yearInferred: Bool)? {
         let separator: Character
         if token.contains("/") { separator = "/" }
         else if token.contains(".") && !token.contains(":") { separator = "." }
@@ -288,7 +291,8 @@ extension CommandBarDates {
             year = Int(parts[2]).map(normalizedYear)
         }
         guard (1...31).contains(day), (1...12).contains(month) else { return nil }
-        return nearestDate(month: month, day: day, year: year, context)
+        guard let date = nearestDate(month: month, day: day, year: year, context) else { return nil }
+        return (date, year == nil)
     }
 
     /// Whether this Mac writes the day before the month.

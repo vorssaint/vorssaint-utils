@@ -2359,6 +2359,14 @@ enum CommandBarFeatureTests {
         }
         suite.expect(msk("days till 9 apr")?.detail == "April 9, 2027",
                "a countdown says which day it is counting to")
+        // A year the person wrote is a statement; a guessed one is not.
+        suite.expect(msk("june 20 to june 1")?.formatted == "346 days"
+                && msk("june 20 to june 1")?.detail == "June 1, 2027",
+               "a span whose end year was inferred still runs forward")
+        suite.expect(msk("june 20 2026 to june 1 2026") == nil,
+               "a span with both years written is not rolled into the next one")
+        suite.expect(msk("may 31 2026 to may 1 2027")?.detail == "May 1, 2027",
+               "a span written across two years keeps the years it names")
         suite.expect(msk("days in february 2028")?.detail == "February 2028",
                "a month's length keeps its month, not the next year")
         // Clocks carry a narrow no-break space before AM and PM on this

@@ -66,9 +66,13 @@ extension CommandBarDates {
         }
         // Two dates read without a year each pick their own nearest year, which
         // can leave "may 1 to may 31" with the end a year before the start. A
-        // span runs forward, so hold the end to the start's year.
-        if !arithmetic, !start.hasTime, !end.hasTime, endDate < start.date,
-           let next = context.calendar.date(byAdding: .year, value: 1, to: endDate) {
+        // span runs forward, so a guessed end year moves to the start's. A year
+        // the person wrote stays as written: "may 31 2026 to may 1 2026" is a
+        // contradiction to hand back to the search, not a 2027 span to invent.
+        if !arithmetic, !start.hasTime, !end.hasTime, endDate < start.date {
+            guard end.yearInferred,
+                  let next = context.calendar.date(byAdding: .year, value: 1, to: endDate)
+            else { return nil }
             endDate = next
         }
         // "through" counts the last day too.

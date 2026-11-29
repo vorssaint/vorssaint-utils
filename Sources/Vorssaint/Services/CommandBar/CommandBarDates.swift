@@ -35,6 +35,9 @@ enum CommandBarDates {
         var date: Date
         var hasTime: Bool
         var zone: TimeZone
+        /// True when the year was not written and the nearest one was guessed.
+        /// A written year is a statement about the day, a guessed one is not.
+        var yearInferred: Bool = false
     }
 
     /// Everything an answer is allowed to depend on.
@@ -61,8 +64,10 @@ enum CommandBarDates {
             return copy
         }
 
-        func moment(at date: Date, hasTime: Bool, zone: TimeZone? = nil) -> Moment {
-            Moment(date: date, hasTime: hasTime, zone: zone ?? self.zone)
+        func moment(at date: Date, hasTime: Bool, zone: TimeZone? = nil,
+                    yearInferred: Bool = false) -> Moment {
+            Moment(date: date, hasTime: hasTime, zone: zone ?? self.zone,
+                   yearInferred: yearInferred)
         }
     }
 
