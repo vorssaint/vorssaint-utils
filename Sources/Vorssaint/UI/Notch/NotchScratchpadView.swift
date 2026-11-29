@@ -18,7 +18,6 @@ struct NotchScratchpadView: View {
     @Environment(\.notchBand) private var band
     @State private var loadFailed = false
     @State private var copied = false
-    @State private var hoveredPadID: UUID?
     @State private var editor = EditorHandle()
     @AppStorage(DefaultsKey.scratchpadTextSize) private var storedTextSize = ScratchpadSupport.defaultTextSize
     private var text: ScratchpadFeatureStrings { FeatureStrings.scratchpad(l10n.language) }
@@ -83,6 +82,7 @@ struct NotchScratchpadView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .modifier(NotchControlSurface(cornerRadius: 12, interactive: false))
+                    padActions.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
@@ -197,6 +197,23 @@ struct NotchScratchpadView: View {
         }
     }
 
+    private var padActions: some View {
+        HStack(spacing: 6) {
+            NotchIconButton(symbol: "pencil.line", title: text.renamePad) {
+                if let selectedPad { presentRename(selectedPad) }
+            }
+            .disabled(selectedPad == nil)
+            NotchIconButton(symbol: "square.and.arrow.down", title: text.exportAction, action: exportSelectedPad)
+                .disabled(pad.text.isEmpty)
+        }
+    }
+
+    private func exportSelectedPad() {
+        guard let window = service.presentationWindow else { return }
+        pad.exportText(suggestedName: ScratchpadSupport.exportFileName(title: pad.selectedPadName, date: Date()),
+                       from: window)
+    }
+
     private var newPadTitle: String {
         pad.canCreatePad ? text.newPad : String(format: text.padLimitFormat, ScratchpadDocument.maximumPadCount)
     }
@@ -221,11 +238,7 @@ struct NotchScratchpadView: View {
                 if let current { requestClose(current) }
             },
             .separator,
-            NotchMenuItem(title: text.exportAction, enabled: !pad.text.isEmpty) {
-                guard let window = service.presentationWindow else { return }
-                pad.exportText(suggestedName: ScratchpadSupport.exportFileName(title: pad.selectedPadName, date: Date()),
-                               from: window)
-            },
+            NotchMenuItem(title: text.exportAction, enabled: !pad.text.isEmpty, action: exportSelectedPad),
             NotchMenuItem(title: text.clearAction, enabled: !pad.text.isEmpty) { pad.clear(through: editor.view) },
             .separator,
             NotchMenuItem(title: text.openButton) { service.perform { pad.show(allowsIsland: false) } }
@@ -237,58 +250,10 @@ struct NotchScratchpadView: View {
     /// camera. Another tab shows its cross under the pointer, as in the
     /// floating pad, while the strip keeps two pads or more.
     private func tab(_ entry: ScratchpadPad) -> some View {
-        let selected = entry.id == pad.selectedPadID
-        return Group {
-            if selected {
-                NotchMenuButton(title: text.padActions, items: padItems(listsPads: false), cornerRadius: 11) {
-                    tabLabel(entry, selected: true)
-                }
-                .accessibilityValue(entry.name)
-            } else {
-                Button { pad.selectPad(entry.id) } label: { tabLabel(entry, selected: false) }
-                    .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
-            }
-        }
-        .onHover { hovering in
-            if hovering { hoveredPadID = entry.id } else if hoveredPadID == entry.id { hoveredPadID = nil }
-        }
-        .contextMenu {
-            Button(text.renamePad) { presentRename(entry) }
-            Button(text.closePad, role: .destructive) { requestClose(entry) }
-                .disabled(!pad.canClosePad)
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(selected ? text.padActions : entry.name)
-    }
-
-    private func tabLabel(_ entry: ScratchpadPad, selected: Bool) -> some View {
-        let showsClose = !selected && pad.canClosePad && hoveredPadID == entry.id
-        return HStack(spacing: 4) {
-            Text(entry.name)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-            if selected {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-            } else if showsClose {
-                Button { requestClose(entry) } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .frame(width: 14, height: 14)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(text.closePad)
-                .accessibilityLabel(text.closePad)
-            }
-        }
-        .foregroundStyle(selected ? .white : .white.opacity(0.6))
-        .padding(.leading, 10)
-        .padding(.trailing, showsClose ? 5 : selected ? 8 : 10)
-        .frame(height: 22)
-        .background(.white.opacity(selected ? 0.14 : 0.05), in: Capsule())
-        .contentShape(Capsule())
+        NotchScratchpadTab(name: entry.name, selected: entry.id == pad.selectedPadID, canClose: pad.canClosePad,
+                           text: text, menuItems: { padItems(listsPads: false) },
+                           select: { pad.selectPad(entry.id) }, rename: { presentRename(entry) },
+                           close: { requestClose(entry) })
     }
 
     /// The caret lands at the end of the pad's text, as the floating pad
@@ -329,5 +294,102 @@ struct NotchScratchpadView: View {
             guard NotchIslandAlert.run(alert, above: service.presentationWindow) == .alertFirstButtonReturn else { return }
             _ = pad.closePad(entry.id)
         }
+    }
+}
+
+/// Keep the title button mounted when it becomes selected so the second click
+/// still reaches the same gesture. The close button has its own hit target.
+private struct NotchScratchpadTab: View {
+    let name: String
+    let selected: Bool
+    let canClose: Bool
+    let text: ScratchpadFeatureStrings
+    let menuItems: () -> [NotchMenuItem]
+    let select: () -> Void
+    let rename: () -> Void
+    let close: () -> Void
+
+    @State private var anchor = NotchMenuAnchor()
+    @State private var hovered = false
+    @State private var pendingMenu: DispatchWorkItem?
+
+    private var showsClose: Bool { !selected && canClose && hovered }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button {
+                // Keyboard and accessibility activation need no double-click delay.
+                if selected { openMenu() } else { select() }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(name)
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                    if selected {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, showsClose ? 4 : selected ? 8 : 10)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(NotchButtonStyle(cornerRadius: 11, lifts: false))
+            .highPriorityGesture(
+                TapGesture().onEnded { click() }
+                    .simultaneously(with: TapGesture(count: 2).onEnded {
+                        cancelMenu()
+                        rename()
+                    })
+            )
+            .accessibilityLabel(selected ? text.padActions : name)
+            .accessibilityValue(selected ? name : "")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help(selected ? text.padActions : name)
+
+            if showsClose {
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .semibold))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(text.closePad)
+                .accessibilityLabel(text.closePad)
+                .padding(.trailing, 5)
+            }
+        }
+        .foregroundStyle(selected ? .white : .white.opacity(0.6))
+        .background(.white.opacity(selected ? 0.14 : 0.05), in: Capsule())
+        .background(NotchMenuAnchorView(anchor: anchor))
+        .onHover { hovered = $0 }
+        .onChange(of: selected) { _, _ in cancelMenu() }
+        .onDisappear(perform: cancelMenu)
+        .contextMenu {
+            Button(text.renamePad, action: rename)
+            Button(text.closePad, role: .destructive, action: close).disabled(!canClose)
+        }
+    }
+
+    private func click() {
+        guard selected else { select(); return }
+        // The native menu takes over mouse tracking. Give a second click time
+        // to arrive before opening it, but keep selection of other tabs immediate.
+        cancelMenu()
+        let work = DispatchWorkItem { openMenu() }
+        pendingMenu = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+    }
+
+    private func openMenu() {
+        cancelMenu()
+        anchor.popUp(menuItems())
+    }
+
+    private func cancelMenu() {
+        pendingMenu?.cancel()
+        pendingMenu = nil
     }
 }
