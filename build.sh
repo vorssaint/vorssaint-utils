@@ -642,6 +642,7 @@ if (( TEST )); then
     if (( ${#TEST_ARGS} == 0 )); then
         ./Tests/PreferenceCleanupTests.sh || test_status=1
         ./Tests/UninstallSpacesTests.sh || test_status=1
+        ./Tests/FinderExtensionUninstallTests.sh || test_status=1
         ./Tests/DeveloperInstallIsolationTests.sh || test_status=1
     fi
     discard_test_preferences || test_status=1
