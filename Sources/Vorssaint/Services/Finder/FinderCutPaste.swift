@@ -670,10 +670,10 @@ final class FinderCutPaste: ObservableObject {
     /// folder), so the caller can watch the destination grow.
     private static func move(_ src: URL, into dir: URL, fm: FileManager,
                              willCopy: (URL) -> Void = { _ in }) -> MoveOutcome {
+        guard fm.fileExists(atPath: src.path) else { return .failed }
         if src.deletingLastPathComponent().standardizedFileURL.path == dir.standardizedFileURL.path {
             return .unchanged
         }
-        guard fm.fileExists(atPath: src.path) else { return .failed }
         let dest = uniqueDestination(for: src.lastPathComponent, in: dir, fm: fm)
         willCopy(dest)
         do {

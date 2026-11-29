@@ -4277,6 +4277,11 @@ enum FinderCutPasteMoveTests {
                             && failed.playedSounds.isEmpty && failed.dismissals == 1,
                          "a failed paste reports the failure without a completion sound")
 
+            let missingSameFolder = paste([destination.appendingPathComponent("missing.txt")])
+            suite.expect(missingSameFolder.lastResult == Host.MoveResult(moved: 0, failed: 1)
+                            && missingSameFolder.playedSounds.isEmpty && missingSameFolder.dismissals == 1,
+                         "a missing cut item pasted into its original folder reports a failure without a completion sound")
+
             let mutedSource = source.appendingPathComponent("muted.txt")
             try Data([5]).write(to: mutedSource)
             let muted = paste([mutedSource], sound: false)
