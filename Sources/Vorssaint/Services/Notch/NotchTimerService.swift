@@ -122,12 +122,14 @@ final class NotchTimerService: ObservableObject {
             // `pmset` returns, and the player gets a moment to pause.
             let delay: TimeInterval = pauses || !restoredNow ? 1 : 0
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) {
-                // Cancelling meanwhile withdraws the request before `sleepnow`.
-                let pending = DispatchQueue.main.sync { self.sleepRequest == request }
-                guard pending else { return }
+                // Cancelling withdraws the request, so it is read again right
+                // before each `pmset` call rather than only once at the start.
+                let pending = { DispatchQueue.main.sync { self.sleepRequest == request } }
+                guard pending() else { return }
                 let report = Shell.run("/usr/bin/pmset", ["-g"])
-                let slept = report.status == 0 && !SudoersSupport.sleepDisabled(inPmsetOutput: report.output)
-                    && Shell.run("/usr/bin/pmset", ["sleepnow"]).status == 0
+                let ready = report.status == 0 && !SudoersSupport.sleepDisabled(inPmsetOutput: report.output)
+                guard !ready || pending() else { return }
+                let slept = ready && Shell.run("/usr/bin/pmset", ["sleepnow"]).status == 0
                 DispatchQueue.main.async {
                     guard self.sleepRequest == request else { return }
                     guard slept else { self.sleepFailed(); return }
