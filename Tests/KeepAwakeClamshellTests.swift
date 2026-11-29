@@ -208,6 +208,33 @@ enum KeepAwakeClamshellTests {
         expect(removedRule.clamshellActive && C.Sudoers.disabled && C.Sudoers.calls == [true],
                "successful rule setup enables closed-lid mode for that session")
 
+        var idleSleep: Bool?
+        C.reset().endForSleep { idleSleep = $0 }
+        expect(idleSleep == true, "with nothing overriding sleep, a sleep request goes ahead at once")
+
+        let quickSleep = active(); var quickAllowed: Bool?
+        quickSleep.endForSleep { quickAllowed = $0 }
+        expect(!quickSleep.isActive && quickAllowed == nil,
+               "a sleep request ends the session and waits for the closed-lid restore to reply")
+        C.drain()
+        expect(quickAllowed == true && !C.Sudoers.disabled,
+               "a sleep request goes ahead once the passwordless restore has landed")
+
+        let promptedSleep = active(); C.Sudoers.results = [false]; var promptedAllowed: Bool?
+        promptedSleep.endForSleep { promptedAllowed = $0 }
+        C.drain()
+        expect(promptedAllowed == nil && C.AdminShell.prompts == 1 && C.Sudoers.disabled,
+               "a sleep request keeps waiting while the restore asks for authorization")
+        C.AdminShell.answer(true); C.drain()
+        expect(promptedAllowed == true, "an authorized restore lets the sleep request go ahead")
+
+        let refusedSleep = active(); C.Sudoers.results = [false]; var refusedAllowed: Bool?
+        refusedSleep.endForSleep { refusedAllowed = $0 }
+        C.drain(); C.AdminShell.answer(false); C.drain()
+        expect(refusedAllowed == false
+               && C.UserDefaults.standard.bool(forKey: C.DefaultsKey.sleepDisabledFlag),
+               "a declined restore refuses the sleep request and keeps the recovery marker")
+
         let rearmedDuringRemoval = active(); C.Sudoers.configured = false
         rearmedDuringRemoval.resumeAfterSystemTeardown(); C.drain()
         expect(!rearmedDuringRemoval.clamshellActive && C.Sudoers.installCompletions.isEmpty
