@@ -232,8 +232,8 @@ enum NotchAgentTests {
                         && AgentPricing.displayName("gemini-pro-orchestrator-neon-high") == "Orchestrator Neon",
                      "a model no list knows yet still reads well, including Gemini effort suffixes")
         let gemini = AgentBillable(tokens: AgentTokens(input: 100_000, cacheRead: 200_000, output: 10_000))
-        suite.expectClose(AgentPricing.cost(gemini, model: "gemini-4-neon-high").cost ?? -1,
-                          (100_000 * 3 + 200_000 * 0.15 + 10_000 * 15) / 1_000_000,
+        let expectedGeminiCost: Double = (100_000.0 * 3.0 + 200_000.0 * 0.15 + 10_000.0 * 15.0) / 1_000_000.0
+        suite.expectClose(AgentPricing.cost(gemini, model: "gemini-4-neon-high").cost ?? -1, expectedGeminiCost,
                           "Gemini 4 Neon bills verified input, cache reads and output across effort suffixes", tol: 0.000001)
         let geminiLong = AgentBillable(tokens: AgentTokens(input: 250_000, output: 10_000))
         suite.expectClose(AgentPricing.cost(geminiLong, model: "gemini-2.5-pro").cost ?? -1,
