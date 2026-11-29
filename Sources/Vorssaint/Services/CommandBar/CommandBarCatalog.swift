@@ -55,6 +55,8 @@ struct CommandBarEntry: Identifiable {
     let isAnswer: Bool
     /// The expression Tab puts back in the field for this answer.
     let reusableExpression: String?
+    /// What ⌥Return copies instead of the title, for an answer with a plainer form.
+    let plainAnswer: String?
     /// Only durable identities may retain habits; window IDs and PIDs are reused.
     let countsUsage: Bool
     /// The text the ranking reads instead of the title, for the rows whose
@@ -104,7 +106,8 @@ struct CommandBarEntry: Identifiable {
                         menuShortcut: menuShortcut, isActive: isActive, trouble: trouble,
                         numericRange: numericRange, numericIsOptional: numericIsOptional,
                         confirmationPrompt: confirmationPrompt, answerValue: answerValue,
-                        isAnswer: isAnswer, reusableExpression: reusableExpression, countsUsage: countsUsage,
+                        isAnswer: isAnswer, reusableExpression: reusableExpression, plainAnswer: plainAnswer,
+                        countsUsage: countsUsage,
                         matchTitle: matchTitle, keepsBarOpen: keepsBarOpen,
                         takesArgument: takesArgument, revealPath: revealPath,
                         uninstallAppURL: uninstallAppURL, run: run)
@@ -148,6 +151,7 @@ struct CommandBarEntry: Identifiable {
          answerValue: String? = nil,
          isAnswer: Bool = false,
          reusableExpression: String? = nil,
+         plainAnswer: String? = nil,
          countsUsage: Bool = true,
          matchTitle: String? = nil,
          keepsBarOpen: Bool = false,
@@ -172,6 +176,7 @@ struct CommandBarEntry: Identifiable {
         self.answerValue = answerValue
         self.isAnswer = isAnswer
         self.reusableExpression = reusableExpression
+        self.plainAnswer = plainAnswer
         self.countsUsage = countsUsage
         self.matchTitle = matchTitle
         self.keepsBarOpen = keepsBarOpen
@@ -1390,7 +1395,7 @@ enum CommandBarCatalog {
     /// is on the clipboard, so it appears once it is. The bar itself is never
     /// held up — the lane can be wedged behind an app that promised pasteboard
     /// content and stopped answering (issue #887).
-    private static func copyAnswer(_ value: String) {
+    static func copyAnswer(_ value: String) {
         GeneralPasteboardAccess.shared.async({
             NSPasteboard.general.clearContents()
             NSPasteboard.general.declareVorssaintSource()
@@ -1743,6 +1748,7 @@ enum CommandBarCatalog {
                 icon: .symbol("equal.square"),
                 isAnswer: true,
                 reusableExpression: result.reusableExpression,
+                plainAnswer: result.plain,
                 countsUsage: false,
                 run: { _ in copyAnswer(result.formatted) })
         }
