@@ -17,6 +17,31 @@ enum LargeFileSupportTests {
                      && !LargeFileSupport.shouldSkipDirectory(home.appendingPathComponent("Projects/Library"), home: home),
                      "ordinary folders are scanned, including one named Library deeper down")
 
+        // Repositories and database folders are recognised by what they hold.
+        let site = home.appendingPathComponent("dev/site")
+        let pgData = home.appendingPathComponent("pgdata")
+        let marked: Set<String> = [site.appendingPathComponent(".git").path,
+                                   pgData.appendingPathComponent("PG_VERSION").path,
+                                   home.appendingPathComponent(".git").path]
+        let onDisk = { (path: String) in marked.contains(path) }
+        suite.expect(LargeFileSupport.shouldSkipDirectory(site, home: home, exists: onDisk)
+                     && LargeFileSupport.shouldSkipDirectory(pgData, home: home, exists: onDisk)
+                     && !LargeFileSupport.shouldSkipDirectory(home.appendingPathComponent("dev"), home: home, exists: onDisk),
+                     "a code repository or a database folder is never entered, its parent still is")
+        suite.expect(LargeFileSupport.isInsideProtectedFolder(site.appendingPathComponent("assets/logo.png"),
+                                                              home: home, exists: onDisk)
+                     && LargeFileSupport.isInsideProtectedFolder(pgData.appendingPathComponent("pg_wal/000000010000000000000001"),
+                                                                 home: home, exists: onDisk)
+                     && !LargeFileSupport.isInsideProtectedFolder(home.appendingPathComponent("Downloads/logo.png"),
+                                                                  home: home, exists: onDisk),
+                     "a file anywhere inside a repository or database folder is recognised, others are not")
+        let stores = [".hg", ".svn", "ibdata1", "WiredTiger"].map { marker in
+            LargeFileSupport.isProtectedFolder(home.appendingPathComponent("store"),
+                                               exists: { $0 == home.appendingPathComponent("store/" + marker).path })
+        }
+        suite.expect(!stores.contains(false),
+                     "Mercurial and Subversion checkouts and MySQL and MongoDB data folders are recognised too")
+
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let old = now.addingTimeInterval(-400 * 86_400)
         let recent = now.addingTimeInterval(-10 * 86_400)
@@ -64,6 +89,10 @@ enum LargeFileSupportTests {
         suite.expect(!LargeFileSupport.mayRemoveResolved(realHome.appendingPathComponent("Movies/a.bin"), home: realHome)
                      && !LargeFileSupport.mayRemoveResolved(realHome.appendingPathComponent("Shortcut/a.bin"), home: realHome),
                      "a folder that is really a shortcut to outside home, or into Library, is refused")
+        try? fm.createDirectory(at: realHome.appendingPathComponent("Repo/.git"), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: realHome.appendingPathComponent("Repo/assets"), withIntermediateDirectories: true)
+        suite.expect(!LargeFileSupport.mayRemoveResolved(realHome.appendingPathComponent("Repo/assets/a.bin"), home: realHome),
+                     "a file in a repository is refused at removal even when an old list offered it")
 
         // A URL from the folder walk remembers what the scan read. The check
         // made right before removal must see the file as it is now.

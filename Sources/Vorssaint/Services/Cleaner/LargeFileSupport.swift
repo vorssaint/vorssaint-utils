@@ -5,7 +5,8 @@ import Foundation
 
 /// Pure rules for the large files finder, kept free of AppKit and the scan
 /// itself so tests can pin them. The finder only ever offers regular files
-/// that sit inside the home folder, outside Library and the Trash.
+/// that sit inside the home folder, outside Library, the Trash, code
+/// repositories and database folders.
 enum LargeFileSupport {
     /// Size thresholds offered in the picker, smallest first.
     static let minimumSizes: [Int64] = [100_000_000, 500_000_000, 1_000_000_000]
@@ -20,12 +21,42 @@ enum LargeFileSupport {
     private static let skippedHomeChildren: Set<String> = ["Library", ".Trash"]
 
     /// Whether the walk should skip a directory entirely: hidden folders
-    /// anywhere, and Library or the Trash directly under home.
-    static func shouldSkipDirectory(_ url: URL, home: URL) -> Bool {
+    /// anywhere, Library or the Trash directly under home, and code
+    /// repositories or database folders anywhere. `exists` reads the disk;
+    /// only a test passes it.
+    static func shouldSkipDirectory(_ url: URL, home: URL,
+                                    exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
         let name = url.lastPathComponent
         if name.hasPrefix(".") { return true }
         let parent = url.deletingLastPathComponent().standardizedFileURL.path
-        return parent == home.standardizedFileURL.path && skippedHomeChildren.contains(name)
+        if parent == home.standardizedFileURL.path && skippedHomeChildren.contains(name) { return true }
+        return isProtectedFolder(url, exists: exists)
+    }
+
+    /// What marks a folder as a code repository (Git, Mercurial, Subversion)
+    /// or as the data folder of a database (PostgreSQL, MySQL or MariaDB,
+    /// MongoDB). A file inside one can look like a spare copy or a forgotten
+    /// big file while the project or the database still needs it, so neither
+    /// tool offers anything there.
+    static let protectedFolderMarkers = [".git", ".hg", ".svn", "PG_VERSION", "ibdata1", "WiredTiger"]
+
+    static func isProtectedFolder(_ folder: URL,
+                                  exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        protectedFolderMarkers.contains { exists(folder.appendingPathComponent($0).path) }
+    }
+
+    /// Whether any folder between home and the file is a repository or a
+    /// database folder. Home itself is not counted, so a home folder kept
+    /// under version control does not hide everything in it.
+    static func isInsideProtectedFolder(_ url: URL, home: URL,
+                                        exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        let homePath = home.standardizedFileURL.path
+        var folder = url.standardizedFileURL.deletingLastPathComponent()
+        while folder.path.hasPrefix(homePath + "/") {
+            if isProtectedFolder(folder, exists: exists) { return true }
+            folder = folder.deletingLastPathComponent()
+        }
+        return false
     }
 
     /// Whether a file found by the walk belongs in the results. An age filter
@@ -56,12 +87,14 @@ enum LargeFileSupport {
     /// `mayRemove` again, but on the real location: the folder holding the
     /// file is resolved through any shortcuts first. A folder swapped for a
     /// shortcut after the scan cannot redirect a removal outside home or into
-    /// Library.
+    /// Library, and a file inside a repository or a database folder is
+    /// refused even if the list that offered it is stale.
     static func mayRemoveResolved(_ url: URL, home: URL) -> Bool {
         guard mayRemove(url, home: home) else { return false }
         let real = url.deletingLastPathComponent().resolvingSymlinksInPath()
             .appendingPathComponent(url.lastPathComponent)
-        return mayRemove(real, home: home.resolvingSymlinksInPath())
+        let realHome = home.resolvingSymlinksInPath()
+        return mayRemove(real, home: realHome) && !isInsideProtectedFolder(real, home: realHome)
     }
 
     /// A file's details as they are on disk now. A URL handed out by the
