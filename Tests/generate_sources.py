@@ -3164,7 +3164,8 @@ def main():
                     for prefix in ["    private func start(", "    private func resume(", "    private func read(",
                                    "    private func filesChanged(", "    private func pollOpenLogs(",
                                    "    private func closeEndedTurns(", "    private func readAdditionalClaudePlans(",
-                                   "    private func rebuildClaudeScopes("])
+                                   "    private func refreshClaudeOwnership(",
+                                   "    private func claudeLogsOwnedElsewhere("])
           + "}\n}\n")
 
     write("AgentClaudeServerService.swift", "import Foundation\n"

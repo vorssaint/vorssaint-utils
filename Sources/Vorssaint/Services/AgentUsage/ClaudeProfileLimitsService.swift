@@ -15,16 +15,26 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
     var failures = 0
     var id: String { account.id }
 
+    /// Readings by the folder live sessions name their account with. `keys`
+    /// comes from `limitKeys`, resolved off the main thread: a slow folder
+    /// must not hold up the display.
     static func readings(primary: ClaudeMonitoredAccount?, limits: AgentLimits?, additional: [Self],
-                         home: URL) -> [String: AgentLimits] {
+                         keys: [String: String]) -> [String: AgentLimits] {
         var readings: [String: AgentLimits] = [:]
-        if let primary {
-            readings[AgentLogRoot.canonical(primary.profile.configurationURL(home: home)).path] = limits
-        }
+        if let primary, let limits, let key = keys[primary.id] { readings[key] = limits }
         for state in additional {
-            readings[AgentLogRoot.canonical(state.account.profile.configurationURL(home: home)).path] = state.limits
+            if let limits = state.limits, let key = keys[state.id] { readings[key] = limits }
         }
         return readings
+    }
+
+    /// Each account's canonical configuration folder, which reads the disk.
+    static func limitKeys(_ accounts: [ClaudeMonitoredAccount], home: URL) -> [String: String] {
+        var keys: [String: String] = [:]
+        for account in accounts {
+            keys[account.id] = AgentLogRoot.canonical(account.profile.configurationURL(home: home)).path
+        }
+        return keys
     }
 
     func isDue(at now: Date) -> Bool {
@@ -58,6 +68,8 @@ final class ClaudeProfileLimitsService: ObservableObject {
     private var profiled: Set<String> = []
     private let profileToken = MetadataToken()
     private var profileRequest: [String: Int] = [:]
+    /// Never reused, so a read for a folder removed and added again is stale.
+    private var lastProfileRequest = 0
     private var metadataVersion: [String: Int] = [:]
     private var running: (id: String, request: AgentClaudeServer.Request)?
     private var waiting: [(id: String, asked: Bool)] = []
@@ -124,8 +136,9 @@ final class ClaudeProfileLimitsService: ObservableObject {
         var requests: [String: Int] = [:]
         var versions: [String: Int] = [:]
         for account in pending {
-            profileRequest[account.id, default: 0] += 1
-            requests[account.id] = profileRequest[account.id]
+            lastProfileRequest += 1
+            profileRequest[account.id] = lastProfileRequest
+            requests[account.id] = lastProfileRequest
             versions[account.id] = metadataVersion[account.id, default: 0]
         }
         let home = self.home

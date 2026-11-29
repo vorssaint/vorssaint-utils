@@ -103,6 +103,7 @@ enum ClaudeMultiAccountTests {
             try cachedPlans(suite, home: home)
             try immediateProfileMetadata(suite, home: home)
             codexOnly(suite, home: home, accounts: accounts)
+            try ownershipChanges(suite, home: home)
             lifecycle(suite, accounts: accounts)
         } catch { suite.expect(false, "multiple Claude fixtures run: \(error)") }
     }
@@ -222,7 +223,7 @@ enum ClaudeMultiAccountTests {
         store.closeEndedTurns(accounts: registries)
         var snapshot = store.snapshot(plans: [:], providers: [.claude], now: now)
         snapshot.claudeLimits = ClaudeProfileLimitsState.readings(primary: accounts[0], limits: personal,
-            additional: [state], home: home)
+            additional: [state], keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home))
         suite.expect(snapshot.live.first?.claudeProfile == scopes[1]
                         && NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .remaining, now: now)
                             == AgentFormat.percent(0.25)
@@ -246,12 +247,12 @@ enum ClaudeMultiAccountTests {
                      "elapsed time replaces the allowance once every reported window has expired")
         snapshot.claudeLimits[scopes[1]] = work
         snapshot.claudeLimits = ClaudeProfileLimitsState.readings(primary: accounts[0], limits: personal,
-            additional: [.init(account: accounts[1])], home: home)
+            additional: [.init(account: accounts[1])], keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home))
         suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .remaining, now: now)
                         == AgentFormat.clock(120),
                      "a Work session without its own limits shows elapsed time instead of Personal's allowance")
         snapshot.claudeLimits = ClaudeProfileLimitsState.readings(primary: accounts[0], limits: personal,
-            additional: [state], home: home)
+            additional: [state], keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home))
         snapshot.live[0].claudeProfile = nil
         suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .remaining, now: now)
                         == AgentFormat.clock(120),
@@ -377,9 +378,13 @@ enum ClaudeMultiAccountTests {
         let duplicate = ClaudeMonitoredAccount(directory: home.appending(path: ".claude-work-alias").path)
         try manager.createSymbolicLink(at: duplicate.profile.configurationURL(home: home),
                                        withDestinationURL: work.profile.configurationURL(home: home))
-        let decoded = ClaudeMonitoredAccount.decode(ClaudeMonitoredAccount.encode(accounts + [work, duplicate]), home: home)
-        suite.expect(decoded == accounts,
-                     "separate Claude logins sharing a symlinked projects folder survive decoding, but duplicate config directories do not")
+        let linked = ClaudeMonitoredAccount.decode(ClaudeMonitoredAccount.encode(accounts + [work, duplicate]), home: home)
+        suite.expect(linked == accounts + [duplicate]
+                        && duplicate.logURLs(home: home, scopes: ClaudeMonitoredAccount.logScopes(linked, home: home)).isEmpty,
+                     "decoding drops a repeated folder without reading the disk, and a linked copy owns no history")
+        suite.expect(ClaudeMonitoredAccount.adding([duplicate.profile], to: accounts, home: home).issue == .duplicate,
+                     "adding a config folder reached through a link is refused as a duplicate")
+        let decoded = accounts
         suite.expect(personal.profile.read(home: home).identity?.account == "Personal"
                         && work.profile.read(home: home).identity?.account == "Work",
                      "shared session history preserves each login's own account metadata")
@@ -450,7 +455,7 @@ enum ClaudeMultiAccountTests {
         let workLimits = AgentLimits(provider: .claude, windows: [.init(id: "session", kind: .session,
             minutes: 300, scope: nil, usedPercent: 75, resetsAt: now.addingTimeInterval(300))], observedAt: now, source: .account)
         snapshot.claudeLimits = ClaudeProfileLimitsState.readings(primary: accounts[0], limits: personalLimits,
-            additional: [.init(account: accounts[1], limits: workLimits)], home: home)
+            additional: [.init(account: accounts[1], limits: workLimits)], keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home))
         suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .remaining, now: now)
                         == AgentFormat.percent(0.25),
                      "a Work process in Personal's shared history displays Work's allowance")
@@ -639,6 +644,15 @@ enum ClaudeMultiAccountTests {
         host.readAdditionalClaudePlans()
         suite.expect(host.additionalClaudePlans[accounts[1].id]?.plan?.name == "Pro",
                      "additional Claude account plans are cached from profile metadata")
+        let stale = AgentPlan(name: "Stale", monthlyPrice: 1)
+        let cached = host.additionalClaudePlans[accounts[1].id]!
+        host.additionalClaudePlans[accounts[1].id] = (cached.modified, cached.prices, stale)
+        host.readAdditionalClaudePlans()
+        let kept = host.additionalClaudePlans[accounts[1].id]?.plan == stale
+        host.additionalClaudePlans[accounts[1].id] = (cached.modified, .distantPast, stale)
+        host.readAdditionalClaudePlans()
+        suite.expect(kept && host.additionalClaudePlans[accounts[1].id]?.plan?.name == "Pro",
+                     "a cached plan is read again with a new price list, though its profile is unchanged")
         let updated = Date().addingTimeInterval(5)
         try JSONSerialization.data(withJSONObject: [
             "oauthAccount": ["accountUuid": "team", "organizationType": "claude_max"]
@@ -662,6 +676,11 @@ enum ClaudeMultiAccountTests {
         try manager.createDirectory(at: targetB, withIntermediateDirectories: true)
         let projectsLink = secondaryFolder.appending(path: "projects")
         try manager.createSymbolicLink(at: projectsLink, withDestinationURL: targetA.deletingLastPathComponent())
+        let oldLog = targetA.appending(path: "old.jsonl")
+        func oldLine(_ input: Int) -> String {
+            #"{"type":"assistant","timestamp":\#(Date().timeIntervalSince1970),"sessionId":"old","requestId":"o","message":{"id":"o","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":\#(input),"output_tokens":1}}}"# + "\n"
+        }
+        try Data(oldLine(3).utf8).write(to: oldLog)
         let resumeHost = AgentUsageReadTests.Host()
         resumeHost.home = isolated
         resumeHost.start(session: 7, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
@@ -674,6 +693,10 @@ enum ClaudeMultiAccountTests {
         let now = Date()
         let line = #"{"type":"assistant","timestamp":\#(now.timeIntervalSince1970),"sessionId":"resumed","requestId":"r","message":{"id":"m","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":2}}}"#
         try Data((line + "\n").utf8).write(to: targetB.appending(path: "resumed.jsonl"))
+        let handle = try FileHandle(forWritingTo: oldLog)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(oldLine(30).utf8))
+        try handle.close()
         resumeHost.paused = true
         resumeHost.resume()
         let afterRoot = AgentLogRoot.canonical(targetB.deletingLastPathComponent()).path + "/"
@@ -683,6 +706,87 @@ enum ClaudeMultiAccountTests {
                         && resumeHost.readerClaudeRecordScopes[afterRoot] != nil
                         && resumedTokens == 7,
                      "resuming after a projects symlink retarget rebuilds account scopes and attributes newly discovered logs")
+        let oldRoot = AgentLogRoot.canonical(targetA.deletingLastPathComponent()).path + "/"
+        suite.expect(!resumeHost.cursors.keys.contains { $0.hasPrefix(oldRoot) }
+                        && resumeHost.store.records.filter { $0.provider == .claude }.map(\.tokens.total).reduce(0, +) == 7,
+                     "a log under the old target that keeps growing is no longer polled or counted after the retarget")
+    }
+
+    /// Ownership can move while the watched folders stay the same, and saved
+    /// progress can hold responses counted under a namespace that moved.
+    private static func ownershipChanges(_ suite: TestSuite, home: URL) throws {
+        let manager = FileManager.default
+        let isolated = home.appending(path: "ownership-changes", directoryHint: .isDirectory)
+        let historyA = isolated.appending(path: "history-a", directoryHint: .isDirectory)
+        let historyB = isolated.appending(path: "history-b", directoryHint: .isDirectory)
+        func line(_ id: String) -> Data {
+            Data((#"{"type":"assistant","timestamp":\#(Date().timeIntervalSince1970),"sessionId":"\#(id)","requestId":"\#(id)","message":{"id":"\#(id)","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":1}}}"# + "\n").utf8)
+        }
+        for (history, id) in [(historyA, "a"), (historyB, "b")] {
+            try manager.createDirectory(at: history.appending(path: "project"), withIntermediateDirectories: true)
+            try line(id).write(to: history.appending(path: "project/\(id).jsonl"))
+        }
+        var accounts: [ClaudeMonitoredAccount] = []
+        for (name, history) in [("first", historyA), ("middle", historyB), ("last", historyB)] {
+            let folder = isolated.appending(path: ".claude-\(name)", directoryHint: .isDirectory)
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try JSONSerialization.data(withJSONObject: ["oauthAccount": ["accountUuid": name]])
+                .write(to: folder.appending(path: ".claude.json"))
+            try manager.createSymbolicLink(at: folder.appending(path: "projects"), withDestinationURL: history)
+            accounts.append(ClaudeMonitoredAccount(directory: folder.path))
+        }
+        let host = AgentUsageReadTests.Host()
+        host.home = isolated
+        host.start(session: 10, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
+                   claudeProfile: accounts[0].profile, claudeAccounts: accounts)
+        let rootB = AgentLogRoot.canonical(historyB).path + "/"
+        func owner(_ account: ClaudeMonitoredAccount) -> String {
+            AgentLogRoot.canonical(account.profile.configurationURL(home: isolated)).path
+        }
+        let watched = host.watchedRoots
+        suite.expect(host.readerClaudeScopes[rootB] == owner(accounts[1]) && !host.refreshClaudeOwnership(),
+                     "the middle account owns the history it shares with the last, and an unchanged folder keeps it")
+        let middleProjects = accounts[1].profile.configurationURL(home: isolated).appending(path: "projects")
+        try manager.removeItem(at: middleProjects)
+        try manager.createSymbolicLink(at: middleProjects, withDestinationURL: historyA)
+        let moved = host.refreshClaudeOwnership()
+        suite.expect(moved && host.readerClaudeScopes[rootB] == owner(accounts[2])
+                        && !host.cursors.values.contains { $0.provider == .claude }
+                        && AgentLogRoot.all(home: isolated, claudeProfile: accounts[0].profile,
+                            additionalClaudeProfiles: accounts.dropFirst().map(\.profile), providers: [.claude])
+                            .filter(\.exists) == watched,
+                     "ownership that moves while the watched folders stay the same is noticed and its logs are read again")
+
+        // The default login groups both of its folders under the one that sorts first.
+        let legacy = isolated.appending(path: "legacy", directoryHint: .isDirectory)
+        let defaults = legacy.appending(path: ".config/claude/projects", directoryHint: .isDirectory)
+        let early = legacy.appending(path: "-history", directoryHint: .isDirectory)
+        let late = legacy.appending(path: "zz-history", directoryHint: .isDirectory)
+        for folder in [defaults.appending(path: "project"), early, late] {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try manager.createDirectory(at: legacy.appending(path: ".claude"), withIntermediateDirectories: true)
+        try line("legacy").write(to: defaults.appending(path: "project/legacy.jsonl"))
+        let link = legacy.appending(path: ".claude/projects")
+        try manager.createSymbolicLink(at: link, withDestinationURL: early)
+        let single = [ClaudeMonitoredAccount(directory: "")]
+        let before = AgentUsageReadTests.Host()
+        before.home = legacy
+        before.start(session: 11, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
+                     claudeProfile: single[0].profile, claudeAccounts: single)
+        let saved = AgentUsageReadProductionArchive.Contents(providers: [.claude], store: before.store.saved,
+                                                             cursors: before.cursors.values.map(\.saved))
+        let unchanged = before.claudeLogsOwnedElsewhere(in: saved).isEmpty
+        try manager.removeItem(at: link)
+        try manager.createSymbolicLink(at: link, withDestinationURL: late)
+        let after = AgentUsageReadTests.Host()
+        after.home = legacy
+        after.start(session: 12, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
+                    claudeProfile: single[0].profile, claudeAccounts: single)
+        let legacyLog = AgentLogRoot.canonical(defaults).appending(path: "project/legacy.jsonl").path
+        suite.expect(unchanged && saved.store.records.count == 1
+                        && after.claudeLogsOwnedElsewhere(in: saved) == [legacyLog],
+                     "saved progress counted under a namespace that moved between launches is read again")
     }
 
     /// A Codex-only session never waits on a configured Claude folder, at

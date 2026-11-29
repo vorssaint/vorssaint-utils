@@ -269,12 +269,16 @@ struct NotchAgentsSettingsControls: View {
         }
     }
 
-    /// Where the logs live is checked when the page opens, not on every draw.
+    /// Where the logs live is checked when the page opens, not on every draw,
+    /// and off the main thread: a configured folder can sit on a slow disk.
     private func findRoots() {
         let accounts = ClaudeMonitoredAccount.configured()
-        let found = AgentLogRoot.all(claudeProfile: accounts[0].profile,
-            additionalClaudeProfiles: accounts.dropFirst().map(\.profile)).filter(\.exists).map(\.provider)
-        roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+        DispatchQueue.global(qos: .utility).async {
+            let found = AgentLogRoot.all(claudeProfile: accounts[0].profile,
+                additionalClaudeProfiles: accounts.dropFirst().map(\.profile)).filter(\.exists).map(\.provider)
+            let result = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+            DispatchQueue.main.async { roots = result }
+        }
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {

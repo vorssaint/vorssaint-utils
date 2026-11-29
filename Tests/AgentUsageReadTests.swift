@@ -42,6 +42,7 @@ enum AgentUsageReadTests {
     }
 
     enum AgentUsageArchive {
+        typealias Contents = AgentUsageReadProductionArchive.Contents
         static func load() -> AgentUsageReadProductionArchive.Contents? { nil }
         static func resume(_ contents: AgentUsageReadProductionArchive.Contents, logs: Set<String>, since horizon: Date,
                            cursorRoot: URL?, shouldContinue: () -> Bool) -> AgentUsageReadProductionArchive.Resumed? {
@@ -80,7 +81,7 @@ enum AgentUsageReadTests {
         var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
         var readerClaudeScopes: [String: String] = [:]
         var readerClaudeRecordScopes: [String: String] = [:]
-        var additionalClaudePlans: [String: (modified: Date?, plan: AgentPlan?)] = [:]
+        var additionalClaudePlans: [String: (modified: Date?, prices: Date, plan: AgentPlan?)] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()
@@ -90,10 +91,13 @@ enum AgentUsageReadTests {
         /// Stands in for a configured Claude folder on a slow disk.
         var claudeFolderDelay: TimeInterval = 0
         var claudeFolderResolutions = 0
-        func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount]) -> (logs: [String: String], records: [String: String]) {
+        var readerClaudeLimitKeys: [String: String] = [:]
+        func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
+            -> (logs: [String: String], records: [String: String], limitKeys: [String: String]) {
             claudeFolderResolutions += 1
             if claudeFolderDelay > 0 { Thread.sleep(forTimeInterval: claudeFolderDelay) }
-            return (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeMonitoredAccount.recordScopes(accounts, home: home))
+            return (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeMonitoredAccount.recordScopes(accounts, home: home),
+                    ClaudeProfileLimitsState.limitKeys(accounts, home: home))
         }
         func saveProgress() {}
         func startTimer() {}

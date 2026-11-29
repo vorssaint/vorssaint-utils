@@ -135,10 +135,13 @@ struct ClaudeMonitoredAccount: Codable, Equatable, Identifiable {
         guard value.utf8.count <= 64 * 1024,
               let decoded = try? JSONDecoder().decode([Self].self, from: Data(value.utf8)) else { return [] }
         var paths = Set<String>()
+        // Preferences are read on the main thread, so duplicates are matched
+        // by spelling without touching the disk. Adding a folder rejects one
+        // reached through a link, and a history reached twice counts once.
         return Array(decoded.filter { account in
             guard (account.directory.isEmpty || account.directory.hasPrefix("/")), account.directory.utf8.count <= 4_096,
                   account.name.count <= 40, !account.directory.contains("\0") else { return false }
-            return paths.insert(account.profile.configurationURL(home: home).resolvingSymlinksInPath().path).inserted
+            return paths.insert(account.profile.configurationURL(home: home).standardizedFileURL.path).inserted
         }.prefix(maximum))
     }
 

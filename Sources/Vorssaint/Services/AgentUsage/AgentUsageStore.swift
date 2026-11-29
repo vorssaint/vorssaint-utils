@@ -137,16 +137,25 @@ final class AgentUsageStore {
                                      plans: plans, providers: [.claude], now: now, calendar: calendar)
     }
 
+    /// Scopes identical response ids by history, never by login or config path.
+    static func namespace(_ scope: String?) -> String {
+        scope.map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() + "|" } ?? ""
+    }
+
+    /// The namespace a stored key was counted under, empty for none.
+    static func namespace(of key: String) -> String {
+        let prefix = key.prefix(65)
+        guard prefix.count == 65, prefix.last == "|", prefix.dropLast().allSatisfy(\.isHexDigit) else { return "" }
+        return String(prefix)
+    }
+
     /// Applies one file's entries and returns the turns they finished.
     /// `parent` is the log whose turn a subagent's responses count toward.
     @discardableResult
     func apply(_ entries: [AgentLogEntry], file: String, provider: AgentProvider,
                tracksTurns: Bool, parent: String? = nil, accountScope: String? = nil, modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
         var events: [AgentUsageEvent] = []
-        // Scope identical response ids by history, never by login or config path.
-        let prefix = accountScope.map { scope in
-            SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined() + "|"
-        } ?? ""
+        let prefix = Self.namespace(accountScope)
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
