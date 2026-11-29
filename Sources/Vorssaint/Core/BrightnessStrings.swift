@@ -386,6 +386,7 @@ extension BrightnessFeatureStrings {
         volumeLabel: "Volum",
         mute: "Silencia",
         unmute: "Activa el so",
+        mutedState: "Silenciat",
         volumeKeysToggle: "Tecles de volum als altaveus del monitor",
         volumeKeysCaption: "Mentre el so surt per un monitor, les tecles de volum del teclat ajusten aquest monitor en lloc d’un nivell que el macOS no pot canviar.",
         keyboardBrightnessShortcuts: "Utilitza les dreceres de brillantor del teclat",
@@ -399,7 +400,7 @@ extension BrightnessFeatureStrings {
         speakersStep: "Pas del volum",
         speakersStepStandard: "Estàndard (6,25 %)",
         speakersMinimum: "Volum mínim",
-        speakersMinimumCaption: "El volum no baixa per sota d’aquí. “Silencia” continua deixant el monitor sense so.",
+        speakersMinimumCaption: "La tecla per abaixar el volum s’atura aquí. La tecla de silenciar només funciona en monitors amb control de silenci.",
         speakersMaximum: "Volum màxim",
         speakersMaximumCaption: "El volum no puja per sobre d’aquí."
     )
