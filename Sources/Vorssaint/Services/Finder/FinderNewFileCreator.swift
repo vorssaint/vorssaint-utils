@@ -3,6 +3,7 @@
 
 import AppKit
 import CoreFoundation
+import Darwin
 import Foundation
 
 enum FinderNewFileCreator {
@@ -37,24 +38,81 @@ enum FinderNewFileCreator {
         return try create(contents, filename: item.filename, suffix: item.suffix, in: directory)
     }
 
-    private static func create(_ contents: Data, filename: String, suffix: String, in directory: URL) throws -> URL {
+    // The injectable staging writer and publisher exercise real failure paths in
+    // tests without filling a disk or relying on timing a competing process.
+    static func create(_ contents: Data, filename: String, suffix: String, in directory: URL,
+                       writeStaged: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .withoutOverwriting) },
+                       publish: (URL, URL) throws -> Void = publishExclusively) throws -> URL {
         guard FinderNewFileRequest.isLocalDirectoryURL(directory) else { throw CocoaError(.fileWriteInvalidFileName) }
         let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         guard values.isDirectory == true, values.isPackage != true else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         let ext = suffix.isEmpty ? "" : "." + suffix
-        for number in 1...10_000 {
-            let numberSuffix = number == 1 ? "" : " \(number)"
-            let file = directory.appendingPathComponent(filename + numberSuffix + ext)
-            do {
-                try contents.write(to: file, options: .withoutOverwriting)
-                return file
-            } catch CocoaError.fileWriteFileExists {
-                continue
+        func nextAvailable(_ write: (URL) throws -> Void) throws -> URL {
+            for number in 1...10_000 {
+                let numberSuffix = number == 1 ? "" : " \(number)"
+                let file = directory.appendingPathComponent(filename + numberSuffix + ext)
+                do {
+                    try write(file)
+                    return file
+                } catch CocoaError.fileWriteFileExists {
+                    continue
+                }
+            }
+            throw CocoaError(.fileWriteFileExists)
+        }
+
+        // An empty file has no payload that can be truncated. Keep exclusive
+        // creation for volumes that do not support atomic no-replace publishing.
+        if contents.isEmpty {
+            return try nextAvailable { try contents.write(to: $0, options: .withoutOverwriting) }
+        }
+
+        // Stage once on the destination volume, in a newly owned directory.
+        // If the write fails, only the staging paths are cleaned up. Never
+        // unlink a candidate final name: another process might own it.
+        let staging = directory.appendingPathComponent(".vorssaint-new-file-\(UUID().uuidString)", isDirectory: true)
+        let staged = staging.appendingPathComponent("content")
+        try withPath(staging) { path in
+            guard Darwin.mkdir(path, 0o700) == 0 else { throw posixError(errno, at: staging) }
+        }
+        defer {
+            _ = try? withPath(staged) { Darwin.unlink($0) }
+            _ = try? withPath(staging) { Darwin.rmdir($0) }
+        }
+        try writeStaged(contents, staged)
+        return try nextAvailable { try publish(staged, $0) }
+    }
+
+    /// Atomically make the complete contents visible without replacing a
+    /// destination entry, including symlinks. A hard link provides the same
+    /// no-replace guarantee on volumes lacking exclusive rename support.
+    static func publishExclusively(_ staged: URL, to destination: URL) throws {
+        try withPath(staged) { source in
+            try withPath(destination) { target in
+                if Darwin.renamex_np(source, target, UInt32(RENAME_EXCL)) == 0 { return }
+                let renameError = errno
+                guard renameError == ENOTSUP || renameError == ENOSYS else {
+                    throw posixError(renameError, at: destination)
+                }
+                // Fail safely if neither operation is available; ordinary
+                // rename or a copy to the final name would lose our guarantees.
+                guard Darwin.link(source, target) == 0 else { throw posixError(errno, at: destination) }
             }
         }
-        throw CocoaError(.fileWriteFileExists)
+    }
+
+    private static func withPath<T>(_ url: URL, _ body: (UnsafePointer<CChar>) throws -> T) throws -> T {
+        try url.withUnsafeFileSystemRepresentation { path in
+            guard let path else { throw CocoaError(.fileWriteInvalidFileName) }
+            return try body(path)
+        }
+    }
+
+    private static func posixError(_ code: Int32, at url: URL) -> Error {
+        if code == EEXIST { return CocoaError(.fileWriteFileExists) }
+        return NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: url.path])
     }
 }
 
