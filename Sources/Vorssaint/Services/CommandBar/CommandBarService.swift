@@ -1551,13 +1551,24 @@ final class CommandBarService: ObservableObject {
             // keeping the selection by id across a KEYSTROKE meant the row
             // picked at "f" stayed picked all the way through "fire", so the
             // list showed the flame on top and Return opened the browser.
+            //
+            // The web-search fallback is the exception on a background load:
+            // while files are still arriving it can be the only row and get
+            // selected automatically. When a local hit then lands above it,
+            // Return should run that hit unless the person had already moved
+            // onto the web-search row.
             let queryChanged = trimmed != lastRankedQuery
             lastRankedQuery = trimmed
             if queryChanged {
                 selectedIndex = 0
             } else if let keepID = selectedID,
                       let index = rows.firstIndex(where: { $0.id == keepID }) {
-                selectedIndex = index
+                if CommandBarWebSearch.shouldPreferLocalResult(
+                    keptID: keepID, previousIndex: selectedIndex, keptIndex: index) {
+                    selectedIndex = 0
+                } else {
+                    selectedIndex = index
+                }
             } else {
                 selectedIndex = 0
             }
@@ -2009,9 +2020,10 @@ final class CommandBarService: ObservableObject {
                 rowTitles: result.map(\.title), query: trimmed))
             if result.count > 12 { result.removeLast() }
         }
+        // Off under sources, not via the per-row hidden list: this row is
+        // built while typing, so Settings cannot name a bare hidden id.
         if isEnabled(.webSearch),
            CommandBarWebSearch.shouldOffer(query: trimmed, inCategory: false),
-           !hidden.contains(CommandBarWebSearch.rowID),
            let webSearch = CommandBarCatalog.webSearchEntry(for: trimmed, engine: webSearchEngine, bar: bar) {
             result.append(webSearch)
         }
@@ -2211,7 +2223,9 @@ final class CommandBarService: ObservableObject {
             }
         }
         if CommandBarWebSearch.offersActions(forRowID: entry.id) {
-            let searchQuery = query
+            // What was typed when ⌘K opened, not whatever the field holds now
+            // after a naming detour or an edit inside the actions list.
+            let searchQuery = savedQuery
             for engine in CommandBarWebSearch.Engine.allCases {
                 let current = engine == webSearchEngine
                 actions.append(RowAction(id: CommandBarWebSearch.engineActionID(engine),

@@ -117,6 +117,15 @@ enum CommandBarWebSearch {
         id == rowID
     }
 
+    /// While files are still loading the fallback can be alone and land on
+    /// Return by itself. When a local hit then arrives above it, prefer that
+    /// hit unless the person had already moved onto the web-search row.
+    static func shouldPreferLocalResult(keptID: String,
+                                        previousIndex: Int,
+                                        keptIndex: Int) -> Bool {
+        keptID == rowID && previousIndex == 0 && keptIndex > 0
+    }
+
     static func engineActionID(_ engine: Engine) -> String {
         "websearch.engine.\(engine.rawValue)"
     }

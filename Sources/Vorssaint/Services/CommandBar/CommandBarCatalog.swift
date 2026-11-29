@@ -1799,6 +1799,8 @@ enum CommandBarCatalog {
             subtitle: engine.title,
             icon: .symbol("globe"),
             countsUsage: false,
+            // Tab completes from matchTitle; keep the typed query, not the label.
+            matchTitle: trimmed,
             run: { _ in NSWorkspace.shared.open(url) })
     }
 

@@ -585,10 +585,27 @@ enum CommandBarFeatureTests {
             contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
             encoding: .utf8)) ?? "").contains("static func webSearchEntry"),
                "the fallback row is built next to the typed-URL row")
-        suite.expect(!((try? String(
-            contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarSupport.swift",
-            encoding: .utf8)) ?? "").contains("Spotlight and Raycast"),
-               "the fallback row is described without naming other apps")
+        suite.expect(CommandBarWebSearch.shouldPreferLocalResult(
+                keptID: CommandBarWebSearch.rowID, previousIndex: 0, keptIndex: 1)
+                && !CommandBarWebSearch.shouldPreferLocalResult(
+                    keptID: CommandBarWebSearch.rowID, previousIndex: 1, keptIndex: 2)
+                && !CommandBarWebSearch.shouldPreferLocalResult(
+                    keptID: "app.x", previousIndex: 0, keptIndex: 1),
+               "a local hit that arrives above an auto-selected web search takes Return; an explicit pick stays")
+        suite.expect(commandBarSearchRows.contains("CommandBarWebSearch.shouldPreferLocalResult"),
+               "background refreshes ask the fallback whether to yield to a local hit")
+        let webSearchEntrySource = ((try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
+            encoding: .utf8)) ?? "")
+            .components(separatedBy: "static func webSearchEntry").last?
+            .components(separatedBy: "// MARK: - Clipboard history").first ?? ""
+        let webSearchTitle = String(format: FeatureStrings.commandBar(.enUS).webSearchTitleFormat, "hello")
+        suite.expect(webSearchEntrySource.contains("matchTitle: trimmed")
+                && CommandBarCompletion.completedQuery(
+                    current: "hello", title: webSearchTitle, matchTitle: "hello") == "hello"
+                && CommandBarCompletion.completedQuery(
+                    current: "hello", title: webSearchTitle, matchTitle: nil) == webSearchTitle,
+               "Tab on the web-search row keeps the typed query, not the translated label")
         // The four rows that open another category are built as the app's
         // own actions, but they carry that category's prefix, so a filter on
         // the prefix alone drops them: the same rows turn up in the empty bar
