@@ -194,11 +194,11 @@ enum AgentAntigravityServer {
         case "weekly", "7d", "week", "seven_day":
             return (.weekly, 10_080)
         default:
-            if raw.hasSuffix("h"), let hours = Int(raw.dropLast()), hours > 0 {
+            if raw.hasSuffix("h"), let hours = Int(raw.dropLast()), (1...Int.max / 60).contains(hours) {
                 let mins = hours * 60
                 return (AgentLogParser.kind(minutes: mins), mins)
             }
-            if raw.hasSuffix("d"), let days = Int(raw.dropLast()), days > 0 {
+            if raw.hasSuffix("d"), let days = Int(raw.dropLast()), (1...Int.max / 1440).contains(days) {
                 let mins = days * 1440
                 return (AgentLogParser.kind(minutes: mins), mins)
             }

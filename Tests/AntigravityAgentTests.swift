@@ -432,6 +432,14 @@ enum AntigravityAgentTests {
             suite.expectClose(windows[3].usedPercent, 85, "Claude/GPT 5h used percent", tol: 0.001)
         }
 
+        for (window, expectedMinutes) in [("12h", 720), ("3d", 4320),
+                                           ("\(Int.max / 60 + 1)h", nil), ("\(Int.max / 1440 + 1)d", nil)] {
+            let payload = #"{"command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"test","window":"\#(window)","used_percent":25}]}]}}}"#
+            let reading = try? AgentAntigravityServer.limits(Data(payload.utf8), observed: now).get()
+            suite.expect(reading?.windows.count == 1 && reading?.windows.first?.minutes == expectedMinutes,
+                         "window \(window) preserves the reading and uses only representable minute counts")
+        }
+
         // Expired buckets drop independently via current(_:now:).
         let afterFiveHours = AgentTimestamp.parse("2026-11-24T18:00:00Z")!
         let remaining = AgentAntigravityServer.current(limits, now: afterFiveHours)
