@@ -1156,19 +1156,54 @@ enum MetricsFeatureTests {
                 && NotificationPostResult.authorizationResult(for: .denied) == .authorizationUnavailable,
                "real notification authorization statuses map to accepted, pending and unavailable outcomes")
 
-        let retryController = HighChargeReminderDeliveryController()
+        var clock = Date(timeIntervalSinceReferenceDate: 0)
+        let retryDelay = HighChargeReminderDeliveryState.retryDelay
+        let retryController = HighChargeReminderDeliveryController(now: { clock })
         retryController.observePermission(granted: false)
         var retryPosts: [Int] = []
         var retryCompletions: [(NotificationPostResult) -> Void] = []
         evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
         retryCompletions[0](.authorizationPending)
         evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
+        clock = clock.addingTimeInterval(retryDelay - 1)
+        evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
+        suite.expect(retryPosts == [80] && retryController.armed,
+               "a pending permission prompt keeps the reminder armed without asking again on every sample")
+        clock = clock.addingTimeInterval(1)
+        evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
         retryCompletions[1](.deliveryFailed)
         evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
-        retryCompletions[2](.accepted)
+        suite.expect(retryPosts == [80, 80] && retryController.armed,
+               "a failed delivery waits before the next attempt too")
+        clock = clock.addingTimeInterval(retryDelay)
         evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
-        suite.expect(retryPosts == [80, 80, 80],
-               "pending authorization and delivery failure retry, while an accepted post closes the session")
+        retryCompletions[2](.accepted)
+        clock = clock.addingTimeInterval(retryDelay)
+        evaluate(retryController, posts: &retryPosts, completions: &retryCompletions)
+        suite.expect(retryPosts == [80, 80, 80] && !retryController.armed,
+               "pending authorization and delivery failure retry after the delay, while an accepted post closes the session")
+
+        let pendingGrantController = HighChargeReminderDeliveryController(now: { clock })
+        pendingGrantController.observePermission(granted: false)
+        var pendingGrantPosts: [Int] = []
+        var pendingGrantCompletions: [(NotificationPostResult) -> Void] = []
+        evaluate(pendingGrantController, posts: &pendingGrantPosts, completions: &pendingGrantCompletions)
+        pendingGrantCompletions[0](.authorizationPending)
+        pendingGrantController.observePermission(granted: true)
+        evaluate(pendingGrantController, posts: &pendingGrantPosts, completions: &pendingGrantCompletions)
+        suite.expect(pendingGrantPosts == [80, 80],
+               "a permission granted after a pending prompt retries without waiting for the delay")
+
+        let lateGrantController = HighChargeReminderDeliveryController(now: { clock })
+        lateGrantController.observePermission(granted: false)
+        var lateGrantPosts: [Int] = []
+        var lateGrantCompletions: [(NotificationPostResult) -> Void] = []
+        evaluate(lateGrantController, posts: &lateGrantPosts, completions: &lateGrantCompletions)
+        lateGrantController.observePermission(granted: true)
+        lateGrantCompletions[0](.authorizationPending)
+        evaluate(lateGrantController, posts: &lateGrantPosts, completions: &lateGrantCompletions)
+        suite.expect(lateGrantPosts == [80, 80],
+               "a pending result read before a grant arrives late without bringing the delay back")
 
         let deniedController = HighChargeReminderDeliveryController()
         deniedController.observePermission(granted: false)

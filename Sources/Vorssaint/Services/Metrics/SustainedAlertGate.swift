@@ -112,9 +112,15 @@ struct HighChargeReminderDeliveryState {
         let charge: Int
     }
 
+    /// A pending permission prompt or a failed delivery keeps the reminder
+    /// owed, but a Mac can stay above the threshold for hours: the next try
+    /// waits this long, or for a newly granted permission.
+    static let retryDelay: TimeInterval = 60
+
     private(set) var gate = HighChargeReminderGate()
     private var activeAttemptID: UUID?
     private var blockedSessionID: UUID?
+    private var retryAfter: Date?
     private var observedPermissionGranted: Bool?
     private var grantGeneration: UInt64 = 0
 
@@ -122,7 +128,8 @@ struct HighChargeReminderDeliveryState {
                         charge: Int?,
                         hasBattery: Bool,
                         externalConnected: Bool,
-                        threshold: Int) -> Attempt? {
+                        threshold: Int,
+                        now: Date) -> Attempt? {
         let previousSessionID = gate.sessionID
         let alertCharge = gate.evaluate(enabled: enabled,
                                         charge: charge,
@@ -132,9 +139,15 @@ struct HighChargeReminderDeliveryState {
         if gate.sessionID != previousSessionID {
             activeAttemptID = nil
             blockedSessionID = nil
+            retryAfter = nil
         }
         guard blockedSessionID != gate.sessionID else { return nil }
         guard let alertCharge else { return nil }
+        if let retryAfter, now < retryAfter {
+            gate.rearmCurrentSession()
+            return nil
+        }
+        retryAfter = nil
         let attempt = Attempt(sessionID: gate.sessionID,
                               grantGeneration: grantGeneration,
                               charge: alertCharge)
@@ -144,7 +157,7 @@ struct HighChargeReminderDeliveryState {
 
     /// A result may change only the exact session and attempt it consumed.
     @discardableResult
-    mutating func complete(_ attempt: Attempt, result: NotificationPostResult) -> Bool {
+    mutating func complete(_ attempt: Attempt, result: NotificationPostResult, now: Date) -> Bool {
         guard activeAttemptID == attempt.id, gate.sessionID == attempt.sessionID else { return false }
         activeAttemptID = nil
         switch result {
@@ -152,6 +165,11 @@ struct HighChargeReminderDeliveryState {
             blockedSessionID = nil
         case .authorizationPending, .deliveryFailed:
             gate.rearmCurrentSession()
+            // A grant observed while this attempt was out already allows the
+            // next one.
+            if grantGeneration == attempt.grantGeneration {
+                retryAfter = now.addingTimeInterval(Self.retryDelay)
+            }
         case .authorizationUnavailable:
             if grantGeneration > attempt.grantGeneration {
                 blockedSessionID = nil
@@ -174,6 +192,7 @@ struct HighChargeReminderDeliveryState {
         observedPermissionGranted = granted
         guard granted, !previous else { return }
         grantGeneration &+= 1
+        retryAfter = nil
         if blockedSessionID == gate.sessionID {
             blockedSessionID = nil
             gate.rearmCurrentSession()
@@ -183,6 +202,7 @@ struct HighChargeReminderDeliveryState {
     mutating func reset() {
         activeAttemptID = nil
         blockedSessionID = nil
+        retryAfter = nil
         gate.reset()
     }
 }
@@ -191,8 +211,13 @@ struct HighChargeReminderDeliveryState {
 /// controllable poster so completion interleavings exercise this same path.
 final class HighChargeReminderDeliveryController {
     private var state = HighChargeReminderDeliveryState()
+    private let now: () -> Date
 
     var armed: Bool { state.gate.armed }
+
+    init(now: @escaping () -> Date = { Date() }) {
+        self.now = now
+    }
 
     func evaluate(enabled: Bool,
                   charge: Int?,
@@ -204,9 +229,11 @@ final class HighChargeReminderDeliveryController {
                                         charge: charge,
                                         hasBattery: hasBattery,
                                         externalConnected: externalConnected,
-                                        threshold: threshold) else { return }
+                                        threshold: threshold,
+                                        now: now()) else { return }
         post(attempt.charge) { [weak self] result in
-            self?.state.complete(attempt, result: result)
+            guard let self else { return }
+            self.state.complete(attempt, result: result, now: self.now())
         }
     }
 
