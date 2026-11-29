@@ -37,12 +37,13 @@ enum AgentMeterSessionTests {
     }
 
     private static func meterSignIn(_ suite: TestSuite) {
-        suite.expect(AgentMeterAccounts.requiresSignIn(.cursor) && AgentMeterAccounts.requiresSignIn(.claude)
+        suite.expect(!AgentMeterAccounts.requiresSignIn(.cursor) && AgentMeterAccounts.requiresSignIn(.claude)
                         && !AgentMeterAccounts.requiresSignIn(.opencode),
-                     "the meter trio needs a session; local tools do not")
+                     "Cursor transcript tracking works without a CLI session")
         suite.expect(AgentMeterAccounts.showsInUI(.opencode, signedIn: [])
-                        && !AgentMeterAccounts.showsInUI(.cursor, signedIn: []),
-                     "rings and live UI hide unsigned meter assistants")
+                        && AgentMeterAccounts.showsInUI(.cursor, signedIn: [])
+                        && !AgentMeterAccounts.showsInUI(.claude, signedIn: []),
+                     "local Cursor activity is visible while Claude waits for sign-in")
     }
 
     private static func discovery(_ suite: TestSuite) {
@@ -167,6 +168,35 @@ enum AgentMeterSessionTests {
                                                       expiresAt: Date(timeIntervalSince1970: 4_102_444_800))
         suite.expect(session.isUsable && session.cookieHeader.contains("user_abc%3A%3A"),
                      "the app session builds the cookie Cursor's API expects")
+
+        func login(_ id: String) -> AgentCursorAccountUsage.Session {
+            AgentCursorAccountUsage.Session(accessToken: "t", userID: id,
+                                            expiresAt: Date(timeIntervalSince1970: 4_102_444_800))
+        }
+        var identity = AgentCursorAccountUsage.Identity()
+        suite.expect(identity.observe(login("a")) && identity.accountID == "a",
+                     "first sight of an account starts a clean reading")
+        suite.expect(!identity.observe(login("a")), "the same account keeps its reading")
+        suite.expect(identity.accepts(requestedFor: "a", current: login("a")),
+                     "a reply for the signed-in account is applied")
+        suite.expect(!identity.accepts(requestedFor: "a", current: login("b")),
+                     "a reply asked for the previous account is ignored after a switch")
+        suite.expect(!identity.accepts(requestedFor: "a", current: nil),
+                     "a reply is ignored once the app has signed out")
+        suite.expect(identity.observe(login("b")) && identity.accountID == "b"
+                        && !identity.accepts(requestedFor: "a", current: login("b")),
+                     "switching accounts drops the old reading and refuses the old account's reply")
+        suite.expect(identity.observe(nil) && identity.accountID == nil && !identity.observe(nil),
+                     "signing out drops the reading once")
+        identity.reset()
+        suite.expect(identity.accountID == nil, "turning the option off forgets the account")
+        let domain = "com.vorssaint.tests.cursor-plan.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(!NotchAgentSupport.cursorPlanEnabled(in: defaults),
+                     "Cursor plan lookup is off until the person turns it on")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsCursorPlan)
+        suite.expect(NotchAgentSupport.cursorPlanEnabled(in: defaults), "the person's yes enables the lookup")
     }
 
     private static func commands(_ suite: TestSuite) {

@@ -190,14 +190,16 @@ private struct NotchAgentGlyphBridge: NSViewRepresentable {
         let image: NSImage?
         let markSize: CGFloat
         let tint: NSColor?
-        switch AgentMarks.mark(for: provider) {
+        let glyph = provider == .cursor ? AgentMarks.cursorLogo.map(AgentMarks.Mark.icon) : AgentMarks.mark(for: provider)
+        switch glyph {
         case .template(let mark):
             image = mark
             markSize = size * provider.markScale
             tint = NSColor(provider.tint)
         case .icon(let mark):
             image = mark
-            markSize = size * 1.35
+            // The standalone Cursor cube already fills its image bounds.
+            markSize = provider == .cursor ? size : size * 1.35
             tint = nil
         case nil:
             image = NSImage(systemSymbolName: provider.symbol, accessibilityDescription: nil)?
@@ -353,6 +355,14 @@ enum AgentMarks {
     }
 
     private static var found: [AgentProvider: Mark?] = [:]
+
+    /// Cursor's standalone mark has no macOS app-icon tile behind it.
+    static let cursorLogo: NSImage? = {
+        guard let identifier = AgentProvider.cursor.appIdentifiers.first,
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
+              let resources = Bundle(url: app)?.resourceURL else { return nil }
+        return NSImage(contentsOf: resources.appending(path: "app/out/vs/glass/browser/media/cursor-splash-logo-normal.png"))
+    }()
 
     static func mark(for provider: AgentProvider) -> Mark? {
         if let mark = found[provider] { return mark }

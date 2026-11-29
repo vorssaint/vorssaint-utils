@@ -29,7 +29,7 @@ struct NotchAgentsView: View {
          copilot ? .copilot : nil, cursor ? .cursor : nil].compactMap { $0 }
     }
 
-    /// Enabled assistants that may appear in the UI. Claude, Codex and Cursor need a CLI sign-in.
+    /// Enabled assistants that may appear in the UI. Claude and Codex need a CLI sign-in.
     private var admittedProviders: [AgentProvider] {
         enabledProviders.filter { AgentMeterAccounts.showsInUI($0, signedIn: usage.meterSignedIn) }
     }

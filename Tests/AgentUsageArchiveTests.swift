@@ -56,6 +56,12 @@ enum AgentUsageArchiveTests {
                      "progress is saved at the start of a line still being written")
         let contents = AgentUsageArchive.Contents(providers: [.codex], store: first.saved, cursors: [cursor.saved])
         let data = AgentUsageArchive.encode(contents, build: build)
+        var legacy = contents
+        legacy.providers.insert(.cursor)
+        legacy.store.limits.append(AgentLimits(provider: .cursor, windows: [], observedAt: now, source: .account))
+        let migrated = AgentUsageArchive.resume(legacy, logs: [log.path], since: .distantPast)
+        suite.expect(migrated.store.saved == first.saved && !migrated.unchanged,
+                     "resume discards unattributed Cursor account limits and keeps local progress")
         let decoded = AgentUsageArchive.decode(data, build: build)
         suite.expect(decoded == contents, "saved progress reads back as it was written")
         var sourced = contents

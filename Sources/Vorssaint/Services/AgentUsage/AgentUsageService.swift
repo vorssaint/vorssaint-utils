@@ -110,6 +110,7 @@ final class AgentUsageService: ObservableObject {
     private var cursorPlan: AgentPlan?
     private var cursorUsageChecked = Date.distantPast
     private var cursorUsageInFlight = false
+    private var cursorIdentity = AgentCursorAccountUsage.Identity()
     private var shippedPrices: AgentPriceList?
     private var previousLimits: [AgentProvider: AgentLimits] = [:]
     /// Warned windows, each waiting for its renewal.
@@ -236,6 +237,7 @@ final class AgentUsageService: ObservableObject {
             cursorPlan = nil
             cursorUsageChecked = .distantPast
             cursorUsageInFlight = false
+            cursorIdentity.reset()
             savedMark = nil
             lastSave = .distantPast
         }
@@ -250,6 +252,17 @@ final class AgentUsageService: ObservableObject {
             store.updateLimits(reading)
             checkLimits()
             schedulePublish()
+        }
+    }
+
+    /// Turning Cursor plan usage on asks at once; turning it off drops the reading.
+    func cursorPlanPreferenceChanged() {
+        guard running else { return }
+        queue.async { [self] in
+            guard readerSession >= 0 else { return }
+            readCursorAccount(force: true)
+            checkLimits()
+            publish()
         }
     }
 
@@ -1007,31 +1020,45 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
-    /// Asks Cursor's account for plan usage when the app is signed in. A failed
-    /// check leaves the last good reading alone. Runs on `queue`.
+    /// Asks Cursor's account for plan usage, only when the person opted in and
+    /// the app is signed in. Anything read for another account is dropped, and
+    /// a reply for another account is ignored. A failed check for the same
+    /// account leaves the last good reading alone. Runs on `queue`.
     private func readCursorAccount(force: Bool) {
-        guard enabled.contains(.cursor) else {
-            if store.limits[.cursor]?.source == .account { store.clearLimits(.cursor) }
-            cursorPlan = nil
+        guard enabled.contains(.cursor), NotchAgentSupport.cursorPlanEnabled() else {
+            dropCursorAccountReading()
+            cursorIdentity.reset()
             cursorUsageInFlight = false
             return
         }
+        let session = AgentCursorAccountUsage.session(home: home)
+        if cursorIdentity.observe(session) {
+            dropCursorAccountReading()
+            cursorUsageChecked = .distantPast
+            // A request for the previous account may still be out; it is
+            // refused on arrival, so a new one need not wait for it.
+            cursorUsageInFlight = false
+        }
+        guard let session else { return }
         let now = Date()
         let live = store.turns.values.contains { $0.provider == .cursor }
         let interval = live ? AgentCursorAccountUsage.liveInterval : AgentCursorAccountUsage.idleInterval
         guard force || now.timeIntervalSince(cursorUsageChecked) >= interval else { return }
         guard !cursorUsageInFlight else { return }
-        guard let session = AgentCursorAccountUsage.session(home: home) else {
-            cursorUsageChecked = now
-            return
-        }
         cursorUsageInFlight = true
         let reader = readerSession
+        let account = session.userID
         AgentCursorAccountUsage.fetch(session: session) { [weak self] reading in
             guard let self else { return }
             self.queue.async {
-                self.cursorUsageInFlight = false
                 guard self.readerSession == reader else { return }
+                // Re-read the app's login: the person may have switched or
+                // signed out, or turned the option off, while this was out.
+                let current = AgentCursorAccountUsage.session(home: self.home)
+                guard self.enabled.contains(.cursor), NotchAgentSupport.cursorPlanEnabled(),
+                      self.cursorIdentity.accepts(requestedFor: account, current: current)
+                else { return }
+                self.cursorUsageInFlight = false
                 self.cursorUsageChecked = Date()
                 guard let reading else { return }
                 self.store.updateLimits(reading.limits)
@@ -1042,6 +1069,14 @@ final class AgentUsageService: ObservableObject {
                 self.schedulePublish()
             }
         }
+    }
+
+    /// Forgets the plan and limits that came from a Cursor account.
+    private func dropCursorAccountReading() {
+        let hadReading = store.limits[.cursor]?.source == .account || cursorPlan != nil
+        if store.limits[.cursor]?.source == .account { store.clearLimits(.cursor) }
+        cursorPlan = nil
+        if hadReading { schedulePublish() }
     }
 
     // MARK: Prices

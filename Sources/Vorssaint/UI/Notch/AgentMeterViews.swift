@@ -57,8 +57,7 @@ struct AgentMeterRingRow: View {
                         if ring.waiting {
                             AgentMeterPulse(tint: .orange, lineWidth: max(1.25, outer * 0.06))
                         }
-                        NotchAgentGlyph(provider: ring.provider, size: mark,
-                                        working: ring.spinning, waiting: false)
+                        NotchAgentGlyph(provider: ring.provider, size: mark, working: ring.spinning && !ring.waiting)
                     }
                     .frame(width: outer, height: outer)
                     .frame(width: size, height: size)

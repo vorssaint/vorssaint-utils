@@ -5,8 +5,9 @@ import Foundation
 import SQLite3
 
 /// Cursor plan usage from the account Cursor.app is already signed in with.
-/// The app session is read once for the request and is not stored. Browser
-/// cookies are not used.
+/// Only runs after the person turns on Cursor plan usage in Settings. The app
+/// session is read once for the request and is not stored. Browser cookies
+/// are not used.
 enum AgentCursorAccountUsage {
     static let summaryURL = URL(string: "https://cursor.com/api/usage-summary")!
     static let maximumBody = 1 << 20
@@ -23,6 +24,29 @@ enum AgentCursorAccountUsage {
         var cookieHeader: String { "WorkosCursorSessionToken=\(userID)%3A%3A\(accessToken)" }
 
         var isUsable: Bool { expiresAt.timeIntervalSinceNow > 60 }
+    }
+
+    /// Which account the reading held so far belongs to. A reading is only
+    /// kept or applied while the app is signed in as that account.
+    struct Identity: Equatable {
+        private(set) var accountID: String?
+
+        /// True when the app is no longer signed in as the account the held
+        /// reading came from (signed out, switched, or first sight), so
+        /// everything derived from the old account must be dropped.
+        mutating func observe(_ session: Session?) -> Bool {
+            let next = session?.userID
+            defer { accountID = next }
+            return next != accountID
+        }
+
+        /// A reply is applied only if it was asked for the account the app is
+        /// signed in as right now, and that is the account held.
+        func accepts(requestedFor requested: String, current: Session?) -> Bool {
+            current?.userID == requested && accountID == requested
+        }
+
+        mutating func reset() { accountID = nil }
     }
 
     /// Result of one usage check. Nil windows mean the account answered with

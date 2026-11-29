@@ -82,6 +82,11 @@ enum NotchAgentSupport {
         }
     }
 
+    /// Plan usage needs its own yes: it contacts cursor.com with the Cursor app's login.
+    static func cursorPlanEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchAgentsCursorPlan)
+    }
+
     static func key(for provider: AgentProvider) -> String {
         switch provider {
         case .claude: return DefaultsKey.notchAgentsClaude

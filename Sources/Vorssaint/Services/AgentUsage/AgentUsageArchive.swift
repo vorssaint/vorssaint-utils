@@ -74,6 +74,8 @@ enum AgentUsageArchive {
     static func resume(_ contents: Contents, logs found: Set<String>, since horizon: Date)
         -> (store: AgentUsageStore, cursors: [String: AgentLogCursor], unchanged: Bool) {
         let store = AgentUsageStore(saved: contents.store)
+        // Older archives saved Cursor account limits without an account ID.
+        if store.limits[.cursor]?.source == .account { store.clearLimits(.cursor) }
         var cursors: [String: AgentLogCursor] = [:]
         for saved in contents.cursors where found.contains(saved.path) {
             cursors[saved.path] = AgentLogCursor(saved: saved)

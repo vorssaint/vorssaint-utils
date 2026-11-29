@@ -861,6 +861,8 @@ enum DefaultsKey {
     static let notchAgentsOpenCode = "notchAgentsOpenCode"
     static let notchAgentsCopilot = "notchAgentsCopilot"
     static let notchAgentsCursor = "notchAgentsCursor"
+    /// Opt-in: ask cursor.com for plan usage with the Cursor app's saved login.
+    static let notchAgentsCursorPlan = "notchAgentsCursorPlan"
     static let notchAgentsEdgeMeter = "notchAgentsEdgeMeter"
     static let notchAgentsEdgeOffset = "notchAgentsEdgeOffset"
     static let notchAgentsCardOrder = "notchAgentsCardOrder"
@@ -1443,6 +1445,7 @@ enum Defaults {
         DefaultsKey.notchAgentsOpenCode: true,
         DefaultsKey.notchAgentsCopilot: true,
         DefaultsKey.notchAgentsCursor: true,
+        DefaultsKey.notchAgentsCursorPlan: false,
         DefaultsKey.notchAgentsEdgeMeter: false,
         DefaultsKey.notchAgentsEdgeOffset: 0.0,
         DefaultsKey.notchAgentsCardOrder: "",

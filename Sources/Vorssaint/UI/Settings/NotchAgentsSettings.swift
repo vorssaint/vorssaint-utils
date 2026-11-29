@@ -13,6 +13,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsCursorPlan) private var cursorPlan = false
     @AppStorage(DefaultsKey.notchAgentsEdgeMeter) private var edgeMeter = false
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
     @AppStorage(DefaultsKey.notchAgentsHiddenCards) private var hiddenCards = ""
@@ -54,6 +55,17 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
+            if cursor {
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(text.cursorPlanToggle, isOn: $cursorPlan)
+                        .onChange(of: cursorPlan) { AgentUsageService.shared.cursorPlanPreferenceChanged() }
+                    Text(text.cursorPlanHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, 38)
+            }
 
             Divider()
             Text(text.meterTitle).font(.subheadline.weight(.medium))

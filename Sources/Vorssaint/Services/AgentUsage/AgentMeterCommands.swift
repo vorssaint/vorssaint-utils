@@ -101,15 +101,14 @@ struct AgentMeterReading: Equatable {
     var stale: Bool
 }
 
-/// Claude, Codex and Cursor keep their session on disk only after sign-in.
+/// Providers whose meter needs a CLI sign-in. Cursor activity comes from local transcripts.
 enum AgentMeterAccounts {
-    static let meterProviders: Set<AgentProvider> = [.claude, .codex, .cursor]
+    static let meterProviders: Set<AgentProvider> = [.claude, .codex]
 
     static func requiresSignIn(_ provider: AgentProvider) -> Bool {
         meterProviders.contains(provider)
     }
 
-    /// OpenCode and Copilot stay visible from local logs; the meter trio needs a session.
     static func showsInUI(_ provider: AgentProvider, signedIn: Set<AgentProvider>) -> Bool {
         !requiresSignIn(provider) || signedIn.contains(provider)
     }
