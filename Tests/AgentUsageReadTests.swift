@@ -82,7 +82,7 @@ enum AgentUsageReadTests {
         var readerClaudeProfile = ClaudeAccountProfile()
         var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
         var readerClaudeScopes: [String: String] = [:]
-        var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, identity: ClaudeAccountProfile.Identity?)] = [:]
+        var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()
@@ -94,6 +94,10 @@ enum AgentUsageReadTests {
         var claudeFolderResolutions = 0
         var readerClaudeLimitKeys: [String: String] = [:]
         var readerClaudeAliases: Set<String> = []
+        var claudePlan: AgentPlan?
+        var claudeOrganization: String?
+        var claudeIdentity: ClaudeAccountProfile.Identity?
+        var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
         func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
             -> (logs: [String: String], limitKeys: [String: String], profiles: [String: String]) {
             claudeFolderResolutions += 1

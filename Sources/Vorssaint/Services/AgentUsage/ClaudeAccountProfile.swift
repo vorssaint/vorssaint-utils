@@ -22,6 +22,9 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         var identity: Identity?
         var plan: AgentPlan?
         var usageFetched: Date?
+        /// When the profile file last changed, or when it could not be read:
+        /// a later reading of the same folder never carries an earlier date.
+        var modified = Date()
     }
 
     static func selected(in defaults: UserDefaults = .standard) -> Self {
@@ -65,9 +68,11 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
     /// Only account metadata and the usage timestamp survive decoding, in
     /// memory. No email, account identifier or token enters the usage archive.
     func read(home: URL) -> Reading {
+        // The inode change time moves on every write or rename, even when a
+        // copied file keeps an older content date.
         guard isAvailable(home: home),
-              let size = try? profileURL(home: home).resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size <= 4 << 20,
+              let values = try? profileURL(home: home).resourceValues(forKeys: [.fileSizeKey, .attributeModificationDateKey]),
+              let size = values.fileSize, size <= 4 << 20,
               let data = try? Data(contentsOf: profileURL(home: home)), data.count <= 4 << 20,
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Reading() }
         let account = json["oauthAccount"] as? [String: Any]
@@ -84,7 +89,8 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
             guard CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue.isFinite, value.doubleValue > 0 else { return nil }
             return Date(timeIntervalSince1970: value.doubleValue / 1_000)
         }
-        return Reading(identity: identity, plan: plan, usageFetched: date)
+        return Reading(identity: identity, plan: plan, usageFetched: date,
+                       modified: values.attributeModificationDate ?? Date())
     }
 
     func name(defaultName: String) -> String {

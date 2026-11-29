@@ -95,7 +95,7 @@ final class AgentUsageService: ObservableObject {
     /// Limit reading keys as last published, used on the main thread.
     private var claudeLimitKeys: [String: String] = [:]
     /// Each additional account's login as its profile last said.
-    private var claudeLogins: [String: ClaudeAccountProfile.Identity?] = [:]
+    private var claudeLogins: [String: ClaudeProfileLimitsState.Login] = [:]
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -129,7 +129,7 @@ final class AgentUsageService: ObservableObject {
     private var claudeProfileModified: Date?
     /// A plan's price comes from the price list as well as the profile.
     private var claudePlanPrices: AgentPriceList?
-    private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, identity: ClaudeAccountProfile.Identity?)] = [:]
+    private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
@@ -219,10 +219,10 @@ final class AgentUsageService: ObservableObject {
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             // A projects folder relinked during the pause moves history between accounts.
-            refreshClaudeOwnership()
+            _ = refreshClaudeOwnership()
             watch(AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
                 additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled))
-            retireUnwatchedClaudeLogs()
+            _ = retireUnwatchedClaudeLogs()
             filesChanged([], rescan: true)
             startPolling()
             // Time went by meanwhile: a window or the day may have moved on.
@@ -399,7 +399,7 @@ final class AgentUsageService: ObservableObject {
             additionalClaudePlans.removeAll()
             store = AgentUsageStore()
             cursors.removeAll()
-            refreshClaudeOwnership()
+            _ = refreshClaudeOwnership()
             // Prices first, so the first read is already priced.
             loadPrices()
             // Keep the loading state until all initial history has been read.
@@ -817,7 +817,7 @@ final class AgentUsageService: ObservableObject {
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, additionalClaudePlans: additionalClaudePlans.compactMapValues(\.plan),
-               additionalClaudeLogins: additionalClaudePlans.mapValues(\.identity),
+               additionalClaudeLogins: additionalClaudePlans.mapValues(\.login.identity),
                claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
                claudeApp: claudeAppSamples)
     }
@@ -835,7 +835,7 @@ final class AgentUsageService: ObservableObject {
                 claudePlans[account.id] = account.id == accounts.first?.id
                     ? claudePlan : additionalClaudePlans[account.id]?.plan
             }
-            var identities = additionalClaudePlans.mapValues(\.identity)
+            var identities = additionalClaudePlans.mapValues(\.login.identity)
             if let first = accounts.first { identities[first.id] = claudeIdentity }
             let paying = ClaudeMonitoredAccount.paying(accounts, aliases: readerClaudeAliases, identities: identities)
             plans[.claude] = AgentPlans.combined(paying.map { claudePlans[$0.id] })
@@ -865,7 +865,7 @@ final class AgentUsageService: ObservableObject {
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
         let limitKeys = readerClaudeLimitKeys
-        let logins = additionalClaudePlans.mapValues(\.identity)
+        let logins = additionalClaudePlans.mapValues(\.login)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
@@ -983,7 +983,7 @@ final class AgentUsageService: ObservableObject {
     /// so `publish()` reads no `.claude.json` files from disk. Runs on `queue`.
     private func readAdditionalClaudePlans() {
         guard enabled.contains(.claude) else { return }
-        var kept: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, identity: ClaudeAccountProfile.Identity?)] = [:]
+        var kept: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, login: ClaudeProfileLimitsState.Login)] = [:]
         let prices = AgentPricing.list
         for account in readerClaudeAccounts.dropFirst() {
             let profile = account.profile
@@ -998,7 +998,8 @@ final class AgentUsageService: ObservableObject {
                 continue
             }
             let reading = readable ? profile.read(home: home) : nil
-            kept[account.id] = (modified: modified, prices: prices, plan: reading?.plan, identity: reading?.identity)
+            kept[account.id] = (modified: modified, prices: prices, plan: reading?.plan,
+                                 login: .init(identity: reading?.identity, modified: reading?.modified ?? Date()))
         }
         additionalClaudePlans = kept
     }

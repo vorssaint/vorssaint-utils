@@ -12,24 +12,49 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
     var folder: String?
     var plan: AgentPlan?
     var identity: ClaudeAccountProfile.Identity?
+    /// When the profile `identity` came from last changed, so an older
+    /// sighting of the folder's login never replaces a newer one.
+    var identityModified: Date?
     var failure: AgentClaudeServer.Failure?
     var checking = false
     var attempted: Date?
     var failures = 0
     var id: String { account.id }
 
+    /// A login seen in an account's profile, dated like `Reading.modified`.
+    struct Login: Equatable {
+        var identity: ClaudeAccountProfile.Identity?
+        var modified: Date
+    }
+
+    /// Whether a profile reading dated `modified` is at least as new as the
+    /// login shown.
+    func accepts(_ modified: Date) -> Bool {
+        identityModified.map { modified >= $0 } ?? true
+    }
+
+    /// Shows a newer sighting's login. Returns true when it is another
+    /// login, whose allowance the previous one's reading no longer shows.
+    mutating func adopt(_ identity: ClaudeAccountProfile.Identity?, modified: Date) -> Bool {
+        identityModified = modified
+        guard self.identity != identity else { return false }
+        self.identity = identity
+        limits = nil
+        return true
+    }
+
     /// Readings by the folder live sessions name their account with. `keys`
     /// comes from `limitKeys`, resolved off the main thread: a slow folder
     /// must not hold up the display.
-    /// `logins` holds each account's login as its profile says now: a
+    /// `logins` holds each account's login as the usage reader last saw it: a
     /// reading taken for another login, before someone signed in again in
-    /// that folder, is left out.
+    /// that folder, is left out. An older sighting changes nothing.
     static func readings(primary: ClaudeMonitoredAccount?, limits: AgentLimits?, additional: [Self],
-                         keys: [String: String], logins: [String: ClaudeAccountProfile.Identity?] = [:]) -> [String: AgentLimits] {
+                         keys: [String: String], logins: [String: Login] = [:]) -> [String: AgentLimits] {
         var readings: [String: AgentLimits] = [:]
         if let primary, let limits, let key = keys[primary.id] { readings[key] = limits }
         for state in additional {
-            if let login = logins[state.id], login != state.identity { continue }
+            if let login = logins[state.id], login.identity != state.identity, state.accepts(login.modified) { continue }
             if let limits = state.limits, let key = keys[state.id], state.folder == key { readings[key] = limits }
         }
         return readings
@@ -130,13 +155,13 @@ final class ClaudeProfileLimitsService: ObservableObject {
     }
 
     /// The usage reader saw another login in this folder: what was checked,
-    /// and the email shown, belong to the previous one.
-    func loginChanged(to identity: ClaudeAccountProfile.Identity?, for id: String) {
+    /// and the email shown, belong to the previous one. A queued or running
+    /// check shows the new login at once and reads its allowance itself.
+    func loginChanged(to login: ClaudeProfileLimitsState.Login, for id: String) {
         guard profiled.contains(id), let index = states.firstIndex(where: { $0.id == id }),
-              !states[index].checking, states[index].identity != identity else { return }
-        metadataVersion[id, default: 0] += 1
-        states[index].identity = identity
-        states[index].limits = nil
+              states[index].accepts(login.modified),
+              states[index].adopt(login.identity, modified: login.modified),
+              !states[index].checking else { return }
         states[index].failure = nil
         states[index].failures = 0
         states[index].attempted = nil
@@ -148,9 +173,7 @@ final class ClaudeProfileLimitsService: ObservableObject {
     /// a CLI limits check runs, and refresh when a profile's login changes.
     func readProfiles(force: Bool = false) {
         guard force ? NotchAgentSupport.providers(in: defaults).contains(.claude) : readsMetadata else { return }
-        let pending = states.filter { state in
-            !state.checking && (force || !profiled.contains(state.id))
-        }.map(\.account)
+        let pending = states.filter { force || !profiled.contains($0.id) }.map(\.account)
         guard !pending.isEmpty else { return }
         let token = profileToken
         let generation = token.current
@@ -172,16 +195,15 @@ final class ClaudeProfileLimitsService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.profileToken.current == generation else { return }
                 for (id, reading) in readings {
+                    // A queued check shows the new login while it waits;
+                    // only the running one's reading supersedes this read.
                     guard let index = self.states.firstIndex(where: { $0.id == id }),
-                          !self.states[index].checking,
                           self.profileRequest[id] == requests[id],
                           self.metadataVersion[id, default: 0] == versions[id] else { continue }
                     self.profiled.insert(id)
-                    let identityChanged = self.states[index].identity != reading.identity
-                    self.states[index].identity = reading.identity
+                    guard self.states[index].accepts(reading.modified) else { continue }
                     self.states[index].plan = reading.plan
-                    if identityChanged {
-                        self.states[index].limits = nil
+                    if self.states[index].adopt(reading.identity, modified: reading.modified) {
                         self.states[index].failure = nil
                         self.states[index].failures = 0
                         self.states[index].attempted = nil
@@ -256,20 +278,32 @@ final class ClaudeProfileLimitsService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.running?.request === request else { return }
                 self.running = nil
+                var retry = false
                 self.metadataVersion[next.id, default: 0] += 1
                 if let index = self.states.firstIndex(where: { $0.id == next.id }) {
                     self.profiled.insert(next.id)
                     var state = self.states[index]
                     state.checking = false
-                    if state.identity != check.metadata.identity { state.limits = nil }
-                    state.identity = check.metadata.identity
-                    state.plan = check.metadata.plan
+                    // Someone signed in again in the folder while this ran,
+                    // and another reading has already shown it.
+                    let superseded = !state.accepts(check.metadata.modified)
+                    if !superseded {
+                        _ = state.adopt(check.metadata.identity, modified: check.metadata.modified)
+                        state.plan = check.metadata.plan
+                    }
                     switch check.result {
                     case .success(let reading) where reading.identity == state.identity:
                         state.limits = reading.limits
                         state.folder = folder
                         state.failure = nil
                         state.failures = 0
+                    case _ where superseded:
+                        // The outcome is the previous login's: check again.
+                        state.limits = nil
+                        state.failure = nil
+                        state.failures = 0
+                        state.attempted = nil
+                        retry = true
                     case .success:
                         state.limits = nil
                         state.failure = .unreachable
@@ -281,6 +315,7 @@ final class ClaudeProfileLimitsService: ObservableObject {
                     }
                     self.states[index] = state
                 }
+                if retry { self.refresh(id: next.id, force: true) }
                 self.startNext()
             }
         }
