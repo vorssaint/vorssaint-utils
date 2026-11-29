@@ -54,14 +54,11 @@ enum AgentClaudeServer {
     }
 
     /// Whether a finished Claude Code turn should ask the account now: its use
-    /// moved the limits, but a check already started within Claude Code's own
-    /// reuse window would only read the saved copy back.
-    static func checksAfterTurn(lastAttempt: Date, failure: Failure?, now: Date) -> Bool {
-        switch failure {
-        case nil, .unreachable?: return now.timeIntervalSince(lastAttempt) >= reuse
-        // Only the person can fix these; a finished turn changes nothing.
-        case .missing?, .needsSignIn?, .outdated?: return false
-        }
+    /// moved the limits, so it always does, whatever the last check said, as
+    /// the person may have signed in or updated since; only a check already
+    /// started within Claude Code's own reuse window would read the saved copy back.
+    static func checksAfterTurn(lastAttempt: Date, now: Date) -> Bool {
+        now.timeIntervalSince(lastAttempt) >= reuse
     }
 
     /// Where Claude Code can be: where its installer, Homebrew and npm put

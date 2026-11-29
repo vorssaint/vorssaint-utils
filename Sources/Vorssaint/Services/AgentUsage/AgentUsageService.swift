@@ -301,8 +301,7 @@ final class AgentUsageService: ObservableObject {
     }
 
     private func checkClaudeAfterTurn(now: Date = Date()) {
-        guard AgentClaudeServer.checksAfterTurn(lastAttempt: claudeAccountAttempted, failure: claudeAccountFailure,
-                                                now: now) else { return }
+        guard AgentClaudeServer.checksAfterTurn(lastAttempt: claudeAccountAttempted, now: now) else { return }
         claudeAccountAttempted = .distantPast
         refreshClaudeLimits(now: now)
     }

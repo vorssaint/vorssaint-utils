@@ -102,12 +102,10 @@ enum AgentClaudeServerTests {
                         && AgentClaudeServer.nextRenewal(estimated, after: now.addingTimeInterval(86_400)) == nil
                         && AgentClaudeServer.nextRenewal(nil, after: now) == nil,
                      "the account is asked again when the shown session renews, estimated or exact, then at the week's")
-        suite.expect(AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-61), failure: nil, now: now)
-                        && !AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-30), failure: nil, now: now)
-                        && AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-61), failure: .unreachable, now: now)
-                        && [AgentClaudeServer.Failure.missing, .needsSignIn, .outdated].allSatisfy {
-                            !AgentClaudeServer.checksAfterTurn(lastAttempt: .distantPast, failure: $0, now: now) },
-                     "a finished Claude Code turn asks the account again, but not within Claude Code's reuse window nor for a setup only the person can fix")
+        suite.expect(AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-61), now: now)
+                        && AgentClaudeServer.checksAfterTurn(lastAttempt: .distantPast, now: now)
+                        && !AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-30), now: now),
+                     "a finished Claude Code turn always asks the account again, except within Claude Code's reuse window")
         suite.expect([0, 1, 2, 3, 4, 9].map { AgentClaudeServer.interval(after: .unreachable, repeated: $0, pageVisible: true) }
                         == [300, 300, 600, 1_200, 1_800, 1_800],
                      "Claude Code that keeps failing to answer is asked half as often each time, down to every half hour")
