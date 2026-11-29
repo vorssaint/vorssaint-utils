@@ -136,6 +136,13 @@ final class BrowserPickerService: ObservableObject {
     func receive(_ urls: [URL]) {
         let links = urls.filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") }
         guard !links.isEmpty else { return }
+        // A link that launched the app arrives before launching finishes;
+        // it is handled on the next turn of the run loop. The feature is
+        // checked then, as it may have been removed in between.
+        DispatchQueue.main.async { self.deliver(links) }
+    }
+
+    private func deliver(_ links: [URL]) {
         guard AppFeature.browserPicker.isAvailable else {
             links.forEach(passThrough)
             // Links only arrive while this app is the default, which a settings
@@ -147,9 +154,7 @@ final class BrowserPickerService: ObservableObject {
             }
             return
         }
-        // A link that launched the app arrives before launching finishes;
-        // it is handled on the next turn of the run loop.
-        DispatchQueue.main.async { links.forEach(self.route) }
+        links.forEach(route)
     }
 
     /// With the feature gone but this app still the default, links go to the
@@ -176,6 +181,9 @@ final class BrowserPickerService: ObservableObject {
     }
 
     private func ask(_ url: URL, notice: String?) {
+        // A browser can report failing to open a link after the feature was
+        // removed; the picker is gone by then, so the link goes on.
+        guard AppFeature.browserPicker.isAvailable else { return passThrough(url) }
         queue.append((url, notice))
         showNext()
     }
