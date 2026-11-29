@@ -534,11 +534,48 @@ final class ProcessUsageService {
             var ancestor = pid
             var visited: Set<pid_t> = []
             while ancestor > 1, ancestor != owner, visited.insert(ancestor).inserted {
-                guard let parent = parents[ancestor] else { return pid }
+                guard let parent = parents[ancestor] else { break }
                 ancestor = parent
             }
-            return ancestor == owner ? owner : pid
+            if ancestor == owner { return owner }
+            // launchd also starts XPC services that belong to a living app.
+            guard owner > 1, parents[owner] != nil, Self.isBundledXPCService(pid, of: owner) else { return pid }
+            return owner
         }
+    }
+
+    private static func isBundledXPCService(_ pid: pid_t, of owner: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: owner), !app.isTerminated,
+              let appURL = app.bundleURL, appURL.pathExtension == "app",
+              let appPath = canonicalPath(appURL.path) else { return false }
+
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0,
+              let executablePath = canonicalPath(String(cString: buffer)) else { return false }
+        let appContents = appPath + "/Contents/"
+        guard executablePath.hasPrefix(appContents) else { return false }
+
+        let macOS = URL(fileURLWithPath: executablePath).deletingLastPathComponent()
+        let contents = macOS.deletingLastPathComponent()
+        let service = contents.deletingLastPathComponent()
+        let services = service.deletingLastPathComponent()
+        guard macOS.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents",
+              service.pathExtension == "xpc", services.lastPathComponent == "XPCServices",
+              services.path.hasPrefix(appContents) else { return false }
+
+        // An embedded framework can host the app's service. A nested app owns its own.
+        let relativeDirectories = services.path.dropFirst(appContents.count).split(separator: "/")
+        guard !relativeDirectories.contains(where: { $0.hasSuffix(".app") }),
+              let bundle = Bundle(url: service),
+              bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "XPC!",
+              let declaredExecutable = bundle.executableURL else { return false }
+        return canonicalPath(declaredExecutable.path) == executablePath
+    }
+
+    private static func canonicalPath(_ path: String) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard realpath(path, &buffer) != nil else { return nil }
+        return String(cString: buffer)
     }
 
     /// The kernel's physical memory footprint of a process, readable for any
