@@ -160,10 +160,25 @@ final class PreciseVolumeRollerService: ObservableObject {
             }
             return Unmanaged.passUnretained(event)
         }
+        // The Fn-Lock's own media posts travel to the system untouched, so
+        // the native handling answers them, and while it holds the frontmost
+        // app the row belongs to that app: its F10 is a function key, not a
+        // volume key (issue #1227). Both orders of the two taps are safe,
+        // whichever sees the event first lets it through.
+        if FnLockKeyEvents.isPosted(event) {
+            return Unmanaged.passUnretained(event)
+        }
         guard type.rawValue == CleaningSystemKeyEvent.systemDefinedEventTypeRawValue,
               let nsEvent = NSEvent(cgEvent: event),
               nsEvent.subtype.rawValue == 8 else { return Unmanaged.passUnretained(event) }
         if PreciseVolumeKeyEvents.isPosted(event) {
+            return Unmanaged.passUnretained(event)
+        }
+        // While the Fn-Lock holds the frontmost app the row belongs to that
+        // app, except for a press this tap already claimed: its repeats and
+        // releases stay with the owner of the down, whatever app is in
+        // front now.
+        if FnLockService.shared.engagesFrontmostApp && !holdsVolumePress(nsEvent) {
             return Unmanaged.passUnretained(event)
         }
         let consumed = routeVolumeKey(nsEvent, event: event)
@@ -254,6 +269,18 @@ final class PreciseVolumeRollerService: ObservableObject {
             NotchService.shared.noteNativeVolumeKey(key)
         }
         AppVolumeMixer.shared.refreshNativeKeyLevelIfUnobserved(key)
+    }
+
+    /// Whether this tap claimed the media press in `nsEvent`, as a monitor
+    /// step or as a native output key, and has not seen its release. Main
+    /// thread only, like the held tables it reads.
+    private func holdsVolumePress(_ nsEvent: NSEvent) -> Bool {
+        if nativeOutputKeysHeld[Int32((nsEvent.data1 >> 16) & 0xffff)] != nil {
+            return true
+        }
+        guard let press = BrightnessSupport.volumeKeyEvent(
+            subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1) else { return false }
+        return monitorVolumeKeysHeld[press.action] != nil
     }
 
     /// Routes a volume press to the monitor the sound plays through, when macOS

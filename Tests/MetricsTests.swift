@@ -189,6 +189,8 @@ struct MetricsTests {
                 KeyboardFeatureTests.run(suite)
                 AssistiveKeyboardTests.run(suite)
                 ScreenshotToolShortcutTests.run(suite)
+                FnLockTests.run(suite)
+                FnLockRoutingTests.run(suite)
             }),
             ("storage", {
                 RecentCaptureStoreTests.run(suite)

@@ -93,6 +93,9 @@ enum BrightnessKeyRoutingTests {
         var overlayReplacesNativeOSD = false
         var brightnessOSDSupported = true
         var keyRoutingRunning = true
+        /// The shell never carries one of the Fn-Lock's synthetic posts, so
+        /// the guard the grafted handleKeyEvent sees always lets events by.
+        func isShellPosted(_ event: CGEvent) -> Bool { false }
         let stateLock = NSLock()
         let keyThreadLock = NSLock()
         let displays = [Display(id: 1, isBuiltIn: true, brightness: 0.5),
