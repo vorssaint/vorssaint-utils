@@ -109,7 +109,7 @@ struct QuickTogglesList: View {
             guard shouldRefreshKeyboardLight, BrightnessService.keyboardLightIsSupported else { return }
             while !Task.isCancelled {
                 brightness.refreshKeyboardLight()
-                try? await Task.sleep(for: .milliseconds(200))
+                try? await Task.sleep(for: .milliseconds(500))
             }
         }
     }
