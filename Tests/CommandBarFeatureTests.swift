@@ -12,16 +12,55 @@ import ImageIO
 import VMStatisticsCompat
 
 enum CommandBarFeatureTests {
-    /// Runs the production `copyAnswer` against a pasteboard that can refuse
-    /// the write and a HUD that records what it shows.
+    enum CatalogBuildHost {
+        final class L10n {
+            static let shared = L10n()
+            var language = AppLanguage.zhHans
+            var s: Strings { Strings.localized(language) }
+        }
+        enum CommandBarLinks {
+            static func decode(_ data: Data?) -> [Int] { [] }
+        }
+        static var builtLanguages: [AppLanguage] = []
+        static func builtInEntries(_ s: Strings, language: AppLanguage,
+                                   bar: CommandBarFeatureStrings,
+                                   automationDenied: Bool) -> [CommandBarEntry] {
+            builtLanguages.append(language)
+            return [CommandBarEntry(id: "action.ejectDisks",
+                                    title: FeatureStrings.quickToggles(language).ejectTitle,
+                                    subtitle: bar.sourceActions, icon: .symbol("eject"), run: { _ in })]
+        }
+        static func includingEnglishNames(_ rows: [CommandBarEntry],
+                                          english: [CommandBarEntry]) -> [CommandBarEntry] {
+            CommandBarCatalogSearch.includingEnglishNames(rows, english: english)
+        }
+        static func snippetEntries(_ bar: CommandBarFeatureStrings) -> [CommandBarEntry] { [] }
+        static func linkEntries(_ links: [Int], bar: CommandBarFeatureStrings) -> [CommandBarEntry] { [] }
+    }
+
+    /// Runs the production answer row and its copy action against a test pasteboard and HUD.
     enum CopyAnswerHost {
+        final class Completion {
+            enum Mode { case search, actions }
+            var mode = Mode.search
+            var selectedEntry: CommandBarEntry?
+            var panel: NSPanel?
+            var query = ""
+            var queryBeforeCompletion: String?
+            var completedQuery: String?
+        }
+
         final class Pasteboard {
             enum Kind { case string }
             static let general = Pasteboard()
             var accepts = true
-            func clearContents() {}
+            var string: String?
+            func clearContents() { string = nil }
             func declareVorssaintSource() {}
-            func setString(_ value: String, forType: Kind) -> Bool { accepts }
+            func setString(_ value: String, forType: Kind) -> Bool {
+                if accepts { string = value }
+                return accepts
+            }
         }
         typealias NSPasteboard = Pasteboard
         final class Access {
@@ -34,6 +73,61 @@ enum CommandBarFeatureTests {
             static func show(icon: String, message: String) { shown.append((icon, message)) }
         }
         typealias QuickToolHUD = HUD
+    }
+
+    /// Runs the production `runScript` and script runner against a bar that
+    /// keeps only what a script row touches: the field, the mode, the open
+    /// category, the saved links, and the part of its refresh that runs
+    /// whichever script the field names. Closing it ends the runner's
+    /// session, as the bar's own hide does.
+    enum ScriptRunHost {
+        final class Defaults {
+            static let standard = Defaults()
+            var links: [CommandBarLink] = []
+            func data(forKey key: String) -> Data? {
+                key == DefaultsKey.commandBarLinks ? CommandBarLinks.encode(links) : nil
+            }
+        }
+        typealias UserDefaults = Defaults
+        enum Mode { case search, actions, naming, argument }
+        final class Bar {
+            static let shared = Bar()
+            let scriptRunner = CommandBarScriptRunner()
+            var queryWhenRun = ""
+            var query = "" { didSet { if query != oldValue { refresh() } } }
+            var mode = Mode.search
+            var activeCategory: CommandBarSource?
+            var prefilled: [String] = []
+            var hidden = 0
+            init() { scriptRunner.onResult = { [weak self] in self?.refresh() } }
+            func prefill(_ text: String) {
+                prefilled.append(text)
+                query = text
+            }
+            func hide() {
+                hidden += 1
+                scriptRunner.reset()
+            }
+            /// As the bar's refresh does: a script the field names outside a
+            /// category shows its cached answer, or runs once typing pauses.
+            func refresh() {
+                let text = query.trimmingCharacters(in: .whitespaces)
+                guard mode == .search, activeCategory == nil, !text.isEmpty,
+                      let match = CommandBarLinks.matchingScriptLink(in: Defaults.standard.links, query: text)
+                else {
+                    scriptRunner.cancelPending()
+                    return
+                }
+                if scriptRunner.cachedResult(linkID: match.link.id, argument: match.argument) != nil {
+                    scriptRunner.cancelPending()
+                } else {
+                    scriptRunner.schedule(link: match.link, argument: match.argument)
+                }
+            }
+        }
+        typealias CommandBarService = Bar
+        static var copied: [String] = []
+        static func copyAnswer(_ text: String) { copied.append(text) }
     }
 
     /// Runs the production `applyBrightness` with two screens, one of which
@@ -74,6 +168,7 @@ enum CommandBarFeatureTests {
     }
 
     static func run(_ suite: TestSuite) {
+        CommandBarMicMuteTests.run(suite)
         CommandBarInputSourceContract.run(suite)
         CommandBarTerminationContract.run(suite)
         CommandBarAppSortContract.run(suite)
@@ -88,19 +183,147 @@ enum CommandBarFeatureTests {
         func pageVisible(_ page: SettingsPage, available: Set<AppFeature>) -> Bool {
             FeatureVisibilitySupport.isPageVisible(page) { available.contains($0) }
         }
+        // The catalog adds English names to the same localized rows. Use
+        // production strings and merging, so a translated title cannot hide
+        // an action or turn its English name into another runnable entry.
+        for language in AppLanguage.allCases {
+            let strings = Strings.localized(language)
+            let hub = FeatureStrings.hub(language)
+            for (feature, expected) in [
+                (AppFeature.mouseButtonShortcuts, FeatureStrings.mouseButtons(language).pageTitle),
+                (.textSnippets, FeatureStrings.snippets(language).pageTitle),
+                (.windowLayout, FeatureStrings.windowLayout(language).title),
+                (.notch, FeatureStrings.notch(language).title),
+            ] {
+                suite.expect(feature.hubTitle(strings, hub: hub, language: language) == expected,
+                             "feature names honor explicit \(language) rather than the global interface language")
+            }
+        }
+        for language in AppLanguage.allCases {
+            CatalogBuildHost.L10n.shared.language = language
+            CatalogBuildHost.builtLanguages = []
+            let rows = CatalogBuildHost.build(automationDenied: false)
+            suite.expect(CatalogBuildHost.builtLanguages == (language == .enUS ? [.enUS] : [language, .enUS]),
+                         "the catalog indexes English alongside \(language) without rebuilding English twice")
+            suite.expect(rows.count == 1 && rows[0].title == FeatureStrings.quickToggles(language).ejectTitle
+                         && CommandBarSearch.matches(title: rows[0].title, keywords: rows[0].keywords, query: "eject"),
+                         "the production catalog builder retains one localized English-searchable command")
+        }
+        let englishBar = FeatureStrings.commandBar(.enUS)
+        let englishToggles = FeatureStrings.quickToggles(.enUS)
+        var ranLocalized = 0
+        func searchRow(_ id: String, _ title: String, keywords: String = "") -> CommandBarEntry {
+            CommandBarEntry(id: id, stableKey: "stable." + id, title: title,
+                            subtitle: "localized area", keywords: keywords,
+                            icon: .symbol("bolt"), isActive: true, numericRange: 0...100,
+                            confirmationPrompt: "confirm", run: { _ in ranLocalized += 1 })
+        }
+        for language in AppLanguage.allCases {
+            let bar = FeatureStrings.commandBar(language)
+            let toggles = FeatureStrings.quickToggles(language)
+            let english = [
+                searchRow("action.ejectDisks", englishToggles.ejectTitle),
+                searchRow("action.brightness", englishBar.brightnessTitle,
+                          keywords: englishBar.brightnessKeywords),
+                searchRow("action.hiddenFiles", englishToggles.hiddenFilesHide),
+            ]
+            let localized = [
+                searchRow("action.ejectDisks", toggles.ejectTitle),
+                searchRow("action.brightness", bar.brightnessTitle, keywords: bar.brightnessKeywords),
+                searchRow("action.hiddenFiles", toggles.hiddenFilesHide),
+            ]
+            let merged = CommandBarCatalogSearch.includingEnglishNames(localized, english: Array(english.reversed()))
+            suite.expect(merged.map(\.id) == localized.map(\.id)
+                         && Set(merged.map(\.id)).count == merged.count,
+                         "English metadata preserves row identity, order and count in \(language)")
+            for (row, original) in zip(merged, localized) {
+                suite.expect(row.title == original.title && row.subtitle == original.subtitle
+                             && row.stableKey == original.stableKey && row.isActive == original.isActive
+                             && row.numericRange == original.numericRange
+                             && row.confirmationPrompt == original.confirmationPrompt,
+                             "English search preserves localized presentation and execution metadata")
+                suite.expect(CommandBarSearch.matches(title: row.title, keywords: row.keywords,
+                                                      query: original.title),
+                             "localized title still finds \(row.id) in \(language)")
+            }
+            let eject = merged[0]
+            for query in ["eject", englishToggles.ejectTitle, "ejct"] {
+                suite.expect(CommandBarSearch.matches(title: eject.title, keywords: eject.keywords, query: query),
+                             "English name and fuzzy query \(query) find the same eject row in \(language)")
+            }
+            for query in [bar.brightnessKeywords, englishBar.brightnessKeywords] {
+                suite.expect(CommandBarSearch.matches(title: merged[1].title, keywords: merged[1].keywords,
+                                                      query: query),
+                             "localized and English keywords remain searchable in \(language)")
+            }
+            suite.expect(merged[2].keywords.contains(englishToggles.hiddenFilesHide)
+                         && !merged[2].keywords.contains(englishToggles.hiddenFilesShow),
+                         "English metadata names only the current dynamic action")
+            let exact = CommandBarCandidate(index: 0, title: eject.title, keywords: eject.keywords)
+            let fuzzy = CommandBarCandidate(index: 1, title: "Ejection helper")
+            suite.expect(CommandBarSearch.rankedIndexes(candidates: [fuzzy, exact],
+                                                        matching: englishToggles.ejectTitle).first == 0,
+                         "the exact English command outranks a fuzzy alternative")
+            let alias = CommandBarCandidate(index: 2, title: "Other", keywords: "mydisk", priority: 2_400)
+            suite.expect(CommandBarSearch.rankedIndexes(candidates: [exact, alias], matching: "mydisk") == [2],
+                         "personal aliases still use the existing ranking path")
+            let before = ranLocalized
+            merged[0].run(nil)
+            suite.expect(ranLocalized == before + 1, "English metadata retains the localized action closure")
+        }
+        for language in [AppLanguage.zhHans, .ja] {
+            let bar = FeatureStrings.commandBar(language)
+            let quitFormats = [bar.quitFormat, englishBar.quitFormat]
+            for query in ["quit safari", String(format: bar.quitFormat, "Safari")] {
+                suite.expect(CommandBarSearch.matchesVerb(query, in: quitFormats),
+                             "localized and English quit queries pass the pool gate in \(language)")
+            }
+            suite.expect(!CommandBarSearch.matchesVerb("Safari", in: quitFormats)
+                         && !CommandBarSearch.matchesVerb("SafariQuitHelper", in: quitFormats),
+                         "an ordinary app search never gains quit commands")
+            let pairs = [
+                ("answer.battery", bar.answerBatteryLabel, englishBar.answerBatteryLabel, "battery"),
+                ("answer.storage", bar.answerStorageLabel, englishBar.answerStorageLabel, "storage"),
+                ("answer.date", bar.answerDateLabel, englishBar.answerDateLabel, "today"),
+                ("answer.time", bar.answerTimeLabel, englishBar.answerTimeLabel, "time now"),
+            ]
+            let rows = CommandBarCatalogSearch.includingEnglishNames(
+                pairs.map { searchRow($0.0, $0.1, keywords: "free") },
+                english: pairs.map { searchRow($0.0, $0.2) })
+            let candidates = rows.enumerated().map {
+                CommandBarCandidate(index: $0.offset, title: $0.element.title, keywords: $0.element.keywords)
+            }
+            for (id, _, _, query) in pairs {
+                let token = String(CommandBarSearch.normalized(query).split(separator: " ").first ?? "")
+                let result = CommandBarSearch.rankedIndexes(candidates: candidates, matching: query)
+                    .map { rows[$0] }.filter { $0.matchesAnswerName(token) }
+                suite.expect(result.map(\.id).contains(id),
+                             "English \(query) survives ranking and the answer-name gate in \(language)")
+            }
+            suite.expect(rows.allSatisfy { !$0.matchesAnswerName("st") && !$0.matchesAnswerName("free") },
+                         "English answer names preserve rejection of short prefixes and unrelated keywords")
+            suite.expect(rows[0].withSubtitle("new caption").englishTitle == rows[0].englishTitle,
+                         "changing a row caption preserves its English name")
+        }
+
+        let unmatched = searchRow("new.action", "Local command", keywords: "local")
+        suite.expect(CommandBarCatalogSearch.includingEnglishNames([unmatched], english: []).first?.keywords == "local",
+                     "a missing English counterpart cannot remove a localized row")
+
         // MARK: Command bar calculator
 
+        func calculate(_ input: String, decimal: String = ".", grouping: String = ",",
+                       locale: Locale = Locale(identifier: "en_US")) -> CommandBarCalculator.Result? {
+            CommandBarCalculator.evaluate(input,
+                                          locale: locale,
+                                          decimalSeparator: decimal,
+                                          groupingSeparator: grouping)
+        }
         func math(_ input: String, decimal: String = ".", grouping: String = ",") -> String? {
-            CommandBarMath.evaluate(input,
-                                    decimalSeparator: decimal,
-                                    groupingSeparator: grouping,
-                                    locale: Locale(identifier: "en_US"))?.formatted
+            calculate(input, decimal: decimal, grouping: grouping)?.formatted
         }
         func mathValue(_ input: String, decimal: String = ".", grouping: String = ",") -> Double? {
-            CommandBarMath.evaluate(input,
-                                    decimalSeparator: decimal,
-                                    groupingSeparator: grouping,
-                                    locale: Locale(identifier: "en_US"))?.value
+            calculate(input, decimal: decimal, grouping: grouping)?.value
         }
 
         suite.expect(math("2+2") == "4", "the calculator answers a sum")
@@ -115,6 +338,7 @@ enum CommandBarFeatureTests {
         suite.expect(mathValue("0.1+0.2") == 0.3 && math("0.1+0.2") == "0.3",
                "floating point noise never reaches the eye")
         suite.expect(math("1,000+1") == "1,001", "grouped thousands parse and print grouped")
+        suite.expect(mathValue("1'003+1") == 1004, "an apostrophe before three digits groups thousands")
         suite.expect(math("2 x 3") == "6" && math("10 ÷ 2") == "5" && math("2 × 3") == "6",
                "the written multiplication and division signs work too")
         suite.expect(math("2(3+4)") == "14" && math("(1+2)(3+4)") == "21",
@@ -140,6 +364,27 @@ enum CommandBarFeatureTests {
         suite.expect(math("20% de 480") == "96", "the same in the other words people type")
         suite.expect(math("50%") == nil, "a lone percentage is not a question")
         suite.expect(math("200*10%") == "20", "a percentage multiplies as a fraction")
+        suite.expect(math("10 percent of 50") == "5" && math("20% off 500") == "400",
+                     "spoken percentages and discounts are expressions")
+        suite.expect(math("4 squared") == "16" && math("3 cubed") == "27"
+                     && math("2 to the power of 10") == "1,024",
+                     "spoken square, cube and power notation")
+        for (query, expected) in [("2 to the power sqrt(9)", 8.0), ("2 to the power of sqrt(9)", 8),
+                                  ("2 to the power 3^2", 512), ("2 to the power minus 2", 0.25),
+                                  ("2 to the 3", 8)] {
+            suite.expect(mathValue(query) == expected, "\(query) evaluates the full exponent")
+        }
+        for query in ["2 to the power typo(9)", "2 to the power of"] {
+            suite.expect(calculate(query) == nil, "\(query) requires a valid exponent")
+        }
+        suite.expect(math("10 mod 3") == "1" && math("-10 mod 3") == "-1",
+                     "modulo keeps the sign of its left operand")
+        suite.expect(math("1e5") == "100,000" && math("10k") == "10,000",
+                     "scientific notation and thousand suffix")
+        suite.expect(mathValue("round(2/3)") == 1 && mathValue("2/3").map { abs($0 - 2.0 / 3) < 1e-9 } == true,
+                     "fractions remain numeric and can be rounded")
+        suite.expect(mathValue("10kg + 20%").map { abs($0 - 12) < 1e-9 } == true,
+                     "a percentage added to a unit quantity is relative")
 
         suite.expect(math("5") == nil, "a lone number is a search, not an answer")
         suite.expect(math("hello") == nil, "words are not expressions")
@@ -155,18 +400,35 @@ enum CommandBarFeatureTests {
         suite.expect(math("e-mail") == nil, "a hyphenated word is not a subtraction")
         suite.expect(math("9999999999999999*99")?.contains("e") == true,
                "a number past plain reading switches notation")
+        suite.expect(math("12345678901+1") == "12,345,678,902" && math("987654321098+1") == "987,654,321,099"
+                     && math("2^39") == "549,755,813,888" && math("10000000000+0.5") == "10,000,000,000.5"
+                     && math("1234567890.25+0") == "1,234,567,890.25",
+               "an answer short of that keeps every digit it prints")
+        suite.expect(calculate("100000.1-100000")?.reusableExpression == "0.1",
+                "a small difference of large numbers still loses its binary noise")
+        suite.expect(calculate("1234567890123+1")?.reusableExpression == "1234567890124",
+                "reusing an answer shown in scientific notation keeps every whole digit")
+        suite.expect(calculate("2^56")?.reusableExpression == "7.20575940379279e+16",
+                "reusing a huge answer keeps fifteen digits without binary noise")
 
         // The same numbers as the owner's Mac writes them.
-        suite.expect(CommandBarMath.evaluate("1.234,5 + 1",
-                                       decimalSeparator: ",",
-                                       groupingSeparator: ".",
-                                       locale: Locale(identifier: "pt_BR"))?.formatted == "1.235,5",
-               "a comma decimal parses and prints back in the same shape")
-        suite.expect(CommandBarMath.evaluate("1,5*2",
-                                       decimalSeparator: ",",
-                                       groupingSeparator: ".",
-                                       locale: Locale(identifier: "pt_BR"))?.value == 3,
-               "the comma is the decimal point where that is the custom")
+        suite.expect(calculate("1.234,5 + 1", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))?.formatted == "1.235,5",
+                "a comma decimal parses and prints back in the same shape")
+        suite.expect(calculate("1,5*2", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))?.value == 3,
+                "the comma is the decimal point where that is the custom")
+        let usLocale = Locale(identifier: "en_US")
+        let ruLocale = Locale(identifier: "ru_RU")
+        suite.expect(calculate("1,234.5+1", decimal: ".", grouping: ",", locale: usLocale)?.formatted == "1,235.5",
+                     "en_US keeps decimal point and comma grouping")
+        suite.expect(calculate("1.234,5+1", decimal: ",",
+                               grouping: ruLocale.groupingSeparator ?? "\u{00A0}",
+                               locale: ruLocale)?.value == 1235.5
+                     && calculate("1.234,5+1", decimal: ",",
+                                  grouping: ruLocale.groupingSeparator ?? "\u{00A0}",
+                                  locale: ruLocale)?.formatted.contains(",5") == true,
+                     "ru_RU parses and formats a decimal comma")
         suite.expect(math("1.500+1", decimal: ",", grouping: ".") == "1,501",
                "three digits after the grouping separator read as thousands")
 
@@ -220,15 +482,15 @@ enum CommandBarFeatureTests {
         suite.expect(mathValue("0\u{00A0}125+1", decimal: ",", grouping: "\u{00A0}") == nil,
                "a grouping space after a lone zero is not thousands")
 
-        suite.expect(CommandBarMath.evaluate("([2+3")?.closingBrackets == "])"
-                && CommandBarMath.evaluate("2+3")?.closingBrackets == "",
-               "virtual closers preserve bracket kind and nesting")
+        suite.expect(CommandBarCalculator.evaluate("([2+3")?.closingBrackets == "])"
+                && CommandBarCalculator.evaluate("2+3")?.closingBrackets == "",
+                "virtual closers preserve bracket kind and nesting")
         suite.expect(mathValue("sqrt(81") == 9 && mathValue("2*(3+[4") == 14,
                "functions and nested brackets evaluate before closers are typed")
-        for expression in ["(2+3]", "2+3)", "2*(3+", "sqrt(", "sin2", "log100(2)",
+        for expression in ["(2+3]", "2+3)", "2*(3+", "sqrt(", "sin2", "log100(2)", "2pix2", "2πxx2",
                            "sqrt(-1)", "log(0)", "acos(2)", "1e309+0", "7=+3", "7+3=="] {
             suite.expect(mathValue(expression) == nil
-                    && CommandBarMath.evaluate(expression)?.closingBrackets == nil,
+                    && CommandBarCalculator.evaluate(expression)?.closingBrackets == nil,
                    "invalid calculator input has neither an answer nor ghost brackets: \(expression)")
         }
         for (expression, expected) in [
@@ -237,6 +499,7 @@ enum CommandBarFeatureTests {
             ("ln(exp(1))+log(100)+log10(100)", 5.0),
             ("floor(1.9)+ceil(1.1)+round(1.5)", 5.0),
             ("2pi", 2 * Double.pi), ("π+e", Double.pi + Foundation.exp(1)),
+            ("2πx2", 4 * Double.pi), ("πsin(pi/2)", Double.pi),
             ("2x3+2 x 4", 14.0), ("2(3)+(2)(3)+2[3]", 18.0), ("1e-9*1e9", 1.0),
         ] {
             suite.expect(mathValue(expression).map { abs($0 - expected) < 1e-7 } ?? false,
@@ -253,10 +516,7 @@ enum CommandBarFeatureTests {
                    "small trigonometric values remain available to the rest of the calculation: \(expression)")
         }
         for expression in ["0.1+0.2", "1/3", "-2^2", "1e-9+0", "2^100"] {
-            if let result = CommandBarMath.evaluate(expression,
-                                                     decimalSeparator: ".",
-                                                     groupingSeparator: ",") {
-                let reusable = CommandBarMath.reusableExpression(for: result, decimalSeparator: ".")
+            if let result = calculate(expression), let reusable = result.reusableExpression {
                 suite.expect(mathValue(reusable + "+0") == result.value,
                        "reusing \(expression) preserves its stored value")
                 if result.value == 0.3 {
@@ -266,11 +526,41 @@ enum CommandBarFeatureTests {
                     suite.expect(mathValue(reusable + "^2") == 16,
                            "negative reuse preserves power precedence")
                 }
-                let comma = CommandBarMath.reusableExpression(for: result, decimalSeparator: ",")
-                suite.expect(mathValue(comma + "+0", decimal: ",", grouping: ".") == result.value,
+                let comma = calculate(expression, decimal: ",", grouping: ".")?.reusableExpression ?? ""
+                suite.expect(!comma.isEmpty && mathValue(comma + "+0", decimal: ",", grouping: ".") == result.value,
                        "reused answers also round-trip in decimal-comma locales")
             } else {
                 suite.expect(false, "calculator produces an answer to reuse for \(expression)")
+            }
+        }
+
+        for (input, expected) in [
+            ("18/3^2", 2.0), ("2^4/2", 8), ("1/2.5", 0.4), ("1/2e2", 0.005),
+            ("-7", -7), ("100+(10%)", 100.1), ("max(2,3)", 3), ("min(2;3)", 2),
+        ] {
+            suite.expect(mathValue(input) == expected, "\(input) retains scalar arithmetic")
+        }
+        for word in ["of", "de", "da", "do", "von", "di", "del", "dal"] {
+            suite.expect(mathValue("20% \(word) 480") == 96, "percent of accepts \(word)")
+        }
+        suite.expect(mathValue("max(2,3;1)", decimal: ",", grouping: ".") == 2.3
+                     && mathValue("1/2,5", decimal: ",", grouping: ".") == 0.4,
+                     "a decimal comma survives function arguments and division")
+        for input in ["2026-07-27=", "27/07/2026 =", "２０２６－０７－２７＝", "10:30="] {
+            suite.expect(calculate(input) == nil, "a trailing equals sign leaves dates and times as searches")
+        }
+        suite.expect(mathValue("3 root of -8") == -2 && mathValue("2.5 root of 32") == 4
+                     && mathValue("2.5 root of 16m2") == nil && mathValue("0 root of 16") == nil,
+                     "scalar roots retain their domains and dimensional root degrees must be integral")
+        if let area = CommandBarUnitCatalog.unit(byID: "m2") {
+            let measured = CommandBarExpressions.Value(si: 1, dims: area.dimensions, unit: area,
+                                                       percentRaw: nil, hasNumber: true)
+            let negative = CommandBarExpressions.Value(si: -1, dims: .none, unit: nil,
+                                                       percentRaw: nil, hasNumber: true)
+            for degree in [Double.greatestFiniteMagnitude, -Double.greatestFiniteMagnitude] {
+                suite.expect(CommandBarExpressions.root(measured, degree: degree) == nil
+                             && CommandBarExpressions.root(negative, degree: degree) == nil,
+                             "a root that needs an integer degree rejects an unrepresentable degree")
             }
         }
 
@@ -424,6 +714,152 @@ enum CommandBarFeatureTests {
                     : shown.map(\.icon) == ["exclamationmark.circle"]
                         && shown.map(\.message) == [FeatureStrings.commandBar(L10n.shared.language).copyFailed],
                    "a copied answer shows the value only when the pasteboard took it, found \(shown)")
+        }
+        do {
+            // Scripts that note each run in a file of their own, for the
+            // production runner to run the way the bar does (issue #3094).
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "vorss-script-runs-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // A slow one waits before it prints, so a run started after it
+            // answers first.
+            func script(_ name: String, printing output: String, failing: Bool = false,
+                        slow: Bool = false) -> CommandBarLink {
+                let file = folder.appending(path: UUID().uuidString)
+                let lines: [String] = ["#!/bin/sh", "echo run >> \"$0.runs\"", slow ? "sleep 0.5" : "",
+                                       output.isEmpty ? "" : "echo '\(output)'", failing ? "exit 3" : ""]
+                let body = lines.joined(separator: "\n") + "\n"
+                FileManager.default.createFile(atPath: file.path, contents: Data(body.utf8),
+                                               attributes: [.posixPermissions: 0o755])
+                return CommandBarLink(name: name, kind: .script, destination: file.path, runsWithoutArgument: true)
+            }
+            func runs(_ link: CommandBarLink) -> Int {
+                ((try? String(contentsOfFile: link.destination + ".runs", encoding: .utf8)) ?? "")
+                    .split(separator: "\n").count
+            }
+            let bar = ScriptRunHost.Bar.shared
+            func settle() {
+                let deadline = Date().addingTimeInterval(5)
+                while bar.scriptRunner.isAwaiting && Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+                }
+            }
+            // Return on a script row, then one more refresh once its run is
+            // over, as a background load landing brings. `meanwhile` is what
+            // the person does while the script runs; `before` runs first, for
+            // a run that is already going when Return is pressed.
+            func returnOnScript(_ link: CommandBarLink, typed: String, saved: [CommandBarLink],
+                                category: CommandBarSource? = nil, sameOpening: Bool = false,
+                                before: () -> Void = {}, meanwhile: () -> Void = {}) {
+                if !sameOpening { bar.scriptRunner.reset() }
+                ScriptRunHost.Defaults.standard.links = saved
+                bar.mode = .search
+                bar.activeCategory = category
+                bar.query = typed
+                bar.queryWhenRun = typed
+                bar.prefilled = []
+                bar.hidden = 0
+                ScriptRunHost.copied = []
+                before()
+                ScriptRunHost.runScript(link)
+                meanwhile()
+                settle()
+                bar.refresh()
+                settle()
+            }
+            for typed in ["co", ""] {
+                let place = typed.isEmpty ? "its shortcut" : "part of its name"
+                let copyPath = script("Copy Path", printing: "/tmp/notes")
+                returnOnScript(copyPath, typed: typed, saved: [copyPath])
+                suite.expect(runs(copyPath) == 1 && ScriptRunHost.copied == ["/tmp/notes"]
+                             && bar.hidden == 1 && bar.prefilled.isEmpty,
+                       "a script run from \(place) runs once, copies its output and closes the bar, found \(runs(copyPath)) runs, \(ScriptRunHost.copied) and \(bar.hidden)")
+                let toggle = script("Toggle Dark Mode", printing: "")
+                returnOnScript(toggle, typed: typed, saved: [toggle])
+                suite.expect(runs(toggle) == 1 && ScriptRunHost.copied.isEmpty && bar.hidden == 0
+                             && bar.query == typed,
+                       "a script run from \(place) that succeeds without printing runs once and leaves the bar open as it was, found \(runs(toggle)) runs, \(ScriptRunHost.copied) and \(bar.hidden)")
+            }
+            let failing = script("Copy Path", printing: "", failing: true)
+            returnOnScript(failing, typed: "co", saved: [failing])
+            suite.expect(runs(failing) == 1 && bar.hidden == 1
+                         && ScriptRunHost.copied == [FeatureStrings.commandBar(L10n.shared.language).scriptRunFailed],
+                   "a script that fails without printing answers with the failure, as its answer row would, found \(ScriptRunHost.copied)")
+            let meanwhiles: [(what: String, typed: String, action: () -> Void)] = [
+                ("the field is edited", "co", { bar.query = "cop" }),
+                ("the bar lists a row's actions", "co", { bar.mode = .actions }),
+                ("the bar asks for a name", "", { bar.mode = .naming }),
+                ("the bar asks for a value", "", { bar.mode = .argument }),
+                ("the bar opens a category", "", { bar.activeCategory = .apps }),
+                ("the bar closes", "co", { bar.hide() }),
+            ]
+            for meanwhile in meanwhiles {
+                let copyPath = script("Copy Path", printing: "/tmp/notes")
+                returnOnScript(copyPath, typed: meanwhile.typed, saved: [copyPath], meanwhile: meanwhile.action)
+                // Closing ends the session, so nothing is awaited any more;
+                // the process itself still finishes on its own.
+                let deadline = Date().addingTimeInterval(5)
+                while runs(copyPath) == 0 && Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+                }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                let hides = meanwhile.what == "the bar closes" ? 1 : 0
+                suite.expect(runs(copyPath) == 1 && ScriptRunHost.copied.isEmpty && bar.hidden == hides,
+                       "if \(meanwhile.what) while a script runs, its output is not copied over it, found \(ScriptRunHost.copied) and \(bar.hidden)")
+            }
+            // The field's own run is still going when Return is pressed, as
+            // once it named the script and was then cut back to part of it.
+            let going = script("Copy Path", printing: "/tmp/notes")
+            returnOnScript(going, typed: "co", saved: [going],
+                           before: { bar.scriptRunner.runNow(link: going, argument: "") })
+            suite.expect(runs(going) == 1 && ScriptRunHost.copied == ["/tmp/notes"] && bar.hidden == 1,
+                   "Return while that same run is already going waits for it instead of losing its output, found \(runs(going)) runs and \(ScriptRunHost.copied)")
+            let twice = script("Copy Path", printing: "/tmp/notes")
+            returnOnScript(twice, typed: "co", saved: [twice], before: { ScriptRunHost.runScript(twice) })
+            suite.expect(runs(twice) == 1 && ScriptRunHost.copied == ["/tmp/notes"] && bar.hidden == 1,
+                   "Return pressed again while its run is going runs and copies once, found \(runs(twice)) runs, \(ScriptRunHost.copied) and \(bar.hidden)")
+            // Return on one script, then on another before the first has
+            // answered: what lands first must not stand in for the last pick.
+            let earlier = script("Copy Path", printing: "/tmp/notes")
+            let later = script("Commit", printing: "abc123", slow: true)
+            returnOnScript(later, typed: "co", saved: [earlier, later],
+                           before: { ScriptRunHost.runScript(earlier) })
+            suite.expect(runs(earlier) == 1 && runs(later) == 1 && ScriptRunHost.copied == ["abc123"]
+                         && bar.hidden == 1,
+                   "Return on another script while one runs copies the last one picked, found \(ScriptRunHost.copied) and \(bar.hidden)")
+            // Then Return on a row the field names, which waits for its own
+            // answer row: the script still running must not close the bar.
+            let named = script("co", printing: "co-out")
+            let running = script("Copy Path", printing: "/tmp/notes", slow: true)
+            returnOnScript(named, typed: "co", saved: [named, running],
+                           before: { ScriptRunHost.runScript(running) })
+            suite.expect(runs(named) == 1 && runs(running) == 1 && ScriptRunHost.copied.isEmpty
+                         && bar.hidden == 0
+                         && bar.scriptRunner.cachedResult(linkID: named.id, argument: "")?.text == "co-out",
+                   "Return on a row that shows its own answer takes over from a script still running, found \(ScriptRunHost.copied) and \(bar.hidden)")
+            let first = script("Deploy", printing: "staging")
+            let second = script("deploy", printing: "production")
+            returnOnScript(second, typed: "dep", saved: [first, second])
+            suite.expect(runs(first) == 0 && runs(second) == 1 && ScriptRunHost.copied == ["production"],
+                   "of two scripts saved under the same name, only the one picked runs and copies, found \(runs(first)) and \(runs(second)) runs")
+            let inCategory = script("Copy Path", printing: "/tmp/notes")
+            returnOnScript(inCategory, typed: "copy path", saved: [inCategory], category: .links)
+            suite.expect(runs(inCategory) == 1 && ScriptRunHost.copied == ["/tmp/notes"] && bar.hidden == 1,
+                   "inside a category, which never shows an answer row, the full name copies and closes too, found \(runs(inCategory)) runs, \(ScriptRunHost.copied) and \(bar.hidden)")
+            let copyPath = script("Copy Path", printing: "/tmp/notes")
+            returnOnScript(copyPath, typed: "copy path", saved: [copyPath])
+            suite.expect(runs(copyPath) == 1 && ScriptRunHost.copied.isEmpty && bar.hidden == 0
+                         && bar.scriptRunner.cachedResult(linkID: copyPath.id, argument: "")?.text == "/tmp/notes",
+                   "a script named in the field runs once and leaves its answer row for Return, found \(runs(copyPath)) runs, \(ScriptRunHost.copied) and \(bar.hidden)")
+            returnOnScript(copyPath, typed: "co", saved: [copyPath], sameOpening: true)
+            suite.expect(ScriptRunHost.copied == ["/tmp/notes"] && bar.hidden == 1 && runs(copyPath) == 1,
+                   "a script that already answered copies the answer and closes the bar")
+            var needsInput = script("Copy Path", printing: "/tmp/notes")
+            needsInput.runsWithoutArgument = false
+            returnOnScript(needsInput, typed: "co", saved: [needsInput])
+            suite.expect(bar.prefilled == ["Copy Path "] && runs(needsInput) == 0,
+                   "a script that needs input still asks for it instead of running")
         }
         for (x, expected, beeps) in [(50.0, [CGDirectDisplayID(2)], 0), (150.0, [], 1)] {
             BrightnessHost.Event.mouseLocation = NSPoint(x: x, y: 50)
@@ -708,11 +1144,18 @@ enum CommandBarFeatureTests {
                 of: #"AppFeature\.uninstaller\.isAvailable,\s*UninstallerSupport\.selection\(for:\s*app\.url\) != nil"#,
                 options: .regularExpression) != nil,
                "the uninstall row is offered only for an app the uninstaller will take")
-        suite.expect(commandBarServiceSource.contains("uninstaller.select(appURL: url) || uninstaller.isRemoving"),
+        let appDelegateSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/App/AppDelegate.swift", encoding: .utf8)) ?? ""
+        suite.expect(commandBarServiceSource.contains("appDelegate()?.openUninstaller(for: url)")
+                && appDelegateSource.contains("uninstaller.select(appURL: appURL, trashMove: trashMove) || (trashMove == nil && uninstaller.isRemoving)"),
                "the uninstall row still opens the page on a removal already running")
         suite.expect(commandBarServiceSource.contains("UninstallerSupport.acceptedApplicationIDs(apps)")
                 && commandBarServiceSource.contains("uninstallable: uninstallableAppIDs"),
                "the uninstall browse lists only the apps the background scan saw the uninstaller accept")
+        suite.expect(commandBarServiceSource.range(
+                of: #"installedApplications\(\s*includeSystemApplications: true,\s*includeBundledApplications: true,"#,
+                options: .regularExpression) != nil,
+               "the bar's app scan lists the apps other apps ship, such as Xcode's tools")
         let uninstallCatalogSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
             encoding: .utf8)) ?? ""
@@ -970,18 +1413,189 @@ enum CommandBarFeatureTests {
 
         // MARK: Command bar unit conversion
 
-        func units(_ input: String) -> String? {
-            CommandBarUnits.convert(input,
-                                    decimalSeparator: ".",
-                                    groupingSeparator: ",",
-                                    locale: Locale(identifier: "en_US"))?.formatted
+        func units(_ input: String, decimal: String = ".", grouping: String = ",",
+                   locale: Locale = Locale(identifier: "en_US")) -> String? {
+            calculate(input, decimal: decimal, grouping: grouping, locale: locale)?.formatted
         }
-        func unitValue(_ input: String) -> Double? {
-            CommandBarUnits.convert(input,
-                                    decimalSeparator: ".",
-                                    groupingSeparator: ",",
-                                    locale: Locale(identifier: "en_US"))?.value
+        func unitValue(_ input: String, decimal: String = ".", grouping: String = ",",
+                       locale: Locale = Locale(identifier: "en_US")) -> Double? {
+            calculate(input, decimal: decimal, grouping: grouping, locale: locale)?.value
         }
+        func calculatorNumbers(_ text: String?) -> [Double] {
+            (text ?? "").split(whereSeparator: { !"0123456789.,-".contains($0) })
+                .compactMap { Double($0.replacingOccurrences(of: ",", with: ".")) }
+        }
+        func expectSplit(_ input: String, _ numbers: [Double], units expectedUnits: [String]) {
+            let result = calculate(input)
+            let actualNumbers = calculatorNumbers(result?.formatted)
+            let matchesNumbers = actualNumbers.count == numbers.count
+                && zip(actualNumbers, numbers).allSatisfy { abs($0 - $1) < 1e-7 }
+            let matchesUnits = expectedUnits.allSatisfy {
+                result?.formatted.localizedCaseInsensitiveContains($0) == true
+            }
+            suite.expect(matchesNumbers && matchesUnits,
+                         "\(input) shows \(numbers) and \(expectedUnits), got \(result?.formatted ?? "nil")")
+        }
+
+        // The calculator owns arithmetic, unit conversion and rates in one
+        // parse, so these assert displayed-unit values rather than a second
+        // conversion API's independent result.
+        let conversions: [(String, Double)] = [
+            ("5feet + 1m", 2.524),
+            ("10kg + 500g", 10_500),
+            ("1kg + 500g + 2lb", 5.306_933_932),
+            ("10kg + 500g to lb", 23.148_537_52),
+            ("5 feet 3 inches to ft", 5.25),
+            ("5 feet 3 inches to cm", 160.02),
+            ("5ft3in to cm", 160.02), ("5ft 3in to cm", 160.02),
+            ("5ft3 to cm", 160.02), ("5ft3 in cm", 160.02),
+            ("5ft3 inches to cm", 160.02), ("5ft3″ to cm", 160.02),
+            ("5ft3.5in to cm", 161.29), ("-5ft3in to cm", -160.02),
+            ("5ft2in to cm", 157.48), ("5ft4in to cm", 162.56),
+            ("5ft3 to liters", 141.584_232_96), ("5ft3 in in3", 8640),
+            ("5ft³ to liters", 141.584_232_96), ("5 cubic feet to liters", 141.584_232_96),
+            ("5ft² to m2", 0.464_515_2), ("5 square feet to m²", 0.464_515_2),
+            ("5ft3/h to L/min", 2.359_737_216),
+            ("1ft3 / 5ft3in to ft²", 1 / 5.25),
+            ("5ft3in * 1 sqft to ft3", 5.25),
+            ("1ft + 5ft3 to cm", 190.5), ("1ft + 5ft 3 to cm", 190.5),
+            ("1ft3 / 2 in * 5ft3in to ft3", 31.5), ("1ft3 / 2in * 5ft3in to ft3", 31.5),
+            ("5ft3in / 1ft3 to ft/ft3", 5.25), ("5ft3 / 4 in to cm", 154.305),
+            ("1hr 30min", 90),
+            (#"5/16" in mm"#, 7.9375),
+            (#"5 / 16 " in mm"#, 7.9375),
+            ("1/2 kg", 0.5),
+            ("1 1/2 cups to ml", 360),
+            (#"5'10" in cm"#, 177.8),
+            ("56/7 fl oz in ml", 236.588_236_5),
+            ("56 / 7 fl oz in ml", 236.588_236_5),
+            ("(56/7) fl oz in ml", 236.588_236_5),
+            ("5m * 4m", 20),
+            ("2m * 3m * 4m to l", 24_000),
+            ("sqrt(25m2)", 5),
+            ("100km / 2h to km/h", 50),
+            ("90km/h * 20min to km", 30),
+            ("60 mph * 2.5 hours", 150),
+            ("1GB / 100mbps to s", 80),
+            ("1500w * 2h to kwh", 3),
+            ("1 / 20ms to hz", 50),
+            ("1/20ms to hz", 50),
+            ("1 / 20 ms to Hz", 50), ("1/(20 ms) to Hz", 50),
+            ("2 / 20 ms in Hz", 100), ("2 / 20 ms to s", 0.0001),
+            ("0 / 20 ms to Hz", 0), ("8 / 2 / 4 ms to Hz", 1000),
+            ("2^4 / 2 s to Hz", 8), ("1 / 20 ms + 1 / 40 ms to Hz", 75),
+            ("1/2 L/100km to km/L", 200),
+            ("2kg / 4m3", 0.5),
+            ("1kg/m3 to g/cm3", 0.001),
+            ("how many feet in a mile", 5_280),
+            ("cm in 5 inches", 12.7),
+            ("5 m to in in cm", 500),
+            ("convert 5 km into miles", 3.106_855_961),
+            ("10l / 2min to l/min", 5),
+            ("10 km/h to min/km", 6),
+            ("10 km/h in min/km", 6),
+            ("5 ft - 1 in to in", 59),
+            ("(2 m + 3 m) * 2 to cm", 1000),
+            ("round(1.6 cm)", 2), ("floor(1.6 cm)", 1), ("ceil(1.6 cm)", 2),
+            ("floor(29 cm)", 29), ("min(1 m; 90 cm) to cm", 90), ("sqrt(1 ha) to m", 100),
+            ("abs(-20 °C) to °C", 20),
+            ("2 m / 100 cm", 2), ("1 kPa * 1 m3 to kJ", 1),
+            ("0°C to °F", 32), ("-40 °f to °c", -40), ("100 °F to °C", 37.77777778),
+            ("273.15 K to °C", 0), ("273.15K to c", 0), ("180° to rad", Double.pi),
+            ("1 A to A", 1), ("３ ｋｇ ｔｏ ｇ", 3000), ("2 k\u{200B}g to g", 2000),
+            ("1 mL to µL", 1000), ("1000 µL to mL", 1),
+            ("1 mWh to Wh", 0.001), ("1 MWh to Wh", 1_000_000),
+            ("1 mJ to J", 0.001), ("1 MJ to J", 1_000_000),
+            ("1 mPa to Pa", 0.001), ("1 MPa to Pa", 1_000_000),
+            ("1 mHz to Hz", 0.001), ("1 MHz to Hz", 1_000_000),
+            ("1 mΩ to ohm", 0.001), ("1 MΩ to ohm", 1_000_000),
+            ("1 MB to bits", 8_000_000), ("1 Mb to bits", 1_000_000),
+            ("1 gb to mb", 1000), ("1 MBps to Mbps", 8),
+            ("1 kg / 1 m / 1 s / 1 s to Pa", 1),
+            ("1 cup to mL", 240), ("1 xícara para mL", 240),
+            ("1 metric cup to mL", 250), ("1 US cup to mL", 236.5882365),
+        ]
+        for (query, expected) in conversions {
+            let result = calculate(query)
+            let tolerance = max(1.0, abs(expected)) * 1e-8
+            suite.expect(result?.value.map { abs($0 - expected) <= tolerance } == true,
+                         "\(query) should be \(expected), got \(result?.formatted ?? "nil")")
+        }
+
+        for connector in ["to", "in", "into", "as", "em", "para", "pra", "en", "a",
+                          "nach", "zu", "à", "su", "->", ">", "→"] {
+            suite.expect(unitValue("2 kg \(connector) g") == 2000, "conversion through \(connector)")
+            suite.expect(unitValue("2 KG \(connector.uppercased()) G") == 2000,
+                         "uppercase conversion through \(connector.uppercased())")
+        }
+        suite.expect(unitValue("2 A A mA") == 2000 && unitValue("2 mA A A") == 0.002,
+                     "A is an ampere at either end and a connector between units")
+        suite.expect(unitValue("2A in mA") == 2000, "A attached to the source number means amperes")
+        for query in ["5 ft 11 in A cm", "5 ft 11 A cm"] {
+            suite.expect(unitValue(query) == 180.34, "\(query) converts feet and inches to centimeters")
+        }
+        suite.expect(unitValue("1 kg 2 A g") == 1002, "a spaced A converts kilograms and grams")
+        for query in ["2 kg ampere g", "2 KG A m", "5 ft 12 A cm", "5 ft 11A cm", "1 kg 2A g"] {
+            suite.expect(calculate(query) == nil, "\(query) stays a search")
+        }
+        for query in ["1 cm + 1", "1 kg + 1 m", "1 kg / 1 m * 1 s * 1 s to Pa",
+                      "20 °C * 2", "1 kg in 2 kg", "20 ms to Hz", "1 / 0 ms to Hz"] {
+            suite.expect(calculate(query) == nil, "an incompatible or ambiguous operation stays a search: \(query)")
+        }
+        suite.expect(units("1 mL to µL")?.hasSuffix("µL") == true,
+                     "microliters carry the requested unit on screen and when copied")
+        for name in ["fathom", "furlong", "au", "acre", "c", "f", "ul", "sqft",
+                     "kbit", "mbit", "gbit", "tbit", "farad", "tesla", "henry", "siemens"] {
+            let result = calculate("2 \(name) to \(name)")
+            let reused = result?.reusableExpression.flatMap { unitValue("\($0) to \(name)") }
+            suite.expect(reused == 2, "Tab preserves the identity of \(name)")
+        }
+        for (input, continuation, expected) in [
+            ("3 / (2 kg)", " * 4 kg", 6.0),
+            ("2 tesla * 3 m", " / (3 m) to tesla", 2),
+            ("-1 in to in", " to cm", -2.54),
+            ("10 km/h to min/km", " * 2 km to min", 12),
+        ] {
+            let reused = calculate(input)?.reusableExpression
+            suite.expect(reused.flatMap { unitValue($0 + continuation) } == expected,
+                         "Tab keeps the sign and dimensions to continue \(input)")
+        }
+        let halvedConsumption = calculate("20 km/L to L/100km")?.reusableExpression.flatMap {
+            calculate($0 + " / 2")
+        }
+        suite.expect(halvedConsumption?.value == 2.5 && halvedConsumption?.formatted == "2.5 L/100km",
+                     "dividing a Tab-reused fuel consumption keeps liters per 100 kilometers")
+        suite.expect(units("5feet + 1m") == units("2.524 m to m") && unitValue("5feet + 1m") == 2.524,
+                     "a mixed-unit sum displays in the right operand's unit")
+        if let split = calculate("145 mins to timespan") {
+            suite.expect(split.value == nil && split.reusableExpression == nil,
+                         "a split answer offers neither a partial numeric value nor a Tab action")
+        }
+        expectSplit("145 mins to timespan", [2, 25], units: ["hr", "min"])
+        expectSplit("1.75 m to feet and inches", [5, 8.897_637_795], units: ["ft", "in"])
+        expectSplit("2.5 kg to lb oz", [5, 8.184_904_874], units: ["lb", "oz"])
+        expectSplit("100 days to weeks and days", [14, 2], units: ["wk", "d"])
+        expectSplit("1m", [3, 3.370_078_74], units: ["ft", "in"])
+        expectSplit("1hr", [60], units: ["min"])
+
+        for (input, whole) in [
+            ("7 ft to feet and inches", "7 ft to ft"),
+            ("-7 ft to feet and inches", "-7 ft to ft"),
+            ("53 ft to feet and inches", "53 ft to ft"),
+            ("-53 ft to feet and inches", "-53 ft to ft"),
+            ("6.9999999999 ft to feet and inches", "7 ft to ft"),
+            ("-0.99999999999 h to hours and minutes", "-1 h to h"),
+        ] {
+            let shown = units(input)
+            suite.expect(shown != nil && shown == units(whole),
+                         "\(input) should match \(whole), got \(shown ?? "nil")")
+        }
+        expectSplit("6.99999998 ft to feet and inches", [6, 11.99999976], units: ["ft", "in"])
+        expectSplit("7 1/32 ft to feet and inches", [7, 0.375], units: ["ft", "in"])
+        let tinyRemainder = calculatorNumbers(units("53.000000000000014 ft to feet and inches"))
+        suite.expect(tinyRemainder.count == 2 && tinyRemainder[0] == 53
+                     && (1e-13...2e-13).contains(tinyRemainder[1]),
+                     "one representable SI step above 53 feet keeps its fractional inches")
 
         suite.expect(unitValue("100 km to mi").map { abs($0 - 62.1371) < 0.001 } == true,
                "a distance converts")
@@ -997,25 +1611,155 @@ enum CommandBarFeatureTests {
                "the number and the unit do not need a space between them")
         suite.expect(unitValue("5 in to cm").map { abs($0 - 12.7) < 0.001 } == true,
                "the word that also means inches is read correctly on both sides")
+        for query in ["5ft 11 in cm", "5ft 11in in cm", "5 ft 11 in in cm", "5ft11in to cm",
+                      "5 ft 11 in to cm", "5 ft 11 in a cm", "5 feet 11 inches to cm",
+                      #"5'11" in cm"#, "5′ 11″ in cm", "5’11” in cm"] {
+            suite.expect(unitValue(query).map { abs($0 - 180.34) < 0.001 } == true,
+                         "\(query) converts five feet and eleven inches")
+        }
+        for (query, expected) in [("5' in cm", 152.4), ("5′ in cm", 152.4), ("11in in cm", 27.94),
+                                  ("11″ in cm", 27.94), ("-5ft 11in to in", -71), ("-0′6″ to in", -6),
+                                  ("5.5ft to in", 66), ("0ft 0in to cm", 0),
+                                  ("5 ft 11 in in", 71), ("5 ft 11 in in in", 71),
+                                  ("5 ft 11 in in to cm", 180.34)] {
+            suite.expect(unitValue(query).map { abs($0 - expected) < 0.001 } == true,
+                         "\(query) converts to \(expected)")
+        }
+        suite.expect(unitValue("5ft3,5in para cm", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR")) == 161.29,
+                     "compact feet and fractional inches use the localized decimal separator")
+        suite.expect(unitValue("5 pés 11,5 polegadas em cm", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 181.61) < 0.001 } == true,
+                     "mixed lengths use the same localized names and decimal parser as single units")
+        for query in ["5ft 11in", "5ft 11in cm", "5ft 11in in kg", "5in 11ft in cm", "5m 11 in cm",
+                      "5ft 11cm in cm", "5ft 11in 1in in cm", "5ft 11in in cm today",
+                      "5.5ft 1in to cm", "5ft -1in to cm", "5ft 12in to cm", "1'003 in cm",
+                      "5 ft 12 in in cm", "5 ft 11 in in kg", "5ft3in cm", "5ft3cm to cm",
+                      "5.5ft3in to cm", "5ft³ to cm", "5ft3in to liters"] {
+            suite.expect(units(query) == nil, "\(query) stays a search")
+        }
+
+        // The answer row is written in this Mac's own number format, so the
+        // comparison uses the same defaults rather than an explicit test locale.
+        let heightTitle = CommandBarCalculator.evaluate("71in in cm")?.formatted
+        for query in ["5ft 11 in cm", "5ft 11in in cm", #"5'11" in cm"#] {
+            let row = CopyAnswerHost.answerEntry(for: query, bar: englishBar)
+            suite.expect(heightTitle != nil && row?.id == "math.result"
+                         && row?.isAnswer == true && row?.title == heightTitle,
+                         "the Command Bar presents \(query) as the same answer as 71 inches; expected \(heightTitle ?? "nil"), row \(row?.id ?? "nil"): \(row?.title ?? "nil")")
+            CopyAnswerHost.Pasteboard.general.accepts = true
+            CopyAnswerHost.Pasteboard.general.clearContents()
+            row?.run(nil)
+            suite.expect(heightTitle != nil && CopyAnswerHost.Pasteboard.general.string == heightTitle,
+                          "Return copies the displayed conversion for \(query); expected \(heightTitle ?? "nil"), got \(CopyAnswerHost.Pasteboard.general.string ?? "nil")")
+        }
+        suite.expect(CopyAnswerHost.answerEntry(for: "5ft 11in cm", bar: englishBar) == nil
+                      && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.id == "math.result",
+                     "an attached inch mark cannot replace the connector and standalone inches still convert")
         suite.expect(unitValue("2 h to min").map { abs($0 - 120) < 0.001 } == true,
                "hours become minutes")
+        suite.expect(unitValue("1d to hr").map { abs($0 - 24) < 0.001 } == true,
+               "days become hours")
+        suite.expect(unitValue("2 weeks to days").map { abs($0 - 14) < 0.001 } == true,
+               "weeks become days")
+        suite.expect(unitValue("1 year to min").map { abs($0 - 525_600) < 0.001 } == true,
+               "years become minutes (365 days)")
+        suite.expect(unitValue("1 yr to d").map { abs($0 - 365) < 0.001 } == true,
+               "abbreviated year becomes days")
+        suite.expect(unitValue("3 wk to d").map { abs($0 - 21) < 0.001 } == true,
+               "abbreviated week becomes days")
+        suite.expect(unitValue("24 h to d").map { abs($0 - 1) < 0.001 } == true,
+               "hours become days")
+        suite.expect(unitValue("14 d to wk").map { abs($0 - 2) < 0.001 } == true,
+               "days become weeks")
+        suite.expect(unitValue("365 d to yr").map { abs($0 - 1) < 0.001 } == true,
+               "days become years")
+        suite.expect(unitValue("2 semanas para dias", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 14) < 0.001 } == true,
+               "Portuguese week becomes days")
+        suite.expect(unitValue("1 ano para dias", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 365) < 0.001 } == true,
+               "Portuguese year becomes days")
+        suite.expect(unitValue("365 dias para anos", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 1) < 0.001 } == true,
+               "Portuguese days become years")
+        suite.expect(unitValue("3 dias para horas", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 72) < 0.001 } == true,
+               "Portuguese days become hours")
+        suite.expect(units("1d to hr") == units("24 hr to hr") && units("24 hr to d") == "1 d"
+                && units("14 d to wk") == "2 wk" && units("1 yr to d") == "365 d"
+                && units("365 d to yr") == "1 yr",
+               "custom duration units format successfully")
+        suite.expect(unitValue("2 wks to days").map { abs($0 - 14) < 0.001 } == true
+                && unitValue("14 d to wks").map { abs($0 - 2) < 0.001 } == true
+                && unitValue("2 yrs to d").map { abs($0 - 730) < 0.001 } == true
+                && unitValue("730 d to yrs").map { abs($0 - 2) < 0.001 } == true,
+               "plural abbreviated units wks and yrs convert")
+        suite.expect(unitValue("2 weeks in days").map { abs($0 - 14) < 0.001 } == true
+                && unitValue("1d → hr").map { abs($0 - 24) < 0.001 } == true,
+               "conversion keywords in and arrow work with duration units")
+        suite.expect(unitValue("0.5 day to h").map { abs($0 - 12) < 0.001 } == true,
+               "fractional day converts")
+        suite.expect(unitValue("-1 d to h").map { abs($0 - -24) < 0.001 } == true,
+               "negative duration converts")
+        suite.expect(unitValue("1 dia to h").map { abs($0 - 24) < 0.001 } == true
+                && unitValue("1 week to d").map { abs($0 - 7) < 0.001 } == true
+                && unitValue("1 semana to d").map { abs($0 - 7) < 0.001 } == true
+                && unitValue("2 years to d").map { abs($0 - 730) < 0.001 } == true
+                && unitValue("2 anos to d").map { abs($0 - 730) < 0.001 } == true,
+               "singular and plural duration forms convert across languages")
         suite.expect(unitValue("1 kg to lb").map { abs($0 - 2.20462) < 0.001 } == true,
                "mass converts")
         suite.expect(unitValue("1.5 l to ml").map { abs($0 - 1500) < 0.001 } == true,
                "a decimal amount converts")
         suite.expect(units("100 km to kg") == nil, "two different families never meet")
+        suite.expect(units("1 day to kg") == nil && units("1 year to m") == nil,
+               "duration never converts to mass or length")
+        suite.expect(units("100 kilometres to miles") != nil
+                && units("100 kilometres to miles") == units("100 kilometers to miles")
+                && units("5 centimetres to inches") == units("5 cm to in")
+                && units("3 millimetres to inches") == units("3 mm to in")
+                && units("500 millilitres to cups") == units("500 ml to cups")
+                && units("1 kilometre to miles") == units("1 kilometer to miles")
+                && units("1 centimetre to inches") == units("1 cm to in")
+                && units("1 millimetre to inches") == units("1 mm to in")
+                && units("1 millilitre to cups") == units("1 ml to cups"),
+               "British spellings convert like the American ones, as metres and litres already do")
+        suite.expect(units("8 fl oz to ml") != nil
+                && unitValue("5fl oz in ml").map { abs($0 - 147.8675) < 0.001 } == true
+                && units("8 fl oz to ml") == units("8 floz to ml")
+                && units("8 fluid ounces to ml") == units("8 floz to ml")
+                && units("1 fluid ounce to ml") == units("1 floz to ml")
+                && units("236 ml to fl oz") == units("236 ml to floz"),
+               "fluid ounces written as two words, the way a bottle prints them, convert")
         suite.expect(units("100 km") == nil, "without the word there is no conversion")
         suite.expect(units("to") == nil && units("in") == nil,
                "the little words alone convert nothing")
         suite.expect(units("safari to dock") == nil, "plain words are not units")
+        suite.expect(units("day to night") == nil && units("year to date") == nil
+                && units("day to day") == nil && units("week to week") == nil,
+               "idiomatic phrases containing duration words are not conversions")
+        suite.expect(unitValue("1 wk to hr").map { abs($0 - 168) < 0.001 } == true
+                && unitValue("168 hr to wk").map { abs($0 - 1) < 0.001 } == true
+                && unitValue("1 d to min").map { abs($0 - 1440) < 0.001 } == true
+                && unitValue("1 d to s").map { abs($0 - 86400) < 0.001 } == true
+                && unitValue("1 yr to s").map { abs($0 - 31_536_000) < 0.001 } == true,
+               "full duration span conversions between seconds, minutes, hours, days, weeks, years")
+        suite.expect(unitValue("1,5 dia para horas", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 36) < 0.001 } == true,
+               "Portuguese fractional duration converts")
         suite.expect(units("5 xyz to cm") == nil, "an unknown unit is refused, never guessed")
         suite.expect(units("minutes to read the article") == nil,
                "a sentence that happens to contain a unit word stays a search")
-        suite.expect(CommandBarUnits.convert("1,5 m to cm",
-                                       decimalSeparator: ",",
-                                       groupingSeparator: ".",
-                                       locale: Locale(identifier: "pt_BR"))
-                .map { abs($0.value - 150) < 0.001 } == true,
+        suite.expect(unitValue("1,5 m to cm", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))
+                .map { abs($0 - 150) < 0.001 } == true,
                "a comma decimal converts where that is the custom")
 
         // A first group of 0 is never thousands, so "0,250" is a quarter where
@@ -1045,17 +1789,13 @@ enum CommandBarFeatureTests {
             ("fr_FR", ",", "\u{202F}", commaDecimalInputs),
         ] {
             for (number, expected) in inputs {
-                let converted = CommandBarUnits.convert("\(number) m to cm",
-                                                       decimalSeparator: decimal,
-                                                       groupingSeparator: grouping,
-                                                       locale: Locale(identifier: "en_US"))
-                suite.expect(converted.map { abs($0.value - expected) < 0.001 } == true,
+                let converted = unitValue("\(number) m to cm", decimal: decimal, grouping: grouping,
+                                          locale: Locale(identifier: "en_US"))
+                suite.expect(converted.map { abs($0 - expected) < 0.001 } == true,
                              "unit conversion in \(region) reads \(number) as \(expected) cm")
             }
             for number in ["1,,5", "1..5", "--1", "1-5"] {
-                suite.expect(CommandBarUnits.convert("\(number) m to cm",
-                                                     decimalSeparator: decimal,
-                                                     groupingSeparator: grouping) == nil,
+                suite.expect(unitValue("\(number) m to cm", decimal: decimal, grouping: grouping) == nil,
                              "unit conversion in \(region) refuses malformed number \(number)")
             }
         }
@@ -1085,12 +1825,85 @@ enum CommandBarFeatureTests {
                "a negative length keeps the existing decimal format")
         suite.expect(unitNumbers(units("180 cm to in")) == ["70.87"],
                "converting to inches specifically stays a plain decimal, unaffected by the feet formatting")
-        suite.expect(unitNumbers(CommandBarUnits.convert("180 cm para pes",
-                                                   decimalSeparator: ",",
-                                                   groupingSeparator: ".",
-                                                   locale: Locale(identifier: "pt_BR"))?.formatted)
+        suite.expect(unitNumbers(units("180 cm para pes", decimal: ",", grouping: ".",
+                                       locale: Locale(identifier: "pt_BR")))
                 == ["5", "10,87"],
                "feet and inches follow the person's number format")
+
+        // The number shown must read back as the answer; a tiny one is not 0.
+        let unitShown: (String) -> Double? = { input in
+            units(input)?.split(separator: " ").first.flatMap { Double($0) }
+        }
+        for (input, expected) in [("1 mm to km", 1e-6), ("1 mg to t", 1e-9), ("3 ms to h", 3 / 3_600_000.0)] {
+            suite.expect(unitShown(input).map { abs($0 - expected) <= expected * 0.01 } == true,
+                         "\(input) shows \(expected), not \(units(input) ?? "nil")")
+        }
+        suite.expect(unitNumbers(units("0 mm to km")) == ["0"], "zero still reads as plain 0")
+        for input in ["32 f to c", "-459.67 f to k", "273.15 k to c"] {
+            let numbers = unitNumbers(units(input))
+            suite.expect(numbers.count == 1 && numbers.first.flatMap(Double.init) == 0,
+                         "\(input) rounds temperature offset noise back to zero, found \(units(input) ?? "nil")")
+        }
+        suite.expect(unitNumbers(units("0.0001 c to c")) == ["0.0001"],
+                     "small temperatures retain their existing four-decimal precision")
+
+        do {
+            let completion = CopyAnswerHost.Completion()
+            let input = "50 cm + 50 cm to m"
+            let row = CopyAnswerHost.answerEntry(for: input, bar: englishBar)
+            let reusable = row?.reusableExpression
+            suite.expect(reusable.flatMap { CommandBarCalculator.evaluate($0 + " to cm")?.value } == 100,
+                         "the answer row supplies a reusable measurement with its unit")
+            suite.expect(CopyAnswerHost.answerEntry(for: input, bar: englishBar, enabled: false) == nil
+                         && CopyAnswerHost.answerEntry(for: "1password", bar: englishBar) == nil,
+                         "a disabled calculator and an app search leave the result list to search")
+
+            _ = NSApplication.shared
+            let frame = NSRect(x: 0, y: 0, width: 300, height: 40)
+            let panel = NSPanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
+            defer { panel.close() }
+            let editor = NSTextView(frame: frame)
+            editor.allowsUndo = true
+            panel.contentView = editor
+            panel.makeFirstResponder(editor)
+            editor.string = input
+            completion.panel = panel
+            completion.selectedEntry = row
+            completion.query = input
+            completion.completeSelection()
+            suite.expect(reusable != nil && completion.query == reusable && editor.string == reusable
+                         && editor.selectedRange().location == (editor.string as NSString).length,
+                         "Tab replaces the field with this row's expression and leaves the caret at the end")
+            editor.undoManager?.undo()
+            suite.expect(editor.string == input, "one native undo restores the calculation after Tab")
+
+            for query in [input, "145 mins to timespan", "#fff to rgb"] {
+                let answer = CopyAnswerHost.answerEntry(for: query, bar: englishBar)
+                CopyAnswerHost.Pasteboard.general.accepts = true
+                CopyAnswerHost.Pasteboard.general.clearContents()
+                answer?.run(nil)
+                suite.expect(answer != nil && CopyAnswerHost.Pasteboard.general.string == answer?.title,
+                             "Return copies the whole displayed answer for \(query)")
+                if query != input {
+                    completion.selectedEntry = answer
+                    completion.query = query
+                    completion.completeSelection()
+                    suite.expect(answer?.reusableExpression == nil && completion.query == query,
+                                 "Tab leaves the field alone when \(query) has no reusable expression")
+                }
+            }
+            completion.selectedEntry = searchRow("app.safari", "Safari")
+            completion.query = "saf"
+            completion.completeSelection()
+            suite.expect(completion.query == "Safari" && completion.queryBeforeCompletion == "saf",
+                         "Tab still completes a selected search result and remembers what was typed")
+            completion.mode = .actions
+            completion.selectedEntry = row
+            completion.query = input
+            completion.completeSelection()
+            suite.expect(completion.query == input, "Tab cannot replace the field from the actions list")
+        }
 
         // MARK: Command bar emoji
 
@@ -1567,8 +2380,9 @@ enum CommandBarFeatureTests {
             .components(separatedBy: "private var storedHiddenKeys").first ?? ""
         suite.expect(runRowCode.contains("!isVisible, let app = installedApp(for: entry)")
                 && runRowCode.contains("CommandBarRowShortcuts.hidesAppInFront(")
-                && runRowCode.contains("running.hide() {"),
-               "only a closed bar hides an app row, through the shared rule, and a refused hide opens it")
+                && runRowCode.contains("running.hide()\n            return")
+                && !runRowCode.contains("running.hide() {"),
+               "only a closed bar hides an app row, through the shared rule, whatever hide() returns")
         suite.expect(runRowCode.contains(
                     "NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier")
                 && runRowCode.contains("ownsFrontWindow: WindowServerSupport.frontWindowOwner(")
@@ -1763,6 +2577,9 @@ enum CommandBarFeatureTests {
         suite.expect(dated("today + 10 days") == "August 7, 2026"
                 && dated("today - 10 days") == "July 18, 2026",
                "a plain sign decides the direction")
+        suite.expect(dated("in -9223372036854775808 days") == nil
+                && dated("-9223372036854775808 days ago") == nil,
+               "the smallest whole number is out of range, not a crash")
         suite.expect(dated("3 days") == nil && dated("2+2") == nil && dated("100 km to mi") == nil,
                "without a direction it is not a question, and a sum is not a date")
         suite.expect(CommandBarDates.evaluate("in 3 weeks", now: tuesday, calendar: gregorian,
@@ -1921,6 +2738,28 @@ enum CommandBarFeatureTests {
                "nothing is dropped for a script that did not match, or for a non-script link")
         suite.expect(CommandBarLinks.matchingScriptLink(in: scriptLinks, query: "a 100 usd eur") == nil,
                "a non-script link never matches, even with an argument")
+        // Return on a script row waits for its answer row only when the field
+        // will show one; a row reached by part of its name has to finish the
+        // run itself, or the output is dropped (issue #3094).
+        let clean = bareRunnable[0]
+        suite.expect(CommandBarLinks.queryShowsAnswer(for: clean, argument: "",
+                                                      query: "clean", in: bareRunnable)
+                && CommandBarLinks.queryShowsAnswer(for: clean, argument: "code",
+                                                    query: "clean code", in: bareRunnable),
+               "the bare name, or the name and an argument, grow the answer row for that run")
+        suite.expect(!CommandBarLinks.queryShowsAnswer(for: clean, argument: "",
+                                                       query: "cle", in: bareRunnable),
+               "a script row reached by part of its name never grows an answer row")
+        let nested = [
+            CommandBarLink(name: "copy", kind: .script, destination: "/tmp/copy"),
+            CommandBarLink(name: "copy path", kind: .script, destination: "/tmp/copy-path",
+                           runsWithoutArgument: true),
+        ]
+        suite.expect(!CommandBarLinks.queryShowsAnswer(for: nested[0], argument: "path",
+                                                       query: "copy path", in: nested)
+                && CommandBarLinks.queryShowsAnswer(for: nested[1], argument: "",
+                                                    query: "copy path", in: nested),
+               "only the script the answer row stands for counts as showing its answer")
 
         // A script marked to run directly answers to its own global shortcut
         // with nothing on screen; everything else falls back to opening the
