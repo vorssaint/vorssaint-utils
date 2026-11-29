@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "Rischioso rimuoverla, perché una macchina virtuale potrebbe averne bisogno",
         duplicatesFreesFormat: "Libera %@",
         duplicatesSkipNote: "Le copie rischiose non vengono mai selezionate automaticamente",
+        duplicatesSkippedNoCopy: "Non rimosso: la copia che hai tenuto è stata spostata o modificata",
+        duplicatesSkippedChanged: "Non rimosso: il file è stato modificato o spostato dopo la ricerca",
         startupName: "Avvio",
         startupIntro: "Elementi che si avviano con il Mac. Disattiva quelli che non ti servono; puoi riattivarli in qualsiasi momento.",
         startupYours: "I tuoi elementi di login",

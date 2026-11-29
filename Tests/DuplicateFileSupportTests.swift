@@ -117,5 +117,83 @@ enum DuplicateFileSupportTests {
                                                  size: { $0.size }, copies: { $0.copies })
         suite.expect(ranked.map(\.size) == [5, 10, 100],
                      "groups are ordered by space that removing the extras would free")
+
+        runRemovalChecks(suite)
+    }
+
+    /// The removal loop the finder runs, with the disk replaced by a table of
+    /// which copies still hold the content and which file each one is.
+    private static func runRemovalChecks(_ suite: TestSuite) {
+        typealias Outcome = DuplicateFileSupport.RemovalOutcome
+        final class Disk {
+            /// Copy name to the file it names; a missing entry no longer holds the content.
+            var files: [String: Int]
+            var trashed: [String] = []
+            var refused: Set<String> = []
+            /// Runs after each copy goes to the Trash, to change the disk mid-run.
+            var afterTrash: ((String) -> Void)?
+            init(_ files: [String: Int]) { self.files = files }
+
+            func verify(_ name: String) -> Int? { files[name] }
+            func trash(_ name: String) throws {
+                if refused.contains(name) { throw CocoaError(.fileWriteNoPermission) }
+                trashed.append(name)
+                files[name] = nil
+                afterTrash?(name)
+            }
+            func run(_ ticked: [String], keeping kept: [String],
+                     mayRemove: @escaping (String) -> Bool = { _ in true }) -> [Outcome] {
+                DuplicateFileSupport.removeTicked(ticked, keeping: kept, mayRemove: mayRemove,
+                                                  verify: verify, trash: trash)
+            }
+        }
+
+        let calm = Disk(["keep": 1, "a": 2, "b": 3])
+        suite.expect(calm.run(["a", "b"], keeping: ["keep"]) == [.trashed, .trashed] && calm.trashed == ["a", "b"],
+                     "while the kept copy stays, every ticked copy goes to the Trash")
+
+        // The kept copy is moved away while the first removal finishes, as a
+        // long read of a big file leaves time for.
+        let moved = Disk(["keep": 1, "a": 2, "b": 3, "c": 4])
+        moved.afterTrash = { name in if name == "a" { moved.files["keep"] = nil } }
+        suite.expect(moved.run(["a", "b", "c"], keeping: ["keep"])
+                        == [.trashed, .skipped(.noCopyLeft), .skipped(.noCopyLeft)]
+                     && moved.trashed == ["a"],
+                     "a kept copy that disappears partway stops every later removal in its set")
+
+        let replaced = Disk(["keep": 1, "a": 2])
+        replaced.files["keep"] = nil
+        suite.expect(replaced.run(["a"], keeping: ["keep"]) == [.skipped(.noCopyLeft)] && replaced.trashed.isEmpty,
+                     "a kept copy whose content no longer matches does not count as a copy left behind")
+
+        let sameFile = Disk(["keep": 7, "a": 7])
+        suite.expect(sameFile.run(["a"], keeping: ["keep"]) == [.skipped(.noCopyLeft)] && sameFile.trashed.isEmpty,
+                     "an unticked path that now names the same file as the ticked one is not a second copy")
+
+        let fallback = Disk(["gone": 1, "spare": 2, "a": 3])
+        fallback.files["gone"] = nil
+        suite.expect(fallback.run(["a"], keeping: ["gone", "spare"]) == [.trashed],
+                     "any unticked copy that still holds the content is enough to keep")
+
+        let changed = Disk(["keep": 1, "a": 2, "b": 3])
+        changed.files["a"] = nil
+        changed.refused = ["b"]
+        suite.expect(changed.run(["a", "b"], keeping: ["keep"]) == [.skipped(.changed), .skipped(.trashFailed)]
+                     && changed.trashed.isEmpty,
+                     "a ticked copy that changed since the scan, or that the Trash refuses, stays and is reported")
+
+        let outside = Disk(["keep": 1, "a": 2])
+        suite.expect(outside.run(["a"], keeping: ["keep"], mayRemove: { _ in false }) == [.skipped(.changed)]
+                     && outside.trashed.isEmpty,
+                     "a ticked copy outside what removal allows is never verified or trashed")
+
+        // The ticked copy is proven first and the kept copy last, so the
+        // check closest to the Trash is the one that protects the file.
+        var order: [String] = []
+        _ = DuplicateFileSupport.removeTicked(["a"], keeping: ["keep"], mayRemove: { _ in true },
+                                              verify: { (name: String) -> Int? in order.append(name); return name == "a" ? 2 : 1 },
+                                              trash: { order.append("trash " + $0) })
+        suite.expect(order == ["a", "keep", "trash a"],
+                     "each removal verifies the ticked copy, then a kept copy, then trashes")
     }
 }

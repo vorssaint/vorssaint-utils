@@ -17,7 +17,7 @@ struct DuplicatesView: View {
             case .scanning: busy(l10n.s.uninstallerScanning, cancellable: true)
             case .results: results
             case .removing: busy(l10n.s.uninstallerRemoving, cancellable: false)
-            case let .done(freed, failed): done(freed: freed, failed: failed)
+            case let .done(freed, skipped): done(freed: freed, skipped: skipped)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -224,18 +224,69 @@ struct DuplicatesView: View {
         .padding(12)
     }
 
-    private func done(freed: Int64, failed: Int) -> some View {
+    private func done(freed: Int64, skipped: [DuplicateFileFinder.Skipped]) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: failed == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: skipped.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .font(.system(size: 34))
-                .foregroundStyle(failed == 0 ? .green : .orange)
+                .foregroundStyle(skipped.isEmpty ? .green : .orange)
             Text(l10n.s.uninstallerDoneTitle).font(.title3.bold())
             Text(String(format: l10n.s.uninstallerFreedFormat, Self.byteString(freed)))
                 .foregroundStyle(.secondary)
+            if !skipped.isEmpty {
+                // Every copy that stayed is listed, so nothing left behind
+                // goes unnoticed.
+                Text(l10n.s.uninstallerSomeFailed)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                List(skipped) { skippedRow($0) }
+                    .listStyle(.inset)
+                    .frame(maxWidth: 560, minHeight: 80, maxHeight: 260)
+            }
             Button(l10n.s.uninstallerAnother) { finder.reset() }
                 .buttonStyle(.borderedProminent)
         }
-        .padding(40)
+        .padding(skipped.isEmpty ? 40 : 20)
+    }
+
+    private func skippedRow(_ skipped: DuplicateFileFinder.Skipped) -> some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: skipped.item.url.path))
+                .resizable().frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(skipped.item.name).font(.system(size: 12.5)).lineLimit(1).truncationMode(.middle)
+                Text(prettyFolder(skipped.item.url))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1).truncationMode(.head)
+                if let reason = skipReasonText(skipped.reason) {
+                    Text(reason)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            Button {
+                NSWorkspace.shared.activateFileViewerSelecting([skipped.item.url])
+            } label: {
+                Image(systemName: "folder")
+            }
+            .buttonStyle(.plain)
+            .help(l10n.s.cleanerRevealInFinder)
+            .accessibilityLabel(l10n.s.cleanerRevealInFinder)
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// Why a copy stayed. A copy the Trash refused needs no line of its own:
+    /// the heading above the list already says so.
+    private func skipReasonText(_ reason: DuplicateFileSupport.SkipReason) -> String? {
+        switch reason {
+        case .noCopyLeft: return l10n.s.duplicatesSkippedNoCopy
+        case .changed: return l10n.s.duplicatesSkippedChanged
+        case .trashFailed: return nil
+        }
     }
 
     private func currentlyIncluded(_ item: DuplicateFileFinder.Item) -> Bool {

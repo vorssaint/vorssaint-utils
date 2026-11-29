@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "Arriesgado eliminarla, porque una máquina virtual puede necesitarla",
         duplicatesFreesFormat: "Libera %@",
         duplicatesSkipNote: "Las copias arriesgadas nunca se seleccionan automáticamente",
+        duplicatesSkippedNoCopy: "No eliminado: la copia que conservaste se movió o cambió",
+        duplicatesSkippedChanged: "No eliminado: el archivo cambió o se movió después de la búsqueda",
         startupName: "Inicio",
         startupIntro: "Ayudantes que se abren con tu Mac. Desactiva los que no necesites; puedes volver a activarlos cuando quieras.",
         startupYours: "Tus ayudantes de inicio de sesión",

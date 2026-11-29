@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "Risqué à supprimer, car une machine virtuelle peut en avoir besoin",
         duplicatesFreesFormat: "Libère %@",
         duplicatesSkipNote: "Les copies risquées ne sont jamais sélectionnées automatiquement",
+        duplicatesSkippedNoCopy: "Non supprimé\u{00A0}: la copie que vous avez gardée a été déplacée ou modifiée",
+        duplicatesSkippedChanged: "Non supprimé\u{00A0}: le fichier a été modifié ou déplacé après la recherche",
         startupName: "Démarrage",
         startupIntro: "Éléments lancés avec votre Mac. Désactivez ceux dont vous n’avez pas besoin\u{00A0}; vous pourrez les réactiver à tout moment.",
         startupYours: "Vos éléments d’ouverture de session",

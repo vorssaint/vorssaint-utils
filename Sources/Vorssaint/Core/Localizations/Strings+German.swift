@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "Riskant zu entfernen, da eine virtuelle Maschine sie brauchen könnte",
         duplicatesFreesFormat: "Gibt %@ frei",
         duplicatesSkipNote: "Riskante Kopien werden nie automatisch ausgewählt",
+        duplicatesSkippedNoCopy: "Nicht entfernt: Die behaltene Kopie wurde verschoben oder geändert",
+        duplicatesSkippedChanged: "Nicht entfernt: Die Datei wurde nach der Suche geändert oder verschoben",
         startupName: "Start",
         startupIntro: "Hilfsprogramme, die mit Ihrem Mac starten. Schalten Sie nicht benötigte aus; Sie können sie jederzeit wieder einschalten.",
         startupYours: "Ihre Anmelde-Hilfsprogramme",
