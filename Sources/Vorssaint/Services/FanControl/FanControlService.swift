@@ -17,12 +17,9 @@ final class FanControlService: ObservableObject {
     static let shared = FanControlService()
 
     @Published private(set) var accessState: AccessState = .notRegistered
-    @Published private(set) var snapshot: FanControlSnapshot = .empty {
-        didSet {
-            // Even an empty control reply supersedes the startup RPM preview.
-            if initialFanSpeeds != nil { initialFanSpeeds = nil }
-        }
-    }
+    @Published private(set) var snapshot: FanControlSnapshot = .empty
+    // A confirmed reading can coexist with an earlier command error after a restore.
+    private(set) var controlStatusConfirmed = false
     @Published private(set) var initialFanSpeeds: [Double]? = []
     @Published private(set) var error: FanControlErrorCode?
     @Published private(set) var isWorking = false
@@ -42,7 +39,9 @@ final class FanControlService: ObservableObject {
     private var pendingPanelRead: UUID?
     private var connection: NSXPCConnection?
     private var timer: Timer?
-    private var panelIsVisible = false
+    // The menu bar and notch can briefly host the card at the same time.
+    private var visiblePanels: Set<UUID> = []
+    private var panelIsVisible: Bool { !visiblePanels.isEmpty }
     private var requestInFlight: FanControlRequest?
     private var requestGeneration = 0
     private var tickCount = 0
@@ -136,33 +135,38 @@ final class FanControlService: ObservableObject {
         restoreThenUnregister()
     }
 
-    func panelDidAppear() {
-        panelIsVisible = true
+    func panelDidAppear(_ id: UUID) {
+        visiblePanels.insert(id)
         startObservingSystemState()
         refresh()
         startTimerIfNeeded()
     }
 
-    func panelDidDisappear() {
-        panelIsVisible = false
+    func panelDidDisappear(_ id: UUID) {
+        guard visiblePanels.remove(id) != nil, visiblePanels.isEmpty else { return }
         pendingPanelRead = nil
+        if initialFanSpeeds?.isEmpty == false { initialFanSpeeds = [] }
         stopIdleWorkIfPossible()
     }
 
     func refresh() {
-        guard !checkingUnregister, requestInFlight != .replaceRegistration, pendingPanelRead == nil else { return }
+        guard !checkingUnregister, requestInFlight == nil, pendingPanelRead == nil else { return }
         let read = UUID()
         pendingPanelRead = read
         let needsFanSpeeds = initialFanSpeeds?.isEmpty == true && error == nil
         readPanelAccess(includeFanSpeeds: needsFanSpeeds) { state, speeds in
             guard self.pendingPanelRead == read else { return }
-            self.pendingPanelRead = nil
             if self.accessState != state { self.accessState = state }
             if self.initialFanSpeeds != nil, !speeds.isEmpty { self.initialFanSpeeds = speeds }
             if state == .enabled {
+                self.pendingPanelRead = nil
                 self.requestStatus(checkRegistration: true)
             } else {
-                self.refreshLocalProbe()
+                self.readLocalProbe { response in
+                    guard self.pendingPanelRead == read else { return }
+                    self.pendingPanelRead = nil
+                    self.publishReading(response)
+                }
             }
         }
     }
@@ -772,8 +776,14 @@ final class FanControlService: ObservableObject {
             supportsOwnedRestore = nil
             activeConfiguration = nil
         }
+        publishReading(response)
+    }
+
+    private func publishReading(_ response: FanControlResponse) {
+        controlStatusConfirmed = response.succeeded
         snapshot = response.snapshot
         error = response.error
+        if initialFanSpeeds != nil { initialFanSpeeds = nil }
     }
 
     private func recordInterruption(_ reason: FanControlStopReason?, applyFailed: Bool = false) {
@@ -810,8 +820,7 @@ final class FanControlService: ObservableObject {
             var last = snapshot
             last.temperatures = nil
             last.gpuPoweredDown = nil
-            snapshot = last
-            error = .helperUnavailable
+            publishReading(.failure(.helperUnavailable, snapshot: last))
         }
         return true
     }
@@ -912,57 +921,29 @@ final class FanControlService: ObservableObject {
         return probeHardware
     }
 
-    private func refreshLocalProbe() {
+    private func readLocalProbe(completion: @escaping (FanControlResponse) -> Void) {
         probeQueue.async {
-            let result: Result<FanControlSnapshot, FanControlErrorCode>
-            guard let probe = self.localHardware() else {
-                result = .failure(.unsupportedHardware)
-                DispatchQueue.main.async { self.applyProbe(result) }
-                return
-            }
-            do {
-                result = .success(try probe.readOnlySnapshot())
-            } catch FanControlHardwareError.noFans {
-                result = .failure(.noFans)
-            } catch FanControlHardwareError.alreadyControlled {
-                if let snapshot = try? probe.telemetrySnapshot() {
-                    DispatchQueue.main.async {
-                        self.applyProbeSnapshot(snapshot, error: .alreadyControlled)
-                    }
-                    return
-                }
-                result = .failure(.alreadyControlled)
-            } catch {
-                if let snapshot = try? probe.telemetrySnapshot() {
-                    DispatchQueue.main.async {
-                        self.applyProbeSnapshot(snapshot, error: .unsupportedHardware)
-                    }
-                    return
-                }
-                result = .failure(.unsupportedHardware)
-            }
-            DispatchQueue.main.async { self.applyProbe(result) }
+            let response = self.localProbeResponse()
+            DispatchQueue.main.async { completion(response) }
         }
     }
 
-    private func applyProbe(_ result: Result<FanControlSnapshot, FanControlErrorCode>) {
-        guard accessState != .enabled else { return }
-        switch result {
-        case .success(let snapshot):
-            applyProbeSnapshot(snapshot,
-                               error: snapshot.fans.contains(where: \.isManuallyControlled)
-                                   ? .alreadyControlled : nil)
-        case .failure(let error):
-            snapshot = .empty
-            self.error = error
+    // All local probe outcomes go back through the same visit check.
+    private func localProbeResponse() -> FanControlResponse {
+        guard let probe = localHardware() else { return .failure(.unsupportedHardware) }
+        do {
+            let snapshot = try probe.readOnlySnapshot()
+            if snapshot.fans.contains(where: \.isManuallyControlled) {
+                return .failure(.alreadyControlled, snapshot: snapshot)
+            }
+            return .success(snapshot)
+        } catch FanControlHardwareError.noFans {
+            return .failure(.noFans)
+        } catch FanControlHardwareError.alreadyControlled {
+            return .failure(.alreadyControlled, snapshot: (try? probe.telemetrySnapshot()) ?? .empty)
+        } catch {
+            return .failure(.unsupportedHardware, snapshot: (try? probe.telemetrySnapshot()) ?? .empty)
         }
-    }
-
-    private func applyProbeSnapshot(_ snapshot: FanControlSnapshot,
-                                    error: FanControlErrorCode?) {
-        guard accessState != .enabled else { return }
-        self.snapshot = snapshot
-        self.error = error
     }
 
     private func restoreThenUnregister() {
@@ -1143,6 +1124,11 @@ final class FanControlService: ObservableObject {
         if requestInFlight == .prepareUnregister {
             releaseUnregisterConnection()
             isWorking = false
+        }
+        // An idle status reply belongs to the connection we are discarding.
+        if requestInFlight == .read {
+            requestGeneration += 1
+            requestInFlight = nil
         }
         timer?.invalidate()
         timer = nil

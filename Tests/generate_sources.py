@@ -680,8 +680,6 @@ def main():
           + "extension FanControlResumeContract {\n"
           + declaration("Sources/Vorssaint/Services/FanControl/FanControlXPC.swift", "enum FanControlIPC {")
           + "final class Service: Fixture {\n"
-          + declaration(fan_control, "    @Published private(set) var snapshot:")
-              .replace("@Published private(set) ", "", 1)
           + declaration(fan_control, "    func applyConfiguration(_ configuration:")
           .replace("applyConfiguration(configuration, resuming:", "sendConfiguration(configuration, resuming:", 1)
           + declaration(fan_control, "    private func applyConfiguration(_ configuration:")
@@ -695,7 +693,7 @@ def main():
                     .replace("private var", "var", 1)
                     .replace("private func", "func", 1) for prefix in [
                         "    static func recoverIfNeeded(", "    func syncWithPreferences(",
-                        "    func refresh()", "    func panelDidAppear()", "    func panelDidDisappear()",
+                        "    func refresh()", "    func panelDidAppear(", "    func panelDidDisappear(",
                         "    private func replaceRegistrationIfNeeded(",
                         "    private func replaceReservedRegistration(",
                         "    func returnToSystem(", "    func forgetResume(", "    private func dismissStop(",
@@ -706,7 +704,7 @@ def main():
                         "    @objc private func workspaceDidWake(", "    @objc private func workspaceWillSleep(",
                         "    private func beginResume(", "    private func cancelResumeRetry(",
                         "    private func resumeDidFail(", "    private func scheduleResumeRetry(",
-                        "    private func retryResume(", "    private func applyStatus(", "    private func apply(_ response:",
+                        "    private func retryResume(", "    private func publishReading(", "    private func applyStatus(", "    private func apply(_ response:",
                         "    private var interruptedStop:", "    private var hadActiveControl:",
                         "    private func restoreAutomatic(supersedingCurrentRequest:",
                         "    private func disconnectForRecovery(",
