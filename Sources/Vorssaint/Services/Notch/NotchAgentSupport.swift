@@ -72,8 +72,10 @@ enum NotchAgentSupport {
     /// A turn silent for this long is not shown as working.
     static let idleTurn: TimeInterval = 10 * 60
     /// Agents announce that they wait for you by posting this distributed
-    /// notification with "question" or "permission" as its object, as a
-    /// Claude Code hook can with `osascript`. Logs never say so.
+    /// notification with "question" or "permission" as its object and the
+    /// Claude configuration folder (`CLAUDE_CONFIG_DIR`, empty for the usual
+    /// login) as "profile" in its user info, as the hook in
+    /// docs/AGENT-INPUT-HOOK.md does. Logs never say so.
     static let inputNotification = Notification.Name("com.vorssaint.agent-input")
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
@@ -482,5 +484,53 @@ enum AgentAlertTone {
         data.append(contentsOf: Array("data".utf8)); put(bytes)
         for sample in samples { put(Int16(max(-1, min(1, sample)) * Float(Int16.max))) }
         return data
+    }
+}
+
+/// Hears an agent that waits for you while it listens, and only for one
+/// Claude profile: a hook for another profile, or one heard while reading
+/// is paused (display asleep, Mac locked), announces nothing.
+final class AgentInputListener {
+    private let center: NotificationCenter
+    private let queue: OperationQueue?
+    private let handler: (AgentInputKind) -> Void
+    private var observer: NSObjectProtocol?
+
+    init(center: NotificationCenter = DistributedNotificationCenter.default(), queue: OperationQueue? = .main,
+         handler: @escaping (AgentInputKind) -> Void) {
+        self.center = center
+        self.queue = queue
+        self.handler = handler
+    }
+
+    deinit { stop() }
+
+    var isListening: Bool { observer != nil }
+
+    func listen(profile: ClaudeAccountProfile) {
+        stop()
+        let wanted = Self.folder(profile.directory)
+        observer = center.addObserver(forName: NotchAgentSupport.inputNotification, object: nil,
+                                      queue: queue) { [weak self] note in
+            guard let self, self.observer != nil,
+                  let kind = Self.kind(object: note.object, userInfo: note.userInfo, profile: wanted) else { return }
+            self.handler(kind)
+        }
+    }
+
+    func stop() {
+        if let observer { center.removeObserver(observer) }
+        observer = nil
+    }
+
+    /// A hook that names no profile is the usual login's.
+    static func kind(object: Any?, userInfo: [AnyHashable: Any]?, profile: String) -> AgentInputKind? {
+        guard let kind = (object as? String).flatMap(AgentInputKind.init(rawValue:)),
+              folder(userInfo?["profile"] as? String ?? "") == profile else { return nil }
+        return kind
+    }
+
+    static func folder(_ path: String) -> String {
+        path.isEmpty ? "" : (path as NSString).standardizingPath
     }
 }

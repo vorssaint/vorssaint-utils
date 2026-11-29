@@ -80,7 +80,9 @@ final class AgentUsageService: ObservableObject {
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
-    private var inputObserver: NSObjectProtocol?
+    private lazy var input = AgentInputListener { [weak self] kind in
+        self?.events.send(.needsInput(provider: .claude, kind: kind))
+    }
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -142,7 +144,7 @@ final class AgentUsageService: ObservableObject {
             session += 1
             cancellation = Cancellation()
             providers = wanted
-            observeInput()
+            listenForInput()
             start(session: session, providers: Set(wanted), cancellation: cancellation, claudeProfile: profile)
         } else if paused {
             resume()
@@ -152,15 +154,10 @@ final class AgentUsageService: ObservableObject {
     }
 
     /// Claude Code says it waits for you only through its hooks, never in
-    /// its logs, so a hook posts `NotchAgentSupport.inputNotification`.
-    private func observeInput() {
-        guard inputObserver == nil else { return }
-        inputObserver = DistributedNotificationCenter.default().addObserver(
-            forName: NotchAgentSupport.inputNotification, object: nil, queue: .main) { [weak self] note in
-            guard let self, self.running, self.providers.contains(.claude),
-                  let kind = (note.object as? String).flatMap(AgentInputKind.init(rawValue:)) else { return }
-            self.events.send(.needsInput(provider: .claude, kind: kind))
-        }
+    /// its logs, so a hook posts `NotchAgentSupport.inputNotification`. It is
+    /// heard only while the logs are read, and only for the chosen profile.
+    private func listenForInput() {
+        if providers.contains(.claude) { input.listen(profile: claudeProfile) } else { input.stop() }
     }
 
     /// Stops reading while the island is away, as with the display asleep or
@@ -173,6 +170,7 @@ final class AgentUsageService: ObservableObject {
         pageVisible = false
         guard running, !paused else { return }
         paused = true
+        input.stop()
         cancelClaudeLimits()
         timer?.invalidate()
         timer = nil
@@ -187,6 +185,7 @@ final class AgentUsageService: ObservableObject {
     /// Reads what the agents wrote meanwhile, from where each log stopped.
     private func resume() {
         paused = false
+        listenForInput()
         startTimer()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
@@ -214,8 +213,7 @@ final class AgentUsageService: ObservableObject {
         online = true
         paused = false
         session += 1
-        if let inputObserver { DistributedNotificationCenter.default().removeObserver(inputObserver) }
-        inputObserver = nil
+        input.stop()
         timer?.invalidate()
         timer = nil
         providers = []

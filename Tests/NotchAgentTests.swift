@@ -5,6 +5,30 @@ import Foundation
 import SQLite3
 
 enum NotchAgentTests {
+    private static func inputListener(_ suite: TestSuite) {
+        let center = NotificationCenter()
+        var heard: [AgentInputKind] = []
+        let listener = AgentInputListener(center: center, queue: nil) { heard.append($0) }
+        func post(_ kind: String, profile: String?) {
+            center.post(name: NotchAgentSupport.inputNotification, object: kind,
+                        userInfo: profile.map { ["profile": $0] })
+        }
+        listener.listen(profile: ClaudeAccountProfile())
+        post("question", profile: "")
+        post("permission", profile: nil)
+        suite.expect(heard == [.question, .permission], "a hook of the usual login is heard, naming its profile or not")
+        post("question", profile: "/Users/me/.claude-work")
+        suite.expect(heard.count == 2, "a hook of another Claude profile announces nothing")
+        listener.stop()
+        post("permission", profile: "")
+        suite.expect(heard.count == 2 && !listener.isListening, "while reading is paused an incoming question announces nothing")
+        listener.listen(profile: ClaudeAccountProfile(directory: "/Users/me/.claude-work/"))
+        post("permission", profile: "/Users/me/.claude-work")
+        post("question", profile: "")
+        suite.expect(heard == [.question, .permission, .permission],
+                     "after resuming only the chosen profile's hook is heard, however its folder is written")
+    }
+
     static func run(_ suite: TestSuite) {
         // Prices come from the list the app ships, the same file the project publishes.
         let previous = AgentPricing.list
@@ -19,6 +43,7 @@ enum NotchAgentTests {
         suite.expect(AgentInputKind(rawValue: "question") == .question && AgentInputKind(rawValue: "permission") == .permission
                      && AgentInputKind(rawValue: "other") == nil,
                      "only the two announced kinds of input reach the island")
+        inputListener(suite)
         AgentPricing.install(shipped ?? .empty)
         defer { AgentPricing.install(previous) }
         priceList(suite, shipped: shipped ?? .empty)
