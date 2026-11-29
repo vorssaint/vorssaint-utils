@@ -60,6 +60,39 @@ enum AgentInputContract {
         suite.expect(read.requests.map(\.session) == [session]
                         && read.stale.map(\.lastPathComponent) == ["\(old).json"],
                      "a folder read keeps current waits and hands back stale files to remove")
+        let big = "22222222-3333-4444-5555-666666666666"
+        let linked = "33333333-4444-5555-6666-777777777777"
+        var oversized = question
+        oversized.append(Data(repeating: 0x20, count: AgentInputSupport.maxFileSize))
+        try? oversized.write(to: folder.appending(path: "\(big).json"))
+        try? FileManager.default.createSymbolicLink(at: folder.appending(path: "\(linked).json"),
+                                                    withDestinationURL: folder.appending(path: "\(session).json"))
+        let guarded = AgentInputSupport.read(folder: folder, now: Date(timeIntervalSince1970: since + 60))
+        suite.expect(guarded.requests.map(\.session) == [session]
+                        && AgentInputSupport.boundedContents(of: folder.appending(path: "\(big).json")) == nil
+                        && AgentInputSupport.boundedContents(of: folder.appending(path: "\(linked).json")) == nil,
+                     "an oversized file or a link is never read as a wait")
+
+        // Watching follows the folder of the selected profile
+        let otherFolder = folder.deletingLastPathComponent()
+            .appending(path: "vorssaint-agent-input-other-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: otherFolder) }
+        var watched = folder
+        let monitor = AgentInputMonitor(folder: { watched })
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.4)) }
+        let fresh = file(["session_id": session, "reason": "question", "since": Date().timeIntervalSince1970])
+        try? fresh.write(to: folder.appending(path: "\(session).json"))
+        monitor.start()
+        settle()
+        let beforeSwitch = monitor.requests.map(\.session)
+        watched = otherFolder
+        monitor.use(folder: watched)
+        let rightAfter = monitor.requests.isEmpty
+        settle()
+        suite.expect(beforeSwitch == [session] && rightAfter && monitor.requests.isEmpty
+                        && monitor.isRunning && monitor.folder == otherFolder,
+                     "switching profiles drops the old profile's waits at once and watches the new folder")
+        monitor.stop()
 
         ClaudeHookSetupContract.run(suite)
 
@@ -93,19 +126,27 @@ enum ClaudeHookSetupContract {
         func same(_ a: [String: Any], _ b: [String: Any]) -> Bool { NSDictionary(dictionary: a).isEqual(to: b) }
 
         // Merging into the person's settings
-        let added = ClaudeHookSetup.adding(to: theirs, script: script)
+        let added = ClaudeHookSetup.adding(to: theirs, script: script) ?? [:]
         let hooks = added["hooks"] as? [String: Any] ?? [:]
         suite.expect(ClaudeHookSetup.isConnected(added, script: script) && !ClaudeHookSetup.isConnected(theirs, script: script),
                      "setting up adds every needed hook")
         suite.expect((added["theme"] as? String) == "auto"
                         && (hooks["Stop"] as? [Any])?.count == 2 && (hooks["PreToolUse"] as? [Any])?.count == 2,
                      "the person's own settings and other apps' hooks stay beside Vorssaint's")
-        suite.expect(same(ClaudeHookSetup.adding(to: added, script: script), added),
+        suite.expect(same(ClaudeHookSetup.adding(to: added, script: script) ?? [:], added),
                      "setting up again adds nothing twice")
         suite.expect(same(ClaudeHookSetup.removing(from: added), theirs),
                      "removing gives the settings back exactly as they were")
         suite.expect(same(ClaudeHookSetup.removing(from: theirs), theirs) && same(ClaudeHookSetup.removing(from: [:]), [:]),
                      "removing leaves settings without Vorssaint's hooks alone")
+        let oddHooks: [String: Any] = ["theme": "auto", "hooks": "managed elsewhere"]
+        let oddEvent: [String: Any] = ["hooks": ["Stop": ["command": "'/opt/bartender/hook.sh' Idle"],
+                                                 "PreToolUse": [["matcher": "Bash", "hooks": []]]]]
+        suite.expect(ClaudeHookSetup.adding(to: oddHooks, script: script) == nil
+                        && ClaudeHookSetup.adding(to: oddEvent, script: script) == nil
+                        && same(ClaudeHookSetup.removing(from: oddHooks), oddHooks)
+                        && same(ClaudeHookSetup.removing(from: oddEvent), oddEvent),
+                     "settings in a shape this version does not know are never rewritten")
         let quoted = ClaudeHookSetup.command(script: URL(fileURLWithPath: "/Users/o'neil/hook.sh"), action: "set")
         suite.expect(quoted == "'/Users/o'\\''neil/hook.sh' set \(ClaudeHookSetup.marker)",
                      "a home folder with a quote in it stays one argument")
@@ -114,13 +155,14 @@ enum ClaudeHookSetupContract {
         let home = FileManager.default.temporaryDirectory
             .appending(path: "vorssaint-hook-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: home) }
-        let settingsURL = ClaudeHookSetup.settingsURL(home: home)
+        let standard = ClaudeAccountProfile()
+        let settingsURL = ClaudeHookSetup.settingsURL(home: home, profile: standard)
         try? FileManager.default.createDirectory(at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONSerialization.data(withJSONObject: theirs).write(to: settingsURL)
-        suite.expect(ClaudeHookSetup.status(home: home) == .notConnected, "a fresh Mac is not connected")
-        let connected = (try? ClaudeHookSetup.connect(home: home)) != nil
-        let scriptPath = ClaudeHookSetup.scriptURL(home: home).path
-        suite.expect(connected && ClaudeHookSetup.status(home: home) == .connected
+        suite.expect(ClaudeHookSetup.status(home: home, profile: standard) == .notConnected, "a fresh Mac is not connected")
+        let connected = (try? ClaudeHookSetup.connect(home: home, profile: standard)) != nil
+        let scriptPath = ClaudeHookSetup.scriptURL(home: home, profile: standard).path
+        suite.expect(connected && ClaudeHookSetup.status(home: home, profile: standard) == .connected
                         && FileManager.default.isExecutableFile(atPath: scriptPath)
                         && FileManager.default.fileExists(atPath: settingsURL.deletingLastPathComponent()
                             .appending(path: "settings.json.before-vorssaint").path),
@@ -145,7 +187,7 @@ enum ClaudeHookSetupContract {
             process.waitUntilExit()
         }
         let session = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
-        let folder = AgentInputSupport.folder(home: home)
+        let folder = AgentInputSupport.folder(home: home, profile: standard)
         hook("set", #"{"session_id":"\#(session)","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","cwd":"/Users/me/My \"app\""}"#)
         let written = AgentInputSupport.read(folder: folder, now: Date()).requests.first
         suite.expect(written?.session == session && written?.reason == .question
@@ -164,17 +206,80 @@ enum ClaudeHookSetupContract {
         suite.expect(AgentInputSupport.read(folder: folder, now: Date()).requests.first?.reason == .permission,
                      "a permission prompt records a permission wait")
 
-        let disconnected = (try? ClaudeHookSetup.disconnect(home: home)) != nil
+        // A tool finishing ends only its own wait
+        func waiting() -> Bool { !AgentInputSupport.read(folder: folder, now: Date()).requests.isEmpty }
+        hook("clear", #"{"session_id":"\#(session)"}"#)
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_use_id":"toolu_ask","tool_input":{"questions":[]}}"#)
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Read","tool_use_id":"toolu_read","tool_input":{"file_path":"/tmp/a"}}"#)
+        let afterUnrelated = waiting()
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUseFailure","tool_name":"AskUserQuestion","tool_use_id":"toolu_ask","tool_input":{"questions":[]}}"#)
+        suite.expect(afterUnrelated && !waiting(),
+                     "a question waits through another tool finishing first and ends when its own call does")
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -r build"}}"#)
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"toolu_other","tool_input":{"command":"ls"}}"#)
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Grep","tool_use_id":"toolu_grep","tool_input":{"command":"rm -r build"}}"#)
+        let afterOthers = waiting()
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"toolu_rm","tool_input":{"command":"rm -r build"}}"#)
+        suite.expect(afterOthers && !waiting(),
+                     "a permission waits through other calls, even of the same tool, and ends when the asked call finishes")
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#)
+        hook("clear", #"{"session_id":"\#(session)","hook_event_name":"Stop"}"#)
+        suite.expect(!waiting(), "the turn ending clears any wait")
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}"#)
+        suite.expect(AgentInputSupport.read(folder: folder, now: Date()).requests.first?.reason == .permission,
+                     "a permission notification alone still records a wait")
+
+        let disconnected = (try? ClaudeHookSetup.disconnect(home: home, profile: standard)) != nil
         let after = ClaudeHookSetup.readSettings(at: settingsURL) ?? [:]
-        suite.expect(disconnected && ClaudeHookSetup.status(home: home) == .notConnected && same(after, theirs)
+        suite.expect(disconnected && ClaudeHookSetup.status(home: home, profile: standard) == .notConnected && same(after, theirs)
                         && !FileManager.default.fileExists(atPath: scriptPath)
                         && !FileManager.default.fileExists(atPath: folder.path),
                      "Remove restores the settings and removes the script and any waits")
 
         try? Data("{ not json".utf8).write(to: settingsURL)
-        let refused = (try? ClaudeHookSetup.connect(home: home)) == nil
-        suite.expect(refused && ClaudeHookSetup.status(home: home) == .unreadable
+        let refused = (try? ClaudeHookSetup.connect(home: home, profile: standard)) == nil
+        suite.expect(refused && ClaudeHookSetup.status(home: home, profile: standard) == .unreadable
                         && (try? String(contentsOf: settingsURL, encoding: .utf8)) == "{ not json",
                      "a settings file that is not JSON is never changed")
+        let odd = #"{"hooks":{"Stop":{"command":"elsewhere"}}}"#
+        try? Data(odd.utf8).write(to: settingsURL)
+        let refusedOdd = (try? ClaudeHookSetup.connect(home: home, profile: standard)) == nil
+        suite.expect(refusedOdd && (try? String(contentsOf: settingsURL, encoding: .utf8)) == odd,
+                     "Set up reports a failure and leaves a settings file in an unknown shape untouched")
+
+        // Another Claude profile keeps its own hook and waits
+        let work = home.appending(path: ".claude-work", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        try? Data("{}".utf8).write(to: work.appending(path: ".claude.json"))
+        let profile = ClaudeAccountProfile(directory: work.path)
+        try? Data("{}".utf8).write(to: settingsURL)
+        let workConnected = (try? ClaudeHookSetup.connect(home: home, profile: profile)) != nil
+        suite.expect(workConnected && ClaudeHookSetup.status(home: home, profile: profile) == .connected
+                        && ClaudeHookSetup.status(home: home, profile: standard) == .notConnected
+                        && ClaudeHookSetup.settingsURL(home: home, profile: profile).path == work.appending(path: "settings.json").path
+                        && AgentInputSupport.folder(home: home, profile: profile).path
+                            == work.appending(path: "vorssaint/needs-input").path
+                        && ClaudeHookSetup.knownProfiles(home: home, selected: profile).map(\.directory) == ["", work.path],
+                     "Set up installs in the selected profile only, its waits sit there, and uninstalling knows both")
+        let workHook = ClaudeHookSetup.scriptURL(home: home, profile: profile)
+        let process = Process()
+        process.executableURL = workHook
+        process.arguments = ["set"]
+        let input = Pipe()
+        process.standardInput = input
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        input.fileHandleForWriting.write(Data(#"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#.utf8))
+        try? input.fileHandleForWriting.close()
+        process.waitUntilExit()
+        suite.expect(AgentInputSupport.read(folder: AgentInputSupport.folder(home: home, profile: profile), now: Date()).requests.count == 1
+                        && AgentInputSupport.read(folder: AgentInputSupport.folder(home: home, profile: standard), now: Date()).requests.isEmpty,
+                     "the profile's hook writes its waits beside itself, not in the default profile")
+        let workRemoved = (try? ClaudeHookSetup.disconnect(home: home, profile: profile)) != nil
+        suite.expect(workRemoved && ClaudeHookSetup.status(home: home, profile: profile) == .notConnected
+                        && !FileManager.default.fileExists(atPath: workHook.path),
+                     "Remove clears the selected profile's hook")
     }
 }

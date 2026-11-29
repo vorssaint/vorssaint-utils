@@ -26,25 +26,34 @@ enum ClaudeHookSetup {
     static let marker = "# vorssaint-needs-input"
 
     /// The events and what the script does on each. A question or a
-    /// permission prompt sets the wait; an answer, a tool finishing or the
-    /// turn or session ending clears it.
+    /// permission prompt sets the wait; the same tool call finishing, a new
+    /// prompt or the turn or session ending clears it.
     static let entries: [(event: String, matcher: String?, action: String)] = [
         ("PreToolUse", "AskUserQuestion", "set"),
         ("PermissionRequest", nil, "set"),
         ("Notification", nil, "set"),
-        ("PostToolUse", nil, "clear"),
-        ("PostToolUseFailure", nil, "clear"),
+        ("PostToolUse", nil, "done"),
+        ("PostToolUseFailure", nil, "done"),
         ("UserPromptSubmit", nil, "clear"),
         ("Stop", nil, "clear"),
         ("SessionEnd", nil, "clear"),
     ]
 
-    static func settingsURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: ".claude/settings.json")
+    /// Each Claude profile has its own settings, so its own hook: the one
+    /// AI agents follows, unless asked for another.
+    static func settingsURL(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                            profile: ClaudeAccountProfile = .selected()) -> URL {
+        profile.configurationURL(home: home).appending(path: "settings.json")
     }
 
-    static func scriptURL(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: ".claude/vorssaint/needs-input-hook.sh")
+    static func vorssaintFolder(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                profile: ClaudeAccountProfile = .selected()) -> URL {
+        profile.configurationURL(home: home).appending(path: "vorssaint", directoryHint: .isDirectory)
+    }
+
+    static func scriptURL(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                          profile: ClaudeAccountProfile = .selected()) -> URL {
+        vorssaintFolder(home: home, profile: profile).appending(path: "needs-input-hook.sh")
     }
 
     static func command(script: URL, action: String) -> String {
@@ -101,8 +110,26 @@ enum ClaudeHookSetup {
         return result
     }
 
-    /// The settings with Vorssaint's entries, replacing any older ones.
-    static func adding(to settings: [String: Any], script: URL) -> [String: Any] {
+    /// Every profile Set up may have touched: the default, the ones found in
+    /// the usual places and the selected one. Uninstalling clears them all.
+    static func knownProfiles(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                              selected: ClaudeAccountProfile = .selected()) -> [ClaudeAccountProfile] {
+        var seen = Set<String>()
+        let defaultFolder = ClaudeAccountProfile().configurationURL(home: home).standardizedFileURL.path
+        return ([ClaudeAccountProfile()] + ClaudeAccountProfile.discover(home: home) + [selected]).filter {
+            // The default folder found by discovery is the default profile.
+            let path = $0.isDefault ? defaultFolder : $0.configurationURL(home: home).standardizedFileURL.path
+            return seen.insert(path).inserted
+        }
+    }
+
+    /// The settings with Vorssaint's entries, replacing any older ones, or
+    /// nil when `hooks` or one of its events has a shape this version does
+    /// not know: that file is left as it is rather than rewritten.
+    static func adding(to settings: [String: Any], script: URL) -> [String: Any]? {
+        if let hooks = settings["hooks"], !(hooks is [String: Any]) { return nil }
+        let existing = settings["hooks"] as? [String: Any] ?? [:]
+        guard entries.allSatisfy({ existing[$0.event] == nil || existing[$0.event] is [Any] }) else { return nil }
         var result = removing(from: settings)
         var hooks = result["hooks"] as? [String: Any] ?? [:]
         for entry in entries {
@@ -127,31 +154,36 @@ enum ClaudeHookSetup {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    static func status(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Status {
-        guard let settings = readSettings(at: settingsURL(home: home)) else { return .unreadable }
-        let script = scriptURL(home: home)
+    static func status(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                       profile: ClaudeAccountProfile = .selected()) -> Status {
+        guard profile.isAvailable(home: home),
+              let settings = readSettings(at: settingsURL(home: home, profile: profile)) else { return .unreadable }
+        let script = scriptURL(home: home, profile: profile)
         let current = (try? String(contentsOf: script, encoding: .utf8)) == scriptSource
         return current && isConnected(settings, script: script) ? .connected : .notConnected
     }
 
-    static func connect(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
-        let url = settingsURL(home: home)
-        guard let settings = readSettings(at: url) else { throw Failure.unreadableSettings }
-        let script = scriptURL(home: home)
+    static func connect(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                        profile: ClaudeAccountProfile = .selected()) throws {
+        let url = settingsURL(home: home, profile: profile)
+        guard profile.isAvailable(home: home), let settings = readSettings(at: url) else { throw Failure.unreadableSettings }
+        let script = scriptURL(home: home, profile: profile)
+        guard let updated = adding(to: settings, script: script) else { throw Failure.unreadableSettings }
         do {
             try FileManager.default.createDirectory(at: script.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
             try scriptSource.write(to: script, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
             try backUpOnce(url)
-            try write(adding(to: settings, script: script), to: url)
+            try write(updated, to: url)
         } catch {
             throw Failure.writeFailed
         }
     }
 
-    static func disconnect(home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
-        let url = settingsURL(home: home)
+    static func disconnect(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                           profile: ClaudeAccountProfile = .selected()) throws {
+        let url = settingsURL(home: home, profile: profile)
         guard let settings = readSettings(at: url) else { throw Failure.unreadableSettings }
         let cleaned = removing(from: settings)
         do {
@@ -159,9 +191,9 @@ enum ClaudeHookSetup {
                 try backUpOnce(url)
                 try write(cleaned, to: url)
             }
-            try? FileManager.default.removeItem(at: scriptURL(home: home))
+            try? FileManager.default.removeItem(at: scriptURL(home: home, profile: profile))
             // Any wait still on disk would otherwise linger for six hours.
-            try? FileManager.default.removeItem(at: AgentInputSupport.folder(home: home))
+            try? FileManager.default.removeItem(at: AgentInputSupport.folder(home: home, profile: profile))
         } catch {
             throw Failure.writeFailed
         }
@@ -190,10 +222,20 @@ enum ClaudeHookSetup {
     #!/bin/bash
     # Written by Vorssaint: tells it when Claude Code waits for an answer or a
     # permission. Remove it from Vorssaint's AI settings (Remove), not by hand.
-    # Stores only the session id, reason, tool name, folder, app id and time.
-    DIR="$HOME/.claude/vorssaint/needs-input"
+    # Stores only the session id, reason, tool name, the tool call's id or a
+    # fingerprint of it, folder, app id and time.
+    # The waits sit beside this script, in the Claude profile it was set up in.
+    DIR="$(cd "$(dirname "$0")" && pwd)/needs-input"
     INPUT=$(cat)
     field() { printf '%s' "$INPUT" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null; }
+    stored() { /usr/bin/plutil -extract "$1" raw -o - "$FILE" 2>/dev/null; }
+    # A permission prompt carries no tool call id: its tool and arguments,
+    # hashed, name the call instead.
+    fingerprint() {
+      { field tool_name; printf '\n'
+        printf '%s' "$INPUT" | /usr/bin/plutil -extract tool_input json -o - - 2>/dev/null
+      } | /sbin/md5 -q
+    }
     SESSION=$(field session_id)
     [[ "$SESSION" =~ ^[0-9a-fA-F-]{36}$ ]] || exit 0
     FILE="$DIR/$SESSION.json"
@@ -201,14 +243,34 @@ enum ClaudeHookSetup {
       clear)
         [ -e "$FILE" ] && rm -f "$FILE"
         ;;
+      done)
+        # A tool finishing ends only its own wait: others may run alongside.
+        [ -e "$FILE" ] || exit 0
+        ID=$(stored tool_use_id)
+        CALL=$(stored call)
+        if [ -n "$ID" ]; then
+          [ "$(field tool_use_id)" = "$ID" ] || exit 0
+        elif [ -n "$CALL" ]; then
+          [ "$(fingerprint)" = "$CALL" ] || exit 0
+        fi
+        rm -f "$FILE"
+        ;;
       set)
         EVENT=$(field hook_event_name)
         TOOL=$(field tool_name)
+        ID=""
+        CALL=""
         if [ "$EVENT" = "Notification" ]; then
           MESSAGE=$(field message)
-          case "$MESSAGE" in *permission*) ;; *) exit 0 ;; esac
+          if [ "$(field notification_type)" != "permission_prompt" ]; then
+            case "$MESSAGE" in *permission*) ;; *) exit 0 ;; esac
+          fi
           case "$MESSAGE" in *AskUserQuestion*) TOOL="AskUserQuestion" ;; esac
           [ -e "$FILE" ] && exit 0
+        elif [ "$EVENT" = "PreToolUse" ]; then
+          ID=$(field tool_use_id)
+        else
+          CALL=$(fingerprint)
         fi
         REASON=permission
         [ "$TOOL" = "AskUserQuestion" ] && REASON=question
@@ -220,6 +282,8 @@ enum ClaudeHookSetup {
           && /usr/bin/plutil -insert session_id -string "$SESSION" "$TMP" \
           && /usr/bin/plutil -insert reason -string "$REASON" "$TMP" \
           && /usr/bin/plutil -insert tool -string "$TOOL" "$TMP" \
+          && /usr/bin/plutil -insert tool_use_id -string "$ID" "$TMP" \
+          && /usr/bin/plutil -insert call -string "$CALL" "$TMP" \
           && /usr/bin/plutil -insert cwd -string "$(field cwd)" "$TMP" \
           && /usr/bin/plutil -insert app -string "${__CFBundleIdentifier:-}" "$TMP" \
           && /usr/bin/plutil -insert since -float "$(date +%s)" "$TMP" \

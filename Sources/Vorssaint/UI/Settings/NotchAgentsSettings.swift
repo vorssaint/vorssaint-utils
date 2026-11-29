@@ -459,6 +459,8 @@ struct NotchAgentsSettingsControls: View {
             }
             .padding(.leading, settingsRowTextInset)
             .onAppear { refreshHookStatus() }
+            // Each Claude profile has its own hook.
+            .onChange(of: claudeProfile) { _, _ in refreshHookStatus() }
         }
     }
 
