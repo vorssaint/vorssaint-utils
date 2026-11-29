@@ -35,8 +35,8 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
         identityObserved == nil ? fallback : plan
     }
 
-    /// The plan an account's Limits card shows: `snapshot` only for an
-    /// account this service does not list.
+    /// The plan an account's Limits card shows: `snapshot` for an account
+    /// this service does not list or whose profile it has not read yet.
     static func cardPlan(_ state: Self?, snapshot: AgentPlan?) -> AgentPlan? {
         guard let state else { return snapshot }
         return state.shownPlan(fallback: snapshot)
