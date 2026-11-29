@@ -103,6 +103,8 @@ enum NotchKeyMonitorTests {
         func handleScratchpadKey(_ event: NSEvent) -> Bool { false }
         func handleClipboardPasteKey(_ event: NSEvent) -> Bool { false }
         func ownsWindow(_ window: Panel?) -> Bool { window === panel }
+        var statusItemOwnedClick = false
+        func statusItemOwnsClick(_ event: NSEvent) -> Bool { statusItemOwnedClick }
     }
 
     static func run(_ suite: TestSuite) {
@@ -113,6 +115,10 @@ enum NotchKeyMonitorTests {
         let service = Service()
         service.installEventMonitors()
         let click = NSEvent(type: .leftMouseDown, window: service.panel, keyCode: 0)
+        service.statusItemOwnedClick = true
+        suite.expect(NSEvent.handler?(click) == nil,
+                     "a click the island took for a covered status item never reaches the island")
+        service.statusItemOwnedClick = false
         _ = NSEvent.handler?(click)
         _ = NSEvent.handler?(NSEvent(window: Panel(), keyCode: 48))
         suite.expect(!service.showsKeyboardFocus,

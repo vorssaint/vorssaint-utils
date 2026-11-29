@@ -3671,7 +3671,10 @@ final class NotchService: ObservableObject {
     }
 
     private func startStatusItemOverlapMonitoring() {
-        guard statusItemOverlapTimer == nil else { return }
+        // Only a resting island has a footprint to protect. While it is open,
+        // peeking, or showing a notice there is nothing to compare, and a
+        // timer started there would never see a frame to clear itself with.
+        guard statusItemOverlapTimer == nil, restingMenuSpaceFrame != nil else { return }
         // Fast enough to catch a menu bar manager expanding its section, and
         // to do so before a hover opening (150 ms by default) reaches the
         // item it revealed.
@@ -3687,7 +3690,11 @@ final class NotchService: ObservableObject {
     private func readStatusItemOverlap() {
         guard statusItemOverlapTimer != nil else { return }
         guard let live = restingMenuSpaceFrame else {
+            // The island is open, peeking, or out of the way: there is no
+            // resting footprint to protect, and nothing this check could do.
+            // Stop rather than sample windows with no frame to compare them to.
             clearStatusItemOverlap()
+            stopStatusItemOverlapMonitoring()
             return
         }
         // The held footprint belongs to the display the island rested on.
@@ -3721,6 +3728,63 @@ final class NotchService: ObservableObject {
         }
     }
 
+    /// Marks the clicks this check sends back to the menu bar. The island's
+    /// own monitor ignores them, so a forwarded click is never taken twice.
+    private static let forwardedClickMarker: Int64 = 0x5646_434C
+
+    /// A click the window server gave to the island only because it sits
+    /// above the menu bar. The island withdraws from the item's place and
+    /// sends the click back once it is out of the way, so the item's own menu
+    /// opens instead of the island.
+    private func statusItemOwnsClick(_ event: NSEvent) -> Bool {
+        guard event.window === panel, restingMenuSpaceFrame != nil,
+              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.forwardedClickMarker,
+              statusItemCoversClick(NSEvent.mouseLocation) else { return false }
+        startStatusItemOverlapMonitoring()
+        setStatusItemOverlap(true)
+        forwardClick(at: NSEvent.mouseLocation)
+        return true
+    }
+
+    /// Whether a status item sits under `point`, the same CG-only reading the
+    /// fast overlap check makes for the island's footprint.
+    private func statusItemCoversClick(_ point: CGPoint) -> Bool {
+        NotchMenuBarSpace.statusItemOverlaps(
+            CGRect(x: point.x, y: point.y, width: 1, height: 1),
+            screen: geometry.screen,
+            barHeight: geometry.menuBarHeight,
+            primaryTop: NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY,
+            ownWindow: panel?.windowNumber ?? -1)
+    }
+
+    /// Sends a click back to the menu bar after the island withdrew from a
+    /// status item's place. Best effort: HID events need Accessibility, which
+    /// the island already asks for to measure the menus; without it the click
+    /// is lost and the user's next one reaches the item directly.
+    private func forwardClick(at point: CGPoint) {
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY
+        let location = CGPoint(x: point.x, y: primaryTop - point.y)
+        // The island must be out of the way first, or the click lands on it
+        // again. Its withdrawal settles within a frame or two; retry briefly.
+        func post(attempt: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.08 : 0.05)) { [weak self] in
+                guard let self else { return }
+                guard self.panel?.isVisible != true else {
+                    if attempt < 3 { post(attempt: attempt + 1) }
+                    return
+                }
+                for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+                    let click = CGEvent(mouseEventSource: source, mouseType: type,
+                                        mouseCursorPosition: location, mouseButton: .left)
+                    click?.setIntegerValueField(.eventSourceUserData, value: Self.forwardedClickMarker)
+                    click?.post(tap: .cghidEventTap)
+                }
+            }
+        }
+        post(attempt: 0)
+    }
+
     private func setStatusItemOverlap(_ overlapping: Bool) {
         guard statusItemOverlap != overlapping else { return }
         statusItemOverlap = overlapping
@@ -3728,8 +3792,13 @@ final class NotchService: ObservableObject {
             applyEffectiveMenuSpace(nil)
             return
         }
-        // The item is gone; so is the reason to keep checking.
-        stopStatusItemOverlapMonitoring()
+        // The item is gone. Keep watching while the pointer still rests on
+        // the island: another item can arrive under it before the next menu
+        // measurement, and the next click would open the island again. The
+        // check can stop once the pointer rests elsewhere too.
+        if !inside || restingMenuSpaceFrame == nil {
+            stopStatusItemOverlapMonitoring()
+        }
         applyEffectiveMenuSpace(menuSpaceRoom)
         // The measurement that ran while the item was there may describe a
         // bar with no room left. Refresh it now that the item is gone.
@@ -4124,6 +4193,10 @@ final class NotchService: ObservableObject {
         }) { eventMonitors.append(token) }
         if let token = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown), handler: { [weak self] event in
             guard let self else { return event }
+            // A click on the resting island that lands on a menu bar item the
+            // island covers belongs to that item: the window server gave it to
+            // the island only because the island sits a level higher.
+            if event.type == .leftMouseDown, self.statusItemOwnsClick(event) { return nil }
             // Opening by pointer may assign a control focus automatically.
             // Restore its visible indicator before handling any keyboard input.
             if event.type == .keyDown, event.window === self.panel, !self.showsKeyboardFocus {
