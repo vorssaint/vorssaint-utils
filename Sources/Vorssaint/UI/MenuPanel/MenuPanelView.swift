@@ -593,7 +593,7 @@ struct UtilitiesSection: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var features = FeatureRuntime.shared
-    @State private var hostedSettingsPage: SettingsPage?
+    @State private var hostedUtility: AppFeature?
     @AppStorage(DefaultsKey.panelUtilityCleaning) private var showCleaning = true
     @AppStorage(DefaultsKey.panelUtilityURLCleaner) private var showCleanURL = true
     @AppStorage(DefaultsKey.panelUtilityUninstaller) private var showUninstallerAction = true
@@ -623,15 +623,15 @@ struct UtilitiesSection: View {
     var body: some View {
         PanelSection(.utilities, title: l10n.s.utilitiesSection, collapsible: collapsible,
                      supportsEditing: true,
-                     editButtonVisible: hostedSettingsPage == nil,
+                     editButtonVisible: hostedUtility == nil,
                      resetAction: resetPanelDefaults) { editing in
-            switch hostedSettingsPage {
+            switch hostedUtility {
             case .uninstaller: PanelUninstallerView(onClose: closeHostedUtility)
             case .cleaner: PanelCleanerView(onClose: closeHostedUtility)
             case .urlCleaner: PanelURLCleanerView(onClose: closeHostedUtility)
             case .homebrew: PanelHomebrewView(onClose: closeHostedUtility)
-            case .media: PanelMediaView(onClose: closeHostedUtility)
-            case .clipboard: PanelClipboardView(onClose: closeHostedUtility)
+            case .mediaTools: PanelMediaView(onClose: closeHostedUtility)
+            case .clipboardHistory: PanelClipboardView(onClose: closeHostedUtility)
             case .screenshot: PanelRecentCapturesView(onClose: closeHostedUtility)
             case .windowLayout: PanelWindowLayoutView(onClose: closeHostedUtility)
             case .appUpdates: PanelAppUpdatesView(onClose: closeHostedUtility)
@@ -649,13 +649,13 @@ struct UtilitiesSection: View {
             }
         }
         .onChange(of: reselection) { _, _ in
-            if hostedSettingsPage != nil { closeHostedUtility() }
+            if hostedUtility != nil { closeHostedUtility() }
         }
         .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
             PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
         }
-        .onChange(of: hostedSettingsPage) { _, page in
-            PanelInteractionState.shared.hostedSettingsPage = page
+        .onChange(of: hostedUtility) { _, utility in
+            PanelInteractionState.shared.hostedSettingsPage = utility?.settingsDestination.page
         }
         .onDisappear {
             // Another section, or a metric, replacing this one takes the
@@ -666,14 +666,15 @@ struct UtilitiesSection: View {
     }
 
     private func closeHostedUtility() {
+        PanelInteractionState.cancelScanOnClose(of: hostedUtility)
         PanelInteractionState.shared.viewKeepsPopoverOpen = false
-        hostedSettingsPage = nil
+        hostedUtility = nil
     }
 
     /// Homebrew browsing behaves like an ordinary popover. Other hosted tools
     /// intentionally span interaction with apps and windows outside the panel.
     private var hostedUtilityKeepsPopoverOpen: Bool {
-        hostedSettingsPage != nil && hostedSettingsPage != .homebrew
+        hostedUtility != nil && hostedUtility != .homebrew
     }
 
     private var cleaningNeedsAccessibility: Bool {
@@ -737,7 +738,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showHomebrew,
                                 action: {
-                                    hostedSettingsPage = .homebrew
+                                    hostedUtility = .homebrew
                                 })
         case .appUpdates:
             UtilityActionButton(title: FeatureStrings.appUpdates(l10n.language).pageTitle,
@@ -747,7 +748,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showAppUpdates,
                                 action: {
-                                    hostedSettingsPage = .appUpdates
+                                    hostedUtility = .appUpdates
                                 })
         case .media:
             UtilityActionButton(title: l10n.s.mediaName,
@@ -757,7 +758,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showMedia,
                                 action: {
-                                    hostedSettingsPage = .media
+                                    hostedUtility = .mediaTools
                                 })
         case .clipboard:
             UtilityActionButton(title: FeatureStrings.clipboard(l10n.language).title,
@@ -771,7 +772,7 @@ struct UtilitiesSection: View {
                                 captionStaysVisible: !clipboardEnabled,
                                 shortcutHint: shortcutHint(.clipboard),
                                 action: {
-                                    hostedSettingsPage = .clipboard
+                                    hostedUtility = .clipboardHistory
                                 })
         case .windowLayout:
             UtilityActionButton(title: FeatureStrings.windowLayout(l10n.language).title,
@@ -781,7 +782,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showWindowLayout,
                                 action: {
-                                    hostedSettingsPage = .windowLayout
+                                    hostedUtility = .windowLayout
                                 })
         case .uninstaller:
             UtilityActionButton(title: l10n.s.uninstallerName,
@@ -791,7 +792,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showUninstallerAction,
                                 action: {
-                                    hostedSettingsPage = .uninstaller
+                                    hostedUtility = .uninstaller
                                 })
         case .cleaner:
             UtilityActionButton(title: l10n.s.cleanerName,
@@ -801,7 +802,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showCleanerAction,
                                 action: {
-                                    hostedSettingsPage = .cleaner
+                                    hostedUtility = .cleaner
                                 })
         case .cleanURL:
             UtilityActionButton(title: l10n.s.urlCleanerName,
@@ -811,7 +812,7 @@ struct UtilitiesSection: View {
                                 showsDragHandle: true,
                                 visibility: $showCleanURL,
                                 action: {
-                                    hostedSettingsPage = .urlCleaner
+                                    hostedUtility = .urlCleaner
                                 })
         case .cleaning:
             UtilityActionButton(title: l10n.s.cleaningMenuItem,
@@ -966,7 +967,7 @@ struct UtilitiesSection: View {
                                 isEditing: editing,
                                 showsDragHandle: true,
                                 visibility: $showPortManager,
-                                action: { hostedSettingsPage = .portManager })
+                                action: { hostedUtility = .portManager })
         }
     }
 
@@ -1021,7 +1022,7 @@ struct UtilitiesSection: View {
     }
 
     private func showRecentCaptures() {
-        hostedSettingsPage = .screenshot
+        hostedUtility = .screenshot
     }
 
     private func resetPanelDefaults() {

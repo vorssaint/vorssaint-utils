@@ -178,7 +178,7 @@ final class QuickLauncherService: ObservableObject {
     }
 
     func refreshAvailability() {
-        if let activeUtility, !activeUtility.feature.isAvailable { self.activeUtility = nil }
+        if let activeUtility, !activeUtility.feature.isAvailable { closeUtility() }
         if let editingOptionsItem, !editingOptionsItem.feature.isAvailable { self.editingOptionsItem = nil }
         clampSelection()
     }
@@ -188,11 +188,12 @@ final class QuickLauncherService: ObservableObject {
         removeMonitors()
         isEditing = false
         editingOptionsItem = nil
-        activeUtility = nil
+        closeUtility()
         panel?.orderOut(nil)
     }
 
     func closeUtility() {
+        PanelInteractionState.cancelScanOnClose(of: activeUtility?.feature)
         activeUtility = nil
     }
 
@@ -390,7 +391,7 @@ final class QuickLauncherService: ObservableObject {
             // next one.
             if (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true { return event }
             if activeUtility != nil {
-                activeUtility = nil
+                closeUtility()
             } else if editingOptionsItem != nil {
                 // An open options card closes first; a second Esc then
                 // leaves edit mode, and a third hides the panel.

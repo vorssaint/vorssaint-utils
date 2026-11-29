@@ -21,6 +21,19 @@ final class PanelInteractionState {
     /// modal state orphaned and make the next panel unresponsive.
     var isPresentingPopoverModal = false
 
+    /// Leaving a hosted scan cancels discovery. A cleanup or removal that the
+    /// user has already confirmed keeps running after returning to the list.
+    static func cancelScanOnClose(of utility: AppFeature?) {
+        switch utility {
+        case .cleaner where JunkCleaner.shared.phase == .scanning:
+            JunkCleaner.shared.reset()
+        case .uninstaller where AppUninstaller.shared.phase == .scanning:
+            AppUninstaller.shared.reset()
+        default:
+            break
+        }
+    }
+
     /// The one answer every AppKit dismissal path uses. Service state lives
     /// here so the generic popover host does not know about individual tools,
     /// and operations stay protected even after the user switches panel tabs.
