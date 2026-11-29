@@ -280,7 +280,12 @@ struct ShelfView: View {
 struct ShelfSharePickerAnchor: NSViewRepresentable {
     final class Anchor {
         fileprivate weak var view: NSView?
-        private let presenter = ShelfSharePresenter()
+        private let presenter: ShelfSharePresenter
+
+        /// `origin` says whether an AirDrop send chosen here keeps the island open.
+        init(origin: ShelfShareOrigin = .elsewhere) {
+            presenter = ShelfSharePresenter(origin: origin)
+        }
 
         @discardableResult
         func present(_ urls: [URL], completion: ((Bool) -> Void)? = nil) -> Bool {

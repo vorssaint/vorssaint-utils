@@ -35,6 +35,15 @@ def declaration(path, prefix, scope=None, *, closing="}"):
     return f'#sourceLocation(file: {json.dumps(path)}, line: {start + 1})\n{body}\n#sourceLocation()\n'
 
 
+def stored_property(path, prefix):
+    """One single-line stored property, verbatim, with its observers."""
+    lines = (ROOT / path).read_text().splitlines(keepends=True)
+    found = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+    if len(found) != 1:
+        raise ValueError(f"Expected one property {prefix!r} in {path}")
+    return f'#sourceLocation(file: {json.dumps(path)}, line: {found[0] + 1})\n{lines[found[0]]}#sourceLocation()\n'
+
+
 def write(name, text):
     path = OUTPUT / name
     if not path.exists() or path.read_text() != text:
@@ -1629,7 +1638,7 @@ def main():
           + declaration(shelf, "    func completeInternalDrag(")
           + "}\nenum ShelfTilesView {\n"
           + "static let tileSize = NSSize(width: 78, height: 88), spacing: CGFloat = 10, inset: CGFloat = 4\n"
-          + "final class FlippedView: NSView { var sideways = false }\n"
+          + "final class FlippedView: NSView { var sideways = false; var shareOrigin: ShelfShareOrigin = .elsewhere }\n"
           + declaration(shelf_tiles, "    final class Coordinator")
           + declaration(shelf_tiles, "    private static func revealIfNeeded(")
           + declaration(shelf_tiles, "    static func rebuildTiles(")
@@ -1819,8 +1828,6 @@ def main():
     music_visibility = music_visibility.replace("NotchSupport.routes(.track)",
                                                 "NotchSupport.routes(.track, in: ReviewDefaults.current)")
     music_visibility = music_visibility.replace("UserDefaults.standard", "ReviewDefaults.current!")
-    # The share menu's send state lives in the app's UI layer, outside this fixture.
-    music_visibility = music_visibility.replace("        ShelfSharePresenter.forgetSending()\n", "")
     music_visibility = music_visibility.replace("calendar: hasCalendarActivity", "calendar: false")
     music_visibility = music_visibility.replace("playback?.isPlaying == true)",
                                                 "playback?.isPlaying == true, in: ReviewDefaults.current)")
@@ -1857,6 +1864,17 @@ def main():
           + "}\nfinal class Preview: PreviewState {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotQuickPreviewController.swift",
                         "    private func dismissForClickElsewhere(").replace("    private ", "    ", 1)
+          + "}\n}\n")
+    # The island's AirDrop hold, run against controlled page state.
+    write("NotchShareSend.swift", "import Foundation\nextension ShelfShareSendTests {\nfinal class Service: State {\n"
+          # The page's own properties, with the observers that forget its sends.
+          + "".join(stored_property(notch, f"    @Published private(set) var {name}")
+                    .replace("@Published private(set) ", "", 1)
+                    for name in ["expanded =", "selected:", "showingSections ="])
+          # The island's own click hold: the pin, menus, dialogs, sheets and file actions.
+          + declaration(notch, "    private var keepsSurfaceOnClick: Bool {").replace("    private ", "    ", 1)
+          + declaration(notch, "    private func airDropDidFinish()").replace("    private ", "    ", 1)
+          + declaration(notch, "    private func forgetShareSendsOffFilesPage()").replace("    private ", "    ", 1)
           + "}\n}\n")
     write("NotchScreenRefresh.swift", "import Foundation\n\nextension NotchScreenRefreshContract {\nfinal class Service: State {\n"
           + declaration(notch, "    private func schedulePreferenceSync()").replace("private func", "func", 1)

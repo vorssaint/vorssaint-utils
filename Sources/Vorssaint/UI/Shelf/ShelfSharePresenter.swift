@@ -13,27 +13,15 @@ extension Notification.Name {
 /// the app forward only once a target has actually been chosen (the shelf
 /// panel never activates on its own, so a share window would otherwise open
 /// behind whatever is in front), and lets the picker go afterwards.
-final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate, NSSharingServiceDelegate {
+final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
     private var picker: NSSharingServicePicker?
     private var completion: ((Bool) -> Void)?
-    /// The presenters whose AirDrop send has not finished yet. AirDrop's
-    /// window belongs to macOS rather than to the app, so the island reads
-    /// this to treat a click in it, such as choosing the device, as part of
-    /// the send instead of a click away. AirDrop reports through a different
-    /// instance than the menu chose, so a send is kept by its presenter.
-    private static var sendingPresenters: Set<ObjectIdentifier> = []
-    static var isSending: Bool { !sendingPresenters.isEmpty }
+    private let origin: ShelfShareOrigin
 
-    /// Forgets every unfinished send, for a service that never reports back.
-    static func forgetSending() { sendingPresenters.removeAll() }
-
-    /// The system's own share menu: AirDrop alongside every other place the
-    /// Mac can send files to, kept current by macOS rather than by a list
-    /// written here.
-    func shareMenuItem(for urls: [URL], title: String) -> NSMenuItem {
-        let item = makePicker(for: urls).standardShareMenuItem
-        item.title = title
-        return item
+    /// `origin` says whether a send chosen here keeps the island open.
+    init(origin: ShelfShareOrigin = .elsewhere) {
+        self.origin = origin
+        super.init()
     }
 
     /// `completion` reports whether a target was chosen once the sheet
@@ -56,38 +44,23 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate, NSSha
         picker = nil
         let completion = self.completion
         self.completion = nil
-        if let service {
-            if Self.isAirDrop(service) { Self.sendingPresenters.insert(ObjectIdentifier(self)) }
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        if service != nil { NSApp.activate(ignoringOtherApps: true) }
         completion?(service != nil)
     }
 
-    /// Answers AirDrop, so it reports when it has sent or was cancelled.
-    /// Every other service keeps the system's own delegate and behaves as
-    /// it did before.
+    /// Gives an AirDrop send chosen in the island its own delegate, so it
+    /// reports when it has sent or was cancelled. Every other service, and
+    /// AirDrop chosen anywhere else, keeps the system's own delegate and
+    /// behaves as it did before.
     func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker,
                               delegateFor sharingService: NSSharingService) -> NSSharingServiceDelegate? {
-        Self.isAirDrop(sharingService) ? self : nil
+        guard Self.isAirDrop(sharingService) else { return nil }
+        let send = ShelfAirDropSend(origin: origin)
+        return ShelfShareSends.shared.begin(send) ? send : nil
     }
 
     private static func isAirDrop(_ service: NSSharingService) -> Bool {
         service.title == NSSharingService(named: .sendViaAirDrop)?.title
-    }
-
-    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
-        finishSending()
-    }
-
-    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
-        finishSending()
-    }
-
-    /// A send the island already forgot, because it was closed on purpose,
-    /// ends without closing it again.
-    private func finishSending() {
-        guard Self.sendingPresenters.remove(ObjectIdentifier(self)) != nil else { return }
-        NotificationCenter.default.post(name: .shelfAirDropDidFinish, object: nil)
     }
 
     private func makePicker(for urls: [URL]) -> NSSharingServicePicker {
@@ -96,5 +69,26 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate, NSSha
         self.picker = picker
         completion = nil
         return picker
+    }
+}
+
+/// One AirDrop send's delegate. AirDrop reports through a different service
+/// instance than the menu chose, so the report is matched to this send
+/// rather than to the service. `ShelfShareSends` keeps it alive, since the
+/// service holds it weakly and the presenter can go away with its tile.
+private final class ShelfAirDropSend: ShelfShareSend, NSSharingServiceDelegate {
+    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+        finish()
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
+        finish()
+    }
+
+    /// A send already forgot, because the Files page that opened it went
+    /// away, ends without closing a later page.
+    private func finish() {
+        guard ShelfShareSends.shared.finish(self) else { return }
+        NotificationCenter.default.post(name: .shelfAirDropDidFinish, object: nil)
     }
 }

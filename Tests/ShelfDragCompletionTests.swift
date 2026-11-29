@@ -50,7 +50,8 @@ enum ShelfDragCompletionContract {
         var draggingItems: [NSDraggingItem] = []
         var replacementsAtStart = -1
         var sessionStarts = 0
-        init(item: Service.Item, isSelected: Bool, isExpanded: Bool, isPinned: Bool) {
+        init(item: Service.Item, isSelected: Bool, isExpanded: Bool, isPinned: Bool,
+             shareOrigin: ShelfShareOrigin = .elsewhere) {
             self.item = item
             self.isSelected = isSelected
             self.isExpanded = isExpanded

@@ -122,7 +122,7 @@ final class NotchService: ObservableObject {
 
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
-    @Published private(set) var expanded = false
+    @Published private(set) var expanded = false { didSet { forgetShareSendsOffFilesPage() } }
     @Published private(set) var showsKeyboardFocus = false
     /// True when macOS refused the island's own shortcut, so Settings can say so.
     @Published private(set) var shortcutRegistrationFailed = false
@@ -137,9 +137,9 @@ final class NotchService: ObservableObject {
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
     @Published var pinned = false
-    @Published private(set) var selected: NotchModule = .controls
+    @Published private(set) var selected: NotchModule = .controls { didSet { forgetShareSendsOffFilesPage() } }
     @Published private(set) var showingAppPanel = false
-    @Published private(set) var showingSections = false
+    @Published private(set) var showingSections = false { didSet { forgetShareSendsOffFilesPage() } }
     @Published private(set) var sectionQuery = ""
     @Published var highlightedSection: NotchModule? { didSet { revealHighlightedSection() } }
     /// The gallery's first visible row; the rows above it have stepped away.
@@ -255,7 +255,7 @@ final class NotchService: ObservableObject {
             || (expanded && !showingSections && selected == .files && fileInteractionActive)
             // AirDrop's window is drawn by macOS, so a click in it, such as
             // choosing the device, would read as a click away.
-            || (expanded && !showingSections && selected == .files && ShelfSharePresenter.isSending)
+            || (expanded && !showingSections && selected == .files && ShelfShareSends.shared.holdsIsland)
             || CameraPreviewService.shared.keepsNotchPermissionPrompt
             || (expanded && !showingSections && selected == .tools && (QuickLauncherService.shared.activeUtility != nil || QuickLauncherService.shared.isEditing))
     }
@@ -1515,9 +1515,6 @@ final class NotchService: ObservableObject {
 
     func collapse() {
         guard captureControls == nil, !heldDrag else { return }
-        // Closed on purpose, by Escape or the notch: a send that never
-        // reported back must not keep the next opening from closing on a click.
-        ShelfSharePresenter.forgetSending()
         let closeCapture = detachCaptureIfClosingOnCollapse()
         let closesCommandBar = showingCommandBar
         hoverState.close(pointerInside: windowHost?.containsHover(NSEvent.mouseLocation) == true)
@@ -4036,10 +4033,22 @@ final class NotchService: ObservableObject {
     }
 
     /// The island stayed open for AirDrop's window; once it has sent or was
-    /// cancelled, the island closes with it.
+    /// cancelled, the island closes with it, the way a click away would. A
+    /// pinned page, a file dialog or anything else that keeps the island on
+    /// a click keeps it now too, and keeps its pin.
     private func airDropDidFinish() {
-        guard expanded, !showingSections, selected == .files, !ShelfSharePresenter.isSending else { return }
+        guard expanded, !showingSections, selected == .files, !keepsSurfaceOnClick else { return }
         collapse()
+    }
+
+    /// A send belongs to the Files page that opened its picker. Once that page
+    /// is gone, by any close (Escape, the notch, capture controls, the island
+    /// stopping) or by moving to another page, its unfinished sends are
+    /// forgotten: a service that never reports back cannot hold a later page,
+    /// and a send that finishes later cannot close it.
+    private func forgetShareSendsOffFilesPage() {
+        guard !(expanded && !showingSections && selected == .files) else { return }
+        ShelfShareSends.shared.forgetAll()
     }
 
     /// A screenshot preview closes through its controller, which keeps it

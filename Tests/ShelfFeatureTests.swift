@@ -221,6 +221,7 @@ enum ShelfFeatureTests {
                "unrelated pasteboard types do not activate the shelf")
         ShelfFilePromiseTests.run(suite)
         ShelfDropRoutingTests.run(suite)
+        ShelfShareSendTests.run(suite)
 
         // MARK: Shelf and the screenshot editor (#2812)
 
