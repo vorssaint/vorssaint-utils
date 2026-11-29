@@ -537,6 +537,20 @@ enum RepositoryFeatureTests {
         expectEqual(URLCleaning.clean("https://www.amazon.co.uk/s/ref=nb_sb_noss?k=card+printer&crid=x#top")?.url ?? "",
                     "https://www.amazon.co.uk/s?k=card+printer#top",
                     "an Amazon search keeps its search term and fragment")
+        expectEqual(URLCleaning.clean("https://www.amazon.com/gp/search?keywords=card+printer&qid=1")?.url ?? "",
+                    "https://www.amazon.com/gp/search?keywords=card+printer",
+                    "an Amazon search spelled with keywords keeps its search term")
+        expectEqual(URLCleaning.clean("https://www.amazon.co.uk/s/ref=nb_sb_noss?keywords=card+printer")?.url ?? "",
+                    "https://www.amazon.co.uk/s?keywords=card+printer",
+                    "keywords is kept on an Amazon search with a ref segment")
+        expectEqual(URLCleaning.clean("https://www.amazon.com/dp/B0B93PC43P?keywords=card+printer&th=1")?.url ?? "",
+                    "https://www.amazon.com/dp/B0B93PC43P?th=1",
+                    "keywords still goes from an Amazon product without a title")
+        let addedAmazonKeywords = URLCleaning.rules(globalNames: nil, siteNames: "amazon.com|keywords", disabledNames: nil)
+        expectEqual(URLCleaning.clean("https://www.amazon.com/gp/search?keywords=card+printer&k=x",
+                                      rules: addedAmazonKeywords)?.url ?? "",
+                    "https://www.amazon.com/gp/search?k=x",
+                    "keywords added to the Amazon row by hand applies on every Amazon page")
         expectEqual(URLCleaning.clean("https://www.amazon.co.uk/ref=nav_logo")?.url ?? "",
                     "https://www.amazon.co.uk/",
                     "a path of only the ref segment keeps its slash")
