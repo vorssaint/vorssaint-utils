@@ -102,6 +102,7 @@ enum ClaudeMultiAccountTests {
             try archiveKeys(suite, home: home)
             try cachedPlans(suite, home: home)
             try immediateProfileMetadata(suite, home: home)
+            codexOnly(suite, home: home, accounts: accounts)
             lifecycle(suite, accounts: accounts)
         } catch { suite.expect(false, "multiple Claude fixtures run: \(error)") }
     }
@@ -682,6 +683,28 @@ enum ClaudeMultiAccountTests {
                         && resumeHost.readerClaudeRecordScopes[afterRoot] != nil
                         && resumedTokens == 7,
                      "resuming after a projects symlink retarget rebuilds account scopes and attributes newly discovered logs")
+    }
+
+    /// A Codex-only session never waits on a configured Claude folder, at
+    /// start or on the way back from a pause.
+    private static func codexOnly(_ suite: TestSuite, home: URL, accounts: [ClaudeMonitoredAccount]) {
+        let host = AgentUsageReadTests.Host()
+        host.home = home
+        host.claudeFolderDelay = 0.2
+        host.start(session: 8, providers: [.codex], cancellation: AgentUsageReadTests.Cancellation(),
+                   claudeProfile: accounts[0].profile, claudeAccounts: accounts)
+        host.paused = true
+        host.resume()
+        suite.expect(host.claudeFolderResolutions == 0 && host.readerClaudeScopes.isEmpty
+                        && host.readerClaudeRecordScopes.isEmpty && !host.watchedRoots.contains { $0.provider == .claude },
+                     "a Codex-only session never resolves a slow secondary Claude folder at start or resume")
+        let claude = AgentUsageReadTests.Host()
+        claude.home = home
+        claude.claudeFolderDelay = 0.2
+        claude.start(session: 9, providers: [.claude, .codex], cancellation: AgentUsageReadTests.Cancellation(),
+                     claudeProfile: accounts[0].profile, claudeAccounts: accounts)
+        suite.expect(claude.claudeFolderResolutions == 1 && !claude.readerClaudeScopes.isEmpty,
+                     "a session that reads Claude still resolves every configured Claude folder")
     }
 
     private static func immediateProfileMetadata(_ suite: TestSuite, home: URL) throws {

@@ -209,20 +209,8 @@ final class AgentUsageService: ObservableObject {
         startTimer()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
-            readerClaudeScopes = ClaudeMonitoredAccount.logScopes(readerClaudeAccounts, home: home)
-            let updatedRecordScopes = ClaudeMonitoredAccount.recordScopes(readerClaudeAccounts, home: home)
-            // Keep namespaces already assigned to retained roots so cumulative
-            // updates keep deduplicating, and give newly discovered roots in a
-            // group that group's existing namespace.
-            var preservedByGroup: [String: String] = [:]
-            for (root, group) in updatedRecordScopes.sorted(by: { $0.key < $1.key }) {
-                if preservedByGroup[group] == nil, let existing = readerClaudeRecordScopes[root] {
-                    preservedByGroup[group] = existing
-                }
-            }
-            readerClaudeRecordScopes = Dictionary(uniqueKeysWithValues: updatedRecordScopes.map { root, group in
-                (root, readerClaudeRecordScopes[root] ?? preservedByGroup[group] ?? group)
-            })
+            // A projects folder relinked during the pause moves history between accounts.
+            rebuildClaudeScopes(keepingNamespaces: true)
             watch(AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
                 additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled))
             filesChanged([], rescan: true)
@@ -230,6 +218,40 @@ final class AgentUsageService: ObservableObject {
             // Time went by meanwhile: a window or the day may have moved on.
             schedulePublish()
         }
+    }
+
+    /// Which account owns each Claude history, and the namespace its response
+    /// ids are counted under. Resolving them reads every configured folder,
+    /// which a slow or sleeping disk can hold up, so a session that does not
+    /// read Claude never resolves them.
+    private func rebuildClaudeScopes(keepingNamespaces: Bool) {
+        guard enabled.contains(.claude) else {
+            readerClaudeScopes = [:]
+            readerClaudeRecordScopes = [:]
+            return
+        }
+        let resolved = resolveClaudeScopes(readerClaudeAccounts)
+        readerClaudeScopes = resolved.logs
+        guard keepingNamespaces else {
+            readerClaudeRecordScopes = resolved.records
+            return
+        }
+        // Keep namespaces already assigned to retained roots so cumulative
+        // updates keep deduplicating, and give newly discovered roots in a
+        // group that group's existing namespace.
+        var preservedByGroup: [String: String] = [:]
+        for (root, group) in resolved.records.sorted(by: { $0.key < $1.key }) {
+            if preservedByGroup[group] == nil, let existing = readerClaudeRecordScopes[root] {
+                preservedByGroup[group] = existing
+            }
+        }
+        readerClaudeRecordScopes = Dictionary(uniqueKeysWithValues: resolved.records.map { root, group in
+            (root, readerClaudeRecordScopes[root] ?? preservedByGroup[group] ?? group)
+        })
+    }
+
+    private func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount]) -> (logs: [String: String], records: [String: String]) {
+        (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeMonitoredAccount.recordScopes(accounts, home: home))
     }
 
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true, waitingForReader waits: Bool = true) {
@@ -349,8 +371,7 @@ final class AgentUsageService: ObservableObject {
             enabled = providers
             readerClaudeProfile = claudeProfile
             readerClaudeAccounts = claudeAccounts
-            readerClaudeScopes = ClaudeMonitoredAccount.logScopes(claudeAccounts, home: home)
-            readerClaudeRecordScopes = ClaudeMonitoredAccount.recordScopes(claudeAccounts, home: home)
+            rebuildClaudeScopes(keepingNamespaces: false)
             additionalClaudePlans.removeAll()
             store = AgentUsageStore()
             cursors.removeAll()
@@ -729,8 +750,7 @@ final class AgentUsageService: ObservableObject {
                     additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled)
                 if roots.filter(\.exists) != watchedRoots {
                     changed = true
-                    readerClaudeScopes = ClaudeMonitoredAccount.logScopes(readerClaudeAccounts, home: home)
-                    readerClaudeRecordScopes = ClaudeMonitoredAccount.recordScopes(readerClaudeAccounts, home: home)
+                    rebuildClaudeScopes(keepingNamespaces: true)
                     let cursorRoot = roots.first { $0.provider == .cursor }?.url
                     for file in AgentLogReader.discover(roots, since: now.addingTimeInterval(-Self.horizon)) {
                         if read(file.path, provider: file.provider, cursorRoot: cursorRoot) { changed = true }

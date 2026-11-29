@@ -87,6 +87,14 @@ enum AgentUsageReadTests {
         var publications: [AgentUsageSnapshot] = []
         var events: [AgentUsageEvent] = []
         var savedMark: Int?
+        /// Stands in for a configured Claude folder on a slow disk.
+        var claudeFolderDelay: TimeInterval = 0
+        var claudeFolderResolutions = 0
+        func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount]) -> (logs: [String: String], records: [String: String]) {
+            claudeFolderResolutions += 1
+            if claudeFolderDelay > 0 { Thread.sleep(forTimeInterval: claudeFolderDelay) }
+            return (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeMonitoredAccount.recordScopes(accounts, home: home))
+        }
         func saveProgress() {}
         func startTimer() {}
         func loadPrices() {}

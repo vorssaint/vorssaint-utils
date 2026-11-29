@@ -3163,7 +3163,8 @@ def main():
                     .replace("func closeEndedTurns(", "@discardableResult func closeEndedTurns(", 1)
                     for prefix in ["    private func start(", "    private func resume(", "    private func read(",
                                    "    private func filesChanged(", "    private func pollOpenLogs(",
-                                   "    private func closeEndedTurns(", "    private func readAdditionalClaudePlans("])
+                                   "    private func closeEndedTurns(", "    private func readAdditionalClaudePlans(",
+                                   "    private func rebuildClaudeScopes("])
           + "}\n}\n")
 
     write("AgentClaudeServerService.swift", "import Foundation\n"
