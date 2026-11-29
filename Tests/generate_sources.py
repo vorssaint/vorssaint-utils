@@ -717,6 +717,11 @@ def main():
           + declaration(ports, "    private static func snapshot(").replace("private static", "static", 1)
           + declaration(ports, "    private static func startTimes(").replace("private static", "static", 1)
           + "}\n}\n")
+    kill = "Sources/Vorssaint/Services/KillProcess/KillProcessService.swift"
+    write("KillProcessRefresh.swift", "import Foundation\n"
+          + "extension KillProcessRefreshTests {\nfinal class Service: Fixture {\n"
+          + declaration(kill, "    func refresh(")
+          + "}\n}\n")
     write("URLCleanerPoll.swift", "import Foundation\n"
           + "extension RepositoryFeatureTests.URLCleanerPollHost {\n"
           + declaration("Sources/Vorssaint/Services/URLCleanerService.swift",

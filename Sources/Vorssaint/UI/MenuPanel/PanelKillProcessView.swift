@@ -109,13 +109,10 @@ struct PanelKillProcessView: View {
 
     @ViewBuilder
     private var entriesList: some View {
-        if service.filteredEntries.isEmpty {
-            if service.hasLoadedOnce {
-                emptyState
-            } else {
-                loadingState
-            }
-        } else {
+        switch KillProcessSupport.listState(hasVisibleEntries: !service.filteredEntries.isEmpty,
+                                            hasLoadedOnce: service.hasLoadedOnce,
+                                            refreshFailed: service.refreshFailed) {
+        case .entries:
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(service.filteredEntries) { entry in
@@ -124,6 +121,12 @@ struct PanelKillProcessView: View {
                 }
             }
             .frame(maxHeight: 260)
+        case .empty:
+            emptyState
+        case .failed:
+            retryState
+        case .loading:
+            loadingState
         }
     }
 
@@ -138,6 +141,26 @@ struct PanelKillProcessView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 72)
+        .panelCard()
+    }
+
+    /// The first snapshot finished without data. The panel only refreshes on
+    /// appearance or a click, so it needs its own retry instead of a spinner
+    /// that would never end.
+    private var retryState: some View {
+        VStack(spacing: 6) {
+            Label(strings.loadFailed, systemImage: "exclamationmark.triangle")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(strings.refreshTooltip) { service.refresh(force: true) }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
+        .frame(minHeight: 72)
         .panelCard()
     }
 
