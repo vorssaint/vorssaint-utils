@@ -564,6 +564,7 @@ extension AppFeature {
             case (.monitorPower, .notifications):
                 return boolFor(DefaultsKey.monitorAlertBattery)
                     || boolFor(DefaultsKey.monitorAlertBatteryTemperature)
+                    || boolFor(DefaultsKey.monitorAlertHighCharge)
             case (.appUpdates, .notifications):
                 return AppUpdatesSupport.CheckFrequency
                     .sanitized(stringFor(DefaultsKey.appUpdatesCheckFrequency)) != .off
@@ -600,13 +601,17 @@ extension AppFeature {
         (DefaultsKey.monitorAlertMemory, .monitorMemory),
         (DefaultsKey.monitorAlertDisk, .monitorDisk),
         (DefaultsKey.monitorAlertBattery, .monitorPower),
+        (DefaultsKey.monitorAlertHighCharge, .monitorPower),
     ]
 
     static func anyMonitorAlertEnabled(includingDisk: Bool = true,
+                                       includingHighCharge: Bool = true,
                                        isAvailable: (AppFeature) -> Bool,
                                        boolFor: (String) -> Bool) -> Bool {
         monitorAlertPairs.contains {
-            (includingDisk || $0.feature != .monitorDisk) && boolFor($0.key) && isAvailable($0.feature)
+            (includingDisk || $0.feature != .monitorDisk)
+                && (includingHighCharge || $0.key != DefaultsKey.monitorAlertHighCharge)
+                && boolFor($0.key) && isAvailable($0.feature)
         }
     }
 
