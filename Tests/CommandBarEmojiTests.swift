@@ -508,5 +508,146 @@ enum EmojiGridContract {
                     && twoHeld.swallowsUp(leftCode) && twoHeld.isEmpty,
                 "each release settles only its own captured key")
         }
+
+        suite.run("emoji key arming state") {
+            // The source's own switch releases the key with the rows it would
+            // insert: nothing is asking for a key that can only insert an emoji
+            // the person switched off.
+            var state = CommandBarEmojiShortcutState()
+            suite.expect(state.resolve(wanted: true, sourceEnabled: false,
+                                       available: true, mayArm: true) == .off
+                         && !state.switchedOff,
+                         "a source switched off keeps the emoji key down even with its toggle on")
+
+            // A macOS key without its take-over is put down, and the toggle is
+            // written off. The sync that the written toggle itself causes must
+            // not erase the reason Settings is showing.
+            var refused = CommandBarEmojiShortcutState()
+            suite.expect(refused.resolve(wanted: true, sourceEnabled: true,
+                                         available: true, mayArm: false) == .switchedOffForTakeOver
+                         && refused.switchedOff,
+                         "an unavoidable macOS key switches the grid key off and says why")
+            suite.expect(refused.resolve(wanted: false, sourceEnabled: true,
+                                         available: true, mayArm: false) == .off
+                         && refused.switchedOff,
+                         "the toggle's own sync leaves the reason visible")
+            suite.expect(refused.resolve(wanted: false, sourceEnabled: true,
+                                         available: true, mayArm: true) == .off
+                         && refused.switchedOff,
+                         "an unrelated sync of a still-off toggle leaves the reason visible")
+
+            // Turning the switch back on once the take-over is agreed arms the
+            // key and retires the reason; so does changing the key or
+            // dismissing the offer.
+            suite.expect(refused.resolve(wanted: true, sourceEnabled: true,
+                                         available: true, mayArm: true) == .armed
+                         && !refused.switchedOff,
+                         "arming the key again retires the reason")
+            var acknowledged = CommandBarEmojiShortcutState()
+            _ = acknowledged.resolve(wanted: true, sourceEnabled: true,
+                                     available: true, mayArm: false)
+            acknowledged.acknowledge()
+            suite.expect(!acknowledged.switchedOff,
+                         "the person changing or acknowledging the setting retires the reason")
+            suite.expect(acknowledged.resolve(wanted: false, sourceEnabled: false,
+                                              available: true, mayArm: false) == .off
+                         && !acknowledged.switchedOff,
+                         "a switched-off source never states a take-over reason of its own")
+        }
+
+        suite.run("emoji key preparation") {
+            // The grid key opens the panel on the tiles: its first press must
+            // find the panel already built, exactly as the bar key's does.
+            suite.expect(CommandBarPanelPreparation.needsPanel(fieldKeyIsLive: false,
+                                                               gridKeyIsLive: true,
+                                                               promptRowKeyIsLive: false),
+                         "a registered grid key prepares the panel ahead of its first press")
+            suite.expect(CommandBarPanelPreparation.needsPanel(fieldKeyIsLive: true,
+                                                               gridKeyIsLive: false,
+                                                               promptRowKeyIsLive: false)
+                         && CommandBarPanelPreparation.needsPanel(fieldKeyIsLive: false,
+                                                                  gridKeyIsLive: false,
+                                                                  promptRowKeyIsLive: true),
+                         "the field key and prompt rows keep preparing the panel")
+            suite.expect(!CommandBarPanelPreparation.needsPanel(fieldKeyIsLive: false,
+                                                                gridKeyIsLive: false,
+                                                                promptRowKeyIsLive: false),
+                         "an app-only shortcut still builds nothing in advance")
+        }
+
+        suite.run("emoji grid vertical keys") {
+            // The footer presents ↓ and ⌃N together, and ↑ with ⌃P. Both ask
+            // one rule, so in the grid either pair moves by a whole row.
+            suite.expect(CommandBarEmojiGridNavigation.verticalStep(
+                             direction: 1, gridIsNavigable: true, modeIsActions: false) == .grid(1)
+                         && CommandBarEmojiGridNavigation.verticalStep(
+                             direction: -1, gridIsNavigable: true, modeIsActions: false) == .grid(-1),
+                         "both vertical directions walk a grid row, not a tile")
+            suite.expect(CommandBarEmojiGridNavigation.verticalStep(
+                             direction: 1, gridIsNavigable: false, modeIsActions: false) == .list(1)
+                         && CommandBarEmojiGridNavigation.verticalStep(
+                             direction: -1, gridIsNavigable: false, modeIsActions: false) == .list(-1),
+                         "a list keeps its own row-by-row step")
+            suite.expect(CommandBarEmojiGridNavigation.verticalStep(
+                             direction: 1, gridIsNavigable: true, modeIsActions: true) == .actions(1),
+                         "the actions list keeps paging even while a grid is measured behind it")
+        }
+
+        suite.run("emoji grid tile hints") {
+            let shortcut = "⌃⌘Space"
+            suite.expect(CommandBarEmojiTileHint.text(index: 0, commandIsHeld: true,
+                                                     shortcut: shortcut) == "⌘1"
+                         && CommandBarEmojiTileHint.text(index: 8, commandIsHeld: true,
+                                                        shortcut: shortcut) == "⌘9",
+                         "holding Command numbers the first nine tiles as the list numbers its rows")
+            suite.expect(CommandBarEmojiTileHint.text(index: 9, commandIsHeld: true,
+                                                     shortcut: shortcut) == shortcut
+                         && CommandBarEmojiTileHint.text(index: 9, commandIsHeld: true,
+                                                        shortcut: nil) == nil,
+                         "tiles past the ninth keep showing only their own combination")
+            suite.expect(CommandBarEmojiTileHint.text(index: 2, commandIsHeld: false,
+                                                     shortcut: shortcut) == shortcut
+                         && CommandBarEmojiTileHint.text(index: 2, commandIsHeld: false,
+                                                        shortcut: nil) == nil,
+                         "without Command a tile shows the combination the person gave it, or nothing")
+        }
+
+        suite.run("emoji grid wiring") {
+            let service = (try? String(
+                contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
+                encoding: .utf8)) ?? ""
+            let sync = (service.components(separatedBy: "func syncEmojiShortcut(").last ?? "")
+                .components(separatedBy: "\n    func ").first ?? ""
+            suite.expect(sync.contains("emojiShortcutState.resolve(")
+                         && sync.range(of: #"\.emoji,\s*disabledRaw:"#,
+                                       options: .regularExpression) != nil,
+                         "the emoji key's sync asks the source switch before it claims a combination")
+            suite.expect(!sync.contains("emojiShortcutSwitchedOff = false"),
+                         "the sync no longer erases the reason the key was put down")
+            let preparation = (service.components(separatedBy: "private var needsPreparedPanel").last ?? "")
+                .components(separatedBy: "\n    private ").first ?? ""
+            suite.expect(preparation.contains("emojiHotkey.isRegistered"),
+                         "the registered grid key takes part in preparing the panel")
+            let vertical: [(String, String)] = [("case kVK_UpArrow:", "case kVK_LeftArrow:"),
+                                               ("case \"n\":", "// Typing while a confirmation")]
+            for (start, end) in vertical {
+                let body = (service.components(separatedBy: start).last ?? "")
+                    .components(separatedBy: end).first ?? ""
+                suite.expect(body.contains("stepSelection(1)") && body.contains("stepSelection(-1)"),
+                             "\(start) reaches the same vertical step as the other key of its pair")
+            }
+            let settings = (try? String(
+                contentsOfFile: "Sources/Vorssaint/UI/Settings/CommandBarSettings.swift",
+                encoding: .utf8)) ?? ""
+            suite.expect(settings.contains("acknowledgeEmojiShortcutSwitchOff"),
+                         "Settings can retire the switched-off reason when the person acts")
+            let view = (try? String(
+                contentsOfFile: "Sources/Vorssaint/UI/CommandBar/CommandBarView.swift",
+                encoding: .utf8)) ?? ""
+            suite.expect(view.components(separatedBy: "private func emojiTile(").last?
+                    .components(separatedBy: "private var rowsList").first?
+                    .contains("CommandBarEmojiTileHint.text(") == true,
+                         "the tile draws the hint the list's rows used to draw")
+        }
     }
 }

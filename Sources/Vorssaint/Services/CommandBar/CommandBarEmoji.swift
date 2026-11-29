@@ -292,6 +292,14 @@ enum CommandBarEmojiTileSize: String, CaseIterable, Identifiable {
     }
 }
 
+/// A vertical press, decided once so the arrow keys and ⌃N / ⌃P cannot drift
+/// apart.
+enum CommandBarVerticalStep: Equatable {
+    case actions(Int)
+    case grid(Int)
+    case list(Int)
+}
+
 /// A modified horizontal arrow belongs to the field when it has text. With an
 /// empty field it still walks the grid, including while the grid's hotkey
 /// modifiers are being released.
@@ -300,5 +308,27 @@ enum CommandBarEmojiGridNavigation {
                                        modifiersPresent: Bool,
                                        queryIsEmpty: Bool) -> Bool {
         gridIsNavigable && (!modifiersPresent || queryIsEmpty)
+    }
+
+    /// What one vertical press means where the bar is now. The arrow keys and
+    /// their ⌃N / ⌃P twins ask this one question, so a pair the footer presents
+    /// together cannot move by different amounts. In the grid a step is a whole
+    /// row, as its columns are laid out; in the list it is the next row; the
+    /// actions list keeps paging its own way.
+    static func verticalStep(direction: Int, gridIsNavigable: Bool,
+                             modeIsActions: Bool) -> CommandBarVerticalStep {
+        if modeIsActions { return .actions(direction) }
+        if gridIsNavigable { return .grid(direction) }
+        return .list(direction)
+    }
+}
+
+/// The key a tile offers: ⌘1…⌘9 while Command is held, or the combination the
+/// person gave this emoji. The list has always taught both; the grid keeps the
+/// lesson on the tile instead of dropping it with the row.
+enum CommandBarEmojiTileHint {
+    static func text(index: Int, commandIsHeld: Bool, shortcut: String?) -> String? {
+        if commandIsHeld, (0..<9).contains(index) { return "⌘\(index + 1)" }
+        return shortcut
     }
 }

@@ -185,6 +185,9 @@ final class CommandBarService: ObservableObject {
     private var entriesByStableKey: [String: CommandBarEntry] = [:]
     private var presentationLifecycle = CommandBarPresentationLifecycle()
     private var deferredRowShortcut = CommandBarDeferredRowShortcut()
+    /// The emoji key's warning state across syncs, so a reason Settings is
+    /// showing is not erased by the sync that the toggle's own change causes.
+    private var emojiShortcutState = CommandBarEmojiShortcutState()
     @Published private(set) var appEntries: [CommandBarEntry] = [] {
         didSet { foldedSections[.apps] = nil }
     }
@@ -352,9 +355,10 @@ final class CommandBarService: ObservableObject {
 
     /// The emoji key's own entry: never the bare field, always the grid. The
     /// same flip as `toggle`, with the category pre-armed before the results
-    /// read it.
+    /// read it. A source the person switched off has no grid to open, and its
+    /// key is released, so nothing here can insert an emoji behind their back.
     func toggleEmoji() {
-        guard AppFeature.commandBar.isAvailable else { return }
+        guard AppFeature.commandBar.isAvailable, isEnabled(.emoji) else { return }
         if isVisible, activeCategory == .emoji {
             hide()
             return
@@ -373,27 +377,43 @@ final class CommandBarService: ObservableObject {
     /// a restored backup or an older build's leftovers must not register
     /// beside the system picker; the toggle asks for the take-over again. The
     /// question is the same one Settings asks: keys this app holds count as
-    /// macOS's, so the two paths can never disagree about arming.
+    /// macOS's, so the two paths can never disagree about arming. A source the
+    /// person switched off releases the key with the rows it would insert, and
+    /// the reason a sync gives up the key outlives that sync's own toggle
+    /// change, which arrives as a second sync a moment later.
     func syncEmojiShortcut() {
         let available = AppFeature.commandBar.isAvailable
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.commandBarEmojiShortcut,
                                             fallback: .commandBarEmojiDefault)
-        var enabled = available
-            && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarEmojiShortcutEnabled)
-        emojiShortcutSwitchedOff = false
-        if enabled, !SystemShortcutTakeoverSupport.emojiShortcutMayArm(
-            conflictsWithMacOS: SystemShortcutTakeover.conflictsWithMacOS(
-                shortcut, for: .commandBarEmoji),
-            takenOver: SystemShortcutTakeover.isTakenOver(DefaultsKey.commandBarEmojiShortcut)) {
-            enabled = false
-            emojiShortcutSwitchedOff = true
+        let wanted = UserDefaults.standard.bool(forKey: DefaultsKey.commandBarEmojiShortcutEnabled)
+        let sourceEnabled = CommandBarPreferences.isEnabled(
+            .emoji,
+            disabledRaw: UserDefaults.standard.string(forKey: DefaultsKey.commandBarDisabledSources) ?? "")
+        var mayArm = false
+        if available, sourceEnabled, wanted {
+            mayArm = SystemShortcutTakeoverSupport.emojiShortcutMayArm(
+                conflictsWithMacOS: SystemShortcutTakeover.conflictsWithMacOS(
+                    shortcut, for: .commandBarEmoji),
+                takenOver: SystemShortcutTakeover.isTakenOver(DefaultsKey.commandBarEmojiShortcut))
+        }
+        let resolution = emojiShortcutState.resolve(wanted: wanted, sourceEnabled: sourceEnabled,
+                                                    available: available, mayArm: mayArm)
+        emojiShortcutSwitchedOff = emojiShortcutState.switchedOff
+        if resolution == .switchedOffForTakeOver {
             UserDefaults.standard.set(false, forKey: DefaultsKey.commandBarEmojiShortcutEnabled)
         }
         // Synced on both turns of the toggle: the unregister on the way off is
         // what hands ⌃⌘Space back to the system picker.
-        let registered = emojiHotkey.sync(enabled: enabled, shortcut: shortcut,
+        let registered = emojiHotkey.sync(enabled: resolution == .armed, shortcut: shortcut,
                                           storageKey: DefaultsKey.commandBarEmojiShortcut)
-        emojiShortcutRegistrationFailed = enabled && !registered
+        emojiShortcutRegistrationFailed = resolution == .armed && !registered
+    }
+
+    /// The person changed the key or acknowledged the reason Settings showed:
+    /// retire it. A sync that finds the key still unable to arm states it again.
+    func acknowledgeEmojiShortcutSwitchOff() {
+        emojiShortcutState.acknowledge()
+        emojiShortcutSwitchedOff = false
     }
 
     func show() {
@@ -966,12 +986,21 @@ final class CommandBarService: ObservableObject {
 
     private var needsPreparedPanel: Bool {
         guard AppFeature.commandBar.isAvailable else { return false }
-        if hotkey.isRegistered && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarShortcutEnabled) {
-            return true
-        }
+        let fieldKeyIsLive = hotkey.isRegistered
+            && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarShortcutEnabled)
+        // The grid key opens the panel on the tiles, without the field. Its
+        // first press still has to find a prepared panel so keys typed right
+        // after it reach the search field, as the bar key's already do.
+        let gridKeyIsLive = emojiHotkey.isRegistered
+            && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarEmojiShortcutEnabled)
         // App shortcuts launch or hide their app directly. Treat other rows
         // as possible prompts without building the catalog to find out.
-        return rowHotkeys.contains { $0.value.isRegistered && CommandBarPreferences.source(ofRowID: $0.key) != .apps }
+        let promptRowKeyIsLive = rowHotkeys.contains {
+            $0.value.isRegistered && CommandBarPreferences.source(ofRowID: $0.key) != .apps
+        }
+        return CommandBarPanelPreparation.needsPanel(fieldKeyIsLive: fieldKeyIsLive,
+                                                     gridKeyIsLive: gridKeyIsLive,
+                                                     promptRowKeyIsLive: promptRowKeyIsLive)
     }
 
     /// Runs a row from its own combination, with no bar involved. Runnable
@@ -2190,6 +2219,25 @@ final class CommandBarService: ObservableObject {
                                                   columns: columns, count: rows.count))
     }
 
+    /// One vertical press, wherever the bar is. The arrows and ⌃N / ⌃P both
+    /// land here: in the grid they move a whole row, and the footer presents
+    /// the two pairs together, so one pair must not move by one tile while the
+    /// other moves by five.
+    private func stepSelection(_ direction: Int) {
+        switch CommandBarEmojiGridNavigation.verticalStep(
+            direction: direction, gridIsNavigable: isEmojiGridNavigable,
+            modeIsActions: isActionsMode) {
+        case .actions(let step):
+            moveActionSelection(step)
+        case .grid(let step):
+            moveSelectionInGrid(0, step, columns: emojiGridColumns)
+        case .list(let step):
+            // Home is the empty bar, not a row: Down leaves it only when there
+            // is something below, while Up keeps its existing reach.
+            if step < 0 || !peekHome() { moveSelection(step) }
+        }
+    }
+
     /// Tab reuses a calculator answer or completes the selected search result.
     func completeSelection() {
         guard case .search = mode, let entry = selectedEntry else { return }
@@ -2253,6 +2301,12 @@ final class CommandBarService: ObservableObject {
     /// view has reported its geometry.
     var isEmojiGridNavigable: Bool {
         (isEmojiGridOpen || isEmojiResultSet) && emojiGridColumns > 1
+    }
+
+    /// Whether the actions list is the thing the arrow keys are walking.
+    private var isActionsMode: Bool {
+        if case .actions = mode { return true }
+        return false
     }
 
     /// A row by its id, from the catalog first and from what is on screen
@@ -3792,20 +3846,10 @@ final class CommandBarService: ObservableObject {
             case kVK_UpArrow:
                 // Keep the existing selection behavior even while a shortcut
                 // modifier is still held.
-                if case .actions = self.mode { self.moveActionSelection(-1) }
-                else if self.isEmojiGridNavigable {
-                    self.moveSelectionInGrid(0, -1, columns: self.emojiGridColumns)
-                }
-                else { self.moveSelection(-1) }
+                self.stepSelection(-1)
                 return nil
             case kVK_DownArrow:
-                if case .actions = self.mode {
-                    self.moveActionSelection(1)
-                } else if self.isEmojiGridNavigable {
-                    self.moveSelectionInGrid(0, 1, columns: self.emojiGridColumns)
-                } else if !self.peekHome() {
-                    self.moveSelection(1)
-                }
+                self.stepSelection(1)
                 return nil
             case kVK_LeftArrow:
                 // Bare arrows walk tiles. Modified arrows keep their field
@@ -3845,15 +3889,12 @@ final class CommandBarService: ObservableObject {
                     // follow the keys the person sees.
                     switch key {
                     case "n":
-                        // Same ↓ in the footer's own hint.
-                        if case .actions = self.mode {
-                            self.moveActionSelection(1)
-                        } else if !self.peekHome() {
-                            self.moveSelection(1)
-                        }
+                        // Same ↓ in the footer's own hint, including the
+                        // grid's whole-row step.
+                        self.stepSelection(1)
                         return nil
                     case "p":
-                        if case .actions = self.mode { self.moveActionSelection(-1) } else { self.moveSelection(-1) }
+                        self.stepSelection(-1)
                         return nil
                     default:
                         break

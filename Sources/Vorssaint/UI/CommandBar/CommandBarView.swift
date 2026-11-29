@@ -642,6 +642,28 @@ struct CommandBarView: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color.accentColor.opacity(isSelected ? 0.5 : 0), lineWidth: 1)
             )
+            // The numbers ⌘1…⌘9 and the combination the person gave this emoji
+            // are taught on the list's rows, and the grid keeps both: a tile is
+            // the same row, only drawn wider. The number wins while Command is
+            // held, exactly as it does in the list.
+            .overlay(alignment: .topTrailing) {
+                if let hint = CommandBarEmojiTileHint.text(
+                    index: index, commandIsHeld: service.commandIsHeld,
+                    shortcut: service.rowShortcut(for: entry)?.displayString) {
+                    Text(hint)
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        )
+                        .padding(3)
+                }
+            }
         }
         .buttonStyle(.plain)
         .help(needsPermission ? "\(entry.title), \(text.needsPermissionHint)" : entry.title)

@@ -38,6 +38,11 @@ struct CommandBarSettings: View {
     private var emojiShortcutBinding: Binding<Bool> {
         Binding(get: { emojiShortcutEnabled },
                 set: { wanted in
+                    // The person moving the toggle is the answer the switched-off
+                    // reason was waiting for. The sync below can state it again
+                    // if the key still may not arm, and a sync that only observes
+                    // the written-off toggle no longer erases it.
+                    CommandBarService.shared.acknowledgeEmojiShortcutSwitchOff()
                     guard wanted else {
                         emojiShortcutEnabled = false
                         return
@@ -132,50 +137,60 @@ struct CommandBarSettings: View {
                     Text(text.emojiTileSizeCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-                // The emoji grid's own key, the same row any feature's shortcut
-                // gets: recorded here, offered as a take-over when macOS
-                // answers the combination, and listed on the shortcuts page.
-                // Turning the toggle on with macOS's own key under it is the
-                // moment the offer is asked: the shortcut arms only once the
-                // take-over is agreed, or the picker and the grid would both
-                // answer the same press.
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle(text.emojiShortcutToggle, isOn: emojiShortcutBinding)
-                        .onChange(of: emojiShortcutEnabled) { _, _ in
-                            CommandBarService.shared.syncWithPreferences()
+                    // The emoji grid's own key, the same row any feature's shortcut
+                    // gets: recorded here, offered as a take-over when macOS
+                    // answers the combination, and listed on the shortcuts page.
+                    // Turning the toggle on with macOS's own key under it is the
+                    // moment the offer is asked: the shortcut arms only once the
+                    // take-over is agreed, or the picker and the grid would both
+                    // answer the same press. The source's own switch above it has
+                    // to be on: while emoji are switched off the key is released
+                    // with the rows it would insert, so the shortcut settings go
+                    // with the source instead of showing a key that does nothing.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle(text.emojiShortcutToggle, isOn: emojiShortcutBinding)
+                            .onChange(of: emojiShortcutEnabled) { _, _ in
+                                CommandBarService.shared.syncWithPreferences()
+                            }
+                        if let takeOver = pendingEmojiTakeOver {
+                            SystemShortcutTakeOverOffer(shortcut: takeOver,
+                                                        onAccept: {
+                                                            SystemShortcutTakeover.setTakeOver(
+                                                                DefaultsKey.commandBarEmojiShortcut, true)
+                                                            emojiShortcutEnabled = true
+                                                            pendingEmojiTakeOver = nil
+                                                        },
+                                                        onDismiss: {
+                                                            // Declining the offer is the
+                                                            // person's answer to the reason
+                                                            // the key was put down.
+                                                            CommandBarService.shared.acknowledgeEmojiShortcutSwitchOff()
+                                                            pendingEmojiTakeOver = nil
+                                                        })
                         }
-                    if let takeOver = pendingEmojiTakeOver {
-                        SystemShortcutTakeOverOffer(shortcut: takeOver,
-                                                    onAccept: {
-                                                        SystemShortcutTakeover.setTakeOver(
-                                                            DefaultsKey.commandBarEmojiShortcut, true)
-                                                        emojiShortcutEnabled = true
-                                                        pendingEmojiTakeOver = nil
-                                                    },
-                                                    onDismiss: {
-                                                        pendingEmojiTakeOver = nil
-                                                    })
-                    }
-                    if emojiShortcutEnabled {
-                        ShortcutPreferenceRow(role: .commandBarEmoji,
-                                              isEnabled: emojiShortcutEnabled) {
-                            CommandBarService.shared.syncWithPreferences()
+                        if emojiShortcutEnabled {
+                            ShortcutPreferenceRow(role: .commandBarEmoji,
+                                                  isEnabled: emojiShortcutEnabled) {
+                                // A new combination answers a reason about the old
+                                // one.
+                                CommandBarService.shared.acknowledgeEmojiShortcutSwitchOff()
+                                CommandBarService.shared.syncWithPreferences()
+                            }
                         }
-                    }
-                    if emojiShortcutEnabled, service.emojiShortcutRegistrationFailed {
-                        Text(l10n.s.shortcutUnavailable)
+                        if emojiShortcutEnabled, service.emojiShortcutRegistrationFailed {
+                            Text(l10n.s.shortcutUnavailable)
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                        if service.emojiShortcutSwitchedOff {
+                            Text(String(format: l10n.s.shortcutConflictFormat, "macOS"))
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                        Text(text.emojiShortcutCaption)
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.secondary)
                     }
-                    if service.emojiShortcutSwitchedOff {
-                        Text(String(format: l10n.s.shortcutConflictFormat, "macOS"))
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                    Text(text.emojiShortcutCaption)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 // Not the shared "Global shortcut" label the other feature
                 // pages use: this page already has an "open the bar" button at
