@@ -394,6 +394,7 @@ def main():
               "    struct ClipboardPayload:",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export) ->",
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
+              "    static func clipboardPayload(for file: ScreenshotImageFile,",
               "    static func copyClipboardPayload("])
           + "}\n}\n")
     write("ScreenshotCanvasModel.swift",

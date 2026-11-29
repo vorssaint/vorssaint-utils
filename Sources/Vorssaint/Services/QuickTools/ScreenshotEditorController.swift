@@ -1789,6 +1789,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
                          tiff: ScreenshotRenderer.tiffData(from: export.image, scale: export.scale))
     }
 
+    /// The clipboard stays PNG and TIFF. A saved PNG already holds the
+    /// encoded export, so only JPEG and HEIC saves encode the image again.
+    static func clipboardPayload(for file: ScreenshotImageFile,
+                                 from export: ScreenshotRenderer.Export) -> ClipboardPayload {
+        file.format == .png
+            ? clipboardPayload(from: export, png: file.data)
+            : clipboardPayload(from: export)
+    }
+
     @discardableResult
     static func copyClipboardPayload(_ payload: ClipboardPayload) -> Bool {
         guard payload.png != nil || payload.tiff != nil else { return false }
@@ -1819,7 +1828,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             // With automatic copy on, the saved file goes to the clipboard
             // too, as Save and copy does for an unedited capture.
             let copied = ScreenshotSupport.automaticCopyIsOn()
-                && Self.copyFile(url, payload: Self.clipboardPayload(from: export))
+                && Self.copyFile(url, payload: Self.clipboardPayload(for: file, from: export))
             let format = copied ? strings.savedAndCopiedHUDFormat : strings.savedHUDFormat
             QuickToolHUD.show(icon: "camera.viewfinder",
                               message: String(format: format,
