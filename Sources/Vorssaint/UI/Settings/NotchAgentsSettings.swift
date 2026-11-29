@@ -53,7 +53,10 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
-            switchRow(NotchAgentCard.limits.symbol, text.antigravityQuotaTitle, isOn: $antigravityQuota)
+            // The card can be the only source; turned off, it hands that back
+            // to an agent, so one has to be on first.
+            switchRow(NotchAgentCard.limits.symbol, text.antigravityQuotaTitle, isOn: $antigravityQuota,
+                      locked: antigravityQuota && !NotchAgentSupport.keepsSource(agentsOn: agentsOn, antigravityQuota: false))
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 
@@ -263,11 +266,15 @@ struct NotchAgentsSettingsControls: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
-            // One agent stays on; turning the section off stops all.
+            // One source stays on, the Gemini card included; turning the
+            // section off stops all.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
-                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
+                .disabled(isOn.wrappedValue
+                          && !NotchAgentSupport.keepsSource(agentsOn: agentsOn - 1, antigravityQuota: antigravityQuota))
         }
     }
+
+    private var agentsOn: Int { [claude, codex, opencode, copilot, cursor].filter { $0 }.count }
 
     /// Where the logs live is checked when the page opens, not on every draw.
     private func findRoots() {
@@ -275,9 +282,9 @@ struct NotchAgentsSettingsControls: View {
         roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
     }
 
-    private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {
+    private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>, locked: Bool = false) -> some View {
         SettingsRow(symbol: symbol, title: title) {
-            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
+            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).disabled(locked)
         }
     }
 
