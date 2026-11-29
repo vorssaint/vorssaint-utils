@@ -39,7 +39,13 @@ enum InstalledApps {
     /// What an app takes on disk and when it was last opened. Walks the whole
     /// bundle, so call it off the main thread. `lastUsed` is nil when Spotlight
     /// has no record of the app being opened.
-    static func usage(of url: URL) -> (size: Int64, lastUsed: Date?) {
+    ///
+    /// The walk stops at the next file once `cancel` is set, and a stopped
+    /// walk returns nil: a size counted over part of a bundle is never
+    /// reported. `visited` is called after each file and only a test passes it.
+    static func usage(of url: URL, cancel: CleanerSupport.ScanCancellation,
+                      visited: (() -> Void)? = nil) -> (size: Int64, lastUsed: Date?)? {
+        if cancel.isCancelled { return nil }
         var total: Int64 = 0
         let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
         func allocated(_ item: URL) -> Int64 {
@@ -50,13 +56,16 @@ enum InstalledApps {
         if let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys,
                                                        options: [], errorHandler: nil) {
             for case let item as URL in walker {
+                if cancel.isCancelled { return nil }
                 if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
                     walker.skipDescendants()
                     continue
                 }
                 total += allocated(item)
+                visited?()
             }
         }
+        if cancel.isCancelled { return nil }
         var lastUsed: Date?
         if let item = MDItemCreate(nil, url.path as CFString),
            let value = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date {
