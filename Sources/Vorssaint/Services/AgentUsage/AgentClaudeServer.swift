@@ -11,7 +11,7 @@ import Foundation
 enum AgentClaudeServer {
     enum Failure: Error, Equatable {
         case missing, needsSignIn, outdated, unreachable
-        /// Signed in, yet Claude Code answered without limits and has never
+        /// Signed in, yet Claude Code answered null for the limits and has never
         /// saved any. It does not ask the account for them while nonessential
         /// traffic is turned off, by the person or by an organization.
         case noLimits
@@ -238,9 +238,10 @@ enum AgentClaudeServer {
                     if let fetched = saved.usageFetched, started.timeIntervalSince(fetched) > AgentClaudeServer.reuse {
                         return .failure(.unreachable)
                     }
-                    // No limits in the answer and none ever saved: Claude Code
+                    // Limits answered as null and none ever saved: Claude Code
                     // has nothing to report, as when it does not ask the account.
-                    if saved.usageFetched == nil, !(result["rate_limits"] is [String: Any]) { return .failure(.noLimits) }
+                    // A missing field or another value is no such answer and stays a failed check.
+                    if saved.usageFetched == nil, result["rate_limits"] is NSNull { return .failure(.noLimits) }
                     guard let reading = AgentClaudeServer.limits(result, observed: min(Date(), saved.usageFetched ?? Date()))
                     else { return .failure(.unreachable) }
                     return .success(Summary(limits: reading, identity: identity))

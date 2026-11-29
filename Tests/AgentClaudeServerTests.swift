@@ -139,6 +139,11 @@ enum AgentClaudeServerTests {
             // is a Claude Code with none to report.
             suite.expect(run("noLimits") == .failure(.noLimits),
                          "a signed-in Claude Code that answers without limits and never saved any is told apart from a failed check")
+            // Only the null Claude Code sends counts: an answer that leaves
+            // the field out or fills it with something else is not understood.
+            suite.expect(run("noField") == .failure(.unreachable) && run("badLimits") == .failure(.unreachable)
+                            && run("listLimits") == .failure(.unreachable),
+                         "an answer with the limits missing or malformed stays a failed check, not a Claude Code with none to report")
             // After a failed fetch Claude Code answers from the copy it saved,
             // which is no new reading; one saved as it exits is.
             let saved = folder.appending(path: ".claude.json")
@@ -443,6 +448,9 @@ enum AgentClaudeServerTests {
             signedOut) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":false,"rate_limits":null}}}' ;;
             unavailable) printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"usage","error":"temporary failure"}}' ;;
             noLimits) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":null}}}' ;;
+            noField) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true}}}' ;;
+            badLimits) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":"none"}}}' ;;
+            listLimits) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":[]}}}' ;;
             *) printf '%s\n' 'not json' '{"type":"control_response","response":{"subtype":"success","request_id":"other","response":{}}}' \
               '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":100,"resets_at":"2099-10-15T10:40:00Z"},"seven_day":{"utilization":9,"resets_at":"2099-10-17T23:00:00Z"}}}}}' ;;
           esac ;;
