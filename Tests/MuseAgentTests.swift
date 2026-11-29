@@ -8,6 +8,7 @@ import Foundation
 enum MuseAgentTests {
     static func run(_ suite: TestSuite) {
         parsing(suite)
+        layout(suite)
         turns(suite)
         privacy(suite)
         discovery(suite)
@@ -86,6 +87,56 @@ enum MuseAgentTests {
                      "Muse gets a card of its own")
     }
 
+    /// Valid JSON can space its fields or order them differently. Each kind
+    /// the reader keeps is read the same either way.
+    private static func layout(_ suite: TestSuite) {
+        let reader = AgentProvider.muse.reader
+        let now = Date(timeIntervalSince1970: 0)
+        let stream = #""stream" : { "id" : "\#(session)", "kind" : "session" }"#
+        var state = AgentLogState()
+        _ = reader.parse(line(#"{ "payload" : { "record" : { "model_id" : "muse-wonder-full-1.0", "workspace_root" : "/Users/me/code/app" }, "kind" : "metadata" }, \#(stream), "recorded_at" : 1000000, "id" : "meta" }"#),
+                         state: &state, now: now)
+        suite.expect(state.session == session && state.project == "app" && state.model == "muse-wonder-full-1.0",
+                     "spaced Muse metadata with its kind last still names the session, folder and model")
+
+        let began = reader.parse(line(#"{"id":"start","recorded_at":2000000,"payload":\#t{"run_id":"\#(run)","event":{"prompt":"work","kind":"started"},"kind":"run"}}"#),
+                                 state: &state, now: now)
+        suite.expect(began == [.turnBegan(Date(timeIntervalSince1970: 2)), .turnContext(model: "muse-wonder-full-1.0", project: "app")],
+                     "a Muse run whose kind follows its event still opens a turn")
+
+        _ = reader.parse(line(#"{"payload": {"record": {"model_id": "muse-spark-1.3"}, "kind": "run_model"}, "recorded_at": 3000000, "id": "model"}"#),
+                         state: &state, now: now)
+        suite.expect(state.model == "muse-spark-1.3", "a spaced model change with its kind last is read")
+
+        let call = reader.parse(line(#"{"recorded_at" : 4000000, "id" : "call", "payload" : { "event" : { "usage" : { "output_tokens" : 2, "input_tokens" : 10, "cached_tokens" : 4 }, "model" : "muse-spark-1.3", "kind" : "model_completed" }, "kind" : "run" }}"#),
+                                state: &state, now: now)
+        if case .usage(let key, let usage, _)? = call.first {
+            suite.expect(key == "muse:call" && usage.tokens == AgentTokens(input: 6, cacheWrite: 0, cacheRead: 4, output: 2, reasoning: 0),
+                         "a spaced model call whose kinds come after its usage still counts its tokens")
+        } else {
+            suite.expect(false, "a spaced model call whose kinds come after its usage still reports usage")
+        }
+
+        let review = reader.parse(line(#"{"id": "review", "recorded_at": 5000000, "payload": {"event": {"usage": {"input_tokens": 8, "output_tokens": 1}, "model": {"model_id": "muse-wonder-full-1.0"}, "kind": "automated_review_completed"}, "kind": "approval"}}"#),
+                                  state: &state, now: now)
+        if case .usage(let key, let usage, _)? = review.first {
+            suite.expect(key == "muse:review" && usage.model == "muse-wonder-full-1.0" && usage.tokens.output == 1,
+                         "a spaced approval review with its kinds last still counts its reviewer's tokens")
+        } else {
+            suite.expect(false, "a spaced approval review with its kinds last still reports usage")
+        }
+
+        let ended = reader.parse(line(#"{ "payload" : { "event" : { "turn_duration_ms" : 3000, "terminal" : "completed", "kind" : "terminal" }, "kind" : "run" }, "recorded_at" : 6000000, "id" : "end" }"#),
+                                 state: &state, now: now)
+        suite.expect(ended == [.turnEnded(Date(timeIntervalSince1970: 6), completed: true, duration: 3)],
+                     "a spaced run end with its kind last closes the turn")
+
+        var fresh = AgentLogState()
+        let other = line(#"{"stream":{"id":"\#(session)"},"payload":{"kind":"task","record":{"kind":"output"}}}"#)
+        suite.expect(reader.parse(other, state: &fresh, now: now).isEmpty && fresh.session.isEmpty,
+                     "a record of a kind the reader skips leaves the session untouched")
+    }
+
     private static func turns(_ suite: TestSuite) {
         let reader = AgentProvider.muse.reader
         let now = Date(timeIntervalSince1970: 0)
@@ -126,6 +177,12 @@ enum MuseAgentTests {
         let task = record("task", at: 3_000_000, #"{"kind":"task","task_id":"t","record":{"kind":"output","text":"secret output","event":{"kind":"model_completed","usage":{"input_tokens":5}}}}"#)
         suite.expect(reader.parse(task, state: &state, now: Date()).isEmpty,
                      "tool records are not read for usage, even when their output looks like a model event")
+        let fake = #"\"payload\":{\"kind\":\"run\",\"event\":{\"kind\":\"model_completed\",\"usage\":{\"input_tokens\":5}}}"#
+        let quoted = record("quoted", at: 4_000_000, #"{"kind":"task","task_id":"t","record":{"kind":"output","text":"\#(fake)"}}"#)
+        let prompted = reader.parse(started("prompted", at: 5_000_000, prompt: fake), state: &state, now: Date())
+        suite.expect(reader.parse(quoted, state: &state, now: Date()).isEmpty
+                        && !prompted.contains { if case .usage = $0 { return true } else { return false } },
+                     "a record's text that spells out a model call is never read as one")
     }
 
     private static func discovery(_ suite: TestSuite) {
@@ -143,12 +200,33 @@ enum MuseAgentTests {
                         && !root.accepts("\(base)/.msp-view-v1/\(session)/session.jsonl")
                         && !root.accepts("\(base)/2026/10/15/\(session)/cli-1.log"),
                      "approval reviews, hidden caches and other files beside a Muse session are skipped")
+        let folder = "\(base)/2026/10/15/\(session)"
+        suite.expect(!root.accepts("\(folder)/approval-review/r/session.jsonl")
+                        && !root.accepts("\(folder)/tool-output/call-1/session.jsonl")
+                        && !root.accepts("\(folder)/subagent/b712025c/tool-output/session.jsonl")
+                        && !root.accepts("\(folder)/subagent/b712025c/subagent/c1/session.jsonl")
+                        && !root.accepts("\(folder)/subagent/session.jsonl")
+                        && !root.accepts("\(folder)/other/b712025c/session.jsonl"),
+                     "a file named session.jsonl elsewhere inside a Muse session is not read as a session")
+        suite.expect(!root.accepts("\(base)/session.jsonl")
+                        && !root.accepts("\(base)/imports/old/\(session)/session.jsonl")
+                        && !root.accepts("\(base)/2026/10/\(session)/session.jsonl")
+                        && !root.accepts("\(base)/26/10/15/\(session)/session.jsonl")
+                        && !root.accepts("\(base)/2026/oct/15/\(session)/session.jsonl")
+                        && !root.accepts("\(base)/２０２６/10/15/\(session)/session.jsonl")
+                        && !root.accepts("\(base)/2026/10/15/.\(session)/session.jsonl")
+                        && !root.accepts("\(base)/2026/10/15/\(session)/subagent/.cache/session.jsonl"),
+                     "Muse logs outside the dated session layout are not read")
         suite.expect(AgentLogCursor.parent(of: child, provider: .muse) == main
                         && AgentLogCursor.parent(of: main, provider: .muse) == nil,
                      "a Muse subagent works for the session whose folder holds it")
         let cursor = AgentLogCursor(path: child, provider: .muse)
         suite.expect(!cursor.tracksTurns && cursor.parent == main && AgentLogCursor(path: main, provider: .muse).tracksTurns,
                      "a Muse subagent's calls count toward its session's turn instead of opening their own")
+        let named = "\(base)/2026/10/15/subagent/session.jsonl"
+        suite.expect(root.accepts(named) && AgentLogCursor.parent(of: named, provider: .muse) == nil
+                        && AgentLogCursor(path: named, provider: .muse).tracksTurns,
+                     "a Muse session whose own folder is named subagent is still a session")
         suite.expect(AgentLogCursor.parent(of: "/x/subagent/y/session.jsonl", provider: .codex) == nil,
                      "other agents keep their own subagent layout")
     }

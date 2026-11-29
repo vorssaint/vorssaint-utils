@@ -486,8 +486,9 @@ enum AgentUsageReadTests {
                 suite.expect(false, "the startup fixture has a root for \(provider)")
                 return
             }
-            // Muse reads only a session's own log, never what sits beside it.
-            let file = root.url.appending(path: provider == .muse ? "session/session.jsonl" : "session/events.jsonl")
+            // Muse reads only a session's own log in its dated folder, never
+            // what sits beside it.
+            let file = root.url.appending(path: provider == .muse ? "2026/10/15/session/session.jsonl" : "session/events.jsonl")
             do {
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)

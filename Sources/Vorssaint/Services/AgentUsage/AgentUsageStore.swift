@@ -667,12 +667,18 @@ struct AgentLogRoot: Equatable {
         guard path.hasPrefix(prefix) else { return false }
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
         guard path.hasSuffix(".jsonl") else { return false }
-        // Muse keeps approval reviews and tool output beside each session's
-        // log, and its own view caches in hidden folders.
-        if provider == .muse {
-            return path.hasSuffix("/session.jsonl") && !path.dropFirst(prefix.count - 1).contains("/.")
-        }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        // Muse writes `<yyyy>/<mm>/<dd>/<session>/session.jsonl`, and each
+        // subagent `subagent/<id>/session.jsonl` inside its session's folder.
+        // Approval reviews, tool output and hidden view caches sit beside them.
+        if provider == .muse {
+            let date = [4, 2, 2]
+            guard parts.count == 5 || parts.count == 7, parts.last == "session.jsonl",
+                  zip(parts, date).allSatisfy({ $0.utf8.count == $1 && $0.utf8.allSatisfy { (48...57).contains($0) } })
+            else { return false }
+            let names = parts.count == 5 ? [parts[3]] : [parts[3], parts[5]]
+            return (parts.count == 5 || parts[4] == "subagent") && names.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
+        }
         if provider == .copilot {
             return parts.count == 2 && !parts[0].isEmpty && !parts[0].hasPrefix(".") && parts[1] == "events.jsonl"
         }
@@ -974,8 +980,11 @@ final class AgentLogCursor {
             guard let range = path.range(of: "/subagents/", options: .backwards) else { return nil }
             return String(path[..<range.lowerBound]) + ".jsonl"
         case .muse:
-            guard let range = path.range(of: "/subagent/", options: .backwards) else { return nil }
-            return String(path[..<range.lowerBound]) + "/session.jsonl"
+            // Only `subagent/<id>/session.jsonl` itself, so a session whose
+            // own folder happens to be named `subagent` stays a session.
+            let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count > 3, parts[parts.count - 3] == "subagent", parts.last == "session.jsonl" else { return nil }
+            return parts.dropLast(3).joined(separator: "/") + "/session.jsonl"
         default:
             return nil
         }
