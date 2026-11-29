@@ -121,9 +121,12 @@ struct CommandBarView: View {
 
     /// The selected row's fill. The window's soft tint is all but lost on the
     /// island's solid black, where it reads as a darker row rather than a
-    /// selected one, so the island gets enough accent to be seen at a glance.
-    private var selectionFill: Color {
-        Color.accentColor.opacity(shownAs == .island ? 0.30 : 0.14)
+    /// selected one, so the island gets enough of the row's own colour to be
+    /// seen at a glance. A destructive row keeps its red at that same weight.
+    private func selectionFill(isDestructive: Bool) -> Color {
+        let tint = isDestructive ? Color.red : Color.accentColor
+        return tint.opacity(CommandBarSelectionStyle.fillOpacity(isDestructive: isDestructive,
+                                                                 presentation: shownAs))
     }
 
     /// Out of the island the bar is the island's: black, or the open island's
@@ -342,9 +345,7 @@ struct CommandBarView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .fill(index == service.actionIndex
-                                      ? (action.isDestructive
-                                         ? Color.red.opacity(0.12)
-                                         : selectionFill)
+                                      ? selectionFill(isDestructive: action.isDestructive)
                                       : .clear)
                         )
                         // The results list's selected-row outline, in the
@@ -626,7 +627,7 @@ struct CommandBarView: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isSelected ? selectionFill : .clear)
+                    .fill(isSelected ? selectionFill(isDestructive: false) : .clear)
             )
             // The fill alone drowns on the island's solid black, so the
             // selected row also carries the outline the active category
