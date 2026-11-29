@@ -56,7 +56,8 @@ struct NotchAgentsSettingsControls: View {
             // The card can be the only source; turned off, it hands that back
             // to an agent, so one has to be on first.
             switchRow(NotchAgentCard.limits.symbol, text.antigravityQuotaTitle, isOn: $antigravityQuota,
-                      locked: antigravityQuota && !NotchAgentSupport.keepsSource(agentsOn: agentsOn, antigravityQuota: false))
+                      locked: antigravityQuota
+                        && !NotchAgentSupport.keepsSource(agentsOn: agentsOn, antigravityQuota: false, limitsShown: limitsShown))
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 
@@ -270,11 +271,13 @@ struct NotchAgentsSettingsControls: View {
             // section off stops all.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
                 .disabled(isOn.wrappedValue
-                          && !NotchAgentSupport.keepsSource(agentsOn: agentsOn - 1, antigravityQuota: antigravityQuota))
+                          && !NotchAgentSupport.keepsSource(agentsOn: agentsOn - 1, antigravityQuota: antigravityQuota,
+                                                            limitsShown: limitsShown))
         }
     }
 
     private var agentsOn: Int { [claude, codex, opencode, copilot, cursor].filter { $0 }.count }
+    private var limitsShown: Bool { cardBinding(.limits).wrappedValue }
 
     /// Where the logs live is checked when the page opens, not on every draw.
     private func findRoots() {
@@ -292,6 +295,9 @@ struct NotchAgentsSettingsControls: View {
         Binding {
             !hiddenCards.split(separator: ",").contains(Substring(card.rawValue))
         } set: { shown in
+            // The Limits card stays while the Gemini card in it is the only source.
+            if !shown, card == .limits,
+               !NotchAgentSupport.keepsSource(agentsOn: agentsOn, antigravityQuota: antigravityQuota, limitsShown: false) { return }
             var hidden = Set(hiddenCards.split(separator: ",").map(String.init))
             if shown { hidden.remove(card.rawValue) } else { hidden.insert(card.rawValue) }
             hiddenCards = hidden.sorted().joined(separator: ",")
