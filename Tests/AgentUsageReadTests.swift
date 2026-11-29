@@ -43,7 +43,9 @@ enum AgentUsageReadTests {
 
     enum AgentUsageArchive {
         typealias Contents = AgentUsageReadProductionArchive.Contents
-        static func load() -> AgentUsageReadProductionArchive.Contents? { nil }
+        /// Saved progress a test hands to the next start.
+        static var stored: Contents?
+        static func load() -> AgentUsageReadProductionArchive.Contents? { stored }
         static func resume(_ contents: AgentUsageReadProductionArchive.Contents, logs: Set<String>, since horizon: Date,
                            cursorRoot: URL?, shouldContinue: () -> Bool) -> AgentUsageReadProductionArchive.Resumed? {
             AgentUsageReadProductionArchive.resume(contents, logs: logs, since: horizon, cursorRoot: cursorRoot,
@@ -81,7 +83,7 @@ enum AgentUsageReadTests {
         var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
         var readerClaudeScopes: [String: String] = [:]
         var readerClaudeRecordScopes: [String: String] = [:]
-        var additionalClaudePlans: [String: (modified: Date?, prices: Date, plan: AgentPlan?)] = [:]
+        var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()
@@ -92,6 +94,8 @@ enum AgentUsageReadTests {
         var claudeFolderDelay: TimeInterval = 0
         var claudeFolderResolutions = 0
         var readerClaudeLimitKeys: [String: String] = [:]
+        var readerClaudeAliases: Set<String> = []
+        var readerClaudeNamespaces: [String: String] = [:]
         func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
             -> (logs: [String: String], records: [String: String], limitKeys: [String: String]) {
             claudeFolderResolutions += 1

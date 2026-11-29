@@ -92,6 +92,8 @@ final class AgentUsageService: ObservableObject {
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
     private var claudeLimitsSubscription: AnyCancellable?
+    /// Limit reading keys as last published, used on the main thread.
+    private var claudeLimitKeys: [String: String] = [:]
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -120,12 +122,14 @@ final class AgentUsageService: ObservableObject {
     private var readerClaudeRecordScopes: [String: String] = [:]
     /// Each Claude account's limit readings key, resolved off the main thread.
     private var readerClaudeLimitKeys: [String: String] = [:]
-    private var claudeLimitKeys: [String: String] = [:]
+    /// Accounts whose folder turned out to be an earlier account's.
+    private var readerClaudeAliases: Set<String> = []
+    private var readerClaudeNamespaces: [String: String] = [:]
     private var readerClaudeFilter: String?
     private var claudeProfileModified: Date?
     /// A plan's price comes from the price list as well as the profile.
-    private var claudePlanPrices: Date?
-    private var additionalClaudePlans: [String: (modified: Date?, prices: Date, plan: AgentPlan?)] = [:]
+    private var claudePlanPrices: AgentPriceList?
+    private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
@@ -225,47 +229,43 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
-    /// Which account owns each Claude history, and the namespace its response
-    /// ids are counted under. Resolving them reads every configured folder,
-    /// which a slow or sleeping disk can hold up, so a session that does not
-    /// read Claude never resolves them. When ownership moves, as when a shared
-    /// projects folder is relinked, Claude's logs are read again from their
-    /// start: records, cursors and saved progress then use the namespaces a
-    /// fresh launch computes. True when ownership changed.
+    /// Which account owns each Claude history, and the namespace a newly read
+    /// log's response ids are counted under. Resolving them reads every configured
+    /// folder, which a slow or sleeping disk can hold up, so a session that
+    /// does not read Claude never resolves them. A relinked folder moves
+    /// history between accounts' views without reading anything again: a log
+    /// already read keeps its namespace (see `claudeNamespace(for:)`). True
+    /// when ownership changed.
     @discardableResult
     private func refreshClaudeOwnership() -> Bool {
         guard enabled.contains(.claude) else {
             readerClaudeScopes = [:]
             readerClaudeRecordScopes = [:]
             readerClaudeLimitKeys = [:]
+            readerClaudeAliases = []
             return false
         }
         let resolved = resolveClaudeScopes(readerClaudeAccounts)
+        var seen = Set<String>()
+        readerClaudeAliases = Set(readerClaudeAccounts.filter { account in
+            resolved.limitKeys[account.id].map { !seen.insert($0).inserted } ?? false
+        }.map(\.id))
         readerClaudeLimitKeys = resolved.limitKeys
         guard resolved.logs != readerClaudeScopes || resolved.records != readerClaudeRecordScopes else { return false }
-        let claude = Set(cursors.lazy.filter { $0.value.provider == .claude }.map(\.key))
-        for path in claude { cursors[path] = nil }
-        store.forget(files: claude)
         readerClaudeScopes = resolved.logs
         readerClaudeRecordScopes = resolved.records
         return true
     }
 
-    /// Saved Claude logs whose responses were counted under a namespace other
-    /// than the one their account owns now.
-    private func claudeLogsOwnedElsewhere(in saved: AgentUsageArchive.Contents) -> Set<String> {
-        guard enabled.contains(.claude) else { return [] }
-        var expected: [String: String] = [:]
-        for cursor in saved.cursors where cursor.provider == .claude {
-            expected[cursor.path] = AgentUsageStore.namespace(
-                ClaudeMonitoredAccount.logRoot(for: cursor.path, scopes: readerClaudeRecordScopes))
-        }
-        var stale = Set<String>()
-        for entry in saved.store.records where entry.record.provider == .claude {
-            let prefix = AgentUsageStore.namespace(of: entry.key)
-            for source in entry.sources where expected[source].map({ $0 != prefix }) == true { stale.insert(source) }
-        }
-        return stale
+    /// The namespace a Claude log's responses are counted under. It is fixed
+    /// when the log is first read, or recovered from saved progress, so a
+    /// cumulative update read after its folder was relinked, in this launch
+    /// or between launches, updates the response it continues.
+    private func claudeNamespace(for path: String) -> String {
+        if let namespace = readerClaudeNamespaces[path] { return namespace }
+        let namespace = AgentUsageStore.namespace(ClaudeMonitoredAccount.logRoot(for: path, scopes: readerClaudeRecordScopes))
+        readerClaudeNamespaces[path] = namespace
+        return namespace
     }
 
     private func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
@@ -395,6 +395,7 @@ final class AgentUsageService: ObservableObject {
             additionalClaudePlans.removeAll()
             store = AgentUsageStore()
             cursors.removeAll()
+            readerClaudeNamespaces = [:]
             refreshClaudeOwnership()
             // Prices first, so the first read is already priced.
             loadPrices()
@@ -406,16 +407,14 @@ final class AgentUsageService: ObservableObject {
             let files = AgentLogReader.discover(roots, since: horizon)
             // Resumes where the last launch stopped, among the logs there now.
             if let saved = AgentUsageArchive.load(), saved.providers == providers {
-                // Claude logs saved under another account's namespace, as after a
-                // projects folder was relinked between launches, are read again.
-                let logs = Set(files.map(\.path)).subtracting(claudeLogsOwnedElsewhere(in: saved))
-                guard let resumed = AgentUsageArchive.resume(saved, logs: logs, since: horizon, cursorRoot: cursorRoot,
+                guard let resumed = AgentUsageArchive.resume(saved, logs: Set(files.map(\.path)), since: horizon, cursorRoot: cursorRoot,
                                                             shouldContinue: { !cancellation.isCancelled }) else {
                     // Stopping here keeps the last complete checkpoint on disk.
                     readerSession = -1
                     return
                 }
                 (store, cursors) = (resumed.store, resumed.cursors)
+                readerClaudeNamespaces = store.claudeNamespaces(of: Set(cursors.keys))
                 // What the resume took back leaves the disk at the next save.
                 if resumed.unchanged { savedMark = progressMark }
             }
@@ -671,7 +670,7 @@ final class AgentUsageService: ObservableObject {
         cursors[path] = cursor
         let now = Date()
         var changed = false
-        let accountScope = provider == .claude ? ClaudeMonitoredAccount.logRoot(for: path, scopes: readerClaudeRecordScopes) : nil
+        let namespace = provider == .claude ? claudeNamespace(for: path) : ""
         let consume: (Data) -> Void = { [self] line in
             // Apply in log order while the chunk is alive instead of retaining
             // every parsed entry until a potentially multi-gigabyte file ends.
@@ -684,7 +683,7 @@ final class AgentUsageService: ObservableObject {
             let parent = isSubagent ? "\(path)#\(cursor.state.parentSession)"
                 : cursor.parent ?? cursor.codexParent(among: cursors)
             let finished = store.apply(entries, file: turnFile, provider: provider, tracksTurns: tracksTurns,
-                                       parent: parent, accountScope: accountScope, modified: cursor.modified, now: now)
+                                       parent: parent, namespace: namespace, modified: cursor.modified, now: now)
             finished.forEach(report)
         }
         if provider.reader.readsFullHistoryFirst && cursor.offset == 0 {
@@ -773,8 +772,8 @@ final class AgentUsageService: ObservableObject {
                 let roots = AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
                     additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled)
                 // Ownership can move while the watched folders stay the same.
-                let ownership = refreshClaudeOwnership()
-                if ownership || roots.filter(\.exists) != watchedRoots {
+                if refreshClaudeOwnership() { changed = true }
+                if roots.filter(\.exists) != watchedRoots {
                     changed = true
                     let cursorRoot = roots.first { $0.provider == .cursor }?.url
                     for file in AgentLogReader.discover(roots, since: now.addingTimeInterval(-Self.horizon)) {
@@ -831,7 +830,8 @@ final class AgentUsageService: ObservableObject {
                 claudePlans[account.id] = account.id == accounts.first?.id
                     ? claudePlan : additionalClaudePlans[account.id]?.plan
             }
-            plans[.claude] = AgentPlans.combined(accounts.map { claudePlans[$0.id] })
+            // One login reached through two folders pays for one plan.
+            plans[.claude] = AgentPlans.combined(accounts.filter { !readerClaudeAliases.contains($0.id) }.map { claudePlans[$0.id] })
         }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
@@ -941,7 +941,8 @@ final class AgentUsageService: ObservableObject {
         guard enabled.contains(.claude) else { return }
         let url = readerClaudeProfile.profileURL(home: home)
         let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let prices = AgentPricing.list.updated
+        // A corrected list can keep its date, so the whole list is compared.
+        let prices = AgentPricing.list
         guard modified != claudeProfileModified || prices != claudePlanPrices
                 || !readerClaudeProfile.isAvailable(home: home) else { return }
         claudeProfileModified = modified
@@ -970,8 +971,8 @@ final class AgentUsageService: ObservableObject {
     /// so `publish()` reads no `.claude.json` files from disk. Runs on `queue`.
     private func readAdditionalClaudePlans() {
         guard enabled.contains(.claude) else { return }
-        var kept: [String: (modified: Date?, prices: Date, plan: AgentPlan?)] = [:]
-        let prices = AgentPricing.list.updated
+        var kept: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
+        let prices = AgentPricing.list
         for account in readerClaudeAccounts.dropFirst() {
             let profile = account.profile
             let url = profile.profileURL(home: home)

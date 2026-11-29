@@ -384,6 +384,12 @@ enum ClaudeMultiAccountTests {
                      "decoding drops a repeated folder without reading the disk, and a linked copy owns no history")
         suite.expect(ClaudeMonitoredAccount.adding([duplicate.profile], to: accounts, home: home).issue == .duplicate,
                      "adding a config folder reached through a link is refused as a duplicate")
+        let aliasHost = AgentUsageReadTests.Host()
+        aliasHost.home = home
+        aliasHost.start(session: 13, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
+                        claudeProfile: linked[0].profile, claudeAccounts: linked)
+        suite.expect(aliasHost.readerClaudeAliases == [duplicate.id],
+                     "a saved folder that resolves to an earlier account's is that account, so its plan is not paid twice")
         let decoded = accounts
         suite.expect(personal.profile.read(home: home).identity?.account == "Personal"
                         && work.profile.read(home: home).identity?.account == "Work",
@@ -649,10 +655,14 @@ enum ClaudeMultiAccountTests {
         host.additionalClaudePlans[accounts[1].id] = (cached.modified, cached.prices, stale)
         host.readAdditionalClaudePlans()
         let kept = host.additionalClaudePlans[accounts[1].id]?.plan == stale
-        host.additionalClaudePlans[accounts[1].id] = (cached.modified, .distantPast, stale)
+        let current = AgentPricing.list
+        let corrected = AgentPriceList(updated: current.updated, claude: current.claude, codex: current.codex,
+                                       claudePlans: current.claudePlans, codexPlans: current.codexPlans,
+                                       webSearch: current.webSearch + 1, usOnlyMultiplier: current.usOnlyMultiplier)
+        host.additionalClaudePlans[accounts[1].id] = (cached.modified, corrected, stale)
         host.readAdditionalClaudePlans()
         suite.expect(kept && host.additionalClaudePlans[accounts[1].id]?.plan?.name == "Pro",
-                     "a cached plan is read again with a new price list, though its profile is unchanged")
+                     "a cached plan is read again with a price list corrected on the same day, though its profile is unchanged")
         let updated = Date().addingTimeInterval(5)
         try JSONSerialization.data(withJSONObject: [
             "oauthAccount": ["accountUuid": "team", "organizationType": "claude_max"]
@@ -706,10 +716,11 @@ enum ClaudeMultiAccountTests {
                         && resumeHost.readerClaudeRecordScopes[afterRoot] != nil
                         && resumedTokens == 7,
                      "resuming after a projects symlink retarget rebuilds account scopes and attributes newly discovered logs")
-        let oldRoot = AgentLogRoot.canonical(targetA.deletingLastPathComponent()).path + "/"
-        suite.expect(!resumeHost.cursors.keys.contains { $0.hasPrefix(oldRoot) }
-                        && resumeHost.store.records.filter { $0.provider == .claude }.map(\.tokens.total).reduce(0, +) == 7,
-                     "a log under the old target that keeps growing is no longer polled or counted after the retarget")
+        let oldPath = AgentLogRoot.canonical(targetA.deletingLastPathComponent()).path + "/project/old.jsonl"
+        resumeHost.read(oldPath, provider: .claude)
+        let continued = resumeHost.store.records.filter { $0.session == "old" }
+        suite.expect(continued.count == 1 && continued.first?.tokens.input == 30,
+                     "a log left under the old target that keeps growing updates the response it already counted")
     }
 
     /// Ownership can move while the watched folders stay the same, and saved
@@ -719,8 +730,8 @@ enum ClaudeMultiAccountTests {
         let isolated = home.appending(path: "ownership-changes", directoryHint: .isDirectory)
         let historyA = isolated.appending(path: "history-a", directoryHint: .isDirectory)
         let historyB = isolated.appending(path: "history-b", directoryHint: .isDirectory)
-        func line(_ id: String) -> Data {
-            Data((#"{"type":"assistant","timestamp":\#(Date().timeIntervalSince1970),"sessionId":"\#(id)","requestId":"\#(id)","message":{"id":"\#(id)","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":4,"output_tokens":1}}}"# + "\n").utf8)
+        func line(_ id: String, input: Int = 4) -> Data {
+            Data((#"{"type":"assistant","timestamp":\#(Date().timeIntervalSince1970),"sessionId":"\#(id)","requestId":"\#(id)","message":{"id":"\#(id)","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":\#(input),"output_tokens":1}}}"# + "\n").utf8)
         }
         for (history, id) in [(historyA, "a"), (historyB, "b")] {
             try manager.createDirectory(at: history.appending(path: "project"), withIntermediateDirectories: true)
@@ -750,12 +761,11 @@ enum ClaudeMultiAccountTests {
         try manager.removeItem(at: middleProjects)
         try manager.createSymbolicLink(at: middleProjects, withDestinationURL: historyA)
         let moved = host.refreshClaudeOwnership()
-        suite.expect(moved && host.readerClaudeScopes[rootB] == owner(accounts[2])
-                        && !host.cursors.values.contains { $0.provider == .claude }
+        suite.expect(moved && host.readerClaudeScopes[rootB] == owner(accounts[2]) && host.store.records.count == 2
                         && AgentLogRoot.all(home: isolated, claudeProfile: accounts[0].profile,
                             additionalClaudeProfiles: accounts.dropFirst().map(\.profile), providers: [.claude])
                             .filter(\.exists) == watched,
-                     "ownership that moves while the watched folders stay the same is noticed and its logs are read again")
+                     "ownership that moves while the watched folders stay the same is noticed, keeping what was counted")
 
         // The default login groups both of its folders under the one that sorts first.
         let legacy = isolated.appending(path: "legacy", directoryHint: .isDirectory)
@@ -776,17 +786,22 @@ enum ClaudeMultiAccountTests {
                      claudeProfile: single[0].profile, claudeAccounts: single)
         let saved = AgentUsageReadProductionArchive.Contents(providers: [.claude], store: before.store.saved,
                                                              cursors: before.cursors.values.map(\.saved))
-        let unchanged = before.claudeLogsOwnedElsewhere(in: saved).isEmpty
         try manager.removeItem(at: link)
         try manager.createSymbolicLink(at: link, withDestinationURL: late)
+        let legacyLog = AgentLogRoot.canonical(defaults).appending(path: "project/legacy.jsonl")
+        let handle = try FileHandle(forWritingTo: legacyLog)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: line("legacy", input: 40))
+        try handle.close()
+        AgentUsageReadTests.AgentUsageArchive.stored = saved
+        defer { AgentUsageReadTests.AgentUsageArchive.stored = nil }
         let after = AgentUsageReadTests.Host()
         after.home = legacy
         after.start(session: 12, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
                     claudeProfile: single[0].profile, claudeAccounts: single)
-        let legacyLog = AgentLogRoot.canonical(defaults).appending(path: "project/legacy.jsonl").path
-        suite.expect(unchanged && saved.store.records.count == 1
-                        && after.claudeLogsOwnedElsewhere(in: saved) == [legacyLog],
-                     "saved progress counted under a namespace that moved between launches is read again")
+        let resumed = after.store.records.filter { $0.session == "legacy" }
+        suite.expect(saved.store.records.count == 1 && resumed.count == 1 && resumed.first?.tokens.input == 40,
+                     "a response saved before its folder's namespace moved between launches is updated, not counted again")
     }
 
     /// A Codex-only session never waits on a configured Claude folder, at

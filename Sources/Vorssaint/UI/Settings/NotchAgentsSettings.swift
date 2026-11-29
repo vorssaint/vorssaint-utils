@@ -29,6 +29,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
+    @State private var rootsRequest = 0
     @State private var claudeApp: URL?
     /// Read from the file while the section is off and the service is idle.
     @State private var claudeAppFileCheck: Date?
@@ -273,11 +274,14 @@ struct NotchAgentsSettingsControls: View {
     /// and off the main thread: a configured folder can sit on a slow disk.
     private func findRoots() {
         let accounts = ClaudeMonitoredAccount.configured()
+        rootsRequest += 1
+        let request = rootsRequest
         DispatchQueue.global(qos: .utility).async {
             let found = AgentLogRoot.all(claudeProfile: accounts[0].profile,
                 additionalClaudeProfiles: accounts.dropFirst().map(\.profile)).filter(\.exists).map(\.provider)
             let result = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
-            DispatchQueue.main.async { roots = result }
+            // A slower, older scan never replaces a newer one.
+            DispatchQueue.main.async { if request == rootsRequest { roots = result } }
         }
     }
 

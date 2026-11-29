@@ -149,13 +149,25 @@ final class AgentUsageStore {
         return String(prefix)
     }
 
+    /// The namespace each of `files` counted its Claude responses under.
+    func claudeNamespaces(of files: Set<String>) -> [String: String] {
+        var namespaces: [String: String] = [:]
+        for (key, position) in index where records[position].provider == .claude {
+            for source in sources[position] where files.contains(source) && namespaces[source] == nil {
+                namespaces[source] = Self.namespace(of: key)
+            }
+        }
+        return namespaces
+    }
+
     /// Applies one file's entries and returns the turns they finished.
     /// `parent` is the log whose turn a subagent's responses count toward.
     @discardableResult
     func apply(_ entries: [AgentLogEntry], file: String, provider: AgentProvider,
-               tracksTurns: Bool, parent: String? = nil, accountScope: String? = nil, modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
+               tracksTurns: Bool, parent: String? = nil, accountScope: String? = nil, namespace: String? = nil,
+               modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
         var events: [AgentUsageEvent] = []
-        let prefix = Self.namespace(accountScope)
+        let prefix = namespace ?? Self.namespace(accountScope)
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
