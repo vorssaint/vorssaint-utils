@@ -318,7 +318,7 @@ enum AntigravityAgentTests {
                         && restoredChild?.state.antigravitySubagent == true
                         && restoredChild?.state.antigravityParent == parentID
                         && restoredChild?.tracksTurns == false,
-                     "archive format 8 preserves Antigravity subagent flag and parent UUID across launches")
+                     "the archive preserves Antigravity subagent flag and parent UUID across launches")
         _ = cursors.removeValue(forKey: childPath)
     }
 
