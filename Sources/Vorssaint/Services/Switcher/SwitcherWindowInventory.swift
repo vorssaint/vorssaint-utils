@@ -373,6 +373,7 @@ final class SwitcherWindowInventory {
             return
         case .destroyed(let id):
             WindowUseTracker.shared.recordDestroyedWindow(id)
+            discardFocusBurst(id)
             for source in groupedSources.values where source.observedWindowID == id { source.observedWindowID = nil }
             onRemoval?(.window(id))
             windowID = id
@@ -424,6 +425,18 @@ final class SwitcherWindowInventory {
         scheduleFocusBurstFlush()
     }
 
+    /// A window can close before its burst settles. Forget it here, or the
+    /// delayed resolution would record an ID the tracker has already dropped.
+    private func discardFocusBurst(_ windowID: CGWindowID) {
+        guard focusBurst.pid != nil else { return }
+        focusBurst.discard(windowID)
+        guard focusBurst.isEmpty else { return }
+        focusBurstWork?.cancel()
+        focusBurstWork = nil
+        focusBurstGeneration &+= 1
+        focusBurst.reset()
+    }
+
     private func scheduleFocusBurstFlush() {
         focusBurstWork?.cancel()
         focusBurstGeneration &+= 1
@@ -442,8 +455,15 @@ final class SwitcherWindowInventory {
         focusBurstWork?.cancel()
         focusBurstWork = nil
         focusBurstGeneration &+= 1
-        guard let pid = focusBurst.pid,
-              let windowID = focusBurst.resolve(frontToBack: WindowUseTracker.frontToBack().windows) else { return }
+        guard let pid = focusBurst.pid else { return }
+        // A raised window can sit above the key window without taking keyboard
+        // focus, so the focus Accessibility already observed on the tracker's
+        // watcher is better evidence than the window server's order. The order
+        // remains the fallback while Accessibility has no answer.
+        let observed = WindowUseTracker.shared.frontAppFocus(for: pid).latest
+        let confirmedFocus = observed?.wasObserved == true ? observed?.windowID : nil
+        guard let windowID = focusBurst.resolve(frontToBack: WindowUseTracker.frontToBack().windows,
+                                                confirmedFocus: confirmedFocus) else { return }
         WindowUseTracker.shared.recordObservedFocus(windowID: windowID, pid: pid)
     }
 
@@ -487,6 +507,7 @@ final class SwitcherWindowInventory {
             if let windowID = item.windowID {
                 destroyedDuringRefresh.insert(windowID)
                 remembered.observedWindowIDs.remove(windowID)
+                discardFocusBurst(windowID)
             }
         }
         for affectedPID in affectedPIDs { invalidate(pid: affectedPID) }

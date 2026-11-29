@@ -32,12 +32,24 @@ struct SwitcherFocusBurst {
         candidates.append(windowID)
     }
 
-    /// The window the burst left in focus: the candidate closest to the front in
-    /// the window server's order, or the first one announced when none of them
-    /// is listed. Empties the burst.
-    mutating func resolve(frontToBack: [CGWindowID]) -> CGWindowID? {
+    /// Drops an announced window that no longer exists. A focused window can
+    /// close during the settle interval; resolving it after the destruction
+    /// handler has already removed it would put a destroyed ID back into the
+    /// use history.
+    mutating func discard(_ windowID: CGWindowID) {
+        candidates.removeAll { $0 == windowID }
+    }
+
+    /// The window the burst left in focus: an already confirmed focus among the
+    /// candidates, otherwise the candidate closest to the front in the window
+    /// server's order, or the first one announced when none of them is listed.
+    /// A window can be raised above the key window without taking keyboard
+    /// focus, so the confirmed observation wins over that order. Empties the
+    /// burst.
+    mutating func resolve(frontToBack: [CGWindowID], confirmedFocus: CGWindowID? = nil) -> CGWindowID? {
         guard let first = candidates.first else { return nil }
         defer { reset() }
+        if let confirmedFocus, candidates.contains(confirmedFocus) { return confirmedFocus }
         for windowID in frontToBack where candidates.contains(windowID) { return windowID }
         return first
     }

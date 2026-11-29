@@ -28,10 +28,30 @@ enum SwitcherFocusBurstTests {
             suite.expect(raisedBehind.resolve(frontToBack: [32, 31, 33]) == 32,
                          "the window the window server puts in front wins over the first announcement")
 
+            var confirmedFocus = SwitcherFocusBurst()
+            for id: CGWindowID in [21, 22, 23] { confirmedFocus.add(id, pid: 575) }
+            suite.expect(confirmedFocus.resolve(frontToBack: [22, 21, 23], confirmedFocus: 21) == 21,
+                         "an accessibility-confirmed focus wins over a window raised above it")
+            var unconfirmedOutside = SwitcherFocusBurst()
+            for id: CGWindowID in [31, 32] { unconfirmedOutside.add(id, pid: 576) }
+            suite.expect(unconfirmedOutside.resolve(frontToBack: [32, 31], confirmedFocus: 30) == 32,
+                         "a confirmed window outside the burst does not replace its candidates")
+
             var repeated = SwitcherFocusBurst()
             for id: CGWindowID in [21, 22, 23, 21] { repeated.add(id, pid: 500) }
             suite.expect(repeated.resolve(frontToBack: [23, 21, 22]) == 23,
                          "a repeated announcement neither duplicates nor reorders the candidates")
+
+            var closedDuringSettle = SwitcherFocusBurst()
+            for id: CGWindowID in [91, 92] { closedDuringSettle.add(id, pid: 1000) }
+            closedDuringSettle.discard(91)
+            suite.expect(closedDuringSettle.resolve(frontToBack: [90], confirmedFocus: 91) == 92,
+                         "a candidate destroyed before the settle is not resolved back into the history")
+            var allClosed = SwitcherFocusBurst()
+            allClosed.add(93, pid: 1000)
+            allClosed.discard(93)
+            suite.expect(allClosed.resolve(frontToBack: []) == nil,
+                         "a burst whose only candidate was destroyed promotes nothing")
 
             var unlisted = SwitcherFocusBurst()
             for id: CGWindowID in [41, 42] { unlisted.add(id, pid: 600) }
