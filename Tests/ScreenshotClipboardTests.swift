@@ -95,6 +95,19 @@ enum ScreenshotClipboardTests {
                     suite.expect(false, "the edited screenshot encodes as PNG")
                     continue
                 }
+                let savedPNG = ScreenshotImageFile(data: Data("saved png bytes".utf8), format: .png)
+                let fromSavedPNG = Editor.clipboardPayload(for: savedPNG, from: export)
+                suite.expect(fromSavedPNG.png == savedPNG.data && fromSavedPNG.tiff == payload.tiff,
+                             "a PNG save copies the bytes it wrote and still adds the TIFF")
+                if let jpeg = ScreenshotImageFile.encode(export, preferredFormat: .jpeg),
+                   jpeg.format == .jpeg {
+                    let fromJPEG = Editor.clipboardPayload(for: jpeg, from: export)
+                    suite.expect(fromJPEG.png == png && fromJPEG.tiff == payload.tiff,
+                                 "a JPEG save copies a PNG of the export instead of the JPEG bytes")
+                } else {
+                    suite.expect(false, "the edited screenshot saves as JPEG at \(scale)x")
+                }
+
                 let url = folder.appendingPathComponent("Edited-\(Int(scale)).png")
                 try png.write(to: url)
 
