@@ -175,8 +175,9 @@ final class MissionControlActionsService {
             eventState.pendingKeys = [:]
             return result
         }
+        // Held shortcut keys are dropped, not replayed: teardown usually means Mission
+        // Control is gone, and a replay would reach the app that is frontmost now.
         replayIfStillHeld(pending.0, button: pending.1, proxy: nil, point: nil)
-        replayKeysIfStillHeld(pending.2)
         let (port, source) = lifecycleLock.withLock { () -> (CFMachPort?, CFRunLoopSource?) in
             let result = (tap, runLoopSource)
             tap = nil
@@ -592,7 +593,7 @@ final class MissionControlActionsService {
         switch result.0 {
         case .revalidate(let pending):
             guard let down = result.1 else { return Unmanaged.passUnretained(event) }
-            revalidate(pending, replayEvents: [down, up])
+            revalidate(pending, replayEvents: [down, up], inputKind: .pointer)
             return nil
         case .replayPairNoAction:
             replayPair(result.1, up)
@@ -610,9 +611,10 @@ final class MissionControlActionsService {
             guard let pending else { return Unmanaged.passUnretained(event) }
             if ProcessInfo.processInfo.systemUptime - pending.startedAt
                 > MissionControlPointerGesture.maximumHoldDuration {
-                replayPair(pending.down, up)
+                replayKeyboardIfMissionControlOpen([pending.down, up])
             } else {
-                revalidate(pending.pendingAction, replayEvents: [pending.down, up])
+                revalidate(pending.pendingAction, replayEvents: [pending.down, up],
+                           inputKind: .keyboard)
             }
             return nil
         }
@@ -651,7 +653,6 @@ final class MissionControlActionsService {
             return result
         }
         replayIfStillHeld(pending.0, button: pending.1, proxy: proxy, point: nil)
-        replayKeysIfStillHeld(pending.2)
         let (heldTap, shouldRun) = (
             lifecycleLock.withLock { tap },
             stateLock.withLock {
@@ -715,7 +716,8 @@ final class MissionControlActionsService {
     }
 
     private func revalidate(_ pending: MissionControlPendingAction,
-                            replayEvents: [CGEvent]) {
+                            replayEvents: [CGEvent],
+                            inputKind: MissionControlRevalidationInputKind) {
         let generation = stateLock.withLock { snapshotGeneration }
         snapshotQueue.async { [weak self] in
             guard let self else { return }
@@ -736,12 +738,45 @@ final class MissionControlActionsService {
                 } && AXIsProcessTrusted()
                     && SessionActivity.shared.isActive
                     && !self.stageManagerEnabled()
-                guard runtimeStillValid, decision == .perform,
-                      self.perform(pending) else {
-                    self.replay(replayEvents)
-                    return
+                // Sampled now, on the main queue, not on the worker: Mission Control may
+                // have closed while this revalidation was queued.
+                let missionControlStillOpen = inputKind == .pointer
+                    || self.missionControlIsOpen()
+                switch MissionControlRevalidationSupport.outcome(
+                    decision: decision,
+                    inputKind: inputKind,
+                    runtimeStillValid: runtimeStillValid,
+                    missionControlStillOpen: missionControlStillOpen
+                ) {
+                case .perform:
+                    if !self.perform(pending) { self.replayChecked(replayEvents, inputKind) }
+                case .replayEvents:
+                    self.replayChecked(replayEvents, inputKind)
+                case .cancel:
+                    break
                 }
             }
+        }
+    }
+
+    private func missionControlIsOpen() -> Bool {
+        guard let windowManagerPID = currentWindowManagerPID() else { return false }
+        return MissionControlActionsSupport.cgWindowSignaturePresent(
+            in: copyWindows(windowManagerPID: windowManagerPID)
+        )
+    }
+
+    private func replayChecked(_ events: [CGEvent], _ inputKind: MissionControlRevalidationInputKind) {
+        MissionControlReplayGate(
+            missionControlIsOpen: { [weak self] in self?.missionControlIsOpen() ?? false },
+            post: { [weak self] in self?.replay($0) }
+        ).deliver(events, inputKind: inputKind)
+    }
+
+    /// Entry point for keyboard events that skip revalidation (held too long).
+    private func replayKeyboardIfMissionControlOpen(_ events: [CGEvent]) {
+        DispatchQueue.main.async { [weak self] in
+            self?.replayChecked(events, .keyboard)
         }
     }
 
@@ -815,14 +850,6 @@ final class MissionControlActionsService {
         let cgButton: CGMouseButton = button == .right ? .right : .center
         guard CGEventSource.buttonState(.combinedSessionState, button: cgButton) else { return }
         replay(event, proxy: proxy, point: point)
-    }
-
-    private func replayKeysIfStillHeld(_ pending: [Int64: PendingKey]) {
-        for (rawKeyCode, key) in pending {
-            guard let keyCode = CGKeyCode(exactly: rawKeyCode),
-                  CGEventSource.keyState(.combinedSessionState, key: keyCode) else { continue }
-            replay(key.down, proxy: nil, point: nil)
-        }
     }
 
     private func replay(_ event: CGEvent?, proxy: CGEventTapProxy?, point: CGPoint?) {

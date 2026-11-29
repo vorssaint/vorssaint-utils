@@ -296,6 +296,68 @@ enum MissionControlActionsTests {
             original: pendingQuit, freshTarget: fresh, ownPID: 1101) == .replayEvents,
                      "revalidation never targets the running Vorssaint process")
 
+        let kinds: [MissionControlRevalidationInputKind] = [.pointer, .keyboard]
+        let decisions: [MissionControlRevalidationDecision] = [.perform, .replayEvents]
+        suite.expect(decisions.allSatisfy { decision in
+            [true, false].allSatisfy { runtimeValid in
+                MissionControlRevalidationSupport.outcome(
+                    decision: decision, inputKind: .keyboard,
+                    runtimeStillValid: runtimeValid, missionControlStillOpen: false
+                ) == .cancel
+            }
+        }, "a keyboard shortcut whose Mission Control context ended is cancelled, never replayed to the app behind it")
+        suite.expect(decisions.allSatisfy { decision in
+            [true, false].allSatisfy { runtimeValid in
+                MissionControlRevalidationSupport.outcome(
+                    decision: decision, inputKind: .keyboard,
+                    runtimeStillValid: runtimeValid, missionControlStillOpen: true
+                ) != .cancel
+            }
+        }, "a keyboard shortcut inside a live Mission Control session is never cancelled")
+        suite.expect(decisions.allSatisfy { decision in
+            [true, false].allSatisfy { runtimeValid in
+                [true, false].allSatisfy { open in
+                    MissionControlRevalidationSupport.outcome(
+                        decision: decision, inputKind: .pointer,
+                        runtimeStillValid: runtimeValid, missionControlStillOpen: open
+                    ) != .cancel
+                }
+            }
+        }, "pointer input keeps its existing replay behaviour")
+        suite.expect(kinds.allSatisfy { kind in
+            MissionControlRevalidationSupport.outcome(
+                decision: .perform, inputKind: kind,
+                runtimeStillValid: true, missionControlStillOpen: true) == .perform
+                && MissionControlRevalidationSupport.outcome(
+                    decision: .replayEvents, inputKind: kind,
+                    runtimeStillValid: true, missionControlStillOpen: true) == .replayEvents
+                && MissionControlRevalidationSupport.outcome(
+                    decision: .perform, inputKind: kind,
+                    runtimeStillValid: false, missionControlStillOpen: true) == .replayEvents
+        }, "inside Mission Control, a valid match performs and anything else still replays")
+
+        // ⌘Q / ⌘W are intercepted, Mission Control exits while revalidation is pending,
+        // then the completion runs: the app behind it must receive no replay.
+        let commandQ = CGEvent(keyboardEventSource: nil, virtualKey: 12, keyDown: true)
+        let commandW = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: true)
+        let keyEvents = [commandQ, commandW].compactMap { $0 }
+        var missionControlOpen = true
+        var posted: [Int] = []
+        let gate = MissionControlReplayGate(
+            missionControlIsOpen: { missionControlOpen },
+            post: { posted.append($0.count) }
+        )
+        missionControlOpen = false
+        suite.expect(!gate.deliver(keyEvents, inputKind: .keyboard) && posted.isEmpty,
+                     "after Mission Control exits, pending ⌘Q and ⌘W are not replayed to the frontmost app")
+        suite.expect(gate.deliver(keyEvents, inputKind: .pointer) && posted == [keyEvents.count],
+                     "pointer replay is unchanged by the keyboard gate")
+        missionControlOpen = true
+        posted = []
+        suite.expect(gate.deliver(keyEvents, inputKind: .keyboard) && posted == [keyEvents.count],
+                     "while Mission Control is still open, a keyboard replay is delivered")
+        suite.expect(keyEvents.count == 2, "the keyboard events used by the gate tests were created")
+
         let preferenceKeys: Set<String> = [
             DefaultsKey.missionControlActionsEnabled,
             DefaultsKey.missionControlRightClickAction,
