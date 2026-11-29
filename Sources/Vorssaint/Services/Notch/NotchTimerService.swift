@@ -65,10 +65,15 @@ final class NotchTimerService: ObservableObject {
         let phase = session.phase
         let wasCompleted = session.completed
         guard session.skip(at: now) else { return }
+        // Only a skip that handed over to another phase greets it. The final
+        // focus leaves the timer finished, so the completion reaction keeps
+        // the notice's celebration instead of a ready the island would play
+        // in its place once it closes.
+        let startedNextPhase = session.isRunning
         alert.stop()
         if !wasCompleted { announceFinished(phase: phase) }
         scheduleCompletion()
-        NotchService.shared.reactMascot(.ready)
+        if startedNextPhase { NotchService.shared.reactMascot(.ready) }
     }
 
     func cancel() {

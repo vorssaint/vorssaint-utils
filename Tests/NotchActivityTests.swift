@@ -12,6 +12,7 @@ enum NotchActivityTests {
         lowBatteryContracts(suite)
         pomodoroContracts(suite)
         skipContracts(suite)
+        serviceSkipContracts(suite)
         stopwatchContracts(suite)
         modePickerContracts(suite)
         rulerContracts(suite)
@@ -497,6 +498,82 @@ enum NotchActivityTests {
                "a natural end counts the focus once")
         suite.expect(natural.skip(at: 700) && natural.phase == .shortBreak && natural.completedFocuses == 1,
                "skipping an already finished phase starts the next without counting it again")
+    }
+
+    /// What the island was told to show when a timer phase ends. Recording it
+    /// here lets the service's own ending paths run without a window or a
+    /// companion, and compares a skip against the natural end it mirrors.
+    final class NotchService {
+        static var shared = NotchService()
+        var notices: [NotchNotice] = []
+        var reactions: [NotchMascotReaction] = []
+        func endMascotCountdown(retreating: Bool) {}
+        @discardableResult
+        func show(_ notice: NotchNotice) -> Bool {
+            notices.append(notice)
+            return true
+        }
+        func reactMascot(_ reaction: NotchMascotReaction) { reactions.append(reaction) }
+    }
+
+    /// The service's own state with a clock the contract can move and an
+    /// alarm that stays quiet.
+    class TimerSkipState {
+        var session = NotchTimerSession()
+        var now: TimeInterval = 0
+        var suspended = false
+        let alert = NotchTimerAlert(sound: {}, stopSound: {})
+    }
+
+    /// A skip that ends the cycle keeps the completion reaction a natural end
+    /// gives: no phase started, so none is greeted with the starting nod.
+    private static func serviceSkipContracts(_ suite: TestSuite) {
+        let defaults = UserDefaults.standard
+        let keys = [DefaultsKey.notchEnabled, AppFeature.notch.availabilityKey,
+                    AppFeature.notchTimer.availabilityKey, DefaultsKey.notchTimerEnabled]
+        let saved = keys.map { ($0, defaults.object(forKey: $0)) }
+        defer {
+            for (key, value) in saved {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+            NotchService.shared = NotchService()
+        }
+        for key in keys { defaults.set(true, forKey: key) }
+        suite.expect(NotchTimerSupport.isEnabled(), "these contracts run with the timer enabled")
+
+        let finalFocus = NotchPomodoroConfiguration(focusMinutes: 10, shortBreakMinutes: 2,
+                                                    longBreakMinutes: 7, longBreakInterval: 2, totalSessions: 1)
+        let natural = TimerSkipService()
+        natural.session.start(mode: .pomodoro, minutes: 1, now: 0, configuration: finalFocus)
+        natural.now = natural.session.deadline! + 1
+        natural.finishIfDue()
+        let naturalNotices = NotchService.shared.notices
+        let naturalReactions = NotchService.shared.reactions
+        suite.expect(natural.session.cycleFinished && naturalReactions == [.celebrate],
+                     "a natural end of the last focus celebrates the finished cycle")
+
+        NotchService.shared = NotchService()
+        let skipped = TimerSkipService()
+        skipped.session.start(mode: .pomodoro, minutes: 1, now: 0, configuration: finalFocus)
+        skipped.now = 30
+        skipped.skip()
+        suite.expect(skipped.session.completed && skipped.session.cycleFinished,
+                     "skipping the last focus ends the cycle instead of starting a break")
+        suite.expect(NotchService.shared.notices == naturalNotices
+                     && NotchService.shared.reactions == naturalReactions,
+                     "skipping the last focus shows the same notice and completion reaction as a natural end")
+
+        let twoFocuses = NotchPomodoroConfiguration(focusMinutes: 10, shortBreakMinutes: 2,
+                                                    longBreakMinutes: 7, longBreakInterval: 2, totalSessions: 2)
+        NotchService.shared = NotchService()
+        let handedOver = TimerSkipService()
+        handedOver.session.start(mode: .pomodoro, minutes: 1, now: 0, configuration: twoFocuses)
+        handedOver.now = 30
+        handedOver.skip()
+        suite.expect(handedOver.session.isRunning && handedOver.session.phase == .shortBreak,
+                     "an earlier focus still hands over to its break")
+        suite.expect(NotchService.shared.reactions == [.celebrate, .ready],
+                     "a skip that starts another phase still greets it with the starting nod")
     }
 
     private static func stopwatchContracts(_ suite: TestSuite) {
