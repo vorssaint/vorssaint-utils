@@ -952,7 +952,7 @@ final class AgentUsageService: ObservableObject {
     private func readClaudePlan() {
         guard enabled.contains(.claude) else { return }
         let url = readerClaudeProfile.profileURL(home: home)
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let modified = (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate
         // A corrected list can keep its date, so the whole list is compared.
         let prices = AgentPricing.list
         guard modified != claudeProfileModified || prices != claudePlanPrices
@@ -988,9 +988,12 @@ final class AgentUsageService: ObservableObject {
         for account in readerClaudeAccounts.dropFirst() {
             let profile = account.profile
             let url = profile.profileURL(home: home)
+            let observed = ProcessInfo.processInfo.systemUptime
             let readable = profile.isAvailable(home: home) && FileManager.default.isReadableFile(atPath: url.path)
+            // The inode change time moves on every write or rename, even for
+            // a restored file that keeps the cached content date.
             let modified = readable
-                ? (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                ? (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate
                 : nil
             if readable, let modified, let cached = additionalClaudePlans[account.id], cached.modified == modified,
                cached.prices == prices {
@@ -999,7 +1002,7 @@ final class AgentUsageService: ObservableObject {
             }
             let reading = readable ? profile.read(home: home) : nil
             kept[account.id] = (modified: modified, prices: prices, plan: reading?.plan,
-                                 login: .init(identity: reading?.identity, modified: reading?.modified ?? Date()))
+                                login: .init(identity: reading?.identity, observed: reading?.observed ?? observed))
         }
         additionalClaudePlans = kept
     }

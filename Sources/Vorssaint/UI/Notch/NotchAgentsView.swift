@@ -64,9 +64,11 @@ struct NotchAgentsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if providers.isEmpty {
-                NotchEmptyView(symbol: "sparkles", message: text.empty)
+                // A chosen Claude account can leave nothing to show; its menu
+                // stays so the page can go back to every account.
+                NotchEmptyView(symbol: "sparkles", message: text.empty).notchBand(leading: { accountMenuIfListed })
             } else if rows.isEmpty {
-                NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards)
+                NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards).notchBand(leading: { accountMenuIfListed })
             } else {
                 let rows = rows
                 TimelineView(.periodic(from: .now, by: 15)) { context in
@@ -81,7 +83,7 @@ struct NotchAgentsView: View {
                 // top row, beside the camera, while any of them shows.
                 .notchBand(leading: {
                     HStack(spacing: 8) {
-                        if claude, usage.claudeAccounts.count > 1 { accountMenu }
+                        accountMenuIfListed
                         if rows.joined().contains(where: { $0.card.followsPeriod }) { periodMenu }
                     }
                 })
@@ -100,6 +102,10 @@ struct NotchAgentsView: View {
             accounts.pageDidDisappear()
             claudeLimits.pageDidDisappear()
         }
+    }
+
+    @ViewBuilder private var accountMenuIfListed: some View {
+        if claude, usage.claudeAccounts.count > 1 { accountMenu }
     }
 
     private var accountMenu: some View {

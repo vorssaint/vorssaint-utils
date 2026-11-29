@@ -12,31 +12,31 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
     var folder: String?
     var plan: AgentPlan?
     var identity: ClaudeAccountProfile.Identity?
-    /// When the profile `identity` came from last changed, so an older
-    /// sighting of the folder's login never replaces a newer one.
-    var identityModified: Date?
+    /// When the profile `identity` came from was read (`Reading.observed`),
+    /// so an older sighting of the folder's login never replaces a newer one.
+    var identityObserved: TimeInterval?
     var failure: AgentClaudeServer.Failure?
     var checking = false
     var attempted: Date?
     var failures = 0
     var id: String { account.id }
 
-    /// A login seen in an account's profile, dated like `Reading.modified`.
+    /// A login seen in an account's profile, dated like `Reading.observed`.
     struct Login: Equatable {
         var identity: ClaudeAccountProfile.Identity?
-        var modified: Date
+        var observed: TimeInterval
     }
 
-    /// Whether a profile reading dated `modified` is at least as new as the
-    /// login shown.
-    func accepts(_ modified: Date) -> Bool {
-        identityModified.map { modified >= $0 } ?? true
+    /// Whether a profile reading taken at `observed` is at least as new as
+    /// the login shown.
+    func accepts(_ observed: TimeInterval) -> Bool {
+        identityObserved.map { observed >= $0 } ?? true
     }
 
     /// Shows a newer sighting's login. Returns true when it is another
     /// login, whose allowance the previous one's reading no longer shows.
-    mutating func adopt(_ identity: ClaudeAccountProfile.Identity?, modified: Date) -> Bool {
-        identityModified = modified
+    mutating func adopt(_ identity: ClaudeAccountProfile.Identity?, observed: TimeInterval) -> Bool {
+        identityObserved = observed
         guard self.identity != identity else { return false }
         self.identity = identity
         limits = nil
@@ -54,7 +54,7 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
         var readings: [String: AgentLimits] = [:]
         if let primary, let limits, let key = keys[primary.id] { readings[key] = limits }
         for state in additional {
-            if let login = logins[state.id], login.identity != state.identity, state.accepts(login.modified) { continue }
+            if let login = logins[state.id], login.identity != state.identity, state.accepts(login.observed) { continue }
             if let limits = state.limits, let key = keys[state.id], state.folder == key { readings[key] = limits }
         }
         return readings
@@ -81,6 +81,8 @@ final class ClaudeProfileLimitsService: ObservableObject {
     struct Check {
         var metadata: ClaudeAccountProfile.Reading
         var result: Result<AgentClaudeServer.Summary, AgentClaudeServer.Failure>
+        /// The profile named another login when the check started.
+        var switched = false
     }
     typealias Reader = (ClaudeAccountProfile, AgentClaudeServer.Request) -> Check
     static let shared = ClaudeProfileLimitsService()
@@ -159,8 +161,8 @@ final class ClaudeProfileLimitsService: ObservableObject {
     /// check shows the new login at once and reads its allowance itself.
     func loginChanged(to login: ClaudeProfileLimitsState.Login, for id: String) {
         guard profiled.contains(id), let index = states.firstIndex(where: { $0.id == id }),
-              states[index].accepts(login.modified),
-              states[index].adopt(login.identity, modified: login.modified),
+              states[index].accepts(login.observed),
+              states[index].adopt(login.identity, observed: login.observed),
               !states[index].checking else { return }
         states[index].failure = nil
         states[index].failures = 0
@@ -201,9 +203,9 @@ final class ClaudeProfileLimitsService: ObservableObject {
                           self.profileRequest[id] == requests[id],
                           self.metadataVersion[id, default: 0] == versions[id] else { continue }
                     self.profiled.insert(id)
-                    guard self.states[index].accepts(reading.modified) else { continue }
+                    guard self.states[index].accepts(reading.observed) else { continue }
                     self.states[index].plan = reading.plan
-                    if self.states[index].adopt(reading.identity, modified: reading.modified) {
+                    if self.states[index].adopt(reading.identity, observed: reading.observed) {
                         self.states[index].failure = nil
                         self.states[index].failures = 0
                         self.states[index].attempted = nil
@@ -284,13 +286,14 @@ final class ClaudeProfileLimitsService: ObservableObject {
                     self.profiled.insert(next.id)
                     var state = self.states[index]
                     state.checking = false
-                    // Someone signed in again in the folder while this ran,
-                    // and another reading has already shown it.
-                    let superseded = !state.accepts(check.metadata.modified)
-                    if !superseded {
-                        _ = state.adopt(check.metadata.identity, modified: check.metadata.modified)
+                    let current = state.accepts(check.metadata.observed)
+                    if current {
+                        _ = state.adopt(check.metadata.identity, observed: check.metadata.observed)
                         state.plan = check.metadata.plan
                     }
+                    // Someone signed in again in the folder while this ran:
+                    // a failure, too, belongs to the previous login.
+                    let superseded = !current || check.switched
                     switch check.result {
                     case .success(let reading) where reading.identity == state.identity:
                         state.limits = reading.limits
@@ -344,12 +347,14 @@ final class ClaudeProfileLimitsService: ObservableObject {
 
     private static func read(_ profile: ClaudeAccountProfile, _ request: AgentClaudeServer.Request) -> Check {
         let home = FileManager.default.homeDirectoryForCurrentUser
+        let started = profile.read(home: home).identity
         let result: Result<AgentClaudeServer.Summary, AgentClaudeServer.Failure>
         if let executable = AgentClaudeServer.executable(home: home, searchPath: ProcessInfo.processInfo.environment["PATH"]) {
             var environment = AgentCodexServer.environment(for: executable, searchPath: nil)
             environment["PATH"] = AgentClaudeServer.searchPath(after: environment["PATH"] ?? "", home: home)
             result = request.run(executable, home: home, environment: environment, profile: profile)
         } else { result = .failure(.missing) }
-        return Check(metadata: profile.read(home: home), result: result)
+        let metadata = profile.read(home: home)
+        return Check(metadata: metadata, result: result, switched: metadata.identity != started)
     }
 }

@@ -243,13 +243,13 @@ enum ClaudeMultiAccountTests {
                      "one login signed in from two folders, or reached through a link, pays for one plan")
         suite.expect(ClaudeProfileLimitsState.readings(primary: nil, limits: nil, additional: [state],
                         keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home),
-                        logins: [accounts[1].id: .init(identity: other, modified: Date())]).isEmpty,
+                        logins: [accounts[1].id: .init(identity: other, observed: ProcessInfo.processInfo.systemUptime)]).isEmpty,
                      "limits checked for one login are not shown after another signs in in that folder")
         var checked = state
-        checked.identityModified = Date()
+        checked.identityObserved = ProcessInfo.processInfo.systemUptime
         suite.expect(!ClaudeProfileLimitsState.readings(primary: nil, limits: nil, additional: [checked],
                         keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home),
-                        logins: [accounts[1].id: .init(identity: other, modified: .distantPast)]).isEmpty,
+                        logins: [accounts[1].id: .init(identity: other, observed: 0)]).isEmpty,
                      "an older sighting of the folder's login cannot hide limits a newer check read")
         var relinked = state
         relinked.folder = "/elsewhere"
@@ -707,6 +707,26 @@ enum ClaudeMultiAccountTests {
                         && host.additionalClaudePlans[accounts[1].id]?.login.identity?.account == "other-team"
                         && host.inputs != beforeLogin,
                      "another login on the same plan changes what the next tick compares, so the snapshot is published again")
+        let contentDate = try manager.attributesOfItem(atPath: profileURL.path)[.modificationDate] as! Date
+        try JSONSerialization.data(withJSONObject: [
+            "oauthAccount": ["accountUuid": "restored-team", "organizationType": "claude_max"]
+        ]).write(to: profileURL)
+        try manager.setAttributes([.modificationDate: contentDate], ofItemAtPath: profileURL.path)
+        host.readAdditionalClaudePlans()
+        suite.expect(host.additionalClaudePlans[accounts[1].id]?.login.identity?.account == "restored-team",
+                     "a profile replaced by one with the cached content date is read again")
+        // A profile on a disconnected volume comes back unchanged.
+        let away = isolated.appending(path: "away", directoryHint: .isDirectory)
+        try manager.moveItem(at: secondaryFolder, to: away)
+        host.readAdditionalClaudePlans()
+        let missing = host.additionalClaudePlans[accounts[1].id]!.login
+        try manager.moveItem(at: away, to: secondaryFolder)
+        host.readAdditionalClaudePlans()
+        let back = host.additionalClaudePlans[accounts[1].id]!.login
+        var shown = ClaudeProfileLimitsState(account: accounts[1])
+        _ = shown.adopt(missing.identity, observed: missing.observed)
+        suite.expect(missing.identity == nil && back.identity?.account == "restored-team" && shown.accepts(back.observed),
+                     "a profile that comes back unchanged after it went missing shows its login again")
         try manager.removeItem(at: profileURL)
         host.readAdditionalClaudePlans()
         suite.expect(host.additionalClaudePlans[accounts[1].id]?.plan == nil,
@@ -1005,58 +1025,83 @@ enum ClaudeMultiAccountTests {
         let lock = NSLock()
         let started = DispatchSemaphore(value: 0), proceed = DispatchSemaphore(value: 0)
         var calls: [String] = []
+        let now = { ProcessInfo.processInfo.systemUptime }
         // What the next check of each folder sees: the CLI's login, and the
-        // profile metadata with its date.
-        var seen: [String: (cli: String, metadata: String, modified: Date)] = [
-            accounts[1].directory: ("a", "a", Date()), accounts[2].directory: ("b", "b", Date())]
+        // profile metadata with when it was read.
+        var seen: [String: (cli: String, metadata: String, observed: TimeInterval)] = [
+            accounts[1].directory: ("a", "a", now()), accounts[2].directory: ("b", "b", now())]
+        // The next check starts under one login and fails once the profile
+        // names another.
+        var switching = false
         let service = ClaudeProfileLimitsService(defaults: defaults, home: isolated) { profile, _ in
             lock.withLock { calls.append(profile.directory) }
             started.signal()
             _ = proceed.wait(timeout: .now() + 3)
-            let next = lock.withLock { seen[profile.directory]! }
+            let (next, switched) = lock.withLock { () -> ((cli: String, metadata: String, observed: TimeInterval), Bool) in
+                defer { switching = false }
+                return (seen[profile.directory]!, switching)
+            }
             let limits = AgentLimits(provider: .claude, windows: [.init(id: "claude.fh", kind: .session,
                 minutes: 300, scope: nil, usedPercent: 30, resetsAt: Date().addingTimeInterval(300))], observedAt: Date(), source: .account)
-            return .init(metadata: .init(identity: login(next.metadata), modified: next.modified),
-                         result: .success(.init(limits: limits, identity: login(next.cli))))
+            return .init(metadata: .init(identity: login(next.metadata), observed: next.observed),
+                         result: switched ? .failure(.unreachable) : .success(.init(limits: limits, identity: login(next.cli))),
+                         switched: switched)
         }
         defer { service.pause() }
         func state(_ index: Int) -> ClaudeProfileLimitsState? { service.states.first { $0.id == accounts[index].id } }
+        // Results reach the main thread, so wait without blocking it.
+        func begun() -> Bool {
+            var begun = false
+            wait { begun = started.wait(timeout: .now()) == .success; return begun }
+            return begun
+        }
         service.pageDidAppear()
         for _ in 0..<2 {
-            _ = started.wait(timeout: .now() + 3)
+            _ = begun()
             proceed.signal()
         }
         wait { state(1)?.limits != nil && state(2)?.limits != nil }
         suite.expect(state(1)?.identity == login("a") && state(2)?.identity == login("b"),
                      "the race fixture checks both secondary accounts")
         service.refresh(force: true)
-        suite.expect(started.wait(timeout: .now() + 3) == .success && state(1)?.checking == true && state(2)?.checking == true,
+        suite.expect(begun() && state(1)?.checking == true && state(2)?.checking == true,
                      "the race fixture runs one check and queues the other")
-        service.loginChanged(to: .init(identity: login("b2"), modified: Date()), for: accounts[2].id)
+        service.loginChanged(to: .init(identity: login("b2"), observed: now()), for: accounts[2].id)
         suite.expect(state(2)?.identity == login("b2") && state(2)?.limits == nil,
                      "a login seen while its account waits for a check shows at once and drops the previous allowance")
-        service.loginChanged(to: .init(identity: login("a2"), modified: Date()), for: accounts[1].id)
+        service.loginChanged(to: .init(identity: login("a2"), observed: now()), for: accounts[1].id)
         suite.expect(state(1)?.identity == login("a2") && state(1)?.limits == nil,
                      "a login seen while its account's check runs shows at once and drops the previous allowance")
         // The running check read the previous login before the switch.
         lock.withLock {
-            seen[accounts[1].directory] = ("a", "a", .distantPast)
-            seen[accounts[2].directory] = ("b2", "b2", Date())
+            seen[accounts[1].directory] = ("a", "a", 0)
+            seen[accounts[2].directory] = ("b2", "b2", now())
         }
         proceed.signal()
-        _ = started.wait(timeout: .now() + 3)
+        _ = begun()
         wait { state(1)?.checking == true && state(2)?.checking == true }
         suite.expect(state(1)?.identity == login("a2") && state(1)?.limits == nil && state(1)?.failure == nil,
                      "a check that read the previous login neither restores it nor counts as a failure")
-        lock.withLock { seen[accounts[1].directory] = ("a2", "a2", Date()) }
+        lock.withLock { seen[accounts[1].directory] = ("a2", "a2", now()) }
         proceed.signal()
-        _ = started.wait(timeout: .now() + 3)
+        _ = begun()
         proceed.signal()
         wait { state(1)?.limits != nil && state(2)?.limits != nil }
         suite.expect(state(1)?.identity == login("a2") && state(1)?.limits != nil
                         && state(2)?.identity == login("b2") && state(2)?.limits != nil
                         && lock.withLock { calls.filter { $0 == accounts[1].directory }.count } == 3,
                      "the account whose check read the previous login is checked again for the new one")
+        lock.withLock { switching = true }
+        service.refresh(id: accounts[1].id, force: true)
+        _ = begun()
+        lock.withLock { seen[accounts[1].directory] = ("a3", "a3", now()) }
+        proceed.signal()
+        suite.expect(begun() && state(1)?.identity == login("a3") && state(1)?.failure == nil && state(1)?.failures == 0,
+                     "a check that fails because someone signed in again while it ran is checked again, not held back as a failure")
+        proceed.signal()
+        wait { state(1)?.limits != nil }
+        suite.expect(state(1)?.identity == login("a3") && state(1)?.limits != nil,
+                     "the new login's allowance follows the repeated check")
     }
 
     private static func wait(until condition: () -> Bool) {
@@ -1119,11 +1164,11 @@ enum ClaudeMultiAccountTests {
         wait { service.states.first?.limits != nil }
         service.pageDidDisappear()
         let switched = ClaudeAccountProfile.Identity(account: "switched", email: "new@example.invalid", organization: "shared")
-        service.loginChanged(to: .init(identity: switched, modified: Date()), for: renamed[1].id)
+        service.loginChanged(to: .init(identity: switched, observed: ProcessInfo.processInfo.systemUptime), for: renamed[1].id)
         suite.expect(service.states[0].limits == nil && service.states[0].identity == switched,
                      "a login the usage reader sees in a folder drops the previous login's allowance and email")
         service.loginChanged(to: .init(identity: ClaudeAccountProfile.Identity(account: "work", email: nil, organization: nil),
-                                       modified: .distantPast), for: renamed[1].id)
+                                       observed: 0), for: renamed[1].id)
         suite.expect(service.states[0].identity == switched,
                      "an older sighting of the folder's login cannot replace a newer one")
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
