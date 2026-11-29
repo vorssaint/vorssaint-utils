@@ -9,6 +9,7 @@ enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
         checkIO(suite)
         checkMainRunLoopWakeup(suite)
+        checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
             FinderNewFileExtensionElection.isIgnored(output, identifier: extensionID)
@@ -285,6 +286,92 @@ enum FinderNewFileTests {
             CFRunLoopSourceInvalidate(source)
             suite.expect(result == .stopped && callbackDelivered,
                          "a Finder callback wakes a sleeping \(name) run loop without unrelated activity")
+        }
+    }
+
+    private static func checkAtomicPublication(_ suite: TestSuite) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-atomic-file-\(UUID().uuidString)", isDirectory: true)
+        let manager = FileManager.default
+        let payload = Data(repeating: 0x5a, count: 64 * 1024)
+        let competing = Data("other process".utf8)
+        let first = directory.appendingPathComponent("Untitled.xlsx")
+        func entries() throws -> [String] {
+            try manager.contentsOfDirectory(atPath: directory.path).sorted()
+        }
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+            defer { try? manager.removeItem(at: directory) }
+
+            // Model ENOSPC after some bytes have already been written.
+            do {
+                _ = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
+                    writeStaged: { bytes, staged in
+                        try bytes.prefix(1024).write(to: staged, options: .withoutOverwriting)
+                        throw CocoaError(.fileWriteOutOfSpace)
+                    })
+                suite.expect(false, "partial template write must report failure")
+            } catch CocoaError.fileWriteOutOfSpace {
+                suite.expect(true, "partial template write propagates the original error")
+            }
+            suite.expect(try entries().isEmpty, "failed staging leaves neither final nor temporary files")
+
+            // A non-collision publish error must not publish or retry a name.
+            var attempts = 0
+            do {
+                _ = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
+                    publish: { staged, _ in
+                        attempts += 1
+                        suite.expect(try Data(contentsOf: staged) == payload,
+                                     "publication only receives complete staged contents")
+                        throw CocoaError(.fileWriteNoPermission)
+                    })
+                suite.expect(false, "publish failure must be reported")
+            } catch CocoaError.fileWriteNoPermission {
+                suite.expect(attempts == 1, "non-collision publication failure does not retry")
+            }
+            suite.expect(try entries().isEmpty, "failed publication cleans staging and leaves no final file")
+
+            let retry = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory)
+            suite.expect(retry == first && (try Data(contentsOf: retry)) == payload,
+                         "retry after failure uses the original filename with complete contents")
+            suite.expect(try entries() == ["Untitled.xlsx"], "successful publication cleans staging")
+            try manager.removeItem(at: retry)
+
+            // Another writer wins the final name immediately before publish.
+            // Run the real exclusive publisher, not a simulated collision.
+            var writes = 0
+            attempts = 0
+            let numbered = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
+                writeStaged: { bytes, staged in
+                    writes += 1
+                    try bytes.write(to: staged, options: .withoutOverwriting)
+                }, publish: { staged, destination in
+                    attempts += 1
+                    if attempts == 1 { try competing.write(to: destination, options: .withoutOverwriting) }
+                    try FinderNewFileCreator.publishExclusively(staged, to: destination)
+                })
+            suite.expect(writes == 1 && attempts == 2, "collisions reuse the staged payload")
+            suite.expect(numbered.lastPathComponent == "Untitled 2.xlsx", "concurrent name collision gets numbered")
+            suite.expect(try Data(contentsOf: first) == competing, "competing file is never overwritten or deleted")
+            suite.expect(try Data(contentsOf: numbered) == payload, "numbered publication has complete contents")
+            suite.expect(try entries() == ["Untitled 2.xlsx", "Untitled.xlsx"], "collision retry cleans staging")
+
+            attempts = 0
+            do {
+                _ = try FinderNewFileCreator.create(payload, filename: "Untitled", suffix: "xlsx", in: directory,
+                    publish: { _, _ in
+                        attempts += 1
+                        throw CocoaError(.fileWriteFileExists)
+                    })
+                suite.expect(false, "exhausted filename candidates must fail")
+            } catch CocoaError.fileWriteFileExists {
+                suite.expect(attempts == 10_000, "exclusive publication preserves the collision limit")
+            }
+            suite.expect(try entries() == ["Untitled 2.xlsx", "Untitled.xlsx"], "exhausted names clean staging")
+            suite.expect(try Data(contentsOf: first) == competing, "exhaustion preserves pre-existing documents")
+        } catch {
+            suite.expect(false, "atomic Finder publication fixture failed: \(error)")
         }
     }
 
