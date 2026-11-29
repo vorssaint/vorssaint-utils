@@ -206,6 +206,9 @@ enum SwitcherAllWindowsTests {
                          "all windows has complete labels in \(language.rawValue)")
             suite.expect([text.appLayout, text.windowLayout, text.windowLayoutCaption, text.sameAsAppLayout]
                 .allSatisfy { !$0.isEmpty }, "layout settings have complete labels in \(language.rawValue)")
+            suite.expect(!text.layoutScreenCaptureCaption.isEmpty
+                         && (language == .enUS || text.layoutScreenCaptureCaption != english.layoutScreenCaptureCaption),
+                         "the layout screen capture caption is translated in \(language.rawValue)")
             if language != .enUS {
                 suite.expect(text.allWindows != english.allWindows && text.allWindowsCaption != english.allWindowsCaption,
                              "all windows is translated in \(language.rawValue)")

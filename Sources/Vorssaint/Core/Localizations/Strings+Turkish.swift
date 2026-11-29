@@ -227,7 +227,7 @@ extension Strings {
         switcherNoWindows: "Açık pencere yok",
         switcherIconRowMode: "%@’i büyük simgelerle göster",
         switcherIconRowModeCaption: "Her uygulama için bir simge ve üstünde o uygulamanın pencere önizlemelerini gösterir.",
-        switcherSimpleModeCaption: "Uygulama simgelerini ve pencere başlıklarını gösterir; önizleme veya değiştirici tarafından ekran yakalama kullanmaz.",
+        switcherSimpleModeCaption: "Uygulamalar arasında geçiş yaparken yalnızca uygulama simgelerini ve pencere başlıklarını gösterir.",
         switcherShortcutHintApps: "Uygulamalar",
         switcherShortcutHintWindows: "Pencereler",
         switcherWindowShortcutCaption: "Ön plandaki uygulamanın pencereleri için bir değiştirici açar. Değiştirici açıkken seçili uygulamanın pencereleri arasında geçiş yapar.",

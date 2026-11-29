@@ -820,6 +820,17 @@ enum SwitcherHoverSelectionTests {
                      && provider.cachedPreview(for: 1) != nil && provider.cachedPreview(for: 2) == nil,
                      "icon-only mode stops the batch and warming, preserving the previously cached thumbnail")
         service.cancelSession()
+
+        for windowLayout in [SwitcherLayout.windows, .icons] {
+            service.windowLayout = windowLayout
+            service.syncWithPreferences()
+            suite.expect(provider.warming,
+                         "a Simple List app layout still warms previews for the \(windowLayout) window layout")
+        }
+        service.windowLayout = nil
+        service.syncWithPreferences()
+        suite.expect(!provider.warming,
+                     "warming stops when the window layout follows the app's Simple List")
     }
 
     private static func press(_ service: Service, shortcut: GlobalShortcut = .switcherDefault) -> UInt64 {

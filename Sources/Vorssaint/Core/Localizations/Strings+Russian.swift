@@ -228,7 +228,7 @@ extension Strings {
         switcherNoWindows: "Нет открытых окон",
         switcherIconRowMode: "Показывать %@ с крупными значками",
         switcherIconRowModeCaption: "Показывает по одному значку на приложение, а сверху миниатюры его окон.",
-        switcherSimpleModeCaption: "Показывает значки приложений и заголовки окон, без миниатюр и захвата экрана переключателем.",
+        switcherSimpleModeCaption: "При переключении между приложениями показывает только их значки и заголовки окон.",
         switcherShortcutHintApps: "Приложения",
         switcherShortcutHintWindows: "Окна",
         switcherWindowShortcutCaption: "Открывает переключатель окон приложения на переднем плане. Пока открыт переключатель, переходит между окнами выбранного приложения.",

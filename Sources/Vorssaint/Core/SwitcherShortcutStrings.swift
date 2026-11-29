@@ -7,6 +7,7 @@ struct SwitcherShortcutStrings {
     let appLayout: String
     let windowLayout: String
     let windowLayoutCaption: String
+    let layoutScreenCaptureCaption: String
     let sameAsAppLayout: String
 }
 
@@ -19,6 +20,7 @@ extension FeatureStrings {
                          appLayout: "App switching layout",
                          windowLayout: "Window switching layout",
                          windowLayoutCaption: "Used by the shortcuts for the current app’s windows and all windows.",
+                         layoutScreenCaptureCaption: "The switcher uses screen capture when app or window switching is set to a layout with previews.",
                          sameAsAppLayout: "Same as app switching")
         case .ptBR:
             return .init(allWindows: "Todas as janelas",
@@ -26,6 +28,7 @@ extension FeatureStrings {
                          appLayout: "Layout da alternância de apps",
                          windowLayout: "Layout da alternância de janelas",
                          windowLayoutCaption: "Usado pelos atalhos de janelas do app atual e de todas as janelas.",
+                         layoutScreenCaptureCaption: "O alternador usa captura de tela se a alternância de apps ou de janelas estiver configurada com um layout que exibe prévias.",
                          sameAsAppLayout: "Mesmo da alternância de apps")
         case .tr:
             return .init(allWindows: "Tüm pencereler",
@@ -33,6 +36,7 @@ extension FeatureStrings {
                          appLayout: "Uygulama değiştirme düzeni",
                          windowLayout: "Pencere değiştirme düzeni",
                          windowLayoutCaption: "Geçerli uygulamanın pencereleri ve tüm pencereler için kullanılan kısayollarda geçerlidir.",
+                         layoutScreenCaptureCaption: "Uygulama veya pencere değiştirme için önizlemeli bir düzen seçildiğinde değiştirici ekranı yakalar.",
                          sameAsAppLayout: "Uygulama değiştirmeyle aynı")
         case .ru:
             return .init(allWindows: "Все окна",
@@ -40,6 +44,7 @@ extension FeatureStrings {
                          appLayout: "Вид переключателя приложений",
                          windowLayout: "Вид переключателя окон",
                          windowLayoutCaption: "Используется для переключения между окнами текущего приложения и между всеми окнами.",
+                         layoutScreenCaptureCaption: "Переключатель использует захват экрана, если для переключения приложений или окон выбран вид с миниатюрами.",
                          sameAsAppLayout: "Как при переключении приложений")
         case .es:
             return .init(allWindows: "Todas las ventanas",
@@ -47,6 +52,7 @@ extension FeatureStrings {
                          appLayout: "Diseño del selector de apps",
                          windowLayout: "Diseño del selector de ventanas",
                          windowLayoutCaption: "Se usa en los atajos de las ventanas de la app actual y de todas las ventanas.",
+                         layoutScreenCaptureCaption: "El selector usa la captura de pantalla cuando el diseño para cambiar de app o de ventana incluye vistas previas.",
                          sameAsAppLayout: "Igual que al cambiar de app")
         case .sk:
             return .init(allWindows: "Všetky okná",
@@ -54,6 +60,7 @@ extension FeatureStrings {
                          appLayout: "Rozloženie prepínača aplikácií",
                          windowLayout: "Rozloženie prepínača okien",
                          windowLayoutCaption: "Používa sa pri prepínaní okien aktuálnej aplikácie aj všetkých okien.",
+                         layoutScreenCaptureCaption: "Prepínač používa snímanie obrazovky, ak je pre prepínanie aplikácií alebo okien vybrané rozloženie s náhľadmi.",
                          sameAsAppLayout: "Rovnaké ako pri prepínaní aplikácií")
         case .de:
             return .init(allWindows: "Alle Fenster",
@@ -61,6 +68,7 @@ extension FeatureStrings {
                          appLayout: "Layout für den App-Wechsel",
                          windowLayout: "Layout für den Fensterwechsel",
                          windowLayoutCaption: "Gilt für die Tastenkürzel für Fenster der aktuellen App und für alle Fenster.",
+                         layoutScreenCaptureCaption: "Der Umschalter verwendet Bildschirmaufnahmen, wenn für den App- oder Fensterwechsel ein Layout mit Vorschauen ausgewählt ist.",
                          sameAsAppLayout: "Wie beim App-Wechsel")
         case .fr:
             return .init(allWindows: "Toutes les fenêtres",
@@ -68,6 +76,7 @@ extension FeatureStrings {
                          appLayout: "Disposition du sélecteur d’apps",
                          windowLayout: "Disposition du sélecteur de fenêtres",
                          windowLayoutCaption: "S’applique aux raccourcis pour les fenêtres de l’app active et pour toutes les fenêtres.",
+                         layoutScreenCaptureCaption: "Le sélecteur utilise la capture d’écran si le changement d’app ou de fenêtre est configuré avec une disposition comportant des aperçus.",
                          sameAsAppLayout: "Identique au sélecteur d’apps")
         case .it:
             return .init(allWindows: "Tutte le finestre",
@@ -75,6 +84,7 @@ extension FeatureStrings {
                          appLayout: "Layout per cambiare app",
                          windowLayout: "Layout per cambiare finestra",
                          windowLayoutCaption: "Usato dalle scorciatoie per le finestre dell’app attuale e per tutte le finestre.",
+                         layoutScreenCaptureCaption: "Il selettore usa l’acquisizione dello schermo se per il cambio di app o di finestra è selezionato un layout con anteprime.",
                          sameAsAppLayout: "Come per il cambio di app")
         case .ja:
             return .init(allWindows: "すべてのウインドウ",
@@ -82,6 +92,7 @@ extension FeatureStrings {
                          appLayout: "アプリ切り替えのレイアウト",
                          windowLayout: "ウインドウ切り替えのレイアウト",
                          windowLayoutCaption: "現在のアプリのウインドウと、すべてのウインドウを切り替えるショートカットに適用されます。",
+                         layoutScreenCaptureCaption: "アプリまたはウインドウの切り替えにプレビュー付きのレイアウトを選ぶと、スイッチャーは画面収録を使用します。",
                          sameAsAppLayout: "アプリ切り替えと同じ")
         case .ko:
             return .init(allWindows: "모든 윈도우",
@@ -89,6 +100,7 @@ extension FeatureStrings {
                          appLayout: "앱 전환 레이아웃",
                          windowLayout: "윈도우 전환 레이아웃",
                          windowLayoutCaption: "현재 앱의 윈도우와 모든 윈도우를 전환하는 단축키에 적용됩니다.",
+                         layoutScreenCaptureCaption: "앱 또는 윈도우 전환에 미리보기가 있는 레이아웃을 선택하면 전환기가 화면을 캡처합니다.",
                          sameAsAppLayout: "앱 전환과 동일")
         case .zhHans:
             return .init(allWindows: "所有窗口",
@@ -96,6 +108,7 @@ extension FeatureStrings {
                          appLayout: "应用切换布局",
                          windowLayout: "窗口切换布局",
                          windowLayoutCaption: "适用于切换当前应用的窗口和切换所有窗口的快捷键。",
+                         layoutScreenCaptureCaption: "应用切换或窗口切换只要选用带预览的布局，切换器就会使用屏幕捕捉。",
                          sameAsAppLayout: "跟随应用切换布局")
         case .zhTW:
             return .init(allWindows: "所有視窗",
@@ -103,6 +116,7 @@ extension FeatureStrings {
                          appLayout: "App 切換版面配置",
                          windowLayout: "視窗切換版面配置",
                          windowLayoutCaption: "適用於切換目前 App 的視窗及切換所有視窗的快速鍵。",
+                         layoutScreenCaptureCaption: "App 切換或視窗切換只要選用有預覽的版面配置，切換器就會擷取螢幕。",
                          sameAsAppLayout: "與 App 切換相同")
         case .zhHK:
             return .init(allWindows: "所有視窗",
@@ -110,6 +124,7 @@ extension FeatureStrings {
                          appLayout: "App 切換版面配置",
                          windowLayout: "視窗切換版面配置",
                          windowLayoutCaption: "適用於切換目前 App 的視窗及切換所有視窗的快捷鍵。",
+                         layoutScreenCaptureCaption: "App 切換或視窗切換只要選用有預覽的版面配置，切換器就會擷取螢幕。",
                          sameAsAppLayout: "與 App 切換相同")
         case .uk:
             return .init(allWindows: "Усі вікна",
@@ -117,6 +132,7 @@ extension FeatureStrings {
                          appLayout: "Вигляд перемикача програм",
                          windowLayout: "Вигляд перемикача вікон",
                          windowLayoutCaption: "Застосовується до скорочень для вікон поточної програми й для всіх вікон.",
+                         layoutScreenCaptureCaption: "Перемикач використовує захоплення екрана, якщо для програм або вікон вибрано вигляд із мініатюрами.",
                          sameAsAppLayout: "Як у перемикачі програм")
         }
     }

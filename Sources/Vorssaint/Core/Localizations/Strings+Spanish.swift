@@ -227,7 +227,7 @@ extension Strings {
         switcherNoWindows: "No hay ventanas abiertas",
         switcherIconRowMode: "Mostrar %@ con iconos grandes",
         switcherIconRowModeCaption: "Muestra un icono por app con las vistas previas de sus ventanas arriba.",
-        switcherSimpleModeCaption: "Muestra iconos de apps y títulos de ventanas, sin vistas previas ni captura de pantalla por el selector.",
+        switcherSimpleModeCaption: "Al cambiar de app, muestra solo los iconos de las apps y los títulos de las ventanas.",
         switcherShortcutHintApps: "Apps",
         switcherShortcutHintWindows: "Ventanas",
         switcherWindowShortcutCaption: "Abre un selector de las ventanas de la app en primer plano. Con el selector abierto, salta entre las ventanas de la app seleccionada.",

@@ -151,6 +151,10 @@ struct SwitcherSettings: View {
                             choose(.simple)
                         }
                     }
+                    Text(text.layoutScreenCaptureCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Divider()
                 ShortcutPreferenceRow(role: .switcher,

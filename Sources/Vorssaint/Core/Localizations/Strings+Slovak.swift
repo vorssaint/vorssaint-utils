@@ -227,7 +227,7 @@ extension Strings {
         switcherNoWindows: "Žiadne otvorené okná",
         switcherIconRowMode: "Zobraziť %@ s veľkými ikonami",
         switcherIconRowModeCaption: "Zobrazí jednu ikonu na aplikáciu a nad ňou náhľady jej okien.",
-        switcherSimpleModeCaption: "Zobrazí ikony aplikácií a názvy okien, bez náhľadov a bez snímania obrazovky prepínačom.",
+        switcherSimpleModeCaption: "Pri prepínaní aplikácií zobrazuje iba ikony aplikácií a názvy okien.",
         switcherShortcutHintApps: "Aplikácie",
         switcherShortcutHintWindows: "Okná",
         switcherWindowShortcutCaption: "Otvorí prepínač okien aplikácie v popredí. Kým je otvorený prepínač, prechádza medzi oknami vybranej aplikácie.",

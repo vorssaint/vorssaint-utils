@@ -227,7 +227,7 @@ extension Strings {
         switcherNoWindows: "Keine geöffneten Fenster",
         switcherIconRowMode: "%@ mit großen Symbolen anzeigen",
         switcherIconRowModeCaption: "Zeigt ein Symbol pro App und darüber die Fenstervorschauen dieser App.",
-        switcherSimpleModeCaption: "Zeigt App-Symbole und Fenstertitel, ohne Vorschauen oder Bildschirmaufnahme durch den Umschalter.",
+        switcherSimpleModeCaption: "Zeigt beim App-Wechsel nur App-Symbole und Fenstertitel.",
         switcherShortcutHintApps: "Apps",
         switcherShortcutHintWindows: "Fenster",
         switcherWindowShortcutCaption: "Öffnet einen Umschalter für die Fenster der vordersten App. Bei geöffnetem Umschalter springt er zwischen den Fenstern der ausgewählten App.",

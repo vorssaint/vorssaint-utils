@@ -218,7 +218,7 @@ extension Strings {
         switcherNoWindows: "Немає відкритих вікон",
         switcherIconRowMode: "Показувати %@ з великими значками",
         switcherIconRowModeCaption: "Показує по одному значку на програму, а зверху мініатюри її вікон.",
-        switcherSimpleModeCaption: "Показує значки програм та заголовки вікон без мініатюр та захоплення екрана перемикачем.",
+        switcherSimpleModeCaption: "Під час перемикання між програмами показує лише їхні значки й заголовки вікон.",
         switcherShortcutHintApps: "Програми",
         switcherShortcutHintWindows: "Вікна",
         switcherWindowShortcutCaption: "Відкриває перемикач вікон програми на передньому плані. Поки відкритий перемикач, переходитиме між вікнами обраної програми.",
