@@ -25,6 +25,7 @@ public final class PomodoroService: ObservableObject {
     @Published public private(set) var timeRemaining: TimeInterval = 25 * 60
     @Published public private(set) var totalPhaseDuration: TimeInterval = 25 * 60
     @Published public private(set) var completedCycles: Int = 0
+    @Published public private(set) var shortcutRegistrationFailed = false
 
     // MARK: Utility Properties
 
@@ -37,15 +38,39 @@ public final class PomodoroService: ObservableObject {
     }
 
     public var menuBarTitle: String {
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.pomodoroShowInMenuBar) else { return "" }
-        return PomodoroSupport.menuBarTitle(phase: currentPhase, remaining: timeRemaining, isRunningOrPaused: state != .idle)
+        guard isFeatureActive,
+              UserDefaults.standard.bool(forKey: DefaultsKey.pomodoroShowInMenuBar)
+        else { return "" }
+        return PomodoroSupport.menuBarTitle(state: state, phase: currentPhase, remaining: timeRemaining)
     }
 
     // MARK: Private State
 
+    private let origin = ContinuousClock.now
+    private var session = PomodoroSession()
     private var timer: DispatchSourceTimer?
+    private var pendingTransitionWorkItem: DispatchWorkItem?
     private var hotkey: QuickToolHotkey?
     private var cancellables = Set<AnyCancellable>()
+
+    private var now: TimeInterval {
+        CountdownClock.elapsedSeconds(since: origin)
+    }
+
+    private var isFeatureActive: Bool {
+        AppFeature.pomodoro.isAvailable && pomodoroEnabled
+    }
+
+    private var currentConfiguration: PomodoroConfiguration {
+        PomodoroConfiguration(
+            focusMinutes: pomodoroFocusMinutes,
+            shortBreakMinutes: pomodoroShortBreakMinutes,
+            longBreakMinutes: pomodoroLongBreakMinutes,
+            longBreakInterval: pomodoroLongBreakInterval,
+            autoStartBreaks: pomodoroAutoStartBreaks,
+            autoStartFocus: pomodoroAutoStartFocus
+        )
+    }
 
     // MARK: Preferences (DefaultsKey)
 
@@ -98,25 +123,30 @@ public final class PomodoroService: ObservableObject {
     // MARK: Public Methods
 
     public func start() {
-        guard pomodoroEnabled else { return }
-        guard state != .running else { return }
+        guard isFeatureActive else { return }
+        guard session.state != .running else { return }
 
-        if state == .idle || state == .completed {
-            syncWithPreferences()
-        }
-
-        state = .running
-        startTimer()
+        cancelPendingTransition()
+        let currentNow = now
+        session.start(at: currentNow, config: currentConfiguration)
+        publishSession(at: currentNow)
+        startTimer(at: currentNow)
     }
 
     public func pause() {
-        guard state == .running else { return }
-        state = .paused
+        guard session.state == .running else { return }
         stopTimer()
+        let currentNow = now
+        let completed = session.pause(at: currentNow)
+        publishSession(at: currentNow)
+        if completed {
+            handlePhaseCompleted()
+        }
     }
 
     public func toggle() {
-        switch state {
+        guard isFeatureActive else { return }
+        switch session.state {
         case .idle, .completed:
             start()
         case .running:
@@ -127,15 +157,13 @@ public final class PomodoroService: ObservableObject {
     }
 
     public func reset() {
-        stopTimer()
-        state = .idle
-        completedCycles = 0
-        currentPhase = .focus
-        syncWithPreferences()
+        stopAndReset()
     }
 
     public func skip() {
+        guard isFeatureActive else { return }
         stopTimer()
+        cancelPendingTransition()
         advanceToNextPhase()
     }
 
@@ -143,30 +171,30 @@ public final class PomodoroService: ObservableObject {
 
     public func advanceToNextPhase() {
         stopTimer()
+        cancelPendingTransition()
+        guard isFeatureActive else {
+            stopAndReset()
+            return
+        }
 
-        let transition = PomodoroSupport.nextPhase(after: currentPhase,
-                                                   completedCycles: completedCycles,
-                                                   longBreakInterval: pomodoroLongBreakInterval)
-        currentPhase = transition.phase
-        completedCycles = transition.cycles
-
-        totalPhaseDuration = duration(for: currentPhase)
-        timeRemaining = totalPhaseDuration
-        state = .idle
-
-        playPhaseTransitionSound()
-        postPhaseTransitionAlert()
-
-        handleAutoStart()
+        let currentNow = now
+        let autoStarted = session.advanceToNextPhase(config: currentConfiguration, at: currentNow)
+        publishSession(at: currentNow)
+        if autoStarted {
+            startTimer(at: currentNow)
+        }
     }
 
     // MARK: Timer
 
-    private func startTimer() {
+    private func startTimer(at currentNow: TimeInterval) {
         stopTimer()
 
+        let initialDelay = max(0.05, session.clock.secondBoundaryOffset(at: currentNow))
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now(), repeating: .seconds(1))
+        timer.schedule(deadline: .now() + initialDelay,
+                       repeating: .seconds(1),
+                       leeway: .milliseconds(50))
         timer.setEventHandler { [weak self] in
             self?.tick()
         }
@@ -179,82 +207,88 @@ public final class PomodoroService: ObservableObject {
         timer = nil
     }
 
+    private func cancelPendingTransition() {
+        pendingTransitionWorkItem?.cancel()
+        pendingTransitionWorkItem = nil
+    }
+
+    private func stopAndReset() {
+        stopTimer()
+        cancelPendingTransition()
+        session.cancelAndReset(config: currentConfiguration)
+        publishSession(at: now)
+    }
+
+    private func publishSession(at currentNow: TimeInterval) {
+        state = session.state
+        currentPhase = session.currentPhase
+        totalPhaseDuration = session.totalPhaseDuration
+        completedCycles = session.completedCycles
+        timeRemaining = session.remaining(at: currentNow)
+    }
+
     private func tick() {
-        guard state == .running else { return }
+        guard session.state == .running else { return }
+        guard isFeatureActive else {
+            stopAndReset()
+            return
+        }
 
-        timeRemaining -= 1
-
-        if timeRemaining <= 0 {
-            timeRemaining = 0
-            phaseCompleted()
+        let currentNow = now
+        let completed = session.tick(at: currentNow)
+        publishSession(at: currentNow)
+        if completed {
+            handlePhaseCompleted()
         }
     }
 
-    private func phaseCompleted() {
+    private func handlePhaseCompleted() {
         stopTimer()
-        state = .completed
+        cancelPendingTransition()
+        guard isFeatureActive else {
+            stopAndReset()
+            return
+        }
 
         playCompletionSound()
         postCompletionAlert()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.advanceToNextPhase()
-        }
-    }
-
-    // MARK: Auto-Start Logic
-
-    private func handleAutoStart() {
-        switch currentPhase {
-        case .focus:
-            if pomodoroAutoStartFocus {
-                start()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingTransitionWorkItem = nil
+            guard self.isFeatureActive, self.session.hasPendingTransition, self.session.state == .completed else {
+                return
             }
-        case .shortBreak, .longBreak:
-            if pomodoroAutoStartBreaks {
-                start()
-            }
+            self.advanceToNextPhase()
         }
+        pendingTransitionWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: workItem)
     }
 
     // MARK: Preferences Sync
 
     public func syncWithPreferences() {
-        hotkey?.sync(
-            enabled: AppFeature.pomodoro.isAvailable && pomodoroEnabled,
+        let active = isFeatureActive
+        let registered = hotkey?.sync(
+            enabled: active,
             shortcut: GlobalShortcutRole.pomodoro.savedShortcut,
             storageKey: DefaultsKey.pomodoroShortcut
-        )
+        ) ?? true
+        shortcutRegistrationFailed = active && !registered
 
-        totalPhaseDuration = duration(for: currentPhase)
-
-        if state == .idle {
-            timeRemaining = totalPhaseDuration
+        guard active else {
+            stopAndReset()
+            return
         }
-    }
 
-    private func duration(for phase: PomodoroPhase) -> TimeInterval {
-        PomodoroSupport.duration(
-            for: phase,
-            focusMinutes: pomodoroFocusMinutes,
-            shortBreakMinutes: pomodoroShortBreakMinutes,
-            longBreakMinutes: pomodoroLongBreakMinutes
-        )
+        session.syncDurations(config: currentConfiguration)
+        publishSession(at: now)
     }
 
     // MARK: Sound & Alerts
 
     private func playCompletionSound() {
-        guard pomodoroSoundEnabled else { return }
-        if let sound = NSSound(contentsOfFile: "/System/Library/Sounds/Glass.aiff", byReference: false) {
-            sound.play()
-        } else {
-            NSSound.beep()
-        }
-    }
-
-    private func playPhaseTransitionSound() {
-        guard pomodoroSoundEnabled else { return }
+        guard isFeatureActive, pomodoroSoundEnabled else { return }
         if let sound = NSSound(contentsOfFile: "/System/Library/Sounds/Glass.aiff", byReference: false) {
             sound.play()
         } else {
@@ -263,6 +297,7 @@ public final class PomodoroService: ObservableObject {
     }
 
     private func postCompletionAlert() {
+        guard isFeatureActive else { return }
         let strings = FeatureStrings.pomodoro(L10n.shared.language)
         let title: String
         let body: String
@@ -279,29 +314,11 @@ public final class PomodoroService: ObservableObject {
         Notifier.post(title: title, body: body)
     }
 
-    private func postPhaseTransitionAlert() {
-        let title: String
-        let body: String
-
-        switch currentPhase {
-        case .focus:
-            title = "Focus Session"
-            body = "Let's concentrate for \(pomodoroFocusMinutes) minutes."
-        case .shortBreak:
-            title = "Short Break"
-            body = "Relax for \(pomodoroShortBreakMinutes) minutes."
-        case .longBreak:
-            title = "Long Break"
-            body = "Take a longer rest for \(pomodoroLongBreakMinutes) minutes."
-        }
-
-        Notifier.post(title: title, body: body)
-    }
-
     // MARK: Deinit
 
     deinit {
         stopTimer()
+        cancelPendingTransition()
         hotkey?.unregister()
     }
 }

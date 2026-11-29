@@ -137,6 +137,97 @@ enum PomodoroContractTests {
                      "formattedTime(60) is '01:00'")
         suite.expect(PomodoroSupport.formattedTime(3600) == "60:00",
                      "formattedTime(3600) is '60:00'")
+        suite.expect(PomodoroSupport.formattedTime(0.25) == "00:01",
+                     "formattedTime rounds fractional seconds up so active countdowns do not show 00:00 early")
+        suite.expect(PomodoroSupport.formattedTime(1499.9) == "25:00",
+                     "formattedTime(1499.9) rounds up to '25:00'")
+
+        // MARK: - Shared CountdownClock (deadline-based timekeeping)
+        var clock = CountdownClock(duration: 1500)
+        suite.expect(!clock.isRunning && !clock.isPaused && clock.remaining(at: 0) == 1500,
+                     "fresh CountdownClock reports its full initial duration")
+        clock.start(duration: 1500, at: 100)
+        suite.expect(clock.isRunning && clock.deadline == 1600,
+                     "starting CountdownClock sets a continuous deadline")
+        // Simulate a delayed/coalesced tick 7.4 seconds later: remaining reflects actual elapsed time, not -1s.
+        suite.expect(abs(clock.remaining(at: 107.4) - 1492.6) < 0.0001,
+                     "delayed tick reflects actual remaining time from the deadline")
+        suite.expect(PomodoroSupport.formattedTime(clock.remaining(at: 107.4)) == "24:53",
+                     "delayed tick formats actual remaining time")
+        clock.pause(at: 110)
+        suite.expect(!clock.isRunning && clock.isPaused && clock.remaining(at: 500) == 1490,
+                     "paused CountdownClock freezes remaining time regardless of elapsed clock")
+        clock.resume(at: 500)
+        suite.expect(clock.isRunning && clock.deadline == 1990 && clock.remaining(at: 510) == 1480,
+                     "resuming CountdownClock anchors a new deadline from the paused reading")
+        suite.expect(!clock.finishIfDue(at: 1989.5),
+                     "finishIfDue returns false before the deadline")
+        suite.expect(clock.finishIfDue(at: 1995) && clock.completed && !clock.isRunning && clock.remaining(at: 2000) == 0,
+                     "finishIfDue completes the clock even when a tick arrives past the deadline")
+        clock.reset(duration: 300)
+        suite.expect(!clock.isRunning && !clock.isPaused && !clock.completed && clock.remaining(at: 2000) == 300,
+                     "reset clears active deadline and restores the phase duration")
+
+        // MARK: - PomodoroSession lifecycle & cancellation
+        let sessionConfig = PomodoroConfiguration(
+            focusMinutes: 25,
+            shortBreakMinutes: 5,
+            longBreakMinutes: 15,
+            longBreakInterval: 2,
+            autoStartBreaks: true,
+            autoStartFocus: false
+        )
+        var session = PomodoroSession(config: sessionConfig)
+        suite.expect(session.state == .idle && session.currentPhase == .focus
+                     && !session.hasPendingTransition && session.remaining(at: 0) == 1500,
+                     "fresh PomodoroSession starts idle in focus with no pending transition")
+
+        // Start and verify delayed tick computes actual remaining time
+        session.start(at: 100, config: sessionConfig)
+        suite.expect(session.state == .running && !session.tick(at: 112.5)
+                     && abs(session.remaining(at: 112.5) - 1487.5) < 0.0001,
+                     "running PomodoroSession computes actual remaining time on a delayed tick")
+
+        // Pause and resume preserve remaining time
+        suite.expect(!session.pause(at: 120) && session.state == .paused
+                     && abs(session.remaining(at: 500) - 1480) < 0.0001,
+                     "pausing PomodoroSession freezes remaining time across elapsed clock")
+        session.start(at: 500, config: sessionConfig)
+        suite.expect(session.state == .running && abs(session.remaining(at: 510) - 1470) < 0.0001,
+                     "resuming PomodoroSession continues from paused remaining time")
+
+        // Completing a phase queues a pending transition
+        suite.expect(session.tick(at: 2000) && session.state == .completed
+                     && session.hasPendingTransition && session.remaining(at: 2000) == 0,
+                     "completing a phase marks state completed and flags a pending transition")
+
+        // Disabling/resetting cancels BOTH active countdown and pending transition
+        session.cancelAndReset(config: sessionConfig)
+        suite.expect(session.state == .idle && !session.hasPendingTransition
+                     && !session.clock.isRunning && session.currentPhase == .focus
+                     && session.completedCycles == 0 && session.remaining(at: 2000) == 1500,
+                     "cancelAndReset clears active timer, pending transition, phase, and cycles")
+
+        // Natural completion -> advanceToNextPhase auto-starts break when configured
+        session.start(at: 3000, config: sessionConfig)
+        suite.expect(session.tick(at: 4500) && session.hasPendingTransition,
+                     "focus completes at deadline")
+        let autoStartedBreak = session.advanceToNextPhase(config: sessionConfig, at: 4500.5)
+        suite.expect(autoStartedBreak && session.currentPhase == .shortBreak
+                     && session.completedCycles == 1 && session.state == .running
+                     && !session.hasPendingTransition,
+                     "advancing after focus auto-starts short break and clears pending transition")
+
+        // Skip from running short break -> idle focus (autoStartFocus == false)
+        let autoStartedFocus = session.advanceToNextPhase(config: sessionConfig, at: 4510)
+        suite.expect(!autoStartedFocus && session.currentPhase == .focus
+                     && session.state == .idle && session.remaining(at: 4510) == 1500,
+                     "skipping short break returns to idle focus when autoStartFocus is false")
+
+        // Pause after deadline elapsed completes the phase instead of pausing
+        session.start(at: 5000, config: sessionConfig)
+        suite.expect(session.pause(at: 7000) && session.state == .completed && session.hasPendingTransition,
+                     "pausing after the deadline has passed completes the phase")
 
         // MARK: - PomodoroSupport.progress
         suite.expect(PomodoroSupport.progress(remaining: 0, total: 100) == 1.0,

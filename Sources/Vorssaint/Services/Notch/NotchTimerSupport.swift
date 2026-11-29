@@ -93,24 +93,104 @@ enum NotchPomodoroOption: CaseIterable, Identifiable {
     }
 }
 
+/// Shared monotonic deadline timekeeping for countdowns (Dynamic Island timer
+/// and Quick Tools Pomodoro). Storing a continuous deadline instead of
+/// subtracting ticks keeps the remaining time accurate even when the main queue
+/// is busy or timer callbacks coalesce.
+public struct CountdownClock: Equatable {
+    public private(set) var duration: TimeInterval
+    public private(set) var deadline: TimeInterval?
+    public private(set) var pausedRemaining: TimeInterval?
+    public private(set) var completed: Bool
+
+    public var isRunning: Bool { deadline != nil }
+    public var isPaused: Bool { pausedRemaining != nil }
+
+    public init(duration: TimeInterval = 0) {
+        self.duration = max(0, duration.isFinite ? duration : 0)
+        self.deadline = nil
+        self.pausedRemaining = nil
+        self.completed = false
+    }
+
+    public func remaining(at now: TimeInterval) -> TimeInterval {
+        if let deadline { return max(0, deadline - now) }
+        if let pausedRemaining { return max(0, pausedRemaining) }
+        return completed ? 0 : duration
+    }
+
+    public mutating func start(duration: TimeInterval, at now: TimeInterval) {
+        guard now.isFinite else { return }
+        let safeDuration = max(0, duration.isFinite ? duration : 0)
+        self.duration = safeDuration
+        self.pausedRemaining = nil
+        self.completed = false
+        self.deadline = now + safeDuration
+    }
+
+    public mutating func pause(at now: TimeInterval) {
+        guard isRunning, now.isFinite else { return }
+        if finishIfDue(at: now) { return }
+        pausedRemaining = remaining(at: now)
+        deadline = nil
+    }
+
+    public mutating func resume(at now: TimeInterval) {
+        guard let paused = pausedRemaining, now.isFinite else { return }
+        pausedRemaining = nil
+        completed = false
+        deadline = now + paused
+    }
+
+    @discardableResult
+    public mutating func finishIfDue(at now: TimeInterval) -> Bool {
+        guard let deadline, now.isFinite, now >= deadline else { return false }
+        self.deadline = nil
+        self.pausedRemaining = nil
+        self.completed = true
+        return true
+    }
+
+    public mutating func reset(duration: TimeInterval = 0) {
+        self = Self(duration: duration)
+    }
+
+    /// Seconds until the countdown next crosses a whole-second boundary.
+    public func secondBoundaryOffset(at now: TimeInterval) -> TimeInterval {
+        let left = remaining(at: now)
+        guard left.isFinite else { return 0 }
+        let fraction = left.truncatingRemainder(dividingBy: 1)
+        return fraction > 0 ? fraction : 1
+    }
+
+    public static func elapsedSeconds(since origin: ContinuousClock.Instant,
+                                      to instant: ContinuousClock.Instant = .now) -> TimeInterval {
+        let parts = origin.duration(to: instant).components
+        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+    }
+}
+
 /// The anchor is an injected, continuous time coordinate: a countdown's
 /// deadline, or the instant a stopwatch read zero. UI refreshes and delayed
 /// callbacks never subtract ticks, so sleep and busy frames cannot drift.
 struct NotchTimerSession: Equatable {
     private(set) var mode: NotchTimerMode = .timer
     private(set) var phase: NotchTimerPhase = .timer
-    private(set) var duration: TimeInterval = 300
-    private(set) var anchor: TimeInterval?
-    private(set) var pausedReading: TimeInterval?
-    private(set) var completed = false
+    private var countdown = CountdownClock(duration: 300)
+    private var stopwatchAnchor: TimeInterval?
+    private var stopwatchPausedReading: TimeInterval?
     private(set) var completedFocuses = 0
     private(set) var configuration = NotchPomodoroConfiguration()
 
     var countsUp: Bool { mode == .stopwatch }
+    var duration: TimeInterval { countsUp ? 0 : countdown.duration }
+    var anchor: TimeInterval? { countsUp ? stopwatchAnchor : countdown.deadline }
+    var pausedReading: TimeInterval? { countsUp ? stopwatchPausedReading : countdown.pausedRemaining }
+    var completed: Bool { countsUp ? false : countdown.completed }
     var isRunning: Bool { anchor != nil }
     var isPaused: Bool { pausedReading != nil }
     var hasSession: Bool { isRunning || isPaused || completed }
-    var deadline: TimeInterval? { countsUp ? nil : anchor }
+    var deadline: TimeInterval? { countsUp ? nil : countdown.deadline }
     var cycleFinished: Bool { mode == .pomodoro && completed && completedFocuses >= configuration.totalSessions }
     var canStartNext: Bool { mode == .pomodoro && completed && !cycleFinished }
     var sessionNumber: Int {
@@ -119,8 +199,11 @@ struct NotchTimerSession: Equatable {
 
     /// Seconds left in a countdown, or elapsed on a stopwatch.
     func reading(at now: TimeInterval) -> TimeInterval {
-        if let anchor { return max(0, countsUp ? now - anchor : anchor - now) }
-        return pausedReading ?? (completed || countsUp ? 0 : duration)
+        if countsUp {
+            if let stopwatchAnchor { return max(0, now - stopwatchAnchor) }
+            return stopwatchPausedReading ?? 0
+        }
+        return countdown.remaining(at: now)
     }
 
     mutating func start(mode: NotchTimerMode, minutes: Int, now: TimeInterval,
@@ -129,42 +212,47 @@ struct NotchTimerSession: Equatable {
         self.mode = mode
         self.configuration = configuration
         completedFocuses = 0
+        stopwatchAnchor = nil
+        stopwatchPausedReading = nil
         switch mode {
         case .timer:
             phase = .timer
-            duration = Double(NotchTimerSupport.timerMinutes(minutes)) * 60
-            anchor = now + duration
+            countdown.start(duration: Double(NotchTimerSupport.timerMinutes(minutes)) * 60, at: now)
         case .pomodoro:
             phase = .focus
-            duration = Double(configuration.focusMinutes) * 60
-            anchor = now + duration
+            countdown.start(duration: Double(configuration.focusMinutes) * 60, at: now)
         case .stopwatch:
             phase = .stopwatch
-            duration = 0
-            anchor = now
+            countdown.reset(duration: 0)
+            stopwatchAnchor = now
         }
     }
 
     @discardableResult mutating func finishIfDue(at now: TimeInterval) -> Bool {
-        guard let deadline, now.isFinite, now >= deadline else { return false }
-        anchor = nil
-        pausedReading = nil
-        completed = true
+        guard !countsUp, countdown.finishIfDue(at: now) else { return false }
         if phase == .focus { completedFocuses += 1 }
         return true
     }
 
     mutating func pause(at now: TimeInterval) {
         guard isRunning, now.isFinite else { return }
-        if finishIfDue(at: now) { return }
-        pausedReading = reading(at: now)
-        anchor = nil
+        if countsUp {
+            stopwatchPausedReading = reading(at: now)
+            stopwatchAnchor = nil
+        } else {
+            if finishIfDue(at: now) { return }
+            countdown.pause(at: now)
+        }
     }
 
     mutating func resume(at now: TimeInterval) {
-        guard let reading = pausedReading, now.isFinite else { return }
-        pausedReading = nil
-        anchor = countsUp ? now - reading : now + reading
+        guard isPaused, now.isFinite else { return }
+        if countsUp, let reading = stopwatchPausedReading {
+            stopwatchPausedReading = nil
+            stopwatchAnchor = now - reading
+        } else {
+            countdown.resume(at: now)
+        }
     }
 
     var nextPhase: NotchTimerPhase {
@@ -176,10 +264,9 @@ struct NotchTimerSession: Equatable {
     mutating func startNext(at now: TimeInterval) {
         guard canStartNext, now.isFinite else { return }
         phase = nextPhase
-        duration = Double(phase == .focus ? configuration.focusMinutes
+        let nextDuration = Double(phase == .focus ? configuration.focusMinutes
             : phase == .longBreak ? configuration.longBreakMinutes : configuration.shortBreakMinutes) * 60
-        completed = false
-        anchor = now + duration
+        countdown.start(duration: nextDuration, at: now)
     }
 
     mutating func cancel() { self = Self() }

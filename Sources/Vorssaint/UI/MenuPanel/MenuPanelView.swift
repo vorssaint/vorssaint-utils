@@ -1030,19 +1030,9 @@ struct UtilitiesSection: View {
                                 visibility: $showPortManager,
                                 action: { showPortManagerPanel = true })
         case .pomodoro:
-            let p = PomodoroService.shared
-            let strings = FeatureStrings.pomodoro(l10n.language)
-            let caption = p.state == .idle ? strings.hubDescription : "\(p.currentPhase.emoji) \(p.formattedTime) (\(p.completedCycles) \(strings.completedCycles))"
-            UtilityActionButton(title: strings.title,
-                                caption: caption,
-                                systemImage: "timer",
-                                isEditing: editing,
-                                showsDragHandle: true,
-                                visibility: $showPomodoro,
-                                shortcutHint: shortcutHint(.pomodoro),
-                                action: {
-                                    PomodoroService.shared.toggle()
-                                })
+            PomodoroUtilityRow(isEditing: editing,
+                               visibility: $showPomodoro,
+                               shortcutHint: shortcutHint(.pomodoro))
         }
     }
 
@@ -2253,6 +2243,161 @@ struct UtilityActionButton: View {
 
     private var isHiddenInEditor: Bool {
         isEditing && visibility?.wrappedValue == false
+    }
+}
+
+/// Observed Quick Tools row for Pomodoro: lives in its own view so
+/// `PomodoroService.shared` is only instantiated when the feature is installed
+/// and ticks update the countdown live while the menu panel stays open.
+private struct PomodoroUtilityRow: View {
+    let isEditing: Bool
+    let visibility: Binding<Bool>
+    let shortcutHint: String?
+
+    @ObservedObject private var pomodoro = PomodoroService.shared
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.pomodoroEnabled) private var pomodoroEnabled = false
+
+    private var strings: PomodoroFeatureStrings {
+        FeatureStrings.pomodoro(l10n.language)
+    }
+
+    private var phaseTitle: String {
+        switch pomodoro.currentPhase {
+        case .focus: return strings.focusPhase
+        case .shortBreak: return strings.shortBreakPhase
+        case .longBreak: return strings.longBreakPhase
+        }
+    }
+
+    private var primaryControlTitle: String {
+        switch pomodoro.state {
+        case .idle, .completed: return strings.start
+        case .running: return strings.pause
+        case .paused: return strings.resume
+        }
+    }
+
+    private var primaryControlSymbol: String {
+        pomodoro.state == .running ? "pause.fill" : "play.fill"
+    }
+
+    private var canReset: Bool {
+        pomodoro.state != .idle
+            || pomodoro.currentPhase != .focus
+            || pomodoro.completedCycles > 0
+            || pomodoro.timeRemaining < pomodoro.totalPhaseDuration
+    }
+
+    private var liveCaption: String {
+        if !pomodoroEnabled {
+            return strings.enableCaption
+        }
+        let base = "\(pomodoro.currentPhase.emoji) \(phaseTitle) · \(pomodoro.formattedTime)"
+        guard pomodoro.completedCycles > 0 else { return base }
+        return "\(base) · \(pomodoro.completedCycles) \(strings.completedCycles)"
+    }
+
+    private var isHiddenInEditor: Bool {
+        isEditing && !visibility.wrappedValue
+    }
+
+    var body: some View {
+        Group {
+            if isEditing {
+                headerContent
+                    .panelRowInsets()
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    Button(action: { pomodoro.toggle() }) {
+                        headerContent
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!pomodoroEnabled)
+
+                    if pomodoroEnabled {
+                        HStack(spacing: 6) {
+                            Button(action: { pomodoro.toggle() }) {
+                                Label(primaryControlTitle, systemImage: primaryControlSymbol)
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+
+                            Button(action: { pomodoro.skip() }) {
+                                Label(strings.skip, systemImage: "forward.end.fill")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+
+                            Button(action: { pomodoro.reset() }) {
+                                Label(strings.reset, systemImage: "arrow.counterclockwise")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(!canReset)
+                        }
+                        .padding(.leading, 31)
+                    } else {
+                        Button {
+                            pomodoroEnabled = true
+                            PomodoroService.shared.syncWithPreferences()
+                        } label: {
+                            Label(strings.enable, systemImage: "power")
+                                .font(.system(size: 9.5, weight: .semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .padding(.leading, 31)
+                    }
+                }
+                .panelRowInsets()
+            }
+        }
+        .panelRowDescription(isEditing ? nil : strings.hubDescription)
+    }
+
+    private var headerContent: some View {
+        HStack(spacing: PanelRowMetrics.iconSpacing) {
+            if isEditing {
+                PanelDragHandle()
+            }
+            Image(systemName: pomodoro.state == .idle ? "timer" : pomodoro.currentPhase.symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isHiddenInEditor ? Color.secondary : Color.accentColor)
+                .frame(width: PanelRowMetrics.iconWidth)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(strings.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(isHiddenInEditor ? Color.secondary : Color.primary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(isEditing ? strings.hubDescription : liveCaption)
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(isHiddenInEditor ? Color.secondary.opacity(0.55) : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if isEditing {
+                if !visibility.wrappedValue {
+                    PanelHiddenBadge()
+                }
+                PanelInlineHideButton(isVisible: visibility)
+            } else if let shortcutHint {
+                Text(shortcutHint)
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
+            }
+        }
     }
 }
 

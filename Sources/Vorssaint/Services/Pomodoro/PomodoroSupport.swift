@@ -123,7 +123,7 @@ public enum PomodoroSupport {
             return "00:00"
         }
 
-        let totalSeconds = Int(seconds.rounded(.down))
+        let totalSeconds = Int(seconds.rounded(.up))
         let minutes = totalSeconds / 60
         let secs = totalSeconds % 60
 
@@ -174,5 +174,161 @@ public enum PomodoroSupport {
     ) -> String {
         guard isRunningOrPaused else { return "" }
         return "\(phase.emoji) \(formattedTime(remaining))"
+    }
+}
+
+/// Sanitized configuration snapshot for a Quick Tools Pomodoro session.
+public struct PomodoroConfiguration: Equatable {
+    public let focusMinutes: Int
+    public let shortBreakMinutes: Int
+    public let longBreakMinutes: Int
+    public let longBreakInterval: Int
+    public let autoStartBreaks: Bool
+    public let autoStartFocus: Bool
+
+    public init(
+        focusMinutes: Int = PomodoroSupport.defaultFocusMinutes,
+        shortBreakMinutes: Int = PomodoroSupport.defaultShortBreakMinutes,
+        longBreakMinutes: Int = PomodoroSupport.defaultLongBreakMinutes,
+        longBreakInterval: Int = PomodoroSupport.defaultLongBreakInterval,
+        autoStartBreaks: Bool = false,
+        autoStartFocus: Bool = false
+    ) {
+        self.focusMinutes = PomodoroSupport.sanitizedDuration(
+            focusMinutes, fallback: PomodoroSupport.defaultFocusMinutes, range: 1...120)
+        self.shortBreakMinutes = PomodoroSupport.sanitizedDuration(
+            shortBreakMinutes, fallback: PomodoroSupport.defaultShortBreakMinutes, range: 1...60)
+        self.longBreakMinutes = PomodoroSupport.sanitizedDuration(
+            longBreakMinutes, fallback: PomodoroSupport.defaultLongBreakMinutes, range: 1...90)
+        self.longBreakInterval = max(1, longBreakInterval)
+        self.autoStartBreaks = autoStartBreaks
+        self.autoStartFocus = autoStartFocus
+    }
+
+    public func duration(for phase: PomodoroPhase) -> TimeInterval {
+        PomodoroSupport.duration(
+            for: phase,
+            focusMinutes: focusMinutes,
+            shortBreakMinutes: shortBreakMinutes,
+            longBreakMinutes: longBreakMinutes
+        )
+    }
+
+    public func shouldAutoStart(_ phase: PomodoroPhase) -> Bool {
+        switch phase {
+        case .focus: return autoStartFocus
+        case .shortBreak, .longBreak: return autoStartBreaks
+        }
+    }
+}
+
+/// Pure, deadline-backed state machine for the Quick Tools Pomodoro timer.
+///
+/// Shares `CountdownClock` with Dynamic Island's timer so delayed or coalesced
+/// ticks always compute actual remaining time, and tracks `hasPendingTransition`
+/// so disabling or resetting cancels both the active countdown and any queued
+/// phase transition deterministically.
+public struct PomodoroSession: Equatable {
+    public private(set) var clock: CountdownClock
+    public private(set) var state: PomodoroState = .idle
+    public private(set) var currentPhase: PomodoroPhase = .focus
+    public private(set) var totalPhaseDuration: TimeInterval
+    public private(set) var completedCycles: Int = 0
+    public private(set) var hasPendingTransition: Bool = false
+
+    public init(config: PomodoroConfiguration = PomodoroConfiguration()) {
+        let focusDuration = config.duration(for: .focus)
+        self.totalPhaseDuration = focusDuration
+        self.clock = CountdownClock(duration: focusDuration)
+    }
+
+    public func remaining(at now: TimeInterval) -> TimeInterval {
+        clock.remaining(at: now)
+    }
+
+    public mutating func start(at now: TimeInterval, config: PomodoroConfiguration) {
+        guard state != .running else { return }
+        hasPendingTransition = false
+        if state == .paused {
+            clock.resume(at: now)
+        } else {
+            totalPhaseDuration = config.duration(for: currentPhase)
+            clock.start(duration: totalPhaseDuration, at: now)
+        }
+        state = .running
+    }
+
+    /// Pauses a running session. Returns `true` if the deadline had already
+    /// elapsed at `now` and the phase completed instead of pausing.
+    @discardableResult
+    public mutating func pause(at now: TimeInterval) -> Bool {
+        guard state == .running else { return false }
+        if clock.finishIfDue(at: now) {
+            state = .completed
+            hasPendingTransition = true
+            return true
+        }
+        clock.pause(at: now)
+        state = .paused
+        return false
+    }
+
+    /// Evaluates the deadline at `now`. Returns `true` when the active phase
+    /// just finished and queued its delayed phase transition.
+    @discardableResult
+    public mutating func tick(at now: TimeInterval) -> Bool {
+        guard state == .running else { return false }
+        if clock.finishIfDue(at: now) {
+            state = .completed
+            hasPendingTransition = true
+            return true
+        }
+        return false
+    }
+
+    /// Advances to the next phase (from a completed phase or an explicit skip).
+    /// Returns `true` when auto-start immediately starts the new phase.
+    @discardableResult
+    public mutating func advanceToNextPhase(
+        config: PomodoroConfiguration,
+        at now: TimeInterval,
+        allowAutoStart: Bool = true
+    ) -> Bool {
+        hasPendingTransition = false
+        let transition = PomodoroSupport.nextPhase(
+            after: currentPhase,
+            completedCycles: completedCycles,
+            longBreakInterval: config.longBreakInterval
+        )
+        currentPhase = transition.phase
+        completedCycles = transition.cycles
+        totalPhaseDuration = config.duration(for: currentPhase)
+        clock.reset(duration: totalPhaseDuration)
+        state = .idle
+
+        if allowAutoStart, config.shouldAutoStart(currentPhase) {
+            start(at: now, config: config)
+            return true
+        }
+        return false
+    }
+
+    /// Cancels any active countdown and pending phase transition, returning
+    /// the session to idle focus. Used by both Reset and feature disable/removal.
+    public mutating func cancelAndReset(config: PomodoroConfiguration) {
+        hasPendingTransition = false
+        state = .idle
+        completedCycles = 0
+        currentPhase = .focus
+        totalPhaseDuration = config.duration(for: .focus)
+        clock.reset(duration: totalPhaseDuration)
+    }
+
+    /// Updates phase duration from preferences when the user adjusts steppers.
+    public mutating func syncDurations(config: PomodoroConfiguration) {
+        totalPhaseDuration = config.duration(for: currentPhase)
+        if state == .idle {
+            clock.reset(duration: totalPhaseDuration)
+        }
     }
 }

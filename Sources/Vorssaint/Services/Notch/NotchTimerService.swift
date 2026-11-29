@@ -18,8 +18,7 @@ final class NotchTimerService: ObservableObject {
     private init() {}
 
     var now: TimeInterval {
-        let parts = origin.duration(to: .now).components
-        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+        CountdownClock.elapsedSeconds(since: origin)
     }
 
     func syncWithPreferences() {
