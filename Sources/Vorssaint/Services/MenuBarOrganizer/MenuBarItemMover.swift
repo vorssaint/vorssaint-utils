@@ -45,7 +45,7 @@ enum MenuBarItemMover {
         let home = CGEvent(source: nil)?.location
 
         return InputGuard.protecting { inputGuard -> Bool in
-            // A press that came in before the filter is a drag of the user's.
+            // A button pressed before the filter came up is the user's own.
             guard !anyButtonHeld() else { return false }
             let gesture = MenuBarDragGesture(
                 make: { type, point in
@@ -99,8 +99,10 @@ enum MenuBarItemMover {
     }
 
     /// Read from the hardware's state, which the input filter does not hide.
+    /// Every button Quartz numbers counts, side buttons too: the filter
+    /// swallows their releases as well.
     private static func anyButtonHeld() -> Bool {
-        [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
+        (0..<32).compactMap(CGMouseButton.init(rawValue:)).contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
     }
 }
 
