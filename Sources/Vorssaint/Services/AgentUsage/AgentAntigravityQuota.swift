@@ -48,13 +48,22 @@ enum AgentAntigravityQuota {
         return request
     }
 
-    /// Loopback only: a proxy must never see the token.
+    /// Loopback only: neither a proxy nor a redirect may carry the token
+    /// anywhere else.
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
         configuration.timeoutIntervalForRequest = 5
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: RedirectRefusal(), delegateQueue: nil)
     }()
+
+    /// A redirect ends the request: its 3xx reply reads as no quota.
+    final class RedirectRefusal: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
 
     /// Gemini models only: their group's five-hour and weekly buckets, which
     /// every Gemini model shares. Other groups, such as Claude, are left out.
@@ -63,7 +72,7 @@ enum AgentAntigravityQuota {
               let groups = (object["response"] as? [String: Any])?["groups"] as? [[String: Any]] else { return nil }
         let parser = ISO8601DateFormatter()
         let windows = groups.flatMap { ($0["buckets"] as? [[String: Any]]) ?? [] }.compactMap { bucket -> AgentLimitWindow? in
-            guard (bucket["bucketId"] as? String)?.hasPrefix("gemini-") == true else { return nil }
+            guard let bucketID = bucket["bucketId"] as? String, bucketID.hasPrefix("gemini-") else { return nil }
             let (kind, minutes): (AgentLimitWindow.Kind, Int)
             switch bucket["window"] as? String {
             case "5h": (kind, minutes) = (.session, 5 * 60)
@@ -72,11 +81,13 @@ enum AgentAntigravityQuota {
             }
             // Protobuf JSON leaves out a zero fraction: an exhausted bucket.
             let remaining = min(1, max(0, (bucket["remainingFraction"] as? NSNumber)?.doubleValue ?? 0))
-            return AgentLimitWindow(id: "antigravity.gemini.\(kind.rawValue)", kind: kind, minutes: minutes, scope: nil,
+            return AgentLimitWindow(id: "antigravity.\(bucketID)", kind: kind, minutes: minutes, scope: nil,
                                     usedPercent: (1 - remaining) * 100,
                                     resetsAt: (bucket["resetTime"] as? String).flatMap(parser.date(from:)))
         }
         guard !windows.isEmpty else { return nil }
-        return AgentLimits(provider: .antigravity, windows: windows, observedAt: observed, source: .account)
+        // Each pool keeps its own bucket id; the card shows the first of each length, so the most used leads.
+        return AgentLimits(provider: .antigravity, windows: windows.sorted { $0.usedPercent > $1.usedPercent },
+                           observedAt: observed, source: .account)
     }
 }

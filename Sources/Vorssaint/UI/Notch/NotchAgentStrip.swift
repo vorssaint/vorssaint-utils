@@ -148,7 +148,7 @@ struct NotchAgentRestingWing: View {
                     .monospacedDigit()
                     .lineLimit(1)
             }
-        } else if let provider = AgentProvider.allCases.first(where: snapshot.seen.contains) {
+        } else if let provider = AgentProvider.allCases.first(where: { $0.reportsUsage && snapshot.seen.contains($0) }) {
             if leading {
                 NotchAgentMark(provider: provider, size: 10)
             } else {

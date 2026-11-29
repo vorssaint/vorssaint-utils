@@ -2968,6 +2968,37 @@ enum NotchAgentTests {
                                                   observed: now) == nil
                         && AgentAntigravityQuota.limits(Data("{}".utf8), observed: now) == nil,
                      "no Gemini quota is no reading")
+        let pools = AgentAntigravityQuota.limits(Data(#"""
+            {"response":{"groups":[
+              {"buckets":[{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.9}]},
+              {"buckets":[{"bucketId":"gemini-pro-5h","window":"5h","remainingFraction":0.4}]}]}}
+            """#.utf8), observed: now)
+        suite.expect(pools?.windows.map(\.id) == ["antigravity.gemini-pro-5h", "antigravity.gemini-5h"],
+                     "two Gemini pools of one length keep their own ids, the most used first")
+        var redirected: URLRequest? = URLRequest(url: URL(string: "http://example.com")!)
+        AgentAntigravityQuota.RedirectRefusal().urlSession(
+            AgentAntigravityQuota.session, task: AgentAntigravityQuota.session.dataTask(with: URL(string: "http://127.0.0.1:1")!),
+            willPerformHTTPRedirection: HTTPURLResponse(), newRequest: redirected!) { redirected = $0 }
+        suite.expect(redirected == nil && AgentAntigravityQuota.session.delegate is AgentAntigravityQuota.RedirectRefusal,
+                     "the token never follows a redirect off the loopback server")
+
+        let domain = "com.vorssaint.tests.antigravity.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(!NotchAgentSupport.providers(in: defaults).contains(.antigravity)
+                        && Defaults.registeredDefaults[DefaultsKey.notchAgentsAntigravity] as? Bool == false,
+                     "Antigravity waits to be chosen, since reading it signs in to another app")
+        let quota = NotchAgentTile(card: .limits, provider: .antigravity)
+        suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.antigravity]) == [quota],
+                     "Antigravity alone shows only its quota")
+        let cursorAndQuota = NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor, .antigravity])
+        suite.expect(cursorAndQuota.map(\.card) == [.limits, .live]
+                        && cursorAndQuota.first { $0.card == .live }?.idleProviderCount == 1,
+                     "a Gemini quota beside Cursor's unmeasured activity adds no idle agent and keeps Cursor's activity view")
+        var seen = AgentUsageSnapshot()
+        seen.seen = [.cursor, .antigravity]
+        suite.expect(seen.hasPartialCost(AgentTotals(), byProvider: [:]),
+                     "a Gemini quota does not turn Cursor's unmeasured activity into zero spending")
     }
 
     private static func claudeApp(_ suite: TestSuite) {
@@ -3298,11 +3329,11 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.cards(in: defaults) == [.trend, .spend, .limits, .live, .models, .resets],
                      "the saved order ignores unknown and repeated cards and appends new ones")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor, .antigravity], "an agent can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor], "an agent can be left out")
         defaults.set(false, forKey: DefaultsKey.notchAgentsOpenCode)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor, .antigravity], "OpenCode keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor], "OpenCode keeps its own preference")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCopilot)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor, .antigravity], "Copilot keeps its own preference")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .cursor], "Copilot keeps its own preference")
         var installed = AgentUsageSnapshot(loaded: true)
         installed.cursorProjectsFound = true
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: false,
@@ -3313,7 +3344,7 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.pageProviders(snapshot: installed, hasCodexAccounts: false, hasClaudeAccount: true,
                                                      in: defaults) == [.claude],
                      "an existing directory or prior activity cannot bring a disabled Cursor back onto the page")
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .antigravity], "multiple agents can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude], "multiple agents can be left out")
         defaults.set("unknown", forKey: DefaultsKey.notchAgentsLimitFocus)
         suite.expect(NotchAgentSupport.limitFocus(in: defaults) == .mostUsed, "an unknown limit choice shows the most used")
         defaults.set(NotchAgentLimitFocus.weekly.rawValue, forKey: DefaultsKey.notchAgentsLimitFocus)
@@ -3370,7 +3401,7 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
                         .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
-        let allProviders = AgentProvider.allCases
+        let allProviders = AgentProvider.allCases.filter(\.reportsUsage)
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
                                       model: "", project: "demo", tokens: AgentTokens(), cost: 0)
         for count in 4...5 {

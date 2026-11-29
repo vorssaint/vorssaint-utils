@@ -87,7 +87,8 @@ enum NotchAgentSupport {
 
     static func providers(in defaults: UserDefaults = .standard) -> [AgentProvider] {
         AgentProvider.allCases.filter {
-            defaults.object(forKey: key(for: $0)) as? Bool ?? true
+            // Antigravity is asked over its own credentials, so only once chosen.
+            defaults.object(forKey: key(for: $0)) as? Bool ?? ($0 != .antigravity)
         }
     }
 
@@ -316,8 +317,10 @@ enum NotchAgentSupport {
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
-        let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
-        let shown = activityOnly ? cards.filter { $0 == .live } : cards
+        let usage = providers.filter(\.reportsUsage)
+        let activityOnly = usage == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
+        let shown = usage.isEmpty ? cards.filter { $0 == .limits }
+            : activityOnly ? cards.filter { $0 == .live || $0 == .limits } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
             case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
@@ -332,8 +335,8 @@ enum NotchAgentSupport {
             case .resets: return providers.contains(.codex)
                 ? [NotchAgentTile(card: .resets, provider: .codex, namesDefaultAccount: !codexAccounts.isEmpty)] : []
             case .live:
-                let working = snapshot.live.contains { providers.contains($0.provider) }
-                return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : providers.count)]
+                let working = snapshot.live.contains { usage.contains($0.provider) }
+                return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : usage.count)]
             default: return [NotchAgentTile(card: card, provider: nil)]
             }
         }

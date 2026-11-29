@@ -34,6 +34,10 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
 
     /// Whether the provider records a plan allowance in its local logs.
     var reportsLimits: Bool { self != .copilot && self != .cursor }
+
+    /// Whether the provider leaves activity or spending to show; Antigravity
+    /// reports only its quota.
+    var reportsUsage: Bool { self != .antigravity }
 }
 
 /// Token counts in the shape both logs can be reduced to. `input` excludes

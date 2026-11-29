@@ -132,7 +132,7 @@ struct AgentUsageSnapshot: Equatable {
     }
 
     func hasPartialCost(_ total: AgentTotals, byProvider: [AgentProvider: AgentTotals]) -> Bool {
-        total.hasPartialCost || (seen == [.cursor] && byProvider[.cursor] == nil)
+        total.hasPartialCost || (seen.filter(\.reportsUsage) == [.cursor] && byProvider[.cursor] == nil)
     }
 
     /// Apply transcript observations to the publication, leaving measured records and their rankings intact.
