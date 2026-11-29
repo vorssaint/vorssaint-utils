@@ -261,10 +261,10 @@ final class HomebrewManager: ObservableObject {
                 guard let self else { return }
                 guard status == 0,
                       let records = try? HomebrewParser.parseInstalledCaskRecords(output) else {
-                    // A leftover brew that no longer runs, with no Caskroom
-                    // beside it, has no cask that could own this app.
-                    self.finishOwnershipLoad(path: path, result: self.hasCaskroom(brewPath: brewPath)
-                                             ? .failure(.unavailable) : .success(nil))
+                    // A leftover brew that no longer runs proves the app is
+                    // unmanaged only when no supported prefix has a Caskroom.
+                    self.finishOwnershipLoad(path: path, result: HomebrewOwnershipSupport.failedInventoryResult(
+                        caskroomIsAbsent: self.caskroomIsAbsent))
                     return
                 }
                 let result = HomebrewOwnershipSupport.packageManagingApplication(
@@ -477,8 +477,8 @@ final class HomebrewManager: ObservableObject {
         }
     }
 
-    private func hasCaskroom(brewPath: String) -> Bool {
-        FileManager.default.fileExists(atPath: HomebrewCommandBuilder.caskroomPath(brewPath: brewPath))
+    private func caskroomIsAbsent(_ path: String) -> Bool {
+        UninstallerSupport.isConfirmedAbsent(at: URL(fileURLWithPath: path))
     }
 
     private func finishOwnershipLoad(path: String, result: Result<HomebrewPackage?, HomebrewOwnershipError>) {

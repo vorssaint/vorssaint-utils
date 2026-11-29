@@ -121,6 +121,17 @@ enum HomebrewOwnershipSupport {
         return .success(nil)
     }
 
+    /// An installed inventory that could not be read. Every installed cask
+    /// keeps a folder in its prefix's Caskroom, so the app is unmanaged only
+    /// when each supported prefix confirms it has none. Denied access or a
+    /// dangling link is not absence, and a leftover brew in one prefix must
+    /// not hide a working installation in the other.
+    static func failedInventoryResult(brewPaths: [String] = HomebrewCommandBuilder.candidatePaths,
+                                      caskroomIsAbsent: (String) -> Bool) -> Result<HomebrewPackage?, HomebrewOwnershipError> {
+        brewPaths.allSatisfy { caskroomIsAbsent(HomebrewCommandBuilder.caskroomPath(brewPath: $0)) }
+            ? .success(nil) : .failure(.unavailable)
+    }
+
     private static func package(from record: HomebrewCaskRecord) -> HomebrewPackage {
         HomebrewPackage(kind: .cask,
                         name: record.token,
