@@ -15,6 +15,8 @@ import CoreGraphics
 /// nothing about the mouse. Focus is therefore observed directly through
 /// Accessibility on whichever application is in front, which is the one place
 /// a window can take focus without an activation being posted.
+/// WindowServer focus hints land immediately. One settled AX read can undo
+/// speculative sibling promotions from a burst of raised windows.
 ///
 /// The window server's front-to-back order seeds the history at startup and
 /// files windows that were never focused since, so the very first press is
@@ -37,6 +39,20 @@ final class WindowUseTracker {
     private var windowHistory: [CGWindowID] = []
     private var appHistory: [pid_t] = []
     private var focusHistory = WindowFocusHistory()
+    private var focusBurst = WindowFocusBurst()
+
+    // WindowServer hints and the settle timer run on main.
+    private var settleWork: (() -> Void)?
+    private lazy var settleTimer: Timer = {
+        let timer = Timer(fire: .distantFuture, interval: 1, repeats: true) { [weak self] timer in
+            timer.fireDate = .distantFuture
+            let work = self?.settleWork
+            self?.settleWork = nil
+            work?()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }()
     /// False from the moment the feature is switched off. The watcher thread is
     /// stopped from the outside and never joined, so without this a callback
     /// already in flight could write a window back into a history that was
@@ -74,21 +90,64 @@ final class WindowUseTracker {
         stateLock.withLock { focusHistory.frontAppFocus(for: pid, appPID: appPID) }
     }
 
-    func recordObservedFocus(windowID: CGWindowID, pid: pid_t) {
-        guard let request = stateLock.withLock({ recording ? focusHistory.current : nil }),
-              request.focusPID == pid else { return }
-        // Verify the WindowServer hint before changing either use history.
-        performOnWatcher { [weak self] in
-            _ = self?.readFocusedWindow(for: request, matching: windowID)
+    func recordWindowServerFocus(windowID: CGWindowID, pid: pid_t, spaces: Set<UInt64>?) {
+        var burst: UUID?
+        recordObservedFocus(windowID: windowID, pid: pid) {
+            burst = focusBurst.hint(windowID, pid: pid, spaces: spaces, windows: windowHistory, focus: focusHistory)
+        }
+        guard let burst else { return }
+        armFocusSettle { [weak self] in self?.submitFocusBurst(burst) }
+    }
+
+    private func armFocusSettle(_ work: @escaping () -> Void) {
+        settleWork = work
+        settleTimer.fireDate = Date(timeIntervalSinceNow: WindowFocusBurst.settleInterval)
+    }
+
+    func cancelFocusBurst() {
+        stateLock.withLock { focusBurst.cancel() }
+    }
+
+    private func submitFocusBurst(_ id: UUID) {
+        stateLock.withLock {
+            guard focusBurst.submit(id) else { return }
+            if !performOnWatcher({ [weak self] in self?.readFocusBurst(id) }) { focusBurst.discardRead() }
+        }
+    }
+
+    private func readFocusBurst(_ id: UUID) {
+        let context = stateLock.withLock { focusBurst.readerContext(id) }
+        let pid = context.flatMap { $0 == focusBurstContext() ? $0.pid : nil }
+        let ax = pid.flatMap { WindowActivator.focusedWindowID(for: $0) }
+        let stack = pid != nil && ax == nil ? Self.frontToBack().windows : []
+        let contextMatches = pid != nil && context == focusBurstContext()
+        stateLock.withLock {
+            focusBurst.finish(id, ax: ax, frontToBack: stack, contextMatches: contextMatches,
+                              windows: &windowHistory, focus: &focusHistory)
+        }
+    }
+
+    private func focusBurstContext() -> WindowFocusBurst.Context? {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              let spaces = SpaceWindowBridge.topology(displayIDsByUUID: [:])?.visibleSpaces else { return nil }
+        return .init(pid: pid, spaces: spaces)
+    }
+
+    func recordObservedFocus(windowID: CGWindowID, pid: pid_t, beforePromotion: () -> Void = {}) {
+        stateLock.withLock {
+            guard recording, let request = focusHistory.current, request.focusPID == pid else { return }
+            beforePromotion()
+            focusHistory.focus(windowID, for: request)
+            windowHistory = WindowUseOrder.promoting(windowID, in: windowHistory)
         }
     }
 
     func recordDestroyedWindow(_ windowID: CGWindowID) {
         stateLock.withLock {
             guard recording else { return }
-            let index = windowHistory.firstIndex(of: windowID)
-            if let index { windowHistory.remove(at: index) }
-            focusHistory.destroyed(windowID, wasRanked: index != nil)
+            focusBurst.destroyed(windowID)
+            if let index = windowHistory.firstIndex(of: windowID) { windowHistory.remove(at: index) }
+            focusHistory.destroyed(windowID)
         }
     }
 
@@ -105,6 +164,7 @@ final class WindowUseTracker {
                       sourceRequest: WindowFocusHistory.Request? = nil) {
         stateLock.withLock {
             guard recording else { return }
+            focusBurst.cancel()
             focusHistory.switched(to: windowID, pid: pid, previous: previous, focusPID: focusPID, sourceRequest: sourceRequest)
             windowHistory = WindowUseOrder.promoting(target: windowID,
                                                      previous: previous,
@@ -118,6 +178,7 @@ final class WindowUseTracker {
         stateLock.withLock {
             guard recording, window != previous, let anchor = windowHistory.firstIndex(of: previous),
                   focusHistory.focus(window, for: request) else { return }
+            focusBurst.cancel()
             if let position = windowHistory.firstIndex(of: window) {
                 guard position > anchor else { return }
                 windowHistory.remove(at: position)
@@ -139,9 +200,11 @@ final class WindowUseTracker {
             // must not lose the window MRU that recording promoted. A matching
             // revision is the only proof the set is still current.
             if focusHistory.revision == revision {
-                windowHistory = WindowUseOrder.reconciled(windowHistory,
+                let reconciled = WindowUseOrder.reconciled(windowHistory,
                                                           existing: existingWindows,
                                                           frontToBack: frontToBack.windows)
+                if reconciled != windowHistory { focusBurst.cancel() }
+                windowHistory = reconciled
                 appHistory = WindowUseOrder.reconciled(appHistory,
                                                        running: running,
                                                        frontToBack: frontToBack.apps)
@@ -203,6 +266,7 @@ final class WindowUseTracker {
         started = false
         stateLock.withLock {
             recording = false
+            focusBurst.cancel()
             windowHistory.removeAll()
             appHistory.removeAll()
             focusHistory = WindowFocusHistory()
@@ -227,6 +291,7 @@ final class WindowUseTracker {
         // window half needs Accessibility and happens on the watcher thread.
         let request = stateLock.withLock { () -> WindowFocusHistory.Request? in
             guard recording else { return nil }
+            focusBurst.cancel()
             if !own { appHistory = WindowUseOrder.promoting(pid, in: appHistory) }
             return focusHistory.activate(pid, recording: !own)
         }
@@ -237,6 +302,7 @@ final class WindowUseTracker {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
         let pid = app.processIdentifier
         stateLock.withLock {
+            focusBurst.cancel()
             appHistory.removeAll { $0 == pid }
             focusHistory.terminated(pid)
         }
@@ -320,12 +386,15 @@ final class WindowUseTracker {
                 keepAliveSource = nil
             }
 
-            let restart = lifecycleLock.withLock { () -> Bool in
-                watcherRunLoop = nil
-                watcherThread = nil
-                shouldStopWatcher = false
-                defer { pendingStartAfterStop = false }
-                return pendingStartAfterStop
+            let restart = stateLock.withLock {
+                focusBurst.discardRead()
+                return lifecycleLock.withLock {
+                    watcherRunLoop = nil
+                    watcherThread = nil
+                    shouldStopWatcher = false
+                    defer { pendingStartAfterStop = false }
+                    return pendingStartAfterStop
+                }
             }
             if restart { startWatcher() }
         }
@@ -434,14 +503,13 @@ final class WindowUseTracker {
         observedPID = nil
     }
 
-    private func readFocusedWindow(for request: WindowFocusHistory.Request,
-                                   matching expectedWindowID: CGWindowID? = nil) -> Bool {
+    private func readFocusedWindow(for request: WindowFocusHistory.Request) -> Bool {
         guard stateLock.withLock({ recording && focusHistory.beginFocusRead(for: request) }) else { return false }
         let windowID = WindowActivator.focusedWindowID(for: request.focusPID)
-        let confirmed = expectedWindowID == nil || windowID == expectedWindowID ? windowID : nil
         return stateLock.withLock {
-            guard recording, focusHistory.finishFocusRead(confirmed, for: request), let confirmed else { return false }
-            windowHistory = WindowUseOrder.promoting(confirmed, in: windowHistory)
+            guard recording, focusHistory.finishFocusRead(windowID, for: request), let windowID else { return false }
+            focusBurst.cancel()
+            windowHistory = WindowUseOrder.promoting(windowID, in: windowHistory)
             return true
         }
     }

@@ -14,7 +14,7 @@ enum SwitcherQuickCommitTests {
     typealias Enumerator = SwitcherFullscreenScopeTests.Enumerator
     typealias Bridge = SwitcherFullscreenScopeTests.Bridge
 
-    final class HistoryFixture {
+    class HistoryFixture {
         struct FrontToBack {
             let windows: [CGWindowID]
             let apps: [pid_t]
@@ -24,11 +24,10 @@ enum SwitcherQuickCommitTests {
         var windowHistory: [CGWindowID] = [1, 2]
         var appHistory: [pid_t] = [1]
         var focusHistory = WindowFocusHistory()
+        var focusBurst = WindowFocusBurst()
         var readAXFocus: (pid_t) -> CGWindowID? = { _ in nil }
         var windows: [CGWindowID] { windowHistory }
         var apps: [pid_t] { appHistory }
-
-        func performOnWatcher(_ work: () -> Void) { work() }
     }
 
     private static let frame = CGRect(x: 0, y: 0, width: 900, height: 600)
@@ -196,38 +195,271 @@ enum SwitcherQuickCommitTests {
         let source = WindowFocusHistory.Request(pid: 10)
         handoff.recordSwitch(to: 4, pid: 11, from: 2, sourceRequest: source)
         _ = handoff.focusHistory.activate(10)
-        handoff.readAXFocus = { _ in 1 }
         handoff.recordObservedFocus(windowID: 1, pid: 10)
         handoff.confirmSwitchSource(3, replacing: 2, for: source)
         suite.expect(handoff.windows == [1, 4, 2] && handoff.focusHistory.frontAppFocus(for: 10).observedWindows == [1, 4, 2],
                      "reactivating the source app before its inventory reply protects the newer focus in both histories")
 
-        dockActivationKeepsSiblingRecency(suite)
         newEmbeddedOwner(suite)
         frontAppSources(suite, snapshot: snapshot)
     }
 
-    private static func dockActivationKeepsSiblingRecency(_ suite: TestSuite) {
-        let history = HistoryFixture()
-        let entries: [WindowUseOrder.Entry] = [
-            .init(windowID: 11115, pid: 1), .init(windowID: 11117, pid: 1), .init(windowID: 11116, pid: 1),
-            .init(windowID: 20, pid: 2), .init(windowID: 30, pid: 3), .init(windowID: 40, pid: 4)
-        ]
-        for entry in entries {
-            history.recordSwitch(to: entry.windowID, pid: entry.pid, from: nil)
-        }
-        let activation = history.focusHistory.activate(1)!
-        history.readAXFocus = { _ in 11116 }
-        _ = history.readFocusedWindow(for: activation)
-        history.recordObservedFocus(windowID: 11115, pid: 1)
-        history.recordObservedFocus(windowID: 11117, pid: 1)
-        history.recordObservedFocus(windowID: 11116, pid: 1)
+    final class BurstFixture: HistoryFixture {
+        var clock: TimeInterval = 0
+        var timer: (deadline: TimeInterval, work: () -> Void)?
+        var arms = 0
+        var watcher: [() -> Void] = []
+        var reads = 0
+        var context = WindowFocusBurst.Context(pid: 10, spaces: [1])
+        private var reply: () -> CGWindowID? = { nil }
+        private var stack: [CGWindowID] = []
 
-        let baseline = WindowUseOrder.order(entries, windowHistory: history.windows,
-                                            appHistory: [1, 4, 3, 2], frontToBack: [11116, 11117, 11115])
-        let ordered = history.focusHistory.order(entries, baseline: baseline).map { entries[$0].windowID }
-        suite.expect(ordered == [11116, 40, 30, 20, 11117, 11115],
-                     "a Dock raise preserves the older rank of the other windows in the activated app")
+        override init() {
+            super.init()
+            let request = focusHistory.activate(9)!
+            focusHistory.focus(2, for: request)
+            focusHistory.focus(1, for: request)
+            _ = focusHistory.activate(10)
+        }
+
+        func armFocusSettle(_ work: @escaping () -> Void) {
+            arms += 1
+            timer = (clock + WindowFocusBurst.settleInterval, work)
+        }
+
+        func performOnWatcher(_ work: @escaping () -> Void) -> Bool {
+            watcher.append(work)
+            return true
+        }
+
+        func readBurstAX(_: pid_t) -> CGWindowID? {
+            reads += 1
+            return reply()
+        }
+
+        func focusBurstContext() -> WindowFocusBurst.Context? { context }
+        func burstStack() -> [CGWindowID] { stack }
+
+        func hint(_ id: CGWindowID) {
+            recordWindowServerFocus(windowID: id, pid: 10, spaces: context.spaces)
+        }
+
+        func hint(_ ids: [CGWindowID]) { ids.forEach(hint) }
+
+        func settle(_ ids: [CGWindowID] = [3, 4]) {
+            hint(ids)
+            advance()
+        }
+
+        func advance(to time: TimeInterval = 1) {
+            clock = time
+            guard let timer, timer.deadline <= time else { return }
+            self.timer = nil
+            timer.work()
+        }
+
+        func observe(_ id: CGWindowID) {
+            guard let request = focusHistory.current else { return }
+            readAXFocus = { _ in id }
+            _ = readFocusedWindow(for: request)
+        }
+
+        func step(_ ax: CGWindowID? = nil, stack: [CGWindowID] = [], duringRead: (() -> Void)? = nil) {
+            guard !watcher.isEmpty else { return }
+            self.stack = stack
+            reply = {
+                duringRead?()
+                return ax
+            }
+            defer { reply = { nil } }
+            watcher.removeFirst()()
+        }
+
+        func hasOrder(_ order: [CGWindowID]) -> Bool {
+            windows == order && focusHistory.frontAppFocus(for: 10).observedWindows == order
+        }
+    }
+
+    static func runFocusBursts(_ suite: TestSuite) {
+        suite.run("WindowFocusBurst") {
+            let dock = BurstFixture()
+            let hints: [(CGWindowID, [CGWindowID])] = [(2, [2, 1]), (3, [3, 2, 1]), (4, [4, 3, 2, 1])]
+            for (id, order) in hints {
+                dock.hint(id)
+                suite.expect(dock.hasOrder(order), "every WindowServer hint promotes immediately in both histories")
+            }
+            dock.advance(to: 0.01)
+            suite.expect(dock.arms == 1 && dock.timer != nil && dock.watcher.isEmpty && dock.reads == 0,
+                         "three hints share one timer and do no AX work before settle")
+            dock.advance()
+            suite.expect(dock.watcher.count == 1, "the dock burst queues one watcher job")
+            dock.step(3, stack: [4, 2, 3]) {
+                suite.expect(dock.reads == 1 && dock.hasOrder([4, 3, 2, 1]),
+                             "a delayed reader leaves immediate history intact until its reply")
+            }
+            suite.expect(dock.hasOrder([3, 1, 2]) && dock.focusHistory.frontAppFocus(for: 10).windowID == 3,
+                         "AX-confirmed middle hint beats the frontmost raised sibling and restores old ranks")
+
+            let slow = BurstFixture()
+            slow.settle([2, 3, 4])
+            slow.step(nil, stack: [2, 3, 4]) {
+                slow.watcher.append { [unowned slow] in slow.observe(2) }
+                slow.hint([2, 5, 6])
+                slow.advance(to: 2)
+                suite.expect(slow.watcher.count == 1 && slow.reads == 1,
+                             "hints while a read is held open queue no work ahead of an ordinary observation")
+                suite.expect(slow.hasOrder([6, 5, 2, 4, 3, 1]), "hints promote even while the AX call is open")
+            }
+            suite.expect(slow.hasOrder([6, 5, 2, 4, 3, 1]), "an overlapping read cannot undo a candidate touched again")
+            slow.step()
+            suite.expect(slow.hasOrder([2, 6, 5, 4, 3, 1]) && slow.watcher.isEmpty,
+                         "the next watcher job records genuine focus")
+            slow.hint([3, 4])
+            slow.advance(to: 3)
+            slow.step(3)
+            suite.expect(slow.reads == 2 && slow.hasOrder([3, 2, 6, 5, 4, 1]),
+                         "the next burst can use the read slot after cancellation")
+
+            for duringRead in [false, true] {
+                let observation = BurstFixture()
+                if !duringRead { observation.watcher.append { [unowned observation] in observation.observe(2) } }
+                observation.settle([2, 3, 4])
+                if !duringRead { observation.step() }
+                observation.step(3) { if duringRead { observation.observe(2) } }
+                suite.expect(observation.reads == (duringRead ? 1 : 0) && observation.hasOrder([2, 4, 3, 1]),
+                             "an independent AX observation disqualifies a queued or in-flight burst")
+            }
+
+            let cases: [(CGWindowID?, [CGWindowID], [CGWindowID], String)] = [
+                (nil, [99, 3, 4, 2], [4, 3, 2, 1], "missing AX preserves immediate history when z-order disagrees with the first hint"),
+                (nil, [99, 2, 4, 3], [2, 1], "missing AX keeps the first hint when it is also topmost"),
+                (9, [99, 3, 4, 2], [1, 2], "AX mismatch undoes the hints without using z-order"),
+                (nil, [99], [4, 3, 2, 1], "unrankable hints stay in immediate order without evidence"),
+            ]
+            for (ax, stack, order, name) in cases {
+                let fixture = BurstFixture()
+                fixture.settle([2, 3, 4])
+                fixture.step(ax, stack: stack)
+                suite.expect(fixture.hasOrder(order), name)
+                suite.expect(fixture.focusHistory.frontAppFocus(for: 10).windowID == 4,
+                             "rank-only corrections preserve the existing shortcut source evidence")
+            }
+
+            for matched in [false, true] {
+                let crossApp = BurstFixture()
+                crossApp.settle()
+                crossApp.step(matched ? 3 : 9)
+                if !matched { crossApp.recordDestroyedWindow(4) }
+                let earlier = crossApp.focusHistory.current!
+                crossApp.readAXFocus = { [unowned crossApp] _ in
+                    if matched {
+                        suite.expect(crossApp.focusHistory.frontAppFocus(for: 10).windowID == 3,
+                                     "reserving a rank for the ordinary read keeps current focus visible")
+                        crossApp.recordDestroyedWindow(3)
+                    }
+                    let newer = crossApp.focusHistory.activate(20)!
+                    crossApp.focusHistory.focus(7, for: newer)
+                    return 8
+                }
+                let accepted = crossApp.readFocusedWindow(for: earlier)
+                suite.expect(accepted && crossApp.focusHistory.frontAppFocus(for: 20).observedWindows == [7, 8, 1, 2],
+                             "an ordinary AX reply keeps its rank after rollback and destruction")
+            }
+
+            for duringRead in [false, true] {
+                let closed = BurstFixture()
+                closed.hint([3, 4, 2])
+                if !duringRead { closed.recordDestroyedWindow(2) }
+                closed.advance()
+                closed.step(duringRead ? 2 : nil, stack: [99, 2, 3, 4]) {
+                    if duringRead { closed.recordDestroyedWindow(2) }
+                }
+                suite.expect(closed.hasOrder(duringRead ? [4, 3, 1] : [3, 1]),
+                             "a destroyed hint stays removed even when z-order or AX still names it")
+            }
+
+            let survivor = BurstFixture()
+            survivor.settle()
+            survivor.step(3) { survivor.recordDestroyedWindow(4) }
+            let focus = survivor.focusHistory.frontAppFocus(for: 10)
+            suite.expect(survivor.hasOrder([3, 1, 2]) && focus.windowID == 3 && focus.latest?.wasObserved == true,
+                         "AX confirms the sole surviving candidate without rolling back any ranks")
+
+            let stale = BurstFixture()
+            stale.settle()
+            stale.step(3)
+            let revision = stale.focusHistory.revision
+            stale.recordDestroyedWindow(4)
+            stale.reconcile(existingWindows: [1, 2, 3, 4], frontToBack: .init(windows: [4, 3, 1, 2], apps: [10]),
+                                    running: [10], revision: revision)
+            suite.expect(stale.hasOrder([3, 1, 2]), "a stale inventory cannot re-add a sibling destroyed after rollback")
+
+            let unknown = BurstFixture()
+            unknown.settle()
+            unknown.step(9) { unknown.recordDestroyedWindow(9) }
+            suite.expect(unknown.hasOrder([4, 3, 1, 2]), "a destroyed non-candidate cannot supply AX mismatch evidence")
+
+            for changed in [WindowFocusBurst.Context(pid: 20, spaces: [1]), .init(pid: 10, spaces: [2])] {
+                for duringRead in [false, true] {
+                    let moved = BurstFixture()
+                    moved.settle()
+                    if !duringRead { moved.context = changed }
+                    moved.step(9) { moved.context = changed }
+                    suite.expect(moved.reads == (duringRead ? 1 : 0) && moved.hasOrder([4, 3, 1, 2]),
+                                 "a front-app or Space change disqualifies the sampled context")
+                }
+            }
+
+            let rearmed = BurstFixture()
+            let interval = WindowFocusBurst.settleInterval
+            rearmed.hint([3, 4])
+            rearmed.advance(to: interval / 2)
+            rearmed.cancelFocusBurst()
+            rearmed.hint([5, 6])
+            rearmed.advance(to: interval)
+            suite.expect(rearmed.arms == 2 && rearmed.watcher.isEmpty, "rearming replaces the old settle deadline")
+            rearmed.advance()
+            rearmed.step(5)
+            suite.expect(rearmed.reads == 1 && rearmed.hasOrder([5, 4, 3, 1, 2]), "only the rearmed burst is read")
+
+            unlistedWindowCancelsBurst(.focused(9), suite)
+            unlistedWindowCancelsBurst(.changed(9), suite)
+
+            let singleton = BurstFixture()
+            let toggles: [(CGWindowID, [CGWindowID])] = [(2, [2, 1]), (1, [1, 2]), (2, [2, 1])]
+            for (id, expected) in toggles {
+                singleton.hint(id)
+                singleton.advance(to: singleton.clock + 1)
+                suite.expect(singleton.hasOrder(expected) && singleton.watcher.isEmpty,
+                             "AX-less singleton focus changes keep immediate history without a burst read")
+            }
+        }
+    }
+
+    private static func unlistedWindowCancelsBurst(_ event: SwitcherRememberedSelectionTests.SessionOpening.Events.Event,
+                                                   _ suite: TestSuite) {
+        typealias Opening = SwitcherRememberedSelectionTests.SessionOpening
+        let inventory = Opening.SwitcherWindowInventory(), burst = BurstFixture()
+        let front = Opening.desktop.frontmostApplication
+        Opening.desktop.frontmostApplication = .init(processIdentifier: 10)
+        inventory.start()
+        defer {
+            Opening.WindowUseTracker.onCancelFocusBurst = nil
+            inventory.stop()
+            Opening.desktop.frontmostApplication = front
+            Opening.DispatchQueue.scans.reset()
+            Opening.DispatchQueue.discoveries.reset()
+        }
+        Opening.WindowUseTracker.onCancelFocusBurst = {
+            suite.expect(Opening.DispatchQueue.discoveries.pending.isEmpty, "an unlisted event cancels before discovery")
+            burst.cancelFocusBurst()
+        }
+        burst.settle()
+        let token = burst.focusHistory.frontAppFocus(for: 10).latest?.confirmation
+        burst.step(3) { Opening.Events.shared.deliver?(event) }
+        suite.expect(Opening.DispatchQueue.discoveries.pending.count == 1 && burst.hasOrder([4, 3, 1, 2]) &&
+                     burst.focusHistory.frontAppFocus(for: 10).latest?.confirmation == token,
+                     "unlisted window discovery invalidates the stale AX reply")
     }
 
     private static func frontAppSources(_ suite: TestSuite, snapshot: Enumerator.Snapshot) {

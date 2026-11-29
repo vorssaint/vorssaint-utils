@@ -238,6 +238,7 @@ struct MetricsTests {
             ("spaces-order", { SpacesOrderTests.run(suite) }),
             ("switcher", {
                 SwitcherHoverSelectionTests.run(suite)
+                SwitcherQuickCommitTests.runFocusBursts(suite)
                 SwitcherAllWindowsTests.run(suite)
                 AXWindowResolverTests.run(suite)
                 SwitcherSearchLayoutTests.run(suite)
