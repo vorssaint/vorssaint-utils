@@ -68,7 +68,9 @@ enum WeatherSupport {
             ("temperature_unit", requestTemperatureUnit),
             ("wind_speed_unit", requestWindSpeedUnit),
             ("precipitation_unit", requestPrecipitationUnit),
-            ("timeformat", "iso8601"),
+            // Absolute instants: one UTC offset for the whole response would
+            // shift the rows after a daylight-saving change by an hour.
+            ("timeformat", "unixtime"),
         ])
     }
 
@@ -78,7 +80,7 @@ enum WeatherSupport {
             ("longitude", coordinate(location.longitude)),
             ("current", airQualityFields.joined(separator: ",")),
             ("timezone", "auto"),
-            ("timeformat", "iso8601"),
+            ("timeformat", "unixtime"),
         ])
     }
 
@@ -120,16 +122,11 @@ enum WeatherSupport {
             throw WeatherSupportError.missingCurrentConditions
         }
 
-        let offset = integer(root["utc_offset_seconds"]) ?? 0
         let timezone = string(root["timezone"]).flatMap { $0.isEmpty ? nil : $0 }
             ?? location.timezoneIdentifier
 
-        func time(_ value: Any?) -> Date? {
-            string(value).flatMap { parseTime($0, utcOffsetSeconds: offset) }
-        }
-
         let current = WeatherCurrent(
-            time: time(currentObject["time"]) ?? fetchedAt,
+            time: epoch(currentObject["time"]) ?? fetchedAt,
             temperature: double(currentObject["temperature_2m"]) ?? 0,
             apparentTemperature: double(currentObject["apparent_temperature"])
                 ?? double(currentObject["temperature_2m"]) ?? 0,
@@ -145,9 +142,9 @@ enum WeatherSupport {
             isDay: integer(currentObject["is_day"]) != 0
         )
 
-        let minutely = decodeMinutely(root["minutely_15"], offset: offset)
-        let hourly = decodeHourly(root["hourly"], offset: offset)
-        let daily = decodeDaily(root["daily"], offset: offset)
+        let minutely = decodeMinutely(root["minutely_15"])
+        let hourly = decodeHourly(root["hourly"])
+        let daily = decodeDaily(root["daily"])
         let airQuality = airQualityData.flatMap { try? decodeAirQuality($0) }
 
         return WeatherSnapshot(
@@ -162,14 +159,12 @@ enum WeatherSupport {
         )
     }
 
-    private static func decodeMinutely(_ object: Any?, offset: Int) -> [WeatherMinute] {
+    private static func decodeMinutely(_ object: Any?) -> [WeatherMinute] {
         guard let values = object as? [String: Any],
               let times = values["time"] as? [Any]
         else { return [] }
         return times.indices.compactMap { index in
-            guard let raw = string(times[index]),
-                  let time = parseTime(raw, utcOffsetSeconds: offset)
-            else { return nil }
+            guard let time = epoch(times[index]) else { return nil }
             return WeatherMinute(
                 time: time,
                 precipitation: number(values["precipitation"], index) ?? 0,
@@ -178,14 +173,12 @@ enum WeatherSupport {
         }
     }
 
-    private static func decodeHourly(_ object: Any?, offset: Int) -> [WeatherHour] {
+    private static func decodeHourly(_ object: Any?) -> [WeatherHour] {
         guard let values = object as? [String: Any],
               let times = values["time"] as? [Any]
         else { return [] }
         return times.indices.compactMap { index in
-            guard let raw = string(times[index]),
-                  let time = parseTime(raw, utcOffsetSeconds: offset)
-            else { return nil }
+            guard let time = epoch(times[index]) else { return nil }
             return WeatherHour(
                 time: time,
                 temperature: number(values["temperature_2m"], index) ?? 0,
@@ -202,16 +195,14 @@ enum WeatherSupport {
         }
     }
 
-    private static func decodeDaily(_ object: Any?, offset: Int) -> [WeatherDay] {
+    private static func decodeDaily(_ object: Any?) -> [WeatherDay] {
         guard let values = object as? [String: Any],
               let times = values["time"] as? [Any]
         else { return [] }
         return times.indices.compactMap { index in
-            guard let raw = string(times[index]),
-                  let date = parseTime(raw, utcOffsetSeconds: offset)
-            else { return nil }
+            guard let date = epoch(times[index]) else { return nil }
             func dayTime(_ key: String) -> Date? {
-                string(values[key], index).flatMap { parseTime($0, utcOffsetSeconds: offset) }
+                epoch(values[key], index)
             }
             return WeatherDay(
                 date: date,
@@ -235,9 +226,7 @@ enum WeatherSupport {
         guard let current = root["current"] as? [String: Any] else {
             throw WeatherSupportError.missingCurrentConditions
         }
-        let offset = integer(root["utc_offset_seconds"]) ?? 0
-        let time = string(current["time"]).flatMap { parseTime($0, utcOffsetSeconds: offset) }
-            ?? Date()
+        let time = epoch(current["time"]) ?? Date()
         return WeatherAirQuality(
             time: time,
             usAQI: integer(current["us_aqi"]),
@@ -297,39 +286,15 @@ enum WeatherSupport {
 
     // MARK: Dates
 
-    /// Open-Meteo returns local wall-clock strings once `timezone=auto`, so
-    /// the response's own UTC offset is the only clock they can be read with.
-    /// Accepts both `2026-11-13T03:00` and the daily `2026-11-13`.
-    static func parseTime(_ raw: String, utcOffsetSeconds: Int) -> Date? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let timePart = trimmed.split(separator: "T", maxSplits: 1, omittingEmptySubsequences: false)
-        let datePieces = timePart[0].split(separator: "-", omittingEmptySubsequences: false)
-        guard datePieces.count == 3,
-              let year = Int(datePieces[0]),
-              let month = Int(datePieces[1]),
-              let day = Int(datePieces[2])
-        else { return nil }
+    /// A response time is an absolute epoch second. A named timezone stays for
+    /// display only, so a week that spans a daylight-saving change keeps every
+    /// hour distinct instead of shifting the later rows by an hour.
+    static func epoch(_ value: Any?) -> Date? {
+        integer(value).map { Date(timeIntervalSince1970: TimeInterval($0)) }
+    }
 
-        var hour = 0
-        var minute = 0
-        if timePart.count == 2 {
-            let clock = timePart[1].split(separator: ":", omittingEmptySubsequences: false)
-            guard clock.count >= 2, let parsedHour = Int(clock[0]), let parsedMinute = Int(clock[1])
-            else { return nil }
-            hour = parsedHour
-            minute = parsedMinute
-        }
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: utcOffsetSeconds) ?? TimeZone(identifier: "UTC")!
-        var components = DateComponents()
-        components.year = year
-        components.month = month
-        components.day = day
-        components.hour = hour
-        components.minute = minute
-        return calendar.date(from: components)
+    private static func epoch(_ array: Any?, _ index: Int) -> Date? {
+        integer(array, index).map { Date(timeIntervalSince1970: TimeInterval($0)) }
     }
 
     /// Whether an hourly slot is the clock hour the current reading falls in.
