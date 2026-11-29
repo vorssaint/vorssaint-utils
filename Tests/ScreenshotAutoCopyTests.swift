@@ -305,5 +305,23 @@ enum ScreenshotAutoCopyTests {
                 && ScreenshotSupport.createdFiles.isEmpty
                 && NSSound.beeps == 0,
                      "an automatic copy whose pre-save pasteboard snapshot is already stale skips encoding and preserves the newer clipboard")
+
+        reset(folder: directory, imageOnly: false)
+        let supersededService = Service()
+        let supersededGate = EncodingGate(image: 10)
+        ScreenshotEditorController.gate = supersededGate
+        supersededService.autoCopy(10)
+        let supersededTask = supersededService.autoCopyTask
+        suite.expect(await started(supersededGate), "an earlier capture can still be encoding when another capture arrives")
+        supersededService.cancelPendingAutoCopy()
+        supersededGate.resume.signal()
+        await supersededTask?.value
+        suite.expect(supersededService.autoCopyTask == nil
+                && pasteboard.png == nil
+                && ScreenshotEditorController.attemptedModes.isEmpty
+                && ScreenshotSupport.createdFiles.count == 1
+                && ScreenshotSupport.createdFiles.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }
+                && NSSound.beeps == 0,
+                     "cancelling a pending automatic copy invalidates the earlier capture even when the next capture never touches the pasteboard")
     }
 }

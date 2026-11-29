@@ -2448,7 +2448,9 @@ def main():
     screenshot_service = "Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift"
     write("ScreenshotAutoCopy.swift", "import Foundation\nextension ScreenshotAutoCopyTests {\n"
           + "@MainActor final class Service: State {\n"
-          + declaration(screenshot_service, "    private func autoCopy(").replace("private func", "func", 1)
+          + "".join(declaration(screenshot_service, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private func cancelPendingAutoCopy()",
+                                   "    private func autoCopy("])
           + "}\n}\n")
     write("ScreenshotShortcutCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\n@MainActor final class Uploader: UploadState {\n"

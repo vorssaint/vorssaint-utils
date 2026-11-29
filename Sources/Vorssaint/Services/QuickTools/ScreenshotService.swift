@@ -183,9 +183,7 @@ final class ScreenshotService: ObservableObject {
         ScreenCaptureService.shared.cancelCountdownIfActive()
         directCaptureTask?.cancel()
         directCaptureTask = nil
-        autoCopyTask?.cancel()
-        autoCopyTask = nil
-        autoCopyGeneration += 1
+        cancelPendingAutoCopy()
         cancelAutoShelf()
         scrollingTask?.cancel()
         scrollingTask = nil
@@ -380,6 +378,7 @@ final class ScreenshotService: ObservableObject {
         // The island's companion blinks hard, as a flash, if it is there to see.
         NotchService.shared.reactMascot(.flash, patience: 1)
         preview?.close()
+        cancelPendingAutoCopy()
         RecentCaptureService.shared.recordScreenshot(capture)
         let defaults = UserDefaults.standard
         let autoCopyEnabled = defaults.bool(forKey: DefaultsKey.screenshotCopyToClipboard)
@@ -771,6 +770,12 @@ final class ScreenshotService: ObservableObject {
         WindowActivationPolicy.release()
     }
 
+    private func cancelPendingAutoCopy() {
+        autoCopyTask?.cancel()
+        autoCopyTask = nil
+        autoCopyGeneration += 1
+    }
+
     /// Automatic copy stays quiet on success: the preview or the editor is
     /// already appearing and says the capture happened, so a HUD on top of it
     /// would only repeat that. A failure still beeps, since nothing else
@@ -778,9 +783,7 @@ final class ScreenshotService: ObservableObject {
     private func autoCopy(_ capture: ScreenshotSelectionController.Capture,
                           expectedPasteboardChangeCount: Int = NSPasteboard.general.changeCount) {
         let pasteboardChangeCount = expectedPasteboardChangeCount
-        autoCopyTask?.cancel()
-        autoCopyTask = nil
-        autoCopyGeneration += 1
+        cancelPendingAutoCopy()
         guard pasteboardChangeCount == NSPasteboard.general.changeCount else { return }
         let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
         let imageOnly = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly)
