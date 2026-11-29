@@ -1080,6 +1080,21 @@ enum FeatureCatalogTests {
                 && operatingPoint(130) == nil
                 && FanControlPolicy.curveOperatingPoint(points: [], temperature: 60) == nil,
                "the curve editor keeps the reading marker on the graph and drops readings no curve would use")
+        let drawn = FanControlCurveGeometry.drawnCurve(points: defaultCurve.points)
+        let edgeToEdge = [FanControlCurvePoint(temperature: 20, coolingLevel: 10),
+                          FanControlCurvePoint(temperature: 110, coolingLevel: 90)]
+        suite.expect(drawn.map(\.temperature) == [20, 50, 70, 110] && drawn.map(\.level) == [0, 0, 100, 100]
+                && FanControlCurveGeometry.drawnCurve(points: edgeToEdge).map(\.temperature) == [20, 110]
+                && FanControlCurveGeometry.drawnCurve(points: []).isEmpty,
+               "the curve graph carries the first and last levels flat to the axis edges, where a 40 degree reading sits")
+        let handles = [CGPoint(x: 10, y: 80), CGPoint(x: 100, y: 10)]
+        let marker = CGPoint(x: 55, y: 45)
+        suite.expect(FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 56, y: 46), handles: handles, marker: marker) == nil
+                && FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 99, y: 12), handles: handles, marker: CGPoint(x: 98, y: 12)) == 1
+                && FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 30, y: 70), handles: handles, marker: marker) == 0
+                && FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 56, y: 46), handles: handles, marker: nil) == 1
+                && FanControlCurveGeometry.pointToDrag(at: .zero, handles: [], marker: marker) == nil,
+               "a press on the live marker leaves the curve alone unless it also lands on a handle; other presses still bring the nearest handle")
         let coolingTemperature = [
             FanControlTemperatureReading(source: .hottestSoC, celsius: 59),
         ]
