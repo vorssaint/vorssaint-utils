@@ -95,6 +95,13 @@ enum NotchAgentSupport {
         }
     }
 
+    /// One source of readings stays on, so the page never opens with
+    /// nothing to read: the last agent whose logs are read, or the Gemini
+    /// card, which reads no log and can be the only one.
+    static func keepsSource(agentsOn: Int, antigravityQuota: Bool) -> Bool {
+        agentsOn > 0 || antigravityQuota
+    }
+
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
