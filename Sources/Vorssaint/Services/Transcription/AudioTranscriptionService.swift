@@ -74,11 +74,16 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     private var ivritDownloadTask: Task<Void, Never>?
     private var transcribeTask: Task<Void, Never>?
     private var summaryTask: Task<Void, Never>?
+    private struct DictationFocusTarget {
+        let appPID: pid_t?
+        let focusedElement: AXUIElement?
+    }
+
     private var dictationTimer: Timer?
     private var dictationStartedAt: Date?
-    private var holdDictationActive = false
+    private var dictationGate = AudioTranscriptionSupport.DictationStartGate()
+    private var dictationFocusTarget: DictationFocusTarget?
     private var pendingDropURL: URL?
-    private var pendingDictationAfterDownload = false
 
     private init() {
         dictationHotkey.onPress = { [weak self] in
@@ -102,6 +107,9 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             shortcut: shortcut,
             storageKey: DefaultsKey.audioTranscriptionDictationShortcut
         )
+        if !available || !enabled {
+            dictationGate.invalidatePending()
+        }
         if !available, isDictating {
             cancelDictation()
         }
@@ -195,9 +203,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     if let queued = self.pendingDropURL {
                         self.pendingDropURL = nil
                         self.transcribeFile(queued)
-                    } else if self.pendingDictationAfterDownload {
-                        self.pendingDictationAfterDownload = false
-                        self.startDictationCapture()
+                    } else if let pendingToken = self.dictationGate.pendingToken {
+                        self.resumePendingDictation(token: pendingToken)
                     }
                 }
             } catch is CancellationError {
@@ -205,6 +212,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.isDownloadingIvritModel = false
                     self.ivritDownloadTask = nil
                     self.pendingDropURL = nil
+                    self.dictationGate.invalidatePending()
                     self.refreshModelStatus()
                 }
             } catch WhisperCoreMLTranscriber.TranscriberError.cancelled {
@@ -212,6 +220,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.isDownloadingIvritModel = false
                     self.ivritDownloadTask = nil
                     self.pendingDropURL = nil
+                    self.dictationGate.invalidatePending()
                     self.refreshModelStatus()
                 }
             } catch {
@@ -219,6 +228,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.isDownloadingIvritModel = false
                     self.ivritDownloadTask = nil
                     self.pendingDropURL = nil
+                    self.dictationGate.invalidatePending()
                     self.errorMessage = error.localizedDescription
                     self.refreshModelStatus()
                 }
@@ -230,7 +240,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         ivritDownloadTask?.cancel()
         ivritDownloadTask = nil
         pendingDropURL = nil
-        pendingDictationAfterDownload = false
+        dictationGate.invalidatePending()
         isDownloadingIvritModel = false
         refreshModelStatus()
     }
@@ -238,9 +248,124 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     func deleteIvritModel() {
         cancelIvritDownload()
         cancelTranscription()
+        dictationGate.invalidatePending()
         ivritEngine.evictCache()
         try? FileManager.default.removeItem(at: ivritModelDirectory)
         refreshModelStatus()
+    }
+
+    /// Streams an audio file through bounded 15–30 second windows (keeping peak
+    /// audio memory under ~2 MB even for multi-hour recordings) and checks for
+    /// cancellation during both decoding and inference.
+    private func transcribeRoutedFile(_ url: URL,
+                                      choice: TranscriptionModelChoice,
+                                      computeMode: ParakeetComputeMode,
+                                      speaker: String?,
+                                      progress: (@Sendable (Double) -> Void)?) async throws
+        -> (result: ParakeetCoreMLTranscriber.TranscriptionResult, detectedLanguage: String?) {
+        let parakeetDir = modelDirectory
+        let ivritDir = ivritModelDirectory
+        let parakeetOK = AudioTranscriptionSupport.isModelDirectoryReady(parakeetDir)
+        let ivritOK = AudioTranscriptionSupport.isIvritModelDirectoryReady(ivritDir)
+
+        if choice == .auto, parakeetOK, ivritOK {
+            let wallStart = Date()
+            let sr = AudioTranscriptionSupport.sampleRate
+            let reader = try await ParakeetCoreMLTranscriber.Streaming16kMonoReader.open(url: url)
+            defer { reader.close() }
+            let estimatedTotalSamples = max(1, Int(reader.totalDurationSeconds * sr))
+            let blockSamples = AudioTranscriptionSupport.whisperWindowSamples // 30 s @ 16 kHz (~1.9 MB)
+
+            var allSegments: [AudioTranscriptionSupport.TranscriptSegment] = []
+            var detectedCodes: [String] = []
+            var totalSamplesRead = 0
+            progress?(0)
+
+            while true {
+                try Task.checkCancellation()
+                let blockStartSec = Double(totalSamplesRead) / sr
+                let slice = try reader.readSamples(upTo: blockSamples)
+                if slice.isEmpty { break }
+                totalSamplesRead += slice.count
+
+                let denom = max(estimatedTotalSamples, totalSamplesRead)
+                let blockStartFrac = Double(totalSamplesRead - slice.count) / Double(max(1, denom))
+                let blockSpanFrac = Double(slice.count) / Double(max(1, denom))
+                let blockProgress: (@Sendable (Double) -> Void)? = progress.map { cb in
+                    { @Sendable frac in cb(min(0.99, blockStartFrac + frac * blockSpanFrac)) }
+                }
+
+                let routed = try await transcribeRoutedSamples(
+                    slice,
+                    choice: .auto,
+                    computeMode: computeMode,
+                    speaker: speaker,
+                    progress: blockProgress
+                )
+                if !routed.result.segments.isEmpty {
+                    let shifted = AudioTranscriptionSupport.shiftSegments(routed.result.segments, by: blockStartSec)
+                    allSegments.append(contentsOf: shifted)
+                }
+                if let lang = routed.detectedLanguage {
+                    if lang == "mixed" {
+                        detectedCodes.append(contentsOf: ["en", "he"])
+                    } else {
+                        detectedCodes.append(lang)
+                    }
+                }
+            }
+
+            guard totalSamplesRead > 0 else { throw ParakeetCoreMLTranscriber.TranscriberError.emptyAudio }
+            progress?(1.0)
+            allSegments.sort { $0.startSeconds < $1.startSeconds }
+            return (
+                ParakeetCoreMLTranscriber.TranscriptionResult(
+                    segments: allSegments,
+                    audioDurationSeconds: Double(totalSamplesRead) / sr,
+                    elapsedSeconds: Date().timeIntervalSince(wallStart)
+                ),
+                AudioTranscriptionSupport.summarizeDetectedLanguages(detectedCodes)
+            )
+        }
+
+        let detectedCode: String? = switch choice {
+        case .ivritHebrew: "he"
+        case .parakeetEnglish: "en"
+        case .auto: nil
+        }
+        let resolved = AudioTranscriptionSupport.routeModel(
+            choice: choice,
+            detectedLanguage: detectedCode,
+            confidence: detectedCode == nil ? 0 : 1.0,
+            parakeetReady: parakeetOK,
+            ivritReady: ivritOK
+        )
+
+        switch resolved {
+        case .ivritHebrew:
+            let res = try await ivritEngine.transcribe(
+                audioURL: url,
+                modelDirectory: ivritDir,
+                computeMode: computeMode,
+                languageTokenID: AudioTranscriptionSupport.whisperHebrewToken,
+                speaker: speaker,
+                progress: progress
+            )
+            return (res, detectedCode ?? "he")
+        case .parakeetEnglish:
+            let res = try await engine.transcribe(
+                audioURL: url,
+                modelDirectory: parakeetDir,
+                computeMode: computeMode,
+                speaker: speaker,
+                progress: progress
+            )
+            return (res, detectedCode ?? "en")
+        case nil:
+            throw choice == .ivritHebrew
+                ? WhisperCoreMLTranscriber.TranscriberError.modelNotDownloaded
+                : ParakeetCoreMLTranscriber.TranscriberError.modelNotDownloaded
+        }
     }
 
     /// Runs per-segment language detection (when in `.auto` mode with both
@@ -479,9 +604,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     if let queued = self.pendingDropURL {
                         self.pendingDropURL = nil
                         self.transcribeFile(queued)
-                    } else if self.pendingDictationAfterDownload {
-                        self.pendingDictationAfterDownload = false
-                        self.startDictationCapture()
+                    } else if let pendingToken = self.dictationGate.pendingToken {
+                        self.resumePendingDictation(token: pendingToken)
                     }
                 }
             } catch is CancellationError {
@@ -489,6 +613,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.isDownloadingModel = false
                     self.downloadTask = nil
                     self.pendingDropURL = nil
+                    self.dictationGate.invalidatePending()
                     self.refreshModelStatus()
                 }
             } catch ParakeetCoreMLTranscriber.TranscriberError.cancelled {
@@ -496,6 +621,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.isDownloadingModel = false
                     self.downloadTask = nil
                     self.pendingDropURL = nil
+                    self.dictationGate.invalidatePending()
                     self.refreshModelStatus()
                 }
             } catch {
@@ -503,6 +629,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.isDownloadingModel = false
                     self.downloadTask = nil
                     self.pendingDropURL = nil
+                    self.dictationGate.invalidatePending()
                     self.errorMessage = error.localizedDescription
                     self.refreshModelStatus()
                 }
@@ -514,6 +641,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         downloadTask?.cancel()
         downloadTask = nil
         pendingDropURL = nil
+        dictationGate.invalidatePending()
         isDownloadingModel = false
         refreshModelStatus()
     }
@@ -521,6 +649,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     func deleteModel() {
         cancelDownload()
         cancelTranscription()
+        dictationGate.invalidatePending()
         engine.evictCache()
         try? FileManager.default.removeItem(at: modelDirectory)
         refreshModelStatus()
@@ -564,9 +693,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         transcribeTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let samples = try await ParakeetCoreMLTranscriber.load16kMonoSamples(from: url)
-                let routed = try await self.transcribeRoutedSamples(
-                    samples,
+                let routed = try await self.transcribeRoutedFile(
+                    url,
                     choice: choice,
                     computeMode: mode,
                     speaker: nil
@@ -582,10 +710,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                 )
                 var savedURL: URL?
                 if saveBeside, !formatted.isEmpty {
-                    let dest = AudioTranscriptionSupport.transcriptFileURL(forAudioURL: url)
-                    if (try? formatted.write(to: dest, atomically: true, encoding: .utf8)) != nil {
-                        savedURL = dest
-                    }
+                    let preferred = AudioTranscriptionSupport.transcriptFileURL(forAudioURL: url)
+                    savedURL = AudioTranscriptionSupport.writeAutomaticTextFile(formatted, preferredURL: preferred)
                 }
                 let finalSavedURL = savedURL
                 await MainActor.run {
@@ -621,6 +747,11 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.transcribeTask = nil
                 }
             } catch ParakeetCoreMLTranscriber.TranscriberError.cancelled {
+                await MainActor.run {
+                    self.isTranscribing = false
+                    self.transcribeTask = nil
+                }
+            } catch WhisperCoreMLTranscriber.TranscriberError.cancelled {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil
@@ -684,9 +815,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
 
                 if let micURL {
                     let baseTracks = completedTracks
-                    let samples = try await ParakeetCoreMLTranscriber.load16kMonoSamples(from: micURL)
-                    let routed = try await self.transcribeRoutedSamples(
-                        samples,
+                    let routed = try await self.transcribeRoutedFile(
+                        micURL,
                         choice: choice,
                         computeMode: mode,
                         speaker: systemURL != nil ? micLabel : nil
@@ -709,9 +839,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
 
                 if let systemURL {
                     let baseTracks = completedTracks
-                    let samples = try await ParakeetCoreMLTranscriber.load16kMonoSamples(from: systemURL)
-                    let routed = try await self.transcribeRoutedSamples(
-                        samples,
+                    let routed = try await self.transcribeRoutedFile(
+                        systemURL,
                         choice: choice,
                         computeMode: mode,
                         speaker: micURL != nil ? systemLabel : nil
@@ -743,10 +872,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
 
                 var savedURL: URL?
                 if !formatted.isEmpty {
-                    let dest = AudioTranscriptionSupport.meetingTranscriptFileURL(stem: stem, in: outputDir)
-                    if (try? formatted.write(to: dest, atomically: true, encoding: .utf8)) != nil {
-                        savedURL = dest
-                    }
+                    let preferred = AudioTranscriptionSupport.meetingTranscriptFileURL(stem: stem, in: outputDir)
+                    savedURL = AudioTranscriptionSupport.writeAutomaticTextFile(formatted, preferredURL: preferred)
                 }
 
                 let finalSavedURL = savedURL
@@ -789,6 +916,11 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.transcribeTask = nil
                 }
             } catch ParakeetCoreMLTranscriber.TranscriberError.cancelled {
+                await MainActor.run {
+                    self.isTranscribing = false
+                    self.transcribeTask = nil
+                }
+            } catch WhisperCoreMLTranscriber.TranscriberError.cancelled {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil
@@ -914,9 +1046,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                 )
                 var savedSummaryURL: URL?
                 if let saveDestination, !result.text.isEmpty {
-                    if (try? result.text.write(to: saveDestination, atomically: true, encoding: .utf8)) != nil {
-                        savedSummaryURL = saveDestination
-                    }
+                    savedSummaryURL = AudioTranscriptionSupport.writeAutomaticTextFile(result.text, preferredURL: saveDestination)
                 }
                 let finalSavedURL = savedSummaryURL
                 await MainActor.run {
@@ -964,36 +1094,42 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     private func handleDictationHotkeyPressed() {
         switch dictationTriggerMode {
         case .toggle:
-            toggleSystemDictation()
+            toggleSystemDictation(fromHotkey: true)
         case .holdToTalk:
             guard !isDictating else { return }
-            holdDictationActive = true
-            startSystemDictation()
+            startSystemDictation(holdToTalk: true, fromHotkey: true)
         }
     }
 
     private func handleDictationHotkeyReleased() {
-        guard dictationTriggerMode == .holdToTalk, holdDictationActive else { return }
-        holdDictationActive = false
+        let wasHolding = dictationGate.holdKeyDown
+        dictationGate.noteHoldReleased()
+        guard dictationTriggerMode == .holdToTalk else { return }
         if isDictating {
             finishDictationAndInsert()
+        } else if wasHolding {
+            // Releasing hold-to-talk before download/permission finished cancels the pending start.
+            dictationGate.invalidatePending()
         }
     }
 
-    func toggleSystemDictation() {
+    func toggleSystemDictation(fromHotkey: Bool = false) {
         if isDictating {
             finishDictationAndInsert()
         } else {
-            startSystemDictation()
+            startSystemDictation(holdToTalk: false, fromHotkey: fromHotkey)
         }
     }
 
-    func startSystemDictation() {
-        guard !isDictating else { return }
+    func startSystemDictation(holdToTalk: Bool = false, fromHotkey: Bool = false) {
+        guard !isDictating, AppFeature.audioTranscription.isAvailable else { return }
+        if fromHotkey, !UserDefaults.standard.bool(forKey: DefaultsKey.audioTranscriptionDictationEnabled) {
+            return
+        }
+        let token = dictationGate.beginRequest(holdToTalk: holdToTalk, fromHotkey: fromHotkey)
         let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
         refreshModelStatus()
         guard activeModelReady else {
-            pendingDictationAfterDownload = true
             QuickToolHUD.show(icon: "arrow.down.circle", message: extras.dictationModelMissingHUD)
             if modelChoice == .ivritHebrew {
                 downloadIvritModel()
@@ -1002,31 +1138,94 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             }
             return
         }
+        requestMicAndBeginDictation(token: token)
+    }
 
+    private func resumePendingDictation(token: UInt64) {
+        refreshModelStatus()
+        guard canBeginDictation(for: token) else {
+            dictationGate.invalidatePending()
+            return
+        }
+        requestMicAndBeginDictation(token: token)
+    }
+
+    private func canBeginDictation(for token: UInt64) -> Bool {
+        dictationGate.shouldBeginCapture(
+            token: token,
+            featureAvailable: AppFeature.audioTranscription.isAvailable,
+            dictationEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.audioTranscriptionDictationEnabled),
+            modelReady: activeModelReady,
+            alreadyDictating: isDictating
+        )
+    }
+
+    private func requestMicAndBeginDictation(token: UInt64) {
+        let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized:
-            startDictationCapture()
+            startDictationCapture(token: token)
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    self.refreshModelStatus()
+                    guard self.canBeginDictation(for: token) else { return }
                     if granted {
-                        self.startDictationCapture()
+                        self.startDictationCapture(token: token)
                     } else {
+                        self.dictationGate.invalidatePending()
                         self.errorMessage = extras.dictationMicDeniedError
                         QuickToolHUD.show(icon: "mic.slash", message: extras.dictationMicDeniedError)
                     }
                 }
             }
         default:
+            dictationGate.invalidatePending()
             errorMessage = extras.dictationMicDeniedError
             QuickToolHUD.show(icon: "mic.slash", message: extras.dictationMicDeniedError)
         }
     }
 
-    private func startDictationCapture() {
-        guard !isDictating else { return }
+    private func captureCurrentFocusTarget() -> DictationFocusTarget {
+        let appPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var focusedElement: AXUIElement?
+        if AXIsProcessTrusted() {
+            var value: CFTypeRef?
+            let systemWide = AXUIElementCreateSystemWide()
+            if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+               let element = value {
+                focusedElement = (element as! AXUIElement)
+            }
+        }
+        return DictationFocusTarget(appPID: appPID, focusedElement: focusedElement)
+    }
+
+    private func isFocusTargetStillActive(_ captured: DictationFocusTarget?) -> Bool {
+        let current = captureCurrentFocusTarget()
+        let elementMatches: Bool
+        switch (captured?.focusedElement, current.focusedElement) {
+        case (let expected?, let actual?):
+            elementMatches = CFEqual(expected, actual)
+        case (nil, _):
+            // When no specific AX element was exposed by the originating app,
+            // fall back to verifying the originating frontmost app PID.
+            elementMatches = true
+        case (_?, nil):
+            elementMatches = false
+        }
+        return AudioTranscriptionSupport.shouldInsertAtFocus(
+            axTrusted: AXIsProcessTrusted(),
+            capturedAppPID: captured?.appPID,
+            currentAppPID: current.appPID,
+            elementMatches: elementMatches
+        )
+    }
+
+    private func startDictationCapture(token: UInt64) {
+        guard canBeginDictation(for: token) else { return }
         let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
+        let capturedFocus = captureCurrentFocusTarget()
         errorMessage = nil
         do {
             try dictationRecorder.start { [weak self] level in
@@ -1034,6 +1233,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self?.dictationLevel = level
                 }
             }
+            dictationGate.markCaptureStarted()
+            dictationFocusTarget = capturedFocus
             isDictating = true
             dictationStartedAt = Date()
             dictationElapsedSeconds = 0
@@ -1050,7 +1251,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             QuickToolHUD.show(icon: "mic.fill", message: hudMessage)
         } catch {
             isDictating = false
-            holdDictationActive = false
+            dictationFocusTarget = nil
+            dictationGate.invalidatePending()
             dictationLevel = 0
             errorMessage = error.localizedDescription
         }
@@ -1063,8 +1265,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         dictationElapsedSeconds = 0
         dictationLevel = 0
         isDictating = false
-        holdDictationActive = false
-        pendingDictationAfterDownload = false
+        dictationFocusTarget = nil
+        dictationGate.invalidatePending()
         dictationRecorder.stopAndDiscard()
     }
 
@@ -1075,10 +1277,13 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         dictationElapsedSeconds = 0
         dictationLevel = 0
         isDictating = false
+        let capturedFocus = dictationFocusTarget
+        dictationFocusTarget = nil
 
         let samples = dictationRecorder.stop()
         let strings = FeatureStrings.audioTranscription(L10n.shared.language)
         let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
+        let providerStrings = FeatureStrings.summaryProviders(L10n.shared.language)
         guard samples.count >= Int(AudioTranscriptionSupport.sampleRate * 0.15) else {
             QuickToolHUD.show(icon: "waveform", message: strings.noSpeechDetected)
             return
@@ -1137,14 +1342,35 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                             text: text,
                             duration: result.audioDurationSeconds
                         )
-                        if AXIsProcessTrusted() {
-                            _ = TransientPaste.shared.paste(text)
-                            QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
-                        } else {
+                        if !AXIsProcessTrusted() {
                             let pb = NSPasteboard.general
                             pb.clearContents()
                             pb.setString(text, forType: .string)
                             QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                        } else if self.isFocusTargetStillActive(capturedFocus) {
+                            let started = TransientPaste.shared.paste(
+                                text,
+                                didPostShortcut: {
+                                    QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
+                                },
+                                didFail: {
+                                    let pb = NSPasteboard.general
+                                    pb.clearContents()
+                                    pb.setString(text, forType: .string)
+                                    QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                                }
+                            )
+                            if !started {
+                                let pb = NSPasteboard.general
+                                pb.clearContents()
+                                pb.setString(text, forType: .string)
+                                QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                            }
+                        } else {
+                            // Focus moved to a different app or text field: keep the
+                            // transcript available in Audio Transcription instead of
+                            // pasting it into an unintended destination.
+                            QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
                         }
                         if self.summaryEnabled {
                             self.generateSummary(for: text, saveDestination: nil)
@@ -1157,6 +1383,11 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.transcribeTask = nil
                 }
             } catch ParakeetCoreMLTranscriber.TranscriberError.cancelled {
+                await MainActor.run {
+                    self.isTranscribing = false
+                    self.transcribeTask = nil
+                }
+            } catch WhisperCoreMLTranscriber.TranscriberError.cancelled {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil

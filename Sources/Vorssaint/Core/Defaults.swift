@@ -803,6 +803,7 @@ enum DefaultsKey {
     static let panelUtilityMeetingRecorder = "panelUtilityMeetingRecorder"
     static let panelUtilityAudioTranscription = "panelUtilityAudioTranscription"
     static let meetingRecorderAutoRecord = "meetingRecorderAutoRecord"
+    static let meetingRecorderDetectAnyMicApp = "meetingRecorderDetectAnyMicApp"
     static let meetingRecorderAutoTranscribe = "meetingRecorderAutoTranscribe"
     static let meetingRecorderPerAppAudio = "meetingRecorderPerAppAudio"
     static let meetingRecorderEchoCancellation = "meetingRecorderEchoCancellation"
@@ -1973,6 +1974,7 @@ enum Defaults {
         DefaultsKey.panelUtilityMeetingRecorder: true,
         DefaultsKey.panelUtilityAudioTranscription: true,
         DefaultsKey.meetingRecorderAutoRecord: false,
+        DefaultsKey.meetingRecorderDetectAnyMicApp: false,
         DefaultsKey.meetingRecorderAutoTranscribe: false,
         DefaultsKey.meetingRecorderPerAppAudio: false,
         DefaultsKey.meetingRecorderEchoCancellation: true,

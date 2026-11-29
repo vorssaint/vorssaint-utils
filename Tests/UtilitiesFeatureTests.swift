@@ -378,17 +378,29 @@ enum UtilitiesFeatureTests {
                "browser call labels refine WhatsApp Web and Google Meet window titles")
         var chromeHelperDecider = MeetingAutoRecordDecider(ownPID: 999, confirmPolls: 2, gracePolls: 2)
         let chromeHelper = MeetingMicConsumer(pid: 512, bundleID: "com.google.Chrome.helper")
+        let unrelatedMicApp = MeetingMicConsumer(pid: 777, bundleID: "com.apple.VoiceMemos")
+        suite.expect(chromeHelperDecider.tick(consumers: [unrelatedMicApp]) == .none
+               && chromeHelperDecider.tick(consumers: [unrelatedMicApp]) == .none,
+               "default known-call auto-record ignores unrelated mic apps like Voice Memos")
         suite.expect(chromeHelperDecider.tick(consumers: [chromeHelper]) == .begin(trigger: chromeHelper),
                "WhatsApp Web / browser helper mic consumers trigger auto-recording immediately")
-        var baselineDecider = MeetingAutoRecordDecider(ownPID: 999, confirmPolls: 2, gracePolls: 2)
+        // Unrelated app holding the mic after the triggering call ends must NOT keep recording alive.
+        suite.expect(chromeHelperDecider.tick(consumers: [unrelatedMicApp]) == .none
+               && chromeHelperDecider.tick(consumers: [unrelatedMicApp]) == .stop,
+               "auto-record stops once the triggering call app releases the mic even if another mic app is active")
+
+        // Explicit broader any-app mode still baselines always-on apps and confirms new ones after 2 polls.
+        var baselineDecider = MeetingAutoRecordDecider(ownPID: 999, confirmPolls: 2, gracePolls: 2, anyAppMode: true)
         let alwaysOnUtility = MeetingMicConsumer(pid: 101, bundleID: "com.example.utility")
         let newCallApp = MeetingMicConsumer(pid: 202, bundleID: "com.example.customcall")
         suite.expect(baselineDecider.tick(consumers: [alwaysOnUtility]) == .none
                && baselineDecider.tick(consumers: [alwaysOnUtility]) == .none,
-               "unknown always-on mic consumers present at startup are baselined away")
+               "unknown always-on mic consumers present at startup are baselined away in any-app mode")
         suite.expect(baselineDecider.tick(consumers: [alwaysOnUtility, newCallApp]) == .none
                && baselineDecider.tick(consumers: [alwaysOnUtility, newCallApp]) == .begin(trigger: newCallApp),
-               "newly active unknown mic consumers confirm after two consecutive polls")
+               "newly active unknown mic consumers confirm after two consecutive polls in explicit any-app mode")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.meetingRecorderDetectAnyMicApp] as? Bool == false,
+               "broader any-mic-app auto-record mode is opt-in and off by default")
 
         // Hebrew specialist model (ivrit.ai Core ML), language routing, RTL, VAD, BPE & hallucination filter.
         suite.expect(Defaults.registeredDefaults[DefaultsKey.meetingRecorderShowIndicator] as? Bool == false,
@@ -499,15 +511,72 @@ enum UtilitiesFeatureTests {
                && codexSummary?.arguments.contains("-o") == true
                && geminiSummary?.arguments.contains("-p") == true,
                "headless summary CLI commands disable persistence/tools and pass transcripts via stdin")
-        suite.expect(SummaryProviderSupport.autoResolutionOrder(availableCLIProviders: [.codex, .gemini], ollamaReady: true)
-                   == [.codex, .gemini, .ollama, .appleIntelligence],
-               "auto summary provider cascade prefers installed CLI subscriptions, then Ollama, then Apple Intelligence")
+        suite.expect(SummaryProviderSupport.autoResolutionOrder(ollamaReady: true) == [.ollama, .appleIntelligence]
+               && SummaryProviderSupport.autoResolutionOrder(ollamaReady: false) == [.appleIntelligence]
+               && SummaryInferenceProvider.auto.isOnDevice
+               && SummaryInferenceProvider.ollama.isOnDevice
+               && SummaryInferenceProvider.appleIntelligence.isOnDevice
+               && !SummaryInferenceProvider.claude.isOnDevice
+               && !SummaryInferenceProvider.codex.isOnDevice
+               && !SummaryInferenceProvider.gemini.isOnDevice,
+               "auto summary provider stays strictly local on Mac and requires explicit selection before sending text to cloud CLIs")
         let ollamaJSON = #"{"models":[{"name":"qwen2.5:7b"},{"name":"gemma3:4b"}]}"#.data(using: .utf8)!
         suite.expect(SummaryProviderSupport.parseOllamaModels(data: ollamaJSON).map(\.id) == ["gemma3:4b", "qwen2.5:7b"],
                "Ollama tag parser returns sorted local model options")
         let npmJSON = #"{"name":"@openai/codex","version":"0.175.0"}"#.data(using: .utf8)!
         suite.expect(SummaryProviderSupport.parseNpmLatestVersion(data: npmJSON) == "0.175.0",
                "npm latest registry parser extracts CLI update version cleanly")
+
+        // Dictation start gate: releasing hold-to-talk, disabling dictation, or deleting model cancels pending capture.
+        var gate = AudioTranscriptionSupport.DictationStartGate()
+        let holdToken = gate.beginRequest(holdToTalk: true, fromHotkey: true)
+        suite.expect(gate.shouldBeginCapture(token: holdToken, featureAvailable: true, dictationEnabled: true, modelReady: true, alreadyDictating: false),
+               "pending hold-to-talk request may start while key is held and feature/model are ready")
+        gate.noteHoldReleased()
+        suite.expect(!gate.shouldBeginCapture(token: holdToken, featureAvailable: true, dictationEnabled: true, modelReady: true, alreadyDictating: false),
+               "releasing hold-to-talk during download or permission prompt cancels pending mic start")
+        let toggleToken = gate.beginRequest(holdToTalk: false, fromHotkey: true)
+        suite.expect(!gate.shouldBeginCapture(token: toggleToken, featureAvailable: false, dictationEnabled: true, modelReady: true, alreadyDictating: false)
+               && !gate.shouldBeginCapture(token: toggleToken, featureAvailable: true, dictationEnabled: false, modelReady: true, alreadyDictating: false)
+               && !gate.shouldBeginCapture(token: toggleToken, featureAvailable: true, dictationEnabled: true, modelReady: false, alreadyDictating: false),
+               "pending dictation capture rechecks feature availability, enablement, and installed model before opening mic")
+
+        // Focus-bound dictation delivery: never pastes if focus moved to another app or element.
+        suite.expect(AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, elementMatches: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 99, elementMatches: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, elementMatches: false)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: false, capturedAppPID: 42, currentAppPID: 42, elementMatches: true),
+               "dictation only pastes when Accessibility is granted and focus still matches the captured destination")
+
+        // Non-overwriting automatic saves & latest sibling lookup.
+        let saveTestDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-autosave-test-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: saveTestDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: saveTestDir) }
+        let preferredTranscript = saveTestDir.appendingPathComponent("call-transcript.txt")
+        let firstSaved = AudioTranscriptionSupport.writeAutomaticTextFile("first version", preferredURL: preferredTranscript)
+        let secondSaved = AudioTranscriptionSupport.writeAutomaticTextFile("second version", preferredURL: preferredTranscript)
+        let firstContents = firstSaved.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        let secondContents = secondSaved.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        let latestFound = AudioTranscriptionSupport.latestOutputFileURL(
+            baseStem: "call-transcript",
+            extension: "txt",
+            in: saveTestDir,
+            fileNames: ["call-transcript.txt", "call-transcript-2.txt"]
+        )
+        suite.expect(firstSaved == preferredTranscript
+               && secondSaved?.lastPathComponent == "call-transcript-2.txt"
+               && firstContents == "first version"
+               && secondContents == "second version"
+               && latestFound?.lastPathComponent == "call-transcript-2.txt",
+               "automatic transcript and summary saves never overwrite existing files and resolve the latest sibling")
+
+        // Streaming bounded audio decoder check.
+        let parakeetSource = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Transcription/ParakeetCoreMLTranscriber.swift", encoding: .utf8)) ?? ""
+        suite.expect(parakeetSource.contains("Streaming16kMonoReader")
+               && parakeetSource.contains("runStreamingSlidingWindows")
+               && !parakeetSource.contains("output.reserveCapacity(max(0, expected))"),
+               "long audio imports stream through bounded windows with cancellation checks instead of buffering whole tracks")
 
         for lang in AppLanguage.allCases {
             let ts = FeatureStrings.audioTranscription(lang)

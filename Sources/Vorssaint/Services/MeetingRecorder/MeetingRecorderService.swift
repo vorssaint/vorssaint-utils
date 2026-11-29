@@ -57,6 +57,7 @@ final class MeetingRecorderService: ObservableObject {
             return
         }
         let autoRecord = UserDefaults.standard.bool(forKey: DefaultsKey.meetingRecorderAutoRecord)
+        decider.setAnyAppMode(UserDefaults.standard.bool(forKey: DefaultsKey.meetingRecorderDetectAnyMicApp))
         if autoRecord {
             startDetector()
         } else {
@@ -526,12 +527,32 @@ final class MeetingRecorderService: ObservableObject {
     }
 
     func transcriptURL(for item: MeetingRecorderSupport.RecordingSummary) -> URL? {
-        let url = AudioTranscriptionSupport.meetingTranscriptFileURL(stem: item.stem, in: saveFolderURL)
+        let dir = saveFolderURL
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path),
+           let latest = AudioTranscriptionSupport.latestOutputFileURL(
+               baseStem: "\(item.stem)-transcript",
+               extension: "txt",
+               in: dir,
+               fileNames: names
+           ) {
+            return latest
+        }
+        let url = AudioTranscriptionSupport.meetingTranscriptFileURL(stem: item.stem, in: dir)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     func summaryURL(for item: MeetingRecorderSupport.RecordingSummary) -> URL? {
-        let url = AudioTranscriptionSupport.meetingSummaryFileURL(stem: item.stem, in: saveFolderURL)
+        let dir = saveFolderURL
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: dir.path),
+           let latest = AudioTranscriptionSupport.latestOutputFileURL(
+               baseStem: "\(item.stem)-summary",
+               extension: "md",
+               in: dir,
+               fileNames: names
+           ) {
+            return latest
+        }
+        let url = AudioTranscriptionSupport.meetingSummaryFileURL(stem: item.stem, in: dir)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 

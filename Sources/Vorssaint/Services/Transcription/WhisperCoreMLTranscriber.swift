@@ -278,6 +278,102 @@ final class WhisperCoreMLTranscriber: @unchecked Sendable {
 
     // MARK: - Transcription
 
+    /// Streams audio from `audioURL` in bounded 30-second blocks so long
+    /// recordings keep peak audio memory under 2 MB and cancel promptly during decoding.
+    func transcribe(audioURL: URL,
+                    modelDirectory: URL = AudioTranscriptionSupport.defaultIvritModelDirectory(),
+                    computeMode: ParakeetComputeMode = .auto,
+                    languageTokenID: Int = AudioTranscriptionSupport.whisperHebrewToken,
+                    speaker: String? = nil,
+                    progress: (@Sendable (Double) -> Void)? = nil) async throws -> ParakeetCoreMLTranscriber.TranscriptionResult {
+        try Task.checkCancellation()
+        let startTime = Date()
+        let models = try loadModelsIfNeeded(directory: modelDirectory, computeMode: computeMode)
+        try Task.checkCancellation()
+
+        let reader = try await ParakeetCoreMLTranscriber.Streaming16kMonoReader.open(url: audioURL)
+        defer { reader.close() }
+        let sr = AudioTranscriptionSupport.sampleRate
+        let blockSamples = AudioTranscriptionSupport.whisperWindowSamples // 30 s @ 16 kHz (~1.9 MB)
+        let estimatedTotalSamples = max(1, Int(reader.totalDurationSeconds * sr))
+
+        var allCandidates: [AudioTranscriptionSupport.HallucinationCandidate] = []
+        var totalSamplesRead = 0
+        progress?(0)
+
+        while true {
+            try Task.checkCancellation()
+            let blockStartSec = Double(totalSamplesRead) / sr
+            let slice = try reader.readSamples(upTo: blockSamples)
+            if slice.isEmpty { break }
+            totalSamplesRead += slice.count
+
+            let blockDuration = Double(slice.count) / sr
+            var regions = AudioTranscriptionSupport.speechRegions(in: slice)
+            let speechSeconds = regions.reduce(0.0) { $0 + ($1.endSec - $1.startSec) }
+            if regions.isEmpty || speechSeconds > blockDuration * 0.85 {
+                regions = [(startSec: 0, endSec: blockDuration)]
+            }
+
+            let blockCandidates: [AudioTranscriptionSupport.HallucinationCandidate] = try await withCheckedThrowingContinuation { cont in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    do {
+                        var collected: [AudioTranscriptionSupport.HallucinationCandidate] = []
+                        for region in regions {
+                            var cursor = region.startSec
+                            while cursor < region.endSec - 0.15 {
+                                if Task.isCancelled { throw TranscriberError.cancelled }
+                                let end = min(region.endSec, cursor + 28.0)
+                                let lo = max(0, Int(cursor * sr))
+                                let hi = min(slice.count, Int(end * sr))
+                                if hi - lo >= Int(sr * 0.2) {
+                                    let sub = Array(slice[lo..<hi])
+                                    let decoded = try Self.decodeChunk(
+                                        sub,
+                                        models: models,
+                                        languageTokenID: languageTokenID
+                                    )
+                                    if !decoded.text.isEmpty {
+                                        collected.append(AudioTranscriptionSupport.HallucinationCandidate(
+                                            text: decoded.text,
+                                            startSec: blockStartSec + cursor,
+                                            endSec: blockStartSec + end,
+                                            avgProb: decoded.avgProb
+                                        ))
+                                    }
+                                }
+                                cursor = end
+                            }
+                        }
+                        cont.resume(returning: collected)
+                    } catch {
+                        cont.resume(throwing: error)
+                    }
+                }
+            }
+            allCandidates.append(contentsOf: blockCandidates)
+            let denom = max(estimatedTotalSamples, totalSamplesRead)
+            progress?(min(0.99, Double(totalSamplesRead) / Double(max(1, denom))))
+        }
+
+        guard totalSamplesRead > 0 else { throw TranscriberError.emptyAudio }
+        progress?(1.0)
+        let kept = AudioTranscriptionSupport.filterHallucinations(allCandidates)
+        let segments = kept.map { item in
+            AudioTranscriptionSupport.TranscriptSegment(
+                speaker: speaker,
+                text: item.text,
+                startSeconds: item.startSec,
+                endSeconds: item.endSec
+            )
+        }
+        return ParakeetCoreMLTranscriber.TranscriptionResult(
+            segments: segments,
+            audioDurationSeconds: Double(totalSamplesRead) / sr,
+            elapsedSeconds: Date().timeIntervalSince(startTime)
+        )
+    }
+
     func transcribe(samples: [Float],
                     modelDirectory: URL = AudioTranscriptionSupport.defaultIvritModelDirectory(),
                     computeMode: ParakeetComputeMode = .auto,

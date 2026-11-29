@@ -31,20 +31,14 @@ enum TranscriptSummarizer {
 
         switch provider {
         case .auto:
-            let probed = await SummaryProviderManager.probeAllProviders()
-            let availableCLIs = Set(
-                [SummaryInferenceProvider.claude, .codex, .gemini].filter { probed[$0]?.isReady == true }
-            )
-            let ollamaReady = probed[.ollama]?.isReady == true
-            let order = SummaryProviderSupport.autoResolutionOrder(
-                availableCLIProviders: availableCLIs,
-                ollamaReady: ollamaReady
-            )
+            let ollamaState = await SummaryProviderManager.probeSingleProvider(.ollama)
+            let order = SummaryProviderSupport.autoResolutionOrder(ollamaReady: ollamaState.isReady)
             for candidate in order {
                 try Task.checkCancellation()
+                let state = candidate == .ollama ? ollamaState : nil
                 if let result = try await tryProvider(
                     candidate,
-                    probed: probed[candidate],
+                    probed: state,
                     model: nil,
                     transcript: cleaned,
                     instructions: instructions,
@@ -109,7 +103,11 @@ enum TranscriptSummarizer {
                     transcript: transcript,
                     instructions: instructions
                 )
-                return SummaryResult(text: text, usedOnDeviceLLM: true, providerDisplayName: displayName)
+                return SummaryResult(
+                    text: text,
+                    usedOnDeviceLLM: provider.isOnDevice,
+                    providerDisplayName: displayName
+                )
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

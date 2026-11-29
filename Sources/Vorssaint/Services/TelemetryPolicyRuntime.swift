@@ -3,18 +3,16 @@
 
 import Foundation
 
-/// Applies telemetry refusal to all live app services immediately so any
-/// queued or in-flight collection stops right away.
+/// Applies telemetry refusal to live app services non-destructively so
+/// background update/analytics tasks pause immediately without overwriting
+/// independent preferences or deleting local history.
 enum TelemetryPolicyRuntime {
     @MainActor
     static func refuseAll() {
         TelemetryPolicy.applyRefusal(to: .standard)
         UpdateService.shared.stopAutomaticChecks()
         AppUpdatesService.shared.syncWithPreferences()
-        NotchLyricsService.shared.stop()
-        NotchBrowserArtwork.shared.cancel()
         HomebrewManager.shared.clearAnalyticsOnTelemetryRefusal()
-        CommandBarService.shared.forgetLearnedRanking()
     }
 
     @MainActor
@@ -23,6 +21,10 @@ enum TelemetryPolicyRuntime {
             refuseAll()
         } else {
             TelemetryPolicy.setRefused(false, in: .standard)
+            AppUpdatesService.shared.syncWithPreferences()
+            if TelemetryPolicy.shouldStartAutomaticUpdateChecksAtLaunch() {
+                UpdateService.shared.startAutomaticChecks()
+            }
         }
     }
 }

@@ -204,19 +204,50 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
 
     // MARK: - Transcription
 
+    /// Streams audio from `audioURL` in bounded 15-second sliding windows
+    /// (retaining only the 2-second seam overlap between windows) so multi-hour
+    /// files use < 2 MB of audio buffer memory and cancel promptly during decoding.
     func transcribe(audioURL: URL,
                     modelDirectory: URL = AudioTranscriptionSupport.defaultModelDirectory(),
                     computeMode: ParakeetComputeMode = .auto,
                     speaker: String? = nil,
                     progress: (@Sendable (Double) -> Void)? = nil) async throws -> TranscriptionResult {
         try Task.checkCancellation()
-        let samples = try await Self.load16kMonoSamples(from: audioURL)
-        return try await transcribe(
-            samples: samples,
-            modelDirectory: modelDirectory,
-            computeMode: computeMode,
-            speaker: speaker,
-            progress: progress
+        let startTime = Date()
+        let models = try loadModelsIfNeeded(directory: modelDirectory, computeMode: computeMode)
+        try Task.checkCancellation()
+
+        let reader = try await Streaming16kMonoReader.open(url: audioURL)
+        defer { reader.close() }
+        let estimatedTotalSamples = max(1, Int(reader.totalDurationSeconds * AudioTranscriptionSupport.sampleRate))
+
+        let (resultTokens, totalSamples): ([AudioTranscriptionSupport.EmittedToken], Int) = try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let result = try Self.runStreamingSlidingWindows(
+                        reader: reader,
+                        estimatedTotalSamples: estimatedTotalSamples,
+                        models: models,
+                        progress: progress
+                    )
+                    cont.resume(returning: result)
+                } catch {
+                    cont.resume(throwing: error)
+                }
+            }
+        }
+
+        guard totalSamples > 0 else { throw TranscriberError.emptyAudio }
+        let duration = Double(totalSamples) / AudioTranscriptionSupport.sampleRate
+        let segments = AudioTranscriptionSupport.segments(
+            from: resultTokens,
+            vocabulary: models.vocabulary,
+            speaker: speaker
+        )
+        return TranscriptionResult(
+            segments: segments,
+            audioDurationSeconds: duration,
+            elapsedSeconds: Date().timeIntervalSince(startTime)
         )
     }
 
@@ -363,6 +394,127 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         }
 
         return merged
+    }
+
+    private static func runStreamingSlidingWindows(reader: Streaming16kMonoReader,
+                                                   estimatedTotalSamples: Int,
+                                                   models: LoadedModels,
+                                                   progress: (@Sendable (Double) -> Void)?) throws
+        -> (tokens: [AudioTranscriptionSupport.EmittedToken], totalSamples: Int) {
+        let winSize = AudioTranscriptionSupport.windowSamples
+        let hop = AudioTranscriptionSupport.hopSamples
+        let overlapSamples = AudioTranscriptionSupport.overlapSamples
+        let overlapFrames = overlapSamples / AudioTranscriptionSupport.frameSamples
+
+        let decoderRunner = try RNNTDecoderRunner(
+            decoderModel: models.decoder,
+            jointModel: models.jointDecision
+        )
+        let audioArray = try MLMultiArray(shape: [1, NSNumber(value: winSize)], dataType: .float32)
+        let audioLenArray = try MLMultiArray(shape: [1], dataType: .int32)
+        let melPadded = try MLMultiArray(
+            shape: [1, NSNumber(value: AudioTranscriptionSupport.melBins), NSNumber(value: AudioTranscriptionSupport.melFrames)],
+            dataType: .float32
+        )
+        let melLenArray = try MLMultiArray(shape: [1], dataType: .int32)
+
+        var merged: [AudioTranscriptionSupport.EmittedToken] = []
+        var carry: [Float] = []
+        carry.reserveCapacity(winSize)
+        var chunkStartSample = 0
+        var totalSamplesRead = 0
+        var windowIndex = 0
+        progress?(0)
+
+        while true {
+            if Task.isCancelled { throw TranscriberError.cancelled }
+            let needed = winSize - carry.count
+            if needed > 0 {
+                let incoming = try reader.readSamples(upTo: needed)
+                totalSamplesRead += incoming.count
+                if !incoming.isEmpty {
+                    carry.append(contentsOf: incoming)
+                }
+            }
+            if carry.isEmpty { break }
+
+            let validCount = min(carry.count, winSize)
+            let audioPtr = audioArray.dataPointer.bindMemory(to: Float.self, capacity: winSize)
+            carry.withUnsafeBufferPointer { src in
+                if let base = src.baseAddress {
+                    audioPtr.update(from: base, count: validCount)
+                }
+            }
+            if validCount < winSize {
+                memset(audioPtr + validCount, 0, (winSize - validCount) * MemoryLayout<Float>.size)
+            }
+            audioLenArray.dataPointer.bindMemory(to: Int32.self, capacity: 1)[0] = Int32(validCount)
+
+            let preInput = try MLDictionaryFeatureProvider(dictionary: [
+                "audio_signal": MLFeatureValue(multiArray: audioArray),
+                "audio_length": MLFeatureValue(multiArray: audioLenArray),
+            ])
+            let preOut = try models.preprocessor.prediction(from: preInput)
+            guard let rawMel = preOut.featureValue(for: "mel")?.multiArrayValue,
+                  let rawMelLen = preOut.featureValue(for: "mel_length")?.multiArrayValue else {
+                throw TranscriberError.inferenceFailed("Preprocessor returned no mel spectrogram.")
+            }
+
+            let melForEncoder: MLMultiArray
+            let targetFrames = AudioTranscriptionSupport.melFrames
+            let rawFrames = rawMel.shape[2].intValue
+            if rawFrames == targetFrames {
+                melForEncoder = rawMel
+            } else {
+                try Self.copyMel(rawMel, intoFixedWidth: melPadded, maxFrames: targetFrames)
+                melForEncoder = melPadded
+            }
+            let clampedMelLen = min(rawMelLen[0].intValue, targetFrames)
+            melLenArray.dataPointer.bindMemory(to: Int32.self, capacity: 1)[0] = Int32(clampedMelLen)
+
+            let encInput = try MLDictionaryFeatureProvider(dictionary: [
+                "mel": MLFeatureValue(multiArray: melForEncoder),
+                "mel_length": MLFeatureValue(multiArray: melLenArray),
+            ])
+            let encOut = try models.encoder.prediction(from: encInput)
+            guard let encoded = encOut.featureValue(for: "encoder")?.multiArrayValue,
+                  let encodedLen = encOut.featureValue(for: "encoder_length")?.multiArrayValue else {
+                throw TranscriberError.inferenceFailed("Encoder returned no hidden states.")
+            }
+            let validEncoderFrames = min(encodedLen[0].intValue, encoded.shape[2].intValue)
+            let frameOffset = chunkStartSample / AudioTranscriptionSupport.frameSamples
+
+            let chunkTokens = try decoderRunner.decodeWindow(
+                encoded: encoded,
+                frameCount: validEncoderFrames,
+                globalFrameOffset: frameOffset
+            )
+
+            if windowIndex == 0 {
+                merged = chunkTokens
+            } else {
+                merged = AudioTranscriptionSupport.mergeWindowTokens(
+                    existing: merged,
+                    incoming: chunkTokens,
+                    overlapStartFrame: frameOffset,
+                    overlapEndFrame: frameOffset + overlapFrames
+                )
+            }
+
+            windowIndex += 1
+            let denom = max(estimatedTotalSamples, totalSamplesRead)
+            progress?(min(0.99, Double(chunkStartSample + validCount) / Double(max(1, denom))))
+
+            if validCount < winSize {
+                // Reached end of stream on this tail window.
+                break
+            }
+            carry.removeFirst(hop)
+            chunkStartSample += hop
+        }
+
+        progress?(1.0)
+        return (merged, totalSamplesRead)
     }
 
     private static func copyMel(_ src: MLMultiArray, intoFixedWidth dst: MLMultiArray, maxFrames: Int) throws {
@@ -532,139 +684,245 @@ final class ParakeetCoreMLTranscriber: @unchecked Sendable {
         }
     }
 
-    // MARK: - Audio Loading & 16 kHz Mono Resampling
+    // MARK: - Streaming & Bounded 16 kHz Mono Audio Loading
 
-    /// Loads any macOS-supported audio or video container (WAV, M4A, MP3, AIFF,
-    /// CAF, FLAC, AAC, MP4, MOV) as 16 kHz mono Float32 samples.
-    static func load16kMonoSamples(from url: URL) async throws -> [Float] {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw TranscriberError.unreadableAudio("File not found.")
-        }
-        if let samples = try? readViaAVAudioFile(url), !samples.isEmpty {
-            return samples
-        }
-        return try await readViaAVAssetReader(url)
-    }
+    /// Bounded streaming 16 kHz mono Float32 reader supporting both `AVAudioFile`
+    /// and `AVAssetReader` containers. Decodes incrementally in small chunks and
+    /// checks `Task.isCancelled` throughout so long recordings stay O(windowSize)
+    /// in RAM and abort promptly on cancellation.
+    final class Streaming16kMonoReader: @unchecked Sendable {
+        let totalDurationSeconds: Double
 
-    private static func readViaAVAudioFile(_ url: URL) throws -> [Float] {
-        let file = try AVAudioFile(forReading: url)
-        let srcFormat = file.processingFormat
-        guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: AudioTranscriptionSupport.sampleRate,
-            channels: 1,
-            interleaved: false
-        ) else {
-            throw TranscriberError.unreadableAudio("Could not create 16 kHz target format.")
+        private enum Backend {
+            case audioFile(file: AVAudioFile,
+                           converter: AVAudioConverter?,
+                           readBuf: AVAudioPCMBuffer,
+                           outBuf: AVAudioPCMBuffer?)
+            case assetReader(reader: AVAssetReader, output: AVAssetReaderTrackOutput)
         }
 
-        let chunkFrames: AVAudioFrameCount = 32_768
-        guard let readBuf = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: chunkFrames) else {
-            throw TranscriberError.unreadableAudio("Buffer allocation failed.")
+        private let backend: Backend
+        private var eof = false
+        private var pending: [Float] = []
+        private var pendingOffset = 0
+
+        private init(backend: Backend, totalDurationSeconds: Double) {
+            self.backend = backend
+            self.totalDurationSeconds = totalDurationSeconds
         }
 
-        var output: [Float] = []
-        let expected = Int(Double(file.length) * (AudioTranscriptionSupport.sampleRate / max(1, srcFormat.sampleRate))) + 1024
-        output.reserveCapacity(max(0, expected))
-
-        if srcFormat.sampleRate == targetFormat.sampleRate, srcFormat.channelCount == 1, !srcFormat.isInterleaved {
-            while file.framePosition < file.length {
-                try file.read(into: readBuf, frameCount: chunkFrames)
-                if readBuf.frameLength == 0 { break }
-                if let ptr = readBuf.floatChannelData?[0] {
-                    output.append(contentsOf: UnsafeBufferPointer(start: ptr, count: Int(readBuf.frameLength)))
-                }
+        static func open(url: URL) async throws -> Streaming16kMonoReader {
+            try Task.checkCancellation()
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw TranscriberError.unreadableAudio("File not found.")
             }
-            return output
+            if let fileReader = try? openAudioFile(url) {
+                return fileReader
+            }
+            return try await openAssetReader(url)
         }
 
-        guard let converter = AVAudioConverter(from: srcFormat, to: targetFormat) else {
-            throw TranscriberError.unreadableAudio("Unsupported audio format.")
-        }
-        let ratio = targetFormat.sampleRate / max(1, srcFormat.sampleRate)
-        let outCap = AVAudioFrameCount(Double(chunkFrames) * ratio) + 256
-        guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCap) else {
-            throw TranscriberError.unreadableAudio("Output buffer allocation failed.")
+        private static func openAudioFile(_ url: URL) throws -> Streaming16kMonoReader {
+            let file = try AVAudioFile(forReading: url)
+            let srcFormat = file.processingFormat
+            guard let targetFormat = AVAudioFormat(
+                commonFormat: .pcmFormatFloat32,
+                sampleRate: AudioTranscriptionSupport.sampleRate,
+                channels: 1,
+                interleaved: false
+            ) else {
+                throw TranscriberError.unreadableAudio("Could not create 16 kHz target format.")
+            }
+            let chunkFrames: AVAudioFrameCount = 16_384
+            guard let readBuf = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: chunkFrames) else {
+                throw TranscriberError.unreadableAudio("Buffer allocation failed.")
+            }
+            let duration = srcFormat.sampleRate > 0 ? Double(file.length) / srcFormat.sampleRate : 0
+
+            if srcFormat.sampleRate == targetFormat.sampleRate,
+               srcFormat.channelCount == 1,
+               !srcFormat.isInterleaved {
+                return Streaming16kMonoReader(
+                    backend: .audioFile(file: file, converter: nil, readBuf: readBuf, outBuf: nil),
+                    totalDurationSeconds: duration
+                )
+            }
+            guard let converter = AVAudioConverter(from: srcFormat, to: targetFormat) else {
+                throw TranscriberError.unreadableAudio("Unsupported audio format.")
+            }
+            let ratio = targetFormat.sampleRate / max(1, srcFormat.sampleRate)
+            let outCap = AVAudioFrameCount(Double(chunkFrames) * ratio) + 256
+            guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCap) else {
+                throw TranscriberError.unreadableAudio("Output buffer allocation failed.")
+            }
+            return Streaming16kMonoReader(
+                backend: .audioFile(file: file, converter: converter, readBuf: readBuf, outBuf: outBuf),
+                totalDurationSeconds: duration
+            )
         }
 
-        var eof = false
-        while !eof {
-            var convError: NSError?
-            let status = converter.convert(to: outBuf, error: &convError) { _, outStatus in
-                if file.framePosition >= file.length {
-                    eof = true
-                    outStatus.pointee = .endOfStream
-                    return nil
+        private static func openAssetReader(_ url: URL) async throws -> Streaming16kMonoReader {
+            let asset = AVURLAsset(url: url)
+            let tracks = try await asset.loadTracks(withMediaType: .audio)
+            guard let track = tracks.first else {
+                throw TranscriberError.unreadableAudio("No audio track found in file.")
+            }
+            let durationCM = (try? await asset.load(.duration)) ?? .zero
+            let duration = durationCM.isNumeric && durationCM.seconds.isFinite ? max(0, durationCM.seconds) : 0
+
+            let reader = try AVAssetReader(asset: asset)
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: AudioTranscriptionSupport.sampleRate,
+                AVNumberOfChannelsKey: 1,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ]
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+            output.alwaysCopiesSampleData = false
+            guard reader.canAdd(output) else {
+                throw TranscriberError.unreadableAudio("Could not configure audio reader.")
+            }
+            reader.add(output)
+            guard reader.startReading() else {
+                throw TranscriberError.unreadableAudio(reader.error?.localizedDescription ?? "Reader failed to start.")
+            }
+            return Streaming16kMonoReader(
+                backend: .assetReader(reader: reader, output: output),
+                totalDurationSeconds: duration
+            )
+        }
+
+        func readSamples(upTo maxSamples: Int) throws -> [Float] {
+            guard maxSamples > 0 else { return [] }
+            var result: [Float] = []
+            result.reserveCapacity(min(maxSamples, 65_536))
+
+            while result.count < maxSamples {
+                if Task.isCancelled {
+                    close()
+                    throw TranscriberError.cancelled
                 }
-                do {
+                if pendingOffset < pending.count {
+                    let available = pending.count - pendingOffset
+                    let take = min(available, maxSamples - result.count)
+                    result.append(contentsOf: pending[pendingOffset..<(pendingOffset + take)])
+                    pendingOffset += take
+                    if pendingOffset >= pending.count {
+                        pending.removeAll(keepingCapacity: true)
+                        pendingOffset = 0
+                    }
+                    continue
+                }
+                if eof { break }
+                try fillNextChunk()
+            }
+            return result
+        }
+
+        func close() {
+            eof = true
+            pending.removeAll(keepingCapacity: false)
+            pendingOffset = 0
+            if case .assetReader(let reader, _) = backend, reader.status == .reading {
+                reader.cancelReading()
+            }
+        }
+
+        private func fillNextChunk() throws {
+            switch backend {
+            case .audioFile(let file, let converter, let readBuf, let outBuf):
+                let chunkFrames = readBuf.frameCapacity
+                if converter == nil {
+                    guard file.framePosition < file.length else {
+                        eof = true
+                        return
+                    }
                     try file.read(into: readBuf, frameCount: chunkFrames)
                     if readBuf.frameLength == 0 {
                         eof = true
+                        return
+                    }
+                    if let ptr = readBuf.floatChannelData?[0] {
+                        pending.append(contentsOf: UnsafeBufferPointer(start: ptr, count: Int(readBuf.frameLength)))
+                    }
+                    return
+                }
+                guard let converter, let outBuf else {
+                    eof = true
+                    return
+                }
+                var convError: NSError?
+                var hitEOF = false
+                let status = converter.convert(to: outBuf, error: &convError) { _, outStatus in
+                    if file.framePosition >= file.length {
+                        hitEOF = true
                         outStatus.pointee = .endOfStream
                         return nil
                     }
-                    outStatus.pointee = .haveData
-                    return readBuf
-                } catch {
+                    do {
+                        try file.read(into: readBuf, frameCount: chunkFrames)
+                        if readBuf.frameLength == 0 {
+                            hitEOF = true
+                            outStatus.pointee = .endOfStream
+                            return nil
+                        }
+                        outStatus.pointee = .haveData
+                        return readBuf
+                    } catch {
+                        hitEOF = true
+                        outStatus.pointee = .endOfStream
+                        return nil
+                    }
+                }
+                if status == .error {
+                    throw TranscriberError.unreadableAudio(convError?.localizedDescription ?? "Conversion error.")
+                }
+                if outBuf.frameLength > 0, let ptr = outBuf.floatChannelData?[0] {
+                    pending.append(contentsOf: UnsafeBufferPointer(start: ptr, count: Int(outBuf.frameLength)))
+                }
+                if hitEOF || status == .endOfStream || outBuf.frameLength == 0 {
                     eof = true
-                    outStatus.pointee = .endOfStream
-                    return nil
+                }
+
+            case .assetReader(let reader, let output):
+                guard let sampleBuffer = output.copyNextSampleBuffer() else {
+                    eof = true
+                    if reader.status == .failed {
+                        throw TranscriberError.unreadableAudio(reader.error?.localizedDescription ?? "Reader failed.")
+                    }
+                    return
+                }
+                guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
+                var length = 0
+                var dataPtr: UnsafeMutablePointer<CChar>?
+                guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil,
+                                                  totalLengthOut: &length, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
+                      let dataPtr, length >= MemoryLayout<Float>.size else { return }
+                let count = length / MemoryLayout<Float>.size
+                dataPtr.withMemoryRebound(to: Float.self, capacity: count) { floatPtr in
+                    pending.append(contentsOf: UnsafeBufferPointer(start: floatPtr, count: count))
                 }
             }
-            if status == .error {
-                throw TranscriberError.unreadableAudio(convError?.localizedDescription ?? "Conversion error.")
-            }
-            if outBuf.frameLength > 0, let ptr = outBuf.floatChannelData?[0] {
-                output.append(contentsOf: UnsafeBufferPointer(start: ptr, count: Int(outBuf.frameLength)))
-            }
-            if status == .endOfStream { break }
         }
-        return output
     }
 
-    private static func readViaAVAssetReader(_ url: URL) async throws -> [Float] {
-        let asset = AVURLAsset(url: url)
-        let tracks = try await asset.loadTracks(withMediaType: .audio)
-        guard let track = tracks.first else {
-            throw TranscriberError.unreadableAudio("No audio track found in file.")
+    /// Loads any macOS-supported audio or video container as 16 kHz mono Float32
+    /// samples via `Streaming16kMonoReader`, checking cancellation on every chunk.
+    static func load16kMonoSamples(from url: URL) async throws -> [Float] {
+        let reader = try await Streaming16kMonoReader.open(url: url)
+        defer { reader.close() }
+        var output: [Float] = []
+        let chunkSize = 16_000 * 15
+        while true {
+            try Task.checkCancellation()
+            let chunk = try reader.readSamples(upTo: chunkSize)
+            if chunk.isEmpty { break }
+            output.append(contentsOf: chunk)
         }
-        let reader = try AVAssetReader(asset: asset)
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: AudioTranscriptionSupport.sampleRate,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 32,
-            AVLinearPCMIsFloatKey: true,
-            AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false,
-        ]
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
-        output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else {
-            throw TranscriberError.unreadableAudio("Could not configure audio reader.")
-        }
-        reader.add(output)
-        guard reader.startReading() else {
-            throw TranscriberError.unreadableAudio(reader.error?.localizedDescription ?? "Reader failed to start.")
-        }
-
-        var samples: [Float] = []
-        while let sampleBuffer = output.copyNextSampleBuffer() {
-            guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
-            var length = 0
-            var dataPtr: UnsafeMutablePointer<CChar>?
-            guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil,
-                                              totalLengthOut: &length, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
-                  let dataPtr, length >= MemoryLayout<Float>.size else { continue }
-            let count = length / MemoryLayout<Float>.size
-            dataPtr.withMemoryRebound(to: Float.self, capacity: count) { floatPtr in
-                samples.append(contentsOf: UnsafeBufferPointer(start: floatPtr, count: count))
-            }
-        }
-        if reader.status == .failed {
-            throw TranscriberError.unreadableAudio(reader.error?.localizedDescription ?? "Reader failed.")
-        }
-        return samples
+        return output
     }
 }
 

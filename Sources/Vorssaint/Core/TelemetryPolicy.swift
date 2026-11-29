@@ -4,9 +4,10 @@
 import Foundation
 
 /// Global privacy boundary triggered from the first onboarding screen or
-/// Settings. Once telemetry is refused, every feature blocks automatic
-/// background data collection, local usage learning, diagnostics, online
-/// metadata lookups and subprocess analytics from that moment on.
+/// Settings. Refusing telemetry blocks diagnostics, tool analytics, and
+/// automatic background update or pricing checks non-destructively while
+/// preserving every independent feature preference, explicit user-requested
+/// lookup, and local on-device history.
 enum TelemetryPolicy {
     static func isRefused(in defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: DefaultsKey.telemetryRefused)
@@ -27,8 +28,11 @@ enum TelemetryPolicy {
         !isRefused(in: defaults)
     }
 
+    /// Purely local on-device Command Bar ranking never leaves the Mac and is
+    /// managed independently from telemetry refusal (with its own Clear History
+    /// control in Command Bar settings).
     static func allowsUsageLearning(in defaults: UserDefaults = .standard) -> Bool {
-        !isRefused(in: defaults)
+        true
     }
 
     static func allowsFeedbackDiagnostics(in defaults: UserDefaults = .standard) -> Bool {
@@ -39,31 +43,24 @@ enum TelemetryPolicy {
         !isRefused(in: defaults)
     }
 
+    /// Explicit opt-in lookups (such as online lyrics or browser cover search)
+    /// default to off and remain controlled by their own independent toggles.
     static func allowsOnlineMetadataLookups(in defaults: UserDefaults = .standard) -> Bool {
-        !isRefused(in: defaults)
+        true
     }
 
     static func allowsRemotePriceUpdates(in defaults: UserDefaults = .standard) -> Bool {
         !isRefused(in: defaults)
     }
 
-    /// Persists telemetry refusal and switches off every automatic background
-    /// collection, online lookup and local usage learning store immediately.
+    /// Persists telemetry refusal non-destructively without overwriting
+    /// independent preferences or deleting local history.
     static func applyRefusal(to defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: DefaultsKey.telemetryRefused)
-        defaults.set(false, forKey: DefaultsKey.autoCheckUpdates)
-        defaults.set(AppUpdatesSupport.CheckFrequency.off.rawValue,
-                     forKey: DefaultsKey.appUpdatesCheckFrequency)
-        defaults.set(false, forKey: DefaultsKey.notchLyricsOnline)
-        defaults.set(false, forKey: DefaultsKey.notchBrowserCovers)
-        defaults.set(false, forKey: DefaultsKey.notchAgentsPriceUpdates)
-        defaults.set(false, forKey: DefaultsKey.audioTranscriptionSummaryProviderUpdateChecks)
-        CommandBarLearning.forgetAll(in: defaults)
-        defaults.removeObject(forKey: DefaultsKey.commandBarQueryHabitKey)
     }
 
-    /// Updates the refusal preference. Turning refusal off never silently
-    /// re-enables features that were turned off when telemetry was refused.
+    /// Updates the refusal preference non-destructively so turning refusal
+    /// back off restores the user’s independent preferences untouched.
     static func setRefused(_ refused: Bool, in defaults: UserDefaults = .standard) {
         if refused {
             applyRefusal(to: defaults)

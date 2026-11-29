@@ -17,6 +17,17 @@ enum SummaryInferenceProvider: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// True when inference stays strictly on this Mac without sending
+    /// transcripts to a third-party cloud service.
+    var isOnDevice: Bool {
+        switch self {
+        case .auto, .ollama, .appleIntelligence:
+            return true
+        case .claude, .codex, .gemini:
+            return false
+        }
+    }
+
     /// Concrete providers that appear in the provider management list.
     static let managedProviders: [SummaryInferenceProvider] = [
         .claude, .codex, .gemini, .ollama, .appleIntelligence,
@@ -330,12 +341,12 @@ enum SummaryProviderSupport {
     }
 
     /// Ordered provider cascade used when `.auto` is selected.
-    static func autoResolutionOrder(availableCLIProviders: Set<SummaryInferenceProvider>,
-                                    ollamaReady: Bool) -> [SummaryInferenceProvider] {
+    /// Auto stays strictly local on this Mac (local Ollama, then on-device
+    /// Apple Intelligence, then local extractive fallback). Cloud-backed CLI
+    /// subscriptions (`claude`, `codex`, `gemini`) are only invoked when
+    /// explicitly selected by name.
+    static func autoResolutionOrder(ollamaReady: Bool) -> [SummaryInferenceProvider] {
         var order: [SummaryInferenceProvider] = []
-        for cli in [SummaryInferenceProvider.claude, .codex, .gemini] where availableCLIProviders.contains(cli) {
-            order.append(cli)
-        }
         if ollamaReady {
             order.append(.ollama)
         }

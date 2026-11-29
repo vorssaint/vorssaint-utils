@@ -411,7 +411,7 @@ struct MeetingAutoRecordDecider: Sendable {
         case idle
         case pending(trigger: MeetingMicConsumer, ticks: Int)
         case active(trigger: MeetingMicConsumer, quietTicks: Int)
-        case suppressed(quietTicks: Int)
+        case suppressed(trigger: MeetingMicConsumer?, quietTicks: Int)
     }
 
     enum Action: Equatable, Sendable {
@@ -427,7 +427,7 @@ struct MeetingAutoRecordDecider: Sendable {
     private let denyList: Set<String>
     private let confirmPolls: Int
     private let gracePolls: Int
-    private let anyAppMode: Bool
+    private var anyAppMode: Bool
     private var baselinePIDs: Set<pid_t> = []
     private var sawFirstTick = false
 
@@ -436,13 +436,17 @@ struct MeetingAutoRecordDecider: Sendable {
          denyList: Set<String> = MeetingRecorderSupport.defaultDenyList,
          confirmPolls: Int = 2,
          gracePolls: Int = 3,
-         anyAppMode: Bool = true) {
+         anyAppMode: Bool = false) {
         self.ownPID = ownPID
         self.knownCallApps = knownCallApps
         self.denyList = denyList
         self.confirmPolls = max(1, confirmPolls)
         self.gracePolls = max(1, gracePolls)
         self.anyAppMode = anyAppMode
+    }
+
+    mutating func setAnyAppMode(_ enabled: Bool) {
+        anyAppMode = enabled
     }
 
     mutating func tick(consumers: [MeetingMicConsumer]) -> Action {
@@ -495,6 +499,10 @@ struct MeetingAutoRecordDecider: Sendable {
                 phase = .active(trigger: trigger, quietTicks: 0)
                 return .begin(trigger: trigger)
             }
+            guard anyAppMode else {
+                phase = .idle
+                return .none
+            }
             let stillThere = relevant.contains { same($0, as: candidate) }
             guard stillThere else {
                 phase = .idle
@@ -509,7 +517,10 @@ struct MeetingAutoRecordDecider: Sendable {
             return .none
 
         case .active(let trigger, let quiet):
-            if relevant.isEmpty {
+            // Stop once the triggering call app itself releases the mic (so an
+            // unrelated app using the mic cannot keep a finished call open).
+            let triggerStillActive = relevant.contains { same($0, as: trigger) }
+            if !triggerStillActive {
                 let nextQuiet = quiet + 1
                 if nextQuiet >= gracePolls {
                     phase = .idle
@@ -521,24 +532,42 @@ struct MeetingAutoRecordDecider: Sendable {
             }
             return .none
 
-        case .suppressed(let quiet):
-            if relevant.isEmpty {
-                let nextQuiet = quiet + 1
-                phase = nextQuiet >= gracePolls ? .idle : .suppressed(quietTicks: nextQuiet)
+        case .suppressed(let suppressedTrigger, let quiet):
+            let stillSuppressed: Bool
+            if let suppressedTrigger {
+                stillSuppressed = relevant.contains { same($0, as: suppressedTrigger) }
             } else {
-                phase = .suppressed(quietTicks: 0)
+                stillSuppressed = !relevant.isEmpty
+            }
+            if !stillSuppressed {
+                let nextQuiet = quiet + 1
+                phase = nextQuiet >= gracePolls ? .idle : .suppressed(trigger: suppressedTrigger, quietTicks: nextQuiet)
+            } else {
+                phase = .suppressed(trigger: suppressedTrigger, quietTicks: 0)
             }
             return .none
         }
     }
 
     private func same(_ lhs: MeetingMicConsumer, as rhs: MeetingMicConsumer) -> Bool {
-        rhs.bundleID == "(unknown)" ? lhs.pid == rhs.pid : lhs.bundleID == rhs.bundleID
+        let leftNorm = MeetingRecorderSupport.normalizedCallBundleID(lhs.bundleID)
+        let rightNorm = MeetingRecorderSupport.normalizedCallBundleID(rhs.bundleID)
+        if rightNorm == "(unknown)" || leftNorm == "(unknown)" {
+            return lhs.pid == rhs.pid
+        }
+        return leftNorm == rightNorm
     }
 
     /// Manual stop or failed start: stay quiet until the current call ends.
     mutating func noteRecordingStopped() {
-        phase = .suppressed(quietTicks: 0)
+        switch phase {
+        case .active(let trigger, _), .pending(let trigger, _):
+            phase = .suppressed(trigger: trigger, quietTicks: 0)
+        case .suppressed(let trigger, _):
+            phase = .suppressed(trigger: trigger, quietTicks: 0)
+        case .idle:
+            phase = .suppressed(trigger: nil, quietTicks: 0)
+        }
     }
 
     /// Resets suppression and active state when auto-record is toggled off.

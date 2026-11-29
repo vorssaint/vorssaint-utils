@@ -11,6 +11,7 @@ struct MeetingRecorderSettings: View {
     @ObservedObject private var service = MeetingRecorderService.shared
     @ObservedObject private var transcription = AudioTranscriptionService.shared
     @AppStorage(DefaultsKey.meetingRecorderAutoRecord) private var autoRecord = false
+    @AppStorage(DefaultsKey.meetingRecorderDetectAnyMicApp) private var detectAnyMicApp = false
     @AppStorage(DefaultsKey.meetingRecorderAutoTranscribe) private var autoTranscribe = false
     @AppStorage(DefaultsKey.audioTranscriptionModelChoice) private var modelChoiceRaw = TranscriptionModelChoice.auto.rawValue
     @AppStorage(DefaultsKey.meetingRecorderPerAppAudio) private var perAppAudio = false
@@ -96,6 +97,18 @@ struct MeetingRecorderSettings: View {
                     Text(strings.autoRecordCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if autoRecord {
+                    let extraStrings = FeatureStrings.summaryProviders(l10n.language)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(extraStrings.anyMicAppToggle, isOn: $detectAnyMicApp)
+                            .onChange(of: detectAnyMicApp) { _, _ in
+                                service.syncWithPreferences()
+                            }
+                        Text(extraStrings.anyMicAppCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle(transcriptionStrings.autoTranscribeToggle, isOn: $autoTranscribe)

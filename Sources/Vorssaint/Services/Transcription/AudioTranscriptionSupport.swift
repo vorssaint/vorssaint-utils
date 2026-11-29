@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Darwin
 import Foundation
 
 /// Compute-unit preference for Core ML transcription inference.
@@ -339,6 +340,188 @@ enum AudioTranscriptionSupport {
 
     static func meetingTranscriptFileURL(stem: String, in directory: URL) -> URL {
         directory.appendingPathComponent("\(stem)-transcript.txt")
+    }
+
+    /// True if any directory entry (regular file, directory, or symlink) exists
+    /// at `url`, using `lstat` so dangling symlinks are never overwritten.
+    static func pathEntryExists(_ url: URL) -> Bool {
+        var st = stat()
+        return lstat(url.path, &st) == 0
+    }
+
+    /// Chooses a fresh non-colliding sibling URL (`<stem>.<ext>`, then
+    /// `<stem>-2.<ext>`, `<stem>-3.<ext>`, ...) so automatic saves never
+    /// overwrite an existing or user-edited transcript or summary.
+    static func uniqueAutomaticSaveURL(for preferredURL: URL,
+                                       pathExists: (URL) -> Bool = { pathEntryExists($0) }) -> URL {
+        if !pathExists(preferredURL) {
+            return preferredURL
+        }
+        let dir = preferredURL.deletingLastPathComponent()
+        let ext = preferredURL.pathExtension
+        let stem = preferredURL.deletingPathExtension().lastPathComponent
+        for index in 2...10_000 {
+            let name = ext.isEmpty ? "\(stem)-\(index)" : "\(stem)-\(index).\(ext)"
+            let candidate = dir.appendingPathComponent(name)
+            if !pathExists(candidate) {
+                return candidate
+            }
+        }
+        let fallback = ext.isEmpty ? "\(stem)-\(UUID().uuidString)" : "\(stem)-\(UUID().uuidString).\(ext)"
+        return dir.appendingPathComponent(fallback)
+    }
+
+    /// Atomically creates a brand-new regular file (`O_CREAT | O_EXCL | O_NOFOLLOW`)
+    /// at `preferredURL` or a numbered sibling (`-2`, `-3`, ...), guaranteeing
+    /// automatic saves never clobber an existing file or follow a symlink.
+    static func writeAutomaticTextFile(_ text: String, preferredURL: URL) -> URL? {
+        let dir = preferredURL.deletingLastPathComponent()
+        let ext = preferredURL.pathExtension
+        let stem = preferredURL.deletingPathExtension().lastPathComponent
+        let data = Data(text.utf8)
+
+        for attempt in 1...10_000 {
+            let candidate: URL
+            if attempt == 1 {
+                candidate = preferredURL
+            } else {
+                let name = ext.isEmpty ? "\(stem)-\(attempt)" : "\(stem)-\(attempt).\(ext)"
+                candidate = dir.appendingPathComponent(name)
+            }
+            let fd = open(candidate.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o644)
+            if fd < 0 {
+                if errno == EEXIST { continue }
+                return nil
+            }
+            let wroteAll = data.withUnsafeBytes { raw -> Bool in
+                guard let base = raw.baseAddress else { return true }
+                var written = 0
+                while written < raw.count {
+                    let n = Darwin.write(fd, base.advanced(by: written), raw.count - written)
+                    if n <= 0 {
+                        if errno == EINTR { continue }
+                        return false
+                    }
+                    written += n
+                }
+                return true
+            }
+            close(fd)
+            if wroteAll {
+                return candidate
+            }
+            try? FileManager.default.removeItem(at: candidate)
+            return nil
+        }
+        return nil
+    }
+
+    /// Resolves the newest generated output file matching `<baseStem>.<ext>` or
+    /// `<baseStem>-<N>.<ext>` in `directory`.
+    static func latestOutputFileURL(baseStem: String,
+                                    extension ext: String,
+                                    in directory: URL,
+                                    fileNames: [String]) -> URL? {
+        let exact = "\(baseStem).\(ext)"
+        let numberedPrefix = "\(baseStem)-"
+        let suffix = ".\(ext)"
+        var best: (rank: Int, name: String)?
+        for name in fileNames {
+            if name == exact {
+                if best == nil || 1 > best!.rank {
+                    best = (1, name)
+                }
+            } else if name.hasPrefix(numberedPrefix), name.hasSuffix(suffix) {
+                let middle = name.dropFirst(numberedPrefix.count).dropLast(suffix.count)
+                if let n = Int(middle), n >= 2, best == nil || n > best!.rank {
+                    best = (n, name)
+                }
+            }
+        }
+        return best.map { directory.appendingPathComponent($0.name) }
+    }
+
+    // MARK: - Dictation Start Gate & Focus Delivery
+
+    /// Coordinates pending dictation requests across async model downloads and
+    /// microphone permission prompts so releasing hold-to-talk, disabling
+    /// dictation, or deleting a model cancels any pending microphone open.
+    struct DictationStartGate: Equatable, Sendable {
+        private(set) var requestToken: UInt64 = 0
+        private(set) var pendingToken: UInt64?
+        private(set) var pendingHoldToTalk = false
+        private(set) var pendingFromHotkey = false
+        private(set) var holdKeyDown = false
+
+        mutating func beginRequest(holdToTalk: Bool, fromHotkey: Bool) -> UInt64 {
+            requestToken &+= 1
+            pendingToken = requestToken
+            pendingHoldToTalk = holdToTalk
+            pendingFromHotkey = fromHotkey
+            if holdToTalk {
+                holdKeyDown = true
+            }
+            return requestToken
+        }
+
+        mutating func noteHoldReleased() {
+            holdKeyDown = false
+            if pendingHoldToTalk, pendingToken != nil {
+                pendingToken = nil
+                pendingHoldToTalk = false
+                pendingFromHotkey = false
+                requestToken &+= 1
+            }
+        }
+
+        mutating func markCaptureStarted() {
+            pendingToken = nil
+            pendingHoldToTalk = false
+            pendingFromHotkey = false
+        }
+
+        mutating func invalidatePending() {
+            pendingToken = nil
+            pendingHoldToTalk = false
+            pendingFromHotkey = false
+            holdKeyDown = false
+            requestToken &+= 1
+        }
+
+        func shouldBeginCapture(token: UInt64,
+                                featureAvailable: Bool,
+                                dictationEnabled: Bool,
+                                modelReady: Bool,
+                                alreadyDictating: Bool) -> Bool {
+            guard pendingToken == token,
+                  !alreadyDictating,
+                  featureAvailable,
+                  modelReady else {
+                return false
+            }
+            if pendingFromHotkey, !dictationEnabled {
+                return false
+            }
+            if pendingHoldToTalk, !holdKeyDown {
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Returns true only when Accessibility is granted and the active app and
+    /// focused UI element still match the destination captured when dictation started.
+    static func shouldInsertAtFocus(axTrusted: Bool,
+                                    capturedAppPID: pid_t?,
+                                    currentAppPID: pid_t?,
+                                    elementMatches: Bool) -> Bool {
+        guard axTrusted,
+              let capturedAppPID,
+              let currentAppPID,
+              capturedAppPID == currentAppPID else {
+            return false
+        }
+        return elementMatches
     }
 
     // MARK: - Summary Support
