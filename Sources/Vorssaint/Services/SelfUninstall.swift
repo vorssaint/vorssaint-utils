@@ -40,6 +40,7 @@ enum SelfUninstall {
             // for a disconnected device to be restored.
             _ = suspendInputInterceptors()
             DispatchQueue.global(qos: .userInitiated).async {
+                FinderNewFileService.waitForPendingIO()
                 // Finder's user election is independent of TCC and the
                 // system helpers. Clear it even when a later recovery step
                 // fails, and before revoking the host's privacy grants.
@@ -94,6 +95,7 @@ enum SelfUninstall {
                 return
             }
             DispatchQueue.global(qos: .userInitiated).async {
+                FinderNewFileService.waitForPendingIO()
                 // Sleep may still be restored through the rule, and a refused
                 // rule removal must stop before anything else is removed. The
                 // Space arrangement marker goes with the preferences, so that

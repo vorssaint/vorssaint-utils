@@ -100,3 +100,43 @@ enum FinderNewFileTemplateStore {
         try? FileManager.default.removeItem(at: root.appendingPathComponent(template.id.uuidString))
     }
 }
+
+
+/// One queue owns Finder file I/O, including the lifetime of private templates.
+/// A teardown invalidates queued work even if the feature is resumed later.
+/// The lock protects admission only; never hold it over disk I/O.
+final class FinderNewFileIO {
+    private let queue = DispatchQueue(label: "com.vorssaint.finder-new-file.io", qos: .userInitiated)
+    private let lock = NSLock()
+    private var generation: UUID? = UUID()
+
+    var ticket: UUID? {
+        lock.lock()
+        defer { lock.unlock() }
+        return generation
+    }
+
+    func isCurrent(_ ticket: UUID) -> Bool { self.ticket == ticket }
+
+    func suspend() {
+        lock.lock()
+        generation = nil
+        lock.unlock()
+    }
+
+    func resume() {
+        lock.lock()
+        if generation == nil { generation = UUID() }
+        lock.unlock()
+    }
+
+    func enqueue(_ work: @escaping () -> Void) {
+        queue.async { work() }
+    }
+
+    /// Call only from the teardown worker; the main thread must stay responsive.
+    func waitUntilIdle() {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        queue.sync {}
+    }
+}

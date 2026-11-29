@@ -51,8 +51,9 @@ struct FinderNewFileSettings: View {
         .onDisappear { dragging = nil }
         .sheet(item: $editing) { item in
             FinderNewFileDocumentEditor(draft: item, isNew: !items.contains(where: { $0.id == item.id })) { saved in
-                save(saved)
+                guard editing?.id == saved.id, save(saved) else { return false }
                 editing = nil
+                return true
             } cancel: {
                 editing = nil
             }
@@ -131,21 +132,23 @@ struct FinderNewFileSettings: View {
         }
     }
 
-    private func save(_ item: FinderNewFileItem) {
+    private func save(_ item: FinderNewFileItem) -> Bool {
+        guard FinderNewFileService.acceptsTemplateEdits else { return false }
         var updated = items
         var previous: FinderNewFileItem.Template?
         if let index = updated.firstIndex(where: { $0.id == item.id }) {
             previous = updated[index].template
             updated[index] = item
         } else {
-            guard item.canDelete, updated.filter(\.canDelete).count < FinderNewFileItem.maximum else { return }
+            guard item.canDelete, updated.filter(\.canDelete).count < FinderNewFileItem.maximum else { return false }
             updated.append(item)
         }
         persist(updated)
         if let previous, previous.id != item.template?.id,
            !updated.contains(where: { $0.template?.id == previous.id }) {
-            FinderNewFileTemplateStore.remove(previous)
+            FinderNewFileService.removeTemplate(previous)
         }
+        return true
     }
 
     private func remove(_ item: FinderNewFileItem) {
@@ -154,7 +157,7 @@ struct FinderNewFileSettings: View {
         persist(updated)
         if let template = item.template,
            !updated.contains(where: { $0.template?.id == template.id }) {
-            FinderNewFileTemplateStore.remove(template)
+            FinderNewFileService.removeTemplate(template)
         }
     }
 }
@@ -187,11 +190,12 @@ private struct FinderNewFileDocumentEditor: View {
     @State private var menuName: String
     @State private var selectedFile: URL?
     @State private var error: String?
+    @State private var isSaving = false
     let isNew: Bool
-    let save: (FinderNewFileItem) -> Void
+    let save: (FinderNewFileItem) -> Bool
     let cancel: () -> Void
 
-    init(draft: FinderNewFileItem, isNew: Bool, save: @escaping (FinderNewFileItem) -> Void,
+    init(draft: FinderNewFileItem, isNew: Bool, save: @escaping (FinderNewFileItem) -> Bool,
          cancel: @escaping () -> Void) {
         _draft = State(initialValue: draft)
         _menuName = State(initialValue: draft.displayName(FeatureStrings.finderNewFile(L10n.shared.language)))
@@ -256,12 +260,15 @@ private struct FinderNewFileDocumentEditor: View {
             }
             HStack {
                 Spacer()
+                if isSaving { ProgressView().controlSize(.small) }
                 Button(strings.cancel, action: cancel).keyboardShortcut(.cancelAction)
                 Button(FeatureStrings.snippets(l10n.language).saveButton) { commit() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(candidate == nil)
             }
         }
+        .disabled(isSaving)
+        .interactiveDismissDisabled(isSaving)
         .padding(20)
         .frame(width: 420)
     }
@@ -286,15 +293,28 @@ private struct FinderNewFileDocumentEditor: View {
     }
 
     private func commit() {
-        guard var item = candidate else { return }
-        do {
-            if let selectedFile {
-                item.template = try FinderNewFileTemplateStore.importFile(selectedFile)
-                item.useBuiltInContent = false
+        guard !isSaving, let item = candidate else { return }
+        error = nil
+        guard let selectedFile else {
+            if !save(item) { error = strings.invalidItem }
+            return
+        }
+        isSaving = true
+        FinderNewFileService.importTemplate(selectedFile) { result in
+            isSaving = false
+            switch result {
+            case .success(let template):
+                var updated = item
+                updated.template = template
+                updated.useBuiltInContent = false
+                guard let normalized = updated.normalized, save(normalized) else {
+                    FinderNewFileService.removeTemplate(template)
+                    error = strings.invalidItem
+                    return
+                }
+            case .failure(let failure):
+                error = failure.localizedDescription
             }
-            save(item)
-        } catch {
-            self.error = error.localizedDescription
         }
     }
 }

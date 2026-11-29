@@ -9,6 +9,7 @@ import Security
 /// No watcher or polling is needed: Finder invokes the feature on demand.
 enum FinderNewFileService {
     private static var replayGuard = FinderNewFileReplayGuard()
+    private static let io = FinderNewFileIO()
     // Main-thread state: don't accept a queued Finder action while permissions
     // or the app itself are being removed.
     private static var tearingDown = false
@@ -36,12 +37,46 @@ enum FinderNewFileService {
 
     static func beginSystemTeardown() {
         tearingDown = true
+        io.suspend()
         suspend()
     }
 
     static func endSystemTeardown() {
         tearingDown = false
+        io.resume()
         syncWithPreferences()
+    }
+
+    /// Called on the teardown worker after admission has stopped. A file
+    /// write already in progress may finish before permissions/data are removed.
+    static func waitForPendingIO() { io.waitUntilIdle() }
+
+    static var acceptsTemplateEdits: Bool { io.ticket != nil }
+
+    static func removeTemplate(_ template: FinderNewFileItem.Template) {
+        io.enqueue { FinderNewFileTemplateStore.remove(template) }
+    }
+
+    static func importTemplate(_ source: URL,
+                               completion: @escaping (Result<FinderNewFileItem.Template, Error>) -> Void) {
+        guard let ticket = io.ticket else {
+            completion(.failure(CocoaError(.userCancelled)))
+            return
+        }
+        io.enqueue {
+            let result = Result { () throws -> FinderNewFileItem.Template in
+                guard io.isCurrent(ticket) else { throw CocoaError(.userCancelled) }
+                return try FinderNewFileTemplateStore.importFile(source)
+            }
+            DispatchQueue.main.async {
+                guard io.isCurrent(ticket) else {
+                    if case .success(let template) = result { removeTemplate(template) }
+                    completion(.failure(CocoaError(.userCancelled)))
+                    return
+                }
+                completion(result)
+            }
+        }
     }
 
     /// Finder Sync enablement is a PlugInKit user election, not a TCC grant.
@@ -101,21 +136,38 @@ enum FinderNewFileService {
         guard enabled, extensionEnabled,
               let id = request.customID ?? request.kind?.itemID,
               let item = items.first(where: { $0.id == id && $0.isEnabled }),
-              replayGuard.accept(request) else { return }
-        do {
-            _ = try FinderNewFileCreator.create(item, in: request.directory,
-                templateDirectory: FinderNewFileTemplateStore.directory,
-                bundledTemplates: Bundle.main.resourceURL?.appendingPathComponent("FinderNewFileTemplates", isDirectory: true))
-        } catch {
-            let strings = FeatureStrings.finderNewFile(L10n.shared.language)
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = strings.error
-            alert.informativeText = request.directory.path + "\n\n" + error.localizedDescription
-            alert.addButton(withTitle: strings.cancel)
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+              replayGuard.accept(request), let ticket = io.ticket else { return }
+        // The immutable request and item travel together. Before starting
+        // I/O, recheck the main-thread configuration: a waiting request must
+        // not run after disablement, editing or a permission reset.
+        io.enqueue {
+            let allowed = DispatchQueue.main.sync {
+                io.isCurrent(ticket) && request.isValid() && enabled && extensionEnabled
+                    && items.contains(item)
+            }
+            guard allowed else { return }
+            do {
+                _ = try FinderNewFileCreator.create(item, in: request.directory,
+                    templateDirectory: FinderNewFileTemplateStore.directory,
+                    bundledTemplates: Bundle.main.resourceURL?.appendingPathComponent("FinderNewFileTemplates", isDirectory: true))
+            } catch {
+                DispatchQueue.main.async {
+                    guard io.isCurrent(ticket), enabled else { return }
+                    showCreationError(error, directory: request.directory)
+                }
+            }
         }
+    }
+
+    private static func showCreationError(_ error: Error, directory: URL) {
+        let strings = FeatureStrings.finderNewFile(L10n.shared.language)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = strings.error
+        alert.informativeText = directory.path + "\n\n" + error.localizedDescription
+        alert.addButton(withTitle: strings.cancel)
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
     }
 
 }

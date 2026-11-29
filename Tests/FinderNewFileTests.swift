@@ -5,6 +5,7 @@ import Foundation
 
 enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
+        checkIO(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
             FinderNewFileExtensionElection.isIgnored(output, identifier: extensionID)
@@ -224,4 +225,43 @@ enum FinderNewFileTests {
             suite.expect(false, "new file fixture failed: \(error)")
         }
     }
+
+    private static func checkIO(_ suite: TestSuite) {
+        let io = FinderNewFileIO()
+        guard let ticket = io.ticket else {
+            suite.expect(false, "Finder I/O accepts work initially")
+            return
+        }
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        let cancelled = DispatchSemaphore(value: 0)
+        io.enqueue {
+            if !Thread.isMainThread { started.signal() }
+            _ = release.wait(timeout: .now() + 5)
+            finished.signal()
+        }
+        let didStart = started.wait(timeout: .now() + 5) == .success
+        suite.expect(didStart, "Finder I/O runs outside the main thread")
+        io.enqueue {
+            if !io.isCurrent(ticket) && finished.wait(timeout: .now()) == .success {
+                cancelled.signal()
+            }
+        }
+        io.suspend()
+        suite.expect(io.ticket == nil && !io.isCurrent(ticket), "teardown closes I/O admission")
+        io.resume()
+        suite.expect(io.ticket != nil && !io.isCurrent(ticket), "resuming cannot revive queued work")
+        release.signal()
+        suite.expect(cancelled.wait(timeout: .now() + 5) == .success,
+                     "queued I/O runs serially and sees the invalidated ticket")
+        let drained = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            io.waitUntilIdle()
+            drained.signal()
+        }
+        suite.expect(drained.wait(timeout: .now() + 5) == .success,
+                     "teardown can drain the queue on a worker")
+    }
+
 }
