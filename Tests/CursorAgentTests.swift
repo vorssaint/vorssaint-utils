@@ -33,6 +33,7 @@ enum CursorAgentTests {
         partialCost(suite)
         activityCoverage(suite)
         reconciledCoverage(suite)
+        emptiedProviderCoverage(suite)
         timestamps(suite)
         CursorAgentDiscoveryTests.run(suite)
         CursorTranscriptReadTests.run(suite)
@@ -231,6 +232,36 @@ enum CursorAgentTests {
         first.feed(metered)
         suite.expect(store.transcriptUsageRevision(for: session, provider: .cursor) != measuredRevision,
                      "a removed and reinserted session key invalidates coverage across both changes")
+    }
+
+    /// A cursor caches resolved coverage by revision, so a revision must not
+    /// come back after the provider's last key goes: another response of the
+    /// same session can arrive before the next snapshot.
+    private static func emptiedProviderCoverage(_ suite: TestSuite) {
+        let store = AgentUsageStore()
+        let path = "/Users/demo/.cursor/projects/Users-demo-app/agent-transcripts/session/session.jsonl"
+        let cursor = AgentLogCursor(path: path, provider: .cursor)
+        let now = AgentTimestamp.parse("2026-11-18T10:00:55Z")!
+        func feed(_ json: String) {
+            let entries = CursorReader().parse(Data(json.utf8), state: &cursor.state, now: now)
+            store.apply(entries, file: path, provider: .cursor, tracksTurns: true, modified: now, now: now)
+        }
+        func metered(_ id: String, _ output: Int) -> String {
+            #"{"role":"assistant","timestamp":"2026-11-18T10:00:32Z","message":{"id":"\#(id)","model":"gpt-5.2","usage":{"output_tokens":\#(output)}}}"#
+        }
+
+        feed(#"{"role":"assistant","timestamp":"2026-11-18T10:00:32Z","message":{"id":"one","model":"gpt-5.2"}}"#)
+        suite.expect(cursor.transcriptActivity(in: store).minutes.count == 1,
+                     "a reply without counters is unresolved while no metered copy exists")
+        feed(metered("one", 1000))
+        suite.expect(cursor.transcriptActivity(in: store).minutes.isEmpty,
+                     "a metered copy resolves the reply the cursor cached as missing")
+        store.dropRecords(before: now)
+        suite.expect(store.transcriptUsageRevision(for: "session", provider: .cursor) == 0,
+                     "pruning the last metered reply leaves its session without a revision")
+        feed(metered("two", 2000))
+        suite.expect(cursor.transcriptActivity(in: store).minutes.count == 1,
+                     "a reply that arrives after the provider emptied cannot reuse the cached revision")
     }
 
     private static func timestamps(_ suite: TestSuite) {

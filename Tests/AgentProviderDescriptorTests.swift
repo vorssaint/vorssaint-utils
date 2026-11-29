@@ -11,6 +11,7 @@ enum AgentProviderDescriptorTests {
         table(suite)
         keys(suite)
         secondTranscriptProvider(suite)
+        manyTranscriptSessions(suite)
     }
 
     private static func table(_ suite: TestSuite) {
@@ -92,5 +93,34 @@ enum AgentProviderDescriptorTests {
         suite.expect(restored.transcriptUsageRevision(for: "s", provider: .claude) != 0
                         && restored.records.count == 1,
                      "a second provider's copy count survives a save and reload")
+    }
+
+    /// An import of many files adds one transcript key per session, and a
+    /// repeated key adds a per-file reading. Both changes must leave every
+    /// other session's revision alone.
+    private static func manyTranscriptSessions(_ suite: TestSuite) {
+        let store = AgentUsageStore()
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        let sessions = 200
+        func apply(_ session: Int, id: String, output: Int, from file: String) {
+            let record = AgentUsageRecord(provider: .cursor, date: date, model: "gpt-test", project: "app",
+                                          session: "s\(session)", tokens: AgentTokens(input: 10, output: output),
+                                          cost: 0, savings: 0)
+            let key = AgentUsageKey.transcript(provider: .cursor, copy: "1:s\(session):\(id)").rawValue
+            store.apply([.usage(key: key, record: record, billable: AgentBillable(tokens: record.tokens))],
+                        file: file, provider: .cursor, tracksTurns: true, modified: date, now: date)
+        }
+        for session in 0..<sessions {
+            apply(session, id: "one", output: 100 + session, from: "/tmp/many-sessions/\(session).jsonl")
+        }
+        let revisions = (0..<sessions).map { store.transcriptUsageRevision(for: "s\($0)", provider: .cursor) }
+        suite.expect(revisions.allSatisfy { $0 != 0 } && Set(revisions).count == sessions,
+                     "an import of many sessions gives every session a revision of its own")
+
+        apply(7, id: "one", output: 900, from: "/tmp/many-sessions/7-copy.jsonl")
+        suite.expect(store.records.count == sessions && store.records.first { $0.session == "s7" }?.tokens.output == 900,
+                     "a duplicated reply replaces the reading it shares a key with")
+        suite.expect((0..<sessions).allSatisfy { store.transcriptUsageRevision(for: "s\($0)", provider: .cursor) == revisions[$0] },
+                     "a duplicated reply leaves every session's revision as it was")
     }
 }

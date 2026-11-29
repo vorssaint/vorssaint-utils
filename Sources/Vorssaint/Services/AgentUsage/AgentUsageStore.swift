@@ -18,6 +18,10 @@ final class AgentUsageStore {
     /// one set per provider. A provider that repeats responses across files adds
     /// a row to the descriptor, not a field here.
     private var transcriptCopies: [AgentProvider: TranscriptUsageCopies] = [:]
+    /// Numbers every transcript-key change in the store's lifetime. Kept here
+    /// rather than in a provider's set, which goes away with its last key: a
+    /// revision a cursor already cached must never come back.
+    private var transcriptGeneration: UInt64 = 0
     private let summary = AgentUsageSummaryCache()
     private(set) var limits: [AgentProvider: AgentLimits] = [:]
     private(set) var codexPlan: String?
@@ -75,17 +79,23 @@ final class AgentUsageStore {
     }
 
     private func transcriptKeyCountChanged(for session: String, provider: AgentProvider, by delta: Int) {
-        var copies = transcriptCopies(for: provider)
-        copies.countChanged(for: session, by: delta)
-        setTranscriptCopies(copies, for: provider)
+        transcriptGeneration &+= 1
+        mutateTranscriptCopies(for: provider) {
+            $0.countChanged(for: session, by: delta, revision: transcriptGeneration)
+        }
     }
 
     private func transcriptCopies(for provider: AgentProvider) -> TranscriptUsageCopies {
         transcriptCopies[provider] ?? TranscriptUsageCopies()
     }
 
-    private func setTranscriptCopies(_ copies: TranscriptUsageCopies, for provider: AgentProvider) {
-        transcriptCopies[provider] = copies.isEmpty ? nil : copies
+    /// Changes a provider's set where it lives. A copy out and back would
+    /// share its dictionaries, so the first change to either would copy them
+    /// whole: the per-session revisions for every new transcript key, turning
+    /// an import of many sessions quadratic.
+    private func mutateTranscriptCopies(for provider: AgentProvider, _ body: (inout TranscriptUsageCopies) -> Void) {
+        body(&transcriptCopies[provider, default: TranscriptUsageCopies()])
+        if transcriptCopies[provider]?.isEmpty == true { transcriptCopies[provider] = nil }
     }
 
     func snapshot(plans: [AgentProvider: AgentPlan], providers: Set<AgentProvider>, now: Date,
@@ -354,9 +364,9 @@ final class AgentUsageStore {
     /// file, then one whole reading is chosen. Nothing here names a provider:
     /// any reader that emits transcript keys gets this behaviour.
     private func updateTranscriptResponse(_ incoming: AgentUsageRecord, at position: Int, from file: String) {
-        var copies = transcriptCopies(for: incoming.provider)
         let singleSource = sources[position].count == 1 && sources[position][0] == file
-        let previous = singleSource ? records[position] : copies.copies[position]?[file]
+        let previous = singleSource ? records[position]
+            : transcriptCopies(for: incoming.provider).copies[position]?[file]
         let reading: AgentUsageRecord
         if let previous {
             let tokens = previous.tokens.merged(with: incoming.tokens)
@@ -369,16 +379,16 @@ final class AgentUsageStore {
         }
         if singleSource {
             selectTranscriptReading(reading, at: position)
-            setTranscriptCopies(copies, for: incoming.provider)
-        } else {
+            return
+        }
+        mutateTranscriptCopies(for: incoming.provider) { copies in
             if copies.copies[position] == nil {
                 copies.copies[position] = [sources[position][0]: records[position]]
             }
             copies.copies[position]?[file] = reading
-            if !sources[position].contains(file) { sources[position].append(file) }
-            setTranscriptCopies(copies, for: incoming.provider)
-            selectTranscriptCopy(at: position, provider: incoming.provider)
         }
+        if !sources[position].contains(file) { sources[position].append(file) }
+        selectTranscriptCopy(at: position, provider: incoming.provider)
     }
 
     /// Copies can contain different streamed prefixes. Choose one whole reading
@@ -598,14 +608,13 @@ final class AgentUsageStore {
         for position in sources.indices where sources[position].contains(where: files.contains) {
             sources[position].removeAll(where: files.contains)
             let provider = records[position].provider
-            var copies = transcriptCopies(for: provider)
-            if copies.copies[position] != nil {
-                copies.copies[position] = copies.copies[position]?.filter { !files.contains($0.key) }
-                setTranscriptCopies(copies, for: provider)
+            if transcriptCopies(for: provider).copies[position] != nil {
+                mutateTranscriptCopies(for: provider) { copies in
+                    copies.copies[position] = copies.copies[position]?.filter { !files.contains($0.key) }
+                }
                 if selectTranscriptCopy(at: position, provider: provider) { replaced = true }
                 if sources[position].count < 2 {
-                    copies.copies[position] = nil
-                    setTranscriptCopies(copies, for: provider)
+                    mutateTranscriptCopies(for: provider) { $0.copies[position] = nil }
                 }
             }
             emptied = emptied || sources[position].isEmpty
@@ -646,7 +655,7 @@ final class AgentUsageStore {
             keptBillables.append(billables[offset])
             keptSources.append(sources[offset])
         }
-        for provider in transcriptCopies.keys {
+        for provider in Array(transcriptCopies.keys) {
             transcriptCopies[provider]?.remap(positions)
         }
         transcriptCopies = transcriptCopies.filter { !$0.value.isEmpty }
@@ -660,20 +669,19 @@ final class AgentUsageStore {
 /// Per-file readings of a provider's transcript responses. Copies of one
 /// response can differ, so the store keeps each file's reading and shows one
 /// whole one. A provider that repeats responses across files gets its own set,
-/// keyed by the descriptor's provider.
+/// keyed by the descriptor's provider. The store numbers each change, so a
+/// revision it handed out is not reused: a set goes away with its last key.
 struct TranscriptUsageCopies {
     var copies: [Int: [String: AgentUsageRecord]] = [:]
     private var revisions: [String: (count: Int, revision: UInt64)] = [:]
-    private var generation: UInt64 = 0
 
     var isEmpty: Bool { copies.isEmpty && revisions.isEmpty }
 
     func revision(for session: String) -> UInt64 { revisions[session]?.revision ?? 0 }
 
-    mutating func countChanged(for session: String, by delta: Int) {
+    mutating func countChanged(for session: String, by delta: Int, revision: UInt64) {
         let count = (revisions[session]?.count ?? 0) + delta
-        generation &+= 1
-        revisions[session] = count == 0 ? nil : (count, generation)
+        revisions[session] = count == 0 ? nil : (count, revision)
     }
 
     /// Moves readings to the record positions they take after a prune.
