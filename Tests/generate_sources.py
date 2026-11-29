@@ -1599,7 +1599,9 @@ def main():
           + "final class Service {\nstatic var shared = Service()\n"
           + declaration(shelf, "    struct Item:")
           + "var items: [Item] = []\nvar selection: Set<UUID> = []\n"
-          + "var activeInternalDragIDs: [UUID] = []\nvar internalDragHoldsPackageContent = false\n"
+          + "var activeInternalDragIDs: [UUID] = []\n"
+          + "var cutIDs: Set<UUID> = []\nvar internalDragOffer: ShelfDragOutOffer = .copy\n"
+          + "var internalDragKeepsTiles = false\n"
           + "static let dragFileQueue = DispatchQueue(label: \"shelf-drag-test\")\n"
           + "weak var internalDragWindow: NSWindow?\nvar internalDragWasMerged = false\n"
           + "var panel: NSWindow?\nvar dockedPanel: NSWindow?\n"

@@ -776,9 +776,13 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         // A non-empty operation means the drop was accepted somewhere — pull the
-        // dragged tiles out of the shelf. A cancelled drag leaves them.
+        // dragged tiles out of the shelf. A cancelled drag leaves them. Every
+        // drop inside the app is a move, so where it landed tells a move into
+        // another app from one onto Vorssaint's own windows.
+        let hitWindow = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+        let movedOut = operation == .move && !NSApp.windows.contains { $0.windowNumber == hitWindow }
         DispatchQueue.main.async {
-            ShelfService.shared.completeInternalDrag(dropAccepted: operation != [])
+            ShelfService.shared.completeInternalDrag(dropAccepted: operation != [], movedOut: movedOut)
             ShelfService.shared.absorbOwnDrag()
         }
     }
