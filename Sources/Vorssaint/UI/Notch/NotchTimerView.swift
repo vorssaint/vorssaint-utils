@@ -44,7 +44,7 @@ struct NotchTimerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .tint(.orange)
         // The island's top row holds what used to head the page: the modes
-        // and Start while setting up, the phase and the way out once running.
+        // and Start while setting up, the phase and its actions once running.
         .notchBand {
             if service.session.hasSession { phaseReading }
             else if band.besideCamera { modeMenu }
@@ -59,9 +59,14 @@ struct NotchTimerView: View {
             }
         } trailing: {
             if service.session.hasSession {
-                NotchIconButton(symbol: "xmark",
-                                title: service.session.completed ? l10n.s.supportIntroDoneButton : l10n.s.mediaCancel,
-                                action: service.cancel)
+                HStack(spacing: 2) {
+                    if service.session.mode == .pomodoro && service.session.completed {
+                        historyButton
+                    }
+                    NotchIconButton(symbol: "xmark",
+                                    title: service.session.completed ? l10n.s.supportIntroDoneButton : l10n.s.mediaCancel,
+                                    action: service.cancel)
+                }
             } else {
                 startButton
             }
