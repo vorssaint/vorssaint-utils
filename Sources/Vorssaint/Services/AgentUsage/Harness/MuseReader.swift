@@ -11,18 +11,17 @@ struct MuseReader: AgentHarnessReader {
     var provider: AgentProvider { .muse }
 
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
-        // A run's start carries the prompt, and tool records their output, so
-        // only lines with a structural kind worth reading are decoded.
-        let run = AgentLogParser.contains(line, #""payload":{"kind":"run""#)
-        guard run || AgentLogParser.contains(line, #""kind":"automated_review_completed""#)
-                || AgentLogParser.contains(line, #""payload":{"kind":"metadata""#)
-                || AgentLogParser.contains(line, #""payload":{"kind":"run_model""#),
-              let envelope = AgentLogObject(line), let payload = envelope.object("payload") else { return [] }
+        // A run's start carries the prompt, and tool records their output.
+        // Fields are indexed in place wherever they sit and however they are
+        // spaced, and only the small ones named here are decoded, so neither
+        // is ever read. A record of any other kind changes nothing.
+        guard let envelope = AgentLogObject(line), let payload = envelope.object("payload"),
+              let kind = payload.string("kind", maxBytes: 32), Self.kinds.contains(kind) else { return [] }
         let date = Self.date(envelope.value("recorded_at")) ?? now
         if state.session.isEmpty, let stream = envelope.object("stream"), let id = stream.string("id"), !id.isEmpty {
             state.session = AgentLogParser.native(id)
         }
-        switch payload.string("kind") {
+        switch kind {
         case "metadata":
             guard let record = payload.object("record") else { return [] }
             if let root = record.string("workspace_root"), !root.isEmpty { state.project = AgentLogParser.projectName(root) }
@@ -46,6 +45,9 @@ struct MuseReader: AgentHarnessReader {
             return []
         }
     }
+
+    /// The record kinds that carry session details, run boundaries or tokens.
+    private static let kinds: Set<String> = ["metadata", "run_model", "run", "approval"]
 
     private func runEvent(_ event: AgentLogObject, id: String?, date: Date, state: inout AgentLogState) -> [AgentLogEntry] {
         switch event.string("kind") {
