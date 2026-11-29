@@ -607,14 +607,21 @@ enum NotchClipboardPageTests {
     @MainActor final class BatchHistory {
         typealias ClipboardHistoryEntry = Page.ClipboardHistoryEntry
         typealias NSRunningApplication = BatchTarget
+        static weak var current: BatchHistory?
+        @MainActor enum NSSound {
+            static func beep() { BatchHistory.current?.beepCount += 1 }
+        }
         var entries: [ClipboardHistoryEntry] = []
         var batchPasteTarget: BatchTarget? = BatchTarget()
         var writtenBatches: [[UUID]] = []
         var pastedTargets: [BatchTarget] = []
+        var beepCount = 0
         var writeSucceeds = true
         var deferWrite = false
         var writeCompletion: ((Bool) -> Void)?
         var accessibilityTrusted = true
+
+        init() { Self.current = self }
 
         func copy(_ entries: [ClipboardHistoryEntry], completion: @escaping (Bool) -> Void) {
             writtenBatches.append(entries.map(\.id))
@@ -633,6 +640,7 @@ enum NotchClipboardPageTests {
     }
 
     @MainActor private static func batchActivation(_ suite: TestSuite) {
+        defer { BatchHistory.current = nil }
         let a = Page.ClipboardHistoryEntry(id: UUID(), text: "alpha")
         let b = Page.ClipboardHistoryEntry(id: UUID(), text: "beta")
         let c = Page.ClipboardHistoryEntry(id: UUID(), text: "gamma")
@@ -693,15 +701,17 @@ enum NotchClipboardPageTests {
         let exited = page()
         exited.history.batchPasteTarget?.isTerminated = true
         exited.activateSelection()
-        suite.expect(exited.history.writtenBatches.isEmpty && exited.history.pastedTargets.isEmpty
-                     && exited.service.collapseCount == 0 && exited.copiedID == nil,
-                     "a terminated clipboard target does not collapse the page, write or paste")
+        suite.expect(exited.history.writtenBatches == [[a.id, c.id]] && exited.history.pastedTargets.isEmpty
+                     && exited.service.collapseCount == 0 && exited.copiedID == a.id
+                     && exited.history.beepCount == 1,
+                     "a terminated clipboard target keeps the batch copy, beeps, and confirms without collapsing or pasting")
         let missing = page()
         missing.history.batchPasteTarget = nil
         missing.activateSelection()
-        suite.expect(missing.history.writtenBatches.isEmpty && missing.history.pastedTargets.isEmpty
-                     && missing.service.collapseCount == 0,
-                     "a missing clipboard target cannot redirect a batch paste to another app")
+        suite.expect(missing.history.writtenBatches == [[a.id, c.id]] && missing.history.pastedTargets.isEmpty
+                     && missing.service.collapseCount == 0 && missing.copiedID == a.id
+                     && missing.history.beepCount == 0,
+                     "a missing clipboard target keeps the batch copy and confirms without collapsing, beeping or pasting")
 
         let exitsDuringWrite = page()
         let departing = exitsDuringWrite.history.batchPasteTarget
@@ -710,14 +720,25 @@ enum NotchClipboardPageTests {
         departing?.isTerminated = true
         exitsDuringWrite.history.finishWrite(true)
         suite.expect(exitsDuringWrite.history.writtenBatches == [[a.id, c.id]]
-                     && exitsDuringWrite.history.pastedTargets.isEmpty && exitsDuringWrite.copiedID == nil,
-                     "a target that exits during a clipboard write never receives a paste")
+                     && exitsDuringWrite.history.pastedTargets.isEmpty && exitsDuringWrite.copiedID == nil
+                     && exitsDuringWrite.service.collapseCount == 1 && exitsDuringWrite.history.beepCount == 1,
+                     "a target that exits during a clipboard write keeps the copy, beeps, and never receives a paste")
 
         let revoked = page()
         revoked.history.accessibilityTrusted = false
         revoked.activateSelection()
         suite.expect(revoked.history.writtenBatches == [[a.id, c.id]]
-                     && revoked.history.pastedTargets.isEmpty,
+                     && revoked.history.pastedTargets.isEmpty && revoked.history.beepCount == 0,
                      "a revoked accessibility grant preserves the clipboard copy without pasting")
+
+        let revokedTerminated = page()
+        revokedTerminated.history.batchPasteTarget?.isTerminated = true
+        revokedTerminated.history.accessibilityTrusted = false
+        revokedTerminated.activateSelection()
+        suite.expect(revokedTerminated.history.writtenBatches == [[a.id, c.id]]
+                     && revokedTerminated.history.pastedTargets.isEmpty
+                     && revokedTerminated.service.collapseCount == 0 && revokedTerminated.copiedID == a.id
+                     && revokedTerminated.history.beepCount == 0,
+                     "a terminated target with revoked accessibility preserves the batch copy without prompting or beeping")
     }
 }

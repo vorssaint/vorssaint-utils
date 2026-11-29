@@ -708,16 +708,13 @@ struct NotchClipboardView: View {
             resetSelection()
             return
         }
-        guard !paste || target?.isTerminated == false else {
-            NSSound.beep()
-            return
-        }
-        if paste {
+        let canPaste = paste && target?.isTerminated == false
+        if canPaste {
             resetSelection()
             service.collapse()
         }
         history.activateBatch(batch, paste: paste, target: target) { copied in
-            if copied, !paste { self.copiedID = batch.first?.id }
+            if copied, !canPaste { self.copiedID = batch.first?.id }
         }
     }
 

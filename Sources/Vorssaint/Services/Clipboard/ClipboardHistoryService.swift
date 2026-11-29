@@ -674,7 +674,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// This operation deliberately has no window or permission-prompt side effects.
     func activateBatch(_ selectedEntries: [ClipboardHistoryEntry], paste: Bool,
                        target: NSRunningApplication?, completion: @escaping (Bool) -> Void) {
-        guard !selectedEntries.isEmpty, !paste || target?.isTerminated == false else {
+        guard !selectedEntries.isEmpty else {
             NSSound.beep()
             completion(false)
             return
@@ -685,15 +685,16 @@ final class ClipboardHistoryService: ObservableObject {
                 completion(false)
                 return
             }
-            if paste {
-                guard target?.isTerminated == false else {
-                    NSSound.beep()
-                    completion(false)
-                    return
-                }
+            if paste, let target {
                 // A revoked grant keeps the completed copy; the island never
                 // turns its copy fallback into an Accessibility prompt.
-                if AXIsProcessTrusted() { self?.pasteIntoPreviousApp(target) }
+                if AXIsProcessTrusted() {
+                    if target.isTerminated {
+                        NSSound.beep()
+                    } else {
+                        self?.pasteIntoPreviousApp(target)
+                    }
+                }
             }
             completion(true)
         }
