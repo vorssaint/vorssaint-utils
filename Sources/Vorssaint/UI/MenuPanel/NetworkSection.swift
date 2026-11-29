@@ -316,10 +316,17 @@ struct NetworkSection: View {
                         PanelInlineHideButton(isVisible: $netUsage)
                     }
                 }
-                usageRow(text.today, ledger.total(lastDays: 1, today: now))
-                usageRow(text.last7Days, ledger.total(lastDays: 7, today: now))
-                usageRow(text.last30Days, ledger.total(lastDays: 30, today: now))
-                usageBars(daily)
+                let month = ledger.total(lastDays: 30, today: now)
+                usageRow(text.today, ledger.total(lastDays: 1, today: now), text)
+                usageRow(text.last7Days, ledger.total(lastDays: 7, today: now), text)
+                usageRow(text.last30Days, month, text)
+                usageBars(daily, text)
+                if month.downIncomplete {
+                    Text(text.downloadIncomplete)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(PanelMetricColor.orange(for: colorScheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack {
                     Text(text.footnote)
                         .font(.system(size: 9.5))
@@ -337,20 +344,28 @@ struct NetworkSection: View {
         }
     }
 
-    private func usageRow(_ label: String, _ total: (down: UInt64, up: UInt64)) -> some View {
+    /// "≥" marks a download total that is only a lower bound, because the
+    /// inbound counter froze for part of the period.
+    private func downText(_ bytes: UInt64, incomplete: Bool) -> String {
+        "↓\(incomplete ? "≥" : "")\(MetricFormat.bytes(bytes))"
+    }
+
+    private func usageRow(_ label: String, _ total: NetworkUsageTotal,
+                          _ text: NetworkUsageStrings) -> some View {
         HStack(spacing: 6) {
             Text(label)
                 .font(.system(size: 10.5))
                 .foregroundStyle(.secondary)
             Spacer()
-            Text("↓\(MetricFormat.bytes(total.down))  ↑\(MetricFormat.bytes(total.up))")
+            Text("\(downText(total.down, incomplete: total.downIncomplete))  ↑\(MetricFormat.bytes(total.up))")
                 .font(.system(size: 10.5, weight: .medium))
                 .monospacedDigit()
+                .help(total.downIncomplete ? text.downloadIncomplete : "")
         }
     }
 
     /// One bar per day, oldest left; download filled, upload stacked on top.
-    private func usageBars(_ days: [NetworkUsageDay]) -> some View {
+    private func usageBars(_ days: [NetworkUsageDay], _ text: NetworkUsageStrings) -> some View {
         let peak = max(days.map { Double($0.down) + Double($0.up) }.max() ?? 0, 1)
         let green = PanelMetricColor.green(for: colorScheme)
         return HStack(alignment: .bottom, spacing: 2) {
@@ -366,7 +381,7 @@ struct NetworkSection: View {
                 .frame(height: 36)
                 .background(Color.primary.opacity(0.05))
                 .clipShape(RoundedRectangle(cornerRadius: 1.5))
-                .help("\(day.day)  ↓\(MetricFormat.bytes(day.down))  ↑\(MetricFormat.bytes(day.up))")
+                .help("\(day.day)  \(downText(day.down, incomplete: day.isDownIncomplete))  ↑\(MetricFormat.bytes(day.up))")
             }
         }
         .accessibilityElement(children: .combine)

@@ -2,15 +2,16 @@
 // Copyright (C) 2026 Vorssaint
 
 import Combine
-import Darwin
 import Foundation
 
 /// Records daily network usage in the background, independent of whether the
 /// panel is open, and keeps it in `network-usage.json` inside the app's private
 /// Application Support container.
 ///
-/// One cheap counter read a minute. Ledger state is only touched on `queue`;
-/// the published copy is for the UI on the main thread.
+/// Collects only while the Network monitor feature is installed: the timer
+/// stops when it is removed, and installing it again starts from a fresh
+/// baseline. Ledger state is only touched on `queue`; the published copy is
+/// for the UI on the main thread.
 final class NetworkUsageRecorder: ObservableObject {
     static let shared = NetworkUsageRecorder()
 
@@ -30,25 +31,21 @@ final class NetworkUsageRecorder: ObservableObject {
         PrivateFileStore.containerURL?.appendingPathComponent("network-usage.json")
     }
 
-    func start() {
+    /// Starts or stops collection to match the Network monitor feature. Called
+    /// at launch and whenever the feature is installed or removed.
+    func syncWithFeatures() {
+        let collect = AppFeature.monitorNetwork.isAvailable
         queue.async { [self] in
-            guard timer == nil else { return }
             loadIfNeeded()
-            let source = DispatchSource.makeTimerSource(queue: queue)
-            source.schedule(deadline: .now() + 2, repeating: Self.interval, leeway: .seconds(10))
-            source.setEventHandler { [weak self] in self?.tick() }
-            timer = source
-            source.resume()
+            collect ? startCollecting() : stopCollecting()
         }
     }
 
     /// Saves what is pending. Synchronous so it completes before the app quits.
     func stop() {
         queue.sync {
-            timer?.cancel()
-            timer = nil
-            tick()
-            save(force: true)
+            if timer != nil { tick() }
+            stopCollecting()
         }
     }
 
@@ -60,6 +57,8 @@ final class NetworkUsageRecorder: ObservableObject {
         }
     }
 
+    /// Clears the history and the baseline: traffic from before the reset is
+    /// never counted, even if the next counter read fails.
     func reset() {
         queue.async { [self] in
             state.resetUsage()
@@ -69,14 +68,32 @@ final class NetworkUsageRecorder: ObservableObject {
         }
     }
 
+    private func startCollecting() {
+        guard timer == nil else { return }
+        state.clearBaseline()
+        let source = DispatchSource.makeTimerSource(queue: queue)
+        source.schedule(deadline: .now() + 1, repeating: Self.interval, leeway: .seconds(10))
+        source.setEventHandler { [weak self] in self?.tick() }
+        timer = source
+        source.resume()
+    }
+
+    private func stopCollecting() {
+        timer?.cancel()
+        timer = nil
+        state.clearBaseline()
+        save(force: true)
+    }
+
     private func tick() {
-        loadIfNeeded()
-        guard AppFeature.monitorNetwork.isAvailable,
-              let counters = NetworkSampler.readCounters() else { return }
+        guard let counters = NetworkSampler.readCounters() else {
+            // The bytes until the next good read cannot be placed on a day.
+            state.clearBaseline()
+            return
+        }
         let now = Date()
         state.record(received: counters.received, sent: counters.sent,
-                     interfaces: counters.interfaces, bootTime: Self.bootTime(),
-                     day: NetworkUsageLedger.dayKey(now))
+                     interfaces: counters.interfaces, at: now)
         state.prune(today: now)
         dirty = true
         save(force: false)
@@ -107,14 +124,5 @@ final class NetworkUsageRecorder: ObservableObject {
               PrivateFileStore.write(data, to: url) else { return }
         dirty = false
         lastSave = Date()
-    }
-
-    /// When this boot started, from `kern.boottime`.
-    private static func bootTime() -> TimeInterval? {
-        var time = timeval()
-        var size = MemoryLayout<timeval>.size
-        var mib: [Int32] = [CTL_KERN, KERN_BOOTTIME]
-        guard sysctl(&mib, 2, &time, &size, nil, 0) == 0, time.tv_sec > 0 else { return nil }
-        return TimeInterval(time.tv_sec)
     }
 }
