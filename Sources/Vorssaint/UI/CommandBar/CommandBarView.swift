@@ -1306,21 +1306,75 @@ private struct CommandBarMascot: View {
     }
 }
 
-/// Lets a found file be dragged out of the bar as a copy. The drag carries
-/// the file's URL, not its contents: Finder then copies it under its own name
-/// (numbering a clash itself) and SwiftUI keeps no copy of the data in its
-/// drag cache, while other apps still take the file as an attachment.
+/// Lets a found file be dragged out of the bar as a copy. The drag is an
+/// AppKit session carrying only the file's URL, like a Shelf tile's: SwiftUI's
+/// `onDrag` copies the whole file into its own drag cache even when handed a
+/// URL, while this way Finder copies the original under its own name and
+/// other apps still take the file as an attachment. A plain click still
+/// reaches the row's button, since the drag only starts once the pointer moves.
 private struct FileRowDragModifier: ViewModifier {
     let path: String?
+    @State private var source = FileDragSource()
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if let path {
-            content.onDrag {
-                NSItemProvider(object: URL(fileURLWithPath: path) as NSURL)
-            }
+            content
+                .background(FileDragAnchor(source: source))
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in source.begin(path: path) }
+                )
         } else {
             content
         }
+    }
+}
+
+private final class FileDragSource: NSObject, NSDraggingSource {
+    weak var view: NSView?
+    private var isDragging = false
+
+    func begin(path: String) {
+        // The gesture keeps reporting while the pointer moves; only the first
+        // report starts a session, and only from a real drag event.
+        guard !isDragging, let view, let event = NSApp.currentEvent,
+              event.type == .leftMouseDragged else { return }
+        isDragging = true
+        let item = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: path) as NSURL)
+        let point = view.convert(event.locationInWindow, from: nil)
+        item.setDraggingFrame(NSRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32),
+                              contents: NSWorkspace.shared.icon(forFile: path))
+        view.beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession,
+                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint,
+                         operation: NSDragOperation) {
+        isDragging = false
+    }
+}
+
+/// The row's own AppKit view, which the drag session starts from. It never
+/// takes the mouse, so clicks and hovers still land on the SwiftUI row.
+private struct FileDragAnchor: NSViewRepresentable {
+    let source: FileDragSource
+
+    func makeNSView(context: Context) -> NSView {
+        let view = PassthroughView()
+        source.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        source.view = view
+    }
+
+    private final class PassthroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
