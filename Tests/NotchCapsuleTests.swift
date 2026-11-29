@@ -427,6 +427,17 @@ enum NotchCapsuleTests {
                      && NotchCapsuleFit.dropRange.lowerBound == 0,
                      "an untouched width and height rest in the middle of their sliders, and the distance at its start")
 
+        let previousFit = NotchCapsuleFit(width: -40, height: 4, drop: 3)
+        let currentFit = NotchCapsuleFit(width: 40, height: 0, drop: 0)
+        let previous = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 39,
+                                     compactSideRoom: 80, silhouette: .capsule, capsuleFit: previousFit, barEdge: 0.5)
+        let current = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 39,
+                                    silhouette: .capsule, capsuleFit: currentFit, barEdge: 0.5)
+        suite.expect(previous.capsulePreview(fit: previousFit) == previous,
+                     "a preview with the live capsule fit uses the same geometry")
+        suite.expect(previous.capsulePreview(fit: currentFit) == current,
+                     "a preview uses new width and height settings with the original bar metrics")
+
         // The bar's bottom hairline reads as its edge, so the capsule keeps the
         // same margin above that line as below the top of the display, on a
         // plain and a Retina display alike, and stays as wide as before.

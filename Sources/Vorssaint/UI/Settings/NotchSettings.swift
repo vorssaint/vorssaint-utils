@@ -978,6 +978,45 @@ struct NotchSettings: View {
         }
     }
 
+    private var restingPreviewGeometry: NotchGeometry {
+        let fit = NotchCapsuleFit(width: capsuleFitWidth, height: capsuleFitHeight, drop: capsuleFitDrop)
+        return notch.geometry.capsulePreview(fit: fit)
+    }
+
+    private func idlePreview(_ item: NotchIdleContent, symbol: String) -> some View {
+        let geometry = restingPreviewGeometry
+        let size = item == .music ? NotchCapsuleLayout.musicSurface(title: nil, geometry: geometry)
+            : geometry.restingSize(showsContent: false)
+        let body = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: size), gap: geometry.floatingGap ?? 0)
+        return GeometryReader { available in
+            // Fit the full-size capsule into its tile without changing its proportions.
+            let scale = min(1, available.size.width / max(1, body.width), available.size.height / max(1, body.height))
+            Group {
+                switch item {
+                case .none:
+                    if restsWithMascot { restingMascot } else { Color.clear }
+                case .battery:
+                    NotchCapsuleBatteryReading(power: PowerReading(chargePercent: 76, hasBattery: true),
+                                               tint: .white)
+                case .music, .agents:
+                    HStack {
+                        Image(systemName: symbol).font(.system(size: 11))
+                        Spacer(minLength: 0)
+                        if item == .agents { Text("62%").font(.system(size: 9, weight: .medium)) }
+                        else { Image(systemName: "waveform").font(.system(size: 9)) }
+                    }.padding(.horizontal, NotchCapsuleLayout.endPadding)
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: body.width, height: body.height)
+            .background(.black, in: Capsule())
+            .scaleEffect(scale)
+            .frame(width: available.size.width, height: available.size.height)
+        }
+        .frame(height: 32)
+        .padding(.horizontal, 10)
+    }
+
     /// A resting choice. One the island cannot rest with just now stays
     /// choosable, dimmed, with what brings it back under it. The choice the
     /// island rests with is marked, and a saved one that waits keeps a fainter
@@ -989,16 +1028,7 @@ struct NotchSettings: View {
         return VStack(spacing: 6) {
             Button { idle = item.rawValue } label: {
                 VStack(spacing: 14) {
-                    HStack(spacing: 14) {
-                        if item == .none, restsWithMascot {
-                            restingMascot
-                        } else if item != .none {
-                            Image(systemName: symbol).font(.system(size: 11))
-                            RoundedRectangle(cornerRadius: 4).fill(.black).frame(width: 20, height: 12)
-                            if item == .battery || item == .agents { Text(item == .agents ? "62%" : "76%").font(.system(size: 9, weight: .medium)) }
-                            else { Image(systemName: item == .music ? "waveform" : "minus").font(.system(size: 9)) }
-                        } else { Color.clear.frame(width: 50, height: 12) }
-                    }.foregroundStyle(.white).padding(10).background(.black, in: Capsule())
+                    idlePreview(item, symbol: symbol)
                     Text(title).font(.system(size: 11, weight: .medium))
                 }.frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(marked ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))

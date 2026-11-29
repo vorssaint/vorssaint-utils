@@ -363,8 +363,11 @@ enum NotchHoverTests {
                      "hover preview remains available from the black fullscreen cutout")
         // A simulated cutout kept out of full screen has no window to enter, so
         // the hover set to open it follows the pointer over its place instead.
-        for expands in [true, false] {
+        for (expands, position) in [(true, 0.0), (false, 0.0), (true, -100.0), (false, 100.0)] {
             let simulatedFullscreen = fixture()
+            let screen = simulatedFullscreen.geometry.screen
+            simulatedFullscreen.geometry = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0,
+                                                          horizontalPosition: position)
             UserDefaults.standard.fullscreenHover = true
             UserDefaults.standard.expands = expands
             simulatedFullscreen.hiddenInFullscreen = true
@@ -373,10 +376,15 @@ enum NotchHoverTests {
             simulatedFullscreen.syncHiddenHoverMonitoring()
             suite.expect(NSEvent.global.count == 1 && NSEvent.local.count == 1,
                          "a simulated cutout hidden in full screen keeps one pair of movement observers")
+            if position != 0 {
+                NSEvent.mouseLocation = CGPoint(x: screen.midX, y: screen.maxY)
+                for handler in Array(NSEvent.global.values) { handler(NSEvent()) }
+                suite.expect(simulatedFullscreen.hoverWork == nil,
+                             "fullscreen hover ignores the old center for a shifted island")
+            }
             // The strip's far end, beyond the bare cutout full screen keeps.
-            let strip = simulatedFullscreen.geometry.collapsed
-            NSEvent.mouseLocation = CGPoint(x: simulatedFullscreen.geometry.screen.midX + strip.width / 2 - 2,
-                                            y: simulatedFullscreen.geometry.screen.maxY)
+            let strip = simulatedFullscreen.geometry.frame(for: simulatedFullscreen.geometry.collapsed)
+            NSEvent.mouseLocation = CGPoint(x: strip.maxX - 2, y: screen.maxY)
             for handler in Array(NSEvent.global.values) { handler(NSEvent()) }
             DispatchQueue.main.advance(0.20)
             suite.expect(simulatedFullscreen.openings == 0 && !simulatedFullscreen.peeking,
@@ -1681,6 +1689,27 @@ enum NotchHoverTests {
             DispatchQueue.main.advance(0.09)
             expect(service.notice == nil && !service.noticeExpanded && service.closures == 0,
                    "leaving an opened preview closes it without touching the island's page")
+        }
+
+        for position in [-50.0, 50.0] {
+            let service = fixture(false)
+            let left = position < 0
+            service.geometry = NotchGeometry(screen: service.geometry.screen, safeAreaTop: 0, cameraWidth: 0,
+                                             compactSideRoom: 64, horizontalPosition: position)
+            var message = banner()
+            message.minimumWings = NotchNoticeWings(leading: left ? 220 : 40, trailing: left ? 40 : 220)
+            arrive(service, message)
+            var shown = service.geometry
+            let wings = message.wings(in: shown)
+            shown.surfaceShift = shown.noticeShift(wings)
+            let frame = shown.frame(for: shown.noticeSize(wings: wings))
+            service.windowHost?.rect = frame
+            let point = CGPoint(x: left ? frame.minX + 4 : frame.maxX - 4, y: frame.midY)
+            let outsideUnshiftedFrame = !service.geometry.contains(point, in: service.surfaceSize)
+            NSEvent.mouseLocation = point
+            service.hover(true)
+            DispatchQueue.main.advance(0.26)
+            expect(outsideUnshiftedFrame && service.noticeExpanded, "hovering a displaced notice's longer wing opens the preview")
         }
 
         let pass = fixture(false)

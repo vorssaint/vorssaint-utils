@@ -45,6 +45,10 @@ struct NotchNotice: Equatable {
             wrapsMessage: NotchNotificationBannerLayout.messageLines(stripHeight: geometry.stripHeight) > 1))
     }
 
+    func usesInlineStrip(in geometry: NotchGeometry) -> Bool {
+        geometry.floats || (notification != nil && !geometry.isNotched)
+    }
+
     func preferredWings(wrapsMessage: Bool) -> NotchNoticeWings {
         if let notification {
             let fitted = NotchNotificationBannerLayout.wings(for: notification, wrapsMessage: wrapsMessage)
@@ -984,7 +988,7 @@ final class NotchService: ObservableObject {
         if expanded { return showingCommandBar ? commandBarSurfaceSize : expandedSize }
         if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
         if let notice {
-            guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
+            if !noticeExpanded { return closedNoticeSize(notice) }
             return geometry.notificationPreviewSize(
                 contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
         }
@@ -1010,7 +1014,9 @@ final class NotchService: ObservableObject {
     /// further toward its wider side. A capsule runs its strips end to end.
     var surfaceShift: CGFloat {
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
-        if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
+        if let notice {
+            return noticeExpanded || notice.usesInlineStrip(in: geometry) ? 0 : geometry.noticeShift(notice.wings(in: geometry))
+        }
         return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
     }
 
@@ -1028,7 +1034,7 @@ final class NotchService: ObservableObject {
     private var capsuleSurfaceSize: CGSize? {
         guard geometry.floats, !fullscreenCompact, !expanded, !dragPlaceholder else { return nil }
         if captureControls != nil { return captureControlsCollapsed ? NotchCapsuleLayout.captureSurface(geometry: geometry) : nil }
-        if let notice { return noticeExpanded ? nil : capsuleNoticeSize(notice) }
+        if let notice { return noticeExpanded ? nil : closedNoticeSize(notice) }
         if peeking || showsCompactActivityPicker { return nil }
         // At rest the charge or the allowance fits inside the bare capsule.
         let resting = compactActivity.map { capsuleStripSize(for: $0, companion: compactCompanion) }
@@ -1036,20 +1042,23 @@ final class NotchService: ObservableObject {
         return hoverEmphasized ? NotchHoverEmphasis.size(from: resting, geometry: geometry) : resting
     }
 
-    /// The last banner's capsule. A banner replacing it keeps at least its
+    /// The last banner's inline strip. A banner replacing it keeps at least its
     /// width, so a burst of messages does not resize the island with each one.
-    private var bannerCapsuleWidth: CGFloat = 0
+    private var bannerStripWidth: CGFloat = 0
 
-    private func capsuleNoticeSize(_ notice: NotchNotice) -> CGSize {
-        var size = capsuleNoticeSurface(notice)
+    private func closedNoticeSize(_ notice: NotchNotice) -> CGSize {
+        guard notice.usesInlineStrip(in: geometry) else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
+        var size = inlineNoticeSurface(notice)
         guard notice.notification != nil else { return size }
-        if notice.minimumWings != .zero { size.width = max(size.width, bannerCapsuleWidth) }
-        bannerCapsuleWidth = size.width
+        if notice.minimumWings != .zero {
+            size.width = max(size.width, min(bannerStripWidth, floor(NotchCapsuleLayout.availableWidth(geometry))))
+        }
+        bannerStripWidth = size.width
         return size
     }
 
-    /// A notice's own capsule, which it keeps while the island closes around it.
-    func capsuleNoticeSurface(_ notice: NotchNotice) -> CGSize {
+    /// The notice's own strip size, which it keeps while the island closes around it.
+    func inlineNoticeSurface(_ notice: NotchNotice) -> CGSize {
         let layout = NotchCapsuleLayout.self
         guard let content = notice.notification else {
             return layout.surface(content: layout.noticeContent(title: notice.title, detail: notice.detail,
@@ -1749,7 +1758,7 @@ final class NotchService: ObservableObject {
             guard self.running, !self.suspended, self.inside, !self.hoverState.suppressed, !self.pinned, !self.heldDrag,
                   !self.keepsWorkingSurface, self.holdsNotification, self.notice?.notificationID == id, !self.noticeExpanded,
                   UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover),
-                  self.geometry.contains(NSEvent.mouseLocation, in: self.surfaceSize) else { return }
+                  self.windowHost?.containsHover(NSEvent.mouseLocation) == true else { return }
             self.mutatePresentation(transitionContent: .reveal) { self.peeking = false; self.noticeExpanded = true }
             self.provideHapticFeedback()
         }
@@ -3382,6 +3391,13 @@ final class NotchService: ObservableObject {
         let geometry = compactActivityIsVisible ? compactActivityGeometry : self.geometry
         // A notice can be visible even when a menu occupies the simulated cutout.
         guard geometry.isNotched || geometry.compactSideRoom != nil else { return nil }
+        if geometry.horizontalPosition != 0, !geometry.floats, !fullscreenCompact,
+           let notice, !notice.usesInlineStrip(in: geometry), let room = geometry.compactSideRoom {
+            // An asymmetric notice can put part of its gap over a menu item.
+            let clear = geometry.frame(for: geometry.noticeSize(wingWidth: room))
+            let area = geometry.noticeCameraFrame(wings: notice.wings(in: geometry)).intersection(clear)
+            return area.isEmpty ? nil : area
+        }
         var size = surfaceSize
         if geometry.floats { size.width = min(size.width, NotchCapsuleLayout.availableWidth(geometry)) }
         // The menu bar still gets these clicks, so beside a camera a notice

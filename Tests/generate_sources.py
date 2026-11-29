@@ -1805,6 +1805,8 @@ def main():
           + declaration(notch, "    func toggleMusicStripSong(")
               .replace("    func toggleMusicStripSong", "    @discardableResult\n    func toggleMusicStripSong", 1)
           + "}\n}\n")
+    closed_notice_sizing = (declaration(notch, "    func inlineNoticeSurface(")
+                            + declaration(notch, "    private func closedNoticeSize(").replace("private func", "func", 1))
     music_visibility = "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
         "    private var hiddenUntilHover:", "    var fullscreenCompact:", "    var idleContent:", "    var hasMusicActivity:",
         "    private func musicStripHolds(", "    var compactActivity:",
@@ -1834,16 +1836,15 @@ def main():
                                                 "AppFeature.connectedDevices.isAvailable(in: ReviewDefaults.current)")
     write("NotchMusicVisibility.swift", "import Foundation\nextension NotchMusicVisibilityTests {\n"
           + "final class Service: State {\nfunc resignPanelKey() { panel?.resignKey() }\n"
-          + music_visibility + "}\n}\n")
+          + closed_notice_sizing + music_visibility + "}\n}\n")
     write("NotchScreenEdgeClicks.swift", "import AppKit\nextension NotchScreenEdgeClickTests.State {\n"
-          + declaration(notch, "    func capsuleNoticeSurface(")
-          + declaration(notch, "    private func capsuleNoticeSize(").replace("private func", "func", 1)
+          + closed_notice_sizing
           + "}\nextension NotchScreenEdgeClickTests {\nfinal class Service: State {\n"
           + "func open(_ module: NotchModule? = nil) { openings += 1; opened = module; expanded = true; syncScreenEdgeClicks() }\n"
           + "func refreshPresentation(animated: Bool) { syncScreenEdgeClicks() }\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    var stripNotice:", "    private var noticeCanPresent:", "    var acceptsUserInteraction:",
-              "    var acceptsSystemFeedback:", "    func activateNotice(",
+              "    var acceptsSystemFeedback:", "    var fullscreenCompact:", "    func activateNotice(",
               "    private func applyMenuSpace(",
               "    private var screenEdgeClickArea:", "    private func syncScreenEdgeClicks(",
               "    private func handleScreenEdgeEvent(", "    private func handleScreenEdgeClick(",

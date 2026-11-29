@@ -11,7 +11,6 @@ enum NotchTests {
         let screen = CGRect(x: -1920, y: 80, width: 1920, height: 1080)
         let center = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0)
         let gutter = NotchQuickAccessLayout.gutter
-        let edge = NotchGeometry.screenEdgeInset
         for shape: NotchSilhouette in [.notch, .capsule] {
             for position in [-100.0, 100.0] {
                 let placed = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0,
@@ -20,13 +19,13 @@ enum NotchTests {
                 for size in [closed, placed.collapsed, placed.peek, placed.expanded, placed.noticeSize(wingWidth: 2000)] {
                     let frame = placed.frame(for: size)
                     let inset = position < 0 ? frame.minX - screen.minX : screen.maxX - frame.maxX
-                    suite.expect(abs(inset - edge) < 0.01 && screen.contains(frame),
+                    suite.expect(abs(inset) < 0.01 && screen.contains(frame),
                                  "a shifted \(shape.rawValue) reaches the chosen screen edge at each size")
                 }
                 let openFrame = placed.frame(for: placed.expanded, gutter: gutter)
                 let panel = openFrame.insetBy(dx: -gutter, dy: 0)
                 let panelInset = position < 0 ? panel.minX - screen.minX : screen.maxX - panel.maxX
-                suite.expect(abs(panelInset - edge) < 0.01 && screen.contains(panel),
+                suite.expect(abs(panelInset) < 0.01 && screen.contains(panel),
                              "the open island keeps space for its floating buttons")
                 let closedFrame = placed.frame(for: closed)
                 let oldTarget = CGPoint(x: screen.midX, y: closedFrame.midY)
@@ -35,6 +34,23 @@ enum NotchTests {
                              && !placed.hasSameMenuBar(as: center),
                              "moving the island moves its click target and invalidates the old menu measurements")
             }
+        }
+
+        for position in [-100.0, -99.0, 99.0, 100.0] {
+            let left = position < 0
+            var placed = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0,
+                                       horizontalPosition: position)
+            let wings = NotchNoticeWings(leading: left ? 160 : 40, trailing: left ? 40 : 160)
+            let size = placed.noticeSize(wings: wings)
+            let anchor = placed.anchorX(for: size.width)
+            placed.surfaceShift = placed.noticeShift(wings)
+            let frame = placed.frame(for: size)
+            let inset = left ? frame.minX - screen.minX : screen.maxX - frame.maxX
+            let contentCenter = anchor + placed.surfaceShift
+            let outerWing = CGPoint(x: contentCenter + (left ? -1 : 1) * (size.width / 2 - 1), y: frame.midY)
+            suite.expect(abs(inset) < 0.01 && abs(frame.midX - contentCenter) < 0.01
+                         && placed.contains(outerWing, in: size),
+                         "an outward notice keeps its full content and click target within the frame at \(position)%")
         }
 
         let moved = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, horizontalPosition: -100)
@@ -55,6 +71,20 @@ enum NotchTests {
                      "menu clearance accounts for a strip growing inward as it widens at the edge")
         suite.expect(room(for: moved, menuItems: [menu.offsetBy(dx: -340, dy: 0)]) == nil,
                      "a menu overlapping the selected edge still takes priority")
+        for position in [-100.0, -50.0, 50.0, 100.0] {
+            let left = position < 0
+            let placed = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, horizontalPosition: position)
+            let cutout = placed.frame(for: CGSize(width: placed.cameraWidth, height: placed.stripHeight))
+            let item = CGRect(x: left ? cutout.maxX + 150 : cutout.minX - 198,
+                              y: cutout.minY, width: 48, height: cutout.height)
+            let available = NotchMenuBarLayout.sideRoom(screen: screen, cameraWidth: placed.cameraWidth,
+                                                       barHeight: placed.menuBarHeight, occupied: [item],
+                                                       anchorX: placed.anchorX, horizontalPosition: placed.horizontalPosition) ?? 0
+            let full = placed.frame(for: CGSize(width: placed.cameraWidth + available * 2, height: placed.stripHeight))
+            let clearance = left ? item.minX - full.maxX : full.minX - item.maxX
+            suite.expect(available > 0 && abs(clearance - 8) < 0.01,
+                         "a shifted strip stops before the neighboring menu or status item at \(position)%")
+        }
 
         let camera = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179)
         let unchanged = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, horizontalPosition: -100)

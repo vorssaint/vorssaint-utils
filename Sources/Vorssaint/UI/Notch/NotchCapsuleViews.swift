@@ -65,7 +65,7 @@ private extension View {
 }
 
 /// Feedback, a message or a mirrored banner, read from one end to the other.
-struct NotchCapsuleNoticeView: View {
+struct NotchInlineNoticeView: View {
     let notice: NotchNotice
     let geometry: NotchGeometry
     let size: CGSize
@@ -167,6 +167,23 @@ private struct NotchCapsuleTrackArtwork: View {
                                           source: music.playback?.track) }
 }
 
+struct NotchCapsuleBatteryReading: View {
+    let power: PowerReading
+    let tint: Color
+
+    var body: some View {
+        let symbol = NotchRestingBattery.symbol(for: power)
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: CapsuleLayout.symbolSize))
+                .capsuleCentred(symbol, weight: .regular)
+            if let percent = power.chargePercent {
+                Text("\(percent)%").font(Font(CapsuleLayout.smallFont as CTFont)).lineLimit(1)
+            }
+        }
+        .foregroundStyle(tint)
+    }
+}
+
 /// The closed capsule at rest: bare, or with the charge or the AI allowance
 /// the person chose, in its middle. The companion rests in its middle when
 /// nothing else is there, and walks through on its visits.
@@ -213,17 +230,10 @@ struct NotchCapsuleRestingView: View {
             HStack(spacing: 5) {
                 switch service.idleContent {
                 case .battery:
-                    let symbol = NotchRestingBattery.symbol(for: service.power)
                     let tint = NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint,
                                                         threshold: lowBatteryThreshold, early: earlyBatteryWarning,
                                                         earlyThreshold: earlyBatteryThreshold)
-                    Image(systemName: symbol).font(.system(size: CapsuleLayout.symbolSize))
-                        .capsuleCentred(symbol, weight: .regular)
-                        .foregroundStyle(tint)
-                    if let percent = service.power.chargePercent {
-                        Text("\(percent)%").font(Font(CapsuleLayout.smallFont as CTFont)).lineLimit(1)
-                            .foregroundStyle(tint)
-                    }
+                    NotchCapsuleBatteryReading(power: service.power, tint: tint)
                 case .agents:
                     NotchAgentRestingWing(leading: true)
                     NotchAgentRestingWing(leading: false)

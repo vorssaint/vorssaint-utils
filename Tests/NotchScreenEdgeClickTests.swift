@@ -68,11 +68,9 @@ enum NotchScreenEdgeClickTests {
                                      safeAreaTop: 32, cameraWidth: 180)
         var compactActivityGeometry: NotchGeometry { geometry }
         var hoverEmphasized = false
-        var bannerCapsuleWidth: CGFloat = 0
+        var bannerStripWidth: CGFloat = 0
         var surfaceSize: CGSize {
-            if let notice {
-                return geometry.floats ? capsuleNoticeSize(notice) : geometry.noticeSize(wings: notice.wings(in: geometry))
-            }
+            if let notice { return closedNoticeSize(notice) }
             let size = peeking ? geometry.expanded : compactActivityIsVisible ? geometry.compactActivitySize : geometry.collapsed
             return hoverEmphasized ? NotchHoverEmphasis.size(from: size, geometry: geometry) : size
         }
@@ -287,6 +285,56 @@ enum NotchScreenEdgeClickTests {
                      && winged.screenEdgeClickArea?.midX == winged.geometry.screen.midX && winged.openings == 0,
                      "beside a camera a notice takes top-edge clicks over the camera only")
         winged.removeScreenEdgeClickMonitors()
+        for position in [-100.0, 100.0] {
+            let service = Service()
+            let screen = service.geometry.screen
+            let left = position < 0
+            service.geometry = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0,
+                                             compactSideRoom: 0, horizontalPosition: position)
+            let long = String(repeating: "Long name ", count: 20)
+            let asymmetric = NotchNotice(event: .track, title: left ? long : "Song",
+                                         detail: left ? "Artist" : long, symbol: "music.note")
+            service.notice = asymmetric
+            service.syncScreenEdgeClicks()
+            let frame = service.geometry.frame(for: service.surfaceSize)
+            let gapStart = frame.minX + asymmetric.wings(in: service.geometry).leading
+            let gapEnd = gapStart + service.geometry.cameraWidth
+            let wing = CGPoint(x: left ? gapStart - 1 : gapEnd + 1, y: screen.maxY)
+            let gap = CGPoint(x: left ? gapEnd - 1 : gapStart + 1, y: screen.maxY)
+            suite.expect(service.screenEdgeClickArea == nil && service.screenEdgeClickMonitors.isEmpty,
+                         "the shifted notice leaves the menu alone when its camera gap has no clear room")
+            service.applyMenuSpace(80)
+            menuBarEvent(.leftMouseDown, at: gap)
+            menuBarEvent(.leftMouseUp, at: gap)
+            suite.expect(service.screenEdgeClickArea != nil && service.openings == 0,
+                         "a partially clear gap leaves clicks outside the measured space to the menu bar")
+            service.applyMenuSpace(160)
+            menuBarEvent(.leftMouseDown, at: wing)
+            menuBarEvent(.leftMouseUp, at: wing)
+            suite.expect(service.openings == 0, "the shifted notice leaves the menu under its outward wing alone")
+            menuBarEvent(.leftMouseDown, at: gap)
+            menuBarEvent(.leftMouseUp, at: gap)
+            suite.expect(service.opened == .music, "the shifted notice handles a top-edge click in its visible gap")
+            service.removeScreenEdgeClickMonitors()
+
+            service.expanded = false
+            let content = NotchNotificationContent(app: "Calendar", title: "Design review starts in 10 minutes",
+                                                  subtitle: "", body: long)
+            let banner = NotchNotice(event: .systemNotification, title: content.title, detail: content.body,
+                                     symbol: "bell", notification: content)
+            service.notice = banner
+            let size = service.surfaceSize
+            let frameAtEdge = service.geometry.frame(for: size)
+            let maximum = NotchCapsuleLayout.Maximum.notification + 2 * NotchCapsuleLayout.side(service.geometry)
+            suite.expect(size.width > service.geometry.cameraWidth && size.width <= maximum,
+                         "a long system banner fits one strip without an extra camera gap")
+            suite.expect(service.screenEdgeClickArea?.midX == frameAtEdge.midX
+                         && service.screenEdgeClickArea?.width == service.geometry.cameraWidth,
+                         "an inline banner keeps its top-edge click target centered on its strip")
+            suite.expect(!banner.usesInlineStrip(in: winged.geometry),
+                         "a notification beside a physical camera keeps the split layout")
+            service.removeScreenEdgeClickMonitors()
+        }
         // A capsule leaves the menu bar above it to the island, end to end.
         let capsule = Service()
         capsule.geometry = NotchGeometry(screen: capsule.geometry.screen, safeAreaTop: 0, cameraWidth: 0,

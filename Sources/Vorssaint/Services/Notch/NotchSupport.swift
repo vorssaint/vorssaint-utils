@@ -2242,7 +2242,6 @@ struct NotchNoticeWings: Equatable {
 struct NotchGeometry: Equatable {
     let screen: CGRect
     let horizontalPosition: CGFloat
-    static let screenEdgeInset: CGFloat = 4
     /// How far the island's centre sits right of the camera's: a closed
     /// notice reaches further toward its wider side. Zero everywhere else.
     var surfaceShift: CGFloat = 0
@@ -2256,16 +2255,18 @@ struct NotchGeometry: Equatable {
     let customWidth: CGFloat
     let customHeight: CGFloat
     let menuBarHeight: CGFloat
+    private let baseMenuBarHeight: CGFloat
+    private let menuBarEdge: CGFloat
     /// Nil hangs the island from the top edge. A capsule floats this far
     /// inside the menu bar, above and below its strips.
     let floatingGap: CGFloat?
     /// How far a fitted capsule sits below the top of the display, open or closed.
-    let floatingDrop: CGFloat
+    var floatingDrop: CGFloat { capsuleFit.drop }
     /// How far past a physical camera an outlined island reaches on each side
     /// and below. The line is drawn inside the island's edge, so an island
     /// that only covers the camera would hide it behind the housing.
     let outlineRoom: CGFloat
-    private let capsuleWidthFit: CGFloat
+    private let capsuleFit: NotchCapsuleFit
     var compactSideRoom: CGFloat?
     var quickAccessBottomInset: CGFloat = 0
     var requiresFullWidthHeader = false
@@ -2297,6 +2298,7 @@ struct NotchGeometry: Equatable {
         self.customWidth = NotchSize.clamped(customWidth, to: NotchSize.widthRange, fallback: NotchSize.defaultWidth)
         self.customHeight = NotchSize.clamped(customHeight, to: NotchSize.heightRange, fallback: NotchSize.defaultHeight)
         let barHeight = menuBarHeight.isFinite ? min(64, max(16, menuBarHeight)) : 24
+        baseMenuBarHeight = barHeight
         isNotched = safeAreaTop.isFinite && safeAreaTop > 0 && cameraWidth.isFinite && cameraWidth > 0
         physicalCamera = isNotched ? CGRect(x: physicalCameraX ?? (screen.midX - cameraWidth / 2),
                                            y: screen.maxY - safeAreaTop, width: cameraWidth, height: safeAreaTop) : nil
@@ -2309,13 +2311,13 @@ struct NotchGeometry: Equatable {
         floatingGap = gap
         // A fitted capsule grows from its top edge, keeping its margins.
         let capsuleFit = gap == nil ? NotchCapsuleFit.zero : capsuleFit
-        floatingDrop = capsuleFit.drop
-        capsuleWidthFit = capsuleFit.width
+        self.capsuleFit = capsuleFit
         // The bar ends in a hairline, `barEdge` thick, that reads as its edge:
         // the capsule's margin below is measured from it, as the one above is
         // from the top of the display, so the capsule shows centred in the
         // bar. Its width keeps following the whole bar.
         let edge = barEdge.isFinite ? min(max(0, barEdge), 1) : 0
+        menuBarEdge = gap == nil ? 0 : edge
         let fullStrip = gap.map { max(barHeight + capsuleFit.height, $0 * 2 + 12) }
         let stripHeight = gap.map { max(barHeight - edge + capsuleFit.height, $0 * 2 + 12) } ?? barHeight
         let profileHeight = gap.flatMap { gap in fullStrip.map { $0 - (gap - NotchLayout.capsuleMargin) * 2 } }
@@ -2344,6 +2346,14 @@ struct NotchGeometry: Equatable {
 
     /// The island floats in the menu bar instead of hanging from the top edge.
     var floats: Bool { floatingGap != nil }
+
+    /// Settings may change the fit before a live capsule can apply it.
+    func capsulePreview(fit: NotchCapsuleFit) -> NotchGeometry {
+        if floats && capsuleFit == fit { return self }
+        return NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0,
+                             menuBarHeight: baseMenuBarHeight, silhouette: .capsule,
+                             capsuleFit: fit, barEdge: menuBarEdge)
+    }
 
     func hasSameMenuBar(as other: NotchGeometry) -> Bool {
         screen == other.screen && horizontalPosition == other.horizontalPosition && cameraWidth == other.cameraWidth && physicalCamera == other.physicalCamera
@@ -2440,7 +2450,7 @@ struct NotchGeometry: Equatable {
         // as the window around it is.
         guard floats else { return CGSize(width: cameraWidth, height: cameraHeight) }
         let shoulders = NotchLayout.shoulder(height: stripHeight) * 2
-        let capsule = max(NotchLayout.capsuleRestingAspect * stripBodyHeight + capsuleWidthFit, stripBodyHeight * 2)
+        let capsule = max(NotchLayout.capsuleRestingAspect * stripBodyHeight + capsuleFit.width, stripBodyHeight * 2)
         return CGSize(width: min(cameraWidth, (capsule + shoulders).rounded()), height: cameraHeight)
     }
     /// Full screen and the Lock Screen remove outline clearance while keeping
@@ -2655,11 +2665,25 @@ struct NotchGeometry: Equatable {
         return CGSize(width: noticeCameraGap + wings.leading + wings.trailing, height: stripHeight)
     }
 
-    /// How far a notice's centre sits from the camera's, toward its wider side.
+    /// Shift toward the wider wing as far as the display edge allows.
     func noticeShift(_ preferred: NotchNoticeWings) -> CGFloat {
         let wings = noticeWings(preferred)
-        return (wings.trailing - wings.leading) / 2
+        let shift = (wings.trailing - wings.leading) / 2
+        guard horizontalPosition != 0 else { return shift }
+        let width = noticeCameraGap + wings.leading + wings.trailing
+        let anchor = anchorX(for: width)
+        return constrainedCenter(anchor + shift, width: width) - anchor
     }
+
+    func noticeCameraFrame(wings preferred: NotchNoticeWings) -> CGRect {
+        let wings = noticeWings(preferred)
+        var shown = self
+        shown.surfaceShift = noticeShift(wings)
+        let frame = shown.frame(for: noticeSize(wings: wings))
+        return CGRect(x: frame.minX + wings.leading, y: frame.minY,
+                      width: noticeCameraGap, height: frame.height)
+    }
+
     /// A held notification opens as a card about as wide as a native banner,
     /// never wider than the island itself.
     var notificationPreviewWidth: CGFloat { min(max(400, cameraWidth + 200), expandedWidth) }
@@ -2843,7 +2867,7 @@ struct NotchGeometry: Equatable {
     }
 
     private func horizontalTravel(for width: CGFloat, gutter: CGFloat) -> CGFloat {
-        max(0, (screen.width - width) / 2 - Self.screenEdgeInset - gutter)
+        max(0, (screen.width - width) / 2 - gutter)
     }
 
     func constrainedCenter(_ center: CGFloat, width: CGFloat, gutter: CGFloat = 0) -> CGFloat {
@@ -3269,7 +3293,7 @@ enum NotchMenuBarLayout {
         let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
         let camera = CGRect(x: (anchorX ?? screen.midX) - cameraWidth / 2, y: bar.minY,
                             width: cameraWidth, height: barHeight)
-        let inset: CGFloat = horizontalPosition == 0 ? 8 : NotchGeometry.screenEdgeInset
+        let inset: CGFloat = horizontalPosition == 0 ? 8 : 0
         var left = screen.minX + inset
         var right = screen.maxX - inset
         for rect in occupied where rect.intersects(bar) {

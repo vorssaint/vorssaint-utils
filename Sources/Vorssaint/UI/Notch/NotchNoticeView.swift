@@ -46,9 +46,7 @@ struct NotchNoticeView: View {
         }
         .foregroundStyle(.white)
         .frame(height: geometry.stripHeight)
-        // Each side is as wide as what it shows, so the island reaches
-        // further toward the wider one and the camera's gap stays over it.
-        .offset(x: (wings.trailing - wings.leading) / 2)
+        .offset(x: geometry.noticeShift(wings))
         // A new reading that needs another width, as a level passing 99%,
         // moves its mark and meter with the island's steady ease, not ahead of it.
         // Keyed on the notice's own widths, so a display change does not ease it.

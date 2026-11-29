@@ -313,7 +313,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         let bottom = quickAccessBottomInset(for: size, geometry: geometry)
         let positioningGutter = quickAccessGutter(on: geometry)
         let frame = geometry.frame(for: size, gutter: positioningGutter)
-        let changesFrame = revealing || relocationHidden || (hideWhenSettled && !canAnimate) || size != targetSize
+        // The content anchor can move while an asymmetric notice stays clamped to the same frame.
+        let changesFrame = revealing || relocationHidden || movesOnDisplay || (hideWhenSettled && !canAnimate) || size != targetSize
             || frame != previousFrame || gutter != previousGutter || bottom != previousBottom
             || (!isAnimating && panel.frame != appliedFrame)
         targetUsesGlass = usesGlass
@@ -847,6 +848,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     }
 
     var contentProbeOpacity: Float { canvas.contentProbeOpacity }
+    var contentProbeCenterX: CGFloat { panel.convertPoint(toScreen: canvas.contentProbeCenterInWindow).x }
     var contentProbeAnimating: Bool { canvas.contentProbeAnimating }
     var contentProbeAlpha: CGFloat { canvas.contentProbeAlpha }
     var contentProbeReplacing: Bool { canvas.contentProbeReplacing }
@@ -1440,6 +1442,7 @@ private final class NotchCanvas: NSView {
         host.layer?.mask === contentVisibility && backdrop.layer?.mask == nil
             && (backdrop.layer?.presentation()?.opacity ?? backdrop.layer?.opacity) == 1
     }
+    var contentProbeCenterInWindow: CGPoint { host.convert(CGPoint(x: host.bounds.midX, y: 0), to: nil) }
 #endif
 
     var hostedSize: CGSize { host.frame.size }
