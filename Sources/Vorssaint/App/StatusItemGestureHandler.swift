@@ -13,6 +13,8 @@ import os.log
 /// Left clicks use the button's frame, with the original click path as a
 /// fallback when that frame cannot be trusted. The session-wide middle tap
 /// also asks who owns the point, so a stale frame cannot claim another icon.
+/// Where only Accessibility can say, it is asked off the main run loop, and
+/// its answer counts only for the press it was asked about.
 /// Where macOS 27 strands this item's frame at its birth slot (see
 /// `StatusItemAnchorSupport`), the frame check refuses the drawn icon: the
 /// gestures stay inactive there and a left click opens the panel as usual.
@@ -63,6 +65,33 @@ final class StatusItemGestureHandler {
     private var middleTap: CFMachPort?
     private var middleRunLoopSource: CFRunLoopSource?
     private var accessibilityObserver: AnyCancellable?
+    /// Moves on whenever a middle press, or one still waiting for an answer,
+    /// is forgotten, so a late answer cannot finish a newer press. The
+    /// release watcher's `generation` cannot serve: every `schedule()` moves
+    /// it, and a lost middle tap must not stop a left hold's watcher.
+    private var middleGeneration = 0
+    /// A middle press, or its release, waiting for the menu bar's host.
+    private var pendingMiddle: PendingMiddle?
+    /// Asks the menu bar's host about the point. Nothing ever waits on it.
+    private let accessibilityQueue = DispatchQueue(label: "com.vorssaint.status-item.accessibility",
+                                                   qos: .userInitiated)
+    /// The generation of the latest question asked. The queue skips a
+    /// question a newer one replaced before it started, so at most one old
+    /// question, bounded by its deadline, runs ahead of the current one.
+    private let latestQuestion = OSAllocatedUnfairLock(initialState: 0)
+
+    private struct PendingMiddle {
+        /// Where the press may stray, taken when it went down.
+        var area: CGRect = .null
+        /// Whether the press itself still waits. Once it is accepted, only
+        /// its release can.
+        var pressWaits: Bool
+        /// Where the release came up, once it has.
+        var release: CGPoint?
+        /// Where to ask about that release when it came up where the system
+        /// draws the bar, so it needs an answer of its own.
+        var releaseProbe: CGPoint?
+    }
 
     init(owner: StatusItemController, settings: StatusItemGesture.Settings) {
         self.owner = owner
@@ -147,14 +176,15 @@ final class StatusItemGestureHandler {
         middleRunLoopSource = source
         // Served on the main run loop, the same as the project's other
         // button-shortcut tap: the callback must read AppKit geometry, and a
-        // listen-only tap never blocks the events it observes.
+        // listen-only tap never blocks the events it observes. Nothing it
+        // runs waits on another app: Accessibility is asked off this loop.
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         log("middle tap installed")
     }
 
     private func tearDownMiddleTap() {
-        gesture.cancelMiddle()
+        forgetMiddle()
         if let middleTap {
             CGEvent.tapEnable(tap: middleTap, enable: false)
             CFMachPortInvalidate(middleTap)
@@ -171,7 +201,7 @@ final class StatusItemGestureHandler {
     /// bottom left. One flip maps between them for every display.
     private func handleMiddleTap(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            gesture.cancelMiddle() // An observation gap breaks the down/up pair.
+            forgetMiddle() // An observation gap breaks the down/up pair.
             if settings.needsAccessibility, AXIsProcessTrusted(), let middleTap {
                 CGEvent.tapEnable(tap: middleTap, enable: true)
             } else {
@@ -182,68 +212,179 @@ final class StatusItemGestureHandler {
         }
         guard type == .otherMouseDown || type == .otherMouseUp,
               event.getIntegerValueField(.mouseEventButtonNumber) == 2 else { return }
+        let isDown = type == .otherMouseDown
         // A release with no press waiting has nothing to finish, and nothing
-        // to ask anyone about.
-        guard type == .otherMouseDown || gesture.awaitsMiddleRelease else { return }
+        // to ask anyone about. Nor has one after the press's release is known.
+        guard isDown || (pendingMiddle.map { $0.pressWaits && $0.release == nil } ?? gesture.awaitsMiddleRelease)
+        else { return }
         let appKitPoint = appKitPoint(fromDisplay: event.location)
         guard let frame = mainButtonFrame(),
-              StatusItemGesture.claims(appKitPoint, frame: StatusItemGesture.pressArea(of: frame)),
-              ownsClick(at: event.location,
-                        probing: CGPoint(x: event.location.x, y: primaryScreenHeight - frame.midY)) else {
-            gesture.cancelMiddle()
+              StatusItemGesture.claims(appKitPoint, frame: StatusItemGesture.pressArea(of: frame)) else {
+            forgetMiddle()
             return
         }
-        if type == .otherMouseDown {
+        let owns = ownsClick(at: event.location)
+        guard owns != false else {
+            forgetMiddle()
+            return
+        }
+        // The same x, at the middle of the button: the bar's outer rows
+        // belong to the bar.
+        let probe = CGPoint(x: appKitPoint.x, y: frame.midY)
+        if isDown {
+            forgetMiddle()
             // A left click that came up just before this middle press keeps
             // its outcome; one still held keeps the icon.
             finishIfReleased(before: ProcessInfo.processInfo.systemUptime)
-            gesture.middleDown(settings: settings, within: hitArea ?? .null)
-        } else {
+            guard owns == nil else {
+                gesture.middleDown(settings: settings, within: hitArea ?? .null)
+                schedule()
+                return
+            }
+            // No answer could change what the held press already decided.
+            guard !gesture.watchesForRelease else { return }
+            pendingMiddle = PendingMiddle(area: hitArea ?? .null, pressWaits: true)
+            askAccessibility(at: probe)
+        } else if pendingMiddle != nil {
+            // The press's answer finishes this release too.
+            pendingMiddle?.release = appKitPoint
+            pendingMiddle?.releaseProbe = owns == nil ? probe : nil
+        } else if owns == true {
             emit(gesture.middleUp(at: appKitPoint, settings: settings))
+            schedule()
+        } else {
+            pendingMiddle = PendingMiddle(pressWaits: false, release: appKitPoint)
+            askAccessibility(at: probe)
         }
-        schedule()
+    }
+
+    /// Drops the middle press, and any answer still on its way for it.
+    private func forgetMiddle() {
+        gesture.cancelMiddle()
+        pendingMiddle = nil
+        middleGeneration &+= 1
     }
 
     /// Whether the item under `point` (display coordinates, as the tap
-    /// reports them) is this icon. A reported frame can stay at the item's
-    /// old slot after a move, so the frame alone cannot say.
+    /// reports them) is this icon, or nil when only the menu bar's host can
+    /// say. A reported frame can stay at the item's old slot after a move, so
+    /// the frame alone cannot say.
     ///
     /// Where the button's own window takes the click, the window server names
     /// it, and any other window there takes the click itself. Where the
     /// system draws the menu bar (macOS 27), status items have no windows:
     /// over this app's item the hit test usually finds no window at all, and
     /// elsewhere on the bar it finds the bar's own. Accessibility, which the
-    /// middle click already needs, then names the item, asked at `probe`: the
-    /// same x, at the middle of the button, since the bar's outer rows
-    /// belong to the bar.
-    private func ownsClick(at point: CGPoint, probing probe: CGPoint) -> Bool {
+    /// middle click already needs, then names the item (`hostedItems`).
+    /// Before macOS 27 the button is expected to have a window of its own;
+    /// with no bar host running, a click left to the host is refused.
+    private func ownsClick(at point: CGPoint) -> Bool? {
         guard let number = mainButtonWindowNumber else { return false }
         if let receiving = WindowServerSupport.receivingWindow(at: point) {
             if receiving == CGWindowID(exactly: number) { return true }
             guard WindowServerSupport.isMenuBar(windowID: receiving) else { return false }
         }
-        // A revoked grant makes an Accessibility hit test hang inside the tap
-        // and freeze input, so never ask without it. Permission polling then
-        // takes the listen-only tap down, and brings it back with the grant.
+        // Without the grant Accessibility cannot answer, and a revoked grant
+        // can make it hang, so never ask then. Permission polling takes the
+        // listen-only tap down, and brings it back with the grant.
         guard AXIsProcessTrusted() else { return false }
-        return accessibilityNamesMainButton(at: probe)
+        return nil
     }
 
-    /// Whether the menu bar item Accessibility finds at `point` is this
-    /// button. This app's other items answer with this process too, so the
-    /// button's own identifier decides. This app's item answers in-process; a
-    /// foreign one within the app-wide Accessibility wait, which an app that
-    /// does not answer at all spends twice.
-    private func accessibilityNamesMainButton(at point: CGPoint) -> Bool {
-        var element: AXUIElement?
+    /// Asks the menu bar's host about `probe` (AppKit coordinates) off the
+    /// main run loop. The answer comes back on it, tagged with the press it
+    /// was asked for.
+    private func askAccessibility(at probe: CGPoint) {
+        let generation = middleGeneration
+        let primaryTop = primaryScreenHeight
+        let latest = latestQuestion
+        latest.withLock { $0 = generation }
+        accessibilityQueue.async { [weak self] in
+            // Replaced before its turn: its answer would be dropped anyway.
+            guard latest.withLock({ $0 }) == generation else { return }
+            let elements = Self.hostedItems(at: probe, primaryTop: primaryTop)
+            DispatchQueue.main.async { self?.middleAnswered(elements, generation: generation) }
+        }
+    }
+
+    /// The host's answer for the middle press, or its release, still waiting.
+    /// An answer for one since forgotten carries an older generation and is
+    /// dropped: that press runs nothing. Per generation only one question is
+    /// ever in flight, and answers arrive in the order they were asked, so a
+    /// waiting press means this answer is the press's own.
+    private func middleAnswered(_ elements: [AXUIElement], generation: Int) {
+        // Read first: should this in-process read ever let anything else
+        // run, the generation check below still sees it.
+        let namesButton = elements.contains(where: Self.isMainButton)
+        guard generation == middleGeneration, var pending = pendingMiddle else { return }
+        guard namesButton else {
+            forgetMiddle()
+            return
+        }
+        if pending.pressWaits {
+            pending.pressWaits = false
+            gesture.middleDown(settings: settings, within: pending.area)
+        }
+        if let probe = pending.releaseProbe {
+            // The release came up where the system draws the bar too.
+            pending.releaseProbe = nil
+            pendingMiddle = pending
+            askAccessibility(at: probe)
+        } else {
+            pendingMiddle = nil
+            if let release = pending.release { emit(gesture.middleUp(at: release, settings: settings)) }
+        }
+        schedule()
+    }
+
+    /// The elements of this process at `point` (AppKit coordinates) in the
+    /// menu bars the system draws. It runs off the main thread, so it asks
+    /// only the bars' host about its own windows and items: never an
+    /// element of this process, whose accessibility runs on the asking
+    /// thread, and never the item's owner, which may not answer at all.
+    ///
+    /// The host can list more bars than displays. For a status item's button,
+    /// one bar holds the button and the others a stand-in for it, which no
+    /// identifier names.
+    private static func hostedItems(at point: CGPoint, primaryTop: CGFloat) -> [AXUIElement] {
+        guard AXIsProcessTrusted(),
+              let host = NSRunningApplication.runningApplications(
+                  withBundleIdentifier: NotchStatusItemOwners.windowHostBundleID).first?.processIdentifier
+        else { return [] }
+        // The first message a process sends the host takes about 50 ms.
+        let reader = NotchMenuBarAXReader(primaryTop: primaryTop,
+                                          deadline: ProcessInfo.processInfo.systemUptime + 0.5,
+                                          messageTimeout: 0.25)
+        func hostsPoint(_ element: AXUIElement) -> Bool {
+            var pid: pid_t = 0
+            return AXUIElementGetPid(element, &pid) == .success && pid == host
+                && reader.frame(element)?.contains(point) == true
+        }
+        var found: [AXUIElement] = []
+        let app = AXUIElementCreateApplication(host)
+        for bar in (reader.children(app, attribute: kAXWindowsAttribute) ?? []).filter(hostsPoint) {
+            let items = (reader.children(bar) ?? []).filter(hostsPoint)
+            guard !items.isEmpty else { continue }
+            // Two items at one point is a bar this check does not know.
+            guard items.count == 1 else { return [] }
+            // An item between two layouts holds no element yet; another bar
+            // can still answer, and this one adds nothing.
+            guard let hosted = reader.children(items[0]), hosted.count == 1 else { continue }
+            var pid: pid_t = 0
+            if AXUIElementGetPid(hosted[0], &pid) == .success, pid == getpid() { found.append(hosted[0]) }
+        }
+        return reader.timeRemaining > 0.001 ? found : []
+    }
+
+    /// Whether an element is the main button. This app's other items share
+    /// its process, so the identifier decides. Only an element of this
+    /// process is read, on the main thread, where it answers at once.
+    private static func isMainButton(_ element: AXUIElement) -> Bool {
         var pid: pid_t = 0
-        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
-                                               Float(point.x), Float(point.y), &element) == .success,
-              let element, AXUIElementGetPid(element, &pid) == .success, pid == getpid() else { return false }
         var identifier: AnyObject?
-        guard AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString,
-                                            &identifier) == .success else { return false }
-        return identifier as? String == Self.mainButtonIdentifier
+        return AXUIElementGetPid(element, &pid) == .success && pid == getpid()
+            && AXUIElementCopyAttributeValue(element, kAXIdentifierAttribute as CFString, &identifier) == .success
+            && identifier as? String == mainButtonIdentifier
     }
 
     /// The main button's window, or nil when the item is hidden or unplaced.
@@ -273,6 +414,7 @@ final class StatusItemGestureHandler {
     }
 
     func cancel() {
+        forgetMiddle()
         gesture.cancel()
         timer?.invalidate()
         timer = nil
@@ -365,6 +507,8 @@ final class StatusItemGestureHandler {
     }
 
     private func beginLeftPress(at point: NSPoint, time: TimeInterval) {
+        // A left press replaces a middle press, even one still waiting.
+        forgetMiddle()
         leftPressStart = time
         lastHeldPoint = point
         lastHeldTime = time

@@ -329,12 +329,16 @@ def main():
           + "}\n")
     gesture_handler = "Sources/Vorssaint/App/StatusItemGestureHandler.swift"
     write("StatusItemGestureAdapter.swift", "import AppKit\nimport Combine\nimport CoreGraphics\n"
-          + "extension StatusItemGestureAdapterTests {\nfinal class Host: Fixture {\n"
+          + "extension StatusItemGestureAdapterTests {\n"
+          + declaration(gesture_handler, "    private struct PendingMiddle {").replace("    private ", "    ", 1)
+          + "final class Host: Fixture {\n"
           + "".join(declaration(gesture_handler, prefix).replace("    private ", "    ", 1)
                     for prefix in [
                         "    private func watchAccessibility(", "    private func syncMiddleTap(",
                         "    private func handleMiddleTap(", "    private func tearDownMiddleTap(",
                         "    private func ownsClick(", "    private var mainButtonWindowNumber:",
+                        "    private func forgetMiddle(", "    private func askAccessibility(",
+                        "    private func middleAnswered(",
                         "    func sync(", "    func cancel(", "    func tracksPress(",
                         "    func buttonClick(", "    private func missedDownTime(",
                         "    private func beginLeftPress(", "    private var hitArea:",

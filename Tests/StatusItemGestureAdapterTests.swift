@@ -4,6 +4,7 @@
 import AppKit
 import Combine
 import CoreGraphics
+import os
 
 /// Production adapter methods are compiled verbatim by generate_sources.py.
 /// Only OS inputs, the controller and the permission/tap boundary are doubled;
@@ -121,11 +122,10 @@ enum StatusItemGestureAdapterTests {
         var leftActionSeen = true
         var rejectedLeftDown: TimeInterval?
         var handledLeftRelease: TimeInterval?
-        /// Whether Accessibility names the main button where the window
-        /// server cannot: never, unless a test says so. Every question asked
-        /// is recorded.
-        var accessibilityNamesButton = false
-        var accessibilityQueries: [CGPoint] = []
+        var middleGeneration = 0
+        var pendingMiddle: PendingMiddle?
+        let accessibilityQueue = DispatchQueue(label: "vorss.tests.status-item.accessibility")
+        let latestQuestion = OSAllocatedUnfairLock(initialState: 0)
         var middleTap: Tap?
         var middleRunLoopSource: CFRunLoopSource?
         var accessibilityObserver: AnyCancellable?
@@ -142,11 +142,40 @@ enum StatusItemGestureAdapterTests {
             owner?.onQuickAction = { [weak self] in self?.results.append(.quick($0)) }
         }
 
-        deinit { timer?.invalidate() }
+        deinit {
+            timer?.invalidate()
+            // A question still queued would log into the next test.
+            accessibilityQueue.sync {}
+        }
         func mainButtonFrame() -> NSRect? { frame }
-        func accessibilityNamesMainButton(at point: CGPoint) -> Bool {
-            accessibilityQueries.append(point)
-            return accessibilityNamesButton
+
+        /// Whether the menu bar's host finds this process's item at a probe
+        /// (AppKit coordinates): nowhere, unless a test says so. Every
+        /// question is recorded with the thread that asked it.
+        static var hostAnswers: (CGPoint) -> Bool = { _ in false }
+        /// Whether the item found is the main button rather than another of
+        /// this app's items.
+        static var namesMainButton = true
+        static var identityReadsOffMain = 0
+        /// Runs inside the identifier read, as anything that read let run would.
+        static var duringIdentityRead: (() -> Void)?
+        private static let questionLock = NSLock()
+        private static var asked: [(point: CGPoint, onMain: Bool)] = []
+        static var questions: [(point: CGPoint, onMain: Bool)] {
+            get { questionLock.withLock { asked } }
+            set { questionLock.withLock { asked = newValue } }
+        }
+        static func hostedItems(at point: CGPoint, primaryTop: CGFloat) -> [AXUIElement] {
+            let found = questionLock.withLock {
+                asked.append((point, Thread.isMainThread))
+                return hostAnswers(point) && primaryTop == 800
+            }
+            return found ? [AXUIElementCreateApplication(getpid())] : []
+        }
+        static func isMainButton(_ element: AXUIElement) -> Bool {
+            if !Thread.isMainThread { identityReadsOffMain += 1 }
+            duringIdentityRead?()
+            return namesMainButton
         }
         func log(_ message: String) {}
         func installMiddleTap() {
@@ -239,6 +268,11 @@ enum StatusItemGestureAdapterTests {
             CGEventSource.movedAt = nil
             AppVolumeMixer.muted = nil
             Service.calls = []
+            Fixture.hostAnswers = { _ in false }
+            Fixture.namesMainButton = true
+            Fixture.identityReadsOffMain = 0
+            Fixture.duringIdentityRead = nil
+            Fixture.questions = []
         }
         testMissingDown(suite)
         testMiddleRelease(suite)
@@ -270,6 +304,33 @@ enum StatusItemGestureAdapterTests {
         testDragOffBetweenTicks(suite)
         testOtherButtonAfterRelease(suite)
         testUntrustedTapStays(suite)
+        testHostAskedOffMain(suite)
+        testStaleHostAnswers(suite)
+    }
+
+    /// Lets every question asked of the bar's host come back, as the app's
+    /// main run loop would deliver it. It stops after a round that asked
+    /// nothing new, so no answer is left to land in a later check.
+    static func settle(_ host: Host, _ suite: TestSuite) {
+        var quiet = false
+        defer { if !quiet { suite.expect(false, "the host's answers settle within four rounds") } }
+        for _ in 0..<4 {
+            let asked = Fixture.questions.count
+            host.accessibilityQueue.sync {}
+            var delivered = false
+            DispatchQueue.main.async { delivered = true }
+            // One pass of the run loop returns after the first source it
+            // handles, which need not be the main queue, so keep turning it.
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while !delivered && Date() < deadline {
+                _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+            }
+            if !delivered { suite.expect(false, "the accessibility answers reach the main queue") }
+            if host.pendingMiddle == nil && Fixture.questions.count == asked {
+                quiet = true
+                break
+            }
+        }
     }
 
     private static func testPermissionUI(_ suite: TestSuite) {
@@ -683,14 +744,20 @@ extension StatusItemGestureAdapterTests {
         beside.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 103))
         suite.expect(beside.results.isEmpty, "a middle click just beside the icon is not on it")
         NSEvent.mouseLocation = CGPoint(x: 120, y: 300)
+        // With no window there, the bar's host is asked, and finds nothing of this app's.
+        Permissions.shared.accessibility = true
         for number in [0, 99] {
             WindowServerSupport.receivingWindowNumber = number
+            Fixture.questions = []
             let stranger = Host()
             stranger.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
             stranger.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
-            suite.expect(stranger.results.isEmpty && !stranger.gesture.isActive,
+            settle(stranger, suite)
+            suite.expect(stranger.results.isEmpty && !stranger.gesture.isActive && stranger.pendingMiddle == nil
+                         && Fixture.questions.count == (number == 0 ? 1 : 0),
                          "a matching stale frame never claims another or unknown window")
         }
+        Permissions.shared.accessibility = false
         WindowServerSupport.receivingWindowNumber = 42
         for invalid in 0..<4 {
             let missing = Host()
@@ -1238,7 +1305,7 @@ extension StatusItemGestureAdapterTests {
 
     /// Where the system draws the menu bar itself, the button's window is no
     /// window-server window and a click lands on the bar's own window, or on
-    /// none. Only Accessibility can then say the item is this button. It is
+    /// none. Only the bar's host can then say the item is this button. It is
     /// asked at the button's middle row, so the screen's top row counts.
     private static func testSystemHostedMenuBar(_ suite: TestSuite) {
         let systemBar = 30967
@@ -1249,46 +1316,52 @@ extension StatusItemGestureAdapterTests {
             for names in [true, false] {
                 let host = Host()
                 host.owner?.statusItem?.button?.window?.windowNumber = 1 << 32
-                host.accessibilityNamesButton = names
+                Fixture.hostAnswers = { _ in names }
+                Fixture.questions = []
                 // The screen's top row, above the 312 pt top of the button.
                 host.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120, y: 484))
                 host.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120, y: 484))
-                suite.expect(host.results == (names ? [.quick(.keepAwake)] : []),
-                             "a system-drawn bar defers to Accessibility (window \(receiving), names \(names))")
-                suite.expect(host.accessibilityQueries.allSatisfy { $0 == CGPoint(x: 120, y: 500) }
+                settle(host, suite)
+                suite.expect(host.results == (names ? [.quick(.keepAwake)] : []) && !host.gesture.isActive,
+                             "a system-drawn bar defers to its host (window \(receiving), names \(names))")
+                suite.expect(Fixture.questions.map(\.point)
+                                 == Array(repeating: CGPoint(x: 120, y: 300), count: names ? 2 : 1)
                              && WindowServerSupport.lastPoint == CGPoint(x: 120, y: 484),
-                             "the window server is asked where the click was, Accessibility at the button's middle")
+                             "the window server is asked where the click was, the host at the button's middle")
             }
         }
 
         // Any other window over the bar, this app's own Cleaning Mode overlay
         // included, takes the click itself; nobody is asked.
         WindowServerSupport.receivingWindowNumber = 77
+        Fixture.hostAnswers = { _ in true }
+        Fixture.questions = []
         let overlay = Host()
-        overlay.accessibilityNamesButton = true
         overlay.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
         overlay.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
-        suite.expect(overlay.results.isEmpty && overlay.accessibilityQueries.isEmpty,
+        settle(overlay, suite)
+        suite.expect(overlay.results.isEmpty && Fixture.questions.isEmpty,
                      "a middle click on another window runs nothing and asks nobody")
 
-        // Without the grant, the hit test would hang inside the tap.
+        // Without the grant, Accessibility is never asked.
         WindowServerSupport.receivingWindowNumber = 0
         Permissions.shared.accessibility = false
         let revoked = Host()
-        revoked.accessibilityNamesButton = true
         revoked.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
-        suite.expect(revoked.results.isEmpty && revoked.accessibilityQueries.isEmpty,
+        settle(revoked, suite)
+        suite.expect(revoked.results.isEmpty && Fixture.questions.isEmpty && revoked.pendingMiddle == nil,
                      "a revoked grant never reaches Accessibility from the tap")
 
         // A release with no press waiting asks nobody.
         Permissions.shared.accessibility = true
         let idle = Host()
         idle.owner?.statusItem?.button?.window?.windowNumber = 1 << 32
-        idle.accessibilityNamesButton = true
         idle.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
-        suite.expect(idle.results.isEmpty && idle.accessibilityQueries.isEmpty,
+        settle(idle, suite)
+        suite.expect(idle.results.isEmpty && Fixture.questions.isEmpty,
                      "a stray middle release asks nothing")
         Permissions.shared.accessibility = false
+        Fixture.hostAnswers = { _ in false }
         WindowServerSupport.receivingWindowNumber = 42
         WindowServerSupport.menuBars = []
     }
@@ -1671,14 +1744,313 @@ extension StatusItemGestureAdapterTests {
         let host = Host()
         host.syncMiddleTap()
         host.owner?.statusItem?.button?.window?.windowNumber = 1 << 32
-        host.accessibilityNamesButton = true
+        Fixture.hostAnswers = { _ in true }
+        Fixture.questions = []
         WindowServerSupport.receivingWindowNumber = 0
         Permissions.shared.accessibility = false
         host.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
-        suite.expect(host.middleTap != nil && host.removals == 0 && host.accessibilityQueries.isEmpty
+        settle(host, suite)
+        suite.expect(host.middleTap != nil && host.removals == 0 && Fixture.questions.isEmpty
                      && host.results.isEmpty,
                      "an untrusted middle click is refused and leaves the tap to permission polling")
+        Fixture.hostAnswers = { _ in false }
         WindowServerSupport.receivingWindowNumber = 42
     }
 }
+extension StatusItemGestureAdapterTests {
+    /// Where only the bar's host can say whose item a middle click is on, it
+    /// is asked off the main run loop. The tap returns at once, nothing runs
+    /// until the answer comes back, and the answer finishes the click once.
+    private static func testHostAskedOffMain(_ suite: TestSuite) {
+        Permissions.shared.accessibility = true
+        WindowServerSupport.receivingWindowNumber = 0
+        Fixture.hostAnswers = { _ in true }
+        Fixture.namesMainButton = true
+        Fixture.identityReadsOffMain = 0
+        Fixture.questions = []
+        let host = Host()
+        host.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        host.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        suite.expect(host.results.isEmpty && !host.gesture.isActive && host.pendingMiddle != nil,
+                     "the tap returns before the bar's host answers")
+        settle(host, suite)
+        suite.expect(host.results == [.quick(.keepAwake)] && !host.gesture.isActive && host.pendingMiddle == nil,
+                     "the host's answers finish the middle click once")
+        suite.expect(Fixture.questions.map(\.point) == [CGPoint(x: 120, y: 300), CGPoint(x: 120, y: 300)]
+                     && Fixture.questions.allSatisfy { !$0.onMain } && Fixture.identityReadsOffMain == 0,
+                     "press and release are each asked off the main thread; the identity is read on it")
+
+        // A release seen before the press's answer waits for it. One the
+        // button's own window took needs nothing more; one over the bar is
+        // asked about in turn, and only if the press was this icon.
+        for (pressNames, releaseOnBar, releaseNames) in [(true, false, false), (true, true, true),
+                                                         (true, true, false), (false, true, true)] {
+            Fixture.hostAnswers = { $0.x == 120 ? pressNames : releaseNames }
+            Fixture.questions = []
+            let early = Host()
+            // An own-window release after a press left to the bar's host is a
+            // composed state no one macOS produces; both paths must still agree.
+            WindowServerSupport.receivingWindowNumber = 0
+            early.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+            WindowServerSupport.receivingWindowNumber = releaseOnBar ? 0 : 42
+            early.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 125))
+            settle(early, suite)
+            let runs = pressNames && (!releaseOnBar || releaseNames)
+            suite.expect(early.results == (runs ? [.quick(.keepAwake)] : []) && !early.gesture.isActive
+                         && early.pendingMiddle == nil,
+                         "an early release (bar \(releaseOnBar)) completes only an answered press "
+                         + "(press \(pressNames), release \(releaseNames))")
+            suite.expect(Fixture.questions.map(\.point.x) == (pressNames && releaseOnBar ? [120, 125] : [120]),
+                         "an early release over the bar is asked about only after its press is accepted")
+        }
+
+        // The usual click: the press is answered before it comes up, and a
+        // release over the bar, here on its top row, is then asked about in
+        // turn at the button's middle.
+        for releaseNames in [true, false] {
+            WindowServerSupport.receivingWindowNumber = 0
+            Fixture.hostAnswers = { $0.x == 120 || releaseNames }
+            Fixture.questions = []
+            let plain = Host()
+            plain.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+            settle(plain, suite)
+            suite.expect(plain.results.isEmpty && plain.gesture.awaitsMiddleRelease && plain.pendingMiddle == nil,
+                         "an answered press waits for its release")
+            plain.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 125, y: 484))
+            suite.expect(plain.results.isEmpty && plain.pendingMiddle != nil, "a release over the bar waits for the host")
+            settle(plain, suite)
+            suite.expect(plain.results == (releaseNames ? [.quick(.keepAwake)] : []) && !plain.gesture.isActive
+                         && plain.pendingMiddle == nil
+                         && Fixture.questions.map(\.point) == [CGPoint(x: 120, y: 300), CGPoint(x: 125, y: 300)],
+                         "a release after its answered press is asked about once (release \(releaseNames))")
+        }
+
+        // The area a press may stray within is taken when it goes down,
+        // whichever path accepts it: a release where the icon has since
+        // moved runs nothing, even when it moved before the answer came.
+        for pressOnBar in [true, false] {
+            WindowServerSupport.receivingWindowNumber = pressOnBar ? 0 : 42
+            Fixture.hostAnswers = { _ in true }
+            let moved = Host()
+            moved.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+            moved.frame = CGRect(x: 145, y: 288, width: 30, height: 24)
+            settle(moved, suite)
+            suite.expect(moved.gesture.awaitsMiddleRelease, "a press accepted before the icon moved (bar \(pressOnBar))")
+            WindowServerSupport.receivingWindowNumber = 42
+            moved.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 150))
+            settle(moved, suite)
+            suite.expect(moved.results.isEmpty && !moved.gesture.isActive && moved.pendingMiddle == nil,
+                         "a release outside the area taken at the press runs nothing (bar \(pressOnBar))")
+        }
+
+        // The button's own window answers at once; nobody is asked.
+        WindowServerSupport.receivingWindowNumber = 42
+        Fixture.hostAnswers = { _ in true }
+        Fixture.questions = []
+        let own = Host()
+        own.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        own.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        suite.expect(own.results == [.quick(.keepAwake)], "a click the button's own window takes runs at its release")
+        settle(own, suite)
+        suite.expect(own.results == [.quick(.keepAwake)] && Fixture.questions.isEmpty,
+                     "a click the button's own window takes asks nobody")
+
+        // This app's other items answer with the same process; the main
+        // button's identifier still tells them apart.
+        WindowServerSupport.receivingWindowNumber = 0
+        Fixture.namesMainButton = false
+        Fixture.questions = []
+        let other = Host()
+        other.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        other.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        settle(other, suite)
+        suite.expect(other.results.isEmpty && !other.gesture.isActive && other.pendingMiddle == nil
+                     && Fixture.questions.count == 1,
+                     "another item of this app is refused after one question")
+        Fixture.namesMainButton = true
+        Fixture.hostAnswers = { _ in false }
+        Permissions.shared.accessibility = false
+        WindowServerSupport.receivingWindowNumber = 42
+    }
+
+    /// An answer counts only for the press it was asked about. Whatever
+    /// ends or replaces that press first drops the answer, and the press
+    /// runs nothing.
+    private static func testStaleHostAnswers(_ suite: TestSuite) {
+        Permissions.shared.accessibility = true
+        Fixture.hostAnswers = { _ in true }
+        let point = CGPoint(x: 120, y: 300)
+        let forgetters: [(String, (Host) -> Void)] = [
+            ("a cancel", { $0.cancel() }),
+            ("a settings change", { $0.sync(settings: .init(middle: .micMute, hold: .screenshot)) }),
+            ("a revoked grant", { $0.syncMiddleTap(accessibilityGranted: false) }),
+            ("a suspended tap", { $0.owner?.gestureTapSuspended = true; $0.syncMiddleTap() }),
+            ("an observation gap", {
+                $0.handleMiddleTap(type: .tapDisabledByTimeout, event: middleEvent(.otherMouseDown, x: 120, button: 0))
+            }),
+        ]
+        for (name, forget) in forgetters {
+            for releaseWaits in [false, true] {
+                WindowServerSupport.receivingWindowNumber = 0
+                let host = Host()
+                // Installed, so a gap re-arms the tap in place.
+                host.syncMiddleTap()
+                host.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+                if releaseWaits {
+                    settle(host, suite)
+                    host.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+                }
+                let asked = host.middleGeneration
+                suite.expect(host.pendingMiddle != nil, "a \(releaseWaits ? "release" : "press") waits for the host")
+                forget(host)
+                suite.expect(host.pendingMiddle == nil && host.middleGeneration != asked,
+                             "\(name) forgets the waiting \(releaseWaits ? "release" : "press") at once")
+                if !releaseWaits {
+                    WindowServerSupport.receivingWindowNumber = 42
+                    host.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+                }
+                settle(host, suite)
+                suite.expect(host.results.isEmpty && !host.gesture.isActive && host.pendingMiddle == nil,
+                             "\(name) drops the answer for a waiting \(releaseWaits ? "release" : "press")")
+            }
+        }
+
+        // The generation is checked after the identifier read: a press
+        // forgotten by anything that read let run still runs nothing.
+        WindowServerSupport.receivingWindowNumber = 0
+        Fixture.hostAnswers = { _ in true }
+        let reading = Host()
+        reading.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        WindowServerSupport.receivingWindowNumber = 42
+        reading.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        var reads = 0
+        Fixture.duringIdentityRead = { [weak reading] in
+            reads += 1
+            reading?.cancel()
+        }
+        settle(reading, suite)
+        Fixture.duringIdentityRead = nil
+        suite.expect(reads == 1 && reading.results.isEmpty && !reading.gesture.isActive && reading.pendingMiddle == nil,
+                     "a press forgotten during the identifier read runs nothing")
+
+        // A release the cheap checks refuse ends a press still waiting.
+        for refusal in 0..<3 {
+            WindowServerSupport.receivingWindowNumber = 0
+            let host = Host()
+            host.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+            var releaseX: CGFloat = 120
+            switch refusal {
+            case 0: releaseX = 150
+            case 1: host.frame = nil
+            default: WindowServerSupport.receivingWindowNumber = 99
+            }
+            host.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: releaseX))
+            settle(host, suite)
+            suite.expect(host.results.isEmpty && !host.gesture.isActive && host.pendingMiddle == nil,
+                         "a refused release ends the press still waiting (\(refusal))")
+        }
+
+        // A newer press replaces one still waiting: the older press's answer
+        // cannot finish it, even when the newer one comes up over its own window.
+        Fixture.hostAnswers = { $0.x == 120 }
+        Fixture.questions = []
+        WindowServerSupport.receivingWindowNumber = 0
+        let replaced = Host()
+        replaced.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        // The older question is asked, and its answer is on its way.
+        replaced.accessibilityQueue.sync {}
+        replaced.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 125))
+        // The press went to the bar's host and its release to the button's
+        // own window. No one macOS does both, but the two paths must compose.
+        WindowServerSupport.receivingWindowNumber = 42
+        replaced.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 125))
+        settle(replaced, suite)
+        suite.expect(replaced.results.isEmpty && !replaced.gesture.isActive && replaced.pendingMiddle == nil
+                     && Fixture.questions.map(\.point.x) == [120, 125],
+                     "an older press's answer never finishes a newer press")
+
+        // A click still waiting is dropped by a newer press: only the newer
+        // one runs, unlike the synchronous check, which had run both.
+        Fixture.hostAnswers = { _ in true }
+        Fixture.questions = []
+        WindowServerSupport.receivingWindowNumber = 0
+        let newer = Host()
+        newer.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        newer.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        newer.accessibilityQueue.sync {}
+        newer.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 125))
+        newer.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 125))
+        settle(newer, suite)
+        suite.expect(newer.results == [.quick(.keepAwake)] && Fixture.questions.map(\.point.x) == [120, 125, 125],
+                     "a newer press drops a click still waiting for its answer")
+
+        // A question replaced before the queue reaches it is never asked, so
+        // a slow host cannot hold the current answer back behind old ones.
+        Fixture.questions = []
+        let queued = Host()
+        queued.accessibilityQueue.suspend()
+        queued.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        queued.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 125))
+        queued.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 125))
+        queued.accessibilityQueue.resume()
+        settle(queued, suite)
+        suite.expect(queued.results == [.quick(.keepAwake)] && Fixture.questions.map(\.point.x) == [125, 125],
+                     "a question replaced before its turn is skipped")
+
+        // Once a release is known, a second one changes nothing.
+        Fixture.hostAnswers = { $0.x != 125 }
+        Fixture.questions = []
+        let twice = Host()
+        twice.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        twice.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 125))
+        twice.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 130))
+        settle(twice, suite)
+        suite.expect(twice.results.isEmpty && !twice.gesture.isActive && Fixture.questions.map(\.point.x) == [120, 125],
+                     "a second release cannot replace the one already waiting")
+
+        // A left click that begins and ends while a middle press waits
+        // replaces it: the left click opens the panel, the middle press runs nothing.
+        Fixture.hostAnswers = { _ in true }
+        WindowServerSupport.receivingWindowNumber = 0
+        let left = Host()
+        left.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        NSEvent.mouseLocation = point
+        NSEvent.pressedMouseButtons = 1
+        left.observe(NSEvent(type: .leftMouseDown, timestamp: 900))
+        NSEvent.pressedMouseButtons = 0
+        ProcessInfo.processInfo.systemUptime = 900.1
+        left.timer?.fire()
+        WindowServerSupport.receivingWindowNumber = 42
+        left.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        settle(left, suite)
+        suite.expect(left.results == [.single(point)] && !left.gesture.isActive && left.pendingMiddle == nil,
+                     "a left click replaces a middle press still waiting for its answer")
+
+        // A middle press during a held left press asks nobody: the left
+        // press keeps the icon, and ending it later does not revive the middle one.
+        Fixture.questions = []
+        WindowServerSupport.receivingWindowNumber = 0
+        let held = Host()
+        NSEvent.pressedMouseButtons = 1
+        CGEventSource.releasedAt = 909
+        held.observe(NSEvent(type: .leftMouseDown, timestamp: 910))
+        held.handleMiddleTap(type: .otherMouseDown, event: middleEvent(.otherMouseDown, x: 120))
+        suite.expect(held.gesture.watchesForRelease && held.pendingMiddle == nil,
+                     "a middle press during a held left press keeps the left press and waits for nothing")
+        NSEvent.pressedMouseButtons = 0
+        CGEventSource.releasedAt = nil
+        ProcessInfo.processInfo.systemUptime = 910.1
+        held.timer?.fire()
+        WindowServerSupport.receivingWindowNumber = 42
+        held.handleMiddleTap(type: .otherMouseUp, event: middleEvent(.otherMouseUp, x: 120))
+        settle(held, suite)
+        suite.expect(held.results == [.single(point)] && Fixture.questions.isEmpty,
+                     "a middle press during a held left press runs nothing and asks nobody")
+
+        Fixture.hostAnswers = { _ in false }
+        Permissions.shared.accessibility = false
+        WindowServerSupport.receivingWindowNumber = 42
+    }
+}
+

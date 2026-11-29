@@ -51,12 +51,16 @@ struct NotchMenuBarAXReader {
 
     let primaryTop: CGFloat
     let deadline: TimeInterval
+    /// The longest one message may wait for its app.
+    let messageTimeout: TimeInterval
     private let copyAttribute: CopyAttribute
 
     init(primaryTop: CGFloat, deadline: TimeInterval = ProcessInfo.processInfo.systemUptime + 0.30,
+         messageTimeout: TimeInterval = 0.05,
          copyAttribute: @escaping CopyAttribute = AXUIElementCopyAttributeValue) {
         self.primaryTop = primaryTop
         self.deadline = deadline
+        self.messageTimeout = messageTimeout
         self.copyAttribute = copyAttribute
     }
     var timeRemaining: TimeInterval { deadline - ProcessInfo.processInfo.systemUptime }
@@ -64,7 +68,7 @@ struct NotchMenuBarAXReader {
     private func read(_ element: AXUIElement, _ attribute: String) -> (AXError, CFTypeRef?) {
         let remaining = timeRemaining
         guard remaining > 0.001 else { return (.cannotComplete, nil) }
-        AXUIElementSetMessagingTimeout(element, Float(min(0.05, remaining)))
+        AXUIElementSetMessagingTimeout(element, Float(min(messageTimeout, remaining)))
         var result: CFTypeRef?
         let status = copyAttribute(element, attribute as CFString, &result)
         return timeRemaining > 0 ? (status, result) : (.cannotComplete, nil)
@@ -119,7 +123,7 @@ final class NotchStatusItemOwners: @unchecked Sendable {
     private static let minimumSearchInterval: TimeInterval = 3
     private static let messagingTimeout: Float = 0.05
 
-    private static let windowHostBundleID = "com.apple.MenuBarAgent"
+    static let windowHostBundleID = "com.apple.MenuBarAgent"
     private let lock = NSLock()
     private var discovery: Discovery?
     private var searchedRunning: Set<pid_t> = []
