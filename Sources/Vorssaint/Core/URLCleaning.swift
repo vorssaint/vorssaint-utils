@@ -203,11 +203,12 @@ enum URLCleaning {
         return Result(url: url, removed: removed)
     }
 
-    /// A product page reduced to `/dp/ASIN`. The title slug and any
-    /// `/ref=…` segment go with the rest of the path, and the query keeps
-    /// only `amazonProductParameters` plus names switched off for Amazon in
-    /// Settings. With every Amazon name switched off the link is left to the
-    /// ordinary rules.
+    /// A product page reduced to `/dp/ASIN`. The title slug goes with the
+    /// rest of the path. The saved rules come first, as on any other page: a
+    /// name switched off for all sites or for Amazon stays, and a name added
+    /// to clean goes. Only what they don't mention falls back to
+    /// `amazonProductParameters`. With every Amazon name switched off the
+    /// link is left to the ordinary rules.
     private static func amazonProduct(_ scalars: String.UnicodeScalarView,
                                       fragmentStart: String.UnicodeScalarView.Index,
                                       components: URLComponents, host: String,
@@ -224,8 +225,17 @@ enum URLCleaning {
             .firstIndex { $0 == "/" || $0 == "?" } ?? fragmentStart
         let queryStart = scalars[pathStart..<fragmentStart].firstIndex(of: "?")
 
+        let matcher = Self.matcher(for: host, rules: rules)
+        let disabledGlobally = rules.disabled[allSites] ?? []
+        let switchedOff = siteKeys(matching: host, rules: rules)
+            .reduce(disabledGlobally) { $0.union(rules.disabled[$1] ?? []) }
+        // The `/ref=…` segment is the same field as `ref` in the query, so it
+        // stays when that name is switched off.
+        let keepsRef = !matcher.matches("ref") && switchedOff.contains("ref")
+        let refSegment = components.percentEncodedPath.split(separator: "/")
+            .first { $0.lowercased().hasPrefix("ref=") }
         var removed: [String] = []
-        if components.percentEncodedPath.lowercased().contains("/ref=") {
+        if refSegment != nil, !keepsRef {
             removed.append("ref")
         }
         let kept = queryStart.map { start in
@@ -233,13 +243,17 @@ enum URLCleaning {
                 .split(separator: "&", omittingEmptySubsequences: true)
                 .filter { pair in
                     let name = decodedName(ofRawPair: pair).lowercased()
-                    if amazonProductParameters.contains(name) || disabled.contains(name) { return true }
+                    let keeps = !matcher.matches(name)
+                        && (switchedOff.contains(name) || amazonProductParameters.contains(name)
+                            || (name.hasPrefix("utm_") && disabledGlobally.contains(utmWildcard)))
+                    if keeps { return true }
                     if !removed.contains(name) { removed.append(name) }
                     return false
                 }
         } ?? []
 
         let url = String(scalars[..<pathStart]) + "/dp/" + asin
+            + (keepsRef ? refSegment.map { "/" + $0 } ?? "" : "")
             + (kept.isEmpty ? "" : "?" + kept.map { String($0) }.joined(separator: "&"))
             + String(scalars[fragmentStart...])
         return Result(url: url, removed: removed)

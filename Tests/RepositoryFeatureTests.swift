@@ -397,6 +397,25 @@ enum RepositoryFeatureTests {
                                       rules: keptAmazonTag)?.url ?? "",
                     "https://www.amazon.com/dp/B07LCMVJ8L?tag=aff-20",
                     "an Amazon name switched off survives on a product page")
+        // The saved rules reach product pages too, as they do the search page.
+        let keptGlobally = URLCleaning.rules(globalNames: nil, siteNames: nil, disabledNames: "|fbclid,|utm_*")
+        expectEqual(URLCleaning.clean("https://www.amazon.com/dp/B07LCMVJ8L?fbclid=a&utm_source=b&qid=1",
+                                      rules: keptGlobally)?.url ?? "",
+                    "https://www.amazon.com/dp/B07LCMVJ8L?fbclid=a&utm_source=b",
+                    "a name switched off for all sites survives on a product page")
+        let keptRef = URLCleaning.clean(
+            "https://www.amazon.de/Barkleys-Dog-Treats-tins/dp/B07LCMVJ8L/ref=sr_1_3?ref=x&qid=1",
+            rules: URLCleaning.rules(globalNames: nil, siteNames: nil, disabledNames: "amazon.*|ref"))
+        expectEqual(keptRef?.url ?? "", "https://www.amazon.de/dp/B07LCMVJ8L/ref=sr_1_3?ref=x",
+                    "ref switched off for Amazon keeps both its path segment and its query field")
+        suite.expect(keptRef?.removed == ["qid"], "a kept ref is not named as removed: \(keptRef?.removed ?? [])")
+        for added in [URLCleaning.rules(globalNames: "smid", siteNames: nil, disabledNames: nil),
+                      URLCleaning.rules(globalNames: nil, siteNames: "amazon.*|smid", disabledNames: nil)] {
+            let cleaned = URLCleaning.clean("https://www.amazon.com/dp/B07LCMVJ8L?psc=1&smid=A3P5", rules: added)
+            expectEqual(cleaned?.url ?? "", "https://www.amazon.com/dp/B07LCMVJ8L?psc=1",
+                        "a product field added to clean goes, for all sites or for Amazon")
+            suite.expect(cleaned?.removed == ["smid"], "the added field is named as removed: \(cleaned?.removed ?? [])")
+        }
         let amazonOff = URLCleaning.rules(
             globalNames: nil, siteNames: nil,
             disabledNames: URLCleaning.ruleGroups(rules: .none).first { $0.site == URLCleaning.amazonSite }?
