@@ -82,21 +82,27 @@ final class AppVolumeMixer: ObservableObject {
     /// 200% boost for sources that play too quietly.
     static let maxVolume: Double = 2.0
 
-    /// The top of every app slider. A saved level above it plays at it, so an
-    /// app that was not running when the boost went off gets its boost back
-    /// when it is turned on again.
+    /// The top of every app slider. Saved levels keep their boost and only
+    /// play at the ceiling while it is lower, so turning the boost back on
+    /// restores them, whether or not the app was running.
     @Published private(set) var volumeCeiling = AppVolumeMixer.currentVolumeCeiling
 
     private static var currentVolumeCeiling: Double {
         UserDefaults.standard.bool(forKey: DefaultsKey.mixerAllowBoost) ? maxVolume : 1
     }
 
-    /// Follows the boost switch. Turning it off pulls boosted apps back to 100%.
+    /// Follows the boost switch. Each running app plays its saved level under
+    /// the new ceiling; nothing saved changes.
     func syncVolumeCeiling() {
         volumeCeiling = Self.currentVolumeCeiling
-        for app in apps where app.volume > volumeCeiling {
-            setVolume(volumeCeiling, for: app)
+        let saved = savedVolumes()
+        for index in apps.indices where !apps[index].isBypassed {
+            let level = storedVolume(for: apps[index].identity, saved: saved) ?? 1
+            guard level != apps[index].volume else { continue }
+            apps[index].volume = level
+            applyRouting(for: apps[index])
         }
+        reconcileEngines(with: apps)
     }
 
     @Published private(set) var apps: [MixerApp] = []
@@ -1711,10 +1717,10 @@ final class AppVolumeMixer: ObservableObject {
                 && UserDefaults.standard.bool(forKey: DefaultsKey.mixerLowerVolumeOnHeadphonesDisconnect),
             lowerToPercent: Defaults.sanitizedMixerHeadphonesDisconnectVolumePercent(
                 UserDefaults.standard.integer(forKey: DefaultsKey.mixerHeadphonesDisconnectVolumePercent)),
-            savedVolumes: savedVolumes(),
+            savedVolumes: savedVolumes().mapValues { min($0, volumeCeiling) },
             savedOutputs: savedOutputDeviceUIDs(),
             callAppVolumeEnabled: savedCallAppVolumeEnabled(),
-            sessionVolumes: sessionVolumes,
+            sessionVolumes: sessionVolumes.mapValues { min($0, volumeCeiling) },
             sessionRoutes: sessionRoutes,
             universalOutputDeviceUID: universalUID,
             previouslyRoutedObjects: Dictionary(uniqueKeysWithValues: apps.compactMap { app in
@@ -2369,7 +2375,7 @@ final class AppVolumeMixer: ObservableObject {
                 number = nil
             }
             guard let number, number.isFinite else { continue }
-            sanitized[id] = min(Defaults.sanitizedAppVolume(number), volumeCeiling)
+            sanitized[id] = Defaults.sanitizedAppVolume(number)
         }
         return sanitized
     }
@@ -2499,8 +2505,9 @@ final class AppVolumeMixer: ObservableObject {
         return saved[key]
     }
 
+    /// The level a row plays at: its saved or session gain under the ceiling.
     private func storedVolume(for identity: MixerRowIdentity, saved: [String: Double]) -> Double? {
-        Self.storedVolume(for: identity, saved: saved, session: sessionVolumes)
+        Self.storedVolume(for: identity, saved: saved, session: sessionVolumes).map { min($0, volumeCeiling) }
     }
 
     private func storedRoute(for identity: MixerRowIdentity, saved: [String: String]) -> String? {

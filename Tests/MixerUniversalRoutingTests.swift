@@ -74,6 +74,8 @@ enum MixerUniversalRoutingContract {
         }
         var lastAudibleVolume: [String: Double] = [:]
         var volumeCeiling: Double = 2
+        static var allowBoost = true
+        static var currentVolumeCeiling: Double { allowBoost ? 2 : 1 }
         func isUnity(_ value: Double) -> Bool { MixerRoutingSupport.isUnity(value) }
         func reconcileEngines(with apps: [MixerApp]) {}
         var sessionRoutes: [String: String] = [:]
@@ -154,6 +156,31 @@ enum MixerUniversalRoutingContract {
         mixer.setVolume(0.4, for: mixer.apps[0])
         suite.expect(mixer.apps[0].volume == 0.4 && mixer.volumes[id] == 0.4,
                      "with the boost off a level below 100% is unchanged")
+
+        // A closed player keeps its saved boost while another app is adjusted.
+        let player = "com.example.Music"
+        mixer.volumes = [player: 1.6]
+        mixer.setVolume(0.5, for: mixer.apps[0])
+        suite.expect(mixer.volumes[player] == 1.6 && mixer.volumes[id] == 0.5,
+                     "with the boost off, adjusting one app keeps a closed app's saved boost")
+
+        // A player opened under the cap plays at 100% and gets its boost back
+        // as soon as the boost is turned on again.
+        Mixer.allowBoost = false
+        defer { Mixer.allowBoost = true }
+        mixer.syncVolumeCeiling()
+        mixer.apps = [row(player, persistenceID: player)]
+        suite.expect(mixer.applyingCurrentVolumes(to: mixer.apps)[0].volume == 1 && mixer.volumes[player] == 1.6,
+                     "an app opened while the boost is off plays at 100% and keeps its saved level")
+        Mixer.allowBoost = true
+        mixer.syncVolumeCeiling()
+        suite.expect(mixer.volumeCeiling == 2 && mixer.apps[0].volume == 1.6
+                     && mixer.applied.last?.volume == 1.6 && mixer.volumes[player] == 1.6,
+                     "turning the boost back on restores the saved level of an app that is open")
+        Mixer.allowBoost = false
+        mixer.syncVolumeCeiling()
+        suite.expect(mixer.apps[0].volume == 1 && mixer.applied.last?.volume == 1 && mixer.volumes[player] == 1.6,
+                     "turning the boost off caps an open app without changing its saved level")
     }
 
     private static func callAudioCompatibility(_ suite: TestSuite) {
