@@ -533,7 +533,7 @@ struct ScreenshotEditorView: View {
     private func cropLoupeOverlay(zoom: CGFloat, canvasSize: CGSize) -> some View {
         if let point = model.cropLoupePoint {
             // A crop edge sits between pixels, not on one, so this loupe wants an
-            // even sample side to put that edge in the middle of the frame, the
+            // even sample side to put that edge in the middle of the frame — the
             // opposite of what the capture loupe's color read needs.
             let sourceRect = ScreenshotSupport.cropLoupeSampleRect(
                 around: point,
@@ -1763,7 +1763,7 @@ struct ScreenshotEditorView: View {
     }
 
     /// A draggable control that exports the flattened image. Lives in infoChip
-    /// (bottom row), not the top toolbar: that region overlaps the
+    /// (bottom row), not the top toolbar — that region overlaps the
     /// window's real system title bar, where no subview-level override
     /// can reliably stop AppKit from treating a click as "move the
     /// window."
