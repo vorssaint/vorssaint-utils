@@ -24,3 +24,6 @@ CLAUDE.md
 *.xcodeproj
 xcuserdata/
 .swiftpm/
+
+# Exported settings backups: local preferences, never part of the repo
+Vorssaint Settings*.plist

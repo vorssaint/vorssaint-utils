@@ -1211,17 +1211,82 @@ final class KeepAwakeManager: ObservableObject {
     /// each type and keeping the most recent: the jiggle's own posted moves
     /// land on this exact clock too, which is what makes one jiggle land and
     /// the next wait a full interval rather than piling up while away.
-    private static let mouseJiggleUserInputEventTypes: [CGEventType] = [
-        .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+    private static let mouseJiggleUserInputEventTypes: [CGEventType] =
+        [.mouseMoved] + mouseJiggleInterruptingEventTypes
+
+    /// The real-input types the jiggle itself never posts — it only ever
+    /// posts `.mouseMoved` — so unlike the list above their clocks stay
+    /// trustworthy *during* a sweep, when our own moves are polluting
+    /// `.mouseMoved`.
+    private static let mouseJiggleInterruptingEventTypes: [CGEventType] = [
+        .leftMouseDown, .leftMouseUp, .leftMouseDragged,
         .rightMouseDown, .rightMouseUp, .rightMouseDragged,
         .otherMouseDown, .otherMouseUp, .otherMouseDragged,
         .keyDown, .keyUp, .scrollWheel,
     ]
 
+    /// How far the pointer may sit from where the sweep put it before we read
+    /// it as someone else moving it. A few points of slack absorb rounding on
+    /// scaled displays; anything more is a real hand.
+    private static let mouseJigglePointerDriftTolerance: CGFloat = 4
+
+    /// The beat at the far point before gliding back.
+    private static let mouseJigglePauseAtTarget: TimeInterval = 0.3
+
     private static func secondsSinceUserInput() -> TimeInterval {
-        mouseJiggleUserInputEventTypes.map {
+        secondsSince(mouseJiggleUserInputEventTypes)
+    }
+
+    private static func secondsSinceInterruptingInput() -> TimeInterval {
+        secondsSince(mouseJiggleInterruptingEventTypes)
+    }
+
+    private static func secondsSince(_ types: [CGEventType]) -> TimeInterval {
+        types.map {
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0)
         }.min() ?? .infinity
+    }
+
+    /// Real input the jiggle cannot be mistaken for: a button already down, or
+    /// a click, drag, keystroke or scroll that arrived since `startedAt`.
+    private static func realInputArrived(since startedAt: Date) -> Bool {
+        if NSEvent.pressedMouseButtons != 0 { return true }
+        return secondsSinceInterruptingInput() < Date().timeIntervalSince(startedAt)
+    }
+
+    /// Whether a hand has taken the pointer over mid-sweep.
+    ///
+    /// The cursor can lag the moves we post by a frame or more, and at sweep
+    /// speed consecutive frames are tens of points apart, so comparing it to
+    /// the exact point we last posted would read our own lag as a takeover and
+    /// abandon every jiggle. What holds whatever the lag is the shape of the
+    /// motion: our moves only ever place the cursor *on* the segment we are
+    /// sweeping along, at or behind the progress we have posted. A hand pushes
+    /// it off that line, or past where we have reached.
+    private static func pointerLeftSweep(from start: CGPoint, to end: CGPoint,
+                                         postedProgress: CGFloat) -> Bool {
+        guard let current = currentMouseLocation() else { return true }
+        return pointer(current, leftSweepFrom: start, to: end, postedProgress: postedProgress)
+    }
+
+    /// The decision above, with the cursor read out, so it can be exercised
+    /// without a real pointer.
+    private static func pointer(_ current: CGPoint, leftSweepFrom start: CGPoint, to end: CGPoint,
+                                postedProgress: CGFloat) -> Bool {
+        let path = CGPoint(x: end.x - start.x, y: end.y - start.y)
+        let lengthSquared = path.x * path.x + path.y * path.y
+        guard lengthSquared > 1 else {
+            return abs(current.x - end.x) > mouseJigglePointerDriftTolerance
+                || abs(current.y - end.y) > mouseJigglePointerDriftTolerance
+        }
+        let offset = CGPoint(x: current.x - start.x, y: current.y - start.y)
+        let along = (offset.x * path.x + offset.y * path.y) / lengthSquared
+        let perpendicular = hypot(offset.x - along * path.x, offset.y - along * path.y)
+        guard perpendicular <= mouseJigglePointerDriftTolerance else { return true }
+        // Being behind `postedProgress` is just our own lag; being ahead of it,
+        // or back past where the sweep began, is someone else pushing.
+        let slack = mouseJigglePointerDriftTolerance / sqrt(lengthSquared)
+        return along > postedProgress + slack || along < -slack
     }
 
     private func syncMouseJiggleTimer() {
@@ -1260,6 +1325,10 @@ final class KeepAwakeManager: ObservableObject {
             UserDefaults.standard.integer(forKey: DefaultsKey.keepAwakeMouseJiggleInterval)
         )
         guard Self.secondsSinceUserInput() >= TimeInterval(minutes * 60) else { return }
+        // A held button means a drag or a long-press in progress: the idle
+        // clock can still look quiet, and moving the pointer now would drag
+        // whatever is under it.
+        guard NSEvent.pressedMouseButtons == 0 else { return }
         jiggleMousePointer()
     }
 
@@ -1270,21 +1339,24 @@ final class KeepAwakeManager: ObservableObject {
     private func jiggleMousePointer() {
         guard isActive,
               UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeMouseJiggleEnabled),
+              NSEvent.pressedMouseButtons == 0,
               let original = Self.currentMouseLocation(),
               let target = Self.mouseJiggleTarget(from: original)
         else { return }
 
         let duration = Self.mouseJiggleAnimationDuration(
             for: hypot(target.x - original.x, target.y - original.y))
+        let pause = Self.mouseJigglePauseAtTarget
         animateMousePointer(from: original, to: target, duration: duration) { [weak self] in
-            guard let self else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard self != nil else { return }
+            let restedAt = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in
                 guard let self,
                       self.isActive,
+                      !self.sessionPausedForScreenLock,
                       UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeMouseJiggleEnabled),
-                      let current = Self.currentMouseLocation(),
-                      abs(current.x - target.x) <= 2,
-                      abs(current.y - target.y) <= 2
+                      !Self.realInputArrived(since: restedAt),
+                      !Self.pointerLeftSweep(from: target, to: target, postedProgress: 1)
                 else { return }
                 self.animateMousePointer(from: target, to: original, duration: duration, completion: nil)
             }
@@ -1305,19 +1377,46 @@ final class KeepAwakeManager: ObservableObject {
                                      completion: (() -> Void)?) {
         mouseJiggleAnimationTimer?.invalidate()
         let startedAt = Date()
+        var postedProgress: CGFloat = 0
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            // Give way the instant the user touches mouse or keyboard, and
+            // leave the pointer wherever the sweep got to: finishing the glide,
+            // or snapping back to where it started, would yank it out from
+            // under them mid-gesture.
+            guard !Self.realInputArrived(since: startedAt),
+                  !Self.pointerLeftSweep(from: start, to: end, postedProgress: postedProgress)
+            else {
+                self.cancelMouseJiggleAnimation()
+                return
+            }
             let progress = min(1, Date().timeIntervalSince(startedAt) / duration)
             let eased = CGFloat(1 - pow(1 - progress, 3))
-            _ = Self.postMouseMove(to: CGPoint(x: start.x + (end.x - start.x) * eased,
-                                               y: start.y + (end.y - start.y) * eased))
+            guard Self.postMouseMove(to: CGPoint(x: start.x + (end.x - start.x) * eased,
+                                                 y: start.y + (end.y - start.y) * eased))
+            else {
+                self.cancelMouseJiggleAnimation()
+                return
+            }
+            postedProgress = eased
             guard progress >= 1 else { return }
             timer.invalidate()
-            self?.mouseJiggleAnimationTimer = nil
+            self.mouseJiggleAnimationTimer = nil
             completion?()
         }
         timer.tolerance = 0.004
         RunLoop.main.add(timer, forMode: .common)
         mouseJiggleAnimationTimer = timer
+    }
+
+    /// Drops the sweep where it stands: the pending return trip hangs off the
+    /// animation's completion, so skipping it is what stops the snap back.
+    private func cancelMouseJiggleAnimation() {
+        mouseJiggleAnimationTimer?.invalidate()
+        mouseJiggleAnimationTimer = nil
     }
 
     private static func currentMouseLocation() -> CGPoint? {

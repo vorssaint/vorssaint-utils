@@ -2519,7 +2519,15 @@ def main():
         "    private func lidStateMayHaveChangedForDimming(",
         "    private func applyDimmingAction(",
         "    private func attemptDisplayRestore(",
+        "    private static func pointer(",
     ]
+    # The jiggle's takeover test compares against this production tolerance, so
+    # the fixture borrows the real line rather than restating the number.
+    jiggle_tolerance = next(
+        line.strip().replace("private ", "", 1)
+        for line in (ROOT / keep_awake).read_text().splitlines()
+        if line.startswith("    private static let mouseJigglePointerDriftTolerance")
+    )
     write("KeepAwakeLidSleep.swift", "import Foundation\nimport os\n\nextension KeepAwakeLidSleepContract {\n"
           # The extracted dimming bodies unwrap `Unmanaged<KeepAwakeManager>`
           # for the IOKit callback's context; this makes that name resolve to
@@ -2544,6 +2552,7 @@ def main():
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
           + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
           + "var lidClosedForDimming: Bool?\nvar savedDisplayBrightness: Double?\n"
+          + jiggle_tolerance + "\n"
           + declaration(keep_awake, "    @Published private(set) var clamshellActive = false {")
                 .replace("@Published private(set) ", "", 1)
           + declaration(keep_awake, "    @Published var clamshellPreferred:").replace("@Published ", "", 1)
