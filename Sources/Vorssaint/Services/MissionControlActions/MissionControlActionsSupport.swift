@@ -162,7 +162,7 @@ enum MissionControlRevalidationOutcome: Equatable {
     case perform
     case replayEvents
     /// Neither act nor replay: the intercepted input belonged to a Mission Control
-    /// session that has ended, so replaying it would reach whatever is frontmost now.
+    /// session that has ended, so replaying it would reach whatever is behind it now.
     case cancel
 }
 
@@ -181,29 +181,28 @@ enum MissionControlRevalidationSupport {
         return .perform
     }
 
-    /// Final verdict once revalidation has finished. A keyboard shortcut (⌘Q, ⌘W, ⌘H, ⌘M)
-    /// has no pointer position, so after Mission Control is gone a replay would land in
-    /// the app behind it; such stale shortcuts are dropped instead.
+    /// Final verdict once revalidation has finished. After Mission Control is gone, a
+    /// replay would land in the app behind it; such stale inputs are dropped instead.
     static func outcome(decision: MissionControlRevalidationDecision,
                         inputKind: MissionControlRevalidationInputKind,
                         runtimeStillValid: Bool,
                         missionControlStillOpen: Bool) -> MissionControlRevalidationOutcome {
-        if inputKind == .keyboard, !missionControlStillOpen { return .cancel }
+        if !missionControlStillOpen { return .cancel }
         guard runtimeStillValid, decision == .perform else { return .replayEvents }
         return .perform
     }
 }
 
-/// Last gate before an intercepted input is handed back to the system. Keyboard
-/// shortcuts carry no pointer position, so once Mission Control is gone they would
-/// reach whichever app is frontmost; they are dropped instead of replayed.
+/// Last gate before an intercepted input is handed back to the system. Once Mission
+/// Control is gone, a replayed shortcut or click would reach whichever app is
+/// frontmost (or sit under the pointer) now; it is dropped instead of replayed.
 struct MissionControlReplayGate {
     let missionControlIsOpen: () -> Bool
     let post: ([CGEvent]) -> Void
 
     @discardableResult
     func deliver(_ events: [CGEvent], inputKind: MissionControlRevalidationInputKind) -> Bool {
-        if inputKind == .keyboard, !missionControlIsOpen() { return false }
+        if !missionControlIsOpen() { return false }
         post(events)
         return true
     }

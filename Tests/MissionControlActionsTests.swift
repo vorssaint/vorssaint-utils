@@ -316,14 +316,12 @@ enum MissionControlActionsTests {
         }, "a keyboard shortcut inside a live Mission Control session is never cancelled")
         suite.expect(decisions.allSatisfy { decision in
             [true, false].allSatisfy { runtimeValid in
-                [true, false].allSatisfy { open in
-                    MissionControlRevalidationSupport.outcome(
-                        decision: decision, inputKind: .pointer,
-                        runtimeStillValid: runtimeValid, missionControlStillOpen: open
-                    ) != .cancel
-                }
+                MissionControlRevalidationSupport.outcome(
+                    decision: decision, inputKind: .pointer,
+                    runtimeStillValid: runtimeValid, missionControlStillOpen: false
+                ) == .cancel
             }
-        }, "pointer input keeps its existing replay behaviour")
+        }, "a pointer press whose Mission Control context ended is cancelled, never replayed as a click elsewhere")
         suite.expect(kinds.allSatisfy { kind in
             MissionControlRevalidationSupport.outcome(
                 decision: .perform, inputKind: kind,
@@ -350,12 +348,13 @@ enum MissionControlActionsTests {
         missionControlOpen = false
         suite.expect(!gate.deliver(keyEvents, inputKind: .keyboard) && posted.isEmpty,
                      "after Mission Control exits, pending ⌘Q and ⌘W are not replayed to the frontmost app")
-        suite.expect(gate.deliver(keyEvents, inputKind: .pointer) && posted == [keyEvents.count],
-                     "pointer replay is unchanged by the keyboard gate")
+        suite.expect(!gate.deliver(keyEvents, inputKind: .pointer) && posted.isEmpty,
+                     "after Mission Control exits, a pending pointer press is not replayed either")
         missionControlOpen = true
         posted = []
-        suite.expect(gate.deliver(keyEvents, inputKind: .keyboard) && posted == [keyEvents.count],
-                     "while Mission Control is still open, a keyboard replay is delivered")
+        suite.expect(gate.deliver(keyEvents, inputKind: .keyboard) && posted == [keyEvents.count]
+                     && gate.deliver(keyEvents, inputKind: .pointer) && posted.count == 2,
+                     "while Mission Control is still open, keyboard and pointer replays are delivered")
         suite.expect(keyEvents.count == 2, "the keyboard events used by the gate tests were created")
 
         let preferenceKeys: Set<String> = [

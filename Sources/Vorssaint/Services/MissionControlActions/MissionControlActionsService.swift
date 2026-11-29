@@ -740,8 +740,7 @@ final class MissionControlActionsService {
                     && !self.stageManagerEnabled()
                 // Sampled now, on the main queue, not on the worker: Mission Control may
                 // have closed while this revalidation was queued.
-                let missionControlStillOpen = inputKind == .pointer
-                    || self.missionControlIsOpen()
+                let missionControlStillOpen = self.missionControlIsOpen()
                 switch MissionControlRevalidationSupport.outcome(
                     decision: decision,
                     inputKind: inputKind,
