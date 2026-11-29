@@ -35,6 +35,13 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
         identityObserved == nil ? fallback : plan
     }
 
+    /// The plan an account's Limits card shows: `snapshot` only for an
+    /// account this service does not list.
+    static func cardPlan(_ state: Self?, snapshot: AgentPlan?) -> AgentPlan? {
+        guard let state else { return snapshot }
+        return state.shownPlan(fallback: snapshot)
+    }
+
     /// Whether a profile reading taken at `observed` is at least as new as
     /// the login shown.
     func accepts(_ observed: TimeInterval) -> Bool {

@@ -254,10 +254,11 @@ enum ClaudeMultiAccountTests {
         let max = AgentPlan(name: "Max", monthlyPrice: 100)
         var signedOut = state
         signedOut.identityObserved = nil
-        let unread = signedOut.shownPlan(fallback: max)
+        let unread = ClaudeProfileLimitsState.cardPlan(signedOut, snapshot: max)
         _ = signedOut.adopt(nil, observed: ProcessInfo.processInfo.systemUptime)
         signedOut.plan = nil
-        suite.expect(unread == max && signedOut.shownPlan(fallback: max) == nil,
+        suite.expect(unread == max && ClaudeProfileLimitsState.cardPlan(signedOut, snapshot: max) == nil
+                        && ClaudeProfileLimitsState.cardPlan(nil, snapshot: max) == max,
                      "a card shows the usage reader's plan only until its profile is read, and no plan after a sign-out")
         var relinked = state
         relinked.folder = "/elsewhere"
@@ -1079,6 +1080,12 @@ enum ClaudeMultiAccountTests {
             return begun
         }
         service.pageDidAppear()
+        // The checks read after the profile reads the page started.
+        wait { state(2)?.identity == login("b") }
+        lock.withLock {
+            seen[accounts[1].directory] = ("a", "a", now())
+            seen[accounts[2].directory] = ("b", "b", now())
+        }
         for _ in 0..<2 {
             _ = begun()
             proceed.signal()
@@ -1090,6 +1097,7 @@ enum ClaudeMultiAccountTests {
         suite.expect(begun() && state(1)?.checking == true && state(2)?.checking == true,
                      "the race fixture runs one check and queues the other")
         let pro = AgentPlan(name: "Pro", monthlyPrice: 20)
+        suite.expect(state(2)?.plan?.name == "Max", "the race fixture's queued account shows its plan before the switch")
         service.loginChanged(to: .init(identity: login("b2"), observed: now(), plan: pro), for: accounts[2].id)
         suite.expect(state(2)?.identity == login("b2") && state(2)?.limits == nil && state(2)?.plan == pro,
                      "a login seen while its account waits for a check shows at once with its plan and drops the previous allowance")
