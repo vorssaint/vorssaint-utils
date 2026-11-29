@@ -1204,18 +1204,24 @@ enum MenuBarRenderer {
                 rect.fill()
                 let outlineY = (height - outlineSize.height) / 2
                 outline?.draw(in: NSRect(x: 0, y: outlineY, width: outlineSize.width, height: outlineSize.height))
-                let valueAttrs: [NSAttributedString.Key: Any] = [
-                    .font: percentFont,
-                    // Punched out of the filled body so the digits read as
-                    // the menu bar background, like the system's own glyph.
-                    .foregroundColor: NSColor.white,
-                ]
                 let valueX = (outlineSize.width - percentSize.width) / 2 - outlineSize.width * 0.04
                 let valueY = outlineY + (outlineSize.height - percentSize.height) / 2
+                // Punching the digits out of the body hides them on the empty
+                // part of a low charge. Clear a plate instead, then draw the
+                // digits: they read against the body and the bar behind it.
+                let plate = NSRect(x: valueX - 0.5, y: valueY - 0.25,
+                                   width: percentSize.width + 1,
+                                   height: percentSize.height + 0.5)
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current?.compositingOperation = .destinationOut
-                (value as NSString).draw(at: NSPoint(x: valueX, y: valueY), withAttributes: valueAttrs)
+                NSColor.white.setFill()
+                plate.fill()
                 NSGraphicsContext.restoreGraphicsState()
+                (value as NSString).draw(at: NSPoint(x: valueX, y: valueY),
+                                         withAttributes: [
+                                             .font: percentFont,
+                                             .foregroundColor: warningColor ?? .labelColor,
+                                         ])
                 if let bolt {
                     bolt.draw(in: NSRect(x: outlineSize.width + gap,
                                          y: (height - bolt.size.height) / 2,

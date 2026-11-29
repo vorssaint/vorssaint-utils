@@ -869,6 +869,7 @@ extension Strings {
         batteryStyleRegular: "Štandardne",
         batteryStyleStacked: "Zvislo",
         batteryStyleInside: "V ikone",
+        monitorBatteryStyleCombinedCaption: "Štýl batérie platí, keď sú nabitie a teplota oddelené.",
         systemUptime: "Beží",
         batteryCharge: "Nabitie",
         powerHealth: "Kondícia batérie",

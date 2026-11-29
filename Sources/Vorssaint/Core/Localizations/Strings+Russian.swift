@@ -870,6 +870,7 @@ extension Strings {
         batteryStyleRegular: "Обычно",
         batteryStyleStacked: "Столбиком",
         batteryStyleInside: "В значке",
+        monitorBatteryStyleCombinedCaption: "Стиль батареи действует, когда заряд и температура показаны раздельно.",
         systemUptime: "Время работы",
         batteryCharge: "Заряд",
         powerHealth: "Состояние батареи",
