@@ -121,7 +121,9 @@ final class AgentUsageStore {
         }
     }
 
-    func claudeSnapshot(roots: [URL], excluding: [URL] = [], now: Date, plan: AgentPlan? = nil,
+    /// `profile` is the account's folder as live sessions name their login: a
+    /// session whose login is known follows it, even in another's history.
+    func claudeSnapshot(roots: [URL], profile: String? = nil, excluding: [URL] = [], now: Date, plan: AgentPlan? = nil,
                         calendar: Calendar = .current) -> AgentUsageSnapshot {
         let prefixes = roots.map { AgentLogRoot.canonical($0).path + "/" }
         let key = prefixes.joined(separator: "\0") + "\0!" + excluding.map(\.path).joined(separator: "\0")
@@ -132,7 +134,11 @@ final class AgentUsageStore {
         let stored = accountSummaries[key]!
         var plans: [AgentProvider: AgentPlan] = [:]
         plans[.claude] = plan
-        return stored.cache.snapshot(records: stored.records, limits: [:], live: live.filter { contains($0.id) },
+        let sessions = live.filter { session in
+            if let profile, let login = session.claudeProfile { return login == profile }
+            return contains(session.id)
+        }
+        return stored.cache.snapshot(records: stored.records, limits: [:], live: sessions,
                                      plans: plans, providers: [.claude], now: now, calendar: calendar)
     }
 

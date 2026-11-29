@@ -129,6 +129,20 @@ final class ClaudeProfileLimitsService: ObservableObject {
         refresh()
     }
 
+    /// The usage reader saw another login in this folder: what was checked,
+    /// and the email shown, belong to the previous one.
+    func loginChanged(to identity: ClaudeAccountProfile.Identity?, for id: String) {
+        guard profiled.contains(id), let index = states.firstIndex(where: { $0.id == id }),
+              !states[index].checking, states[index].identity != identity else { return }
+        metadataVersion[id, default: 0] += 1
+        states[index].identity = identity
+        states[index].limits = nil
+        states[index].failure = nil
+        states[index].failures = 0
+        states[index].attempted = nil
+        refresh(id: id)
+    }
+
     /// Reads profile metadata for listed accounts on a separate queue so
     /// Settings, cards and the account menu show their email and plan before
     /// a CLI limits check runs, and refresh when a profile's login changes.

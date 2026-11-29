@@ -473,6 +473,11 @@ enum ClaudeMultiAccountTests {
         let work = AgentLogRoot.canonical(accounts[1].profile.configurationURL(home: home)).path
         suite.expect(snapshot.live.count == 1 && snapshot.live.first?.claudeProfile == work,
                      "startup retains a Work turn in shared history when Personal's readable sessions registry is empty")
+        let personalKey = AgentLogRoot.canonical(accounts[0].profile.configurationURL(home: home)).path
+        let personalView = host.store.claudeSnapshot(roots: accounts[0].logURLs(home: home), profile: personalKey, now: now)
+        let workView = host.store.claudeSnapshot(roots: accounts[1].logURLs(home: home), profile: work, now: now)
+        suite.expect(personalView.live.isEmpty && workView.live.count == 1,
+                     "a Work session in Personal's shared history shows under Work when the account filter is on")
         let personalLimits = AgentLimits(provider: .claude, windows: [.init(id: "session", kind: .session,
             minutes: 300, scope: nil, usedPercent: 10, resetsAt: now.addingTimeInterval(300))], observedAt: now, source: .account)
         let workLimits = AgentLimits(provider: .claude, windows: [.init(id: "session", kind: .session,
@@ -1008,6 +1013,15 @@ enum ClaudeMultiAccountTests {
                      "offline accounts do not start requests even on a manual refresh")
         service.pageDidDisappear()
         suite.expect(service.timer == nil, "the additional-account timer stops when the AI page leaves")
+        lock.withLock { identity = "work"; fail = false }
+        service.setOnline(true)
+        service.refresh(force: true)
+        wait { service.states.first?.limits != nil }
+        service.pageDidDisappear()
+        let switched = ClaudeAccountProfile.Identity(account: "switched", email: "new@example.invalid", organization: "shared")
+        service.loginChanged(to: switched, for: renamed[1].id)
+        suite.expect(service.states[0].limits == nil && service.states[0].identity == switched,
+                     "a login the usage reader sees in a folder drops the previous login's allowance and email")
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
         let late = ClaudeProfileLimitsService(defaults: defaults) { _, _ in
             entered.signal()
@@ -1053,9 +1067,11 @@ enum ClaudeMultiAccountTests {
                         && queued.states.first?.checking == false && queued.timer == nil,
                      "removing a running Claude account advances the queued manual check while the AI page stays closed")
 
+        wait { service.states.allSatisfy { !$0.checking } }
+        let made = lock.withLock { calls }
         defaults.set(false, forKey: DefaultsKey.notchAgentsClaude)
         service.synchronize()
         service.refresh(force: true)
-        suite.expect(lock.withLock { calls } == 2, "turning Claude off prevents additional-account requests")
+        suite.expect(lock.withLock { calls } == made, "turning Claude off prevents additional-account requests")
     }
 }

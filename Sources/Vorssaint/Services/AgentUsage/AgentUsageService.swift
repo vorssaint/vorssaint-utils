@@ -806,6 +806,8 @@ final class AgentUsageService: ObservableObject {
         let codexPlan: String?
         let claudePlan: AgentPlan?
         let additionalClaudePlans: [String: AgentPlan]
+        /// A login change on the same plan still changes whose limits show.
+        let additionalClaudeLogins: [String: ClaudeAccountProfile.Identity?]
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
         let claudeApp: [AgentClaudeAppUsage.Sample]
@@ -815,6 +817,7 @@ final class AgentUsageService: ObservableObject {
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, additionalClaudePlans: additionalClaudePlans.compactMapValues(\.plan),
+               additionalClaudeLogins: additionalClaudePlans.mapValues(\.identity),
                claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
                claudeApp: claudeAppSamples)
     }
@@ -849,6 +852,7 @@ final class AgentUsageService: ObservableObject {
         var accountSnapshots: [String: AgentUsageSnapshot] = [:]
         if enabled.contains(.claude), let account = readerClaudeAccounts.first(where: { $0.id == readerClaudeFilter }) {
             accountSnapshots[account.id] = store.claudeSnapshot(roots: account.logURLs(home: home, scopes: readerClaudeScopes),
+                profile: readerClaudeLimitKeys[account.id],
                 excluding: account.excludedLogURLs(home: home, scopes: readerClaudeScopes),
                 now: next.now, plan: claudePlans[account.id])
         }
@@ -870,6 +874,7 @@ final class AgentUsageService: ObservableObject {
             var current = next
             if self.claudeLimitKeys != limitKeys { self.claudeLimitKeys = limitKeys }
             self.claudeLogins = logins
+            for (id, login) in logins { ClaudeProfileLimitsService.shared.loginChanged(to: login, for: id) }
             current.claudeLimits = ClaudeProfileLimitsState.readings(primary: self.claudeAccounts.first,
                 limits: current.limits[.claude], additional: ClaudeProfileLimitsService.shared.states, keys: limitKeys,
                 logins: logins)
