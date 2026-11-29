@@ -10,6 +10,7 @@ enum NotchFullscreenMenuBarTests {
         edgeBars(suite)
         walk(suite)
         assertions(suite)
+        microphone(suite)
         gating(suite)
     }
 
@@ -132,6 +133,31 @@ enum NotchFullscreenMenuBarTests {
                                              children: { $0.children }, role: { $0.role }, frame: { $0.frame })
         suite.expect(!tooDeep.contains(CGRect(x: 0, y: 33, width: 240, height: 1023)),
                      "the walk stops at its depth limit")
+    }
+
+    private static func microphone(_ suite: TestSuite) {
+        typealias Client = NotchFullscreenMenuBarSupport.AudioClient
+        typealias Device = NotchFullscreenMenuBarSupport.AudioInputDevice
+        let headset = Device(name: "USB Headset", hasInputStreams: true)
+        let levels = Device(name: "Vorssaint Island Levels", hasInputStreams: true)
+        let player = Client(capturesInput: false, inputDevices: [])
+
+        suite.expect(!Support.microphoneInUse([player]),
+                     "a player on a headset or interface with a microphone is not capturing")
+        suite.expect(Support.microphoneInUse([player, Client(capturesInput: true, inputDevices: [headset])]),
+                     "a call recording from the headset counts while the movie plays to it")
+        suite.expect(!Support.microphoneInUse([Client(capturesInput: true, inputDevices: [])]),
+                     "the speech listener runs input without a device and is not a call")
+        suite.expect(Support.microphoneInUse([Client(capturesInput: true,
+                                                     inputDevices: [Device(name: nil, hasInputStreams: nil)])]),
+                     "a device that cannot be read, such as another app's private aggregate, counts")
+        suite.expect(!Support.microphoneInUse([Client(capturesInput: true, inputDevices: [levels])]),
+                     "Vorssaint reading tapped app audio is not a microphone")
+        suite.expect(!Support.microphoneInUse([Client(capturesInput: true, inputDevices: [
+            Device(name: "MacBook Pro Speakers", hasInputStreams: false)])]),
+                     "an output-only device listed for input is not a microphone")
+        suite.expect(Support.microphoneInUse([Client(capturesInput: true, inputDevices: [levels, headset])]),
+                     "Vorssaint recording the microphone itself still counts")
     }
 
     private static func assertions(_ suite: TestSuite) {

@@ -25,7 +25,7 @@ enum NotchFullscreenMenuBarSupport {
         var fullscreenApp: pid_t?
         /// That app, or a helper it is responsible for, keeps the display awake.
         var playsVideo: Bool
-        /// Any input device is running: a call keeps the display awake too.
+        /// Some app is capturing audio input: a call keeps the display awake too.
         var microphoneInUse: Bool
         /// The app shows a toolbar, tab strip or sidebar of its own on the
         /// display. nil without Accessibility.
@@ -150,5 +150,39 @@ enum NotchFullscreenMenuBarSupport {
             }
         }
         return owners
+    }
+
+    // MARK: - Microphone
+
+    /// A process connected to the audio HAL, as read from its process object.
+    struct AudioClient: Equatable {
+        /// `kAudioProcessPropertyIsRunningInput`: its IO runs with at least
+        /// one input stream switched on. Playing to a headset or interface
+        /// that also has a microphone leaves the input streams off.
+        var capturesInput: Bool
+        /// The devices it uses for input.
+        var inputDevices: [AudioInputDevice]
+    }
+
+    struct AudioInputDevice: Equatable {
+        /// nil when it cannot be read.
+        var name: String?
+        /// Whether the device has input streams; nil when it cannot be read.
+        var hasInputStreams: Bool?
+    }
+
+    /// Some app is recording from a real input device. A process that runs
+    /// input without one does not count: the system's speech listener
+    /// (corespeechd) has been seen doing so with no call or recording on.
+    /// Nor do Vorssaint's own private aggregates: its mixer, level reader and
+    /// recorder read tapped app audio through them, which runs input IO too.
+    /// A device that cannot be read, such as another app's private
+    /// aggregate, counts rather than hiding a call.
+    static func microphoneInUse(_ clients: [AudioClient]) -> Bool {
+        clients.contains { client in
+            client.capturesInput && client.inputDevices.contains {
+                $0.hasInputStreams != false && !MicMuteSupport.isOwnDevice(name: $0.name ?? "")
+            }
+        }
     }
 }
