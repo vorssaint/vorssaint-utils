@@ -82,7 +82,7 @@ enum AgentUsageReadTests {
         var readerClaudeProfile = ClaudeAccountProfile()
         var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
         var readerClaudeScopes: [String: String] = [:]
-        var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
+        var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, identity: ClaudeAccountProfile.Identity?)] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()

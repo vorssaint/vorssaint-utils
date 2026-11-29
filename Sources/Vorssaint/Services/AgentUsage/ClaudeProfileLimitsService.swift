@@ -21,11 +21,15 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
     /// Readings by the folder live sessions name their account with. `keys`
     /// comes from `limitKeys`, resolved off the main thread: a slow folder
     /// must not hold up the display.
+    /// `logins` holds each account's login as its profile says now: a
+    /// reading taken for another login, before someone signed in again in
+    /// that folder, is left out.
     static func readings(primary: ClaudeMonitoredAccount?, limits: AgentLimits?, additional: [Self],
-                         keys: [String: String]) -> [String: AgentLimits] {
+                         keys: [String: String], logins: [String: ClaudeAccountProfile.Identity?] = [:]) -> [String: AgentLimits] {
         var readings: [String: AgentLimits] = [:]
         if let primary, let limits, let key = keys[primary.id] { readings[key] = limits }
         for state in additional {
+            if let login = logins[state.id], login != state.identity { continue }
             if let limits = state.limits, let key = keys[state.id], state.folder == key { readings[key] = limits }
         }
         return readings

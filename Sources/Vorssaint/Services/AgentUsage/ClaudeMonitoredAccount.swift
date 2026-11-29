@@ -108,6 +108,18 @@ struct ClaudeMonitoredAccount: Codable, Equatable, Identifiable {
         return Set(accounts.filter { account in profiles[account.id].map { !seen.insert($0).inserted } ?? false }.map(\.id))
     }
 
+    /// The accounts whose plans add up: one login reached through two
+    /// folders, or signed in from two, pays for one plan.
+    static func paying(_ accounts: [Self], aliases: Set<String>,
+                       identities: [String: ClaudeAccountProfile.Identity?]) -> [Self] {
+        var logins = Set<String>()
+        return accounts.filter { account in
+            guard !aliases.contains(account.id) else { return false }
+            guard let identity = identities[account.id] ?? nil, let login = identity.account else { return true }
+            return logins.insert(login + "\u{0}" + (identity.organization ?? "")).inserted
+        }
+    }
+
     static func logScopes(_ accounts: [Self], home: URL) -> [String: String] {
         var scopes: [String: String] = [:]
         for account in accounts {

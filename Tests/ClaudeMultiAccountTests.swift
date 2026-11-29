@@ -231,6 +231,18 @@ enum ClaudeMultiAccountTests {
                         && NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .used, now: now)
                             == AgentFormat.percent(0.75),
                      "a Work-only live session uses Work's limits even with Personal listed first")
+        let other = ClaudeAccountProfile.Identity(account: "someone-else", email: nil, organization: nil)
+        let team = ClaudeAccountProfile.Identity(account: "same", email: nil, organization: "team")
+        let solo = ClaudeAccountProfile.Identity(account: "same", email: nil, organization: nil)
+        suite.expect(ClaudeMonitoredAccount.paying(accounts, aliases: [], identities: [accounts[0].id: team, accounts[1].id: team])
+                        == [accounts[0]]
+                        && ClaudeMonitoredAccount.paying(accounts, aliases: [], identities: [accounts[0].id: team, accounts[1].id: solo])
+                        == accounts
+                        && ClaudeMonitoredAccount.paying(accounts, aliases: [accounts[1].id], identities: [:]) == [accounts[0]],
+                     "one login signed in from two folders, or reached through a link, pays for one plan")
+        suite.expect(ClaudeProfileLimitsState.readings(primary: nil, limits: nil, additional: [state],
+                        keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home), logins: [accounts[1].id: other]).isEmpty,
+                     "limits checked for one login are not shown after another signs in in that folder")
         var relinked = state
         relinked.folder = "/elsewhere"
         suite.expect(ClaudeProfileLimitsState.readings(primary: nil, limits: nil, additional: [relinked],
@@ -653,14 +665,14 @@ enum ClaudeMultiAccountTests {
                      "additional Claude account plans are cached from profile metadata")
         let stale = AgentPlan(name: "Stale", monthlyPrice: 1)
         let cached = host.additionalClaudePlans[accounts[1].id]!
-        host.additionalClaudePlans[accounts[1].id] = (cached.modified, cached.prices, stale)
+        host.additionalClaudePlans[accounts[1].id] = (cached.modified, cached.prices, stale, cached.identity)
         host.readAdditionalClaudePlans()
         let kept = host.additionalClaudePlans[accounts[1].id]?.plan == stale
         let current = AgentPricing.list
         let corrected = AgentPriceList(updated: current.updated, claude: current.claude, codex: current.codex,
                                        claudePlans: current.claudePlans, codexPlans: current.codexPlans,
                                        webSearch: current.webSearch + 1, usOnlyMultiplier: current.usOnlyMultiplier)
-        host.additionalClaudePlans[accounts[1].id] = (cached.modified, corrected, stale)
+        host.additionalClaudePlans[accounts[1].id] = (cached.modified, corrected, stale, cached.identity)
         host.readAdditionalClaudePlans()
         suite.expect(kept && host.additionalClaudePlans[accounts[1].id]?.plan?.name == "Pro",
                      "a cached plan is read again with a price list corrected on the same day, though its profile is unchanged")

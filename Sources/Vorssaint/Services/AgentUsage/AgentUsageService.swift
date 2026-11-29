@@ -94,6 +94,8 @@ final class AgentUsageService: ObservableObject {
     private var claudeLimitsSubscription: AnyCancellable?
     /// Limit reading keys as last published, used on the main thread.
     private var claudeLimitKeys: [String: String] = [:]
+    /// Each additional account's login as its profile last said.
+    private var claudeLogins: [String: ClaudeAccountProfile.Identity?] = [:]
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -127,7 +129,7 @@ final class AgentUsageService: ObservableObject {
     private var claudeProfileModified: Date?
     /// A plan's price comes from the price list as well as the profile.
     private var claudePlanPrices: AgentPriceList?
-    private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
+    private var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, identity: ClaudeAccountProfile.Identity?)] = [:]
     private var claudeAppModified: Date?
     private var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []
     private var claudeAccountLimits: AgentLimits?
@@ -147,7 +149,7 @@ final class AgentUsageService: ObservableObject {
         claudeLimitsSubscription = ClaudeProfileLimitsService.shared.$states.dropFirst().sink { [weak self] states in
             guard let self else { return }
             let readings = ClaudeProfileLimitsState.readings(primary: self.claudeAccounts.first,
-                limits: self.snapshot.limits[.claude], additional: states, keys: self.claudeLimitKeys)
+                limits: self.snapshot.limits[.claude], additional: states, keys: self.claudeLimitKeys, logins: self.claudeLogins)
             if self.snapshot.claudeLimits != readings { self.snapshot.claudeLimits = readings }
         }
     }
@@ -830,8 +832,10 @@ final class AgentUsageService: ObservableObject {
                 claudePlans[account.id] = account.id == accounts.first?.id
                     ? claudePlan : additionalClaudePlans[account.id]?.plan
             }
-            // One login reached through two folders pays for one plan.
-            plans[.claude] = AgentPlans.combined(accounts.filter { !readerClaudeAliases.contains($0.id) }.map { claudePlans[$0.id] })
+            var identities = additionalClaudePlans.mapValues(\.identity)
+            if let first = accounts.first { identities[first.id] = claudeIdentity }
+            let paying = ClaudeMonitoredAccount.paying(accounts, aliases: readerClaudeAliases, identities: identities)
+            plans[.claude] = AgentPlans.combined(paying.map { claudePlans[$0.id] })
         }
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
@@ -857,6 +861,7 @@ final class AgentUsageService: ObservableObject {
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
         let limitKeys = readerClaudeLimitKeys
+        let logins = additionalClaudePlans.mapValues(\.identity)
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
@@ -864,8 +869,10 @@ final class AgentUsageService: ObservableObject {
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
             var current = next
             if self.claudeLimitKeys != limitKeys { self.claudeLimitKeys = limitKeys }
+            self.claudeLogins = logins
             current.claudeLimits = ClaudeProfileLimitsState.readings(primary: self.claudeAccounts.first,
-                limits: current.limits[.claude], additional: ClaudeProfileLimitsService.shared.states, keys: limitKeys)
+                limits: current.limits[.claude], additional: ClaudeProfileLimitsService.shared.states, keys: limitKeys,
+                logins: logins)
             if self.snapshot != current { self.snapshot = current }
             if self.claudeSnapshots != snapshots { self.claudeSnapshots = snapshots }
         }
@@ -971,7 +978,7 @@ final class AgentUsageService: ObservableObject {
     /// so `publish()` reads no `.claude.json` files from disk. Runs on `queue`.
     private func readAdditionalClaudePlans() {
         guard enabled.contains(.claude) else { return }
-        var kept: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
+        var kept: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?, identity: ClaudeAccountProfile.Identity?)] = [:]
         let prices = AgentPricing.list
         for account in readerClaudeAccounts.dropFirst() {
             let profile = account.profile
@@ -985,7 +992,8 @@ final class AgentUsageService: ObservableObject {
                 kept[account.id] = cached
                 continue
             }
-            kept[account.id] = (modified: modified, prices: prices, plan: readable ? profile.read(home: home).plan : nil)
+            let reading = readable ? profile.read(home: home) : nil
+            kept[account.id] = (modified: modified, prices: prices, plan: reading?.plan, identity: reading?.identity)
         }
         additionalClaudePlans = kept
     }

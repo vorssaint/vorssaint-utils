@@ -280,10 +280,12 @@ struct NotchAgentsSettingsControls: View {
         let request = rootsRequest
         // A slow Claude folder must not hold up the other agents' status, and
         // a slower, older scan never replaces a newer one.
+        // Runs in the background: checking a folder reads the disk.
         func report(_ providers: Set<AgentProvider>, found: [AgentLogRoot]) {
+            let existing = Set(found.filter(\.exists).map(\.provider))
             DispatchQueue.main.async {
                 guard request == rootsRequest else { return }
-                for provider in providers { roots[provider] = found.contains { $0.provider == provider && $0.exists } }
+                for provider in providers { roots[provider] = existing.contains(provider) }
             }
         }
         DispatchQueue.global(qos: .utility).async {
