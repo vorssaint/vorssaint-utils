@@ -18,6 +18,7 @@ enum ThumbnailCacheTests {
         callerDrivenEvictionLeavesTheChoiceToTheOwner(suite)
         memoryPressureReturnsMemoryAndTheCacheRecovers(suite)
         asyncMissDecodesOnceAndThenHits(suite)
+        queuedRequestsShareOneDecode(suite)
         benchmark(suite)
     }
 
@@ -125,6 +126,60 @@ enum ThumbnailCacheTests {
         suite.expect(cache.cost == 64, "the async miss accounts the loader's cost once")
     }
 
+    /// A burst of rows for one key while the decode lane is full. Only the
+    /// first queued request may read the file; the rest must reuse what it
+    /// stored, or join the decode already running, and get that same instance.
+    private static func queuedRequestsShareOneDecode(_ suite: TestSuite) {
+        let cache = ThumbnailCache<String, Box>(byteBudget: 1024 * 1024)
+        let decodes = LockedCounter()
+        let laneBusy = AsyncSignal()
+        let releaseLane = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        let results = LockedBoxes()
+
+        Task.detached {
+            // Two loads hold both decode slots, so the requests below wait in
+            // the queue instead of running alongside the first of them.
+            let blockers = (0..<2).map { index in
+                Task.detached {
+                    await cache.value(for: "blocker-\(index)") {
+                        laneBusy.signal()
+                        releaseLane.wait()
+                        return (value: Box(), cost: 32)
+                    }
+                }
+            }
+            for _ in 0..<2 { await laneBusy.wait() }
+
+            let requests = (0..<8).map { _ in
+                Task.detached { () -> Box? in
+                    await cache.value(for: "key") {
+                        decodes.increment()
+                        return (value: Box(), cost: 64)
+                    }
+                }
+            }
+            // Let every request miss the still-empty cache and queue, then open
+            // both slots together: they all start against a cache with a
+            // decode in flight or an image already stored.
+            try? await Task.sleep(for: .milliseconds(100))
+            releaseLane.signal()
+            releaseLane.signal()
+            for blocker in blockers { _ = await blocker.value }
+            for request in requests { results.append(await request.value) }
+
+            let boxes = results.value.compactMap { $0 }
+            suite.expect(decodes.value == 1,
+                         "queued requests for one key decode the image once, got \(decodes.value)")
+            suite.expect(boxes.count == 8, "every queued request returns an image")
+            suite.expect(boxes.allSatisfy { $0 === boxes.first },
+                         "queued requests all return the one stored instance")
+            suite.expect(cache.cost(for: "key") == 64, "the shared decode is accounted once")
+            done.signal()
+        }
+        suite.expect(done.wait(timeout: .now() + 10) == .success, "the queued loads complete")
+    }
+
     private static func benchmark(_ suite: TestSuite) {
         guard let directory = makeImages(count: 100, width: 800, height: 600) else {
             suite.expect(false, "the benchmark fixture writes its images")
@@ -200,5 +255,44 @@ enum ThumbnailCacheTests {
 
         var value: Int { lock.withLock { count } }
         func increment() { lock.withLock { count += 1 } }
+    }
+
+    private final class LockedBoxes {
+        private let lock = NSLock()
+        private var boxes: [Box?] = []
+
+        var value: [Box?] { lock.withLock { boxes } }
+        func append(_ box: Box?) { lock.withLock { boxes.append(box) } }
+    }
+
+    /// A semaphore the test can await: the decode loaders are synchronous, but
+    /// the test body waits without blocking a cooperative thread.
+    private final class AsyncSignal {
+        private let lock = NSLock()
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+        private var pending = 0
+
+        func signal() {
+            lock.withLock {
+                if waiters.isEmpty {
+                    pending += 1
+                } else {
+                    waiters.removeFirst().resume()
+                }
+            }
+        }
+
+        func wait() async {
+            await withCheckedContinuation { continuation in
+                lock.withLock {
+                    if pending > 0 {
+                        pending -= 1
+                        continuation.resume()
+                    } else {
+                        waiters.append(continuation)
+                    }
+                }
+            }
+        }
     }
 }

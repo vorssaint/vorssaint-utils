@@ -107,6 +107,10 @@ final class ThumbnailCache<Key: Hashable, Value: AnyObject>: @unchecked Sendable
         var stamp: UInt64
     }
 
+    private struct PendingDecode {
+        var waiters: [CheckedContinuation<Value?, Never>] = []
+    }
+
     private let byteBudget: Int
     private let countLimit: Int
     private let eviction: Eviction
@@ -114,6 +118,9 @@ final class ThumbnailCache<Key: Hashable, Value: AnyObject>: @unchecked Sendable
     private var entries: [Key: Entry] = [:]
     private var storedCost = 0
     private var clock: UInt64 = 0
+    /// The decode currently running for a key, with the requests waiting for
+    /// it. One image is read once even when several rows ask for it at once.
+    private var pendingDecodes: [Key: PendingDecode] = [:]
     /// Held by the cache, so the subscription lives exactly as long as the
     /// owner's cache does. Each cache has its own; nothing is global.
     private var pressureMonitor: MemoryPressureMonitor?
@@ -183,13 +190,17 @@ final class ThumbnailCache<Key: Hashable, Value: AnyObject>: @unchecked Sendable
     /// recorded, so a pressure trim drops the least recently used entries for
     /// caller-driven caches too.
     func value(for key: Key) -> Value? {
-        lock.withLock {
-            guard var entry = entries[key] else { return nil }
-            clock += 1
-            entry.stamp = clock
-            entries[key] = entry
-            return entry.value
-        }
+        lock.withLock { lookupLocked(key) }
+    }
+
+    /// Must be called with `lock` held: the entry's recency is bumped and the
+    /// stamp is written back.
+    private func lookupLocked(_ key: Key) -> Value? {
+        guard var entry = entries[key] else { return nil }
+        clock += 1
+        entry.stamp = clock
+        entries[key] = entry
+        return entry.value
     }
 
     func contains(_ key: Key) -> Bool { lock.withLock { entries[key] != nil } }
@@ -227,7 +238,10 @@ final class ThumbnailCache<Key: Hashable, Value: AnyObject>: @unchecked Sendable
     /// A hit answers at once. A miss runs `load` on the shared decode lane; a
     /// caller cancelled before its turn never decodes the image at all. The
     /// load owns its own ImageIO source, so nothing synchronous happens on the
-    /// caller's thread.
+    /// caller's thread. Requests for one key coalesce: the first to reach the
+    /// lane decodes and stores, and a request that finds the cache still empty
+    /// joins that decode instead of reading the same file again, so a burst of
+    /// rows for one image costs one decode and every caller gets one instance.
     func value(for key: Key,
                load: @escaping () -> (value: Value, cost: Int)?) async -> Value? {
         if let cached = value(for: key) { return cached }
@@ -239,17 +253,58 @@ final class ThumbnailCache<Key: Hashable, Value: AnyObject>: @unchecked Sendable
                         continuation.resume(returning: nil)
                         return
                     }
-                    guard let loaded = load() else {
-                        continuation.resume(returning: nil)
-                        return
+                    switch self.claimDecode(for: key, waiter: continuation) {
+                    case .cached(let cached):
+                        continuation.resume(returning: cached)
+                    case .waiting:
+                        // The request that claimed the decode resumes this one.
+                        break
+                    case .decode:
+                        let loaded = load()
+                        if let loaded {
+                            self.insert(loaded.value, cost: loaded.cost, for: key)
+                        }
+                        self.finishDecode(for: key, with: loaded?.value)
+                        continuation.resume(returning: loaded?.value)
                     }
-                    self.insert(loaded.value, cost: loaded.cost, for: key)
-                    continuation.resume(returning: loaded.value)
                 }
             }
         } onCancel: {
             request.cancel()
         }
+    }
+
+    private enum DecodeClaim {
+        case cached(Value)
+        case waiting
+        case decode
+    }
+
+    /// Decides, under the cache lock, what this request should do. The cache is
+    /// rechecked here and not only on the caller's thread: several rows can
+    /// miss the same key before a decode slot opens, and once the first of them
+    /// has stored the image the rest must reuse it. A request that finds a
+    /// decode already running for the key waits for it rather than decoding the
+    /// file a second time.
+    private func claimDecode(for key: Key,
+                             waiter: CheckedContinuation<Value?, Never>) -> DecodeClaim {
+        lock.withLock {
+            if let cached = lookupLocked(key) { return .cached(cached) }
+            if pendingDecodes[key] != nil {
+                pendingDecodes[key]?.waiters.append(waiter)
+                return .waiting
+            }
+            pendingDecodes[key] = PendingDecode()
+            return .decode
+        }
+    }
+
+    /// Resumes every request that joined the decode for `key`. Resumed outside
+    /// the lock: the waiter returns without re-entering the cache. A failed
+    /// load is shared too, so an unreadable file is not retried per waiter.
+    private func finishDecode(for key: Key, with value: Value?) {
+        let waiters = lock.withLock { pendingDecodes.removeValue(forKey: key)?.waiters ?? [] }
+        for waiter in waiters { waiter.resume(returning: value) }
     }
 
     /// Must be called with `lock` held.
