@@ -977,12 +977,13 @@ enum CommandBarCatalog {
                         QuickToolHUD.show(icon: "doc.questionmark", message: url.lastPathComponent)
                         return
                     }
-                    // A script or a Unix executable made runnable runs for its
-                    // own effects instead of opening in whatever app owns it
-                    // (issue #576); a `.sh` without the executable bit opens
-                    // the way a found file always did.
-                    if CommandBarFileSearchSupport.isRunnableFile(atPath: path) {
-                        runExecutableFile(at: path)
+                    // The script types the issue named run for their own
+                    // effects instead of opening in whatever app owns them
+                    // (issue #576); an ordinary document — even one a foreign
+                    // filesystem marked executable — keeps opening the way a
+                    // found file always did.
+                    if CommandBarFileSearchSupport.runsOnReturn(atPath: path) {
+                        runFile(at: path)
                         return
                     }
                     NSWorkspace.shared.open(url)
@@ -1533,13 +1534,13 @@ enum CommandBarCatalog {
     /// file runs for its side effects, with no argument and nothing on
     /// screen — not the bar, not a result to copy.
     static func runScriptDirectly(_ link: CommandBarLink) {
-        runExecutableFile(at: link.destination)
+        runFile(at: link.destination)
     }
 
     /// Runs an executable file for its own effects: nothing on screen and no
     /// result to copy, the same bounded runner the saved scripts use. A
     /// failure beeps, the way an app shortcut that would not open does.
-    private static func runExecutableFile(at path: String) {
+    static func runFile(at path: String) {
         let expanded = (path as NSString).expandingTildeInPath
         DispatchQueue.global(qos: .userInitiated).async {
             let (status, _) = Shell.run(expanded, [], maxOutputBytes: 64 * 1024)

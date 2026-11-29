@@ -1001,9 +1001,10 @@ enum CommandBarFeatureTests {
                 == "/tmp/a",
                "a path is written the short way only where it really is inside home")
         do {
-            // What Return decides on a found file (issue #576). The rule is
-            // checked against the filesystem here, the way Finder asks it;
-            // the run itself is the saved scripts' runner and is not tested.
+            // What Return decides on a found file (issue #576). The rules are
+            // checked against the filesystem here, the way Launch Services
+            // asks them; the run itself is the saved scripts' runner and the
+            // opening step belongs to the system, so neither is tested.
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: "vorss-runnable-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1014,16 +1015,55 @@ enum CommandBarFeatureTests {
                                                attributes: permissions.map { [.posixPermissions: $0] })
                 return path
             }
-            let runnable = scriptFile("deploy.sh", permissions: 0o755)
+            let shell = scriptFile("deploy.sh", permissions: 0o755)
+            let command = scriptFile("Sync.command", permissions: 0o755)
+            let invented = scriptFile("Build.SH", permissions: 0o755)
             let binary = scriptFile("installer", permissions: 0o755)
-            let plain = scriptFile("notes.sh", permissions: 0o644)
-            suite.expect(CommandBarFileSearchSupport.isRunnableFile(atPath: runnable)
-                    && CommandBarFileSearchSupport.isRunnableFile(atPath: binary),
-                   "the executable bit makes Return run the file, whether the name ends in .sh or not")
-            suite.expect(!CommandBarFileSearchSupport.isRunnableFile(atPath: plain)
-                    && !CommandBarFileSearchSupport.isRunnableFile(atPath: folder.path)
-                    && !CommandBarFileSearchSupport.isRunnableFile(atPath: runnable + ".gone"),
-                   "a `.sh` without the bit, a folder and a path that is gone still open or say so, they never run")
+            // A document from an external volume, where every file arrives
+            // executable without the person asking for it.
+            let document = scriptFile("report.pdf", permissions: 0o755)
+            let plainShell = scriptFile("notes.sh", permissions: 0o644)
+            let plainCommand = scriptFile("old.command", permissions: 0o644)
+            suite.expect(CommandBarFileSearchSupport.runsOnReturn(atPath: shell)
+                    && CommandBarFileSearchSupport.runsOnReturn(atPath: command)
+                    && CommandBarFileSearchSupport.runsOnReturn(atPath: invented),
+                   "the requested script types run from Return when their own bit is set, whatever the case of the extension")
+            suite.expect(!CommandBarFileSearchSupport.runsOnReturn(atPath: document)
+                    && !CommandBarFileSearchSupport.runsOnReturn(atPath: binary)
+                    && CommandBarFileSearchSupport.isExecutableFile(atPath: document)
+                    && CommandBarFileSearchSupport.isExecutableFile(atPath: binary),
+                   "the bit alone runs nothing: an executable document keeps the system open path, and both it and a Unix binary still get the explicit Run action")
+            suite.expect(CommandBarFileSearchSupport.isScriptFile(atPath: plainShell)
+                    && CommandBarFileSearchSupport.isScriptFile(atPath: plainCommand)
+                    && !CommandBarFileSearchSupport.runsOnReturn(atPath: plainShell)
+                    && !CommandBarFileSearchSupport.runsOnReturn(atPath: plainCommand)
+                    && CommandBarFileSearchSupport.isScriptFile(atPath: document) == false,
+                   "a script without the bit is still inspectable as a script, but Return opens it the way it always did")
+            suite.expect(!CommandBarFileSearchSupport.runsOnReturn(atPath: folder.path)
+                    && !CommandBarFileSearchSupport.isExecutableFile(atPath: folder.path)
+                    && !CommandBarFileSearchSupport.runsOnReturn(atPath: shell + ".gone")
+                    && !CommandBarFileSearchSupport.isScriptFile(atPath: folder.path),
+                   "a folder and a path that is gone are never run or offered as scripts")
+            // The editor the row action names (issue #576). A `.command`'s
+            // default application is the terminal that runs it, so the bar
+            // asks the Mac for its text editor instead and never hands the
+            // file to the app that would execute it.
+            let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+            let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+            let editor = URL(fileURLWithPath: "/Applications/CotEditor.app")
+            suite.expect(CommandBarFileSearchSupport.editorApplication(
+                    textHandler: textEdit, fileHandler: terminal, systemEditor: textEdit) == textEdit
+                    && CommandBarFileSearchSupport.editorApplication(
+                        textHandler: textEdit, fileHandler: textEdit, systemEditor: textEdit) == textEdit,
+                   "the Mac's plain text editor opens a script for inspection, even when it is also this Mac's default handler")
+            suite.expect(CommandBarFileSearchSupport.editorApplication(
+                    textHandler: terminal, fileHandler: terminal, systemEditor: textEdit) == textEdit
+                    && CommandBarFileSearchSupport.editorApplication(
+                        textHandler: nil, fileHandler: terminal, systemEditor: textEdit) == textEdit,
+                   "a terminal is never chosen to inspect a command file, even when it handles plain text too")
+            suite.expect(CommandBarFileSearchSupport.editorApplication(
+                    textHandler: editor, fileHandler: terminal, systemEditor: textEdit) == editor,
+                   "the person's own text editor is kept when it is not the app that would run the file")
         }
         suite.expect(CommandBarFileSearchSupport.candidateLimit >= CommandBarFileSearchSupport.resultLimit,
                "more names are asked for than are shown, since most are filtered away")
