@@ -251,6 +251,14 @@ enum ClaudeMultiAccountTests {
                         keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home),
                         logins: [accounts[1].id: .init(identity: other, observed: 0)]).isEmpty,
                      "an older sighting of the folder's login cannot hide limits a newer check read")
+        let max = AgentPlan(name: "Max", monthlyPrice: 100)
+        var signedOut = state
+        signedOut.identityObserved = nil
+        let unread = signedOut.shownPlan(fallback: max)
+        _ = signedOut.adopt(nil, observed: ProcessInfo.processInfo.systemUptime)
+        signedOut.plan = nil
+        suite.expect(unread == max && signedOut.shownPlan(fallback: max) == nil,
+                     "a card shows the usage reader's plan only until its profile is read, and no plan after a sign-out")
         var relinked = state
         relinked.folder = "/elsewhere"
         suite.expect(ClaudeProfileLimitsState.readings(primary: nil, limits: nil, additional: [relinked],
@@ -1057,7 +1065,8 @@ enum ClaudeMultiAccountTests {
             }
             let limits = AgentLimits(provider: .claude, windows: [.init(id: "claude.fh", kind: .session,
                 minutes: 300, scope: nil, usedPercent: 30, resetsAt: Date().addingTimeInterval(300))], observedAt: Date(), source: .account)
-            return .init(metadata: .init(identity: login(next.metadata), observed: next.observed),
+            return .init(metadata: .init(identity: login(next.metadata), plan: AgentPlan(name: "Max", monthlyPrice: 100),
+                                         observed: next.observed),
                          result: switched || fails ? .failure(.unreachable) : .success(.init(limits: limits, identity: login(next.cli))),
                          switched: switched)
         }

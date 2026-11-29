@@ -29,6 +29,12 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
         var plan: AgentPlan? = nil
     }
 
+    /// The plan to show: this service's once it has read the profile, even
+    /// none after a sign-out, and `fallback` only before that.
+    func shownPlan(fallback: AgentPlan?) -> AgentPlan? {
+        identityObserved == nil ? fallback : plan
+    }
+
     /// Whether a profile reading taken at `observed` is at least as new as
     /// the login shown.
     func accepts(_ observed: TimeInterval) -> Bool {

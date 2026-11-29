@@ -199,7 +199,8 @@ struct NotchAgentsView: View {
             }
             let state = claudeLimits.states.first { $0.id == id }
             return NotchAgentAccount(name: name, limits: AgentClaudeServer.current(state?.limits, now: now),
-                plan: state?.plan?.name ?? usage.snapshot.claudePlans[id]?.name, checking: state?.checking ?? false,
+                plan: (state?.shownPlan(fallback: usage.snapshot.claudePlans[id]) ?? usage.snapshot.claudePlans[id])?.name,
+                checking: state?.checking ?? false,
                 failure: state?.failure.map(text.claudeCode), refreshHint: strings.refreshHint,
                 checkLabel: strings.check) { claudeLimits.refresh(id: id, force: true) }
         }
