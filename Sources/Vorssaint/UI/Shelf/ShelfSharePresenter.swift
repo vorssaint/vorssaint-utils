@@ -3,11 +3,6 @@
 
 import AppKit
 
-extension Notification.Name {
-    /// An AirDrop send chosen from a share menu has sent or was cancelled.
-    static let shelfAirDropDidFinish = Notification.Name("VorssaintShelfAirDropDidFinish")
-}
-
 /// Opens the system share sheet for shelf files, from the tile menu and from
 /// the panel's own button. It holds the picker while the sheet is up, brings
 /// the app forward only once a target has actually been chosen (the shelf
@@ -48,10 +43,10 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
         completion?(service != nil)
     }
 
-    /// Gives an AirDrop send chosen in the island its own delegate, so it
-    /// reports when it has sent or was cancelled. Every other service, and
-    /// AirDrop chosen anywhere else, keeps the system's own delegate and
-    /// behaves as it did before.
+    /// Gives an AirDrop send chosen on the island's Files page its own
+    /// delegate, so it reports when it has sent or was cancelled. Every other
+    /// service, and AirDrop chosen anywhere else, gets no delegate from here,
+    /// as before.
     func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker,
                               delegateFor sharingService: NSSharingService) -> NSSharingServiceDelegate? {
         guard Self.isAirDrop(sharingService) else { return nil }
@@ -69,26 +64,5 @@ final class ShelfSharePresenter: NSObject, NSSharingServicePickerDelegate {
         self.picker = picker
         completion = nil
         return picker
-    }
-}
-
-/// One AirDrop send's delegate. AirDrop reports through a different service
-/// instance than the menu chose, so the report is matched to this send
-/// rather than to the service. `ShelfShareSends` keeps it alive, since the
-/// service holds it weakly and the presenter can go away with its tile.
-private final class ShelfAirDropSend: ShelfShareSend, NSSharingServiceDelegate {
-    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
-        finish()
-    }
-
-    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
-        finish()
-    }
-
-    /// A send already forgot, because the Files page that opened it went
-    /// away, ends without closing a later page.
-    private func finish() {
-        guard ShelfShareSends.shared.finish(self) else { return }
-        NotificationCenter.default.post(name: .shelfAirDropDidFinish, object: nil)
     }
 }

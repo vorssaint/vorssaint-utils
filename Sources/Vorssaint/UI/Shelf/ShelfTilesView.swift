@@ -170,8 +170,9 @@ struct ShelfTilesView: NSViewRepresentable {
         let tile = Self.tileSize
         let inset = Self.inset
         let spacing = Self.spacing
-        // The document remembers its flow, so a rebuild started by a tile
-        // after a merge lays out the same way SwiftUI did.
+        // The document remembers its flow and share origin, so a rebuild
+        // started by a tile after a merge lays out and shares the same way
+        // SwiftUI did.
         let sideways = (document as? FlippedView)?.sideways == true
         let shareOrigin = (document as? FlippedView)?.shareOrigin ?? .elsewhere
         let contentWidth = max(scroll.contentSize.width, 276)
@@ -356,10 +357,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var pinBadge: NSImageView?
     private var expandButton: NSButton?
     private let sharePresenter: ShelfSharePresenter
+    /// One presenter per origin, outliving every tile: the open share sheet
+    /// holds its delegate weakly, and tiles are rebuilt while it is up, as when
+    /// a file lands on the shelf. Only one sheet is open at a time.
+    private static let islandSharePresenter = ShelfSharePresenter(origin: .island)
+    private static let shelfSharePresenter = ShelfSharePresenter()
 
     init(item: ShelfService.Item, isSelected: Bool, isExpanded: Bool, isPinned: Bool,
          shareOrigin: ShelfShareOrigin = .elsewhere) {
-        sharePresenter = ShelfSharePresenter(origin: shareOrigin)
+        sharePresenter = shareOrigin == .island ? Self.islandSharePresenter : Self.shelfSharePresenter
         self.item = item
         self.isSelected = isSelected
         self.isExpanded = isExpanded

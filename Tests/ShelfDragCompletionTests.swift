@@ -50,8 +50,10 @@ enum ShelfDragCompletionContract {
         var draggingItems: [NSDraggingItem] = []
         var replacementsAtStart = -1
         var sessionStarts = 0
+        let shareOrigin: ShelfShareOrigin
         init(item: Service.Item, isSelected: Bool, isExpanded: Bool, isPinned: Bool,
              shareOrigin: ShelfShareOrigin = .elsewhere) {
+            self.shareOrigin = shareOrigin
             self.item = item
             self.isSelected = isSelected
             self.isExpanded = isExpanded
@@ -213,6 +215,22 @@ enum ShelfDragCompletionTests {
             service.completeInternalDrag(dropAccepted: true)
             suite.expect(notch.closures == 0 && service.floatingClosures == 0,
                    "an old drag cannot close a different destination or a replacement notch window")
+        }
+        // The island's tiles share as the island; the standalone shelf's do not.
+        for origin in [ShelfShareOrigin.island, .elsewhere] {
+            Context.reset()
+            let window = Context.window()
+            let scroll = NSScrollView(frame: window.frame)
+            let document = Context.ShelfTilesView.FlippedView()
+            document.shareOrigin = origin
+            window.contentView = scroll
+            scroll.documentView = document
+            defer { window.contentView = nil }
+            Context.ShelfTilesView.rebuildTiles(scroll: scroll, items: Context.dragItems([UUID()]), selection: [],
+                                                expandedBatches: [], pinnedIDs: [])
+            let tile = document.subviews.first as? Context.Tile
+            suite.expect(tile?.shareOrigin == origin,
+                         "a rebuilt tile shares with its strip's origin (\(origin)), so the island's right-click menu holds the island")
         }
         fileDragProtection(suite)
     }

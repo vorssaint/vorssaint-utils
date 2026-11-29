@@ -1876,7 +1876,7 @@ def main():
           + declaration(notch, "    private var keepsSurfaceOnClick: Bool {").replace("    private ", "    ", 1)
           + declaration(notch, "    private func airDropDidFinish()").replace("    private ", "    ", 1)
           + declaration(notch, "    private var showsFilesPage: Bool {").replace("    private ", "    ", 1)
-          + declaration(notch, "    private func forgetShareSendsOffFilesPage()").replace("    private ", "    ", 1)
+          + declaration(notch, "    private func syncShareSendsWithFilesPage()").replace("    private ", "    ", 1)
           + "}\n}\n")
     write("NotchScreenRefresh.swift", "import Foundation\n\nextension NotchScreenRefreshContract {\nfinal class Service: State {\n"
           + declaration(notch, "    private func schedulePreferenceSync()").replace("private func", "func", 1)

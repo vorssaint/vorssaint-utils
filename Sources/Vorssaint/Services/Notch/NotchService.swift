@@ -122,7 +122,7 @@ final class NotchService: ObservableObject {
 
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
-    @Published private(set) var expanded = false { didSet { forgetShareSendsOffFilesPage() } }
+    @Published private(set) var expanded = false { didSet { syncShareSendsWithFilesPage() } }
     @Published private(set) var showsKeyboardFocus = false
     /// True when macOS refused the island's own shortcut, so Settings can say so.
     @Published private(set) var shortcutRegistrationFailed = false
@@ -132,14 +132,14 @@ final class NotchService: ObservableObject {
     weak var directMediaDropWorkspace: MediaWorkspaceSelection?
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
-    @Published private(set) var selectedMetric: MetricDetailKind? { didSet { forgetShareSendsOffFilesPage() } }
+    @Published private(set) var selectedMetric: MetricDetailKind? { didSet { syncShareSendsWithFilesPage() } }
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
     @Published var pinned = false
-    @Published private(set) var selected: NotchModule = .controls { didSet { forgetShareSendsOffFilesPage() } }
-    @Published private(set) var showingAppPanel = false { didSet { forgetShareSendsOffFilesPage() } }
-    @Published private(set) var showingSections = false { didSet { forgetShareSendsOffFilesPage() } }
+    @Published private(set) var selected: NotchModule = .controls { didSet { syncShareSendsWithFilesPage() } }
+    @Published private(set) var showingAppPanel = false { didSet { syncShareSendsWithFilesPage() } }
+    @Published private(set) var showingSections = false { didSet { syncShareSendsWithFilesPage() } }
     @Published private(set) var sectionQuery = ""
     @Published var highlightedSection: NotchModule? { didSet { revealHighlightedSection() } }
     /// The gallery's first visible row; the rows above it have stepped away.
@@ -438,7 +438,7 @@ final class NotchService: ObservableObject {
         return false
     }
     /// The Command Bar open inside the island, in place of its pages.
-    @Published private(set) var showingCommandBar = false { didSet { forgetShareSendsOffFilesPage() } }
+    @Published private(set) var showingCommandBar = false { didSet { syncShareSendsWithFilesPage() } }
     @Published private var commandBarHeight: CGFloat?
     /// The bar's height as SwiftUI measured it, until the next turn of the main loop.
     private var measuredCommandBarHeight: CGFloat?
@@ -4049,15 +4049,13 @@ final class NotchService: ObservableObject {
             && !showingAppPanel && selectedMetric == nil
     }
 
-    /// A send belongs to the Files page that opened its picker. Once that page
-    /// is gone, by any close (Escape, the notch, capture controls, the island
-    /// stopping) or by anything taking its place (another page, the gallery,
-    /// the command bar, an app panel, a metric), its unfinished sends are
-    /// forgotten: a service that never reports back cannot hold a later page,
-    /// and a send that finishes later cannot close it.
-    private func forgetShareSendsOffFilesPage() {
-        guard !showsFilesPage else { return }
-        ShelfShareSends.shared.forgetAll()
+    /// A send belongs to the Files page that opened its picker. Every property
+    /// that decides whether that page is on screen reports here, so the sends
+    /// know at once when it goes away, by any close (Escape, the notch,
+    /// capture controls, the island stopping) or by anything taking its place
+    /// (another page, the gallery, the command bar, an app panel, a metric).
+    private func syncShareSendsWithFilesPage() {
+        ShelfShareSends.shared.filesPageShowing = showsFilesPage
     }
 
     /// A screenshot preview closes through its controller, which keeps it

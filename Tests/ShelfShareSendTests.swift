@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
 
 /// The AirDrop sends that keep the island open while AirDrop's window is up (#2563).
 enum ShelfShareSendTests {
     /// The rest of the island state `airDropDidFinish` reads. The page's own
     /// properties (`expanded`, `selected`, `showingSections`, `showingCommandBar`,
-    /// `showingAppPanel`, `selectedMetric`), `showsFilesPage` and the
-    /// `keepsSurfaceOnClick` hold are the island's, observers included.
+    /// `showingAppPanel`, `selectedMetric`) with their observers, `showsFilesPage`,
+    /// `syncShareSendsWithFilesPage` and the `keepsSurfaceOnClick` hold are the island's.
     class State {
         var pinned = false, trackingMenu = false, fileInteractionActive = false
         var panel: Panel? = Panel()
@@ -35,81 +35,109 @@ enum ShelfShareSendTests {
     }
 
     static func run(_ suite: TestSuite) {
-        // The island's Share button and its tiles' right-click menu both start island sends.
-        do {
+        /// A list of sends on its own, with its Files page up.
+        func sends() -> ShelfShareSends {
             let sends = ShelfShareSends()
-            let button = ShelfShareSend(origin: .island)
-            let menu = ShelfShareSend(origin: .island)
-            suite.expect(sends.begin(button) && sends.holdsIsland,
-                         "an AirDrop send from the island's Share button holds the island open")
-            suite.expect(sends.begin(menu), "a send from a tile's right-click menu in the island is kept too")
-            suite.expect(!sends.finish(button) && sends.holdsIsland,
+            sends.filesPageShowing = true
+            return sends
+        }
+
+        // The list of sends on its own.
+        do {
+            let list = sends()
+            let first = ShelfAirDropSend(origin: .island)
+            let second = ShelfAirDropSend(origin: .island)
+            suite.expect(list.begin(first) && list.holdsIsland, "an island send is kept and holds the island")
+            suite.expect(list.begin(second), "a second island send is kept too")
+            suite.expect(!list.begin(second) && list.active.count == 2, "the same send is kept once")
+            suite.expect(!list.finish(first) && list.holdsIsland,
                          "one of two sends ending leaves the island held for the other")
-            suite.expect(sends.finish(menu) && !sends.holdsIsland,
+            suite.expect(list.finish(second) && !list.holdsIsland,
                          "the last island send ending lets the island close")
-            suite.expect(!sends.finish(menu), "a send that already reported does not close the island twice")
+            suite.expect(!list.finish(second), "a send that already reported does not close the island twice")
         }
-
-        // The standalone shelf, the screenshot editor and the screenshot preview.
         do {
-            let sends = ShelfShareSends()
-            let outside = ShelfShareSend(origin: .elsewhere)
-            suite.expect(!sends.begin(outside) && !sends.holdsIsland,
-                         "a send started outside the island does not hold it open")
-            suite.expect(!sends.finish(outside), "a send started outside the island never closes it")
-            let island = ShelfShareSend(origin: .island)
-            sends.begin(island)
-            suite.expect(!sends.finish(outside) && sends.holdsIsland,
-                         "a send from outside ending leaves an island send running")
+            let list = sends()
+            let outside = ShelfAirDropSend(origin: .elsewhere)
+            suite.expect(!list.begin(outside) && !list.holdsIsland,
+                         "a send from outside the island is not kept and does not hold it")
+            suite.expect(!list.finish(outside), "a send from outside the island never closes it")
         }
-
-        // A late report after the island was closed and opened again.
         do {
-            let sends = ShelfShareSends()
-            let first = ShelfShareSend(origin: .island)
-            sends.begin(first)
-            sends.forgetAll()
-            suite.expect(!sends.holdsIsland, "forgetting the island's sends leaves none holding it")
-            let second = ShelfShareSend(origin: .island)
-            sends.begin(second)
-            suite.expect(!sends.finish(first) && sends.holdsIsland,
+            let list = sends()
+            let first = ShelfAirDropSend(origin: .island)
+            list.begin(first)
+            list.filesPageShowing = false
+            suite.expect(!list.holdsIsland, "the Files page going away forgets its sends")
+            suite.expect(!list.begin(ShelfAirDropSend(origin: .island)),
+                         "AirDrop chosen once the Files page is gone is not kept, so it can't hold a later page")
+            list.filesPageShowing = true
+            let second = ShelfAirDropSend(origin: .island)
+            list.begin(second)
+            suite.expect(!list.finish(first) && list.holdsIsland,
                          "a forgotten send reporting late leaves the newer send running")
-            suite.expect(!sends.finish(first), "a forgotten send reporting late does not close the reopened island")
-            suite.expect(sends.finish(second), "the newer send still closes the island when it ends")
+            suite.expect(list.finish(second), "the newer send still reports as the last one when it ends")
         }
-
-        // Only the list of sends is tested here: nothing else keeps a send
-        // alive once its presenter has gone with a rebuilt tile, since the
-        // sharing service holds the send's delegate only weakly.
         do {
-            let sends = ShelfShareSends()
-            weak var running: ShelfShareSend?
+            let list = sends()
+            weak var running: ShelfAirDropSend?
             do {
-                let send = ShelfShareSend(origin: .island)
+                let send = ShelfAirDropSend(origin: .island)
                 running = send
-                sends.begin(send)
+                list.begin(send)
             }
-            suite.expect(running != nil,
-                         "a kept send stays alive with nothing else holding it")
+            suite.expect(running != nil, "a kept send stays alive with nothing else holding it")
             if let running {
-                suite.expect(sends.finish(running), "a send nothing else holds still closes the island when it ends")
+                suite.expect(list.finish(running), "a send nothing else holds still reports as the last one when it ends")
             }
             suite.expect(running == nil, "a send is let go once it has reported")
         }
 
-        do {
-            let sends = ShelfShareSends()
-            let send = ShelfShareSend(origin: .island)
-            suite.expect(sends.begin(send) && !sends.begin(send) && sends.active.count == 1,
-                         "the same send is kept once")
-        }
-
-        /// The island open on its Files page, as it is when a send starts there.
+        // The island, with its real page properties, observers and click hold.
+        let shared = ShelfShareSends.shared
+        defer { shared.filesPageShowing = false }
+        /// The island open on its Files page, with no send running.
         func filesPage() -> Service {
+            shared.filesPageShowing = false
             let service = Service()
             service.expanded = true
             service.selected = .files
             return service
+        }
+
+        // The hold itself: a click outside while a send runs.
+        do {
+            let island = filesPage()
+            suite.expect(!island.keepsSurfaceOnClick, "a Files page with no send running closes on a click away")
+            shared.begin(ShelfAirDropSend(origin: .island))
+            suite.expect(island.keepsSurfaceOnClick,
+                         "a click outside the Files page while its AirDrop send runs does not close the island")
+            island.showingCommandBar = true
+            suite.expect(!island.keepsSurfaceOnClick && !shared.holdsIsland,
+                         "the command bar opened over Files forgets the send and is not held by it")
+        }
+
+        // The presenter's own choice of delegate, from the real share services.
+        do {
+            _ = filesPage()
+            let picker = NSSharingServicePicker(items: [URL(fileURLWithPath: NSTemporaryDirectory())])
+            if let airDrop = NSSharingService(named: .sendViaAirDrop), let mail = NSSharingService(named: .composeEmail) {
+                var presenter: ShelfSharePresenter? = ShelfSharePresenter(origin: .island)
+                suite.expect(presenter?.sharingServicePicker(picker, delegateFor: mail) == nil && !shared.holdsIsland,
+                             "Mail chosen in the island gets no delegate and does not hold it")
+                suite.expect(ShelfSharePresenter().sharingServicePicker(picker, delegateFor: airDrop) == nil
+                             && !shared.holdsIsland,
+                             "AirDrop chosen outside the island gets no delegate and does not hold it")
+                weak var send = presenter?.sharingServicePicker(picker, delegateFor: airDrop) as? ShelfAirDropSend
+                suite.expect(send != nil && shared.holdsIsland, "AirDrop chosen on the island's Files page holds it")
+                presenter = nil
+                suite.expect(send != nil && shared.holdsIsland,
+                             "the send outlives its presenter, as when its tile is replaced mid-send")
+                send?.sharingService(airDrop, didShareItems: [])
+                suite.expect(!shared.holdsIsland && send == nil, "the send ends and is let go once it has reported")
+            } else {
+                suite.expect(false, "macOS provides the AirDrop and Mail share services")
+            }
         }
 
         // The island when a send has reported back.
@@ -144,48 +172,67 @@ enum ShelfShareSendTests {
         suite.expect(finished { $0.expanded = false }.collapses == 0,
                      "a finished send does nothing to a closed island")
 
+        // Through the sends' own delegate callbacks: a send left by a closed page
+        // reports late, after the page was opened again and started a second
+        // send. The island hears only the notification the real delegate posts.
+        do {
+            let island = filesPage()
+            let observer = NotificationCenter.default.addObserver(
+                forName: .shelfAirDropDidFinish, object: nil, queue: nil) { _ in island.airDropDidFinish() }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            let service = NSSharingService(title: "AirDrop", image: NSImage(), alternateImage: nil) {}
+            func reopen() {
+                island.expanded = false
+                island.expanded = true
+                island.selected = .files
+            }
+            let first = ShelfAirDropSend(origin: .island)
+            shared.begin(first)
+            reopen()
+            let second = ShelfAirDropSend(origin: .island)
+            shared.begin(second)
+            first.sharingService(service, didShareItems: [])
+            suite.expect(shared.holdsIsland && island.collapses == 0,
+                         "a send from before the island closed reports late without ending the reopened page's send or closing it")
+            second.sharingService(service, didFailToShareItems: [], error: CocoaError(.userCancelled))
+            suite.expect(!shared.holdsIsland && island.collapses == 1,
+                         "the reopened page's own send closes it when it is cancelled")
+            second.sharingService(service, didShareItems: [])
+            suite.expect(island.collapses == 1, "a send that already reported does not close the island again")
+
+            let third = ShelfAirDropSend(origin: .island)
+            shared.begin(third)
+            third.sharingService(service, didShareItems: [])
+            suite.expect(!shared.holdsIsland && island.collapses == 2, "a send closes its Files page when it is sent")
+
+            // Nothing of its own running: a late report must not close the reopened page.
+            let stale = ShelfAirDropSend(origin: .island)
+            shared.begin(stale)
+            reopen()
+            stale.sharingService(service, didShareItems: [])
+            suite.expect(island.collapses == 2,
+                         "a send from before the island closed does not close the reopened Files page when it reports")
+        }
+
         // A send belongs to the Files page that opened its picker. Only the
-        // page's property changes run here; nothing calls the forgetting directly.
-        let shared = ShelfShareSends.shared
-        defer { shared.forgetAll() }
+        // page's property changes run here; nothing tells the sends directly.
         func pageChanged(_ change: (Service) -> Void) -> Bool {
-            shared.forgetAll()
             let service = filesPage()
-            shared.begin(ShelfShareSend(origin: .island))
+            shared.begin(ShelfAirDropSend(origin: .island))
             change(service)
             return shared.holdsIsland
         }
-        // The review's scenario end to end: a send left by a closed page reports
-        // late, after the page was opened again and started a second send.
-        do {
-            shared.forgetAll()
-            let island = filesPage()
-            let first = ShelfShareSend(origin: .island)
-            shared.begin(first)
-            island.expanded = false
-            island.expanded = true
-            island.selected = .files
-            let second = ShelfShareSend(origin: .island)
-            shared.begin(second)
-            if shared.finish(first) { island.airDropDidFinish() }
-            suite.expect(shared.holdsIsland && island.collapses == 0,
-                         "a send from before the island closed reports late without ending the reopened page's send or closing it")
-            if shared.finish(second) { island.airDropDidFinish() }
-            suite.expect(!shared.holdsIsland && island.collapses == 1,
-                         "the reopened page's own send still closes it when it ends")
-        }
-
         suite.expect(pageChanged { _ in }, "a send stays while the Files page that opened it is up")
         suite.expect(pageChanged { $0.expanded = true; $0.selected = .files },
                      "the Files page opened again over itself keeps its send")
         suite.expect(!pageChanged { $0.expanded = false },
-                     "closing the island by any route forgets its send, so a later Files page is not held")
+                     "closing the island, which clears `expanded` on every route, forgets its send")
         suite.expect(!pageChanged { $0.selected = .calendar },
                      "moving to another page forgets the Files page's send")
         suite.expect(!pageChanged { $0.showingSections = true },
                      "opening the page gallery forgets the Files page's send")
         suite.expect(!pageChanged { $0.showingCommandBar = true },
-                     "opening the command bar over Files forgets its send, so the bar is not held")
+                     "opening the command bar over Files forgets its send")
         suite.expect(!pageChanged { $0.showingAppPanel = true },
                      "opening an app panel over Files forgets its send")
         suite.expect(!pageChanged { $0.selectedMetric = .cpu },
