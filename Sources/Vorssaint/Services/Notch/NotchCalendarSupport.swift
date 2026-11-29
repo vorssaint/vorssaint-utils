@@ -360,7 +360,8 @@ enum NotchCalendarSupport {
     static let stripClockSpacing: CGFloat = 4
     static let stripJoinSpacing: CGFloat = 6
 
-    /// Hosts and schemes that open a Teams, Zoom or Google Meet call.
+    /// Provider hosts that may hold a call. The path still has to look like a
+    /// join: a Zoom pricing page shares the host and must not become Join.
     private static let meetingHostSuffixes = [
         "zoom.us", "zoom.com", "zoomgov.com",
         "teams.microsoft.com", "teams.live.com", "teams.office.com",
@@ -374,6 +375,8 @@ enum NotchCalendarSupport {
         ("aka.ms", "/jointeamsmeeting"),
         ("aka.ms", "/teams"),
     ]
+    /// Zoom call paths. Marketing pages like /pricing share the host.
+    private static let zoomCallPathPrefixes = ["/j/", "/w/", "/s/", "/my/", "/wc/"]
     private static let linkDetector = try? NSDataDetector(
         types: NSTextCheckingResult.CheckingType.link.rawValue)
     private static let hrefDetector = try? NSRegularExpression(
@@ -393,9 +396,34 @@ enum NotchCalendarSupport {
     static func isMeetingURL(_ url: URL) -> Bool {
         if let scheme = url.scheme?.lowercased(), meetingSchemes.contains(scheme) { return true }
         guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        if meetingHostSuffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return true }
         let path = url.path.lowercased()
-        return meetingPathHosts.contains { host == $0.host && path.hasPrefix($0.pathPrefix) }
+        if meetingPathHosts.contains(where: { host == $0.host && path.hasPrefix($0.pathPrefix) }) {
+            return true
+        }
+        guard meetingHostSuffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else {
+            return false
+        }
+        return isMeetingCallPath(host: host, path: path)
+    }
+
+    /// Marketing and account pages share the provider host; only these paths
+    /// open a call, so a Zoom pricing URL never wins over a join link in notes.
+    private static func isMeetingCallPath(host: String, path: String) -> Bool {
+        if host == "zoom.us" || host.hasSuffix(".zoom.us")
+            || host == "zoom.com" || host.hasSuffix(".zoom.com")
+            || host == "zoomgov.com" || host.hasSuffix(".zoomgov.com") {
+            return zoomCallPathPrefixes.contains { path.hasPrefix($0) }
+        }
+        if host == "teams.microsoft.com" || host.hasSuffix(".teams.microsoft.com")
+            || host == "teams.live.com" || host.hasSuffix(".teams.live.com")
+            || host == "teams.office.com" || host.hasSuffix(".teams.office.com") {
+            return path.hasPrefix("/l/meetup-join") || path.hasPrefix("/meet/")
+                || path.contains("/meetup-join/")
+        }
+        if host == "meet.google.com" || host.hasSuffix(".meet.google.com") {
+            return !path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
+        }
+        return false
     }
 
     static func firstMeetingURL(in text: String) -> URL? {

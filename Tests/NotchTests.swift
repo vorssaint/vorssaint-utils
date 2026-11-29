@@ -3802,19 +3802,26 @@ enum NotchTests {
         let maps = URL(string: "https://maps.google.com/?q=office")!
         let officeTeams = URL(string: "https://teams.office.com/l/meetup-join/19%3ameeting")!
         let akaTeams = URL(string: "https://aka.ms/JoinTeamsMeeting")!
+        let zoomPricing = URL(string: "https://zoom.us/pricing")!
         suite.expect(NotchCalendarSupport.isMeetingURL(zoom)
                      && NotchCalendarSupport.isMeetingURL(teams)
                      && NotchCalendarSupport.isMeetingURL(meet)
                      && NotchCalendarSupport.isMeetingURL(officeTeams)
                      && NotchCalendarSupport.isMeetingURL(akaTeams)
+                     && NotchCalendarSupport.isMeetingURL(URL(string: "https://zoom.us/wc/join/123456789")!)
                      && !NotchCalendarSupport.isMeetingURL(maps)
+                     && !NotchCalendarSupport.isMeetingURL(zoomPricing)
+                     && !NotchCalendarSupport.isMeetingURL(URL(string: "https://teams.microsoft.com/")!)
+                     && !NotchCalendarSupport.isMeetingURL(URL(string: "https://meet.google.com/")!)
                      && !NotchCalendarSupport.isMeetingURL(URL(string: "https://aka.ms/something-else")!)
                      && NotchCalendarSupport.isMeetingURL(URL(string: "zoommtg://zoom.us/join?confno=1")!),
-                     "Join recognizes Teams, Zoom and Google Meet links, not ordinary web pages")
+                     "Join recognizes Teams, Zoom and Google Meet call paths, not marketing pages")
         suite.expect(NotchCalendarSupport.meetingURL(url: maps, location: "Zoom", notes: "Join \(zoom.absoluteString)") == zoom
                      && NotchCalendarSupport.meetingURL(url: nil, location: teams.absoluteString, notes: nil) == teams
                      && NotchCalendarSupport.meetingURL(url: meet, location: "", notes: nil) == meet
                      && NotchCalendarSupport.meetingURL(url: maps, location: "Conference Room", notes: "Agenda") == nil
+                     && NotchCalendarSupport.meetingURL(url: zoomPricing, location: "",
+                                                        notes: "Join \(zoom.absoluteString)") == zoom
                      && NotchCalendarSupport.meetingURL(
                         url: nil, location: "Microsoft Teams Meeting",
                         notes: #"<a href="\#(teams.absoluteString)">Click here to join the meeting</a>"#) == teams
