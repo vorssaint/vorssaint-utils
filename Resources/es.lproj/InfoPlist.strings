@@ -22,3 +22,6 @@
 "NSNetworkVolumesUsageDescription" = "Vorssaint organiza las descargas confirmadas de WhatsApp en una carpeta de destino que tú eliges expresamente. Limpieza también busca capturas olvidadas si guardas tus capturas aquí.";
 "NSRemovableVolumesUsageDescription" = "Vorssaint organiza las descargas confirmadas de WhatsApp en una carpeta de destino que tú eliges expresamente. Limpieza también busca capturas olvidadas si guardas tus capturas aquí.";
 "NSCalendarsFullAccessUsageDescription" = "Muestra tus próximas citas en la parte superior de la pantalla. Los eventos del calendario se quedan en este Mac.";
+
+/* macOS Location permission prompt. */
+"NSLocationUsageDescription" = "Vorssaint usa tu ubicación para mostrar el tiempo donde estás cuando eliges la opción de ubicación actual. El punto se envía a Apple para nombrar el lugar y a los servicios meteorológicos que actives, y nunca se guarda fuera de tu Mac.";

@@ -22,3 +22,6 @@
 "NSNetworkVolumesUsageDescription" = "Vorssaint usporadúva potvrdené stiahnuté súbory z WhatsAppu do cieľového priečinka, ktorý výslovne vyberiete. Čistenie tiež hľadá zabudnuté snímky obrazovky, ak ich sem ukladáte.";
 "NSRemovableVolumesUsageDescription" = "Vorssaint usporadúva potvrdené stiahnuté súbory z WhatsAppu do cieľového priečinka, ktorý výslovne vyberiete. Čistenie tiež hľadá zabudnuté snímky obrazovky, ak ich sem ukladáte.";
 "NSCalendarsFullAccessUsageDescription" = "Zobrazte svoje nadchádzajúce udalosti v hornej časti obrazovky. Udalosti kalendára ostávajú na tomto Macu.";
+
+/* macOS Location permission prompt. */
+"NSLocationUsageDescription" = "Vorssaint používa vašu polohu na zobrazenie počasia tam, kde sa nachádzate, keď zvolíte možnosť aktuálnej polohy. Bod sa odošle spoločnosti Apple na pomenovanie miesta a povoleným poveternostným službám a nikdy sa neukladá mimo vášho Macu.";

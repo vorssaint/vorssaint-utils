@@ -93,7 +93,7 @@ The optional notch calendar asks for access when you press its permission button
 
 ## Location
 
-The optional weather forecast asks for location access only when you press the button that uses where this Mac is, and the prompt names the weather feature. A city you type needs no permission. A measured position stays on this Mac, is left out of settings exports, and reaches only the forecast providers described in the [privacy guide](PRIVACY.md). If access is refused, typing a city still works and only the current-location option stays off.
+The optional weather forecast asks for location access only when you press the button that uses where this Mac is, and the prompt names the weather feature. A city you type needs no permission. A measured position stays on this Mac and is left out of settings exports, but it does leave the Mac: Apple's reverse geocoder turns it into a city name, and the forecast providers receive the point, as described in the [privacy guide](PRIVACY.md). If access is refused, typing a city still works and only the current-location option stays off.
 
 ## Bluetooth
 

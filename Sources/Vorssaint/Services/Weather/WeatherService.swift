@@ -13,8 +13,10 @@ import Foundation
 /// `useCurrentLocation()` is called, so no permission prompt appears just
 /// because the feature is installed.
 ///
-/// The chosen point reaches Open-Meteo (forecast and air quality) and the
-/// National Weather Service (alerts, United States only) as latitude and
+/// A current location is named through Apple's reverse geocoder first; the
+/// measured point reaches no weather service until that reply names it.
+/// The chosen point then reaches Open-Meteo (forecast and air quality) and
+/// the National Weather Service (alerts, United States only) as latitude and
 /// longitude. RainViewer receives no coordinates: the radar sheet asks only
 /// for the tiles covering the area on screen, which still locates roughly
 /// what was viewed. A manual city is portable preference; a measured current
