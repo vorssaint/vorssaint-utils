@@ -144,7 +144,7 @@ enum MixerUniversalRoutingContract {
         defer { mixer.volumes = [:] }
 
         func discover(_ objects: [AudioObjectID]) -> [MixerApp] {
-            let request = Mixer.RefreshRequest(savedVolumes: mixer.savedVolumes())
+            let request = Mixer.RefreshRequest(savedVolumes: mixer.savedVolumes(), savedOutputs: mixer.savedRoutes)
             return mixer.applyingCurrentVolumes(to: Mixer.processRows(
                 for: objects, request: request, availableUIDs: ["speakers"], defaultUID: "speakers"))
         }
@@ -174,15 +174,53 @@ enum MixerUniversalRoutingContract {
                      && refreshed.first { $0.id == phoneID }?.audioObjects == [109]
                      && refreshed.first { $0.id == tabletID }?.playbackVolume == 0.25,
                      "a simulator retains its own mute across process replacement without affecting its neighbor")
-        suite.expect(discover([106]).first?.playbackVolume == 0.5,
-                     "a simulator can be adjusted independently when Device Hub is absent")
+        mixer.setVolume(0, for: hub)
+        mixer.apps = discover([106])
+        guard let closedHub = mixer.apps.first(where: { $0.id == hubID }),
+              let playingTablet = mixer.apps.first(where: { $0.id == tabletID }) else {
+            suite.expect(false, "quitting Device Hub during playback leaves its master slider available")
+            return
+        }
+        suite.expect(closedHub.audioObjects.isEmpty && closedHub.volume == 0
+                     && playingTablet.isPlaying && playingTablet.volume == 0.5
+                     && playingTablet.playbackGain == 0 && mixer.appNeedsEngine(playingTablet),
+                     "quitting Device Hub keeps an active simulator muted without changing its own volume")
+
         Mixer.NSRunningApplication.deviceHubRunning = true
         defer { Mixer.NSRunningApplication.deviceHubRunning = false }
-        let hubWithoutAudioConnection = discover([106])
-        suite.expect(hubWithoutAudioConnection.first { $0.id == hubID }?.audioObjects == []
-                     && hubWithoutAudioConnection.first { $0.id == tabletID }?.playbackVolume == 0.25,
-                     "Device Hub remains a master slider with no audio connection of its own")
-        mixer.volumes = [:]
+        mixer.apps = discover([106])
+        guard let reopenedHub = mixer.apps.first(where: { $0.id == hubID }) else {
+            suite.expect(false, "reopening Device Hub retains the master slider")
+            return
+        }
+        suite.expect(reopenedHub.audioObjects.isEmpty && !reopenedHub.canChooseOutput && reopenedHub.volume == 0
+                     && mixer.apps.first { $0.id == tabletID }?.playbackGain == 0,
+                     "reopening Device Hub during playback keeps the simulator muted")
+
+        mixer.setOutputDeviceUID("airpods", for: reopenedHub)
+        suite.expect(mixer.savedRoutes[hubID] == nil,
+                     "a master-only Device Hub row cannot save an ineffective output route")
+        mixer.setOutputDeviceUID("airpods", for: playingTablet)
+        suite.expect(mixer.savedRoutes[tabletID] == "airpods",
+                     "a simulator still has its own output route")
+        mixer.apps = discover([102, 106])
+        guard let hubWithAudio = mixer.apps.first(where: { $0.id == hubID }) else {
+            suite.expect(false, "Device Hub with its own stream has a row")
+            return
+        }
+        mixer.setOutputDeviceUID("airpods", for: hubWithAudio)
+        suite.expect(mixer.savedRoutes[hubID] == "airpods",
+                     "Device Hub can pick an output when its own audio objects are present")
+
+        mixer.apps = discover([106])
+        suite.expect(mixer.apps.first { $0.id == hubID }?.selectedOutputDeviceUID == nil,
+                     "a saved route for Device Hub stays out of its master-only row")
+        mixer.setOutputDeviceUID("speakers", for: hubWithAudio)
+        suite.expect(mixer.savedRoutes[hubID] == "airpods",
+                     "an open output menu cannot change the saved route after Device Hub loses its audio objects")
+        mixer.setVolume(1, for: reopenedHub)
+        suite.expect(mixer.apps.first { $0.id == tabletID }?.playbackVolume == 0.5,
+                     "restoring the master to unity restores the simulator's own gain")
         mixer.apps = discover([106])
         if let idleHub = mixer.apps.first(where: { $0.id == hubID }) {
             suite.expect(!idleHub.isPlaying && idleHub.volume == 1
@@ -456,7 +494,7 @@ extension MixerUniversalRoutingContract.Mixer {
         let ownPid: pid_t = 1
         let callAppVolumeEnabled = Set<String>()
         let hiddenRowIDs = Set<String>()
-        let savedOutputs: [String: String] = [:]
+        var savedOutputs: [String: String] = [:]
         let sessionRoutes: [String: String] = [:]
         let sessionVolumes: [String: Double] = [:]
     }

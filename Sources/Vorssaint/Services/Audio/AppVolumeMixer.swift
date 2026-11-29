@@ -54,6 +54,8 @@ struct MixerApp: Identifiable, Equatable {
     var deviceHubVolume: Double? = nil
 
     var isSimulator: Bool { id.hasPrefix(MixerRoutingSupport.simulatorRowPrefix) }
+    var isMasterOnly: Bool { id == MixerRoutingSupport.deviceHubBundleIdentifier && audioObjects.isEmpty }
+    var canChooseOutput: Bool { !isBypassed && !isMasterOnly }
     var playbackGain: Float { MixerRoutingSupport.gain(forVolume: playbackVolume) }
     var playbackVolume: Double { playbackVolume(for: volume) }
 
@@ -73,7 +75,7 @@ extension MixerApp {
     static let iconPointSize: CGFloat = 32
 
     var icon: NSImage {
-        if isSimulator, let icon = Self.simulatorIcon { return icon }
+        if isSimulator || isMasterOnly, let icon = Self.simulatorIcon { return icon }
         return ResponsibleProcess.icon(for: ownerPid, pointSize: Self.iconPointSize)
     }
 
@@ -1258,7 +1260,7 @@ final class AppVolumeMixer: ObservableObject {
     }
 
     func setOutputDeviceUID(_ uid: String?, for app: MixerApp) {
-        guard !app.isBypassed else { return }
+        guard (apps.first { $0.id == app.id } ?? app).canChooseOutput else { return }
         if uid == MixerRoutingSupport.airPlaySpeakerChoiceID {
             chooseAirPlaySpeaker(for: app)
             return
@@ -2028,14 +2030,14 @@ final class AppVolumeMixer: ObservableObject {
         }
 
         let hubID = MixerRoutingSupport.deviceHubBundleIdentifier
-        if hasSimulator, !bundleHints.values.contains(hubID),
-           let hub = NSRunningApplication.runningApplications(withBundleIdentifier: hubID).first {
-            // Keep the master slider available when only the simulators
-            // have an audio connection.
-            let pid = hub.processIdentifier
+        if hasSimulator, !bundleHints.values.contains(hubID) {
+            // Simulator playback can outlive Device Hub. Keep its master
+            // slider and saved level available until those clients go away.
+            let hub = NSRunningApplication.runningApplications(withBundleIdentifier: hubID).first
+            let pid = hub?.processIdentifier ?? 0
             groups[pid] = []
             bundleHints[pid] = hubID
-            names[pid] = hub.localizedName ?? "Device Hub"
+            names[pid] = hub?.localizedName ?? "Device Hub"
         }
 
         var next: [MixerApp] = []
@@ -2052,9 +2054,10 @@ final class AppVolumeMixer: ObservableObject {
             if MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
                                                      hiddenIDs: request.hiddenRowIDs) { continue }
             let isBypassed = bypassed.contains(owner)
-            let route = isBypassed ? nil : storedRoute(for: identity,
+            let hasRoutableAudio = !isBypassed && !objects.isEmpty
+            let route = hasRoutableAudio ? storedRoute(for: identity,
                                                        saved: request.savedOutputs,
-                                                       session: request.sessionRoutes)
+                                                       session: request.sessionRoutes) : nil
             next.append(MixerApp(id: identity.rowID,
                                  persistenceID: identity.persistenceID,
                                  ownerPid: owner,
@@ -2065,11 +2068,11 @@ final class AppVolumeMixer: ObservableObject {
                                  supportsVolumeOverride: MixerRoutingSupport.needsScreenSharingProtection(
                                     bundleIdentifier: bundleHints[owner]),
                                  selectedOutputDeviceUID: route,
-                                 effectiveOutputDeviceUID: isBypassed ? nil : MixerRoutingSupport.effectiveDeviceUID(
+                                 effectiveOutputDeviceUID: hasRoutableAudio ? MixerRoutingSupport.effectiveDeviceUID(
                                     selectedUID: route,
                                     availableUIDs: availableUIDs,
-                                    defaultUID: defaultUID),
-                                 outputDeviceUnavailable: isBypassed ? false : MixerRoutingSupport.selectedDeviceUnavailable(
+                                    defaultUID: defaultUID) : nil,
+                                 outputDeviceUnavailable: hasRoutableAudio && MixerRoutingSupport.selectedDeviceUnavailable(
                                     selectedUID: route,
                                     availableUIDs: availableUIDs),
                                  volume: isBypassed ? 1 : (storedVolume(for: identity,

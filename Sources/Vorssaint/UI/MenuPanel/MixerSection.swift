@@ -949,7 +949,7 @@ private struct MixerRow: View {
                         .help(arrangementStrings.actions)
                         .accessibilityLabel("\(arrangementStrings.actions): \(app.name)")
                     }
-                    if !app.isBypassed {
+                    if app.canChooseOutput {
                         outputPicker
                     }
                 }

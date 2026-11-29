@@ -505,7 +505,7 @@ private struct NotchAppFader: View {
     private var sharingStrings: MixerScreenSharingStrings { .localized(l10n.language) }
     private var boosting: Bool { percent > 100 }
     private var muted: Bool { app.volume <= 0.001 }
-    private var routed: Bool { !app.isBypassed && app.selectedOutputDeviceUID != nil }
+    private var routed: Bool { app.canChooseOutput && app.selectedOutputDeviceUID != nil }
     private var routeDescription: String {
         if app.outputDeviceUnavailable { return l10n.s.mixerOutputFallback }
         return mixer.outputDevices.first(where: { $0.uid == app.selectedOutputDeviceUID })?.name
@@ -644,7 +644,7 @@ private struct NotchAppFader: View {
                 set: { mixer.setCallAppVolumeControl($0, for: app) }))
                 .help(sharingStrings.sharingWarning)
         }
-        if !app.isBypassed {
+        if app.canChooseOutput {
             if app.persistenceID != nil { Divider() }
             Picker(l10n.s.mixerOutputTooltip, selection: outputSelection) {
                 Text(l10n.s.mixerOutputDefault).tag(MixerRoutingSupport.systemDefaultSelectionID)
@@ -663,7 +663,9 @@ private struct NotchAppFader: View {
                 }
             }
             .pickerStyle(.menu)
-            Divider()
+        }
+        if !app.isBypassed {
+            if app.canChooseOutput || app.persistenceID != nil { Divider() }
             Button(l10n.s.mixerResetTooltip) { mixer.setVolume(1, for: app) }
                 .disabled(percent == 100)
         }
