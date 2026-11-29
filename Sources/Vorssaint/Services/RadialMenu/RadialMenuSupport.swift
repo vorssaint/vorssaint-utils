@@ -624,6 +624,197 @@ enum RadialNowPlayingSupport {
                                         appPID: pid)
     }
 
+    /// The browser tab that plays the track, found by the title the page shows.
+    /// Sites wrap the track in their own name ("Title - YouTube") or an unread
+    /// count ("(3) Title"). A tab that starts with the track beats one that
+    /// only mentions it somewhere, and a one-letter title matches nothing.
+    static func playingTabIndex(tabTitles: [String], trackTitle: String?) -> Int? {
+        guard let trackTitle else { return nil }
+        let track = normalizedTabTitle(trackTitle)
+        guard track.count >= 2 else { return nil }
+        let titles = tabTitles.map(normalizedTabTitle)
+        return titles.firstIndex { $0.hasPrefix(track) } ?? titles.firstIndex { $0.contains(track) }
+    }
+
+    /// Firefox and the browsers built on it. Zen's compact mode and a hidden
+    /// Firefox tab bar leave no tab in the Accessibility tree, and none of them
+    /// takes AppleScript, so only these get the keyboard fallback. A music app
+    /// never receives the keystrokes.
+    static let keyboardTabCyclingBrowsers: Set<String> = [
+        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly",
+        "app.zen-browser.zen", "io.gitlab.librewolf-community", "net.waterfox.waterfox",
+        "one.ablaze.floorp", "net.mullvad.mullvadbrowser", "org.torproject.torbrowser",
+    ]
+
+    static let maximumCycledTabs = 50
+
+    enum TabCycleStep: Equatable { case found, wrapped, next }
+    enum TabCycleDirection: Equatable { case next, previous }
+    enum TabScanOutcome: Equatable { case found, missed, cancelled }
+
+    /// Thread-safe generation token so a newer tab-focus request immediately
+    /// supersedes an older in-flight scan without waiting for its queue.
+    final class TabScanGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var generation: UInt64 = 0
+
+        func begin() -> UInt64 {
+            lock.withLock {
+                generation &+= 1
+                return generation
+            }
+        }
+
+        func isCurrent(_ token: UInt64) -> Bool {
+            lock.withLock { generation == token }
+        }
+    }
+
+    /// One step of the keyboard fallback, read from the window title after a
+    /// press. A title back at the first tab means the window holds no match.
+    static func tabCycleStep(startTitle: String, currentTitle: String, trackTitle: String) -> TabCycleStep {
+        if playingTabIndex(tabTitles: [currentTitle], trackTitle: trackTitle) != nil { return .found }
+        return currentTitle == startTitle ? .wrapped : .next
+    }
+
+    private enum TitleWaitResult { case changed(String), unchanged, cancelled }
+
+    /// Steps through a Firefox-family browser's windows with Control-Page Down
+    /// when its tab bar is hidden from Accessibility. Cancels immediately if
+    /// the user switches apps/windows or a newer request supersedes the scan;
+    /// rewinds back to the starting tab and restores the starting front window
+    /// when every window misses.
+    @discardableResult
+    static func scanWindowsByKeyboard<Window: Equatable>(
+        windows: [Window],
+        startingWindow: Window?,
+        trackTitle: String,
+        maximumTabs: Int = maximumCycledTabs,
+        titleChangePollAttempts: Int = 15,
+        isCurrent: () -> Bool,
+        isAppActive: () -> Bool,
+        focusedWindow: () -> Window?,
+        windowTitle: (Window) -> String?,
+        raiseWindow: (Window) -> Bool,
+        pressTab: (TabCycleDirection) -> Void,
+        sleepBetweenPolls: () -> Void
+    ) -> TabScanOutcome {
+        func canContinue(expecting expected: Window?) -> Bool {
+            guard isCurrent(), isAppActive() else { return false }
+            guard let expected else { return true }
+            return focusedWindow() == expected
+        }
+
+        func waitForTitleChange(of window: Window, from previousTitle: String) -> TitleWaitResult {
+            let attempts = max(1, titleChangePollAttempts)
+            for _ in 0..<attempts {
+                sleepBetweenPolls()
+                guard canContinue(expecting: window) else { return .cancelled }
+                if let current = windowTitle(window), current != previousTitle {
+                    return .changed(current)
+                }
+            }
+            guard canContinue(expecting: window) else { return .cancelled }
+            return .unchanged
+        }
+
+        func rewind(window: Window, to startTitle: String, currentTitle: String, stepsTaken: Int) -> TabScanOutcome {
+            guard stepsTaken > 0, currentTitle != startTitle else { return .missed }
+            var current = currentTitle
+            var unchanged = 0
+            for _ in 0..<stepsTaken {
+                guard canContinue(expecting: window) else { return .cancelled }
+                pressTab(.previous)
+                switch waitForTitleChange(of: window, from: current) {
+                case .cancelled:
+                    return .cancelled
+                case .unchanged:
+                    unchanged += 1
+                    if unchanged == 2 { return .missed }
+                case .changed(let previous):
+                    unchanged = 0
+                    current = previous
+                    if current == startTitle { return .missed }
+                }
+            }
+            return .missed
+        }
+
+        func cycleWindow(_ window: Window) -> TabScanOutcome {
+            guard canContinue(expecting: window) else { return .cancelled }
+            guard let start = windowTitle(window) else { return .missed }
+            if playingTabIndex(tabTitles: [start], trackTitle: trackTitle) != nil { return .found }
+            var current = start
+            var stepsTaken = 0
+            var unchanged = 0
+            for _ in 0..<maximumTabs {
+                guard canContinue(expecting: window) else { return .cancelled }
+                pressTab(.next)
+                switch waitForTitleChange(of: window, from: current) {
+                case .cancelled:
+                    return .cancelled
+                case .unchanged:
+                    unchanged += 1
+                    if unchanged == 2 {
+                        return rewind(window: window, to: start, currentTitle: current, stepsTaken: stepsTaken)
+                    }
+                case .changed(let next):
+                    stepsTaken += unchanged + 1
+                    unchanged = 0
+                    current = next
+                    switch tabCycleStep(startTitle: start, currentTitle: current, trackTitle: trackTitle) {
+                    case .found:
+                        return .found
+                    case .wrapped:
+                        return .missed
+                    case .next:
+                        continue
+                    }
+                }
+            }
+            return rewind(window: window, to: start, currentTitle: current, stepsTaken: stepsTaken)
+        }
+
+        guard isCurrent(), isAppActive() else { return .cancelled }
+        guard !windows.isEmpty, normalizedTabTitle(trackTitle).count >= 2 else { return .missed }
+        let initialFocused = focusedWindow()
+        let restoreTarget = startingWindow ?? initialFocused ?? windows.first
+        var orderedWindows = windows
+        if let restoreTarget, let index = orderedWindows.firstIndex(of: restoreTarget), index > 0 {
+            orderedWindows.remove(at: index)
+            orderedWindows.insert(restoreTarget, at: 0)
+        }
+
+        var expectedWindow = startingWindow ?? initialFocused
+        for window in orderedWindows {
+            guard canContinue(expecting: expectedWindow) else { return .cancelled }
+            if focusedWindow() != window {
+                guard raiseWindow(window) else { return .cancelled }
+            }
+            expectedWindow = window
+            switch cycleWindow(window) {
+            case .found:
+                return .found
+            case .cancelled:
+                return .cancelled
+            case .missed:
+                continue
+            }
+        }
+
+        guard canContinue(expecting: expectedWindow) else { return .cancelled }
+        if let restoreTarget, focusedWindow() != restoreTarget {
+            guard raiseWindow(restoreTarget) else { return .cancelled }
+        }
+        return .missed
+    }
+
+    private static func normalizedTabTitle(_ title: String) -> String {
+        title.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .replacingOccurrences(of: #"^\s*\(\d+\+?\)\s*"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static func sanitizedText(_ value: Any?) -> String? {
         guard let value = value as? String else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
