@@ -1870,10 +1870,12 @@ def main():
           # The page's own properties, with the observers that forget its sends.
           + "".join(stored_property(notch, f"    @Published private(set) var {name}")
                     .replace("@Published private(set) ", "", 1)
-                    for name in ["expanded =", "selected:", "showingSections ="])
+                    for name in ["expanded =", "selected:", "showingSections =", "showingCommandBar =",
+                                 "showingAppPanel =", "selectedMetric:"])
           # The island's own click hold: the pin, menus, dialogs, sheets and file actions.
           + declaration(notch, "    private var keepsSurfaceOnClick: Bool {").replace("    private ", "    ", 1)
           + declaration(notch, "    private func airDropDidFinish()").replace("    private ", "    ", 1)
+          + declaration(notch, "    private var showsFilesPage: Bool {").replace("    private ", "    ", 1)
           + declaration(notch, "    private func forgetShareSendsOffFilesPage()").replace("    private ", "    ", 1)
           + "}\n}\n")
     write("NotchScreenRefresh.swift", "import Foundation\n\nextension NotchScreenRefreshContract {\nfinal class Service: State {\n"

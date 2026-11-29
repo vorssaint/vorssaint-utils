@@ -6,15 +6,18 @@ import Foundation
 /// The AirDrop sends that keep the island open while AirDrop's window is up (#2563).
 enum ShelfShareSendTests {
     /// The rest of the island state `airDropDidFinish` reads. The page's own
-    /// properties, `expanded`, `selected` and `showingSections`, and its
+    /// properties (`expanded`, `selected`, `showingSections`, `showingCommandBar`,
+    /// `showingAppPanel`, `selectedMetric`), `showsFilesPage` and the
     /// `keepsSurfaceOnClick` hold are the island's, observers included.
     class State {
-        var pinned = false, trackingMenu = false, showingAppPanel = false, fileInteractionActive = false
+        var pinned = false, trackingMenu = false, fileInteractionActive = false
         var panel: Panel? = Panel()
         var collapses = 0
         func collapse() { collapses += 1 }
     }
     final class Panel { var attachedSheet: AnyObject? }
+    /// A metric's detail, which takes the page's place.
+    enum MetricDetailKind { case cpu }
     /// A file dialog: the app's modal window.
     enum NSApp { static var modalWindow: AnyObject? }
     // The other surfaces the hold reads, all idle here.
@@ -132,6 +135,12 @@ enum ShelfShareSendTests {
                      "a finished send does not close another page")
         suite.expect(finished { $0.showingSections = true }.collapses == 0,
                      "a finished send does not close the page gallery")
+        suite.expect(finished { $0.showingCommandBar = true }.collapses == 0,
+                     "a finished send does not close the command bar opened over Files")
+        suite.expect(finished { $0.showingAppPanel = true }.collapses == 0,
+                     "a finished send does not close an app panel opened over Files")
+        suite.expect(finished { $0.selectedMetric = .cpu }.collapses == 0,
+                     "a finished send does not close a metric opened over Files")
         suite.expect(finished { $0.expanded = false }.collapses == 0,
                      "a finished send does nothing to a closed island")
 
@@ -175,5 +184,11 @@ enum ShelfShareSendTests {
                      "moving to another page forgets the Files page's send")
         suite.expect(!pageChanged { $0.showingSections = true },
                      "opening the page gallery forgets the Files page's send")
+        suite.expect(!pageChanged { $0.showingCommandBar = true },
+                     "opening the command bar over Files forgets its send, so the bar is not held")
+        suite.expect(!pageChanged { $0.showingAppPanel = true },
+                     "opening an app panel over Files forgets its send")
+        suite.expect(!pageChanged { $0.selectedMetric = .cpu },
+                     "opening a metric over Files forgets its send")
     }
 }
