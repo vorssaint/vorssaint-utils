@@ -12,6 +12,12 @@ import Foundation
 /// Manual location is the default. CoreLocation starts only when
 /// `useCurrentLocation()` is called, so no permission prompt appears just
 /// because the feature is installed.
+///
+/// The chosen point reaches Open-Meteo (forecast and air quality) and the
+/// National Weather Service (alerts, United States only) as latitude and
+/// longitude. RainViewer receives no coordinates: its radar frames cover the
+/// whole globe and the sheet draws the stored point itself. A manual city is
+/// portable preference; a measured current location stays on this Mac.
 @MainActor
 final class WeatherService: NSObject, ObservableObject {
     static let shared = WeatherService()
@@ -39,6 +45,9 @@ final class WeatherService: NSObject, ObservableObject {
     private var authorizationTimeoutTask: Task<Void, Never>?
     private var locationTimeoutTask: Task<Void, Never>?
     private var isResolvingCurrentLocation = false
+    /// Every place change bumps this. A CoreLocation answer that arrives after
+    /// the person chose another place must not put the old point back.
+    private var locationGeneration = 0
     /// A permission prompt the person ignores must not leave the weather page
     /// spinning forever, so each CoreLocation await gives up after this long.
     private static let locationRequestTimeout: Duration = .seconds(15)
@@ -87,6 +96,7 @@ final class WeatherService: NSObject, ObservableObject {
         guard isFeatureActive else {
             stopPolling()
             cancelRefresh()
+            invalidateLocationRequest()
             return
         }
         startPolling()
@@ -262,11 +272,13 @@ final class WeatherService: NSObject, ObservableObject {
     }
 
     func setLocation(_ location: WeatherLocation) {
+        invalidateLocationRequest()
         beginLocationSwitch()
         manualLocation = location
         currentLocation = nil
         defaults.set("manual", forKey: DefaultsKey.weatherLocationMode)
-        store(location)
+        store(location, keys: Self.manualLocationKeys)
+        removeCurrentLocationKeys()
         refresh(force: true)
     }
 
@@ -280,17 +292,47 @@ final class WeatherService: NSObject, ObservableObject {
             throw WeatherServiceError.locationRequestInProgress
         }
         isResolvingCurrentLocation = true
-        defer { isResolvingCurrentLocation = false }
+        locationGeneration &+= 1
+        let generation = locationGeneration
+        defer {
+            if generation == locationGeneration { isResolvingCurrentLocation = false }
+        }
 
         let manager = locationManager ?? makeLocationManager()
-        try await requestAuthorization(manager)
-        let location = try await requestOneShotLocation(manager)
+        do {
+            try await requestAuthorization(manager)
+            guard generation == locationGeneration else { return }
+            let location = try await requestOneShotLocation(manager)
+            guard generation == locationGeneration else { return }
+            try await storeCurrentLocation(location, generation: generation)
+        } catch WeatherServiceError.locationCancelled {
+            // Another place change already won; nothing to report.
+            return
+        }
+    }
+
+    /// Makes any pending CoreLocation answer stale, so a late reply cannot put
+    /// an abandoned point back. The awaits are resumed as cancelled instead of
+    /// being left to their timeout.
+    private func invalidateLocationRequest() {
+        locationGeneration &+= 1
+        isResolvingCurrentLocation = false
+        finishAuthorization(.failure(WeatherServiceError.locationCancelled))
+        finishLocationRequest(.failure(WeatherServiceError.locationCancelled))
+    }
+
+    private func storeCurrentLocation(_ location: CLLocation, generation: Int) async throws {
         let resolved = try await resolve(location)
+        // Choosing a city, clearing the place or switching the feature off
+        // while the geocoder ran must win over this older answer.
+        guard generation == locationGeneration else { return }
         beginLocationSwitch()
         manualLocation = nil
         currentLocation = resolved
         defaults.set("current", forKey: DefaultsKey.weatherLocationMode)
-        store(resolved)
+        // The previous manual city stays as portable preference, so a settings
+        // export still has a place while this Mac keeps its measured point.
+        store(resolved, keys: Self.currentLocationKeys)
         refresh(force: true)
     }
 
@@ -303,16 +345,15 @@ final class WeatherService: NSObject, ObservableObject {
     }
 
     func clearLocation() {
+        invalidateLocationRequest()
         cancelRefresh()
         manualLocation = nil
         currentLocation = nil
         snapshot = nil
         state = .idle
         defaults.set("manual", forKey: DefaultsKey.weatherLocationMode)
-        for key in [DefaultsKey.weatherLocationName, DefaultsKey.weatherLatitude,
-                    DefaultsKey.weatherLongitude, DefaultsKey.weatherTimezone] {
-            defaults.removeObject(forKey: key)
-        }
+        removeManualLocation()
+        removeCurrentLocationKeys()
         if let cacheURL {
             try? FileManager.default.removeItem(at: cacheURL)
         }
@@ -435,29 +476,78 @@ final class WeatherService: NSObject, ObservableObject {
     }
 
     private func readStoredLocation() {
-        let name = defaults.string(forKey: DefaultsKey.weatherLocationName) ?? ""
-        let timezone = defaults.string(forKey: DefaultsKey.weatherTimezone) ?? ""
-        guard !name.isEmpty, !timezone.isEmpty else { return }
-        let location = WeatherLocation(
-            name: name,
-            admin1: nil,
-            country: nil,
-            latitude: defaults.double(forKey: DefaultsKey.weatherLatitude),
-            longitude: defaults.double(forKey: DefaultsKey.weatherLongitude),
-            timezoneIdentifier: timezone
-        )
         if defaults.string(forKey: DefaultsKey.weatherLocationMode) == "current" {
-            currentLocation = location
-        } else {
+            if let location = storedLocation(Self.currentLocationKeys) {
+                currentLocation = location
+            } else if let location = storedLocation(Self.manualLocationKeys) {
+                // Builds before the split kept the device point in the portable
+                // keys; move it so a settings export never carries a measured
+                // latitude and longitude.
+                currentLocation = location
+                store(location, keys: Self.currentLocationKeys)
+                removeManualLocation()
+            }
+        } else if let location = storedLocation(Self.manualLocationKeys) {
             manualLocation = location
         }
     }
 
-    private func store(_ location: WeatherLocation) {
-        defaults.set(location.name, forKey: DefaultsKey.weatherLocationName)
-        defaults.set(location.latitude, forKey: DefaultsKey.weatherLatitude)
-        defaults.set(location.longitude, forKey: DefaultsKey.weatherLongitude)
-        defaults.set(location.timezoneIdentifier, forKey: DefaultsKey.weatherTimezone)
+    private func storedLocation(_ keys: LocationKeys) -> WeatherLocation? {
+        let name = defaults.string(forKey: keys.name) ?? ""
+        let timezone = defaults.string(forKey: keys.timezone) ?? ""
+        guard !name.isEmpty, !timezone.isEmpty else { return nil }
+        return WeatherLocation(
+            name: name,
+            admin1: nil,
+            country: nil,
+            latitude: defaults.double(forKey: keys.latitude),
+            longitude: defaults.double(forKey: keys.longitude),
+            timezoneIdentifier: timezone
+        )
+    }
+
+    /// The four preference keys one stored place occupies. Manual city keys are
+    /// portable; current-location keys are never exported.
+    private struct LocationKeys {
+        let name: String
+        let latitude: String
+        let longitude: String
+        let timezone: String
+    }
+
+    private static let manualLocationKeys = LocationKeys(
+        name: DefaultsKey.weatherLocationName,
+        latitude: DefaultsKey.weatherLatitude,
+        longitude: DefaultsKey.weatherLongitude,
+        timezone: DefaultsKey.weatherTimezone
+    )
+
+    private static let currentLocationKeys = LocationKeys(
+        name: DefaultsKey.weatherCurrentLocationName,
+        latitude: DefaultsKey.weatherCurrentLatitude,
+        longitude: DefaultsKey.weatherCurrentLongitude,
+        timezone: DefaultsKey.weatherCurrentTimezone
+    )
+
+    private func store(_ location: WeatherLocation, keys: LocationKeys) {
+        defaults.set(location.name, forKey: keys.name)
+        defaults.set(location.latitude, forKey: keys.latitude)
+        defaults.set(location.longitude, forKey: keys.longitude)
+        defaults.set(location.timezoneIdentifier, forKey: keys.timezone)
+    }
+
+    private func removeManualLocation() {
+        for key in [DefaultsKey.weatherLocationName, DefaultsKey.weatherLatitude,
+                    DefaultsKey.weatherLongitude, DefaultsKey.weatherTimezone] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    private func removeCurrentLocationKeys() {
+        for key in [DefaultsKey.weatherCurrentLocationName, DefaultsKey.weatherCurrentLatitude,
+                    DefaultsKey.weatherCurrentLongitude, DefaultsKey.weatherCurrentTimezone] {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     private func persist(_ snapshot: WeatherSnapshot) {
@@ -499,6 +589,7 @@ enum WeatherServiceError: Error, LocalizedError {
     case locationDenied
     case locationTimedOut
     case locationRequestInProgress
+    case locationCancelled
 
     var errorDescription: String? {
         let strings = FeatureStrings.weather(L10n.shared.language)
@@ -509,6 +600,7 @@ enum WeatherServiceError: Error, LocalizedError {
         case .locationDenied: return strings.locationDenied
         case .locationTimedOut: return strings.locationTimedOut
         case .locationRequestInProgress: return strings.locationInProgress
+        case .locationCancelled: return strings.locationTimedOut
         }
     }
 }
