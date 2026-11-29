@@ -56,6 +56,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     var canRedo: Bool { !redoStack.isEmpty }
 
     private var timeObserver: Any?
+    private var endObserver: Any?
     private var thumbnailTask: Task<Void, Never>?
     private var waveformTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
@@ -66,6 +67,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
     @Published private var draftTrim: RecorderSupport.Trim?
     /// Timing of the installed item. The initial item is the whole source.
     private var installedEdit = RecorderEditDocument()
+    private var installedTimeline = RecorderComposition.Timeline()
+    private var sourceTimeline = RecorderComposition.Timeline()
     private lazy var sourceAsset = AVURLAsset(url: take.videoURL)
     private(set) var sourceSize: CGSize = .zero
     private var sourceFrameRate = 60
@@ -85,12 +88,18 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         draftTrim ?? document.trim(duration: duration)
     }
 
+    private var displaysInstalledTimeline: Bool {
+        draftTrim == nil && !installedEdit.affectsTiming(document) && installedTimeline.duration > .zero
+    }
+
     var currentTime: Double {
-        RecorderTimeline.outputTime(forSource: sourceTime, trim: trim, cuts: document.cuts) ?? 0
+        if displaysInstalledTimeline { return installedTimeline.outputTime(forSource: sourceTime)?.seconds ?? 0 }
+        return RecorderTimeline.outputTime(forSource: sourceTime, trim: trim, cuts: document.cuts) ?? 0
     }
 
     var outputDuration: Double {
-        RecorderTimeline.outputDuration(trim: trim, cuts: document.cuts)
+        if displaysInstalledTimeline { return installedTimeline.duration.seconds }
+        return RecorderTimeline.outputDuration(trim: trim, cuts: document.cuts)
     }
 
     init(take: RecorderTakeStore.Take) {
@@ -128,6 +137,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
         }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         thumbnailTask?.cancel()
         waveformTask?.cancel()
         previewTask?.cancel()
@@ -142,7 +152,10 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             guard let self,
                   let seconds = try? await self.sourceAsset.load(.duration)
             else { return }
-            self.duration = max(0, CMTimeGetSeconds(seconds))
+            guard seconds.isNumeric, seconds > .zero else { return }
+            self.sourceTimeline.append(0...seconds.seconds, source: CMTimeRange(start: .zero, duration: seconds))
+            self.installedTimeline = self.sourceTimeline
+            self.duration = seconds.seconds
             if let track = try? await self.sourceAsset.loadTracks(withMediaType: .video).first {
                 let naturalSize = (try? await track.load(.naturalSize)) ?? .zero
                 let preferredTransform = (try? await track.load(.preferredTransform)) ?? .identity
@@ -197,7 +210,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             self.audioTrackIDs = result.audioTrackIDs
             item.audioMix = RecorderComposition.audioMix(trackIDs: result.audioTrackIDs,
                                                          document: self.document)
-            self.installPreview(item, edit: edit)
+            self.installPreview(item, edit: edit, timeline: result.timeline)
             self.player.isMuted = false
             self.seek(to: self.sourceTime)
             if appearance.affectsPicture(self.document) { self.rebuildPreview() }
@@ -258,16 +271,18 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
                 guard let self, self.isPlaying, self.previewCanPlay else { return }
                 // Read the installed item, since a queued tick can belong to
                 // the item that was just replaced or to an earlier seek.
-                let time = self.player.currentTime().seconds
-                guard time.isFinite else { return }
-                self.sourceTime = RecorderTimeline.sourceTime(
-                    forOutput: time, trim: self.installedEdit.trim(duration: self.duration),
-                    cuts: self.installedEdit.cuts)
-                if self.currentTime >= self.outputDuration - 0.02 {
-                    self.pause()
-                    self.seek(to: self.trim.start)
+                if let source = self.installedTimeline.sourceTime(forOutput: self.player.currentTime()) {
+                    self.sourceTime = source
                 }
             }
+        endObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, let item = note.object as? AVPlayerItem, item === self.player.currentItem,
+                  self.isPlaying, !self.isScrubbing, self.player.currentTime() >= item.duration else { return }
+            self.pause()
+            self.seek(to: self.trim.start)
+        }
     }
 
     private var previewCanPlay: Bool {
@@ -278,25 +293,22 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         if isPlaying, previewCanPlay, player.rate == 0 { player.play() }
     }
 
-    private func installPreview(_ item: AVPlayerItem, edit: RecorderEditDocument) {
+    private func installPreview(_ item: AVPlayerItem, edit: RecorderEditDocument, timeline: RecorderComposition.Timeline) {
         previewTask?.cancel()
         previewSeeks.reset()
         player.currentItem?.cancelPendingSeeks()
         installedEdit = edit
+        installedTimeline = timeline
         player.replaceCurrentItem(with: item)
     }
 
     @discardableResult
-    private func seekPreview(to source: Double, exact: Bool) -> Bool {
-        let playerTrim = installedEdit.trim(duration: duration)
-        guard let last = RecorderTimeline.keptRanges(trim: playerTrim, cuts: installedEdit.cuts).last else { return false }
-        // Keep the final seek within the last segment, even for a sub-frame tail.
-        let target = last.contains(source)
-            ? min(source, RecorderTimeline.lastPreviewTime(in: last, frameDuration: 1 / Double(sourceFrameRate)))
-            : source
-        guard let time = RecorderTimeline.outputTime(forSource: target, trim: playerTrim,
-                                                      cuts: installedEdit.cuts) else { return false }
-        previewSeeks.enqueue(.init(time: time, exact: exact))
+    private func seekPreview(to source: Double, exact: Bool = false) -> Bool {
+        guard let time = installedTimeline.outputTime(forSource: source, preview: true) else { return false }
+        let frame = 1 / Double(sourceFrameRate)
+        // A one-frame tolerance can cross the join in either direction during a drag.
+        let exactSeek = exact || document.cuts.contains { source >= $0.start - frame && source <= $0.end + frame }
+        previewSeeks.enqueue(.init(time: time, exact: exactSeek))
         performNextPreviewSeek()
         return true
     }
@@ -306,9 +318,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             resumePreviewIfReady()
             return
         }
-        let time = CMTime(seconds: next.request.time, preferredTimescale: 60_000)
         let tolerance = next.request.exact ? CMTime.zero : CMTime(value: 1, timescale: CMTimeScale(sourceFrameRate))
-        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
+        player.seek(to: next.request.time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, self.previewSeeks.finish(next.id) else { return }
                 self.performNextPreviewSeek()
@@ -373,8 +384,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             next.end = min(duration, max(original.start + minimum, original.end + offset))
         }
         guard next != trim,
-              let time = RecorderTimeline.trimPreviewTime(for: edge, trim: next, cuts: document.cuts,
-                                                          frameDuration: 1 / Double(sourceFrameRate))
+              let time = RecorderTimeline.trimPreviewTime(for: edge, trim: next, cuts: document.cuts)
         else { return }
         if draftTrim == nil {
             pause()
@@ -383,16 +393,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         }
         draftTrim = next
         if sourceTime != time { sourceTime = time }
-        if !seekTrimPreview(to: time) { prepareSourcePreview() }
-    }
-
-    @discardableResult
-    private func seekTrimPreview(to time: Double) -> Bool {
-        // A one-frame seek tolerance can reach across the join even when
-        // the requested frame is on the kept side.
-        let frame = 1 / Double(sourceFrameRate)
-        let nearCut = document.cuts.contains { time >= $0.start - frame && time <= $0.end + frame }
-        return seekPreview(to: time, exact: nearCut)
+        if !seekPreview(to: time, exact: edge == .end) { prepareSourcePreview() }
     }
 
     func finishTrimming() {
@@ -429,8 +430,8 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             let item = AVPlayerItem(asset: asset)
             if !self.isPickingBlurArea, !self.isAimingZoom { item.videoComposition = videoComposition }
             self.audioTrackIDs = [:]
-            self.installPreview(item, edit: edit)
-            self.seekTrimPreview(to: self.sourceTime)
+            self.installPreview(item, edit: edit, timeline: self.sourceTimeline)
+            self.seekPreview(to: self.sourceTime, exact: true)
         }
     }
 

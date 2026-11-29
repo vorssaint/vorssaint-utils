@@ -97,6 +97,7 @@ enum RecorderExportRenderingTests {
             progress: videoProgress.record)
         suite.expect(plainFailure == nil, "the progress fixture exports")
         expectThrottledProgress(suite, videoProgress.entries, frameReportsUpTo: 0.9, "video export")
+        try await scrubbedCutFrames(suite, folder: folder)
         try await gifRetainsExportSpeed(suite, take: take, folder: folder)
         try await audioAndGIF(suite, take: take)
         try await gifQuality(suite, folder: folder)
@@ -172,6 +173,61 @@ enum RecorderExportRenderingTests {
                             "GIF privacy coverage \(protected) at \(speed)x with cuts \(hasCuts), contrast \(contrast)")
                     }
                 }
+            }
+        }
+    }
+
+    private static func scrubbedCutFrames(_ suite: TestSuite, folder: URL) async throws {
+        let url = folder.appendingPathComponent("scrub-frames.mov")
+        try await writePhaseVideo(to: url, movingSquare: true)
+        let asset = AVURLAsset(url: url)
+        let trim = RecorderSupport.Trim(start: 0, end: 2)
+        let manyCuts = (0..<15).map { index in
+            let start = Double(index) * 0.12455 + 0.02155
+            return RecorderTimeline.Cut(start: start, end: start + 0.103)
+        }
+        let scenarios = [
+            [RecorderTimeline.Cut(start: 0.5, end: 1.5)],
+            [RecorderTimeline.Cut(start: 0.509, end: 1.203)],
+            // One millisecond of frame 90 survives the second splice.
+            [.init(start: 0.509, end: 1.008), .init(start: 1.501, end: 1.72)],
+            manyCuts,
+        ]
+        for cuts in scenarios {
+            let ranges = RecorderTimeline.keptRanges(trim: trim, cuts: cuts)
+            guard let result = await RecorderComposition.build(from: asset, ranges: ranges, includesAudio: false),
+                  let video = try await result.asset.loadTracks(withMediaType: .video).first
+            else { throw FixtureFailure.writeFailed }
+            let segments = try await video.load(.segments).filter { !$0.isEmpty }
+            guard segments.count == cuts.count + 1, let cut = cuts.last else { throw FixtureFailure.writeFailed }
+            let previous = segments[cuts.count - 1].timeMapping
+            let following = segments[cuts.count].timeMapping
+            let physicalDuration = try await result.asset.load(.duration)
+            suite.expect(result.timeline.duration == physicalDuration, "the editor clock ends with the installed video")
+            suite.expect(result.timeline.sourceTime(forOutput: physicalDuration) == trim.end,
+                         "the end of the installed item reaches the end of the recording")
+            suite.expect(result.timeline.sourceTime(forOutput: following.target.start) == cut.end,
+                         "playback at the splice has entered the following source segment")
+            let generator = AVAssetImageGenerator(asset: result.asset)
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            for left in [true, false] {
+                let release = left ? cut.start + 0.02 : cut.end - 0.02
+                let edge = RecorderTimeline.nearestKeptTime(to: release, in: ranges)
+                suite.expect(edge == (left ? cut.start : cut.end), "release snaps to the closer source edge")
+                guard let edge, let target = result.timeline.outputTime(forSource: edge, preview: true)
+                else { throw FixtureFailure.writeFailed }
+                suite.expect(left ? previous.target.containsTime(target) : target == following.target.start,
+                             "the preview seek lands on the selected side of the installed splice")
+                // The white square starts at x == frame number in this 60 fps fixture.
+                let sourceFrame = left ? Int(ceil(cut.start * 60)) - 1 : Int(floor(cut.end * 60))
+                let image = try await generator.image(at: target).image
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                let firstWhite = (0..<image.width).first { x in
+                    (bitmap.colorAt(x: x, y: 46)?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.75
+                }
+                suite.expect(firstWhite == sourceFrame,
+                             "scrub release after \(cuts.count) cuts displays frame \(sourceFrame), got \(String(describing: firstWhite))")
             }
         }
     }

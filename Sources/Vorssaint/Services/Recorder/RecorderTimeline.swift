@@ -152,17 +152,14 @@ enum RecorderTimeline {
         return ranges.filter { $0.upperBound - $0.lowerBound > 0.001 }
     }
 
-    /// At a join, the upper bound already belongs to the next segment.
-    static func lastPreviewTime(in range: ClosedRange<Double>, frameDuration: Double) -> Double {
-        max(range.lowerBound, range.upperBound - frameDuration)
-    }
-
-    static func trimPreviewTime(for edge: Edge, trim: RecorderSupport.Trim,
-                                cuts: [Cut], frameDuration: Double) -> Double? {
+    static func trimPreviewTime(for edge: Edge, trim: RecorderSupport.Trim, cuts: [Cut]) -> Double? {
         let ranges = keptRanges(trim: trim, cuts: cuts)
         switch edge {
         case .start: return ranges.first?.lowerBound
-        case .end: return ranges.last.map { lastPreviewTime(in: $0, frameDuration: frameDuration) }
+        case .end:
+            guard let last = ranges.last else { return nil }
+            let window = RecorderComposition.sourceWindow(for: last)
+            return max(last.lowerBound, RecorderComposition.lastInstant(in: window).seconds)
         }
     }
 

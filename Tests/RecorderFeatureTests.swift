@@ -6,6 +6,7 @@ import Carbon.HIToolbox
 import Combine
 import CoreAudio
 import CoreGraphics
+import CoreMedia
 import Darwin
 import Foundation
 import ImageIO
@@ -1556,14 +1557,14 @@ enum RecorderFeatureTests {
 
     private static func previewSeekCoalescing(_ suite: TestSuite) {
         var seeks = RecorderPreviewSeeks()
-        seeks.enqueue(.init(time: 1, exact: false))
+        seeks.enqueue(.init(time: CMTime(value: 1, timescale: 1), exact: false))
         guard let first = seeks.takeNext() else {
             suite.expect(false, "the first preview seek starts immediately")
             return
         }
-        seeks.enqueue(.init(time: 2, exact: false))
-        seeks.enqueue(.init(time: 3, exact: false))
-        seeks.enqueue(.init(time: 3, exact: true))
+        seeks.enqueue(.init(time: CMTime(value: 2, timescale: 1), exact: false))
+        seeks.enqueue(.init(time: CMTime(value: 3, timescale: 1), exact: false))
+        seeks.enqueue(.init(time: CMTime(value: 3, timescale: 1), exact: true))
         suite.expect(seeks.takeNext() == nil && seeks.isBusy,
                      "scrubbing lets the current frame finish instead of cancelling every seek")
         suite.expect(seeks.finish(first.id), "the current seek can complete")
@@ -1571,10 +1572,10 @@ enum RecorderFeatureTests {
             suite.expect(false, "the released position is still queued")
             return
         }
-        suite.expect(last.request == .init(time: 3, exact: true),
+        suite.expect(last.request == .init(time: CMTime(value: 3, timescale: 1), exact: true),
                      "release supersedes intermediate seeks and requests an exact frame")
         seeks.reset()
-        seeks.enqueue(.init(time: 0, exact: true))
+        seeks.enqueue(.init(time: .zero, exact: true))
         let replacement = seeks.takeNext()
         suite.expect(!seeks.finish(last.id) && seeks.isBusy,
                      "an old item's delayed completion cannot advance the replacement item's queue")
@@ -1589,16 +1590,22 @@ enum RecorderFeatureTests {
     }
 
     private static func trimPreviewBoundaries(_ suite: TestSuite) {
-        let frame = 1.0 / 30
+        let tick = 1.0 / 60_000
         let original = RecorderSupport.Trim(start: 0, end: 12)
         let cuts = [RecorderTimeline.Cut(start: 2, end: 4), RecorderTimeline.Cut(start: 7, end: 9)]
+        var installed = RecorderComposition.Timeline()
+        for range in RecorderTimeline.keptRanges(trim: original, cuts: cuts) {
+            installed.append(range, source: RecorderComposition.sourceWindow(for: range))
+        }
         // The installed item joins source 0–2, 4–7 and 9–12 at output times 2 and 5.
         let cases: [(edge: RecorderTimeline.Edge, handle: Double, source: Double, output: Double)] = [
-            (.end, 8, 7 - frame, 5 - frame), // inside the second cut
-            (.end, 7, 7 - frame, 5 - frame), // exactly at the join
-            (.start, 8, 9, 5),                // the opposite handle keeps the following segment
-            (.end, 6, 6 - frame, 4 - frame), // in continuous footage
-            (.end, 9.01, 9, 5),              // less than a frame of the final segment survives
+            (.end, 8, 7 - tick, 5 - tick), // inside the second cut
+            (.end, 7, 7 - tick, 5 - tick), // exactly at the join
+            (.start, 8, 9, 5),             // the opposite handle keeps the following segment
+            (.end, 6, 6 - tick, 4 - tick), // in continuous footage
+            (.end, 9.501, 9.501 - tick, 5.501 - tick), // one millisecond of the last frame survives
+            // Less than a frame of the final segment survives.
+            (.end, 9.012, 9.012 - tick, 5.012 - tick),
         ]
         for test in cases {
             var draft = original
@@ -1607,15 +1614,14 @@ enum RecorderFeatureTests {
             case .end: draft.end = test.handle
             }
             let label = "\(test.edge) trim at \(test.handle)s"
-            guard let source = RecorderTimeline.trimPreviewTime(for: test.edge, trim: draft, cuts: cuts,
-                                                                frameDuration: frame),
-                  let output = RecorderTimeline.outputTime(forSource: source, trim: original, cuts: cuts)
+            guard let source = RecorderTimeline.trimPreviewTime(for: test.edge, trim: draft, cuts: cuts),
+                  let output = installed.outputTime(forSource: source, preview: true)
             else {
                 suite.expect(false, "\(label) has a preview in the installed composition")
                 continue
             }
-            suite.expectClose(source, test.source, "\(label) previews the retained source frame")
-            suite.expectClose(output, test.output, "\(label) seeks to its position in the installed composition")
+            suite.expectClose(source, test.source, "\(label) previews the retained source frame", tol: 1e-6)
+            suite.expectClose(output.seconds, test.output, "\(label) seeks to its position in the installed composition", tol: 1e-6)
         }
     }
 }

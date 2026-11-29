@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreMedia
+
 /// An in-flight seek gets to show its frame. Any newer samples collapse to
 /// the latest request, including an exact seek when the user releases a drag.
 struct RecorderPreviewSeeks {
     struct Request: Equatable {
-        let time: Double
+        let time: CMTime
         let exact: Bool
     }
 
