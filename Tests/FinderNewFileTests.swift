@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
+import CoreFoundation
 import Foundation
 
 enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
         checkIO(suite)
+        checkMainRunLoopWakeup(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
             FinderNewFileExtensionElection.isIgnored(output, identifier: extensionID)
@@ -223,6 +226,65 @@ enum FinderNewFileTests {
                          "remote URL rejected")
         } catch {
             suite.expect(false, "new file fixture failed: \(error)")
+        }
+    }
+
+    /// Run a genuinely sleeping CFRunLoop with an inert source so the test
+    /// cannot pass because a polling loop or unrelated timer wakes it.
+    private static func checkMainRunLoopWakeup(_ suite: TestSuite) {
+        guard Thread.isMainThread else {
+            suite.expect(false, "Finder run-loop wake-up checks execute on the main thread")
+            return
+        }
+
+        let mainRunLoop = CFRunLoopGetMain()
+        let modes: [(String, CFRunLoopMode)] = [
+            ("default", kCFRunLoopDefaultMode),
+            ("modalPanel", RunLoop.Mode.modalPanel.rawValue as CFString)
+        ]
+
+        for (name, mode) in modes {
+            var context = CFRunLoopSourceContext(
+                version: 0,
+                info: nil,
+                retain: nil,
+                release: nil,
+                copyDescription: nil,
+                equal: nil,
+                hash: nil,
+                schedule: nil,
+                cancel: nil,
+                perform: { _ in }
+            )
+            guard let source = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &context) else {
+                suite.expect(false, "create inert source for the \(name) run loop")
+                continue
+            }
+
+            CFRunLoopAddSource(mainRunLoop, source, mode)
+            let delivered = DispatchSemaphore(value: 0)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.15) {
+                FinderNewFileIO.onMain {
+                    delivered.signal()
+                    CFRunLoopStop(CFRunLoopGetMain())
+                }
+            }
+
+            // This single blocking run has no polling and no timer. It must
+            // wake solely because onMain explicitly wakes the main run loop.
+            let result = CFRunLoopRunInMode(mode, 2.0, false)
+            let callbackDelivered = delivered.wait(timeout: .now()) == .success
+            if !callbackDelivered {
+                // Drain the queued block after recording the failure so it
+                // cannot leak into the next mode or another test.
+                CFRunLoopWakeUp(mainRunLoop)
+                _ = CFRunLoopRunInMode(mode, 0.25, false)
+            }
+
+            CFRunLoopRemoveSource(mainRunLoop, source, mode)
+            CFRunLoopSourceInvalidate(source)
+            suite.expect(result == .stopped && callbackDelivered,
+                         "a Finder callback wakes a sleeping \(name) run loop without unrelated activity")
         }
     }
 
