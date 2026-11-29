@@ -1079,8 +1079,65 @@ func WindowLayoutProcessStartTime(of pid: pid_t) -> TimeInterval? {
 
 struct WindowLayoutWindowKey: Hashable {
     let processID: pid_t
-    let processLaunchTime: TimeInterval
+    /// The process lifetime the window belongs to. Nil when the start time
+    /// could not be read when the key was made: the key still names the
+    /// window, but nothing can tell its process from a later one that reuses
+    /// the pid.
+    let processLaunchTime: TimeInterval?
     let windowID: CGWindowID
+}
+
+/// The windows that still exist when the in-memory state is pruned. A key
+/// with a process start time matches only that process lifetime, so a
+/// relaunched app cannot read the previous run's frames. A failed start-time
+/// lookup is not evidence that a window closed: while the window server still
+/// lists the window id under that pid, its remembered frame stays, or placing
+/// a second window would erase the restore frame of the first one that is
+/// still open.
+struct WindowLayoutActiveWindows {
+    private struct WindowIdentifier: Hashable {
+        let processID: pid_t
+        let windowID: CGWindowID
+    }
+
+    private var keys = Set<WindowLayoutWindowKey>()
+    private var visibleWindows = Set<WindowIdentifier>()
+    private var unidentifiedProcesses = Set<pid_t>()
+
+    var isEmpty: Bool { visibleWindows.isEmpty }
+
+    /// Records a window the window server lists. `processLaunchTime` is nil
+    /// when its process start time could not be read.
+    mutating func insert(processID: pid_t, windowID: CGWindowID,
+                         processLaunchTime: TimeInterval?) {
+        visibleWindows.insert(WindowIdentifier(processID: processID, windowID: windowID))
+        guard let processLaunchTime else {
+            unidentifiedProcesses.insert(processID)
+            return
+        }
+        keys.insert(WindowLayoutWindowKey(processID: processID,
+                                          processLaunchTime: processLaunchTime,
+                                          windowID: windowID))
+    }
+
+    /// Records a window known to exist without asking the window server, such
+    /// as the one being placed.
+    mutating func insert(_ key: WindowLayoutWindowKey) {
+        visibleWindows.insert(WindowIdentifier(processID: key.processID, windowID: key.windowID))
+        if let processLaunchTime = key.processLaunchTime {
+            keys.insert(WindowLayoutWindowKey(processID: key.processID,
+                                              processLaunchTime: processLaunchTime,
+                                              windowID: key.windowID))
+        }
+    }
+
+    func contains(_ key: WindowLayoutWindowKey) -> Bool {
+        if keys.contains(key) { return true }
+        guard visibleWindows.contains(WindowIdentifier(processID: key.processID,
+                                                       windowID: key.windowID))
+        else { return false }
+        return key.processLaunchTime == nil || unidentifiedProcesses.contains(key.processID)
+    }
 }
 
 /// Recent placements for each window. It stays in memory for this app session
@@ -1129,7 +1186,7 @@ struct WindowLayoutHistory {
         }
     }
 
-    mutating func removeStaleWindows(keeping activeWindows: Set<WindowLayoutWindowKey>) {
+    mutating func removeStaleWindows(keeping activeWindows: WindowLayoutActiveWindows) {
         framesByWindow = framesByWindow.filter { activeWindows.contains($0.key) }
     }
 }

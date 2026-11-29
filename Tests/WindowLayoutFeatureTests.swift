@@ -411,7 +411,9 @@ enum WindowLayoutFeatureTests {
                "restore skips a saved frame that already matches the current placement")
         layoutHistory.record(historyFrames[10], for: historyWindow)
         layoutHistory.record(historyFrames[11], for: reusedHistoryWindow)
-        layoutHistory.removeStaleWindows(keeping: [reusedHistoryWindow])
+        var survivingWindows = WindowLayoutActiveWindows()
+        survivingWindows.insert(reusedHistoryWindow)
+        layoutHistory.removeStaleWindows(keeping: survivingWindows)
         suite.expect(layoutHistory.popPrevious(for: historyWindow, current: historyFrames[12]) == nil
                && layoutHistory.popPrevious(for: reusedHistoryWindow,
                                             current: historyFrames[12]) == historyFrames[11],
@@ -430,6 +432,42 @@ enum WindowLayoutFeatureTests {
         suite.expect(boundedFrames.count == WindowLayoutHistory.perWindowLimit
                && boundedFrames.last == historyFrames[1],
                "window layout history keeps only the most recent bounded set of placements")
+
+        // A start-time lookup that fails must not pass for a closed window:
+        // placing one window after another used to prune the first window's
+        // restore frame while it was still open.
+        let firstWindow = WindowLayoutWindowKey(processID: 41, processLaunchTime: 100, windowID: 501)
+        let secondWindow = WindowLayoutWindowKey(processID: 41, processLaunchTime: 100, windowID: 502)
+        let firstFrame = WindowLayoutFrame(origin: CGPoint(x: 40, y: 60),
+                                           size: CGSize(width: 900, height: 600))
+        let secondFrame = WindowLayoutFrame(origin: CGPoint(x: 460, y: 60),
+                                            size: CGSize(width: 900, height: 600))
+        var switchedHistory = WindowLayoutHistory()
+        switchedHistory.record(firstFrame, for: firstWindow)
+        switchedHistory.record(secondFrame, for: secondWindow)
+        var unreadableProcess = WindowLayoutActiveWindows()
+        unreadableProcess.insert(processID: 41, windowID: 501, processLaunchTime: nil)
+        unreadableProcess.insert(processID: 41, windowID: 502, processLaunchTime: nil)
+        switchedHistory.removeStaleWindows(keeping: unreadableProcess)
+        suite.expect(switchedHistory.popPrevious(for: firstWindow, current: secondFrame) == firstFrame,
+               "pruning keeps an open window's history when its process start time cannot be read")
+        let unidentifiedWindow = WindowLayoutWindowKey(processID: 41, processLaunchTime: nil, windowID: 503)
+        var readableProcess = WindowLayoutActiveWindows()
+        readableProcess.insert(processID: 41, windowID: 503, processLaunchTime: 100)
+        var unidentifiedHistory = WindowLayoutHistory()
+        unidentifiedHistory.record(firstFrame, for: unidentifiedWindow)
+        unidentifiedHistory.removeStaleWindows(keeping: readableProcess)
+        suite.expect(unidentifiedHistory.popPrevious(for: unidentifiedWindow, current: secondFrame) == firstFrame,
+               "pruning keeps a window recorded while its process start time was unreadable")
+        var withoutFirstWindow = WindowLayoutActiveWindows()
+        withoutFirstWindow.insert(processID: 41, windowID: 502, processLaunchTime: 100)
+        var closedHistory = WindowLayoutHistory()
+        closedHistory.record(firstFrame, for: firstWindow)
+        closedHistory.record(secondFrame, for: secondWindow)
+        closedHistory.removeStaleWindows(keeping: withoutFirstWindow)
+        suite.expect(closedHistory.popPrevious(for: firstWindow, current: secondFrame) == nil
+               && closedHistory.popPrevious(for: secondWindow, current: firstFrame) == secondFrame,
+               "pruning still drops a window the window server no longer lists")
 
         // MARK: Window layout geometry
 
