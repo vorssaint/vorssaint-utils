@@ -32,7 +32,15 @@ enum RecorderPresetImageStoreTests {
             let bytes = try Data(contentsOf: originalURL)
             let overlay = RecorderImageOverlay(path: originalURL.path, start: 3, end: 4,
                                                anchor: .topTrailing, size: 0.31, opacity: 0.63)
-            let store = RecorderPresetImageStore(directory: root.appendingPathComponent("presets"))
+            let capacity = RecorderSupport.minimumFreeBytesToContinue + Int64(bytes.count)
+            let presets = root.appendingPathComponent("presets")
+            let lowSpaceTakeStore = RecorderTakeStore(availableBytes: { _ in capacity - 1 })
+            let lowSpaceStore = RecorderPresetImageStore(directory: presets, takeStore: lowSpaceTakeStore)
+            suite.expect(lowSpaceStore.capture([overlay]) == nil
+                         && (try? manager.contentsOfDirectory(atPath: presets.path).isEmpty) == true,
+                         "a preset keeps the disk reserve and leaves no partial picture behind")
+            let takeStore = RecorderTakeStore(availableBytes: { _ in capacity })
+            let store = RecorderPresetImageStore(directory: presets, takeStore: takeStore)
             guard let captured = store.capture([overlay]), captured.count == 1 else {
                 suite.expect(false, "preset captures its image independently")
                 return
@@ -54,7 +62,7 @@ enum RecorderPresetImageStoreTests {
             RecorderTakeStore.shared.delete(sourceTake)
             let decoded = try JSONDecoder().decode([RecorderEditPreset].self,
                                                    from: Data(contentsOf: indexURL))[0]
-            let reopened = RecorderPresetImageStore(directory: store.directory)
+            let reopened = RecorderPresetImageStore(directory: store.directory, takeStore: takeStore)
             guard let restored = reopened.restore(decoded.images ?? [], into: targetTake, duration: 37),
                   restored.count == 1 else {
                 suite.expect(false, "a reloaded preset restores its image after the original recording is gone")

@@ -7,10 +7,15 @@ import Foundation
 /// Applying one makes fresh copies in the destination take, including for undo.
 struct RecorderPresetImageStore {
     let directory: URL?
+    private let takeStore: RecorderTakeStore
 
-    init(directory: URL? = PrivateFileStore.containerURL?
-        .appendingPathComponent("RecorderPresetImages", isDirectory: true)) {
+    init(
+        directory: URL? = PrivateFileStore.containerURL?
+            .appendingPathComponent("RecorderPresetImages", isDirectory: true),
+        takeStore: RecorderTakeStore = .shared
+    ) {
         self.directory = directory?.resolvingSymlinksInPath().standardizedFileURL
+        self.takeStore = takeStore
     }
 
     func capture(_ images: [RecorderImageOverlay]) -> [RecorderImageOverlay]? {
@@ -54,7 +59,7 @@ struct RecorderPresetImageStore {
         -> [RecorderImageOverlay]? {
         var copied: [RecorderImageOverlay] = []
         for image in images {
-            guard let url = RecorderTakeStore.shared.copyImage(
+            guard let url = takeStore.copyImage(
                 at: URL(fileURLWithPath: image.path), into: directory) else {
                 // Roll back only the fresh copies from this attempt.
                 for copy in copied {
