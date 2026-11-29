@@ -535,6 +535,12 @@ enum DefaultsKey {
     static let weatherLatitude = "weatherLatitude"
     static let weatherLongitude = "weatherLongitude"
     static let weatherTimezone = "weatherTimezone"
+    // Where this Mac measured itself. Kept apart from the manual city above:
+    // a settings export must never carry the machine's real coordinates.
+    static let weatherCurrentLocationName = "weatherCurrentLocationName"
+    static let weatherCurrentLatitude = "weatherCurrentLatitude"
+    static let weatherCurrentLongitude = "weatherCurrentLongitude"
+    static let weatherCurrentTimezone = "weatherCurrentTimezone"
     static let weatherTemperatureUnit = "weatherTemperatureUnit"   // celsius | fahrenheit
     static let weatherWindUnit = "weatherWindUnit"                 // kph | mph | mps | kn
     static let weatherPrecipitationUnit = "weatherPrecipitationUnit" // mm | in
@@ -1855,6 +1861,10 @@ enum Defaults {
         DefaultsKey.weatherLatitude: 0.0,
         DefaultsKey.weatherLongitude: 0.0,
         DefaultsKey.weatherTimezone: "",
+        DefaultsKey.weatherCurrentLocationName: "",
+        DefaultsKey.weatherCurrentLatitude: 0.0,
+        DefaultsKey.weatherCurrentLongitude: 0.0,
+        DefaultsKey.weatherCurrentTimezone: "",
         DefaultsKey.weatherTemperatureUnit: WeatherUnitPreferences.localeDefault.temperature.rawValue,
         DefaultsKey.weatherWindUnit: WeatherUnitPreferences.localeDefault.wind.rawValue,
         DefaultsKey.weatherPrecipitationUnit: WeatherUnitPreferences.localeDefault.precipitation.rawValue,

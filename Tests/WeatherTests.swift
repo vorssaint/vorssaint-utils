@@ -19,6 +19,7 @@ enum WeatherTests {
         checkConditions(suite)
         checkURLs(suite, location: paris)
         checkForecastDecoding(suite, location: paris)
+        checkDaylightSavingHours(suite, location: paris)
         checkAirQuality(suite, location: paris)
         checkGeocoding(suite)
         checkUnits(suite)
@@ -82,8 +83,8 @@ enum WeatherTests {
                      "forecast URL carries the coordinates")
         suite.expect(forecast["timezone"] == "auto"
                         && forecast["forecast_days"] == "7"
-                        && forecast["timeformat"] == "iso8601",
-                     "forecast URL asks for the response timezone and a week of days")
+                        && forecast["timeformat"] == "unixtime",
+                     "forecast URL asks for the response timezone, absolute times and a week of days")
         suite.expect(forecast["temperature_unit"] == "celsius"
                         && forecast["wind_speed_unit"] == "kmh"
                         && forecast["precipitation_unit"] == "mm",
@@ -100,7 +101,8 @@ enum WeatherTests {
 
         let airQuality = queryItems(WeatherSupport.airQualityURL(location: location))
         suite.expect(airQuality["current"]?.contains("us_aqi") == true
-                        && airQuality["timezone"] == "auto",
+                        && airQuality["timezone"] == "auto"
+                        && airQuality["timeformat"] == "unixtime",
                      "air quality is a separate request for the same point")
 
         let search = queryItems(WeatherSupport.geocodingURL(query: "  New York  "))
@@ -121,7 +123,7 @@ enum WeatherTests {
           "timezone": "Europe/Paris",
           "utc_offset_seconds": 3600,
           "current": {
-            "time": "2026-11-13T09:30",
+            "time": 1794558600,
             "temperature_2m": 11.4,
             "apparent_temperature": 9.8,
             "relative_humidity_2m": 72,
@@ -137,7 +139,7 @@ enum WeatherTests {
           },
           "minutely_15": null,
           "hourly": {
-            "time": ["2026-11-13T10:00", "2026-11-13T11:00"],
+            "time": [1794560400, 1794564000],
             "temperature_2m": [12.0, null],
             "apparent_temperature": [11.0, 12.5],
             "precipitation_probability": [10, null],
@@ -149,14 +151,14 @@ enum WeatherTests {
             "visibility": [null, 8000]
           },
           "daily": {
-            "time": ["2026-11-13", "2026-11-14"],
+            "time": [1794524400, 1794610800],
             "weather_code": [61, null],
             "temperature_2m_max": [13.0, 14.5],
             "temperature_2m_min": [7.0, 8.0],
             "precipitation_probability_max": [60, 30],
             "precipitation_sum": [2.4, 0.0],
-            "sunrise": ["2026-11-13T07:41", null],
-            "sunset": ["2026-11-13T17:12", null],
+            "sunrise": [1794552060, null],
+            "sunset": [1794586320, null],
             "uv_index_max": [1.5, null],
             "wind_speed_10m_max": [20.0, 18.0]
           }
@@ -204,8 +206,9 @@ enum WeatherTests {
                         && snapshot.daily[1].sunrise == nil
                         && snapshot.daily[1].uvIndexMax == nil,
                      "daily nulls are tolerated without losing the valid day")
-        suite.expect(snapshot.daily[0].date == WeatherSupport.parseTime("2026-11-13", utcOffsetSeconds: 3600),
-                     "daily dates use the response UTC offset")
+        suite.expect(snapshot.daily[0].date == Date(timeIntervalSince1970: 1794524400)
+                        && snapshot.daily[0].sunrise == Date(timeIntervalSince1970: 1794552060),
+                     "daily dates and sun times decode as absolute instants")
 
         let minimal = """
         {"utc_offset_seconds": 0, "current": {"temperature_2m": 4, "weather_code": 0}}
@@ -233,12 +236,46 @@ enum WeatherTests {
         suite.expect(missingCurrentThrew, "a response without current conditions is an error")
     }
 
+    /// Europe/Paris springs forward on 2026-03-29 and falls back on 2026-10-25.
+    /// Absolute response times must survive both without an hour shift or two
+    /// local hours collapsing into one instant.
+    private static func checkDaylightSavingHours(_ suite: TestSuite, location: WeatherLocation) {
+        func hours(_ times: [Int]) -> [Date]? {
+            let json = """
+            {"timezone": "Europe/Paris", "utc_offset_seconds": 3600,
+             "current": {"time": \(times[0]), "temperature_2m": 10, "weather_code": 0},
+             "hourly": {"time": \(times)}}
+            """.data(using: .utf8)!
+            return (try? WeatherSupport.decodeForecast(json, location: location))?.hourly.map(\.time)
+        }
+        func parisHour(_ date: Date) -> Int? {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+            return calendar.dateComponents([.hour], from: date).hour
+        }
+
+        guard let spring = hours([1774742400, 1774746000]), spring.count == 2,
+              let fall = hours([1792886400, 1792890000]), fall.count == 2
+        else {
+            suite.expect(false, "daylight-saving fixtures decode both hours")
+            return
+        }
+        suite.expect(spring[1].timeIntervalSince(spring[0]) == 3600
+                        && parisHour(spring[0]) == 1
+                        && parisHour(spring[1]) == 3,
+                     "hours across the spring change stay an hour apart and skip the missing hour")
+        suite.expect(fall[1].timeIntervalSince(fall[0]) == 3600
+                        && parisHour(fall[0]) == 2
+                        && parisHour(fall[1]) == 2,
+                     "the repeated fall hour stays two distinct instants")
+    }
+
     // MARK: Air quality
 
     private static func checkAirQuality(_ suite: TestSuite, location: WeatherLocation) {
         let forecast = """
         {"utc_offset_seconds": 3600, "timezone": "Europe/Paris",
-         "current": {"time": "2026-11-13T09:30", "temperature_2m": 11, "weather_code": 1}}
+         "current": {"time": 1794558600, "temperature_2m": 11, "weather_code": 1}}
         """.data(using: .utf8)!
         let failure = try? WeatherSupport.decodeForecast(forecast, location: location,
                                                          airQualityData: Data("{".utf8))
@@ -247,7 +284,7 @@ enum WeatherTests {
 
         let air = """
         {"utc_offset_seconds": 3600,
-         "current": {"time": "2026-11-13T09:30", "us_aqi": 42, "european_aqi": 31,
+         "current": {"time": 1794558600, "us_aqi": 42, "european_aqi": 31,
                      "pm2_5": 12.5, "pm10": null, "ozone": 55.0}}
         """.data(using: .utf8)!
         let quality = try? WeatherSupport.decodeAirQuality(air)
@@ -355,13 +392,9 @@ enum WeatherTests {
 
     private static func checkHourLabels(_ suite: TestSuite) {
         let zone = "Europe/Paris"
-        guard let current = WeatherSupport.parseTime("2026-11-13T09:30", utcOffsetSeconds: 3600),
-              let sameHour = WeatherSupport.parseTime("2026-11-13T09:00", utcOffsetSeconds: 3600),
-              let nextHour = WeatherSupport.parseTime("2026-11-13T10:00", utcOffsetSeconds: 3600)
-        else {
-            suite.expect(false, "hour label fixtures parse")
-            return
-        }
+        let current = Date(timeIntervalSince1970: 1794558600)
+        let sameHour = Date(timeIntervalSince1970: 1794556800)
+        let nextHour = Date(timeIntervalSince1970: 1794560400)
         suite.expect(WeatherSupport.isCurrentHour(sameHour, now: current, timeZoneIdentifier: zone),
                      "the current reading's own hour is labelled Now")
         suite.expect(!WeatherSupport.isCurrentHour(nextHour, now: current, timeZoneIdentifier: zone),
@@ -447,6 +480,17 @@ enum WeatherTests {
                         && MenuPanelSectionGateContract.PanelSectionID.weather.isAvailable(in: defaults)
                         && NotchModule.weather.isAvailable(in: defaults),
                      "switching the feature on brings every weather surface back")
+
+        let exported = SettingsBackupSupport.exportKeys()
+        suite.expect(exported.contains(DefaultsKey.weatherLocationName)
+                        && exported.contains(DefaultsKey.weatherLatitude),
+                     "a manual city stays portable preference")
+        suite.expect(!exported.contains(DefaultsKey.weatherCurrentLatitude)
+                        && !exported.contains(DefaultsKey.weatherCurrentLongitude)
+                        && !exported.contains(DefaultsKey.weatherCurrentLocationName)
+                        && !exported.contains(DefaultsKey.weatherCurrentTimezone)
+                        && !exported.contains(DefaultsKey.weatherLocationMode),
+                     "a measured current location never enters a settings export")
 
         defaults.set(false, forKey: AppFeature.weather.availabilityKey)
         suite.expect(!MenuPanelSectionGateContract.PanelSectionID.weather.isAvailable(in: defaults)
