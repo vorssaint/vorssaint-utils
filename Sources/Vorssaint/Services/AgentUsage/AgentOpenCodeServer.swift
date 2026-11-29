@@ -14,6 +14,14 @@ enum AgentOpenCodeServer {
         case unreachable
         /// Signed out, or on a plan with no allowance to show.
         case noAllowance
+        /// The meters were malformed or had all renewed.
+        case invalidReading
+    }
+
+    enum Reading: Equatable {
+        case limits(AgentLimits)
+        case noAllowance
+        case invalid
     }
 
     /// Asked while the AI page shows, and otherwise, as Codex's account is.
@@ -28,7 +36,7 @@ enum AgentOpenCodeServer {
     static func interval(after failure: Failure?, pageVisible: Bool) -> TimeInterval {
         switch failure {
         case nil: return pageVisible ? freshness : backgroundFreshness
-        case .unreachable?: return retryAfter
+        case .unreachable?, .invalidReading?: return retryAfter
         case .noAllowance?: return settledRetry
         }
     }
@@ -69,12 +77,10 @@ enum AgentOpenCodeServer {
         return request
     }
 
-    /// The Go allowance's windows from the answer that route gives. Nil when
-    /// the workspace has none, or when none of its windows is still running,
-    /// which is not the same as no use.
-    static func limits(_ json: Any, observed: Date) -> AgentLimits? {
-        guard let root = json as? [String: Any], let data = root["data"] as? [String: Any],
-              let go = data["go"] as? [String: Any] else { return nil }
+    static func reading(_ json: Any, observed: Date) -> Reading {
+        guard let root = json as? [String: Any], let data = root["data"] as? [String: Any] else { return .invalid }
+        guard let value = data["go"], !(value is NSNull) else { return .noAllowance }
+        guard let go = value as? [String: Any], !go.isEmpty else { return .invalid }
         let windows = [("rolling", AgentLimitWindow.Kind.session, 300, "opencode.rolling"),
                        ("weekly", .weekly, 10_080, "opencode.weekly")]
             .compactMap { key, kind, minutes, id -> AgentLimitWindow? in
@@ -87,8 +93,13 @@ enum AgentOpenCodeServer {
                 return AgentLimitWindow(id: id, kind: kind, minutes: minutes, scope: nil,
                                         usedPercent: min(100, max(0, number.doubleValue)), resetsAt: resets)
             }
-        guard !windows.isEmpty else { return nil }
-        return AgentLimits(provider: .opencode, windows: windows, observedAt: observed, source: .account)
+        guard !windows.isEmpty else { return .invalid }
+        return .limits(AgentLimits(provider: .opencode, windows: windows, observedAt: observed, source: .account))
+    }
+
+    static func limits(_ json: Any, observed: Date) -> AgentLimits? {
+        guard case .limits(let limits) = reading(json, observed: observed) else { return nil }
+        return limits
     }
 
     /// A short-lived request whose answer is dropped once the section pauses,
@@ -128,10 +139,13 @@ enum AgentOpenCodeServer {
                     completion(.failure(.unreachable))
                     return
                 }
-                if let limits = AgentOpenCodeServer.limits(json, observed: now) {
+                switch AgentOpenCodeServer.reading(json, observed: now) {
+                case .limits(let limits):
                     completion(.success(limits))
-                } else {
+                case .noAllowance:
                     completion(.failure(.noAllowance))
+                case .invalid:
+                    completion(.failure(.invalidReading))
                 }
             }
             let accepted = lock.withLock { () -> Bool in

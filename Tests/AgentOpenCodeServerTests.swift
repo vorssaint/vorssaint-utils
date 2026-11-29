@@ -27,11 +27,12 @@ enum AgentOpenCodeServerTests {
                         && limits?.windows.map(\.usedPercent) == [3, 27]
                         && limits?.windows.allSatisfy { $0.scope == nil && $0.resetsAt == resetDate } == true,
                      "OpenCode's answer gives the rolling and weekly allowance as the windows Codex reports")
-        suite.expect(AgentOpenCodeServer.limits(["data": NSNull()], observed: now) == nil
-                        && AgentOpenCodeServer.limits(answer(nil), observed: now) == nil
-                        && AgentOpenCodeServer.limits(["data": ["go": [:], "workspace": [:], "budgets": []]],
-                                                      observed: now) == nil,
-                     "a workspace that is signed out or has no Go allowance invents no limits")
+        suite.expect(AgentOpenCodeServer.reading(answer(nil), observed: now) == .noAllowance,
+                     "a workspace with no Go object says so explicitly, rather than looking malformed")
+        suite.expect(AgentOpenCodeServer.reading(["data": NSNull()], observed: now) == .invalid
+                        && AgentOpenCodeServer.reading(["data": ["go": [:], "workspace": [:], "budgets": []]],
+                                                       observed: now) == .invalid,
+                     "an unreadable answer or an empty Go object is invalid, not no allowance")
         let partial = AgentOpenCodeServer.limits(answer(["rolling": meter("3"), "weekly": meter(27)]), observed: now)
         suite.expect(partial?.windows.map(\.id) == ["opencode.weekly"],
                      "a meter that is not a number is left out instead of reading as no use")
@@ -42,9 +43,9 @@ enum AgentOpenCodeServerTests {
                                                          "weekly": meter(27)]), observed: now)
         suite.expect(renewed?.windows.map(\.id) == ["opencode.weekly"],
                      "a meter renewed before the reading is dropped instead of claiming zero use")
-        suite.expect(AgentOpenCodeServer.limits(answer(["rolling": meter(50, reset: 1_794_740_000_000)]),
-                                                observed: now) == nil,
-                     "a reading whose every window renewed says nothing at all")
+        suite.expect(AgentOpenCodeServer.reading(answer(["rolling": meter(50, reset: 1_794_740_000_000)]),
+                                                 observed: now) == .invalid,
+                     "a reading whose every window renewed is invalid instead of erasing the last good one")
         suite.expect(limits.map { $0.windows.allSatisfy { !$0.usedPercent.isNaN } } == true
                         && AgentOpenCodeServer.limits(answer(["rolling": meter(Double.infinity), "weekly": meter(27)]),
                                                       observed: now)?.windows.map(\.id) == ["opencode.weekly"],
@@ -52,8 +53,9 @@ enum AgentOpenCodeServerTests {
         suite.expect(AgentOpenCodeServer.interval(after: nil, pageVisible: true) == 60
                         && AgentOpenCodeServer.interval(after: nil, pageVisible: false) == 300
                         && AgentOpenCodeServer.interval(after: .unreachable, pageVisible: true) == 300
+                        && AgentOpenCodeServer.interval(after: .invalidReading, pageVisible: true) == 300
                         && AgentOpenCodeServer.interval(after: .noAllowance, pageVisible: true) == 1_800,
-                     "OpenCode is asked every minute only while the AI page shows, and rarely after a plan that cannot change")
+                     "OpenCode is asked every minute only while the AI page shows, and invalid meters retry sooner than a plan that cannot change")
         service(suite)
     }
 
