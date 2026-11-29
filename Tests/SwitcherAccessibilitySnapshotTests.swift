@@ -56,7 +56,10 @@ enum SwitcherAccessibilitySnapshotTests {
         }
 
         enum SpaceWindowBridge {
-            static func isExcludedFromWindowCycle(_ id: CGWindowID) -> Bool { false }
+            static var excludedIDs: Set<CGWindowID> = []
+            static func isExcludedFromWindowCycle(_ id: CGWindowID) -> Bool {
+                excludedIDs.contains(id)
+            }
         }
 
         static func AXUIElementCreateApplication(_ pid: pid_t) -> Window {
@@ -127,6 +130,7 @@ enum SwitcherAccessibilitySnapshotTests {
             Reader.listResult = .success
             Reader.batchRequests = []
             Reader.batchOptions = []
+            Reader.SpaceWindowBridge.excludedIDs = []
         }
         func snapshot(_ windows: [Window], screenFrames: [CGRect] = [],
                       isCancelled: () -> Bool = { false }) -> Reader.AccessibilityWindowSnapshotList? {
@@ -347,6 +351,64 @@ enum SwitcherAccessibilitySnapshotTests {
                              screenFrames: [CGRect(x: 0, y: 0, width: 600, height: 400)])
         suite.expect(alone?.byID[1] != nil && alone?.ordered.count == 1,
                      "a lone borderless full-screen window keeps its app switchable (issue #4428)")
+        Reader.focused = loneBorderless
+        let aloneFocused = snapshot([loneBorderless],
+                                    screenFrames: [CGRect(x: 0, y: 0, width: 600, height: 400)])
+        suite.expect(aloneFocused?.focusedWindowID == 1,
+                     "a restored lone borderless window keeps the app's focused window id (issue #4428)")
+        Reader.focused = nil
+
+        // The window server's exclusion of a surface from cycling is explicit
+        // evidence and must survive the lone-candidate fallback.
+        let excludedOverlay = Window(1, attributes: [
+            kAXSubroleAttribute as String: "AXUnknown",
+            kAXTitleAttribute as String: "",
+            kAXMainAttribute as String: false
+        ])
+        Reader.SpaceWindowBridge.excludedIDs = [1]
+        let excludedAlone = snapshot([excludedOverlay],
+                                     screenFrames: [CGRect(x: 0, y: 0, width: 600, height: 400)])
+        suite.expect(excludedAlone?.byID[1] == nil && excludedAlone?.ordered.isEmpty == true
+                        && excludedAlone?.rejectedWindowIDs == [1],
+                     "a lone screen-sized surface excluded from cycling stays out of the snapshot")
+        Reader.SpaceWindowBridge.excludedIDs = []
+
+        // A borderless player has no title, close button or per-window main
+        // flag, but the app itself can name it as its focused or main window.
+        let player = Window(1, attributes: [
+            kAXSubroleAttribute as String: "AXUnknown",
+            kAXTitleAttribute as String: "",
+            kAXMainAttribute as String: false
+        ])
+        let playerSibling = Window(2, attributes: [kAXTitleAttribute as String: "Player Library"])
+        Reader.focused = player
+        let focusedPlayer = snapshot([player, playerSibling],
+                                     screenFrames: [CGRect(x: 0, y: 0, width: 600, height: 400)])
+        suite.expect(focusedPlayer?.byID[1] != nil && focusedPlayer?.focusedWindowID == 1
+                        && focusedPlayer?.rejectedWindowIDs.isEmpty == true,
+                     "the app's focused borderless player survives the overlay filter and keeps its focused id")
+        Reader.focused = nil
+        Reader.main = player
+        let mainPlayer = snapshot([player, playerSibling],
+                                  screenFrames: [CGRect(x: 0, y: 0, width: 600, height: 400)])
+        suite.expect(mainPlayer?.byID[1] != nil && mainPlayer?.rejectedWindowIDs.isEmpty == true,
+                     "the app's main borderless player survives the overlay filter beside a sibling")
+        Reader.main = nil
+
+        // A slow app can answer role and frame while the title, main and
+        // close-button reads time out. An unanswered field is not a "no".
+        let slowSurface = Window(1, attributes: [
+            kAXSubroleAttribute as String: "AXUnknown",
+            kAXTitleAttribute as String: errorValue(.cannotComplete),
+            kAXMainAttribute as String: errorValue(.cannotComplete),
+            kAXCloseButtonAttribute as String: errorValue(.cannotComplete)
+        ])
+        let slowSibling = Window(2, attributes: [kAXTitleAttribute as String: "Editor"])
+        let slowBatch = snapshot([slowSurface, slowSibling],
+                                 screenFrames: [CGRect(x: 0, y: 0, width: 600, height: 400)])
+        suite.expect(slowBatch?.unansweredIDs == [1] && slowBatch?.byID[1] == nil
+                        && slowBatch?.rejectedWindowIDs.isEmpty == true && keeps(1, in: slowBatch),
+                     "a partial batch with timed-out overlay evidence uses the unanswered fallback")
 
         let hung = Window(1, .unanswered)
         Reader.focused = hung
