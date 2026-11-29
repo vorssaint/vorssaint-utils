@@ -889,7 +889,8 @@ enum AppManagementFeatureTests {
                                                               identity: leftoverIdentity) == .exact,
                "team prefixes are related, app groups and container metadata keep the exact owner")
         let leftoverFolders = UninstallerSupport.searchFolders(
-            home: URL(fileURLWithPath: "/Users/tester"), darwinCache: nil, darwinTemp: nil)
+            home: URL(fileURLWithPath: "/Users/tester"), darwinCache: nil, darwinTemp: nil,
+            identity: leftoverIdentity)
         suite.expect(leftoverFolders.contains(where: {
                    $0.url.path == "/Users/tester/Library/Group Containers" && $0.kind == .containers
                    && $0.readsContainerMetadata && !$0.allowsNameMatches

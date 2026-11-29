@@ -422,32 +422,38 @@ enum UninstallerFlowTests {
                          "the Trash cleanup offer starts off and travels with settings backup")
 
             // Hidden home folders (#3885): an app keeps data in `~/.acme-app`
-            // and `~/.local/state/acme`, while credentials, shell files and the
-            // shared Unix roots stay out of the scan.
+            // and `~/.local/state/acme`, while credentials, shell files, the
+            // shared Unix roots and unrelated dot folders stay out of the scan.
             let hiddenHome = root.appendingPathComponent("hidden-home", isDirectory: true)
-            for folder in [".acme-app", ".ssh", ".gnupg", ".Trash", ".local/state/acme"] {
+            for folder in [".acme-app", ".ssh", ".gnupg", ".Trash", ".local/state/acme",
+                           ".dotfiles-backup"] {
                 try fm.createDirectory(at: hiddenHome.appendingPathComponent(folder, isDirectory: true),
                                        withIntermediateDirectories: true)
             }
             try "export PATH=/usr/bin\n".write(to: hiddenHome.appendingPathComponent(".zshrc"),
                                                atomically: true, encoding: .utf8)
+            try "saved\n".write(to: hiddenHome.appendingPathComponent(".dotfiles-backup/com.acme.app.plist"),
+                                atomically: true, encoding: .utf8)
             let acme = UninstallerSupport.identity(primaryBundleID: "com.acme.app",
                                                   bundleIDs: ["com.acme.app"],
                                                   displayNames: ["Acme App"])
             let hiddenFolders = UninstallerSupport.hiddenHomeFolders(home: hiddenHome).map(\.lastPathComponent)
-            suite.expect(hiddenFolders == [".acme-app"],
+            suite.expect(hiddenFolders == [".acme-app", ".dotfiles-backup"],
                          "hidden home enumeration keeps only third-party folders, found \(hiddenFolders)")
-            suite.expect(UninstallerSupport.hiddenHomeFolderMatches(".acme-app", identity: acme),
+            suite.expect(UninstallerSupport.hiddenHomeFolderMatch(".acme-app", identity: acme) != nil,
                          "an app's own hidden folder follows from its exact name")
             for denied in [".ssh", ".gnupg", ".Trash", ".local", ".zshrc"] {
-                suite.expect(!UninstallerSupport.hiddenHomeFolderMatches(denied, identity: acme),
+                suite.expect(UninstallerSupport.hiddenHomeFolderMatch(denied, identity: acme) == nil,
                              "\(denied) is never offered as app data")
             }
             let folders = UninstallerSupport.searchFolders(home: hiddenHome,
-                                                           darwinCache: nil, darwinTemp: nil)
+                                                           darwinCache: nil, darwinTemp: nil,
+                                                           identity: acme)
             let hiddenHomePath = hiddenHome.standardizedFileURL.path
             suite.expect(folders.contains { $0.url.standardizedFileURL.path == hiddenHomePath + "/.acme-app" },
                          "an app's hidden folder is scanned as a root of its own")
+            suite.expect(!folders.contains { $0.url.standardizedFileURL.path == hiddenHomePath + "/.dotfiles-backup" },
+                         "an unrelated hidden folder and its children stay outside the scan")
             let stateRoot = hiddenHomePath + "/.local/state"
             if let state = folders.first(where: { $0.url.standardizedFileURL.path == stateRoot }) {
                 let stateApp = UninstallerSupport.identity(primaryBundleID: "com.acme.state",
@@ -463,6 +469,34 @@ enum UninstallerFlowTests {
             } else {
                 suite.expect(false, "XDG state is scanned")
             }
+            // A folder named for another version keeps the actual identity:
+            // the version-stripped name and the identifier's last component
+            // would otherwise claim it, and a display name alone is unchecked.
+            let versioned = UninstallerSupport.identity(primaryBundleID: "com.acme.acmeapp",
+                                                        bundleIDs: ["com.acme.acmeapp"],
+                                                        displayNames: ["Acme App 2"])
+            suite.expect(versioned.nameTokens.contains("acmeapp")
+                         && !versioned.fullNameTokens.contains("acmeapp"),
+                         "broader name tokens are not whole-folder identity")
+            suite.expect(UninstallerSupport.hiddenHomeFolderMatch(".acmeapp", identity: versioned) == nil,
+                         "another version's folder is not matched by the version-stripped name")
+            let nameOnly = UninstallerSupport.hiddenHomeFolderMatch(".acmeapp2", identity: versioned)
+            suite.expect(nameOnly == UninstallerSupport.HiddenHomeMatch(bundleID: nil, groupID: nil)
+                         && nameOnly?.confidence == .related,
+                         "a display-name-only folder isn't preselected without ownership")
+            let exactFolder = UninstallerSupport.hiddenHomeFolderMatch(".com.acme.acmeapp", identity: versioned)
+            suite.expect(exactFolder == UninstallerSupport.HiddenHomeMatch(bundleID: "com.acme.acmeapp", groupID: nil)
+                         && exactFolder?.confidence == .exact,
+                         "the full bundle identifier is exact and keeps its owner")
+            let grouped = UninstallerSupport.identity(
+                bundleIDs: [], displayNames: [], groupIDs: ["group.com.acme.acmeapp"])
+            let groupFolder = UninstallerSupport.hiddenHomeFolderMatch(".group.com.acme.acmeapp",
+                                                                       identity: grouped)
+            suite.expect(groupFolder == UninstallerSupport.HiddenHomeMatch(
+                             bundleID: nil, groupID: "group.com.acme.acmeapp")
+                         && groupFolder?.confidence == .exact,
+                         "a signed group identifier is exact ownership for its own folder")
+
         } catch {
             suite.expect(false, "uninstaller fixture failed: \(error)")
         }
