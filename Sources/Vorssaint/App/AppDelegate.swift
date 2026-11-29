@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if BundleMigration.run() { return }
 
         // Daily network usage (Today / 7 / 30 days) for the Network card.
-        NetworkUsageRecorder.shared.start()
+        NetworkUsageRecorder.shared.syncWithFeatures()
 
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
