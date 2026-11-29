@@ -253,9 +253,11 @@ struct MenuBarMetricsPreview: View {
                         .font(.system(size: style == .readable ? 17 : 15.5, weight: .regular))
                     Text("\(clamped)%")
                         .font(.system(size: 6, weight: .semibold))
-                        // The real glyph punches the digits out of the body;
-                        // the preview sits on black, so black digits match.
-                        .foregroundStyle(.black)
+                        // The real glyph clears a plate behind the digits so
+                        // they stay legible at any charge; the preview sits
+                        // on black, so a black plate matches.
+                        .padding(.horizontal, 0.5)
+                        .background(.black)
                         .offset(x: -1)
                 }
                 if isCharging || externalConnected {

@@ -863,6 +863,7 @@ extension Strings {
         batteryStyleRegular: "標準",
         batteryStyleStacked: "上下",
         batteryStyleInside: "アイコン内",
+        monitorBatteryStyleCombinedCaption: "バッテリー表示は、充電残量と温度を別々に表示するときに適用されます。",
         systemUptime: "稼働時間",
         batteryCharge: "充電量",
         powerHealth: "バッテリーの状態",

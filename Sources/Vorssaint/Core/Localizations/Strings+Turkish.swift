@@ -863,6 +863,7 @@ extension Strings {
         batteryStyleRegular: "Normal",
         batteryStyleStacked: "Üst üste",
         batteryStyleInside: "Simge içinde",
+        monitorBatteryStyleCombinedCaption: "Pil stili, şarj ve sıcaklık ayrı gösterildiğinde geçerlidir.",
         systemUptime: "Çalışma süresi",
         batteryCharge: "Şarj",
         powerHealth: "Pil sağlığı",

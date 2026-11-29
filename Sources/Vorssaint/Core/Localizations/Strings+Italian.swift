@@ -863,6 +863,7 @@ extension Strings {
         batteryStyleRegular: "Normale",
         batteryStyleStacked: "Sovrapposto",
         batteryStyleInside: "Nell’icona",
+        monitorBatteryStyleCombinedCaption: "Lo stile della batteria vale quando carica e temperatura sono separate.",
         systemUptime: "Attivo da",
         batteryCharge: "Carica",
         powerHealth: "Stato batteria",

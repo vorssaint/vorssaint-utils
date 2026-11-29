@@ -864,6 +864,7 @@ extension Strings {
         batteryStyleRegular: "標準",
         batteryStyleStacked: "上下排列",
         batteryStyleInside: "圖示內",
+        monitorBatteryStyleCombinedCaption: "電池樣式僅在電量與溫度分開顯示時生效。",
         systemUptime: "已運作",
         batteryCharge: "電池電量",
         powerHealth: "電池健康度",

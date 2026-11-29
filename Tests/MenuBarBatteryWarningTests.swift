@@ -159,6 +159,14 @@ enum MenuBarBatteryWarningTests {
             suite.expect(styled != nil, "battery style \(batteryStyle) produces an image attachment")
             styledImages.append(styled)
         }
+        defaults.set("inside", forKey: DefaultsKey.menuBarBatteryStyle)
+        for percent in [5, 25] {
+            let low = Renderer.batteryBlockImage(percent: percent, isCharging: false,
+                                                 externalConnected: false, warning: .low,
+                                                 style: .dense)
+            suite.expect(matchingPixels(low, color: .systemRed, center: true) > 0,
+                         "inside digits stay visible at \(percent) percent charge")
+        }
         defaults.removeObject(forKey: DefaultsKey.menuBarBatteryStyle)
         suite.expect(styledImages.allSatisfy { $0 != nil }
                      && Set(styledImages.compactMap { $0.map { "\($0.size.width)x\($0.size.height)" } }).count == 3,
@@ -173,7 +181,7 @@ enum MenuBarBatteryWarningTests {
 
     /// Force the actual NSImage drawing closure into a bitmap and inspect its
     /// pixels. This proves image color, not the appearance of a live status item.
-    private static func matchingPixels(_ image: NSImage, color: NSColor) -> Int {
+    private static func matchingPixels(_ image: NSImage, color: NSColor, center: Bool = false) -> Int {
         var matches = 0
         NSAppearance(named: .aqua)!.performAsCurrentDrawingAppearance {
             let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil,
@@ -186,8 +194,14 @@ enum MenuBarBatteryWarningTests {
             image.draw(in: NSRect(origin: .zero, size: image.size), from: .zero, operation: .copy, fraction: 1)
             NSGraphicsContext.restoreGraphicsState()
             guard let target = color.usingColorSpace(.deviceRGB) else { return }
-            for x in 0..<bitmap.pixelsWide {
-                for y in 0..<bitmap.pixelsHigh {
+            // The center skips the glyph outline, so only content inside the
+            // battery body counts.
+            let xRange = center ? (bitmap.pixelsWide * 3 / 10)..<(bitmap.pixelsWide * 8 / 10)
+                                : 0..<bitmap.pixelsWide
+            let yRange = center ? (bitmap.pixelsHigh * 3 / 10)..<(bitmap.pixelsHigh * 7 / 10)
+                                : 0..<bitmap.pixelsHigh
+            for x in xRange {
+                for y in yRange {
                     guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), pixel.alphaComponent > 0.5 else { continue }
                     if abs(pixel.redComponent - target.redComponent) < 0.08
                         && abs(pixel.greenComponent - target.greenComponent) < 0.08
