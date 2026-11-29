@@ -2751,6 +2751,11 @@ final class NotchService: ObservableObject {
         }
         var presented = expanded ? expandedGeometry : geometry
         presented.surfaceShift = surfaceShift
+        // Only the plain closed island goes clear: anything open, growing or
+        // waiting on a choice reads on black, as does full screen's cutout.
+        windowHost?.setClearAtRest(NotchClearRest.applies(
+            enabled: NotchClearRest.isEnabled(), geometry: presented,
+            atRest: !open && !fullscreenCompact && !showsCompactActivityPicker))
         windowHost?.present(size: size, geometry: presented, animated: animated,
                             transitionContent: contentTransition,
                             quickAccess: expanded && captureControls == nil && !showingCommandBar && !access.buttons.isEmpty
@@ -3238,6 +3243,7 @@ final class NotchService: ObservableObject {
         // well, unless it shows the activity they would draw.
         let hidesAtRest = NotchSupport.hidesUntilHover() && (activity == nil || !NotchSupport.hiddenShowsActivity())
         let outline = UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled)
+        let clearAtRest = NotchClearRest.isEnabled()
         for screen in screens {
             let id = screen.notchDisplayID
             var base: NotchGeometry?
@@ -3280,7 +3286,11 @@ final class NotchService: ObservableObject {
             // Where an app's full screen eased the copy away, it eases back in.
             let afterApp = revealing && mirrorsHiddenByApp.remove(id) != nil
             let previous = mirror.model.activity
-            guard mirror.model.update(geometry: base, strip: strip, size: size, activity: activity) || revealing else { continue }
+            // A copy only ever rests, so the preference alone decides; a change
+            // presents it again in place to apply.
+            let clearChanged = mirror.host.setClearAtRest(NotchClearRest.applies(enabled: clearAtRest, geometry: base, atRest: true))
+            guard mirror.model.update(geometry: base, strip: strip, size: size, activity: activity)
+                    || revealing || clearChanged else { continue }
             mirror.model.shown = true
             // Shown at once where the island just left, so the two trade places.
             mirror.host.present(size: size, geometry: base, animated: !revealing || afterApp,
