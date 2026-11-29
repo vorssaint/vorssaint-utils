@@ -133,6 +133,23 @@ enum AgentAntigravityServerTests {
         suite.expect(limits?.windows[2].usedPercent == 100 && limits?.windows[3].usedPercent == 0,
                      "zero and full remaining fractions clamp cleanly to 100 and 0 percent used")
 
+        func bucket(_ id: String, window: String) -> [String: Any] {
+            ["id": id, "window": window, "remaining_fraction": 0.5, "reset_time": "2026-11-16T10:00:00Z"]
+        }
+        let oversized: [String: Any] = [
+            "status": "SUCCESS",
+            "command": ["name": "usage", "data": ["groups": [[
+                "name": "Gemini Models",
+                "buckets": [bucket("huge-hours", window: "\(Int.max / 2)h"),
+                            bucket("huge-days", window: "\(Int.max / 2)d"),
+                            bucket("gemini-5h", window: "5h")]
+            ]]]]
+        ]
+        let bounded = AgentAntigravityServer.limits(oversized, observed: now)
+        suite.expect(bounded?.windows.first(where: { $0.id == "antigravity.gemini-5h" })?.minutes == 300
+                        && bounded?.windows.filter({ $0.id != "antigravity.gemini-5h" }).allSatisfy({ $0.minutes == nil }) == true,
+                     "an hour or day count too large in minutes is left without a duration and keeps the other readings")
+
         let afterSession = AgentTimestamp.parse("2026-11-15T12:00:00Z")!
         suite.expect(AgentAntigravityServer.current(limits, now: afterSession)?.windows.contains(where: { $0.id == "antigravity.gemini-5h" }) == false
                         && AgentAntigravityServer.current(limits, now: AgentTimestamp.parse("2026-11-23T00:00:00Z")!) == nil,

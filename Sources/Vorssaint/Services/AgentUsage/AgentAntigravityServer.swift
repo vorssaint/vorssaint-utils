@@ -163,15 +163,12 @@ enum AgentAntigravityServer {
         case "5h": return (.session, 300)
         case "weekly", "7d": return (.weekly, 10_080)
         default:
-            if lower.hasSuffix("h"), let hours = Int(lower.dropLast()), hours > 0 {
-                let minutes = hours * 60
-                return (AgentLogParser.kind(minutes: minutes), minutes)
-            }
-            if lower.hasSuffix("d"), let days = Int(lower.dropLast()), days > 0 {
-                let minutes = days * 1440
-                return (AgentLogParser.kind(minutes: minutes), minutes)
-            }
-            return (.other, nil)
+            // A count that fits in an integer can still overflow in minutes.
+            let perUnit = lower.hasSuffix("h") ? 60 : lower.hasSuffix("d") ? 1440 : 0
+            guard perUnit > 0, let count = Int(lower.dropLast()), count > 0 else { return (.other, nil) }
+            let (minutes, overflow) = count.multipliedReportingOverflow(by: perUnit)
+            guard !overflow else { return (.other, nil) }
+            return (AgentLogParser.kind(minutes: minutes), minutes)
         }
     }
 
