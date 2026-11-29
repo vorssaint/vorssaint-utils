@@ -4,6 +4,7 @@
 // Copyright (c) 2026 Globe contributors) and relicensed as GPL-3.0-or-later
 // as part of this project.
 
+import CoreGraphics
 import Foundation
 
 /// A gesture the Globe key recognizes. Presses are counted, so one press and
@@ -221,10 +222,64 @@ struct GlobePressInterpreter: Equatable {
     }
 }
 
-/// What the tap saw, reduced to the distinctions the tracker needs. The key
-/// code never crosses this boundary: the Globe key is recognized by its
-/// `maskSecondaryFn` flag transitions, which is how the system reports the
-/// key both MacBooks and external keyboards share.
+/// Decides what one tap event means for the machine, from plain values — no
+/// live `CGEvent` is touched, so the whole decision is testable.
+///
+/// Only the Globe key's own modifier event may start or finish a gesture. The
+/// system stamps a `flagsChanged` with the keycode of the key whose flags
+/// changed, and the Globe key carries `kVK_Function` (63): a flags change from
+/// any other key, or one this app posted itself, can turn `maskSecondaryFn` on
+/// or off without a globe tap. Such an event reaches the machine as an other
+/// event, which cancels whatever is pending instead — typing and posted events
+/// must never select a layout.
+enum GlobeKeyEventClassifier {
+    /// The keycode on the Globe key's own modifier event (`kVK_Function`).
+    static let fnKeyCode: Int64 = 63
+    /// The key down and key up the system synthesizes as an echo of the very
+    /// Globe press just counted. Reading them as typing would cancel every
+    /// finished press before its multi-press deadline, so they are dropped.
+    static let echoKeyCode: Int64 = 179
+
+    /// Reduces one tap event to a `GlobeKeyEvent`, or nil when the event is of
+    /// no kind the machine could act on at all.
+    ///
+    /// - Parameters:
+    ///   - type: the tap's event type (system-defined events are the caller's
+    ///     to recognize: Swift has no `CGEventType` case for them).
+    ///   - keyCode: the event's `.keyboardEventKeycode`.
+    ///   - hasFunctionFlag: whether the event's flags carry `.maskSecondaryFn`.
+    ///   - functionFlagWasDown: whether the machine already believes the key
+    ///     is held, so a repeated flag state is not mistaken for a new press.
+    ///   - isOwnEvent: whether this app posted the event itself.
+    ///   - hasPrimaryModifiers: whether a real modifier was held at the event.
+    ///   - timestamp: the event's uptime timestamp.
+    static func classify(type: CGEventType,
+                         keyCode: Int64,
+                         hasFunctionFlag: Bool,
+                         functionFlagWasDown: Bool,
+                         isOwnEvent: Bool,
+                         hasPrimaryModifiers: Bool,
+                         timestamp: UInt64) -> GlobeKeyEvent? {
+        switch type {
+        case .flagsChanged:
+            guard keyCode == fnKeyCode, !isOwnEvent else { return .otherEvent }
+            guard hasFunctionFlag != functionFlagWasDown else { return .otherEvent }
+            return hasFunctionFlag
+                ? .fnDown(hasPrimaryModifiers: hasPrimaryModifiers, timestamp: timestamp)
+                : .fnUp(timestamp: timestamp)
+        case .keyDown, .keyUp:
+            return keyCode == echoKeyCode ? nil : .otherEvent
+        default:
+            return nil
+        }
+    }
+}
+
+/// What the tap saw, reduced to the distinctions the tracker needs. The
+/// keycode and the poster stay behind: `GlobeKeyEventClassifier` already used
+/// them to tell the Globe key's own modifier event (the `maskSecondaryFn`
+/// transitions both MacBooks and external keyboards report) from every other
+/// key, modifier and posted event.
 enum GlobeKeyEvent: Equatable {
     /// The Globe key went down. `hasPrimaryModifiers` says whether a real
     /// modifier (Control, Option, Shift or Command) was already held.

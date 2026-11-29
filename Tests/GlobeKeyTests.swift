@@ -1,16 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreGraphics
 import Foundation
 
-/// Drives the pure Globe key core — the press interpreter, the chord-aware
-/// tracker and the gesture mapping — with synthetic timestamps. No event tap,
-/// no defaults, no input source is touched.
+/// Drives the pure Globe key core — the event classifier, the press
+/// interpreter, the chord-aware tracker and the gesture mapping — with
+/// synthetic values. No event tap, no defaults, no input source is touched.
 enum GlobeKeyTests {
     static func run(_ suite: TestSuite) {
+        classifierTests(suite)
         interpreterTests(suite)
         machineTests(suite)
         mappingTests(suite)
+    }
+
+    // MARK: - Which tap events are the Globe key's own
+
+    private static func classifierTests(_ suite: TestSuite) {
+        let fn = GlobeKeyEventClassifier.fnKeyCode
+        let echo = GlobeKeyEventClassifier.echoKeyCode
+
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: fn,
+            hasFunctionFlag: true, functionFlagWasDown: false, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 10)
+                == .fnDown(hasPrimaryModifiers: false, timestamp: 10),
+            "classify: the key's own flag turning on is a press")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: fn,
+            hasFunctionFlag: false, functionFlagWasDown: true, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 20) == .fnUp(timestamp: 20),
+            "classify: the key's own flag turning off is a release")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: fn,
+            hasFunctionFlag: true, functionFlagWasDown: true, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 30) == .otherEvent,
+            "classify: a repeated flag state is not a second press")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: fn,
+            hasFunctionFlag: true, functionFlagWasDown: false, isOwnEvent: false,
+            hasPrimaryModifiers: true, timestamp: 40)
+                == .fnDown(hasPrimaryModifiers: true, timestamp: 40),
+            "classify: a press with a real modifier held arrives chorded")
+
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: 57,
+            hasFunctionFlag: false, functionFlagWasDown: false, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 50) == .otherEvent,
+            "classify: another key's flags change stays an other event")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: fn,
+            hasFunctionFlag: true, functionFlagWasDown: false, isOwnEvent: true,
+            hasPrimaryModifiers: false, timestamp: 60) == .otherEvent,
+            "classify: an event this app posted never starts a gesture")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .flagsChanged, keyCode: fn,
+            hasFunctionFlag: false, functionFlagWasDown: true, isOwnEvent: true,
+            hasPrimaryModifiers: false, timestamp: 70) == .otherEvent,
+            "classify: an event this app posted never finishes a gesture")
+
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .keyDown, keyCode: echo,
+            hasFunctionFlag: false, functionFlagWasDown: false, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 80) == nil,
+            "classify: the press's own echo key down is dropped")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .keyUp, keyCode: echo,
+            hasFunctionFlag: false, functionFlagWasDown: false, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 90) == nil,
+            "classify: the press's own echo key up is dropped too")
+        suite.expect(GlobeKeyEventClassifier.classify(
+            type: .keyDown, keyCode: 11,
+            hasFunctionFlag: false, functionFlagWasDown: false, isOwnEvent: false,
+            hasPrimaryModifiers: false, timestamp: 100) == .otherEvent,
+            "classify: any other key down is typing")
     }
 
     // MARK: - The press interpreter (ported from NythralHome/globe)
@@ -138,6 +202,49 @@ enum GlobeKeyTests {
         _ = machine.handle(.fnUp(timestamp: 50_000_000))
         suite.expect(machine.tick(at: 50_000_000 + timeout) == [.singlePress],
                      "duplicate down: one press is one press")
+
+        // A flags change that is not the Globe key's own event (another key's
+        // modifier, or one this app posted) reaches the machine as an other
+        // event: while the key is down it chords the press away.
+        machine = GlobeKeyMachine()
+        _ = machine.handle(.fnDown(hasPrimaryModifiers: false, timestamp: 0))
+        suite.expect(machine.handle(.otherEvent) == [],
+                     "stray flags: the cancel itself is silent")
+        suite.expect(machine.handle(.fnUp(timestamp: 50_000_000)) == [],
+                     "stray flags: the release of a chorded press is silent")
+        suite.expect(!machine.isPending, "stray flags: nothing stays pending")
+        suite.expect(machine.tick(at: 50_000_000 + timeout) == [],
+                     "stray flags: no gesture fires at the deadline")
+
+        // A stray flags change during the multi-press wait cancels the
+        // pending count instead of switching under what follows.
+        machine = GlobeKeyMachine()
+        _ = machine.handle(.fnDown(hasPrimaryModifiers: false, timestamp: 0))
+        _ = machine.handle(.fnUp(timestamp: 40_000_000))
+        suite.expect(machine.pendingDeadline == 40_000_000 + timeout,
+                     "stray flags: the multi-press wait is armed before it")
+        suite.expect(machine.handle(.otherEvent) == [],
+                     "stray flags: canceling the wait is silent")
+        suite.expect(!machine.isPending, "stray flags: the pending count is gone")
+        suite.expect(machine.tick(at: 40_000_000 + timeout) == [],
+                     "stray flags: the wait fires empty")
+
+        // A posted event cannot invent a press: a release with no press
+        // before it is ignored outright.
+        machine = GlobeKeyMachine()
+        suite.expect(machine.handle(.fnUp(timestamp: 20_000_000)) == [],
+                     "orphan up: a release with no press is ignored")
+        suite.expect(!machine.isPending, "orphan up: nothing was armed")
+
+        // An interruption forgets a held press: the tick after the reset
+        // finds nothing held and never fires a long press.
+        machine = GlobeKeyMachine()
+        _ = machine.handle(.fnDown(hasPrimaryModifiers: false, timestamp: 0))
+        machine.reset()
+        suite.expect(machine.tick(at: long) == [],
+                     "interrupted: the tick after a reset never long-presses")
+        suite.expect(machine.tick(at: long + timeout) == [],
+                     "interrupted: nothing fires later either")
     }
 
     // MARK: - Gesture mapping and storage

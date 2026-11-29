@@ -13,9 +13,15 @@ import Foundation
 ///
 /// The tap only listens. With "Press Globe key to" set to Do Nothing the key
 /// produces no output of its own, so no event ever needs swallowing — the tap
-/// watches the `maskSecondaryFn` flag turn on and off, and the machine in
-/// `GlobeKeyMachine` decides whether the press was a clean gesture. Requires
-/// Accessibility: without it the system refuses to create the tap.
+/// watches the Globe key's own modifier event (the `maskSecondaryFn` flag on
+/// `kVK_Function`, 63) turn on and off, and every other flags change — another
+/// key's modifier, or an event this app posted itself — reaches the machine
+/// only as an other event that cancels what is pending. When the tap is
+/// disabled or interrupted, the gesture is forgotten and its deadline timer
+/// cancelled before the tap comes back, so a missed release can never fire a
+/// long press the user already let go of. The machine in `GlobeKeyMachine`
+/// decides whether the press was a clean gesture. Requires Accessibility:
+/// without it the system refuses to create the tap.
 final class GlobeKeyService: ObservableObject {
     static let shared = GlobeKeyService()
 
@@ -50,12 +56,6 @@ final class GlobeKeyService: ObservableObject {
     /// events media keys arrive as. While the Globe key is down, one of these
     /// means a chord (Globe+brightness), not a gesture.
     private static let systemDefinedRawValue: UInt32 = 14
-    /// The keycode macOS synthesizes for the Globe key itself: a key down and
-    /// key up with this code arrive the instant the flag comes back up, as an
-    /// echo of the very press we just counted. Reading them as typing would
-    /// cancel every finished press before its multi-press deadline, so they
-    /// are dropped before they reach the machine.
-    private static let globeKeycode: Int64 = 179
     private static let tapMask: CGEventMask = {
         var mask = CGEventMask(1) << CGEventType.keyDown.rawValue
             | CGEventMask(1) << CGEventType.keyUp.rawValue
@@ -224,6 +224,15 @@ final class GlobeKeyService: ObservableObject {
 
     private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // The tap missed whatever happened while it was off, so any
+            // gesture in flight is broken: forget the machine's state and
+            // drop the deadline before the tap comes back. A release lost in
+            // the gap must not leave a long-press timer that opens the
+            // keyboard settings after the user has already let go.
+            stateLock.withLock {
+                machine.reset()
+                cancelTimerLocked()
+            }
             if let currentTap = lifecycleLock.withLock({ shouldStopTapThread ? nil : tap }) {
                 CGEvent.tapEnable(tap: currentTap, enable: true)
             }
@@ -233,28 +242,15 @@ final class GlobeKeyService: ObservableObject {
         if type.rawValue == Self.systemDefinedRawValue {
             keyEvent = .otherEvent
         } else {
-            switch type {
-            case .flagsChanged:
-                let hasFunctionFlag = event.flags.contains(.maskSecondaryFn)
-                let wasDown = stateLock.withLock { machine.fnIsDown }
-                if hasFunctionFlag != wasDown {
-                    keyEvent = hasFunctionFlag
-                        ? .fnDown(hasPrimaryModifiers: !GlobalShortcutModifiers(cgFlags: event.flags).isEmpty,
-                                  timestamp: EventTimestamp.nanoseconds(of: event))
-                        : .fnUp(timestamp: EventTimestamp.nanoseconds(of: event))
-                } else {
-                    // Another modifier changing state while the key sits still.
-                    keyEvent = .otherEvent
-                }
-            case .keyDown, .keyUp:
-                if event.getIntegerValueField(.keyboardEventKeycode) == Self.globeKeycode {
-                    keyEvent = nil
-                } else {
-                    keyEvent = .otherEvent
-                }
-            default:
-                keyEvent = nil
-            }
+            let wasDown = stateLock.withLock { machine.fnIsDown }
+            keyEvent = GlobeKeyEventClassifier.classify(
+                type: type,
+                keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+                hasFunctionFlag: event.flags.contains(.maskSecondaryFn),
+                functionFlagWasDown: wasDown,
+                isOwnEvent: OwnKeyEvent.isPosted(event),
+                hasPrimaryModifiers: !GlobalShortcutModifiers(cgFlags: event.flags).isEmpty,
+                timestamp: EventTimestamp.nanoseconds(of: event))
         }
         if let keyEvent {
             let actions: [GlobePressInterpreter.Action] = stateLock.withLock {
@@ -296,11 +292,29 @@ final class GlobeKeyService: ObservableObject {
         let now = DispatchTime.now().uptimeNanoseconds
         let actions: [GlobePressInterpreter.Action] = stateLock.withLock {
             guard !shouldStopTapThread else { return [] }
+            // A long-press tick fires while the machine believes the key is
+            // still down. A release the tap missed leaves that belief stale,
+            // so a held key is confirmed against the system before anything
+            // opens: without the key actually down the gesture was
+            // interrupted, and forgetting it beats switching on a phantom
+            // press.
+            if machine.fnIsDown && !Self.functionKeyIsDown {
+                machine.reset()
+                cancelTimerLocked()
+                return []
+            }
             let actions = machine.tick(at: now)
             syncTimerLocked()
             return actions
         }
         perform(actions)
+    }
+
+    /// The live state of the Globe key, read straight from the HID state the
+    /// system keeps: the check `timerFired` falls back to when a gap in the
+    /// event stream may have swallowed the key's release.
+    private static var functionKeyIsDown: Bool {
+        CGEventSource.keyState(.hidSystemState, key: Int32(GlobeKeyEventClassifier.fnKeyCode))
     }
 
     // MARK: - What gestures do
