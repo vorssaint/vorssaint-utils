@@ -22,8 +22,15 @@ struct AntigravityReader: AgentHarnessReader {
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
         guard let envelope = AgentLogObject(line),
               let type = envelope.string("type", maxBytes: 64) else { return [] }
-        let date = envelope.string("created_at", maxBytes: 64).flatMap(AgentTimestamp.parse) ?? now
         let stepIndex = envelope.unsignedInteger("step_index")
+        // Parent identity is structural even if the header has no date.
+        if type == "SYSTEM_MESSAGE", stepIndex == 0, state.antigravityParent.isEmpty,
+           let sender = subagentSender(in: envelope), sender != state.session {
+            state.antigravitySubagent = true
+            state.antigravityParent = sender
+            return []
+        }
+        guard let date = envelope.string("created_at", maxBytes: 64).flatMap(AgentTimestamp.parse) else { return [] }
         let status = envelope.string("status", maxBytes: 64)?.uppercased() ?? ""
 
         switch type {
@@ -38,12 +45,6 @@ struct AntigravityReader: AgentHarnessReader {
             state.turnOpen = false
             return [.turnEnded(date, completed: false, duration: nil)]
         case "SYSTEM_MESSAGE":
-            if stepIndex == 0, state.antigravityParent.isEmpty,
-               let sender = subagentSender(in: envelope), sender != state.session {
-                state.antigravitySubagent = true
-                state.antigravityParent = sender
-                return []
-            }
             guard state.turnOpen, !state.antigravitySubagent else { return [] }
             if Self.abortedStatuses.contains(status) {
                 state.turnOpen = false

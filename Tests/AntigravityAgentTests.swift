@@ -138,6 +138,19 @@ enum AntigravityAgentTests {
 
     private static func parsing(_ suite: TestSuite) {
         let log = Log(project: "vorssaint-utils")
+        let replay = Log()
+        replay.feed(#"{"type":"USER_INPUT"}"#)
+        replay.feed(#"{"type":"PLANNER_RESPONSE","created_at":"invalid","input_tokens":10,"tool_calls":[{}]}"#)
+        replay.feed(#"{"type":"CHECKPOINT","output_tokens":5}"#)
+        suite.expect(!replay.state.turnOpen && replay.store.live.isEmpty && replay.store.records.isEmpty,
+                     "undated or malformed historical steps cannot open a turn or book usage at scan time")
+        replay.feed(#"{"step_index":0,"type":"SYSTEM_MESSAGE","content":"<SYSTEM_MESSAGE> sender=parent-session"}"#)
+        replay.feed(#"{"type":"PLANNER_RESPONSE","created_at":"2026-11-23T10:00:00Z","output_tokens":10}"#)
+        suite.expect(replay.state.antigravityParent == "parent-session"
+                        && replay.store.records.first?.date == AgentTimestamp.parse("2026-11-23T10:00:00Z")
+                        && replay.store.snapshot(plans: [:], providers: [.antigravity], now: replay.now).usage(.today).total.requests == 0,
+                     "an undated parent header retains linkage and dated child usage keeps its historical date")
+
         // 1. Measured agy 1.5 tokens (PLANNER_RESPONSE + CHECKPOINT)
         log.feed(#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-11-24T10:00:00Z","content":"<USER_REQUEST>add support</USER_REQUEST>"}"#)
         suite.expect(log.state.turnOpen && log.store.live.count == 1 && log.store.live.first?.project == "vorssaint-utils",
