@@ -388,11 +388,10 @@ final class AgentUsageService: ObservableObject {
         if AgentUsageArchive.save(contents) { savedMark = mark }
     }
 
-    /// Changes whenever a log is read further, replaced or let go. OpenCode,
-    /// which is never saved, leaves it alone.
+    /// Changes whenever a log or limit reading changes.
     private var progressMark: Int {
         let records = store.records.reduce(0) { $1.provider == .opencode ? $0 : $0 + 1 }
-        return cursors.values.reduce(records) { mark, cursor in
+        return cursors.values.reduce(records &+ store.limitsRevision) { mark, cursor in
             guard cursor.provider != .opencode else { return mark }
             var hasher = Hasher()
             hasher.combine(cursor.path)
