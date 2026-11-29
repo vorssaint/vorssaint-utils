@@ -55,10 +55,10 @@ final class NotchScoresService: ObservableObject {
     /// older question is dropped.
     private var generation = 0
     /// Scoreboards and fixtures, cancelled on every stop and change of follows.
-    private var sessions: [URLSession] = []
+    private var tasks: [URLSessionDataTask] = []
     /// Lists, tables and cars, which outlive a change of follows so a list
     /// asked for in Settings still arrives, and end only when Scores is off.
-    private var lookupSessions: [URLSession] = []
+    private var lookupTasks: [URLSessionDataTask] = []
     /// Bumped when Scores is turned off, so a list, a table or a car still
     /// on its way changes nothing.
     private var lookupGeneration = 0
@@ -107,7 +107,7 @@ final class NotchScoresService: ObservableObject {
     /// tables, cars and crests.
     func stop() {
         if !NotchScoresSupport.isSwitchedOn() { cancelLookups() }
-        guard running || !store.isEmpty || !follows.isEmpty || timer != nil || !sessions.isEmpty else { return }
+        guard running || !store.isEmpty || !follows.isEmpty || timer != nil || !tasks.isEmpty else { return }
         generation += 1
         running = false
         polling = false
@@ -396,23 +396,23 @@ final class NotchScoresService: ObservableObject {
     /// finishes whatever happens to the games, until Scores is turned off.
     private func download(_ url: URL, lookup: Bool = false, maximumBytes: Int = NotchScoresSupport.maximumBytes,
                           completion: @escaping (Data?) -> Void) {
-        var session: URLSession?
-        session = NotchScoresDownload.load(url, maximumBytes: maximumBytes) { [weak self] data in
+        var task: URLSessionDataTask?
+        task = NotchScoresDownload.load(url, maximumBytes: maximumBytes) { [weak self] data in
             DispatchQueue.main.async {
-                if let self, let session {
-                    self.sessions.removeAll { $0 === session }
-                    self.lookupSessions.removeAll { $0 === session }
+                if let self, let task {
+                    self.tasks.removeAll { $0 === task }
+                    self.lookupTasks.removeAll { $0 === task }
                 }
                 completion(data)
             }
         }
-        guard let session else { return }
-        if lookup { lookupSessions.append(session) } else { sessions.append(session) }
+        guard let task else { return }
+        if lookup { lookupTasks.append(task) } else { tasks.append(task) }
     }
 
     private func cancelDownloads() {
-        sessions.forEach { $0.invalidateAndCancel() }
-        sessions = []
+        tasks.forEach { $0.cancel() }
+        tasks = []
     }
 
     /// Ends every list, table, car and crest still on its way, so turning
@@ -420,11 +420,11 @@ final class NotchScoresService: ObservableObject {
     /// cars are asked for again once Scores is back on.
     private func cancelLookups() {
         NotchScoresCrests.shared.cancelAll()
-        guard !lookupSessions.isEmpty || !loadingChoices.isEmpty || !loadingStandings.isEmpty
+        guard !lookupTasks.isEmpty || !loadingChoices.isEmpty || !loadingStandings.isEmpty
                 || !liveriesRead.isEmpty || !liveries.isEmpty else { return }
         lookupGeneration += 1
-        lookupSessions.forEach { $0.invalidateAndCancel() }
-        lookupSessions = []
+        lookupTasks.forEach { $0.cancel() }
+        lookupTasks = []
         if !loadingChoices.isEmpty { loadingChoices = [] }
         loadingStandings = []
         liveriesRead = [:]
@@ -441,7 +441,7 @@ final class NotchScoresCrests: ObservableObject {
     private var loading = Set<String>()
     private var missing = Set<String>()
     /// The request under way for each crest, so turning Scores off ends it.
-    private var sessions: [String: URLSession] = [:]
+    private var tasks: [String: URLSessionDataTask] = [:]
     /// Bumped on cancel, so an answer, or the next address tried after a
     /// miss, never follows.
     private var generation = 0
@@ -452,10 +452,10 @@ final class NotchScoresCrests: ObservableObject {
     /// Ends every crest still loading, and the addresses it would try next.
     /// Crests already loaded stay in memory.
     func cancelAll() {
-        guard !loading.isEmpty || !sessions.isEmpty else { return }
+        guard !loading.isEmpty || !tasks.isEmpty else { return }
         generation += 1
-        sessions.values.forEach { $0.invalidateAndCancel() }
-        sessions = [:]
+        tasks.values.forEach { $0.cancel() }
+        tasks = [:]
         loading = []
     }
 
@@ -482,10 +482,10 @@ final class NotchScoresCrests: ObservableObject {
             return
         }
         let generation = self.generation
-        sessions[key] = NotchScoresDownload.load(url, accept: "image/*") { [weak self] data in
+        tasks[key] = NotchScoresDownload.load(url, accept: "image/*") { [weak self] data in
             DispatchQueue.main.async {
                 guard let self, generation == self.generation else { return }
-                self.sessions[key] = nil
+                self.tasks[key] = nil
                 guard let data, let image = NSImage(data: data), image.isValid else {
                     self.attempt(Array(candidates.dropFirst()), key: key)
                     return
@@ -498,7 +498,8 @@ final class NotchScoresCrests: ObservableObject {
     }
 }
 
-/// One bounded request: no cookies, no cache, no redirects.
+/// One bounded request: no cookies, no cache, no redirects. Cancelling
+/// the task it returns ends it, and its completion reads nil.
 private final class NotchScoresDownload: NSObject, URLSessionDataDelegate {
     private var data = Data()
     private var accepted = false
@@ -511,7 +512,7 @@ private final class NotchScoresDownload: NSObject, URLSessionDataDelegate {
     }
 
     static func load(_ url: URL, accept: String = "application/json", maximumBytes: Int = NotchScoresSupport.maximumBytes,
-                     completion: @escaping (Data?) -> Void) -> URLSession {
+                     completion: @escaping (Data?) -> Void) -> URLSessionDataTask {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 30
@@ -524,9 +525,13 @@ private final class NotchScoresDownload: NSObject, URLSessionDataDelegate {
                                                "Accept": accept]
         let delegate = NotchScoresDownload(maximumBytes: maximumBytes, completion: completion)
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        session.dataTask(with: url).resume()
+        let task = session.dataTask(with: url)
+        task.resume()
+        // The session lets go of its delegate once the task ends. Once this
+        // is called the session ignores invalidateAndCancel, so a request is
+        // stopped through its task.
         session.finishTasksAndInvalidate()
-        return session
+        return task
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
