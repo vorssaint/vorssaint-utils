@@ -35,9 +35,7 @@ struct NotchMixerView: View {
     /// The same order and the same hidden rows as the panel's list.
     private var apps: [MixerApp] {
         arrangement.ordered(mixer.apps, identity: { $0.persistenceID }).filter { app in
-            MixerRoutingSupport.shouldShowApp(isPlaying: app.isPlaying, volume: app.volume,
-                                              selectedOutputDeviceUID: app.selectedOutputDeviceUID,
-                                              hideInactiveApps: hideInactiveApps)
+            mixer.shouldShowApp(app, hideInactiveApps: hideInactiveApps)
         }
     }
 
@@ -107,7 +105,7 @@ struct NotchMixerView: View {
                               moveForward: moveAction(for: app, offset: 1, ids: ids))
                     .modifier(MixerAppReorderModifier(
                         id: app.persistenceID,
-                        icon: ResponsibleProcess.icon(for: app.ownerPid, pointSize: 32),
+                        icon: app.icon,
                         draggingID: $draggingAppID,
                         target: $dropTarget,
                         dragChanged: { NotchService.shared.fileDragChanged($0, internalDrag: true) },
@@ -507,7 +505,7 @@ private struct NotchAppFader: View {
     private var sharingStrings: MixerScreenSharingStrings { .localized(l10n.language) }
     private var boosting: Bool { percent > 100 }
     private var muted: Bool { app.volume <= 0.001 }
-    private var routed: Bool { !app.isBypassed && app.selectedOutputDeviceUID != nil }
+    private var routed: Bool { app.canChooseOutput && app.selectedOutputDeviceUID != nil }
     private var routeDescription: String {
         if app.outputDeviceUnavailable { return l10n.s.mixerOutputFallback }
         return mixer.outputDevices.first(where: { $0.uid == app.selectedOutputDeviceUID })?.name
@@ -587,7 +585,7 @@ private struct NotchAppFader: View {
 
     private var icon: some View {
         ZStack(alignment: .bottomTrailing) {
-            Image(nsImage: ResponsibleProcess.icon(for: app.ownerPid, pointSize: 32))
+            Image(nsImage: app.icon)
                 .resizable()
                 .frame(width: 28, height: 28)
             if app.isPlaying {
@@ -646,7 +644,7 @@ private struct NotchAppFader: View {
                 set: { mixer.setCallAppVolumeControl($0, for: app) }))
                 .help(sharingStrings.sharingWarning)
         }
-        if !app.isBypassed {
+        if app.canChooseOutput {
             if app.persistenceID != nil { Divider() }
             Picker(l10n.s.mixerOutputTooltip, selection: outputSelection) {
                 Text(l10n.s.mixerOutputDefault).tag(MixerRoutingSupport.systemDefaultSelectionID)
@@ -665,7 +663,9 @@ private struct NotchAppFader: View {
                 }
             }
             .pickerStyle(.menu)
-            Divider()
+        }
+        if !app.isBypassed {
+            if app.canChooseOutput || app.persistenceID != nil { Divider() }
             Button(l10n.s.mixerResetTooltip) { mixer.setVolume(1, for: app) }
                 .disabled(percent == 100)
         }
