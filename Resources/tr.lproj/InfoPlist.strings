@@ -22,3 +22,6 @@
 "NSNetworkVolumesUsageDescription" = "Vorssaint, doğrulanmış WhatsApp indirmelerini açıkça seçtiğiniz bir hedef klasörde düzenler. Ekran görüntülerinizi buraya kaydediyorsanız Temizlik unutulan ekran görüntülerini de arar.";
 "NSRemovableVolumesUsageDescription" = "Vorssaint, doğrulanmış WhatsApp indirmelerini açıkça seçtiğiniz bir hedef klasörde düzenler. Ekran görüntülerinizi buraya kaydediyorsanız Temizlik unutulan ekran görüntülerini de arar.";
 "NSCalendarsFullAccessUsageDescription" = "Yaklaşan randevularınızı ekranın üst kısmında gösterir. Takvim etkinlikleri bu Mac’te kalır.";
+
+/* macOS Location permission prompt. */
+"NSLocationUsageDescription" = "Vorssaint, geçerli konum seçeneğini seçtiğinizde bulunduğunuz yerin hava durumunu göstermek için konumunuzu kullanır. Nokta, yeri adlandırmak için Apple'a ve açtığınız hava durumu servislerine gönderilir; Mac'inizin dışında asla saklanmaz.";
