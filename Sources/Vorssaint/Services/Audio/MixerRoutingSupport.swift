@@ -60,6 +60,8 @@ struct MixerEngineBuilds {
         tokens.removeValue(forKey: id)
     }
 
+    mutating func invalidate(_ id: String) { tokens.removeValue(forKey: id) }
+
     /// Marks everything in flight as stale. Tokens are never reused, so builds
     /// already queued can no longer be installed, while a fresh build for the
     /// same row can start right away.
@@ -172,8 +174,49 @@ enum MixerRoutingSupport {
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
+    /// The whole percent a slider position is shown as. A device can report a
+    /// level that is not a number, and converting that to an integer traps, so
+    /// it reads as 0% here instead of taking the app down.
+    static func displayPercent(forVolume volume: Double) -> Int {
+        guard volume.isFinite else { return 0 }
+        // Bound the value so an absurdly large finite level cannot overflow Int.
+        return Int((min(max(volume, -1000), 1000) * 100).rounded())
+    }
+
+    static func inputPercentText(forVolume volume: Double) -> String {
+        let percent = displayPercent(forVolume: volume)
+        return percent == 0 && volume.isFinite && volume > 0 ? "<1%" : "\(percent)%"
+    }
+
     static func isUnity(_ volume: Double) -> Bool {
         abs(volume - 1) < 0.005
+    }
+
+    /// The gain an app's slider position is played at.
+    ///
+    /// Loudness is heard on a logarithmic scale, so a slider used as the gain
+    /// itself keeps nearly all of its audible range in the bottom fifth: 50%
+    /// was only 6 dB down and hardly sounded quieter. Squaring the position
+    /// puts 50% at -12 dB and 25% at -24 dB, with silence still at 0 and an
+    /// untouched level at 100%. The boost range stays linear, so 200% is the
+    /// same +6 dB it always was.
+    static func gain(forVolume volume: Double) -> Float {
+        // Squaring would turn a level below zero into a positive gain. Such a
+        // level is silence, and one that is not a number plays the app
+        // untouched, the same reading a saved volume gets.
+        guard volume.isFinite else { return 1 }
+        let level = max(volume, 0)
+        return Float(level < 1 ? level * level : level)
+    }
+
+    /// The slider position that plays `gain`, the inverse of the curve above.
+    /// Volumes saved before the sliders followed perceived loudness were the
+    /// gain itself, and move here once so the update never changes how loud
+    /// an app plays, only where its slider sits.
+    static func volume(forGain gain: Double) -> Double {
+        guard gain.isFinite else { return 1 }
+        let level = max(gain, 0)
+        return level < 1 ? level.squareRoot() : level
     }
 
     /// The most a tap is ever turned back up: four channel pairs, the widest
@@ -309,6 +352,17 @@ enum MixerRoutingSupport {
         return streamChannels.first { $0 > 0 }
     }
 
+    /// Whether a level asked of the output also throws its mute switch, the
+    /// way the system's own volume keys and the Control Center slider do at
+    /// the bottom of the range, since some outputs still play there. A level
+    /// the percent labels show as 0% counts, the same half percent `isUnity`
+    /// allows at 100%: a key steps from the level the output reports, so a
+    /// coarse step down from a hair above one step lands just above zero.
+    /// The finest key step stays audible.
+    static func mutesOutput(atVolume volume: Double) -> Bool {
+        volume < 0.005
+    }
+
     /// Inactive apps with a custom volume or output remain visible so hiding
     /// idle rows can never conceal a setting the user may want to undo.
     static func shouldShowApp(isPlaying: Bool,
@@ -319,7 +373,7 @@ enum MixerRoutingSupport {
         return isPlaying || !isUnity(volume) || selectedOutputDeviceUID != nil
     }
 
-    /// Turns the text entered beside a mixer slider into its gain. The field
+    /// Turns the text entered beside a mixer slider into its level. The field
     /// accepts the same optional percent sign it displays, while the caller
     /// supplies the limit (100 for the system output, 200 for an app row).
     static func volumeFraction(fromPercentageText text: String,
@@ -387,6 +441,14 @@ enum MixerRoutingSupport {
         uid == AirPlayRouteManager.airPlaySentinelUID
     }
 
+    /// Whether an app keeps the AirPlay stream from pausing for silence: it
+    /// is producing sound, and that sound goes to AirPlay now. An app that is
+    /// merely open does not count, nor does one set to AirPlay that plays on
+    /// the Mac while no speaker is picked.
+    static func playsOnAirPlay(isPlaying: Bool, effectiveOutputDeviceUID: String?) -> Bool {
+        isPlaying && effectiveOutputDeviceUID.map(isAirPlaySentinel) == true
+    }
+
     /// The item in an app's output menu that opens the system's speaker list
     /// for every app set to AirPlay, without changing this app's output.
     static let airPlaySpeakerChoiceID = "vorssaint.output.airplay.choose"
@@ -443,7 +505,16 @@ enum MixerRoutingSupport {
 
     static func outputLooksLikeHeadphones(name: String,
                                           uid: String,
-                                          dataSourceName: String?) -> Bool {
+                                          dataSourceName: String?,
+                                          terminalTypes: [UInt32] = []) -> Bool {
+        // Stream terminals describe the hardware independently of its model
+        // or user-assigned name. Generic or unavailable terminals still need
+        // the existing name/data-source recognition.
+        if terminalTypes.contains(kAudioStreamTerminalTypeHeadphones) { return true }
+        if terminalTypes.contains(where: {
+            $0 == kAudioStreamTerminalTypeSpeaker || $0 == kAudioStreamTerminalTypeLFESpeaker
+                || $0 == kAudioStreamTerminalTypeReceiverSpeaker
+        }) { return false }
         let haystack = [name, uid, dataSourceName ?? ""]
             .joined(separator: " ")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
@@ -625,6 +696,14 @@ enum MixerRoutingSupport {
         return abs(currentVolume - appliedVolume) < 0.005
     }
 
+    /// Level 0 is still faintly audible on some speakers (built-in MacBook Pro
+    /// speakers sit near -63 dB there), so a headphone disconnect lowered to 0
+    /// also mutes the output. An output that is already muted, or has no mute
+    /// switch, is left alone, so only a mute this feature set is undone later.
+    static func shouldMuteOutputLoweredForDisconnect(lowerToPercent: Int, currentlyMuted: Bool?) -> Bool {
+        lowerToPercent <= 0 && currentlyMuted == false
+    }
+
     /// Pro audio hosts (DAWs and live rack hosts) own their output device,
     /// clock and latency chain; the mixer's stereo-mixdown tap mutes their
     /// real output and replays it elsewhere, which silences them outright
@@ -640,6 +719,7 @@ enum MixerRoutingSupport {
         "com.cockos.reaper",
         "com.steinberg.",        // Cubase, Nuendo, Dorico
         "com.presonus.",         // Studio One
+        "com.fender.studioapp",  // Studio Pro
         "com.bitwig.",
         "com.image-line.",       // FL Studio
         "com.motu.",             // Digital Performer
@@ -700,11 +780,52 @@ enum MixerRoutingSupport {
         return nil
     }
 
+    /// The pid of the regular app an audio process is billed to: the process
+    /// itself when it is a regular app, otherwise the app responsible for it,
+    /// then the app that spawned it. Always the real pid that was checked,
+    /// never the running-application entry's own pid, which the workspace
+    /// reports as -1 for some apps (Steam, Device Hub) and which merged them
+    /// into one "pid -1" row (issue #3929). A game Steam launches is a regular
+    /// app with its own bundle even though Steam stays responsible for it, so
+    /// it gets its own row instead of being folded into Steam's.
+    static func regularAppOwnerPid(of pid: pid_t,
+                                   responsiblePid: pid_t,
+                                   preferProcessItself: Bool = true,
+                                   isRegularApp: (pid_t) -> Bool,
+                                   parentPid: (pid_t) -> pid_t) -> pid_t? {
+        guard pid > 0 else { return nil }
+        if preferProcessItself && isRegularApp(pid) { return pid }
+        return owningRegularAppPid(responsiblePid: responsiblePid,
+                                   isRegularApp: isRegularApp,
+                                   parentPid: parentPid)
+            ?? (responsiblePid != pid ? owningRegularAppPid(responsiblePid: pid,
+                                                            isRegularApp: isRegularApp,
+                                                            parentPid: parentPid) : nil)
+    }
+
     static func needsPersistentFinderRow(showFinder: Bool, hasFinderRow: Bool) -> Bool {
         showFinder && !hasFinderRow
     }
 
-    static func bypassesProcessTap(bundleIdentifier: String?, name: String) -> Bool {
+    /// Replaying a call app's audio under our process defeats its screen-share
+    /// self-exclusion. Keep it untouched unless the user explicitly opts in.
+    /// Match bundle components, not arbitrary prefixes or localized app names.
+    static func needsScreenSharingProtection(bundleIdentifier: String?) -> Bool {
+        guard let bundle = bundleIdentifier?.lowercased() else { return false }
+        return ["com.hnc.discord", "com.hnc.discordptb", "com.hnc.discordcanary",
+                "com.hnc.discorddevelopment", "com.microsoft.teams", "com.microsoft.teams2"]
+            .contains { bundle == $0 || bundle.hasPrefix($0 + ".") }
+    }
+
+    static func sanitizedCallAppVolumeIDs(_ ids: [String]) -> Set<String> {
+        Set(ids.map { $0.lowercased() }.filter { needsScreenSharingProtection(bundleIdentifier: $0) })
+    }
+
+    static func bypassesProcessTap(bundleIdentifier: String?, name: String,
+                                  allowCallAppVolume: Bool = false) -> Bool {
+        if !allowCallAppVolume, needsScreenSharingProtection(bundleIdentifier: bundleIdentifier) {
+            return true
+        }
         let bundle = (bundleIdentifier ?? "")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
@@ -817,6 +938,44 @@ enum MixerRoutingSupport {
         var placed = list
         placed.insert(uid, at: firstVirtual)
         return placed
+    }
+
+    /// The reported AirPlay session UIDs have the form <receiver UUID>-<session number>-Audio.
+    /// Unknown UID formats stay separate and can be removed manually.
+    private static func airPlayReceiverID(in uid: String) -> UUID? {
+        guard uid.hasSuffix("-Audio") else { return nil }
+        let session = uid.dropLast("-Audio".count)
+        guard let separator = session.lastIndex(of: "-") else { return nil }
+        let receiver = session[..<separator]
+        let number = session[session.index(after: separator)...]
+        guard receiver.utf8.count == 36, !number.isEmpty,
+              number.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return UUID(uuidString: String(receiver))
+    }
+
+    /// Only a currently connected AirPlay output can reclaim a saved slot. Require
+    /// the same receiver UUID and name, and leave ambiguous live sessions untouched.
+    static func rebindingAirPlayOutputs(_ list: [String],
+                                        connected: [(uid: String, name: String, isAirPlay: Bool)],
+                                        storedNames: [String: String]) -> [String] {
+        var live: [UUID: (uid: String, name: String)] = [:]
+        var ambiguous = Set<UUID>()
+        for device in connected {
+            guard let receiver = airPlayReceiverID(in: device.uid) else { continue }
+            if !device.isAirPlay || device.name.isEmpty || live[receiver] != nil {
+                ambiguous.insert(receiver)
+            } else {
+                live[receiver] = (device.uid, device.name)
+            }
+        }
+        guard !live.isEmpty else { return list }
+        var placed = Set<UUID>()
+        return list.compactMap { uid in
+            guard let receiver = airPlayReceiverID(in: uid), !ambiguous.contains(receiver),
+                  let device = live[receiver], device.uid == uid || storedNames[uid] == device.name
+            else { return uid }
+            return placed.insert(receiver).inserted ? device.uid : nil
+        }
     }
 
     /// Whether a CoreAudio write should be requested: only when the target
