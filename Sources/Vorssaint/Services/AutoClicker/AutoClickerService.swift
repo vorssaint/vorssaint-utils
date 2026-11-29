@@ -320,12 +320,11 @@ final class AutoClickerService: ObservableObject {
         clickCount: Int
     ) -> Bool {
         guard AutoClickerCoordinates.isValidPoint(point) else { return false }
+        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
 
         if warpCursor {
             CGWarpMouseCursorPosition(point)
         }
-
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return false }
 
         let count = max(1, min(clickCount, 2))
         for clickState in 1...count {

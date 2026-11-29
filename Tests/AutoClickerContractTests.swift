@@ -320,6 +320,103 @@ enum AutoClickerContractTests {
             suite.expect(observedStates.last?.clickCount == 1, "final published clickCount is 1")
         }
 
+        suite.run("autoclicker-failed-click-handling") {
+            // 1. One-click single run where clickExecutor fails must finish with clickCount == 0.
+            var singleStates: [AutoClickerRunner.State] = []
+            let attemptLock = NSLock()
+            var singleAttempts = 0
+            let singleRunner = AutoClickerRunner(
+                workerQueue: DispatchQueue(label: "com.vorssaint.autoclicker.test.fail.single", qos: .userInteractive),
+                stateQueue: .main,
+                sessionActive: { true },
+                clickExecutor: { _, _, _, _ in
+                    attemptLock.withLock { singleAttempts += 1 }
+                    return false
+                },
+                onStateChange: { state in
+                    singleStates.append(state)
+                }
+            )
+
+            let startedSingle = singleRunner.startSingle(
+                intervalMs: 10,
+                button: .left,
+                repeatLimit: 1,
+                targetMode: .fixedPoint,
+                fixedPoint: CGPoint(x: 100, y: 100)
+            )
+            suite.expect(startedSingle, "one-click run starts before failing click")
+            usleep(60_000)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            suite.expect(!singleRunner.isRunning, "single runner stops when click fails")
+            suite.expect(attemptLock.withLock { singleAttempts } == 1, "single runner attempts failed click once")
+            suite.expect(singleStates.last?.isRunning == false, "single failed run ends stopped")
+            suite.expect(singleStates.last?.clickCount == 0, "failed one-click run does not count click as completed")
+
+            // 2. Multi-click single run stops immediately on failed click and preserves only prior completed clicks.
+            var multiStates: [AutoClickerRunner.State] = []
+            var multiAttempts = 0
+            let multiRunner = AutoClickerRunner(
+                workerQueue: DispatchQueue(label: "com.vorssaint.autoclicker.test.fail.multi", qos: .userInteractive),
+                stateQueue: .main,
+                sessionActive: { true },
+                clickExecutor: { _, _, _, _ in
+                    let attempt = attemptLock.withLock { () -> Int in
+                        multiAttempts += 1
+                        return multiAttempts
+                    }
+                    return attempt == 1
+                },
+                onStateChange: { state in
+                    multiStates.append(state)
+                }
+            )
+            let startedMulti = multiRunner.startSingle(
+                intervalMs: 10,
+                button: .left,
+                repeatLimit: 3,
+                targetMode: .fixedPoint,
+                fixedPoint: CGPoint(x: 100, y: 100)
+            )
+            suite.expect(startedMulti, "multi-click run starts")
+            usleep(80_000)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            suite.expect(!multiRunner.isRunning, "multi-click runner stops after failed click")
+            suite.expect(attemptLock.withLock { multiAttempts } == 2, "multi-click runner does not continue past failed click")
+            suite.expect(multiStates.last?.clickCount == 1, "multi-click runner reports only completed click count")
+
+            // 3. Macro run stops on a failed step and does not execute subsequent steps.
+            var macroStates: [AutoClickerRunner.State] = []
+            var executedPoints: [CGPoint] = []
+            let macroRunner = AutoClickerRunner(
+                workerQueue: DispatchQueue(label: "com.vorssaint.autoclicker.test.fail.macro", qos: .userInteractive),
+                stateQueue: .main,
+                sessionActive: { true },
+                clickExecutor: { point, _, _, _ in
+                    attemptLock.withLock { executedPoints.append(point) }
+                    return point.x == 10
+                },
+                onStateChange: { state in
+                    macroStates.append(state)
+                }
+            )
+            let steps = [
+                AutoClickerMacroStep(x: 10, y: 20, button: .left, delayAfterMs: 10, clickCount: 1),
+                AutoClickerMacroStep(x: 30, y: 40, button: .left, delayAfterMs: 10, clickCount: 1),
+                AutoClickerMacroStep(x: 50, y: 60, button: .left, delayAfterMs: 10, clickCount: 1),
+            ]
+            let startedMacro = macroRunner.startMacro(steps: steps, repeatCount: 1)
+            suite.expect(startedMacro, "macro starts")
+            usleep(100_000)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let points = attemptLock.withLock { executedPoints }
+            suite.expect(!macroRunner.isRunning, "macro stops immediately on failed step")
+            suite.expect(points.count == 2, "macro stops at step 2 and never runs step 3 (ran \(points.count))")
+            suite.expect(macroStates.last?.isRunning == false, "macro final state is stopped")
+            suite.expect(macroStates.last?.clickCount == 1, "macro counts only the completed step")
+            suite.expect(macroStates.last?.currentMacroStepIndex == nil, "macro clears step index on failure stop")
+        }
+
         suite.run("autoclicker-service-and-ui-contracts") {
             let serviceSource = (try? String(
                 contentsOfFile: "Sources/Vorssaint/Services/AutoClicker/AutoClickerService.swift",

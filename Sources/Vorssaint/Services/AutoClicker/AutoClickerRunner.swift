@@ -116,7 +116,11 @@ final class AutoClickerRunner {
                 return
             }
 
-            _ = self.clickExecutor(point, targetMode == .fixedPoint, button, 1)
+            let posted = self.clickExecutor(point, targetMode == .fixedPoint, button, 1)
+            guard posted else {
+                self.stop(runID: runID, finalClickCount: newCount - 1)
+                return
+            }
 
             if reachedLimit {
                 self.stop(runID: runID, finalClickCount: newCount)
@@ -202,7 +206,11 @@ final class AutoClickerRunner {
                     )
 
                     let point = CGPoint(x: step.x, y: step.y)
-                    _ = self.clickExecutor(point, true, step.button, step.clickCount)
+                    let posted = self.clickExecutor(point, true, step.button, step.clickCount)
+                    guard posted else {
+                        self.stop(runID: runID, finalClickCount: newCount - 1)
+                        return
+                    }
 
                     self.publishState(
                         State(isRunning: true, clickCount: newCount, currentMacroStepIndex: index),
