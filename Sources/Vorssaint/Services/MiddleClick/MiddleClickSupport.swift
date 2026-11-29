@@ -160,6 +160,15 @@ enum MiddleClickSupport {
                             keys: featureOn && keyClickOn ? clickKeys(from: storedKeys) : [])
     }
 
+    /// The physical button behind a native press, drag or release. The tap
+    /// sees only these two, and each one's events are matched on their own.
+    static func nativeButton(for type: CGEventType) -> CGMouseButton {
+        switch type {
+        case .rightMouseDown, .rightMouseDragged, .rightMouseUp: return .right
+        default: return .left
+        }
+    }
+
     /// Rewrites the event in place: same position, timestamp and modifiers,
     /// but a middle-button event instead of its native button. A chord is
     /// dropped: it asked for the middle click, so apps should not see it as
