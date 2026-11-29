@@ -2363,6 +2363,8 @@ def main():
                     for prefix in ["    private var standardPanel:", "    private var iconRowPanel:",
                                    "    private var iconRowPanelSize:"])
           + declaration(switcher, "    private var searchChip:").replace("    private var", "    @ViewBuilder var", 1)
+          + declaration(switcher, "    private var searchChipLabel:").replace("private ", "", 1)
+          + declaration(switcher, "    private var searchChipPlacement:").replace("private ", "", 1)
           + "}\n")
     service = "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Vorssaint/UI/QuickLauncher/QuickLauncherView.swift"
