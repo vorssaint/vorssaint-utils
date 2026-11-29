@@ -86,6 +86,10 @@ struct AgentLogState: Equatable {
     private(set) var cursorUnmeteredResponses: [String: CursorUnmeteredResponse] = [:]
     /// Derived from the responses; a usual append need not inspect them all for expiry.
     private(set) var cursorEarliestUnmeteredResponse: Date?
+    /// The moment of the latest Kimi usage record, and how many times each
+    /// reading was seen in it: what tells identical requests apart.
+    var kimiUsageMoment: Int?
+    var kimiUsageRepeats: [String: Int] = [:]
     /// The parent session when a database row belongs to a subagent.
     var parentSession = ""
     /// OpenCode stores all sessions in one database, tracking per-session state.

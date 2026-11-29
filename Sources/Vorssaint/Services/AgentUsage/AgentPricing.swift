@@ -56,6 +56,8 @@ struct AgentBillable: Equatable {
     /// Inference pinned to the United States.
     var domestic = false
     var webSearches = 0
+    /// The log counts cache writes without saying how long they are kept.
+    var cacheWriteTierUnknown = false
 }
 
 /// Every price the island knows, kept out of the code: a copy ships with the
@@ -283,6 +285,8 @@ enum AgentPricing {
         guard id.hasPrefix(family) else { return false }
         let rest = id.dropFirst(family.count)
         guard let next = rest.first else { return true }
+        // Kimi's suffixes name separately priced variants, never snapshots.
+        if family.hasPrefix("kimi-") || family.hasPrefix("k3") { return false }
         guard next == "-" || next == "_" || next == ":" else { return false }
         let number = rest.dropFirst().prefix { $0.isNumber }
         return number.isEmpty || number.count >= 4
@@ -294,6 +298,9 @@ enum AgentPricing {
         let list = self.list
         guard let price = price(for: model, in: list) else { return (nil, 0) }
         let tokens = billable.tokens
+        // Better no figure than one at a retention rate the log never named.
+        if billable.cacheWriteTierUnknown, tokens.cacheWrite > 0,
+           price.cacheWrite != price.cacheWriteLong { return (nil, 0) }
         let long = min(max(0, billable.longCacheWrite), tokens.cacheWrite)
         var multiplier: Double
         switch billable.serviceTier {

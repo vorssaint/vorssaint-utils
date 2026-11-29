@@ -679,10 +679,16 @@ struct AgentLogRoot: Equatable {
         // Only the main agent's wire tracks a turn: a session's other agents
         // are its subagents, and their work belongs to the main one's turn.
         if provider == .kimi {
-            return parts.count == 5 && parts[0].hasPrefix("wm_") && parts[1].hasPrefix("session_")
+            return parts.count == 5 && isKimiWorkspace(parts[0]) && parts[1].hasPrefix("session_")
                 && parts[2] == "agents" && parts[3] == "main" && parts[4] == "wire.jsonl"
         }
         return true
+    }
+
+    /// Kimi Code names a workspace it derives from a folder `wd_`, and one
+    /// the person manages `wm_`.
+    func isKimiWorkspace(_ name: some StringProtocol) -> Bool {
+        name.hasPrefix("wd_") || name.hasPrefix("wm_")
     }
 }
 
@@ -1166,6 +1172,20 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // A Kimi session keeps its subagents and artifacts beside the one
+            // wire that is read, so neither tree is walked.
+            if root.provider == .kimi {
+                func entries(_ url: URL) -> [URL] {
+                    (try? FileManager.default.contentsOfDirectory(
+                        at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                }
+                for workspace in entries(root.url) where root.isKimiWorkspace(workspace.lastPathComponent) {
+                    for session in entries(workspace) {
+                        include(session.appending(path: "agents/main/wire.jsonl"), from: root)
+                    }
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,

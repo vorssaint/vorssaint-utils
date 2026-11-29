@@ -143,6 +143,7 @@ enum AgentUsageArchive {
             body.bool(entry.billable.assumesStandardTier)
             body.bool(entry.billable.domestic)
             body.int(entry.billable.webSearches)
+            body.bool(entry.billable.cacheWriteTierUnknown)
             body.count(entry.sources.count)
             for source in entry.sources { body.string(source) }
         }
@@ -220,7 +221,8 @@ enum AgentUsageArchive {
                                              isAggregate: try reader.bool(),
                                              longCacheWrite: try reader.amount(), serviceTier: try reader.serviceTier(),
                                              hasEventTimestamp: try reader.bool(), assumesStandardTier: try reader.bool(),
-                                             domestic: try reader.bool(), webSearches: try reader.amount())
+                                             domestic: try reader.bool(), webSearches: try reader.amount(),
+                                             cacheWriteTierUnknown: try reader.bool())
                 var sources: [String] = []
                 for _ in 0..<(try reader.count()) { sources.append(try reader.string()) }
                 store.records.append(.init(key: key, record: record, billable: billable, sources: sources))
@@ -368,6 +370,10 @@ enum AgentUsageArchive {
             dictionary(value.copilotReportedRequests) { $0.int($1) }
             optional(value.copilotTurnID) { $0.string($1) }
             bool(value.copilotFinalResponse)
+            if provider == .kimi {
+                optional(value.kimiUsageMoment) { $0.int($1) }
+                dictionary(value.kimiUsageRepeats) { $0.int($1) }
+            }
             if provider == .cursor {
                 int(value.cursorPromptCount)
                 optional(value.cursorPromptTimestamp) { $0.date($1) }
@@ -548,6 +554,10 @@ enum AgentUsageArchive {
             value.copilotReportedRequests = try dictionary { try $0.amount() }
             value.copilotTurnID = try optional { try $0.string() }
             value.copilotFinalResponse = try bool()
+            if provider == .kimi {
+                value.kimiUsageMoment = try optional { try $0.amount() }
+                value.kimiUsageRepeats = try dictionary { try $0.amount() }
+            }
             if provider == .cursor {
                 value.cursorPromptCount = try amount()
                 // Each prompt consumed at least one JSON line before this offset.

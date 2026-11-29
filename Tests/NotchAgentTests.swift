@@ -73,6 +73,34 @@ enum NotchAgentTests {
 
     // MARK: Pricing
 
+    private static func kimiPricing(_ suite: TestSuite) {
+        func rates(_ model: String) -> [Double]? {
+            AgentPricing.price(for: "kimi-code/" + model).map { [$0.input, $0.output, $0.cacheRead] }
+        }
+        suite.expect(rates("kimi-for-coding") == nil,
+                     "Kimi Code's default is K2.8 Preview, which has no published rate")
+        suite.expect(rates("k3") == [3, 15, 0.3] && rates("k3-256k") == [3, 15, 0.3] && rates("k3.1-pro") == [2, 10, 0.2],
+                     "regular Kimi Code selections are priced under the ids the client writes")
+        suite.expect(rates("k3.1-pro-highspeed") == [4, 20, 0.2] && rates("kimi-for-coding-highspeed") == [1.9, 8, 0.38],
+                     "highspeed Kimi Code selections have rates of their own")
+        suite.expect(rates("k3-highspeed") == nil && rates("k3-256k-highspeed") == nil && rates("k3.2") == nil
+                        && rates("kimi-k2.7-code-preview") == nil && rates("k3.1-pro-2026") == nil,
+                     "a Kimi variant the list does not name never inherits another's rate")
+
+        func cost(_ model: String, write: Int, long: Int = 0, unknown: Bool) -> Double? {
+            AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheWrite: write),
+                                            longCacheWrite: long, cacheWriteTierUnknown: unknown), model: model).cost
+        }
+        suite.expect(cost("k3", write: 1_000_000, unknown: false) == 6
+                        && cost("k3", write: 1_000_000, long: 1_000_000, unknown: false) == 9
+                        && cost("k3.1-pro-highspeed", write: 1_000_000, long: 1_000_000, unknown: false) == 12,
+                     "K3 cache writes bill at the published rate of their retention time")
+        suite.expect(cost("k3", write: 1, unknown: true) == nil && cost("k3", write: 0, unknown: true) == 3,
+                     "an unknown retention time leaves only requests with cache writes unpriced")
+        suite.expect(cost("kimi-for-coding-highspeed", write: 1_000_000, unknown: true) == 3.8,
+                     "an unknown retention time does not matter where every write costs the same")
+    }
+
     private static func pricing(_ suite: TestSuite) {
         var billable = AgentBillable(tokens: AgentTokens(input: 1000, cacheWrite: 10_000, cacheRead: 100_000, output: 2000))
         billable.longCacheWrite = 6000
@@ -106,6 +134,7 @@ enum NotchAgentTests {
                         && AgentPricing.price(for: "claude-haiku-4-5@20251001")?.output == 5
                         && AgentPricing.price(for: "claude-sonnet-4-5[1m]")?.input == 3,
                      "snapshot dates, cloud prefixes and context tags keep the family's price")
+        kimiPricing(suite)
         suite.expect(AgentPricing.price(for: "gpt-5.2-codex")?.input == 1.75 && AgentPricing.price(for: "gpt-5")?.input == 1.25
                         && AgentPricing.price(for: "gpt-6-astra")?.output == 50,
                      "a family matches at a word boundary, so gpt-5 is not gpt-5.2")
@@ -2829,10 +2858,26 @@ enum NotchAgentTests {
         FileManager.default.createFile(atPath: kimiWire.path, contents: Data("{}\n".utf8))
         FileManager.default.createFile(atPath: kimiSub.appending(path: "wire.jsonl").path,
                                        contents: Data("{}\n".utf8))
+        // Another agent's wire, and artifacts shaped like a session, stay out.
+        for stray in ["wd_app_a85097989a5d/session_def/artifacts/wm_2/session_x/agents/main",
+                      "wd_app_a85097989a5d/session_def/agents/researcher", "other/session_x/agents/main"] {
+            let folder = kimiRoot.appending(path: stray)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: folder.appending(path: "wire.jsonl").path, contents: Data("{}\n".utf8))
+        }
+        let kimiDerived = kimiRoot.appending(path: "wd_app_a85097989a5d/session_def/agents/main/wire.jsonl")
+        try? FileManager.default.createDirectory(at: kimiDerived.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: kimiDerived.path, contents: Data("{}\n".utf8))
         let kimiFound = AgentLogReader.discover(
             [AgentLogRoot(provider: .kimi, url: AgentLogRoot.canonical(kimiRoot))], since: .distantPast)
-        suite.expect(kimiFound.map(\.path) == [AgentLogRoot.canonical(kimiWire).path],
-                     "Kimi discovery reads only each session's main agent wire, never a subagent's")
+        suite.expect(Set(kimiFound.map(\.path)) == Set([kimiWire, kimiDerived].map { AgentLogRoot.canonical($0).path })
+                        && kimiFound.count == 2,
+                     "Kimi discovery reads each wm_ and wd_ session's main wire, never a subagent's or an artifact")
+        let kimiLive = AgentLogRoot(provider: .kimi, url: AgentLogRoot.canonical(kimiRoot))
+        suite.expect(kimiLive.accepts(AgentLogRoot.canonical(kimiDerived).path)
+                        && kimiLive.accepts(AgentLogRoot.canonical(kimiWire).path)
+                        && !kimiLive.accepts(AgentLogRoot.canonical(kimiSub).path + "/wire.jsonl"),
+                     "live Kimi updates admit the same wires as discovery")
         let filtered = copilotRoot.appending(path: "filtered.jsonl")
         let filteredLines = [
             #"{"type":"tool.execution_complete","data":{"content":"never decoded"}}"#,
