@@ -57,6 +57,7 @@ enum ClipboardKeyboardIntegrationTests {
     final class Host {
         final class App {
             var isTerminated = false
+            var bundleIdentifier: String? = "com.example.writer"
             func activate(options: [Int]) { Host.current?.events.append("activate") }
         }
         typealias NSRunningApplication = App
@@ -263,32 +264,65 @@ enum ClipboardKeyboardIntegrationTests {
         failed.pendingCopy?(false)
         suite.expect(result == false && failed.events == ["beep"] && failed.pending == nil,
                      "failed batch writes never activate or paste stale clipboard data")
+
         let exitsDuringWrite = Host()
         let departingTarget = Host.App()
+        result = nil
         exitsDuringWrite.activateBatch(snapshot, paste: true, target: departingTarget) { result = $0 }
         departingTarget.isTerminated = true
         exitsDuringWrite.pendingCopy?(true)
-        suite.expect(result == false && exitsDuringWrite.events == ["beep"] && exitsDuringWrite.pending == nil,
-                     "a target exiting while batch content is written never reports activation success")
+        suite.expect(result == true && exitsDuringWrite.copiedBatches == [snapshot.map(\.id)]
+                     && exitsDuringWrite.events == ["beep"] && exitsDuringWrite.pending == nil,
+                     "a target exiting while batch content is written keeps the copy, beeps, and never pastes")
+
         let revoked = Host()
+        result = nil
         revoked.activateBatch(snapshot, paste: true, target: target) { result = $0 }
         revoked.trusted = false
         revoked.pendingCopy?(true)
         suite.expect(result == true && revoked.events.isEmpty && revoked.pending == nil,
                      "a revoked grant keeps the copy without prompting or sending paste")
+
+        let revokedTerminated = Host()
+        let quitBeforeRevoked = Host.App()
+        quitBeforeRevoked.isTerminated = true
+        result = nil
+        revokedTerminated.trusted = false
+        revokedTerminated.activateBatch(snapshot, paste: true, target: quitBeforeRevoked) { result = $0 }
+        revokedTerminated.pendingCopy?(true)
+        suite.expect(result == true && revokedTerminated.copiedBatches == [snapshot.map(\.id)]
+                     && revokedTerminated.events.isEmpty && revokedTerminated.pending == nil,
+                     "a terminated target with revoked accessibility preserves the batch copy silently")
+
         let copyOnly = Host()
+        result = nil
         copyOnly.activateBatch(snapshot, paste: false, target: nil) { result = $0 }
         copyOnly.pendingCopy?(true)
         suite.expect(result == true && copyOnly.events.isEmpty && copyOnly.pending == nil,
                      "permission fallback copies a complete batch without activating another app")
+
+        let missing = Host()
+        result = nil
+        missing.activateBatch(snapshot, paste: true, target: nil) { result = $0 }
+        missing.pendingCopy?(true)
+        suite.expect(result == true && missing.copiedBatches == [snapshot.map(\.id)]
+                     && missing.events.isEmpty && missing.pending == nil,
+                     "a missing original target still copies the batch silently without activating or pasting")
+
         let exited = Host()
         target.isTerminated = true
+        result = nil
         exited.activateBatch(snapshot, paste: true, target: target) { result = $0 }
-        suite.expect(result == false && exited.copiedBatches.isEmpty && exited.pending == nil,
-                     "a terminated original target rejects batch paste without another target")
+        exited.pendingCopy?(true)
+        suite.expect(result == true && exited.copiedBatches == [snapshot.map(\.id)]
+                     && exited.events == ["beep"] && exited.pending == nil,
+                     "a terminated original target keeps the batch copy, beeps, and never redirects paste")
+
         let empty = Host()
+        result = nil
         empty.activateBatch([], paste: true, target: target) { result = $0 }
-        suite.expect(result == false && empty.copiedBatches.isEmpty && empty.pending == nil,
+        suite.expect(result == false && empty.copiedBatches.isEmpty
+                     && empty.events == ["beep"] && empty.pending == nil,
                      "empty results never fall back to an unrelated history entry")
         Host.current = nil
     }
