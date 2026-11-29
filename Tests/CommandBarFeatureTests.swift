@@ -2296,6 +2296,11 @@ enum CommandBarFeatureTests {
                "the smallest whole number is out of range, not a crash")
         suite.expect(dated("3 days") == nil && dated("2+2") == nil && dated("100 km to mi") == nil,
                "without a direction it is not a question, and a sum is not a date")
+        suite.expect(dated("today + 3 weeks - 2 days") == "August 16, 2026",
+               "every signed term in a chain still moves the moment")
+        suite.expect(dated("today + 1 day nonsense 2 days") == nil
+                && dated("today + 1 day, and 2 days") == nil,
+               "a term needs its own sign; unrelated wording falls through to search")
         suite.expect(CommandBarDates.evaluate("in 3 weeks", now: tuesday, calendar: gregorian,
                                         locale: english)?.detail == "Tuesday",
                "the answer says which weekday it lands on")

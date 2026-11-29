@@ -161,6 +161,11 @@ extension CommandBarDates {
             }
         }
 
+        // A sign is arithmetic, and arithmetic that did not add up is not a
+        // countdown either: "today + 1 day nonsense 2 days" is a search, not
+        // the two days its tail happens to name.
+        guard !tokens.contains("+"), !tokens.contains("-") else { return nil }
+
         // A number and a unit, with a direction somewhere in the sentence.
         var amount: Int?
         var unit: Unit?
@@ -249,6 +254,9 @@ extension CommandBarDates {
 
         var cursor = firstOperator
         while cursor < tokens.count {
+            // Every term needs its own sign: a word in between is not a plus,
+            // and "today + 1 day nonsense 2 days" is a search, not a date.
+            guard tokens[cursor] == "+" || tokens[cursor] == "-" else { return nil }
             let sign = tokens[cursor] == "-" ? -1 : 1
             cursor += 1
             guard cursor < tokens.count, let term = scanTerm(tokens, &cursor) else { return nil }
