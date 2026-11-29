@@ -1599,9 +1599,9 @@ def main():
           + "final class Service {\nstatic var shared = Service()\n"
           + declaration(shelf, "    struct Item:")
           + "var items: [Item] = []\nvar selection: Set<UUID> = []\n"
-          + "var activeInternalDragIDs: [UUID] = []\nvar internalDragHoldsPackageContent = false\n"
-          + "var cutIDs: Set<UUID> = []\nvar internalDragIsCut = false\n"
-          + "var internalDragHoldsOnlyFiles = false\nvar internalDragLeftApp = false\n"
+          + "var activeInternalDragIDs: [UUID] = []\n"
+          + "var cutIDs: Set<UUID> = []\nvar internalDragOffer: ShelfDragOutOffer = .copy\n"
+          + "var internalDragKeepsTiles = false\n"
           + "static let dragFileQueue = DispatchQueue(label: \"shelf-drag-test\")\n"
           + "weak var internalDragWindow: NSWindow?\nvar internalDragWasMerged = false\n"
           + "var panel: NSWindow?\nvar dockedPanel: NSWindow?\n"
@@ -1624,7 +1624,7 @@ def main():
               "    private static func readDragFiles(", "    func finishPreparingDrag(",
               "    private static func resolvedBookmarkPath(",
               "    private static func rebookedItem(", "    func pasteboardWriter(",
-              "    func sourceOperationMask(", "    private func internalDragOutOffer("])
+              "    func sourceOperationMask("])
           + declaration(shelf, "    func beginInternalDrag(")
           + declaration(shelf, "    func internalDragMoved(")
           + declaration(shelf, "    func finishInternalDrag(")

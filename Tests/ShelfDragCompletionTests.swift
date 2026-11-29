@@ -147,7 +147,7 @@ enum ShelfDragCompletionTests {
                                "notch completion honors accepted drops, local merges, its pin and the close preference")
                         suite.expect(service.removed == (transferred ? [id] : []) && !notch.heldDrag
                                && service.internalDragWindow == nil && service.activeInternalDragIDs.isEmpty
-                               && !service.internalDragHoldsPackageContent,
+                               && service.internalDragOffer == .copy,
                                "completion preserves removal policy and always releases the drag's source")
                         suite.expect(service.floatingClosures == 0 && service.dockedClosures == 0,
                                "closing an embedded shelf leaves the separate presentations alone")
@@ -201,25 +201,37 @@ enum ShelfDragCompletionTests {
                "a pinned shelf item survives a drag-out that removes the rest")
 
         // A move-only drag takes the files away, so their tiles leave even
-        // when automatic removal is off; a copy keeps them.
-        for (mode, cut, option, moves) in [(ShelfDragOutMode.copy, false, false, false), (.copy, true, false, true),
-                                           (.move, false, false, true), (.auto, false, false, false),
-                                           (.move, false, true, false), (.copy, true, true, false)] {
-            Context.reset()
-            let service = Context.Service()
-            if option { Context.NSEvent.modifierFlags = .option }
-            Context.UserDefaults.standard.removeAfterDrop = false
-            Context.UserDefaults.standard.dragOutMode = mode.rawValue
-            let fileID = UUID()
-            if cut { service.cutIDs = [fileID] }
-            let file = Context.Service.Item(id: fileID, payload: .file(URL(fileURLWithPath: "/tmp/cut.txt")),
-                                            title: "cut.txt", icon: NSImage(), isImage: false)
-            service.beginInternalDrag(items: [file], from: Context.window(), containsPackageContent: false)
-            suite.expect(service.sourceOperationMask(for: .outsideApplication) == (moves ? .move : .copy),
-                   "the drag-out setting and a cut file decide what the drag offers outside the app")
-            service.completeInternalDrag(dropAccepted: true, moved: moves)
-            suite.expect(service.removed == (moves ? [fileID] : []) && !service.internalDragIsCut,
-                   "a file moved out leaves the shelf even with automatic removal off")
+        // when automatic removal is off; always copy keeps them, cut or not,
+        // whatever automatic removal says.
+        for removeAfterDrop in [false, true] {
+            for (mode, cut, option, moves) in [(ShelfDragOutMode.copy, false, false, false),
+                                               (.copy, true, false, false), (.move, false, false, true),
+                                               (.auto, false, false, false), (.auto, true, false, true),
+                                               (.move, false, true, false), (.auto, true, true, false)] {
+                Context.reset()
+                let service = Context.Service()
+                if option { Context.NSEvent.modifierFlags = .option }
+                Context.UserDefaults.standard.removeAfterDrop = removeAfterDrop
+                Context.UserDefaults.standard.dragOutMode = mode.rawValue
+                let fileID = UUID()
+                if cut { service.cutIDs = [fileID] }
+                let file = Context.Service.Item(id: fileID, payload: .file(URL(fileURLWithPath: "/tmp/cut.txt")),
+                                                title: "cut.txt", icon: NSImage(), isImage: false)
+                service.beginInternalDrag(items: [file], from: Context.window(), containsPackageContent: false)
+                // The offer is fixed when the drag starts, so a later change
+                // to Option or the settings cannot flip it mid-drag.
+                Context.NSEvent.modifierFlags = option ? [] : .option
+                Context.UserDefaults.standard.dragOutMode = ShelfDragOutMode.auto.rawValue
+                let expectedMask: NSDragOperation = moves ? .move
+                    : mode == .auto && !cut && removeAfterDrop ? [.copy, .move] : .copy
+                suite.expect(service.sourceOperationMask(for: .outsideApplication) == expectedMask,
+                       "the drag-out setting and a cut file decide, at drag start, what the drag offers outside the app")
+                service.completeInternalDrag(dropAccepted: true, movedOut: moves)
+                let removes = mode != .copy && (removeAfterDrop || moves)
+                suite.expect(service.removed == (removes ? [fileID] : []) && service.internalDragOffer == .copy
+                        && !service.internalDragKeepsTiles,
+                       "a file moved out leaves the shelf even with automatic removal off, and always copy keeps it")
+            }
         }
 
         // A move onto one of Vorssaint's own windows moved nothing out, and a
@@ -234,7 +246,7 @@ enum ShelfDragCompletionTests {
                                             title: "in-app.txt", icon: NSImage(), isImage: false)
             service.beginInternalDrag(items: [file], from: Context.window(), containsPackageContent: false)
             _ = service.sourceOperationMask(for: .withinApplication)
-            service.completeInternalDrag(dropAccepted: true, moved: true)
+            service.completeInternalDrag(dropAccepted: true, movedOut: false)
             suite.expect(service.removed.isEmpty, "a move onto Vorssaint's own window keeps the tile")
 
             let note = Context.Service.Item(id: UUID(), payload: .text("note"), title: "note",
@@ -500,7 +512,7 @@ enum ShelfDragCompletionTests {
                 suite.expect(service.sourceOperationMask(for: .withinApplication) == .move,
                        "internal Shelf stacking remains a move for \(label)")
                 service.completeInternalDrag(dropAccepted: false)
-                suite.expect(!service.internalDragHoldsPackageContent && service.removed.isEmpty,
+                suite.expect(service.internalDragOffer == .copy && service.removed.isEmpty,
                        "cancelling \(label) clears the protection without removing its tile")
             }
 
@@ -522,7 +534,7 @@ enum ShelfDragCompletionTests {
             suite.expect(service.sourceOperationMask(for: .outsideApplication) == .copy,
                    "a healed bookmark moved into a package cannot offer Finder a move")
             service.completeInternalDrag(dropAccepted: true)
-            suite.expect(service.removed == [saved.id] && !service.internalDragHoldsPackageContent
+            suite.expect(service.removed == [saved.id] && service.internalDragOffer == .copy
                     && fm.fileExists(atPath: recovered.path),
                    "an accepted protected drag retires its tile and resets the drag state")
 
@@ -585,11 +597,14 @@ enum ShelfDragCompletionTests {
             batchService.beginInternalDrag(items: [link], from: Context.window(), containsPackageContent: false)
             suite.expect(batchService.sourceOperationMask(for: .outsideApplication) == [.copy, .move],
                    "a subsequent ordinary drag does not retain the previous package protection")
+            // The offer is fixed when a drag starts, so each case starts one.
             batchService.protectedIDs = [link.id]
+            batchService.beginInternalDrag(items: [link], from: Context.window(), containsPackageContent: false)
             suite.expect(batchService.sourceOperationMask(for: .outsideApplication) == .copy,
                    "a pinned item remains copy-only")
             batchService.protectedIDs = []
             Context.UserDefaults.standard.removeAfterDrop = false
+            batchService.beginInternalDrag(items: [link], from: Context.window(), containsPackageContent: false)
             suite.expect(batchService.sourceOperationMask(for: .outsideApplication) == .copy,
                    "turning off removal keeps ordinary payloads copy-only")
             batchService.completeInternalDrag(dropAccepted: true)

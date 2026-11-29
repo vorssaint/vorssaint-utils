@@ -241,18 +241,19 @@ enum ShelfInteractionSupport {
     }
 
     /// What a drag out of the Shelf offers another app. Pinned items and
-    /// package contents stay copy-only whatever the preference. Files cut in
-    /// from Finder, or the "always move" preference, offer only a move, so the
-    /// destination cannot fall back to a copy across volumes. Only a drag of
-    /// files does: text and links keep the shipped offer. Holding Option still
-    /// copies: a move-only offer would make the destination refuse it.
+    /// package contents stay copy-only whatever the preference, and so does
+    /// everything under "always copy", files cut in earlier included. Files
+    /// cut in from Finder, or the "always move" preference, offer only a move,
+    /// so the destination cannot fall back to a copy across volumes. Only a
+    /// drag of files does: text and links keep the shipped offer. Option held
+    /// as the drag starts copies; pressed later over a move-only offer, the
+    /// destination refuses the drop and nothing moves.
     static func dragOutOffer(mode: ShelfDragOutMode, removeAfterDrop: Bool,
                              dragIncludesPinned: Bool, dragIncludesPackageContent: Bool,
                              dragHoldsOnlyFiles: Bool, dragIsCut: Bool,
                              optionHeld: Bool) -> ShelfDragOutOffer {
-        if dragIncludesPinned || dragIncludesPackageContent { return .copy }
+        if dragIncludesPinned || dragIncludesPackageContent || mode == .copy { return .copy }
         if dragHoldsOnlyFiles && (dragIsCut || mode == .move) { return optionHeld ? .copy : .move }
-        if mode == .copy { return .copy }
         return offersMoveOutside(removeAfterDrop: removeAfterDrop, dragIncludesPinned: false,
                                  dragIncludesPackageContent: false) ? .copyOrMove : .copy
     }

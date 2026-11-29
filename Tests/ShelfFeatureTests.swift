@@ -152,8 +152,10 @@ enum ShelfFeatureTests {
         suite.expect(offer(.copy) == .copy && offer(.move) == .move
                 && offer(.move, removeAfterDrop: false) == .move,
                "always copy and always move offer only that operation, whatever automatic removal says")
-        suite.expect(offer(.auto, cut: true) == .move && offer(.copy, cut: true) == .move,
-               "a file cut in from Finder always moves on its way out")
+        suite.expect(offer(.auto, cut: true) == .move && offer(.move, cut: true) == .move,
+               "a file cut in from Finder moves on its way out")
+        suite.expect(offer(.copy, cut: true) == .copy && offer(.copy, cut: true, option: true) == .copy,
+               "always copy protects the original, even of a file cut in earlier")
         suite.expect(offer(.move, option: true) == .copy && offer(.auto, cut: true, option: true) == .copy
                 && offer(.auto, option: true) == .copyOrMove,
                "holding Option still copies instead of a move-only offer the destination would refuse")

@@ -236,12 +236,13 @@ final class ShelfService: ObservableObject {
     private var dragBeganInDock = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
-    private var internalDragHoldsPackageContent = false
-    private var internalDragIsCut = false
-    private var internalDragHoldsOnlyFiles = false
-    /// Whether AppKit last asked for the offer outside the app, so a drop on
-    /// one of Vorssaint's own windows never counts as a move out.
-    private var internalDragLeftApp = false
+    /// What a tile drag offers outside the app, fixed when it starts: AppKit
+    /// may ask for the offer only then, so the settings and Option count as
+    /// they were at that moment.
+    private var internalDragOffer: ShelfDragOutOffer = .copy
+    /// "Always copy" keeps the tiles of a drag, whatever "Remove items after
+    /// dropping" says.
+    private var internalDragKeepsTiles = false
     private weak var internalDragWindow: NSWindow?
     private var internalDragWasMerged = false
     /// The edge (and screen) a drag is currently dwelling near, before it has
@@ -1460,14 +1461,22 @@ final class ShelfService: ObservableObject {
         }
         activeInternalDragIDs = draggedItems.map(\.id)
         internalDragWasMerged = false
-        internalDragHoldsPackageContent = containsPackageContent
         let fileIDs = draggedItems.compactMap { item -> UUID? in
             if case .file = item.payload { return item.id }
             return nil
         }
-        internalDragHoldsOnlyFiles = !fileIDs.isEmpty && fileIDs.count == draggedItems.count
-        internalDragIsCut = ShelfInteractionSupport.dragIsCut(fileIDs: fileIDs, cutIDs: cutIDs)
-        internalDragLeftApp = false
+        let defaults = UserDefaults.standard
+        let mode = ShelfDragOutMode(rawValue: defaults.string(forKey: DefaultsKey.shelfDragOutMode) ?? "") ?? .auto
+        let protected = protectedIDs
+        internalDragOffer = ShelfInteractionSupport.dragOutOffer(
+            mode: mode,
+            removeAfterDrop: defaults.bool(forKey: DefaultsKey.shelfRemoveAfterDrop),
+            dragIncludesPinned: draggedItems.contains { protected.contains($0.id) },
+            dragIncludesPackageContent: containsPackageContent,
+            dragHoldsOnlyFiles: !fileIDs.isEmpty && fileIDs.count == draggedItems.count,
+            dragIsCut: ShelfInteractionSupport.dragIsCut(fileIDs: fileIDs, cutIDs: cutIDs),
+            optionHeld: NSEvent.modifierFlags.contains(.option))
+        internalDragKeepsTiles = mode == .copy
     }
 
     /// Where a tile drag is now, so the island can step aside once its
@@ -1481,10 +1490,8 @@ final class ShelfService: ObservableObject {
     func finishInternalDrag(dropAccepted: Bool) -> [UUID] {
         defer {
             activeInternalDragIDs = []
-            internalDragHoldsPackageContent = false
-            internalDragIsCut = false
-            internalDragHoldsOnlyFiles = false
-            internalDragLeftApp = false
+            internalDragOffer = .copy
+            internalDragKeepsTiles = false
             internalDragWasMerged = false
             if let window = internalDragWindow, window === NotchService.shared.presentationWindow {
                 NotchService.shared.fileDragChanged(false, internalDrag: true)
@@ -1497,14 +1504,12 @@ final class ShelfService: ObservableObject {
 
     /// Completes a tile drag in one place so removal, dismissal, pinning and
     /// internal Shelf merges cannot drift apart across the AppKit views.
-    /// `moved` is whether the drop ended as a move.
-    func completeInternalDrag(dropAccepted: Bool, moved: Bool = false) {
+    /// `movedOut` is whether the drop ended as a move into another app.
+    func completeInternalDrag(dropAccepted: Bool, movedOut: Bool = false) {
         let notch = NotchService.shared
         let source = internalDragWindow
         let fromNotch = source != nil && source === notch.presentationWindow
-        // Files another app moved away would leave tiles pointing at nothing:
-        // they leave whatever "Remove items after dropping" says.
-        let movedFiles = moved && internalDragLeftApp
+        let keepsTiles = internalDragKeepsTiles
         let draggedIDs = finishInternalDrag(dropAccepted: dropAccepted)
         endInteraction()
         guard !draggedIDs.isEmpty else { return }
@@ -1514,7 +1519,9 @@ final class ShelfService: ObservableObject {
         if ShelfInteractionSupport.shouldRemoveAfterDrag(
             dropAccepted: dropAccepted,
             draggedItemCount: removableIDs.count,
-            removeAfterDrop: defaults.bool(forKey: DefaultsKey.shelfRemoveAfterDrop) || movedFiles) {
+            // Files another app moved away would leave tiles pointing at
+            // nothing: they leave whatever "Remove items after dropping" says.
+            removeAfterDrop: !keepsTiles && (defaults.bool(forKey: DefaultsKey.shelfRemoveAfterDrop) || movedOut)) {
             removeItems(removableIDs)
         }
         if ShelfInteractionSupport.shouldCloseAfterDrag(
@@ -1538,22 +1545,8 @@ final class ShelfService: ObservableObject {
     /// the app; otherwise a destination may move it and leave a stale saved
     /// URL. Internal drops remain moves so stacking still works naturally.
     func sourceOperationMask(for context: NSDraggingContext) -> NSDragOperation {
-        internalDragLeftApp = context == .outsideApplication
         if context == .withinApplication { return .move }
-        return internalDragOutOffer().operation
-    }
-
-    private func internalDragOutOffer() -> ShelfDragOutOffer {
-        let protected = protectedIDs
-        let defaults = UserDefaults.standard
-        return ShelfInteractionSupport.dragOutOffer(
-            mode: ShelfDragOutMode(rawValue: defaults.string(forKey: DefaultsKey.shelfDragOutMode) ?? "") ?? .auto,
-            removeAfterDrop: defaults.bool(forKey: DefaultsKey.shelfRemoveAfterDrop),
-            dragIncludesPinned: activeInternalDragIDs.contains(where: protected.contains),
-            dragIncludesPackageContent: internalDragHoldsPackageContent,
-            dragHoldsOnlyFiles: internalDragHoldsOnlyFiles,
-            dragIsCut: internalDragIsCut,
-            optionHeld: NSEvent.modifierFlags.contains(.option))
+        return internalDragOffer.operation
     }
 
     var isInternalDragActive: Bool {
@@ -1571,10 +1564,10 @@ final class ShelfService: ObservableObject {
         if !activeInternalDragIDs.isEmpty {
             return mergeInternalDrag(into: targetID)
         }
-        return mergeExternalItems(items(from: pasteboard), into: targetID)
+        return mergeExternalItems(items(from: pasteboard), into: targetID, cutsIn: dropCutsIn)
     }
 
-    private func mergeExternalItems(_ additions: [Item], into targetID: UUID) -> Bool {
+    private func mergeExternalItems(_ additions: [Item], into targetID: UUID, cutsIn: Bool) -> Bool {
         guard !additions.isEmpty else { return false }
         guard merge(additions, into: targetID) else {
             discardOwnedPayloads(in: additions)
@@ -1589,17 +1582,22 @@ final class ShelfService: ObservableObject {
         startContentThumbnails(for: additions)
         lastAddedID = dragItems(for: additions).last?.id
         addSerial &+= 1
-        markDroppedFilesCut(additions)
+        markDroppedFilesCut(additions, cutsIn: cutsIn)
         return true
+    }
+
+    /// Whether a drop accepted now cuts its files in. Read when the drop is
+    /// accepted, so a promise delivered later keeps the choice of that moment.
+    private var dropCutsIn: Bool {
+        UserDefaults.standard.string(forKey: DefaultsKey.shelfDropInMode) == ShelfDropInMode.cut.rawValue
     }
 
     /// While the Shelf cuts, the files a drop brings in are marked to move on
     /// their way out. Files the Shelf stores itself (received promises) are
     /// already its own and stay as they are, and a file in a folder that
     /// cannot change (a disk image, a locked share) could never move.
-    private func markDroppedFilesCut(_ additions: [Item]) {
-        guard UserDefaults.standard.string(forKey: DefaultsKey.shelfDropInMode) == ShelfDropInMode.cut.rawValue
-        else { return }
+    private func markDroppedFilesCut(_ additions: [Item], cutsIn: Bool) {
+        guard cutsIn else { return }
         let ids = dragItems(for: additions).compactMap { item -> UUID? in
             guard case let .file(url) = item.payload, !isShelfOwnedFile(url),
                   FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path)
@@ -1643,7 +1641,7 @@ final class ShelfService: ObservableObject {
     /// Shelf cuts. Content added any other way is never cut.
     private func acceptDropped(pasteboard: NSPasteboard) -> Bool {
         guard let additions = appendItems(from: pasteboard) else { return false }
-        markDroppedFilesCut(additions)
+        markDroppedFilesCut(additions, cutsIn: dropCutsIn)
         return true
     }
 
@@ -1693,6 +1691,7 @@ final class ShelfService: ObservableObject {
         }
         let store = Self.storeDirectory ?? tempDir
         let id = UUID()
+        let cutsIn = dropCutsIn
         guard let transfer = ShelfFilePromiseTransfer(temporaryDirectory: tempDir,
                                                       storeDirectory: store, maximumFiles: available,
                                                       completion: { [weak self] result in
@@ -1728,10 +1727,10 @@ final class ShelfService: ObservableObject {
             if receivedItems.isEmpty {
                 added = true
             } else if let targetID {
-                added = self.mergeExternalItems(receivedItems, into: targetID)
+                added = self.mergeExternalItems(receivedItems, into: targetID, cutsIn: cutsIn)
             } else {
                 added = self.append(receivedItems.count == 1 ? receivedItems[0] : self.batchItem(children: receivedItems))
-                if added { self.markDroppedFilesCut(receivedItems) }
+                if added { self.markDroppedFilesCut(receivedItems, cutsIn: cutsIn) }
             }
             if !added { ShelfFilePromiseTransfer.discard(result.urls, in: store) }
             let strings = ShelfPromiseDeliveryStrings.localized(L10n.shared.language)
