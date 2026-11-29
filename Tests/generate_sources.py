@@ -2985,6 +2985,7 @@ def main():
           + declaration(window_maximizer, "private struct AXFrame:").replace("private ", "", 1)
           + "final class Host: Fixture {\n"
           + declaration(window_maximizer, "    private func toggle(").replace("private ", "", 1)
+          + declaration(window_maximizer, "    private func completeFrameAttempt(")
           + declaration(window_maximizer, "    private func axFrame(")
           + "}\n}\n")
     window_gesture = "Sources/Vorssaint/Services/WindowLayout/WindowGestureSupport.swift"
