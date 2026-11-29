@@ -133,15 +133,13 @@ struct AntigravityReader: AgentHarnessReader {
                                      keyTag: "step", state: state) {
             entries.append(usage)
         } else if !failed && !running {
-            // Legacy pre-1.5 transcripts omit token counters entirely. Record
-            // activity without inventing tokens or inflating unpriced counts
-            // that would turn other providers' dollar views into token views.
+            // Legacy transcripts record the reply but omit its token counters.
             let key = stepIndex.map { "antigravity:\(state.session):step:\($0)" }
                 ?? "antigravity:\(state.session):\(date.timeIntervalSince1970)"
             let record = AgentUsageRecord(provider: .antigravity, date: date, model: model,
                                           project: state.project, session: state.session,
-                                          tokens: AgentTokens(), cost: 0, savings: 0)
-            entries.append(.usage(key: key, record: record, billable: AgentBillable(isAggregate: true)))
+                                          tokens: AgentTokens(), cost: nil, savings: 0)
+            entries.append(.usage(key: key, record: record, billable: AgentBillable()))
         }
 
         if !state.antigravitySubagent && !failed && !running && !hasTools {
@@ -192,7 +190,6 @@ struct AntigravityReader: AgentHarnessReader {
         let reasoning = min(min(reasoningRaw ?? 0, Self.maxTokenCount), output)
         let tokens = AgentTokens(input: input, cacheWrite: cacheWrite, cacheRead: cacheRead,
                                  output: output, reasoning: reasoning)
-        guard tokens.total > 0 else { return nil }
 
         let billable = AgentBillable(tokens: tokens)
         let priced = AgentPricing.cost(billable, model: model)
@@ -200,7 +197,7 @@ struct AntigravityReader: AgentHarnessReader {
             ?? "antigravity:\(state.session):\(keyTag):\(date.timeIntervalSince1970)"
         let record = AgentUsageRecord(provider: .antigravity, date: date, model: model,
                                       project: state.project, session: state.session,
-                                      tokens: tokens, cost: priced.cost, savings: priced.savings)
+                                      tokens: tokens, cost: tokens.total == 0 ? 0 : priced.cost, savings: priced.savings)
         return .usage(key: key, record: record, billable: billable)
     }
 

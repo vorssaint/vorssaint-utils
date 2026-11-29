@@ -215,7 +215,6 @@ enum AntigravityAgentTests {
         suite.expect(meta.state.project == "from-meta",
                      "outer <user_information> fallback workspace is extracted when present")
 
-        // 4. Legacy tokenless transcript: counts activity/date without inflating unpriced or breaking dollar views
         let legacy = Log(session: "44444444-4444-4444-8444-444444444444", project: "old-proj")
         legacy.feed(#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-11-24T10:00:00Z","content":"<USER_REQUEST>old</USER_REQUEST>"}"#)
         legacy.feed(#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-24T10:00:10Z","response":"done"}"#)
@@ -224,9 +223,20 @@ enum AntigravityAgentTests {
         let afterReprice = legacy.store.snapshot(plans: [:], providers: [.antigravity], now: legacy.now)
         let usage = afterReprice.usage(.today)
         suite.expect(usage.total.requests == 1 && usage.total.tokens.total == 0
-                        && usage.total.unpriced == 0 && usage.fullyPriced
+                        && AgentFormat.cost(afterReprice, for: .today) == "—"
                         && beforeReprice.usage(.today).total == usage.total,
-                     "legacy tokenless Antigravity replies record activity without inventing tokens or inflating unpriced even after reprice")
+                     "a legacy reply has unknown cost before and after repricing")
+        legacy.feed(#"{"step_index":2,"type":"PLANNER_RESPONSE","created_at":"2026-11-24T10:01:00Z","model":"gemini-4-neon","input_tokens":1000000}"#)
+        let mixed = legacy.store.snapshot(plans: [:], providers: [.antigravity], now: legacy.now)
+        let pricedShare = "≥ " + AgentFormat.cost(3)
+        suite.expect(AgentFormat.cost(mixed, for: .today) == pricedShare
+                        && AgentFormat.cost(mixed.historyTotal) == pricedShare
+                        && mixed.usage(.today).projects.first.map { AgentFormat.cost($0.totals) } == pricedShare,
+                     "the period, history and project show the priced share of mixed Antigravity usage")
+        let zero = Log()
+        zero.feed(#"{"type":"PLANNER_RESPONSE","created_at":"2026-11-24T10:00:00Z","output_tokens":0}"#)
+        zero.store.reprice()
+        suite.expect(zero.store.records.first?.cost == 0, "an explicit zero counter remains measured")
     }
 
     // MARK: Subagent rollup and archive round-trip

@@ -364,6 +364,8 @@ final class AgentUsageStore {
         summary.invalidate()
         for position in records.indices {
             guard !records[position].reportedCost else { continue }
+            // A new rate cannot supply missing counters or change a measured zero.
+            if records[position].provider == .antigravity, records[position].tokens.total == 0 { continue }
             let priced = AgentPricing.cost(billables[position], model: records[position].model)
             // A zero OpenCode recorded for a model the list still does not
             // know stays that reply's cost.

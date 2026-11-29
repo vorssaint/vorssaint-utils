@@ -78,8 +78,10 @@ struct AgentUsageRecord: Equatable {
     let requests: Int
     var tokens: AgentTokens
     /// What the response would cost at API list prices, in US dollars. Nil
-    /// when the model has no known price.
+    /// when the counters or the model price are missing.
     var cost: Double?
+    var isUnmeasuredReply: Bool { provider == .antigravity && tokens.total == 0 && cost == nil }
+
     /// What cache reads saved against paying the full input price.
     var savings: Double
     /// Whether cost was reported directly by the provider rather than derived from list pricing.
