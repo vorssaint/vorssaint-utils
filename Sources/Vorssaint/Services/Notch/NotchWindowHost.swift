@@ -1036,13 +1036,13 @@ final class NotchPanel: NSPanel, NotchWaveHold {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .scrollWheel,
            handleScroll?(event) == true || HorizontalWheelScrolling.handle(event) { return }
-        super.sendEvent(event)
+        DragSelectionWheel.sendEvent(event, in: self) { super.sendEvent(event) }
     }
 
     // The Scratchpad page selects text here too.
     override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?,
                             inMode mode: RunLoop.Mode, dequeue deqFlag: Bool) -> NSEvent? {
-        DragSelectionWheel.nextEvent(matching: mask, dequeue: deqFlag, next: {
+        DragSelectionWheel.nextEvent(matching: mask, dequeue: deqFlag, in: self, next: {
             super.nextEvent(matching: $0, until: expiration, inMode: mode, dequeue: deqFlag)
         }, scroll: { ($0.window ?? self).sendEvent($0) })
     }
