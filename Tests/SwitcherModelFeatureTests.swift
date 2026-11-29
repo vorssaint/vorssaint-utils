@@ -2287,41 +2287,40 @@ enum SwitcherModelFeatureTests {
                "Dock Preview closes a window normally, waits after an accepted quit, and falls back after refusal")
         suite.expect(registeredDefaults[DefaultsKey.dockPreviewQuitOnLastWindowOnly] as? Bool == false,
                "quitting only with the last window is opt-in")
-        suite.expect(DockPreviewSupport.closeAction(quitAppOnClose: true, quitOnLastWindowOnly: true,
-                                                    appWindowCount: 3) == .closeWindow
-                && DockPreviewSupport.closeAction(quitAppOnClose: true, quitOnLastWindowOnly: true,
-                                                  appWindowCount: 1) == .quitApp
-                && DockPreviewSupport.closeAction(quitAppOnClose: true, quitOnLastWindowOnly: false,
-                                                  appWindowCount: 3) == .quitApp
+        func lastWindowAction(selected: CGWindowID?, appWindowIDs: [CGWindowID]) -> DockPreviewCloseAction {
+            DockPreviewSupport.closeAction(quitAppOnClose: true, quitOnLastWindowOnly: true,
+                                           selectedWindowID: selected, appWindowIDs: appWindowIDs)
+        }
+        suite.expect(lastWindowAction(selected: 10, appWindowIDs: [10]) == .quitApp,
+               "last-window mode quits when the lookup finds only the selected window")
+        suite.expect(lastWindowAction(selected: 10, appWindowIDs: [10, 20]) == .closeWindow
+                && lastWindowAction(selected: 10, appWindowIDs: [20, 10, 30]) == .closeWindow,
+               "last-window mode closes one window while the app has others, on any desktop")
+        suite.expect(lastWindowAction(selected: 10, appWindowIDs: []) == .closeWindow,
+               "a failed lookup, which comes back empty, never counts as the last window")
+        suite.expect(lastWindowAction(selected: 10, appWindowIDs: [20]) == .closeWindow,
+               "a stale card never quits when the only remaining window is a different one")
+        suite.expect(lastWindowAction(selected: nil, appWindowIDs: [10]) == .closeWindow,
+               "a card without a window ID never quits in last-window mode")
+        suite.expect(DockPreviewSupport.closeAction(quitAppOnClose: true, quitOnLastWindowOnly: false,
+                                                    selectedWindowID: 10, appWindowIDs: [10, 20]) == .quitApp
                 && DockPreviewSupport.closeAction(quitAppOnClose: false, quitOnLastWindowOnly: true,
-                                                  appWindowCount: 1) == .closeWindow,
-               "last-window mode closes one of several windows and quits only with the last")
+                                                  selectedWindowID: 10, appWindowIDs: [10]) == .closeWindow,
+               "the lookup only matters when both quit options are on")
         var lastWindowQuitRequests = 0
         var lastWindowCloseRequests = 0
-        var lastWindowCounts = 0
-        DockPreviewSupport.performCloseAction(
-            quitAppOnClose: true,
-            quitOnLastWindowOnly: true,
-            appWindowCount: { lastWindowCounts += 1; return 2 },
-            requestQuit: { lastWindowQuitRequests += 1; return true },
-            closeWindow: { lastWindowCloseRequests += 1 }
-        )
-        DockPreviewSupport.performCloseAction(
-            quitAppOnClose: true,
-            quitOnLastWindowOnly: true,
-            appWindowCount: { lastWindowCounts += 1; return 1 },
-            requestQuit: { lastWindowQuitRequests += 1; return true },
-            closeWindow: { lastWindowCloseRequests += 1 }
-        )
-        DockPreviewSupport.performCloseAction(
-            quitAppOnClose: false,
-            quitOnLastWindowOnly: true,
-            appWindowCount: { lastWindowCounts += 1; return 1 },
-            requestQuit: { lastWindowQuitRequests += 1; return true },
-            closeWindow: { lastWindowCloseRequests += 1 }
-        )
-        suite.expect(lastWindowQuitRequests == 1 && lastWindowCloseRequests == 2 && lastWindowCounts == 2,
-               "last-window mode closes while other windows remain, quits on the last, and counts only when it matters")
+        for appWindowIDs: [CGWindowID] in [[10, 20], [], [20], [10]] {
+            DockPreviewSupport.performCloseAction(
+                quitAppOnClose: true,
+                quitOnLastWindowOnly: true,
+                selectedWindowID: 10,
+                appWindowIDs: appWindowIDs,
+                requestQuit: { lastWindowQuitRequests += 1; return true },
+                closeWindow: { lastWindowCloseRequests += 1 }
+            )
+        }
+        suite.expect(lastWindowQuitRequests == 1 && lastWindowCloseRequests == 3,
+               "last-window mode closes for other windows, a failed lookup or a stale card, and quits only on the selected last window")
         suite.expect(registeredDefaults[DefaultsKey.dockClickHide] as? Bool == false,
                "hiding the active app from its Dock icon is opt-in")
         suite.expect(DockPreviewSupport.sanitizedBackgroundOpacity(0.7) == 0.7,

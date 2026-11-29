@@ -133,15 +133,17 @@ enum DockPreviewSupport {
             && buttonNumber == 2 && !isHidden && visibleRect.contains(point)
     }
 
-    /// With `quitOnLastWindowOnly`, × still closes a single window while the
-    /// app has others open, and quits only when it would close the last one.
-    /// `appWindowCount` counts the app's windows on every desktop, not only the
-    /// ones the panel shows, so a window on another Space is never lost to a quit.
+    /// With `quitOnLastWindowOnly`, × quits only when `appWindowIDs`, a fresh
+    /// lookup of the app's windows on every desktop, holds the selected window
+    /// and nothing else. A failed lookup comes back empty, and a stale card can
+    /// leave a different window as the only one: both close the selected window.
     static func closeAction(quitAppOnClose: Bool,
                             quitOnLastWindowOnly: Bool = false,
-                            appWindowCount: Int = 1) -> DockPreviewCloseAction {
+                            selectedWindowID: CGWindowID? = nil,
+                            appWindowIDs: [CGWindowID] = []) -> DockPreviewCloseAction {
         guard quitAppOnClose else { return .closeWindow }
-        if quitOnLastWindowOnly, appWindowCount > 1 { return .closeWindow }
+        guard quitOnLastWindowOnly else { return .quitApp }
+        guard let selectedWindowID, appWindowIDs == [selectedWindowID] else { return .closeWindow }
         return .quitApp
     }
 
@@ -162,14 +164,14 @@ enum DockPreviewSupport {
 
     static func performCloseAction(quitAppOnClose: Bool,
                                    quitOnLastWindowOnly: Bool = false,
-                                   appWindowCount: () -> Int = { 1 },
+                                   selectedWindowID: CGWindowID? = nil,
+                                   appWindowIDs: [CGWindowID] = [],
                                    requestQuit: () -> Bool,
                                    closeWindow: () -> Void) {
-        // The window count is only read when it can change the outcome.
-        let count = quitAppOnClose && quitOnLastWindowOnly ? appWindowCount() : 1
         if closeAction(quitAppOnClose: quitAppOnClose,
                        quitOnLastWindowOnly: quitOnLastWindowOnly,
-                       appWindowCount: count) == .quitApp,
+                       selectedWindowID: selectedWindowID,
+                       appWindowIDs: appWindowIDs) == .quitApp,
            requestQuit() {
             return
         }
