@@ -889,10 +889,8 @@ private struct RadialItemEditor: View {
                                                                : AnyShapeStyle(.secondary))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if item.kind == .appleShortcut, appleShortcuts.hasLoaded, appleShortcuts.shortcuts.isEmpty {
-                Text(text.appleShortcutsEmpty)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            if item.kind == .appleShortcut {
+                appleShortcutsStatus
             }
             if item.kind == .submenu {
                 Text(text.submenuCaption)
@@ -938,6 +936,42 @@ private struct RadialItemEditor: View {
         .frame(width: 440)
         .onAppear {
             if item.kind == .appleShortcut { appleShortcuts.refresh() }
+        }
+    }
+
+    /// A failed read of the Shortcuts list says so and offers a retry here,
+    /// in the open editor; names from an earlier read stay in the picker.
+    @ViewBuilder
+    private var appleShortcutsStatus: some View {
+        if appleShortcuts.lastReadFailed {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(text.appleShortcutsLoadFailed)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button {
+                    appleShortcuts.refresh()
+                } label: {
+                    if appleShortcuts.isLoading {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(text.appleShortcutsRetry)
+                        }
+                    } else {
+                        Text(text.appleShortcutsRetry)
+                    }
+                }
+                .controlSize(.small)
+                .disabled(appleShortcuts.isLoading)
+            }
+        } else if appleShortcuts.hasLoaded, appleShortcuts.shortcuts.isEmpty {
+            Text(text.appleShortcutsEmpty)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

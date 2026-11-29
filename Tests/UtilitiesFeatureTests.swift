@@ -879,6 +879,19 @@ enum UtilitiesFeatureTests {
                "the Shortcuts list keeps names with parentheses and skips lines without an identifier")
         suite.expect(RadialMenuSupport.appleShortcuts(fromList: "").isEmpty,
                "an empty Shortcuts library lists nothing")
+        var shortcutLibrary = RadialAppleShortcutLibrary()
+        shortcutLibrary.record(status: 1, output: "Error: could not connect")
+        suite.expect(shortcutLibrary.lastReadFailed && !shortcutLibrary.hasLoaded
+                && shortcutLibrary.shortcuts.isEmpty,
+               "a failed first read of the Shortcuts list is reported, not shown as an empty library")
+        shortcutLibrary.record(status: 0, output: "Paste Date (56D2BEE7-9B6F-4AD4-8226-CE7F125A6473)\n")
+        suite.expect(!shortcutLibrary.lastReadFailed && shortcutLibrary.hasLoaded
+                && shortcutLibrary.shortcuts.map(\.name) == ["Paste Date"],
+               "a retry that answers clears the failure and lists the shortcuts")
+        shortcutLibrary.record(status: -1, output: "")
+        suite.expect(shortcutLibrary.lastReadFailed
+                && shortcutLibrary.shortcuts.map(\.name) == ["Paste Date"],
+               "a later failed or timed-out read keeps the names from the last good read")
         suite.expect(RadialMenuMediaKey.playPause.auxKeyType == 16
                 && RadialMenuMediaKey.previousTrack.auxKeyType == 20
                 && RadialMenuMediaKey.nextTrack.auxKeyType == 19

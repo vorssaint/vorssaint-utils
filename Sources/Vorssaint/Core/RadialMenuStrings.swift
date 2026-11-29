@@ -110,6 +110,8 @@ struct RadialMenuFeatureStrings {
     let appleShortcutLabel: String
     let appleShortcutsEmpty: String
     let appleShortcutMissing: String
+    let appleShortcutsLoadFailed: String
+    let appleShortcutsRetry: String
 }
 
 extension FeatureStrings {
@@ -241,7 +243,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Picking a profile here only edits it. Give this one a shortcut, a mouse button or the four-finger tap below to open it.",
         appleShortcutLabel: "Shortcut",
         appleShortcutsEmpty: "No shortcuts found. Create one in the Shortcuts app.",
-        appleShortcutMissing: "Shortcut not found"
+        appleShortcutMissing: "Shortcut not found",
+        appleShortcutsLoadFailed: "Could not read your shortcuts from the Shortcuts app.",
+        appleShortcutsRetry: "Try again"
     )
 
     static let ptBR = RadialMenuFeatureStrings(
@@ -350,7 +354,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Escolher um perfil aqui serve só para editá-lo. Para abrir este perfil, dê a ele um atalho, um botão do mouse ou o toque de quatro dedos abaixo.",
         appleShortcutLabel: "Atalho",
         appleShortcutsEmpty: "Nenhum atalho encontrado. Crie um no app Atalhos.",
-        appleShortcutMissing: "Atalho não encontrado"
+        appleShortcutMissing: "Atalho não encontrado",
+        appleShortcutsLoadFailed: "Não foi possível ler seus atalhos do app Atalhos.",
+        appleShortcutsRetry: "Tentar novamente"
     )
 
     static let tr = RadialMenuFeatureStrings(
@@ -459,7 +465,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Burada bir profil seçmek yalnızca onu düzenlemenizi sağlar. Açmak için bu profile aşağıdan bir kısayol, bir fare düğmesi veya dört parmakla dokunma verin.",
         appleShortcutLabel: "Kestirme",
         appleShortcutsEmpty: "Kestirme bulunamadı. Kestirmeler uygulamasında bir tane oluşturun.",
-        appleShortcutMissing: "Kestirme bulunamadı"
+        appleShortcutMissing: "Kestirme bulunamadı",
+        appleShortcutsLoadFailed: "Kestirmeleriniz Kestirmeler uygulamasından okunamadı.",
+        appleShortcutsRetry: "Yeniden dene"
     )
 
     static let ru = RadialMenuFeatureStrings(
@@ -568,7 +576,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Выбор профиля здесь только открывает его для правки. Чтобы этот профиль открывался, задайте ему ниже сочетание клавиш, кнопку мыши или касание четырьмя пальцами.",
         appleShortcutLabel: "Быстрая команда",
         appleShortcutsEmpty: "Быстрые команды не найдены. Создайте команду в приложении «Быстрые команды».",
-        appleShortcutMissing: "Быстрая команда не найдена"
+        appleShortcutMissing: "Быстрая команда не найдена",
+        appleShortcutsLoadFailed: "Не удалось прочитать быстрые команды из приложения «Быстрые команды».",
+        appleShortcutsRetry: "Повторить"
     )
 
     static let es = RadialMenuFeatureStrings(
@@ -677,7 +687,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Elegir un perfil aquí solo sirve para editarlo. Dale a este un atajo, un botón del ratón o el toque de cuatro dedos de abajo para abrirlo.",
         appleShortcutLabel: "Atajo",
         appleShortcutsEmpty: "No se encontraron atajos. Crea uno en la app Atajos.",
-        appleShortcutMissing: "Atajo no encontrado"
+        appleShortcutMissing: "Atajo no encontrado",
+        appleShortcutsLoadFailed: "No se pudieron leer tus atajos de la app Atajos.",
+        appleShortcutsRetry: "Reintentar"
     )
 
     static let sk = RadialMenuFeatureStrings(
@@ -786,7 +798,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Tu iba vyberáte profil, ktorý upravujete. Aby sa tento profil otváral, priraďte mu nižšie skratku, tlačidlo myši alebo ťuknutie štyrmi prstami.",
         appleShortcutLabel: "Skratka",
         appleShortcutsEmpty: "Nenašli sa žiadne skratky. Vytvorte si nejakú v apke Skratky.",
-        appleShortcutMissing: "Skratka sa nenašla"
+        appleShortcutMissing: "Skratka sa nenašla",
+        appleShortcutsLoadFailed: "Skratky sa nepodarilo načítať z apky Skratky.",
+        appleShortcutsRetry: "Skúsiť znova"
     )
 
     static let de = RadialMenuFeatureStrings(
@@ -895,7 +909,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Hier wählst du nur das Profil aus, das du bearbeitest. Damit es sich öffnet, gib ihm unten einen Kurzbefehl, eine Maustaste oder das Vier-Finger-Tippen.",
         appleShortcutLabel: "Kurzbefehl",
         appleShortcutsEmpty: "Keine Kurzbefehle gefunden. Erstellen Sie einen in der App „Kurzbefehle“.",
-        appleShortcutMissing: "Kurzbefehl nicht gefunden"
+        appleShortcutMissing: "Kurzbefehl nicht gefunden",
+        appleShortcutsLoadFailed: "Ihre Kurzbefehle konnten nicht aus der App „Kurzbefehle“ gelesen werden.",
+        appleShortcutsRetry: "Erneut versuchen"
     )
 
     static let fr = RadialMenuFeatureStrings(
@@ -1004,7 +1020,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Choisir un profil ici sert seulement à le modifier. Donnez à celui-ci un raccourci, un bouton de la souris ou le toucher à quatre doigts ci-dessous pour l’ouvrir.",
         appleShortcutLabel: "Raccourci",
         appleShortcutsEmpty: "Aucun raccourci trouvé. Créez-en un dans l’app Raccourcis.",
-        appleShortcutMissing: "Raccourci introuvable"
+        appleShortcutMissing: "Raccourci introuvable",
+        appleShortcutsLoadFailed: "Impossible de lire vos raccourcis depuis l’app Raccourcis.",
+        appleShortcutsRetry: "Réessayer"
     )
 
     static let it = RadialMenuFeatureStrings(
@@ -1113,7 +1131,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Scegliere un profilo qui serve solo a modificarlo. Assegna a questo un’abbreviazione, un pulsante del mouse o il tocco a quattro dita qui sotto per aprirlo.",
         appleShortcutLabel: "Comando rapido",
         appleShortcutsEmpty: "Nessun comando rapido trovato. Creane uno nell’app Comandi Rapidi.",
-        appleShortcutMissing: "Comando rapido non trovato"
+        appleShortcutMissing: "Comando rapido non trovato",
+        appleShortcutsLoadFailed: "Impossibile leggere i tuoi comandi rapidi dall’app Comandi Rapidi.",
+        appleShortcutsRetry: "Riprova"
     )
 
     static let ja = RadialMenuFeatureStrings(
@@ -1222,7 +1242,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "ここでプロファイルを選んでも編集するだけです。このプロファイルを開くには、下でショートカット、マウスボタン、または4本指のタップを設定してください。",
         appleShortcutLabel: "ショートカット",
         appleShortcutsEmpty: "ショートカットが見つかりません。ショートカットAppで作成してください。",
-        appleShortcutMissing: "ショートカットが見つかりません"
+        appleShortcutMissing: "ショートカットが見つかりません",
+        appleShortcutsLoadFailed: "ショートカットAppからショートカットを読み込めませんでした。",
+        appleShortcutsRetry: "再試行"
     )
 
     static let ko = RadialMenuFeatureStrings(
@@ -1331,7 +1353,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "여기서 프로필을 고르면 편집만 됩니다. 이 프로필을 열려면 아래에서 단축키, 마우스 버튼 또는 네 손가락 탭을 지정하세요.",
         appleShortcutLabel: "단축어",
         appleShortcutsEmpty: "단축어가 없습니다. 단축어 앱에서 만들어 보세요.",
-        appleShortcutMissing: "단축어를 찾을 수 없음"
+        appleShortcutMissing: "단축어를 찾을 수 없음",
+        appleShortcutsLoadFailed: "단축어 앱에서 단축어를 읽을 수 없습니다.",
+        appleShortcutsRetry: "다시 시도"
     )
 
     static let zhHans = RadialMenuFeatureStrings(
@@ -1440,7 +1464,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "在这里选择配置只是为了编辑它。要打开这个配置，请在下方为它设置快捷键、鼠标按钮或四指轻点。",
         appleShortcutLabel: "快捷指令",
         appleShortcutsEmpty: "未找到快捷指令。请在“快捷指令”App 中创建。",
-        appleShortcutMissing: "未找到快捷指令"
+        appleShortcutMissing: "未找到快捷指令",
+        appleShortcutsLoadFailed: "无法从“快捷指令”App 读取快捷指令。",
+        appleShortcutsRetry: "重试"
     )
 
     static let zhTW = RadialMenuFeatureStrings(
@@ -1549,7 +1575,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "在這裡選擇設定檔只是為了編輯它。若要打開這個設定檔，請在下方為它設定快速鍵、滑鼠按鈕或四指輕點。",
         appleShortcutLabel: "捷徑",
         appleShortcutsEmpty: "找不到捷徑。請在「捷徑」App 中製作。",
-        appleShortcutMissing: "找不到捷徑"
+        appleShortcutMissing: "找不到捷徑",
+        appleShortcutsLoadFailed: "無法從「捷徑」App 讀取捷徑。",
+        appleShortcutsRetry: "重試"
     )
 
     static let zhHK = RadialMenuFeatureStrings(
@@ -1658,7 +1686,9 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "在這裡選擇設定檔只是為了編輯它。若要打開這個設定檔，請在下方為它設定快捷鍵、滑鼠按鈕或四指輕點。",
         appleShortcutLabel: "捷徑",
         appleShortcutsEmpty: "找不到捷徑。請在「捷徑」App 中製作。",
-        appleShortcutMissing: "找不到捷徑"
+        appleShortcutMissing: "找不到捷徑",
+        appleShortcutsLoadFailed: "無法從「捷徑」App 讀取捷徑。",
+        appleShortcutsRetry: "再試"
     )
     static let uk = RadialMenuFeatureStrings(
         pageTitle: "Радіальне меню",
@@ -1766,6 +1796,8 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Вибір профілю тут лише відкриває його для редагування. Щоб цей профіль відкривався, задайте йому нижче клавіатурне скорочення, кнопку миші або дотик чотирма пальцями.",
         appleShortcutLabel: "Швидка команда",
         appleShortcutsEmpty: "Швидких команд не знайдено. Створіть команду в програмі «Швидкі команди».",
-        appleShortcutMissing: "Швидку команду не знайдено"
+        appleShortcutMissing: "Швидку команду не знайдено",
+        appleShortcutsLoadFailed: "Не вдалося прочитати швидкі команди з програми «Швидкі команди».",
+        appleShortcutsRetry: "Спробувати знову"
     )
 }

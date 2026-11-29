@@ -353,6 +353,28 @@ struct RadialAppleShortcut: Identifiable, Equatable {
     let name: String
 }
 
+/// What the app last learned from the Shortcuts app's list. A failed read
+/// only raises `lastReadFailed`: the names from the last good read stay, so
+/// the wheel and the editor keep showing them while the person can retry.
+struct RadialAppleShortcutLibrary: Equatable {
+    private(set) var shortcuts: [RadialAppleShortcut] = []
+    /// True once a read has answered, so the editor can tell an empty
+    /// library apart from one that has not been read yet.
+    private(set) var hasLoaded = false
+    private(set) var lastReadFailed = false
+
+    /// Takes in one run of `shortcuts list --show-identifiers`.
+    mutating func record(status: Int32, output: String) {
+        guard status == 0 else {
+            lastReadFailed = true
+            return
+        }
+        shortcuts = RadialMenuSupport.appleShortcuts(fromList: output)
+        hasLoaded = true
+        lastReadFailed = false
+    }
+}
+
 /// Vorssaint tools a slice can trigger. Raw values persist inside the items
 /// blob; never rename them.
 enum RadialMenuTool: String, Codable, CaseIterable, Identifiable {
