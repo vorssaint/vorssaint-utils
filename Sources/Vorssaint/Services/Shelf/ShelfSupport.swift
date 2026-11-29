@@ -180,22 +180,32 @@ enum ShelfTileLayout {
 
 /// What a finished tile click does, once a drag has been ruled out.
 enum ShelfTileClickAction: Equatable {
-    case openFiles
+    case openFile
     case toggleBatchExpansion
     case extendSelection
     case toggleSelection
+    case ignore
 }
 
 enum ShelfInteractionSupport {
-    /// A second click opens a file tile (#4433). A pile keeps using that
-    /// click to expand, and notes and links keep the plain selection toggle
-    /// they always had (#2453). Shift stays a selection gesture.
+    /// The second click opens a file tile (#4433). Only that click opens:
+    /// the mouse-up that ends a triple click must not launch the document
+    /// again, and it leaves the selection the double click kept alone. A
+    /// pile keeps using the second click to expand, and notes and links keep
+    /// the plain selection toggle they always had (#2453). Shift stays a
+    /// selection gesture.
     static func tileClickAction(clickCount: Int,
                                 isBatch: Bool,
                                 holdsFile: Bool,
                                 extendingSelection: Bool) -> ShelfTileClickAction {
         if isBatch, clickCount >= 2 { return .toggleBatchExpansion }
-        if holdsFile, clickCount >= 2, !extendingSelection { return .openFiles }
+        if holdsFile, !extendingSelection {
+            switch clickCount {
+            case 2: return .openFile
+            case 3...: return .ignore
+            default: break
+            }
+        }
         return extendingSelection ? .extendSelection : .toggleSelection
     }
 

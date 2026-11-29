@@ -665,14 +665,16 @@ final class ShelfTileView: NSView, NSDraggingSource {
             holdsFile: item.holdsFile,
             extendingSelection: event.modifierFlags.contains(.shift)
         ) {
-        case .openFiles:
-            openFiles()
+        case .openFile:
+            openClickedFile()
         case .toggleBatchExpansion:
             ShelfService.shared.toggleBatchExpansion(item.id)
         case .extendSelection:
             ShelfService.shared.extendSelection(to: item.id)
         case .toggleSelection:
             ShelfService.shared.toggleSelection(item.id)
+        case .ignore:
+            break
         }
     }
 
@@ -690,6 +692,15 @@ final class ShelfTileView: NSView, NSDraggingSource {
 
     @objc private func openFiles() {
         for url in ShelfService.shared.fileURLsForActions(startingAt: item) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// A double click opens only the tile it landed on. Its first click may
+    /// already have added that tile to an existing selection, so the selection
+    /// is not the target here; the context menu keeps its multi-file actions.
+    private func openClickedFile() {
+        for url in ShelfService.shared.fileURLs(opening: item) {
             NSWorkspace.shared.open(url)
         }
     }

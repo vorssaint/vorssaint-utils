@@ -19,8 +19,12 @@ enum ShelfDragCompletionContract {
     struct NSEvent {
         static var pressedMouseButtons = 1
         let locationInWindow = NSPoint(x: 10, y: 10)
-        let clickCount = 1
-        let modifierFlags: AppKit.NSEvent.ModifierFlags = []
+        let clickCount: Int
+        let modifierFlags: AppKit.NSEvent.ModifierFlags
+        init(clickCount: Int = 1, modifierFlags: AppKit.NSEvent.ModifierFlags = []) {
+            self.clickCount = clickCount
+            self.modifierFlags = modifierFlags
+        }
     }
     enum QuickToolHUD {
         static func show(icon: String, message: String) {}
@@ -64,7 +68,8 @@ enum ShelfDragCompletionContract {
             standaloneWindow.contentView = self
         }
         @objc func toggleBatchExpansion() { preconditionFailure() }
-        @objc func openFiles() { preconditionFailure() }
+        var openedURLs: [URL] = []
+        func recordOpen(_ url: URL) { openedURLs.append(url) }
         @objc func removeSelf() { preconditionFailure() }
         func beginDraggingSession(with items: [NSDraggingItem], event: NSEvent, source: AnyObject) {
             sessionStarts += 1
@@ -215,6 +220,50 @@ enum ShelfDragCompletionTests {
                    "an old drag cannot close a different destination or a replacement notch window")
         }
         fileDragProtection(suite)
+        tileClickOpening(suite)
+    }
+
+    /// The production tile's click path against real files: a double click on
+    /// a second tile must not open the selection it just joined, the menu's
+    /// own action still opens that selection, and the mouse-up that ends a
+    /// triple click does not launch the document again.
+    private static func tileClickOpening(_ suite: TestSuite) {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("vorss-shelf-open-tests-\(UUID())")
+        defer { try? fm.removeItem(at: root) }
+        do {
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            let first = root.appendingPathComponent("a.txt")
+            let second = root.appendingPathComponent("b.txt")
+            try Data("a".utf8).write(to: first)
+            try Data("b".utf8).write(to: second)
+            func item(_ url: URL) -> Context.Service.Item {
+                Context.Service.Item(payload: .file(url), title: url.lastPathComponent,
+                                     icon: NSImage(), isImage: false)
+            }
+            Context.reset()
+            let a = item(first)
+            let b = item(second)
+            let service = Context.Service.shared
+            service.items = [a, b]
+            // The click that began the double click added b to a's selection.
+            service.selection = [a.id, b.id]
+            let tile = Context.Tile(item: b)
+
+            tile.mouseUp(with: Context.NSEvent(clickCount: 2))
+            suite.expect(tile.openedURLs == [second],
+                   "a double click opens only the tile it landed on, not the whole selection")
+            tile.openedURLs.removeAll()
+            tile.openFiles()
+            suite.expect(tile.openedURLs == [first, second],
+                   "the menu's Open action still opens the multi-selection")
+            tile.openedURLs.removeAll()
+            tile.mouseUp(with: Context.NSEvent(clickCount: 3))
+            suite.expect(tile.openedURLs.isEmpty,
+                   "the third mouse-up of a triple click does not open the document again")
+        } catch {
+            suite.expect(false, "shelf tile open fixture failed: \(error)")
+        }
     }
 
     private static func drain(until done: () -> Bool) {
