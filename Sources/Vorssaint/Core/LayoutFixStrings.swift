@@ -16,6 +16,8 @@ struct LayoutFixStrings {
     let triggerDoubleShift: String
     let layoutsSection: String
     let layoutsCaption: String
+    let trySection: String
+    let tryPrompt: String
 
     func triggerLabel(_ trigger: LayoutFixTrigger) -> String {
         switch trigger {
@@ -61,7 +63,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Left ⌥ tap",
         triggerDoubleShift: "Double ⇧ tap",
         layoutsSection: "Layouts",
-        layoutsCaption: "Layouts the fix chooses from, in the Input menu order."
+        layoutsCaption: "Layouts the fix chooses from, in the Input menu order.",
+        trySection: "Try It",
+        tryPrompt: "Type a word in the wrong layout here, then tap the trigger key"
     )
 
     static let ptBR = LayoutFixStrings(
@@ -76,7 +80,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Toque no ⌥ esquerdo",
         triggerDoubleShift: "Toque duplo no ⇧",
         layoutsSection: "Layouts",
-        layoutsCaption: "Layouts entre os quais a correção escolhe, na ordem do menu de entrada."
+        layoutsCaption: "Layouts entre os quais a correção escolhe, na ordem do menu de entrada.",
+        trySection: "Experimente",
+        tryPrompt: "Digite aqui uma palavra no layout errado e toque na tecla de ativação"
     )
 
     static let tr = LayoutFixStrings(
@@ -91,7 +97,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Sol ⌥ dokunuşu",
         triggerDoubleShift: "Çift ⇧ dokunuşu",
         layoutsSection: "Düzenler",
-        layoutsCaption: "Düzeltmenin seçtiği düzenler, Giriş menüsü sırasıyla."
+        layoutsCaption: "Düzeltmenin seçtiği düzenler, Giriş menüsü sırasıyla.",
+        trySection: "Deneyin",
+        tryPrompt: "Buraya yanlış düzende bir kelime yazın, sonra tetik tuşuna dokunun"
     )
 
     static let ru = LayoutFixStrings(
@@ -106,7 +114,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Левый ⌥",
         triggerDoubleShift: "Двойной ⇧",
         layoutsSection: "Раскладки",
-        layoutsCaption: "Раскладки, из которых выбирает исправление, в порядке меню ввода."
+        layoutsCaption: "Раскладки, из которых выбирает исправление, в порядке меню ввода.",
+        trySection: "Попробовать",
+        tryPrompt: "Наберите здесь слово не в той раскладке и нажмите клавишу"
     )
 
     static let es = LayoutFixStrings(
@@ -121,7 +131,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Pulsar ⌥ izquierda",
         triggerDoubleShift: "Doble pulsación de ⇧",
         layoutsSection: "Distribuciones",
-        layoutsCaption: "Distribuciones entre las que elige la corrección, en el orden del menú de entrada."
+        layoutsCaption: "Distribuciones entre las que elige la corrección, en el orden del menú de entrada.",
+        trySection: "Pruébalo",
+        tryPrompt: "Escribe aquí una palabra con la distribución equivocada y pulsa la tecla de activación"
     )
 
     static let sk = LayoutFixStrings(
@@ -136,7 +148,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Ťuknutie na ľavý ⌥",
         triggerDoubleShift: "Dvojité ťuknutie na ⇧",
         layoutsSection: "Rozloženia",
-        layoutsCaption: "Rozloženia, z ktorých oprava vyberá, v poradí ponuky vstupu."
+        layoutsCaption: "Rozloženia, z ktorých oprava vyberá, v poradí ponuky vstupu.",
+        trySection: "Vyskúšajte",
+        tryPrompt: "Napíšte sem slovo v nesprávnom rozložení a ťuknite na spúšťací kláves"
     )
 
     static let de = LayoutFixStrings(
@@ -151,7 +165,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Linke ⌥ tippen",
         triggerDoubleShift: "Doppelt ⇧ tippen",
         layoutsSection: "Layouts",
-        layoutsCaption: "Layouts, aus denen die Korrektur wählt, in der Reihenfolge des Eingabemenüs."
+        layoutsCaption: "Layouts, aus denen die Korrektur wählt, in der Reihenfolge des Eingabemenüs.",
+        trySection: "Ausprobieren",
+        tryPrompt: "Schreibe hier ein Wort im falschen Layout und tippe dann auf die Auslösetaste"
     )
 
     static let fr = LayoutFixStrings(
@@ -166,7 +182,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Appui sur ⌥ gauche",
         triggerDoubleShift: "Double appui sur ⇧",
         layoutsSection: "Dispositions",
-        layoutsCaption: "Dispositions parmi lesquelles la correction choisit, dans l’ordre du menu de saisie."
+        layoutsCaption: "Dispositions parmi lesquelles la correction choisit, dans l’ordre du menu de saisie.",
+        trySection: "Essayer",
+        tryPrompt: "Saisissez ici un mot avec la mauvaise disposition, puis touchez la touche de déclenchement"
     )
 
     static let it = LayoutFixStrings(
@@ -181,7 +199,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "Tocco su ⌥ sinistro",
         triggerDoubleShift: "Doppio tocco su ⇧",
         layoutsSection: "Layout",
-        layoutsCaption: "Layout tra cui sceglie la correzione, nell’ordine del menu di input."
+        layoutsCaption: "Layout tra cui sceglie la correzione, nell’ordine del menu di input.",
+        trySection: "Prova",
+        tryPrompt: "Scrivi qui una parola con il layout sbagliato, poi tocca il tasto di attivazione"
     )
 
     static let ja = LayoutFixStrings(
@@ -196,7 +216,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "左⌥を押す",
         triggerDoubleShift: "⇧を2回押す",
         layoutsSection: "レイアウト",
-        layoutsCaption: "修正の候補となるレイアウト（入力メニューの順）。"
+        layoutsCaption: "修正の候補となるレイアウト（入力メニューの順）。",
+        trySection: "試してみる",
+        tryPrompt: "ここに間違ったレイアウトで単語を入力し、トリガーキーを押します"
     )
 
     static let ko = LayoutFixStrings(
@@ -211,7 +233,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "왼쪽 ⌥ 누르기",
         triggerDoubleShift: "⇧ 두 번 누르기",
         layoutsSection: "자판",
-        layoutsCaption: "수정 시 선택하는 자판(입력 메뉴 순서)."
+        layoutsCaption: "수정 시 선택하는 자판(입력 메뉴 순서).",
+        trySection: "사용해 보기",
+        tryPrompt: "여기에 잘못된 자판으로 단어를 입력한 다음 실행 키를 누르세요"
     )
 
     static let zhHans = LayoutFixStrings(
@@ -226,7 +250,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "轻按左侧 ⌥",
         triggerDoubleShift: "连按两次 ⇧",
         layoutsSection: "布局",
-        layoutsCaption: "纠正时可选的布局，按输入法菜单顺序。"
+        layoutsCaption: "纠正时可选的布局，按输入法菜单顺序。",
+        trySection: "试一试",
+        tryPrompt: "在此用错布局输入一个单词，然后轻按触发键"
     )
 
     static let zhTW = LayoutFixStrings(
@@ -241,7 +267,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "輕按左側 ⌥",
         triggerDoubleShift: "連按兩次 ⇧",
         layoutsSection: "配置",
-        layoutsCaption: "修正時可選的配置，依輸入法選單順序。"
+        layoutsCaption: "修正時可選的配置，依輸入法選單順序。",
+        trySection: "試試看",
+        tryPrompt: "在此用錯配置輸入一個單字，然後輕按觸發鍵"
     )
 
     static let zhHK = LayoutFixStrings(
@@ -256,7 +284,9 @@ extension LayoutFixStrings {
         triggerLeftOption: "輕按左邊 ⌥",
         triggerDoubleShift: "連按兩次 ⇧",
         layoutsSection: "配置",
-        layoutsCaption: "修正時可選的配置，依輸入法選單次序。"
+        layoutsCaption: "修正時可選的配置，依輸入法選單次序。",
+        trySection: "試試看",
+        tryPrompt: "在此用錯配置輸入一個字詞，然後輕按觸發鍵"
     )
 
     static let uk = LayoutFixStrings(
@@ -271,6 +301,8 @@ extension LayoutFixStrings {
         triggerLeftOption: "Лівий ⌥",
         triggerDoubleShift: "Подвійний ⇧",
         layoutsSection: "Розкладки",
-        layoutsCaption: "Розкладки, з яких вибирає виправлення, у порядку меню введення."
+        layoutsCaption: "Розкладки, з яких вибирає виправлення, у порядку меню введення.",
+        trySection: "Спробувати",
+        tryPrompt: "Наберіть тут слово не в тій розкладці й натисніть клавішу"
     )
 }

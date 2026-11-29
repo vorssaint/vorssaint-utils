@@ -14,6 +14,11 @@ final class LayoutFixService: ObservableObject {
     static let shared = LayoutFixService()
     @Published private(set) var isRunning = false
 
+    /// Posted on a trigger tap while one of Vorssaint's own windows has the
+    /// keys. Nothing is retyped there; the settings page's try field fixes
+    /// its own text in answer.
+    static let ownWindowTap = Notification.Name("LayoutFixOwnWindowTap")
+
     // The tap callback and its state live off the main thread, like Text
     // Snippets, so a busy app in front cannot hold up the keyboard.
     private let tapLifecycleLock = NSLock()
@@ -240,8 +245,11 @@ final class LayoutFixService: ObservableObject {
 
     private func fix(snapshot: LayoutFixBuffer) {
         let generation = snapshot.generation
-        guard isRunning, !IsSecureEventInputEnabled(), NSApp.keyWindow == nil,
-              let app = NSWorkspace.shared.frontmostApplication else { return }
+        guard isRunning, !IsSecureEventInputEnabled() else { return }
+        if NSApp.keyWindow != nil {
+            return NotificationCenter.default.post(name: Self.ownWindowTap, object: nil)
+        }
+        guard let app = NSWorkspace.shared.frontmostApplication else { return }
         guard !Self.isExcepted(app) else { return }
         let processID = app.processIdentifier
 
@@ -404,6 +412,29 @@ final class LayoutFixService: ObservableObject {
         NSSound.beep()
         endCycle()
         resetBuffer()
+    }
+
+    // MARK: - Try field
+
+    /// The readings of a word typed in one of Vorssaint's own fields, ranked
+    /// like a selection. Main thread.
+    func tryReadings(of text: String) -> LayoutFixCycle? {
+        let currentID = inputLock.withLock { currentLayoutID }
+        let available = Set(NSSpellChecker.shared.availableLanguages)
+        guard let found = LayoutFixSupport.selectionCandidates(text: text, layouts: layouts,
+                                                               currentID: currentID, isWord: { text, language in
+            LayoutFixSupport.isWord(text, language: language, available: available, check: Self.spellCheck)
+        }), !found.candidates.isEmpty else { return nil }
+        return LayoutFixCycle(keys: [], trailingSpaces: 0, original: found.original, candidates: found.candidates)
+    }
+
+    /// Switches the input source for what the try field now shows, as a
+    /// real fix would.
+    func trySwitchSource(after shown: LayoutFixCandidate, in cycle: LayoutFixCycle) {
+        let target = shown == cycle.original ? (shown.layoutIDs.first ?? "") : targetLayoutID(for: shown)
+        guard !target.isEmpty, InputSourceSelection.select(sourceID: target) else { return }
+        inputLock.withLock { currentLayoutID = target }
+        noteRecent(target)
     }
 
     /// Where typing goes after `candidate`: a layout whose dictionary knows

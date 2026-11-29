@@ -149,7 +149,7 @@ extension AppFeature {
         case .middleClick: return "hand.tap"
         case .keyboardDebounce: return "keyboard"
         case .textSnippets: return "text.append"
-        case .layoutFix: return "character.cursor.ibeam"
+        case .layoutFix: return "arrow.left.arrow.right.square"
         case .superKey:
             return SuperKeySource.sanitized(
                 UserDefaults.standard.string(forKey: DefaultsKey.superKeySource)
