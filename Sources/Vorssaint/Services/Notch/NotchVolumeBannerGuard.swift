@@ -15,13 +15,16 @@ final class NotchVolumeBannerGuard {
     private var access: NotchNativeNotificationAccess?
     private var running = false
     private var workspaceObservers: [NSObjectProtocol] = []
+    private var screenObserver: NSObjectProtocol?
     private var islandWatch: AnyCancellable?
     /// Questions to the menu bar can wait a tenth of a second for its
     /// answer, so they stay off the main thread.
     private let queue = DispatchQueue(label: "com.vorssaint.notch-volume-banner", qos: .userInteractive)
-    /// Banners this guard moved, and where macOS had placed each. A banner
-    /// per display at most, so only the latest few are kept.
-    private var hidden: [(window: AXUIElement, origin: CGPoint)] = []
+    /// Banners this guard moved, where macOS had placed each and the display
+    /// that showed it. A banner per display at most, so only the latest few
+    /// are kept.
+    private var hidden: [(window: AXUIElement, place: Place)] = []
+    private typealias Place = (origin: CGPoint, display: CGRect)
     /// A new window is announced already named. Its earlier creation
     /// notice would only cost a read.
     private let notifications = [kAXWindowCreatedNotification, kAXWindowMovedNotification]
@@ -34,6 +37,20 @@ final class NotchVolumeBannerGuard {
                 workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
                     [weak self] _ in self?.attach()
                 })
+            }
+        }
+        if screenObserver == nil {
+            // A display coming or going moves what the guard holds: a banner
+            // parked beside the old displays can land on a new one, and one
+            // put back while the list was changing may have had nowhere to go.
+            screenObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                switch NotchService.shared.volumeBanner {
+                case .shown: self?.scan()
+                case .covered: self?.restoreHidden()
+                case .quiet: break
+                }
             }
         }
         if islandWatch == nil {
@@ -64,15 +81,27 @@ final class NotchVolumeBannerGuard {
         islandWatch = nil
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         workspaceObservers.removeAll()
+        screenObserver.map(NotificationCenter.default.removeObserver)
+        screenObserver = nil
         detach()
         restoreHidden()
     }
 
+    /// A banner that had no display to go back to, as while the display list
+    /// is changing, stays held so the next display change puts it back.
     private func restoreHidden() {
         let banners = hidden
         hidden.removeAll()
         guard !banners.isEmpty, let access else { return }
-        queue.async { banners.forEach { Self.restore($0.window, to: $0.origin, using: access) } }
+        queue.async { [weak self] in
+            let waiting = banners.filter { !Self.restore($0.window, to: $0.place, using: access) }
+            guard !waiting.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self, self.running else { return }
+                let held = waiting.filter { banner in !self.hidden.contains { CFEqual($0.window, banner.window) } }
+                self.hidden = Array((held + self.hidden).suffix(8))
+            }
+        }
     }
 
     private func attach() {
@@ -130,46 +159,63 @@ final class NotchVolumeBannerGuard {
         guard running, let access, NotchService.shared.volumeBanner == .shown else { return }
         let queue = self.queue
         queue.async { [weak self] in
-            guard let origin = Self.hide(element, using: access) else { return }
+            guard let place = Self.hide(element, using: access) else { return }
             DispatchQueue.main.async {
                 // Decided again as it lands: the guard may have stopped, or
                 // the island stopped showing volume, while the move ran.
                 guard let self, self.running, NotchService.shared.volumeBanner == .shown else {
-                    queue.async { Self.restore(element, to: origin, using: access) }
+                    queue.async { _ = Self.restore(element, to: place, using: access) }
                     return
                 }
+                // Hidden again after a display change, a banner keeps the
+                // place macOS gave it, not the one the guard parked it in.
+                let held = self.hidden.first { CFEqual($0.window, element) }?.place
                 self.hidden.removeAll { CFEqual($0.window, element) }
-                self.hidden.append((element, origin))
+                self.hidden.append((element, held ?? place))
                 self.hidden = Array(self.hidden.suffix(8))
             }
         }
     }
 
-    /// Where macOS had placed the banner, once it is out of sight.
-    private static func hide(_ element: AXUIElement, using access: NotchNativeNotificationAccess) -> CGPoint? {
+    /// Where macOS had placed the banner and the display that showed it, once
+    /// it is out of sight.
+    private static func hide(_ element: AXUIElement, using access: NotchNativeNotificationAccess) -> Place? {
         AXUIElementSetMessagingTimeout(element, 0.1)
         let window = read(element)
+        let screens = screens()
         guard window.identifier == NotchVolumeBannerSupport.identifier, window.role == kAXWindowRole,
               let frame = window.frame,
-              let away = NotchVolumeBannerSupport.hiddenOrigin(for: frame, screens: screens()),
+              let display = NotchVolumeBannerSupport.display(for: frame, screens: screens),
+              let away = NotchVolumeBannerSupport.hiddenOrigin(for: frame, screens: screens),
               access.move(element, to: away) else { return nil }
-        return frame.origin
+        return (frame.origin, display)
     }
 
     /// A banner still on its way out comes back, so a change the island
-    /// cannot show is not left without feedback.
-    private static func restore(_ window: AXUIElement, to origin: CGPoint, using access: NotchNativeNotificationAccess) {
+    /// cannot show is not left without feedback. A banner whose display was
+    /// unplugged while it was hidden comes back on the main display. False
+    /// only when no display could be read to put it on.
+    private static func restore(_ window: AXUIElement, to place: Place, using access: NotchNativeNotificationAccess) -> Bool {
         AXUIElementSetMessagingTimeout(window, 0.1)
-        guard let frame = read(window).frame, NotchVolumeBannerSupport.isOffScreen(frame, screens: screens()) else { return }
+        let screens = screens()
+        guard !screens.isEmpty else { return false }
+        guard let frame = read(window).frame, NotchVolumeBannerSupport.isOffScreen(frame, screens: screens) else { return true }
+        guard let origin = NotchVolumeBannerSupport.restoredOrigin(size: frame.size, origin: place.origin,
+                                                                   display: place.display, screens: screens)
+        else { return false }
         _ = access.move(window, to: origin)
+        return true
     }
 
+    /// The bounds of every active display, the main display first.
     private static func screens() -> [CGRect] {
         var count: UInt32 = 0
         guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
         var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
         guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return [] }
-        return displays.prefix(Int(count)).map(CGDisplayBounds)
+        let main = CGMainDisplayID()
+        let active = displays.prefix(Int(count))
+        return (active.filter { $0 == main } + active.filter { $0 != main }).map(CGDisplayBounds)
     }
 
     /// One round trip for everything the guard needs. A value the window
