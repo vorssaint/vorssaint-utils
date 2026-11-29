@@ -1865,9 +1865,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let targetScreen = (popover.isShown
             ? popoverAnchor?.screen ?? popover.contentViewController?.view.window?.screen
             : nil) ?? NSScreen.withMouse
-        // Settings takes over from the panel. A modal presented from the panel
-        // keeps it, since closing under it orphans AppKit's modal state.
-        if popover.isShown, !PanelInteractionState.shared.isPresentingPopoverModal {
+        // Opening Settings closes the panel unless a modal, picker, or operation
+        // is still active.
+        if popover.isShown, !PanelInteractionState.shared.hasWorkInProgress {
             closePopover(reason: .action)
         }
         let createdWindow = settingsWindow == nil

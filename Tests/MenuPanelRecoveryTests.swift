@@ -188,8 +188,9 @@ enum MenuPanelRecoveryTests {
         var viewKeepsPopoverOpen = false
         var isPresentingPopoverModal = false
         var anchorScreen: NSScreen?
+        var hasWorkInProgress: Bool { isPresentingPopoverModal }
         var preventsPopoverDismissal: Bool {
-            viewKeepsPopoverOpen || isPresentingPopoverModal
+            viewKeepsPopoverOpen || hasWorkInProgress
         }
     }
     enum StatusItemAnchorSupport {
@@ -663,24 +664,24 @@ enum MenuPanelRecoveryTests {
             sideSettings.windowNumber = 88
             host.settingsWindow = sideSettings
             let sideEvent = event(window: 88)!
-            expect(!host.shouldDismissPopover(forLocalEvent: sideEvent),
-                   "side-by-side Settings window does not dismiss the live preview panel")
+            expect(host.shouldDismissPopover(forLocalEvent: sideEvent),
+                   "clicking Settings beside the panel dismisses it")
 
             let overlappingSettings = NSWindow(CGRect(x: 500, y: 500, width: 400, height: 400))
             overlappingSettings.windowNumber = 89
             host.settingsWindow = overlappingSettings
             let overlapEvent = event(window: 89)!
             expect(host.shouldDismissPopover(forLocalEvent: overlapEvent),
-                   "overlapping Settings window dismisses the panel")
+                   "clicking Settings over the panel dismisses it")
 
             PanelInteractionState.shared.viewKeepsPopoverOpen = true
             expect(!host.shouldDismissPopover(forLocalEvent: overlapEvent),
-                   "dismissal protection keeps panel open even when Settings window overlaps")
+                   "a hosted view can keep the panel open when clicking Settings")
             PanelInteractionState.shared.viewKeepsPopoverOpen = false
 
             PanelInteractionState.shared.isPresentingPopoverModal = true
             expect(!host.shouldDismissPopover(forLocalEvent: overlapEvent),
-                   "modal presentation keeps panel open even when Settings window overlaps")
+                   "modal presentation keeps the panel open when clicking Settings")
             PanelInteractionState.shared.isPresentingPopoverModal = false
 
             let popoverEvent = event(window: 71)!
