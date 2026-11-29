@@ -15,9 +15,10 @@ import Foundation
 ///
 /// The chosen point reaches Open-Meteo (forecast and air quality) and the
 /// National Weather Service (alerts, United States only) as latitude and
-/// longitude. RainViewer receives no coordinates: its radar frames cover the
-/// whole globe and the sheet draws the stored point itself. A manual city is
-/// portable preference; a measured current location stays on this Mac.
+/// longitude. RainViewer receives no coordinates: the radar sheet asks only
+/// for the tiles covering the area on screen, which still locates roughly
+/// what was viewed. A manual city is portable preference; a measured current
+/// location stays on this Mac. Every flow is written up in docs/PRIVACY.md.
 @MainActor
 final class WeatherService: NSObject, ObservableObject {
     static let shared = WeatherService()

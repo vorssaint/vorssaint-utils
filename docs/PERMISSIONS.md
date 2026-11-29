@@ -12,6 +12,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Microphone | Yes | Your voice in a screen recording, only when you turn it on |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
+| Location | Yes | The optional weather forecast's current location; a typed city needs no permission |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
 | Files and Folders | Yes | Monitoring downloads in a folder you choose |
 | Notifications | Yes | Keep awake, battery, Monitor and update alerts |
@@ -89,6 +90,10 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
 ## Calendars
 
 The optional notch calendar asks for access when you press its permission button. macOS calls this full calendar access; Vorssaint uses it only to read appointments and never modifies them. If access is denied, the calendar shows a System Settings shortcut while the rest of the notch remains available. Event content stays on this Mac.
+
+## Location
+
+The optional weather forecast asks for location access only when you press the button that uses where this Mac is, and the prompt names the weather feature. A city you type needs no permission. A measured position stays on this Mac, is left out of settings exports, and reaches only the forecast providers described in the [privacy guide](PRIVACY.md). If access is refused, typing a city still works and only the current-location option stays off.
 
 ## Bluetooth
 
