@@ -28,6 +28,22 @@ struct AgentDotAnimation: Equatable, Identifiable {
         return loops ? frame % frames.count : min(frame, frames.count - 1)
     }
 
+    /// The moments a new frame is due, from `date` on, for an animation
+    /// that started at `start`: endless for a looping one, and none after
+    /// the last frame for one that plays once, so a finished animation stops
+    /// asking to be redrawn.
+    func frameDates(from date: Date, start: Date) -> AnyIterator<Date> {
+        let interval = 1 / Double(max(1, fps))
+        var frame = max(0, Int((date.timeIntervalSince(start) / interval).rounded(.down)))
+        let count = frames.count
+        let loops = loops
+        return AnyIterator {
+            guard loops || frame < count else { return nil }
+            defer { frame += 1 }
+            return start.addingTimeInterval(Double(frame) * interval)
+        }
+    }
+
     /// How strong a dot is: 1 on, a dim dot less, 0 none.
     func level(frame: Int, column: Int, row: Int) -> Double {
         guard frames.indices.contains(frame), frames[frame].indices.contains(row) else { return 0 }

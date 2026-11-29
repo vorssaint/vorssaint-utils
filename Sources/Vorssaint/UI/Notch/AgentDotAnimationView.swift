@@ -17,7 +17,7 @@ struct AgentDotAnimationView: View {
             if reduceMotion {
                 dots(frame: animation.still)
             } else {
-                TimelineView(.periodic(from: start, by: 1 / Double(max(1, animation.fps)))) { context in
+                TimelineView(AgentDotSchedule(animation: animation, start: start)) { context in
                     dots(frame: animation.frameIndex(elapsed: context.date.timeIntervalSince(start)))
                 }
             }
@@ -48,5 +48,16 @@ struct AgentDotAnimationView: View {
                 }
             }
         }
+    }
+}
+
+/// One update per frame; none after the last frame of an animation that
+/// plays once, so the finished tick stays drawn without waking the timeline.
+private struct AgentDotSchedule: TimelineSchedule {
+    let animation: AgentDotAnimation
+    let start: Date
+
+    func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        animation.frameDates(from: startDate, start: start)
     }
 }
