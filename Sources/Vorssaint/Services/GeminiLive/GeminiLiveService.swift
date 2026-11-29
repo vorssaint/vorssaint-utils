@@ -35,7 +35,12 @@ final class GeminiLiveService: NSObject, ObservableObject {
     private var player: AVAudioPlayerNode?
     private var playbackGeneration = UUID()
     private var playbackFrames = 0
-    private var audioPending = false
+    // At 16 kHz, mono 16-bit PCM takes 32,000 bytes per second.
+    private static let maxQueuedAudioBytes = 32_000
+    private var queuedAudio: [Data] = []
+    private var queuedAudioBytes = 0
+    private var audioStreamEndPending = false
+    private var audioSendTask: Task<Void, Never>?
     private var videoPending = false
     private var latestFrame: Data?
     @Published private(set) var microphoneRequestPending = false
@@ -118,7 +123,9 @@ final class GeminiLiveService: NSObject, ObservableObject {
         audioEngine?.stop()
         audioEngine = nil
         player = nil
-        audioPending = false
+        audioSendTask?.cancel()
+        audioSendTask = nil
+        audioStreamEndPending = false
         stopSharingScreen()
     }
 
@@ -127,7 +134,8 @@ final class GeminiLiveService: NSObject, ObservableObject {
         if !isMuted {
             isMuted = true
             stopMicrophone()
-            send(["realtimeInput": ["audioStreamEnd": true]])
+            audioStreamEndPending = true
+            flushAudio()
             return
         }
         let id = generation
@@ -228,19 +236,45 @@ final class GeminiLiveService: NSObject, ObservableObject {
         }
     }
 
-    private func send(_ message: [String: Any], audio: Bool = false) {
-        guard AppFeature.geminiLive.isAvailable, state == .live, let socket else { return }
-        if audio { guard !audioPending else { return }; audioPending = true }
+    private func enqueueAudio(_ data: Data) {
+        guard AppFeature.geminiLive.isAvailable, state == .live, !isMuted, !data.isEmpty else { return }
+        guard data.count <= Self.maxQueuedAudioBytes - queuedAudioBytes else {
+            // A fresh session lets the user repeat the utterance after a stall.
+            fail(strings.sessionEnded)
+            return
+        }
+        queuedAudio.append(data)
+        queuedAudioBytes += data.count
+        flushAudio()
+    }
+
+    private func flushAudio() {
+        guard audioSendTask == nil, let socket else { return }
         let id = generation
-        Task { [weak self] in
-            do {
-                let data = try JSONSerialization.data(withJSONObject: message)
-                try await socket.send(.data(data))
-                guard let self, self.generation == id else { return }
-                if audio { self.audioPending = false }
-            } catch {
-                guard let self, self.generation == id else { return }
-                self.fail(self.strings.connectionFailed)
+        audioSendTask = Task { [weak self] in
+            guard let self, self.generation == id else { return }
+            defer { if self.generation == id { self.audioSendTask = nil } }
+            while self.generation == id, AppFeature.geminiLive.isAvailable, self.state == .live {
+                let message: [String: Any]
+                if self.audioStreamEndPending {
+                    // Finish the old stream before sending audio after a quick unmute.
+                    self.audioStreamEndPending = false
+                    message = ["realtimeInput": ["audioStreamEnd": true]]
+                } else if !self.queuedAudio.isEmpty {
+                    let pcm = self.queuedAudio.removeFirst()
+                    self.queuedAudioBytes -= pcm.count
+                    message = GeminiLiveSupport.realtime(pcm, video: false)
+                } else {
+                    return
+                }
+                do {
+                    let data = try JSONSerialization.data(withJSONObject: message)
+                    try await socket.send(.data(data))
+                } catch {
+                    guard self.generation == id else { return }
+                    self.fail(self.strings.connectionFailed)
+                    return
+                }
             }
         }
     }
@@ -302,10 +336,11 @@ final class GeminiLiveService: NSObject, ObservableObject {
             }
             guard error == nil, converted.frameLength > 0, let samples = converted.int16ChannelData else { return }
             let data = Data(bytes: samples.pointee, count: Int(converted.frameLength) * 2)
-            Task { @MainActor in
+            // Preserve tap order as the buffers cross onto the main actor.
+            DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == id, self.microphoneGeneration == microphoneID,
                       !self.isMuted else { return }
-                self.send(GeminiLiveSupport.realtime(data, video: false), audio: true)
+                self.enqueueAudio(data)
             }
         }
         microphoneTapInstalled = true
@@ -315,6 +350,8 @@ final class GeminiLiveService: NSObject, ObservableObject {
 
     private func stopMicrophone() {
         microphoneGeneration = UUID()
+        queuedAudio.removeAll()
+        queuedAudioBytes = 0
         if microphoneTapInstalled, let engine = audioEngine {
             engine.inputNode.isVoiceProcessingInputMuted = true
             engine.inputNode.removeTap(onBus: 0)

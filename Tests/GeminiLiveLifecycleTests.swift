@@ -113,7 +113,10 @@ enum GeminiLiveLifecycleTests {
         enum CloseCode { case normalClosure }
         var videos: [Data] = []
         var audio: [Data] = []
-        var audioStreamEnds = 0
+        var audioStreamEndOffsets: [Int] = []
+        var audioStreamEnds: Int { audioStreamEndOffsets.count }
+        var delayAudio = false
+        var audioCompletion: CheckedContinuation<Void, Never>?
         var completions: [CheckedContinuation<Void, Error>] = []
         var waiting: CheckedContinuation<Message, Error>?
         var ready = false
@@ -128,9 +131,10 @@ enum GeminiLiveLifecycleTests {
             guard case .data(let bytes) = message,
                   let envelope = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
                   let input = envelope["realtimeInput"] as? [String: Any] else { return }
-            if input["audioStreamEnd"] as? Bool == true { audioStreamEnds += 1 }
+            if input["audioStreamEnd"] as? Bool == true { audioStreamEndOffsets.append(audio.count) }
             if let blob = input["audio"] as? [String: String], let data = Data(base64Encoded: blob["data"] ?? "") {
                 audio.append(data)
+                if delayAudio { await withCheckedContinuation { audioCompletion = $0 } }
                 return
             }
             guard
@@ -146,6 +150,11 @@ enum GeminiLiveLifecycleTests {
             }
             if cancelled { throw CancellationError() }
             return try await withCheckedThrowingContinuation { waiting = $0 }
+        }
+        func completeAudio() {
+            let completion = audioCompletion
+            audioCompletion = nil
+            completion?.resume()
         }
         func completeSend() { if !completions.isEmpty { completions.removeFirst().resume() } }
         func deliver(_ envelope: [String: Any]) throws {
@@ -320,10 +329,73 @@ enum GeminiLiveLifecycleTests {
                      "late permission approval cannot activate a restarted conversation's microphone")
         service.stop()
         AVCaptureDevice.delayPermission = false
+        await audioQueueChecks(service, suite: suite)
         for socket in URLSession.sockets { while !socket.completions.isEmpty { socket.completeSend() } }
         await drain()
         URLSession.sockets = []
         AVAudioEngine.instances = []
+    }
+
+    @MainActor static func audioQueueChecks(_ service: GeminiLiveService, suite: TestSuite) async {
+        let first = Data([1, 0]), second = Data([2, 0]), third = Data([3, 0])
+        service.start(apiKey: "synthetic-test-key")
+        await drain()
+        let socket = URLSession.sockets.last!
+        socket.delayAudio = true
+        service.enqueueAudio(first)
+        await drain()
+        service.enqueueAudio(second)
+        service.enqueueAudio(third)
+        await drain()
+        suite.expect(socket.audio == [first], "only one microphone send is in flight")
+        socket.delayAudio = false
+        socket.completeAudio()
+        await drain()
+        suite.expect(socket.audio == [first, second, third], "queued microphone buffers drain in input order")
+
+        socket.delayAudio = true
+        service.enqueueAudio(first)
+        await drain()
+        service.enqueueAudio(second)
+        service.toggleMicrophone()
+        await drain()
+        suite.expect(socket.audioStreamEnds == 0, "mute waits for audio already submitted to the socket")
+        service.toggleMicrophone()
+        await drain()
+        service.enqueueAudio(third)
+        socket.delayAudio = false
+        socket.completeAudio()
+        await drain()
+        suite.expect(socket.audioStreamEndOffsets == [4] && socket.audio == [first, second, third, first, third],
+                     "mute drops queued audio and orders the stream end before audio from the new tap")
+
+        socket.delayAudio = true
+        service.enqueueAudio(first)
+        await drain()
+        service.enqueueAudio(Data(repeating: 0, count: 32_000))
+        suite.expect(service.state == .live, "one second of queued PCM fits behind the in-flight send")
+        service.enqueueAudio(second)
+        suite.expect(service.state == .idle && service.isMuted && socket.cancelled && service.error != nil,
+                     "queue overflow stops the conversation and prompts the user to restart")
+        let overflowCount = socket.audio.count
+        service.start(apiKey: "synthetic-test-key")
+        await drain()
+        let next = URLSession.sockets.last!
+        socket.completeAudio()
+        service.enqueueAudio(third)
+        await drain()
+        suite.expect(socket.audio.count == overflowCount && next.audio == [third] && service.error == nil,
+                     "restarting after overflow sends only fresh audio")
+
+        next.delayAudio = true
+        service.enqueueAudio(first)
+        await drain()
+        service.enqueueAudio(second)
+        service.stop()
+        next.completeAudio()
+        await drain()
+        suite.expect(next.cancelled && next.audio == [third, first] && service.queuedAudio.isEmpty,
+                     "stopping discards queued audio even when the abandoned send finishes later")
     }
 
     @MainActor static func interruptionChecks(_ service: GeminiLiveService, socket: URLSessionWebSocketTask, suite: TestSuite) async {
@@ -358,6 +430,17 @@ enum GeminiLiveLifecycleTests {
         }
         suite.expect(samples.contains { $0 > 7000 },
                      "discrete nine-channel voice input preserves audible microphone PCM instead of sending silence")
+        socket.delayAudio = true
+        tap(buffer, time)
+        await drain()
+        tap(buffer, time)
+        await drain()
+        let inFlightCount = socket.audio.count
+        socket.delayAudio = false
+        socket.completeAudio()
+        await drain()
+        suite.expect(socket.audio.count == inFlightCount + 1,
+                     "a slow send preserves the next microphone buffer")
         let audioCount = socket.audio.count
         try! socket.deliver(["serverContent": ["interrupted": true, "modelTurn": ["parts": [[
             "inlineData": ["mimeType": "audio/pcm;rate=24000", "data": speech.base64EncodedString()]
