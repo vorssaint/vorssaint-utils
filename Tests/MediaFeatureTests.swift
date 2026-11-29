@@ -9,6 +9,7 @@ import CoreGraphics
 import Darwin
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 import VMStatisticsCompat
 
 enum MediaFeatureTests {
