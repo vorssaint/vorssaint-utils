@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "Odstránenie je rizikové, môže ho potrebovať virtuálny stroj",
         duplicatesFreesFormat: "Uvoľní %@",
         duplicatesSkipNote: "Rizikové kópie sa nikdy nevyberajú automaticky",
+        duplicatesSkippedNoCopy: "Neodstránené: ponechaná kópia bola presunutá alebo zmenená",
+        duplicatesSkippedChanged: "Neodstránené: súbor sa po vyhľadávaní zmenil alebo presunul",
         startupName: "Spúšťanie",
         startupIntro: "Pomocníci, ktorí sa spúšťajú s vaším Macom. Vypnite tých, ktorých nepotrebujete; kedykoľvek ich môžete znova zapnúť.",
         startupYours: "Vaši pomocníci pri prihlásení",

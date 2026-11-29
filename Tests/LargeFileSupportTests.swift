@@ -64,6 +64,24 @@ enum LargeFileSupportTests {
         suite.expect(!LargeFileSupport.mayRemoveResolved(realHome.appendingPathComponent("Movies/a.bin"), home: realHome)
                      && !LargeFileSupport.mayRemoveResolved(realHome.appendingPathComponent("Shortcut/a.bin"), home: realHome),
                      "a folder that is really a shortcut to outside home, or into Library, is refused")
+
+        // A URL from the folder walk remembers what the scan read. The check
+        // made right before removal must see the file as it is now.
+        let listed = realHome.appendingPathComponent("Docs/listed.bin")
+        try? Data(repeating: 1, count: 1_000).write(to: listed)
+        let keys: [URLResourceKey] = [.fileSizeKey, .isSymbolicLinkKey, .isRegularFileKey]
+        let walked = (fm.enumerator(at: realHome.appendingPathComponent("Docs"), includingPropertiesForKeys: keys,
+                                    options: [], errorHandler: nil)?.allObjects as? [URL] ?? [])
+            .first { $0.lastPathComponent == "listed.bin" }
+        try? Data(repeating: 2, count: 5_000).write(to: listed)
+        let rewritten = walked.flatMap { LargeFileSupport.currentValues(of: $0, forKeys: Set(keys)) }
+        suite.expect(walked != nil && rewritten?.fileSize == 5_000,
+                     "a file rewritten after the scan is seen at its new size before removal")
+        try? fm.removeItem(at: listed)
+        try? fm.createSymbolicLink(at: listed, withDestinationURL: outside)
+        let swapped = walked.flatMap { LargeFileSupport.currentValues(of: $0, forKeys: Set(keys)) }
+        suite.expect(swapped?.isSymbolicLink == true && swapped?.isRegularFile != true,
+                     "a file swapped for a shortcut after the scan is seen as a shortcut before removal")
         try? fm.removeItem(at: sandbox)
 
         func hint(_ name: String) -> LargeFileSupport.Safety {

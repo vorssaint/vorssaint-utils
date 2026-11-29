@@ -15,7 +15,9 @@ final class DuplicateFileFinder: ObservableObject {
         case scanning
         case results
         case removing
-        case done(freed: Int64, failed: Int)
+        /// `skipped` holds every ticked copy that was left in place, with the
+        /// reason, so the person can see exactly what was not removed.
+        case done(freed: Int64, skipped: [Skipped])
     }
 
     struct Item: Identifiable, Equatable {
@@ -29,6 +31,13 @@ final class DuplicateFileFinder: ObservableObject {
         static func == (lhs: Item, rhs: Item) -> Bool {
             lhs.id == rhs.id && lhs.include == rhs.include
         }
+    }
+
+    /// A ticked copy the removal left where it was, and why.
+    struct Skipped: Identifiable, Equatable {
+        var id: UUID { item.id }
+        let item: Item
+        let reason: DuplicateFileSupport.SkipReason
     }
 
     struct Group: Identifiable, Equatable {
@@ -129,59 +138,70 @@ final class DuplicateFileFinder: ObservableObject {
         let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         DispatchQueue.global(qos: .userInitiated).async {
             var freed: Int64 = 0
-            var failed = 0
+            var skipped: [Skipped] = []
             for group in snapshot {
                 let chosen = group.items.filter(\.include)
-                let kept = group.items.filter { !$0.include }
-                // Never remove copies of a group unless a kept copy is still
-                // on disk exactly as scanned, content included: a tool that
-                // overwrites a file but keeps its date must not fool this.
-                guard !chosen.isEmpty,
-                      kept.contains(where: { Self.stillHolds($0, in: group) }) else {
-                    failed += chosen.count
-                    continue
-                }
-                for item in chosen {
-                    // The copy going to the Trash is proven identical too, so
-                    // a file rewritten after the scan with its date restored
-                    // is never removed as if it were still a duplicate.
-                    guard LargeFileSupport.mayRemoveResolved(item.url, home: home),
-                          Self.stillHolds(item, in: group) else { failed += 1; continue }
-                    do {
-                        try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
-                        freed += group.size
-                    } catch {
-                        failed += 1
+                guard !chosen.isEmpty else { continue }
+                // Each copy is proven identical before it goes, and an
+                // unticked copy is proven again right before every removal,
+                // content included: hashing a big copy takes long enough for
+                // the kept one to be moved or replaced in the meantime.
+                let outcomes = DuplicateFileSupport.removeTicked(
+                    chosen, keeping: group.items.filter { !$0.include },
+                    mayRemove: { LargeFileSupport.mayRemoveResolved($0.url, home: home) },
+                    verify: { Self.verifiedFile($0, in: group) },
+                    trash: { try FileManager.default.trashItem(at: $0.url, resultingItemURL: nil) })
+                for (item, outcome) in zip(chosen, outcomes) {
+                    switch outcome {
+                    case .trashed: freed += group.size
+                    case let .skipped(reason): skipped.append(Skipped(item: item, reason: reason))
                     }
                 }
             }
             DispatchQueue.main.async {
                 self.groups = []
-                self.phase = .done(freed: freed, failed: failed)
+                self.phase = .done(freed: freed, skipped: skipped)
             }
         }
     }
 
     // MARK: - Scan
 
-    /// Whether a copy is still on this Mac, unchanged since the scan, and
-    /// still holds the group's content. Cloud placeholders are refused so the
-    /// check never triggers a download.
-    private static func stillHolds(_ item: Item, in group: Group) -> Bool {
-        !isDataless(item.url)
-            && matchesScan(item, size: group.size)
-            && digest(of: item.url, limit: nil, expectedSize: group.size,
-                      cancel: CleanerSupport.ScanCancellation()) == group.digest
+    /// Which file on which disk a path names right now, read with lstat so
+    /// a link is never followed and nothing cached can answer.
+    private struct FileNumber: Equatable {
+        let device: dev_t
+        let inode: ino_t
     }
 
-    private static func matchesScan(_ item: Item, size: Int64) -> Bool {
+    /// The file a copy names, if it is still on this Mac, unchanged since the
+    /// scan, and still holds the group's content. Cloud placeholders are
+    /// refused so the check never triggers a download, and the same file must
+    /// still sit at the path once the read is done, so a copy swapped while
+    /// it was being read is never taken for the one that was read.
+    private static func verifiedFile(_ item: Item, in group: Group) -> FileNumber? {
+        guard !isDataless(item.url), let before = currentFile(item, size: group.size),
+              digest(of: item.url, limit: nil, expectedSize: group.size,
+                     cancel: CleanerSupport.ScanCancellation()) == group.digest,
+              currentFile(item, size: group.size) == before else { return nil }
+        return before
+    }
+
+    /// The file at a copy's path when it is still a plain file with the size
+    /// and date the scan saw. URLs from the scan keep the values they were
+    /// listed with, so the details are read through a fresh URL.
+    private static func currentFile(_ item: Item, size: Int64) -> FileNumber? {
+        var info = stat()
+        guard lstat(item.url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey,
                                          .contentModificationDateKey]
-        guard let values = try? item.url.resourceValues(forKeys: keys),
-              values.isRegularFile == true, values.isSymbolicLink != true else { return false }
-        return DuplicateFileSupport.unchanged(
-            scannedSize: size, scannedModified: item.modified,
-            currentSize: values.fileSize.map(Int64.init), currentModified: values.contentModificationDate)
+        guard let values = LargeFileSupport.currentValues(of: item.url, forKeys: keys),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              DuplicateFileSupport.unchanged(
+                  scannedSize: size, scannedModified: item.modified,
+                  currentSize: values.fileSize.map(Int64.init), currentModified: values.contentModificationDate)
+        else { return nil }
+        return FileNumber(device: info.st_dev, inode: info.st_ino)
     }
 
     private struct Candidate {

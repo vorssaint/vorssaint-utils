@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "删除有风险，虚拟机可能需要它",
         duplicatesFreesFormat: "可释放 %@",
         duplicatesSkipNote: "有风险的副本绝不会被自动选中",
+        duplicatesSkippedNoCopy: "未移除：你保留的副本已被移动或更改",
+        duplicatesSkippedChanged: "未移除：扫描后此文件已被更改或移动",
         startupName: "启动项",
         startupIntro: "随 Mac 一同启动的辅助程序。可关闭不需要的项目，随时可以再次打开。",
         startupYours: "您的登录辅助程序",

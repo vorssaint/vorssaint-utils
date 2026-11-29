@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "Kaldırmak riskli, bir sanal makinenin buna ihtiyacı olabilir",
         duplicatesFreesFormat: "%@ boşaltır",
         duplicatesSkipNote: "Riskli kopyalar asla otomatik seçilmez",
+        duplicatesSkippedNoCopy: "Kaldırılmadı: sakladığınız kopya taşındı veya değiştirildi",
+        duplicatesSkippedChanged: "Kaldırılmadı: dosya aramadan sonra değişti veya taşındı",
         startupName: "Başlangıç",
         startupIntro: "Mac’inizle birlikte başlayan yardımcılar. İhtiyacınız olmayanları kapatın; istediğiniz zaman tekrar açabilirsiniz.",
         startupYours: "Oturum açma yardımcılarınız",

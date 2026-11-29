@@ -374,6 +374,8 @@ extension Strings {
         duplicatesRiskVM: "삭제 위험, 가상 머신에서 필요로 할 수 있습니다",
         duplicatesFreesFormat: "%@ 확보",
         duplicatesSkipNote: "위험한 사본은 자동으로 선택되지 않습니다",
+        duplicatesSkippedNoCopy: "제거되지 않음: 남겨 둔 사본이 이동되었거나 변경되었습니다",
+        duplicatesSkippedChanged: "제거되지 않음: 검색 후 파일이 변경되었거나 이동되었습니다",
         startupName: "시작 항목",
         startupIntro: "Mac과 함께 시작되는 도우미입니다. 필요 없는 항목은 끌 수 있으며 언제든 다시 켤 수 있습니다.",
         startupYours: "내 로그인 도우미",

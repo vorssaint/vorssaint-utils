@@ -217,6 +217,53 @@ enum DuplicateFileSupport {
         currentSize == scannedSize && currentModified == scannedModified
     }
 
+    // MARK: - Removal
+
+    /// Why a ticked copy was left where it is.
+    enum SkipReason: Equatable {
+        /// It changed, moved or became unsafe to remove since the scan.
+        case changed
+        /// No unticked copy of the same content was still on disk, so
+        /// removing this one could have lost the file.
+        case noCopyLeft
+        /// The Trash refused it.
+        case trashFailed
+    }
+
+    enum RemovalOutcome: Equatable {
+        case trashed
+        case skipped(SkipReason)
+    }
+
+    /// Removes the ticked copies of one set, one at a time, and says what
+    /// happened to each. `verify` proves a copy is still on disk holding the
+    /// set's content and returns which file it is, or nil. Before each removal
+    /// the ticked copy is verified first, which can take long for a big file,
+    /// and an unticked copy that is a different file is verified last, right
+    /// before the Trash. Nothing removed earlier counts as proof for a later
+    /// copy, so a kept copy moved or replaced partway through stops the rest.
+    static func removeTicked<Copy, FileID: Equatable>(
+        _ ticked: [Copy], keeping kept: [Copy],
+        mayRemove: (Copy) -> Bool,
+        verify: (Copy) -> FileID?,
+        trash: (Copy) throws -> Void
+    ) -> [RemovalOutcome] {
+        ticked.map { copy in
+            guard mayRemove(copy), let removing = verify(copy) else { return .skipped(.changed) }
+            let survivor = kept.contains { other in
+                guard let file = verify(other) else { return false }
+                return file != removing
+            }
+            guard survivor else { return .skipped(.noCopyLeft) }
+            do {
+                try trash(copy)
+                return .trashed
+            } catch {
+                return .skipped(.trashFailed)
+            }
+        }
+    }
+
     /// Largest reclaimable space first, trimmed to the cap. Reclaimable space
     /// is the size times every copy but one.
     static func ranked<T>(_ groups: [T], size: (T) -> Int64, copies: (T) -> Int) -> [T] {

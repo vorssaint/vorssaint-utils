@@ -373,6 +373,8 @@ extension Strings {
         duplicatesRiskVM: "削除は危険です。仮想マシンが必要とする可能性があります",
         duplicatesFreesFormat: "%@を解放",
         duplicatesSkipNote: "危険なコピーは自動では選択されません",
+        duplicatesSkippedNoCopy: "削除されていません：残したコピーが移動または変更されました",
+        duplicatesSkippedChanged: "削除されていません：検索後にファイルが変更または移動されました",
         startupName: "起動項目",
         startupIntro: "Macと一緒に起動するヘルパーです。不要なものはオフにできます。いつでもオンに戻せます。",
         startupYours: "あなたのログインヘルパー",

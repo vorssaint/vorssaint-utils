@@ -64,6 +64,14 @@ enum LargeFileSupport {
         return mayRemove(real, home: home.resolvingSymlinksInPath())
     }
 
+    /// A file's details as they are on disk now. A URL handed out by the
+    /// folder walk keeps the values read during the scan and answers later
+    /// questions from them, so a check made right before removal reads
+    /// through a fresh URL instead.
+    static func currentValues(of url: URL, forKeys keys: Set<URLResourceKey>) -> URLResourceValues? {
+        try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys)
+    }
+
     /// How safe a file is to remove, judged from its type alone. This is a hint
     /// for the person choosing, never a reason to tick anything for them.
     enum Safety: Equatable {
