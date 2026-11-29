@@ -198,7 +198,9 @@ sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/Vorssaint.app/Contents/MacOS/Vorssaint /usr/local/bin/vors
 ```
 
-Then control Keep awake from any new terminal window. Vorssaint opens in the background if it is not running, and the session stays with the app after the command returns.
+Then turn on **Allow the vors command** in Vorssaint's Keep Awake settings. The app ignores the command until you do.
+
+Control Keep awake from any new terminal window. Vorssaint opens in the background if it is not running, and the session stays with the app after the command returns.
 
 ```sh
 vors keepawake -m 120   # keep awake for 120 minutes, 0 for no end time

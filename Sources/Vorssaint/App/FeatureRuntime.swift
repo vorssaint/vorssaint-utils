@@ -318,6 +318,7 @@ final class FeatureRuntime: ObservableObject {
         .keepAwake: {
             KeepAwakeManager.shared.syncWithFeatures()
             HotkeyManager.shared.syncWithPreferences()
+            CommandLineTool.syncWithPreferences()
         },
         .brightness: { BrightnessService.shared.syncWithPreferences() },
         .extraBrightness: { ExtraBrightnessService.shared.syncWithPreferences() },

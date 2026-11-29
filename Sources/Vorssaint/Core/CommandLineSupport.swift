@@ -73,6 +73,32 @@ enum CommandLineSupport {
         Defaults.allowedDurations.contains(minutes) ? nil : now.addingTimeInterval(TimeInterval(minutes) * 60)
     }
 
+    /// The app listens only while this holds. The tool reads the app's domain
+    /// without its registered defaults, so a missing availability falls back
+    /// to the feature's own default rather than to false.
+    static func isEnabled(in defaults: UserDefaults) -> Bool {
+        let feature = AppFeature.keepAwake
+        let available = defaults.object(forKey: feature.availabilityKey) as? Bool ?? feature.installedByDefault
+        return available && defaults.bool(forKey: DefaultsKey.keepAwakeCommandLine)
+    }
+
+    /// Recent answers by request id. A repeat of a request that was already
+    /// performed gets the original answer back instead of running it again,
+    /// and overlapping commands each keep their own entry.
+    struct ReplyCache {
+        static let capacity = 32
+        private var answers: [Answer] = []
+
+        func answer(for id: String) -> Answer? {
+            answers.first { $0.id == id }
+        }
+
+        mutating func remember(_ answer: Answer) {
+            answers.append(answer)
+            if answers.count > Self.capacity { answers.removeFirst(answers.count - Self.capacity) }
+        }
+    }
+
     // MARK: - Messages to the running app
 
     static func requestName(bundleIdentifier: String) -> Notification.Name {

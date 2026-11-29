@@ -13,7 +13,7 @@ enum CommandLineTool {
     /// A request posted before the app starts listening is lost, so it repeats.
     private static let requestInterval: TimeInterval = 0.5
     private static var requestObserver: NSObjectProtocol?
-    private static var lastRequestID: String?
+    private static var replies = CommandLineSupport.ReplyCache()
 
     // MARK: - Tool
 
@@ -32,6 +32,10 @@ enum CommandLineTool {
     private static func runKeepAwake(_ action: CommandLineSupport.KeepAwakeAction) {
         guard let app = appBundle(), let bundleIdentifier = app.bundleIdentifier else {
             failCommand("run this from the installed app")
+        }
+        guard let defaults = UserDefaults(suiteName: bundleIdentifier),
+              CommandLineSupport.isEnabled(in: defaults) else {
+            failCommand("turn on \"Allow the vors command\" in Vorssaint's Keep Awake settings")
         }
         let pid = ProcessInfo.processInfo.processIdentifier
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier)
@@ -99,19 +103,34 @@ enum CommandLineTool {
 
     // MARK: - Running app
 
-    static func startListening() {
+    /// Listens only while the user has turned the command on and Keep Awake
+    /// is available, so other processes cannot reach it otherwise.
+    static func syncWithPreferences() {
+        if CommandLineSupport.isEnabled(in: .standard) {
+            startListening()
+        } else if let observer = requestObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+            requestObserver = nil
+            replies = CommandLineSupport.ReplyCache()
+        }
+    }
+
+    private static func startListening() {
         guard requestObserver == nil, let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
         requestObserver = DistributedNotificationCenter.default().addObserver(
             forName: CommandLineSupport.requestName(bundleIdentifier: bundleIdentifier),
             object: nil, queue: .main) { note in
-            // The repeats of a request the app was still launching through.
-            guard let request = CommandLineSupport.Request(userInfo: note.userInfo),
-                  request.id != lastRequestID else { return }
-            lastRequestID = request.id
-            perform(request.action)
-            let awake = KeepAwakeManager.shared
-            let answer = CommandLineSupport.Answer(id: request.id, isAvailable: AppFeature.keepAwake.isAvailable,
-                                                   isActive: awake.isActive, endDate: awake.endDate)
+            guard let request = CommandLineSupport.Request(userInfo: note.userInfo) else { return }
+            // A repeat of a request already performed, whose answer the tool
+            // may have missed, gets that answer again without acting twice.
+            let answer = replies.answer(for: request.id) ?? {
+                perform(request.action)
+                let awake = KeepAwakeManager.shared
+                let answer = CommandLineSupport.Answer(id: request.id, isAvailable: AppFeature.keepAwake.isAvailable,
+                                                       isActive: awake.isActive, endDate: awake.endDate)
+                replies.remember(answer)
+                return answer
+            }()
             DistributedNotificationCenter.default().postNotificationName(
                 CommandLineSupport.answerName(bundleIdentifier: bundleIdentifier),
                 object: nil, userInfo: answer.userInfo, deliverImmediately: true)

@@ -70,6 +70,35 @@ enum CommandLineContract {
         suite.expect(Support.Answer(userInfo: open.userInfo) == open, "no end time stays indefinite")
         suite.expect(Support.Answer(userInfo: ["id": "a"]) == nil, "a partial answer is ignored")
 
+        var replies = Support.ReplyCache()
+        let first = Support.Answer(id: "first", isAvailable: true, isActive: true, endDate: now)
+        let second = Support.Answer(id: "second", isAvailable: true, isActive: false, endDate: nil)
+        replies.remember(first)
+        replies.remember(second)
+        suite.expect(replies.answer(for: "first") == first, "a retried request gets its original answer back")
+        suite.expect(replies.answer(for: "second") == second, "an overlapping command keeps its own answer")
+        suite.expect(replies.answer(for: "third") == nil, "a new request is performed")
+        for index in 0..<Support.ReplyCache.capacity {
+            replies.remember(Support.Answer(id: "\(index)", isAvailable: true, isActive: false, endDate: nil))
+        }
+        suite.expect(replies.answer(for: "first") == nil, "the cache stays bounded")
+        suite.expect(replies.answer(for: "0") != nil, "the most recent answers stay")
+
+        let suiteName = "CommandLineContract.\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: suiteName) {
+            suite.expect(!Support.isEnabled(in: defaults), "the command is off until the user turns it on")
+            defaults.set(true, forKey: DefaultsKey.keepAwakeCommandLine)
+            suite.expect(Support.isEnabled(in: defaults) == AppFeature.keepAwake.installedByDefault,
+                         "an untouched availability follows the feature's default")
+            defaults.set(true, forKey: AppFeature.keepAwake.availabilityKey)
+            suite.expect(Support.isEnabled(in: defaults), "the opt-in on an available feature listens")
+            defaults.set(false, forKey: AppFeature.keepAwake.availabilityKey)
+            suite.expect(!Support.isEnabled(in: defaults), "an unavailable feature never listens")
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.keepAwakeCommandLine] as? Bool == false,
+                     "a fresh install leaves the command off")
+
         suite.expect(Support.requestName(bundleIdentifier: "com.vorssaint.utils")
                         != Support.requestName(bundleIdentifier: "com.vorssaint.utils.dev"),
                      "the Developer app never answers for the official one")
