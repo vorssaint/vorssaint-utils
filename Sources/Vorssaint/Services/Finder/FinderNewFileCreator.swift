@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import CoreFoundation
 import Foundation
 
 enum FinderNewFileCreator {
@@ -158,7 +159,12 @@ final class FinderNewFileIO {
     /// AppKit may enter a modal termination loop from inside a main-queue
     /// callback. That queue cannot service a synchronous dispatch in the loop.
     static func onMain(_ work: @escaping () -> Void) {
+        let mainRunLoop = CFRunLoopGetMain()
         RunLoop.main.perform(inModes: [.default, .modalPanel]) { work() }
+        // perform(inModes:) queues the block but does not reliably wake a
+        // sleeping run loop. Finder preflight and termination barriers must
+        // not depend on an unrelated event or timer to resume the main thread.
+        CFRunLoopWakeUp(mainRunLoop)
     }
 
     func checkOnMain(_ check: @escaping () -> Bool) -> Bool {
