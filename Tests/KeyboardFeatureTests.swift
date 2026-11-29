@@ -225,6 +225,21 @@ enum KeyboardFeatureTests {
                "the Super Key prints as one glyph instead of four caps")
         suite.expect(superKeyChord.displayCaps.count == 1,
                "the Super Key offers one cap, not four")
+        // A glyph is punctuation to a screen reader, so the spoken detail
+        // names the four modifiers the diamond stands for. The names stay as
+        // the keys spell them in every language, like the shortcut field does.
+        let superKeyNames = superKeyChord.spokenModifierNames
+        suite.expect(superKeyNames == ["Control", "Option", "Shift", "Command"],
+               "the Super Key names every modifier it holds: \(superKeyNames)")
+        let superKeySpoken = superKeyChord.spokenChord
+        suite.expect(superKeyNames.allSatisfy { superKeySpoken.contains($0) }
+                && !superKeySpoken.contains(GlobalShortcutModifiers.superKeyGlyph)
+                && superKeySpoken != superKeyChord.displayChord,
+               "the Super Key's spoken detail keeps the real modifiers, not its glyph: "
+                   + superKeySpoken)
+        suite.expect(GlobalShortcutModifiers([.control, .option, .command]).spokenChord.contains("Command")
+                && !GlobalShortcutModifiers([.control, .option, .command]).spokenChord.contains("Shift"),
+               "an ordinary chord names only the modifiers it holds")
         let ordinaryChords: [GlobalShortcutModifiers] = [
             [.control, .option, .command],
             [.control, .option, .shift],
