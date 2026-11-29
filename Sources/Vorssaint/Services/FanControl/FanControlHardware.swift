@@ -83,6 +83,22 @@ final class FanControlHardware {
     }
 
     func startCooling(level: Int) throws -> [FanControlFanReading] {
+        try startCooling { fan in
+            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
+                                              maximum: fan.maximumRPM,
+                                              level: level)
+        }
+    }
+
+    func startCooling(fraction: Double) throws -> [FanControlFanReading] {
+        try startCooling { fan in
+            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
+                                              maximum: fan.maximumRPM,
+                                              fraction: fraction)
+        }
+    }
+
+    private func startCooling(targetFor computeTarget: (Fan) -> Double?) throws -> [FanControlFanReading] {
         let fans = try discoverControlledFans()
         guard try fans.allSatisfy({ try FanControlPolicy.isAutomaticMode(modeValue($0.mode)) }) else {
             throw FanControlHardwareError.alreadyControlled
@@ -92,11 +108,7 @@ final class FanControlHardware {
         }
 
         let targets = try fans.map { fan -> Double in
-            guard let target = FanControlPolicy.coolingTargetRPM(
-                    minimum: fan.minimumRPM,
-                    maximum: fan.maximumRPM,
-                    level: level
-                  ) else {
+            guard let target = computeTarget(fan) else {
                 throw FanControlHardwareError.operationFailed
             }
             return target
@@ -164,15 +176,34 @@ final class FanControlHardware {
     /// The watchdog can retry a refused write only while every fan still
     /// holds its previously verified manual target.
     func holdCooling(level: Int) throws {
+        try holdCooling { fan in
+            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
+                                              maximum: fan.maximumRPM,
+                                              level: level)
+        }
+    }
+
+    func holdCooling(fraction: Double) throws {
+        try holdCooling { fan in
+            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
+                                              maximum: fan.maximumRPM,
+                                              fraction: fraction)
+        }
+    }
+
+    private func holdCooling(targetFor computeTarget: (Fan) -> Double?) throws {
         guard let fans = try? discoverControlledFans() else {
             throw FanControlHardwareError.unsafeControlState
         }
-        let targets = fans.compactMap { fan in
-            FanControlPolicy.coolingTargetRPM(minimum: fan.minimumRPM,
-                                              maximum: fan.maximumRPM, level: level)
+        let targets = fans.compactMap(computeTarget)
+        guard targets.count == fans.count else {
+            throw FanControlHardwareError.unsafeControlState
         }
-        guard targets.count == fans.count,
-              zip(fans, targets).allSatisfy({ fan, target in
+        try holdCooling(targets, for: fans)
+    }
+
+    private func holdCooling(_ targets: [Double], for fans: [Fan]) throws {
+        guard zip(fans, targets).allSatisfy({ fan, target in
                   setTargetRPM(target, for: fan, attempts: 10)
               }),
               verifyCooling(fans, targets: targets, attempts: 10) else {
@@ -191,35 +222,29 @@ final class FanControlHardware {
         guard FanControlPolicy.validCoolingLevel(level) else {
             throw FanControlHardwareError.operationFailed
         }
-        do {
+        return try updateCooling(fans: fans) {
             try holdCooling(level: level)
-            return try readings(for: fans)
-        } catch {
-            _ = restoreAutomatic()
-            throw FanControlHardwareError.operationFailed
         }
     }
 
     func updateCooling(fraction: Double) throws -> [FanControlFanReading] {
         let fans = try discoverControlledFans()
-        let targets = try fans.map { fan -> Double in
-            guard let target = FanControlPolicy.coolingTargetRPM(
-                minimum: fan.minimumRPM,
-                maximum: fan.maximumRPM,
-                fraction: fraction
-            ) else { throw FanControlHardwareError.operationFailed }
-            return target
-        }
-        for (fan, target) in zip(fans, targets) {
-            guard setTargetRPM(target, for: fan, attempts: 10) else {
-                throw FanControlHardwareError.operationFailed
-            }
-        }
-        guard verifyCooling(fans, targets: targets, attempts: 10) else {
+        guard fraction.isFinite, (0...1).contains(fraction) else {
             throw FanControlHardwareError.operationFailed
         }
-        activeTargets = targets
-        return try readings(for: fans)
+        return try updateCooling(fans: fans) {
+            try holdCooling(fraction: fraction)
+        }
+    }
+
+    private func updateCooling(fans: [Fan], hold: () throws -> Void) throws -> [FanControlFanReading] {
+        do {
+            try hold()
+            return try readings(for: fans)
+        } catch {
+            _ = restoreAutomatic()
+            throw FanControlHardwareError.operationFailed
+        }
     }
 
     func validateAutomaticControl() throws {

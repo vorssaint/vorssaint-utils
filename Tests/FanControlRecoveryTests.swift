@@ -20,6 +20,7 @@ enum FanControlRecoveryContract {
         var writeError: FanControlHardwareError?
         var restoreResults = [true]
         var updates: [Int] = []
+        var fractionUpdates: [Double] = []
         var restores = 0
         var checks = 0
         var isManual = true
@@ -38,20 +39,30 @@ enum FanControlRecoveryContract {
             return try updateCooling(level: level)
         }
 
+        func startCooling(fraction: Double) throws -> [FanControlFanReading] {
+            if writeError == .unsafeControlState { isManual = true }
+            return try updateCooling(fraction: fraction)
+        }
+
         func updateCooling(level: Int) throws -> [FanControlFanReading] {
             try holdCooling(level: level)
             return []
         }
 
         func updateCooling(fraction: Double) throws -> [FanControlFanReading] {
-            if let writeError { throw writeError }
-            isManual = true
-            controlIntact = true
+            try holdCooling(fraction: fraction)
             return []
         }
 
         func holdCooling(level: Int) throws {
             updates.append(level)
+            if let writeError { throw writeError }
+            isManual = true
+            controlIntact = true
+        }
+
+        func holdCooling(fraction: Double) throws {
+            fractionUpdates.append(fraction)
             if let writeError { throw writeError }
             isManual = true
             controlIntact = true
@@ -158,6 +169,7 @@ enum FanControlRecoveryContract {
         var temperatureFailures = 0
         var lastStopReason: FanControlStopReason?
         var coolingLevel: Int? = 0
+        var coolingFraction: Double?
         let adaptiveController = FanControlAdaptiveController()
         var activeConfiguration: FanControlConfiguration? = .curve([.init(
             sensor: .hottestSoC,
@@ -223,9 +235,94 @@ enum FanControlRecoveryContract {
                      "an Apply during another client's recovery and a status read carry only the global reason")
     }
 
+    private static func checkAdaptiveWatchdog(_ suite: TestSuite) {
+        let adaptiveStart = Controller()
+        adaptiveStart.isCooling = false
+        adaptiveStart.owner = nil
+        adaptiveStart.ownership.isHeld = false
+        adaptiveStart.ownership.marker = false
+        adaptiveStart.hardware?.isManual = false
+        adaptiveStart.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 95)]
+        let started = adaptiveStart.applyConfiguration(session: UUID(), configuration: .adaptive(), duration: nil)
+        suite.expect(started.succeeded && adaptiveStart.coolingFraction == 0.8
+                        && adaptiveStart.coolingLevel == nil
+                        && adaptiveStart.hardware?.updates.isEmpty == true
+                        && adaptiveStart.hardware?.fractionUpdates == [0.8],
+                     "starting adaptive cooling writes the initial temperature target directly")
+
+        let reclaimedAdaptive = Controller()
+        reclaimedAdaptive.activeConfiguration = .adaptive()
+        reclaimedAdaptive.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 70)]
+        reclaimedAdaptive.watchdogTick()
+        suite.expect(reclaimedAdaptive.isCooling && reclaimedAdaptive.coolingFraction == 0.1
+                        && reclaimedAdaptive.hardware?.fractionUpdates == [0.1]
+                        && reclaimedAdaptive.verificationFailures == 0,
+                     "an initial adaptive tick stores the applied fraction")
+
+        reclaimedAdaptive.hardware?.controlIntact = false
+        reclaimedAdaptive.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 95)]
+        reclaimedAdaptive.watchdogTick()
+        suite.expect(reclaimedAdaptive.isCooling && reclaimedAdaptive.coolingFraction == 0.8
+                        && reclaimedAdaptive.hardware?.fractionUpdates == [0.1, 0.8]
+                        && reclaimedAdaptive.verificationFailures == 1
+                        && reclaimedAdaptive.hardware?.restores == 0,
+                     "a successful adaptive write after demand changes never clears a pre-write reclaim failure")
+
+        for _ in 1..<FanControlPolicy.verificationFailureLimit {
+            reclaimedAdaptive.hardware?.controlIntact = false
+            reclaimedAdaptive.watchdogTick()
+        }
+        suite.expect(!reclaimedAdaptive.isCooling && reclaimedAdaptive.lastStopReason == .hardwareChanged
+                        && reclaimedAdaptive.hardware?.restores == 1
+                        && reclaimedAdaptive.hardware?.fractionUpdates == [0.1, 0.8, 0.8]
+                        && reclaimedAdaptive.coolingFraction == nil,
+                     "consecutive firmware reclaims in adaptive mode restore automatic control before writing past the limit")
+
+        let unsafeAdaptive = Controller()
+        unsafeAdaptive.activeConfiguration = .adaptive()
+        unsafeAdaptive.coolingFraction = 0.24
+        unsafeAdaptive.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 95)]
+        unsafeAdaptive.hardware?.writeError = .unsafeControlState
+        unsafeAdaptive.watchdogTick()
+        suite.expect(!unsafeAdaptive.isCooling && unsafeAdaptive.hardware?.restores == 1
+                        && unsafeAdaptive.lastStopReason == .hardwareChanged
+                        && unsafeAdaptive.coolingFraction == nil,
+                     "a partially applied adaptive write restores automatic control with hardwareChanged")
+
+        let expiredAdaptive = Controller()
+        expiredAdaptive.activeConfiguration = .adaptive()
+        expiredAdaptive.coolingFraction = 0.24
+        expiredAdaptive.endsAt = .distantFuture
+        expiredAdaptive.endsAtUptime = ProcessInfo.processInfo.systemUptime
+        expiredAdaptive.hardware?.temperatures = [.init(source: .hottestSoC, celsius: 95)]
+        expiredAdaptive.watchdogTick()
+        suite.expect(!expiredAdaptive.isCooling && expiredAdaptive.lastStopReason == .timeLimit
+                        && expiredAdaptive.hardware?.restores == 1
+                        && expiredAdaptive.hardware?.fractionUpdates.isEmpty == true
+                        && expiredAdaptive.coolingFraction == nil,
+                     "an expired adaptive session restores automatic control before writing a new demand")
+
+        let blindAdaptive = Controller()
+        blindAdaptive.activeConfiguration = .adaptive()
+        blindAdaptive.coolingFraction = 0.24
+        blindAdaptive.hardware?.temperatures = []
+        blindAdaptive.watchdogTick()
+        suite.expect(blindAdaptive.isCooling && blindAdaptive.temperatureFailures == 1
+                        && blindAdaptive.hardware?.fractionUpdates.isEmpty == true
+                        && blindAdaptive.hardware?.restores == 0,
+                     "missing temperatures keep an intact adaptive session at its verified targets")
+        blindAdaptive.hardware?.controlIntact = false
+        blindAdaptive.watchdogTick()
+        suite.expect(!blindAdaptive.isCooling && blindAdaptive.lastStopReason == .temperatureUnavailable
+                        && blindAdaptive.hardware?.restores == 1
+                        && blindAdaptive.hardware?.fractionUpdates.isEmpty == true,
+                     "a reclaimed adaptive session with missing temperatures restores without writing")
+    }
+
     static func run(_ suite: TestSuite) {
         checkRestoreCapability(suite)
         checkApplyStopReason(suite)
+        checkAdaptiveWatchdog(suite)
         for pendingMarker in [false, true] {
             let idle = Controller()
             idle.isCooling = false

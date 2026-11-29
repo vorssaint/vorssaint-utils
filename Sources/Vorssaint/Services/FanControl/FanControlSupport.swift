@@ -705,7 +705,6 @@ enum FanControlAdaptivePolicy {
     // A smaller change is not worth an SMC write. It only gates the write; the
     // demand behind it keeps moving.
     static let minimumLevelChange = 0.012
-    static let bootstrapCoolingLevel = 10
 
     static func validSettings(_ settings: FanControlAdaptiveSettings) -> Bool {
         sweetSpotLevelRange.contains(settings.sweetSpotLevel)
