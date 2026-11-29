@@ -909,14 +909,6 @@ final class CommandBarService: ObservableObject {
             isTakenOver: SystemShortcutTakeover.isTakenOver)
     }
 
-    /// An app the uninstaller removed takes its combination with it, so the
-    /// keys are free for another app instead of held by a row that is gone.
-    func forgetRowShortcut(forKey key: String) {
-        guard AppFeature.commandBar.isAvailable, rowShortcuts[key] != nil else { return }
-        SystemShortcutTakeover.setTakeOver(CommandBarRowShortcuts.takeOverKey(for: key), false)
-        storeRowShortcut(nil, forKey: key)
-    }
-
     /// The one write path for a row binding: the ordinary save, the offer's
     /// acceptance and the removal all land here.
     private func storeRowShortcut(_ shortcut: GlobalShortcut?, forKey key: String) {
