@@ -3428,7 +3428,12 @@ final class NotchService: ObservableObject {
             self?.handleScreenEdgeEvent(event)
         }) { screenEdgeClickMonitors.append(token) }
         if let token = NSEvent.addLocalMonitorForEvents(matching: events, handler: { [weak self] event in
-            self?.handleScreenEdgeEvent(event)
+            guard let self else { return event }
+            // A click on the resting island that lands on a menu bar item the
+            // island covers belongs to that item: the window server gave it to
+            // the island only because the island sits a level higher.
+            if event.type == .leftMouseDown, self.statusItemOwnsClick(event) { return nil }
+            self.handleScreenEdgeEvent(event)
             return event
         }) { screenEdgeClickMonitors.append(token) }
     }
@@ -3737,20 +3742,37 @@ final class NotchService: ObservableObject {
     /// sends the click back once it is out of the way, so the item's own menu
     /// opens instead of the island.
     private func statusItemOwnsClick(_ event: NSEvent) -> Bool {
-        guard event.window === panel, restingMenuSpaceFrame != nil,
-              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.forwardedClickMarker,
-              statusItemCoversClick(NSEvent.mouseLocation) else { return false }
+        // A modified or repeated press is the menu bar item's own gesture — a
+        // Command-drag to reorder it, for example — and is left alone. So is
+        // a click this check sent back itself.
+        guard event.type == .leftMouseDown,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+              event.clickCount == 1,
+              event.window === panel, restingMenuSpaceFrame != nil,
+              event.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.forwardedClickMarker
+        else { return false }
+        // The press coordinates, not the pointer at the time the monitor runs:
+        // the two can differ by the time a local monitor sees the event.
+        let point = screenPoint(of: event)
+        guard let owner = statusItemOwner(at: point) else { return false }
         startStatusItemOverlapMonitoring()
         setStatusItemOverlap(true)
-        forwardClick(at: NSEvent.mouseLocation)
+        forwardClick(at: point, owner: owner, flags: event.cgEvent?.flags ?? [],
+                     clickCount: Int64(event.clickCount))
         return true
     }
 
-    /// Whether a status item sits under `point`, the same CG-only reading the
-    /// fast overlap check makes for the island's footprint.
-    private func statusItemCoversClick(_ point: CGPoint) -> Bool {
-        NotchMenuBarSpace.statusItemOverlaps(
-            CGRect(x: point.x, y: point.y, width: 1, height: 1),
+    /// The press point in screen coordinates.
+    private func screenPoint(of event: NSEvent) -> CGPoint {
+        guard let window = event.window else { return NSEvent.mouseLocation }
+        return window.convertPoint(toScreen: event.locationInWindow)
+    }
+
+    /// The window number of the status item under `point`, the same CG-only
+    /// reading the fast overlap check makes for the island's footprint.
+    private func statusItemOwner(at point: CGPoint) -> Int? {
+        NotchMenuBarSpace.statusItem(
+            at: point,
             screen: geometry.screen,
             barHeight: geometry.menuBarHeight,
             primaryTop: NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY,
@@ -3758,10 +3780,13 @@ final class NotchService: ObservableObject {
     }
 
     /// Sends a click back to the menu bar after the island withdrew from a
-    /// status item's place. Best effort: HID events need Accessibility, which
-    /// the island already asks for to measure the menus; without it the click
-    /// is lost and the user's next one reaches the item directly.
-    private func forwardClick(at point: CGPoint) {
+    /// status item's place. It keeps the press's flags and click count, and
+    /// only fires while the button is released and the same item still owns
+    /// the point, so a drag or a manager moving its item is left alone.
+    /// Best effort: HID events need Accessibility, which the island already
+    /// asks for to measure the menus; without it the click is lost and the
+    /// user's next one reaches the item directly.
+    private func forwardClick(at point: CGPoint, owner: Int, flags: CGEventFlags, clickCount: Int64) {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY
         let location = CGPoint(x: point.x, y: primaryTop - point.y)
@@ -3770,13 +3795,18 @@ final class NotchService: ObservableObject {
         func post(attempt: Int) {
             DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.08 : 0.05)) { [weak self] in
                 guard let self else { return }
-                guard self.panel?.isVisible != true else {
+                if self.panel?.isVisible == true || NSEvent.pressedMouseButtons != 0 {
                     if attempt < 3 { post(attempt: attempt + 1) }
                     return
                 }
+                // The manager may have moved its item again while the island
+                // withdrew; the click now belongs to whatever is there.
+                guard self.statusItemOwner(at: point) == owner else { return }
                 for type in [CGEventType.leftMouseDown, .leftMouseUp] {
                     let click = CGEvent(mouseEventSource: source, mouseType: type,
                                         mouseCursorPosition: location, mouseButton: .left)
+                    click?.flags = flags
+                    click?.setIntegerValueField(.mouseEventClickState, value: clickCount)
                     click?.setIntegerValueField(.eventSourceUserData, value: Self.forwardedClickMarker)
                     click?.post(tap: .cghidEventTap)
                 }
@@ -4193,10 +4223,6 @@ final class NotchService: ObservableObject {
         }) { eventMonitors.append(token) }
         if let token = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown), handler: { [weak self] event in
             guard let self else { return event }
-            // A click on the resting island that lands on a menu bar item the
-            // island covers belongs to that item: the window server gave it to
-            // the island only because the island sits a level higher.
-            if event.type == .leftMouseDown, self.statusItemOwnsClick(event) { return nil }
             // Opening by pointer may assign a control focus automatically.
             // Restore its visible indicator before handling any keyboard input.
             if event.type == .keyDown, event.window === self.panel, !self.showsKeyboardFocus {

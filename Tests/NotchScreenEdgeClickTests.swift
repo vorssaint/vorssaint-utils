@@ -78,6 +78,9 @@ enum NotchScreenEdgeClickTests {
         }
         var screenEdgeClickMonitors: [Any] = []
         var screenEdgePress: (area: CGRect, point: CGPoint, notice: NotchNotice?)?
+        /// Set by a contract to stand in for a status item under the press.
+        var statusItemOwnedClick = false
+        func statusItemOwnsClick(_ event: NSEvent) -> Bool { statusItemOwnedClick }
         var hoverWork: DispatchWorkItem?
         var hoverState = NotchHoverState()
         var compactActivity: NotchCompactActivity?
@@ -102,6 +105,17 @@ enum NotchScreenEdgeClickTests {
                 service.syncScreenEdgeClicks()
                 for _ in 0..<100 { service.syncScreenEdgeClicks() }
                 suite.expect(NSEvent.global.count == 1 && NSEvent.local.count == 1, "refreshes keep exactly one pair of edge-click monitors")
+                if localDelivery {
+                    // The resting island installs these monitors, so a click it
+                    // took for a status item it covers is swallowed here even
+                    // though no expansion has happened yet.
+                    service.statusItemOwnedClick = true
+                    let covered = NSEvent(.leftMouseDown, point: CGPoint(x: screen.midX, y: screen.maxY),
+                                          window: service.panel)
+                    suite.expect(NSEvent.local.values.contains { $0(covered) == nil },
+                                 "a resting island click on a status item it covers is swallowed")
+                    service.statusItemOwnedClick = false
+                }
                 let top = CGPoint(x: screen.midX, y: screen.maxY)
                 func send(_ type: NSEvent.EventType, _ point: CGPoint, window: Panel? = nil) {
                     let event = NSEvent(type, point: point, window: window)

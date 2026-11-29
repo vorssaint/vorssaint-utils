@@ -48,10 +48,26 @@ enum NotchMenuBarSpace {
     /// island can react before the AX menu measurement runs again.
     static func statusItemOverlaps(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
                                    primaryTop: CGFloat, ownWindow: Int) -> Bool {
+        NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: clickableStatusItems(
+            screen: screen, barHeight: barHeight, primaryTop: primaryTop, ownWindow: ownWindow).map { $0.frame })
+    }
+
+    /// The window number of the clickable status item under `point`, or nil.
+    /// CG-only, like `statusItemOverlaps`.
+    static func statusItem(at point: CGPoint, screen: CGRect, barHeight: CGFloat,
+                           primaryTop: CGFloat, ownWindow: Int) -> Int? {
+        clickableStatusItems(screen: screen, barHeight: barHeight, primaryTop: primaryTop,
+                             ownWindow: ownWindow).first { $0.frame.contains(point) }?.window
+    }
+
+    /// On-screen status windows that can take a click, in screen coordinates.
+    /// The same filters serve both the footprint check and the click check.
+    private static func clickableStatusItems(screen: CGRect, barHeight: CGFloat,
+                                             primaryTop: CGFloat, ownWindow: Int) -> [(window: Int, frame: CGRect)] {
         guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
-        else { return false }
+        else { return [] }
         let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
-        var statusItems: [CGRect] = []
+        var statusItems: [(window: Int, frame: CGRect)] = []
         for window in windows {
             guard let number = window[kCGWindowNumber as String] as? Int, number != ownWindow,
                   let layer = window[kCGWindowLayer as String] as? Int, layer == statusLevel,
@@ -63,9 +79,9 @@ enum NotchMenuBarSpace {
                       alpha: (window[kCGWindowAlpha as String] as? Double) ?? 1,
                       screen: screen, barHeight: barHeight)
             else { continue }
-            statusItems.append(CGRect(x: x, y: primaryTop - y - height, width: width, height: height))
+            statusItems.append((number, CGRect(x: x, y: primaryTop - y - height, width: width, height: height)))
         }
-        return NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: statusItems)
+        return statusItems
     }
 }
 
