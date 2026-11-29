@@ -213,8 +213,10 @@ struct AppPickerView: View {
                 }
             }
             for app in loaded {
-                if cancellation.isCancelled { return }
-                batch[app.id] = InstalledApps.usage(of: app.url)
+                // Closing the picker stops the walk inside the bundle being
+                // measured, and the half-counted size is dropped, not shown.
+                guard let usage = InstalledApps.usage(of: app.url, cancel: cancellation) else { return }
+                batch[app.id] = usage
                 if batch.count >= 8 { publish() }
             }
             publish()
