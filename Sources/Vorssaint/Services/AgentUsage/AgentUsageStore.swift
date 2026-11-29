@@ -49,7 +49,7 @@ final class AgentUsageStore {
 
     func snapshot(plans: [AgentProvider: AgentPlan], providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
-        summary.snapshot(records: records, limits: limits, live: live, plans: plans,
+        summary.snapshot(records: records, limits: limits, live: live, quiet: Array(waiting.values), plans: plans,
                          providers: providers, now: now, calendar: calendar)
     }
 

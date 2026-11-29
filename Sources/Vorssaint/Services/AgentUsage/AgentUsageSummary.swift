@@ -94,6 +94,12 @@ struct AgentUsageSnapshot: Equatable {
     var limits: [AgentProvider: AgentLimits] = [:]
     var plans: [AgentProvider: AgentPlan] = [:]
     var live: [AgentLiveSession] = []
+    /// Turns the island stopped showing after a silent stretch, such as a
+    /// long command that prints nothing, that have not ended: they may still
+    /// be working.
+    var quiet: [AgentLiveSession] = []
+    /// The providers being read.
+    var providers: Set<AgentProvider> = []
     var claudeBlock: AgentBlock?
     /// The last half hour, scaled to an hour.
     var burnRate: [AgentProvider: AgentTotals] = [:]
@@ -113,13 +119,16 @@ enum AgentUsageSummary {
     static let burnWindow: TimeInterval = 30 * 60
 
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
-                         live: [AgentLiveSession], plans: [AgentProvider: AgentPlan],
+                         live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
+                         plans: [AgentProvider: AgentPlan],
                          providers: Set<AgentProvider>, now: Date,
                          calendar: Calendar = .autoupdatingCurrent) -> AgentUsageSnapshot {
         var snapshot = AgentUsageSnapshot(loaded: true, now: now)
         snapshot.limits = limits.filter { providers.contains($0.key) }
         snapshot.plans = plans.filter { providers.contains($0.key) }
         snapshot.live = live.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        snapshot.quiet = quiet.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        snapshot.providers = providers
         snapshot.seen = Set(snapshot.limits.keys).union(snapshot.live.map(\.provider))
 
         let today = calendar.startOfDay(for: now)

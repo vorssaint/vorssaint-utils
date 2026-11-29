@@ -2421,6 +2421,9 @@ enum NotchAgentTests {
         quiet.closeIdleTurns(now: start.addingTimeInterval(1200), after: NotchAgentSupport.idleTurn)
         suite.expect(quiet.live.isEmpty && quiet.waiting[waitingLog]?.started == start,
                      "a quiet turn stops showing as working and waits aside")
+        let silent = quiet.snapshot(plans: [:], providers: [.codex], now: start.addingTimeInterval(1200))
+        suite.expect(silent.live.isEmpty && silent.quiet.map(\.id) == [waitingLog] && silent.providers == [.codex],
+                     "the snapshot keeps a turn dropped after a silent stretch apart from one that ended")
         let resumedAt = start.addingTimeInterval(1210)
         let resumed = AgentUsageRecord(provider: .codex, date: resumedAt, model: "gpt-6-sol", project: "app",
                                        session: "s", tokens: tokens, cost: 0.5, savings: 0)
@@ -2432,6 +2435,8 @@ enum NotchAgentTests {
                                 tracksTurns: true, modified: endedAt, now: endedAt)
         let whole = AgentUsageEvent.finished(provider: .codex, duration: 1300, cost: 0.5, tokens: tokens.total, project: "app")
         suite.expect(ended == [whole] && quiet.live.isEmpty, "a turn that waited finishes as the whole turn, with what it spent")
+        suite.expect(quiet.snapshot(plans: [:], providers: [.codex], now: endedAt).quiet.isEmpty,
+                     "a turn that ended is no longer kept as quiet")
         quiet.apply([.turnBegan(endedAt)], file: waitingLog, provider: .codex, tracksTurns: true, modified: endedAt)
         quiet.closeIdleTurns(now: endedAt.addingTimeInterval(1200), after: NotchAgentSupport.idleTurn)
         let nextStart = endedAt.addingTimeInterval(1500)

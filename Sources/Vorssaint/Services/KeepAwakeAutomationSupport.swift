@@ -140,15 +140,22 @@ enum KeepAwakeAutomationSupport {
 
 extension KeepAwakeAutomationSupport {
     /// How long no agent may work before a session waiting for agents ends.
-    /// The island already stops counting a turn after ten silent minutes, so
-    /// a command that prints nothing gets fifteen in all; one silent for
-    /// longer ends the session, which the island's waiting turns could extend.
     static let agentsQuietGrace: TimeInterval = 5 * 60
 
     /// Whether the work a session waits for goes on: any agent's turn, or
-    /// only the one it follows.
-    static func agentsWorking(_ liveIDs: [String], following id: String?) -> Bool {
-        id.map(liveIDs.contains) ?? !liveIDs.isEmpty
+    /// only the one it follows. A turn the island stopped showing after a
+    /// silent stretch has not ended, since a long command may print nothing,
+    /// so it counts until its log ends it or its process is gone.
+    static func agentsWorking(live: [String], quiet: [String], following id: String?) -> Bool {
+        let ids = live + quiet
+        return id.map(ids.contains) ?? !ids.isEmpty
+    }
+
+    /// Whether the agents a session waits for are still being read: the
+    /// followed task's provider, or any provider. Without readings nothing
+    /// can say the work ended, so the session neither ends nor shuts down.
+    static func agentsMonitored(_ providers: Set<AgentProvider>, following provider: AgentProvider?) -> Bool {
+        provider.map(providers.contains) ?? !providers.isEmpty
     }
 
     /// Moves `quietSince` to now while an agent works or the readings have not

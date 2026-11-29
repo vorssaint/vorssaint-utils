@@ -225,12 +225,25 @@ enum PreferencesFeatureTests {
         suite.expect(!KeepAwakeAutomationSupport.agentWait(quietSince: armed, loaded: false, working: false,
                                                            now: pastGrace).finished,
                "readings that never loaded never end an agents session or shut the Mac down")
-        suite.expect(KeepAwakeAutomationSupport.agentsWorking(["a"], following: nil)
-                     && !KeepAwakeAutomationSupport.agentsWorking([], following: nil),
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: ["a"], quiet: [], following: nil)
+                     && !KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: [], following: nil),
                "an agents session that follows no task waits on any agent")
-        suite.expect(!KeepAwakeAutomationSupport.agentsWorking(["b"], following: "a")
-                     && KeepAwakeAutomationSupport.agentsWorking(["b", "a"], following: "a"),
+        suite.expect(!KeepAwakeAutomationSupport.agentsWorking(live: ["b"], quiet: [], following: "a")
+                     && KeepAwakeAutomationSupport.agentsWorking(live: ["b", "a"], quiet: [], following: "a"),
                "an agents session that follows a task waits on that task alone")
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: ["a"], following: nil)
+                     && KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: ["a"], following: "a")
+                     && !KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: ["b"], following: "a"),
+               "a turn the island dropped after a silent stretch still counts as working, for any agent and a followed task")
+        suite.expect(!KeepAwakeAutomationSupport.agentsMonitored([.codex], following: .claude)
+                     && KeepAwakeAutomationSupport.agentsMonitored([.claude], following: .claude)
+                     && !KeepAwakeAutomationSupport.agentsMonitored([], following: nil)
+                     && KeepAwakeAutomationSupport.agentsMonitored([.codex], following: nil),
+               "a followed provider that is no longer read, or no provider at all, never ends the session")
+        let unread = KeepAwakeAutomationSupport.agentWait(
+            quietSince: armed, loaded: KeepAwakeAutomationSupport.agentsMonitored([.codex], following: .claude),
+            working: false, now: pastGrace)
+        suite.expect(!unread.finished, "an agents session never shuts down for a provider that is no longer read")
         let combinedKeepAwakeConditions = KeepAwakeAutomationSupport.matchingConditions(
             externalDisplayEnabled: true,
             externalDisplayConnected: true,

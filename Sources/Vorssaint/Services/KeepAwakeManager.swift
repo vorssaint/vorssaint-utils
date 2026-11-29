@@ -780,8 +780,13 @@ final class KeepAwakeManager: ObservableObject {
 
     private func checkAgents() {
         let snapshot = AgentUsageService.shared.snapshot
-        let working = KeepAwakeAutomationSupport.agentsWorking(snapshot.live.map(\.id), following: followedAgent?.id)
-        let wait = KeepAwakeAutomationSupport.agentWait(quietSince: agentsQuietSince, loaded: snapshot.loaded,
+        let working = KeepAwakeAutomationSupport.agentsWorking(live: snapshot.live.map(\.id),
+                                                               quiet: snapshot.quiet.map(\.id),
+                                                               following: followedAgent?.id)
+        let monitored = KeepAwakeAutomationSupport.agentsMonitored(snapshot.providers,
+                                                                   following: followedAgent?.provider)
+        let wait = KeepAwakeAutomationSupport.agentWait(quietSince: agentsQuietSince,
+                                                        loaded: snapshot.loaded && monitored,
                                                         working: working, now: Date())
         agentsQuietSince = wait.quietSince
         guard wait.finished else { return }
