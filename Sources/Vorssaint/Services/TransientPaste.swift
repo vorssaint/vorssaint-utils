@@ -22,7 +22,8 @@ final class TransientPaste {
     /// taking a snapshot or changing the clipboard. It shares the modifier
     /// wait and shortcut handoff used by a temporary text paste.
     @discardableResult
-    func pasteCurrentContents(willPostShortcut: (() -> Void)? = nil,
+    func pasteCurrentContents(targetPID: pid_t? = nil,
+                              willPostShortcut: (() -> Void)? = nil,
                               didPostShortcut: (() -> Void)? = nil,
                               didFail: (() -> Void)? = nil) -> Bool {
         guard Thread.isMainThread, !isPerforming else { return false }
@@ -30,6 +31,7 @@ final class TransientPaste {
         GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount }) { changeCount in
             Self.postPasteWhenModifiersReleased(attempt: 0,
                                                 expectedChangeCount: changeCount,
+                                                targetPID: targetPID,
                                                 willPost: willPostShortcut,
                                                 didPost: didPostShortcut,
                                                 didFail: didFail) {
@@ -39,8 +41,12 @@ final class TransientPaste {
         return true
     }
 
+    /// `targetPID` is the app the caller meant to paste into. The keys go out
+    /// after the modifier wait, when another app can have taken the front, so
+    /// the post is cancelled unless that app still holds it.
     @discardableResult
     func paste(_ text: String,
+               targetPID: pid_t? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
@@ -93,6 +99,7 @@ final class TransientPaste {
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    targetPID: targetPID,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
                     didFail: didFail
@@ -145,6 +152,7 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       targetPID: pid_t?,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
@@ -159,7 +167,10 @@ final class TransientPaste {
                 GeneralPasteboardAccess.shared.async({
                     NSPasteboard.general.changeCount == expectedChangeCount
                 }) { isCurrent in
-                    guard isCurrent else {
+                    // The app that was asked to take the paste has to still
+                    // hold the front when the keys go out; otherwise the ⌘V
+                    // would land in whatever replaced it.
+                    guard isCurrent, destinationIsCurrent(targetPID) else {
                         didFail?()
                         completion()
                         return
@@ -179,11 +190,19 @@ final class TransientPaste {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           targetPID: targetPID,
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,
                                            completion: completion)
         }
+    }
+
+    /// No target means the shortcut's own paste, which goes to whatever app
+    /// the person is typing in.
+    private static func destinationIsCurrent(_ targetPID: pid_t?) -> Bool {
+        guard let targetPID else { return true }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
     }
 
     private static func postPasteShortcut(willPost: (() -> Void)?,

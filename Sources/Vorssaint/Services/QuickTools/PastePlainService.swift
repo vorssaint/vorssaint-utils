@@ -38,9 +38,45 @@ final class PastePlainService: ObservableObject {
     }
 
     func performPastePlain() {
-        // Without Accessibility the synthesized ⌘V can never be posted: say so
-        // (system prompt once, a beep after) instead of silently swallowing the
-        // shortcut, which reads as "the feature does nothing" (issue #186).
+        guard ensureAccessibility() else { return }
+        // Promised content renders when read, so a busy source app would hold
+        // the main thread here; the lane answers back on main when it can.
+        GeneralPasteboardAccess.shared.async({ Self.plainText(from: .general) }) { [weak self] plain in
+            self?.pastePlain(plain?.isEmpty == false ? plain : nil)
+        }
+    }
+
+    /// Clipboard history: pastes the chosen entry's text as plain text into
+    /// the app the panel was opened over. Shares the shortcut's transient
+    /// write, so the clipboard keeps what the user had, and only the entry's
+    /// text reaches the destination.
+    /// - Parameters:
+    ///   - targetPID: The app the panel was opened over. The paste is
+    ///     cancelled if another app holds the front by the time the keys go
+    ///     out.
+    ///   - didFail: Called when a paste that was admitted does not reach the
+    ///     destination, including when another transient paste already owns
+    ///     the clipboard. Missing Accessibility is reported here instead, by
+    ///     prompting once or beeping, so it does not call this.
+    @discardableResult
+    func pasteAsPlainText(_ text: String, targetPID: pid_t? = nil,
+                          didFail: (() -> Void)? = nil) -> Bool {
+        guard ensureAccessibility() else { return false }
+        // The matching-style item is deliberately not pressed: it would paste
+        // the clipboard, which does not hold this entry.
+        guard pasteTransiently(text, targetPID: targetPID, didFail: didFail) else {
+            // A transient paste in flight owns the clipboard, and the entry
+            // never reached the pasteboard: the same "not pasted" report.
+            didFail?()
+            return false
+        }
+        return true
+    }
+
+    /// Without Accessibility the synthesized ⌘V can never be posted: say so
+    /// (system prompt once, a beep after) instead of silently swallowing the
+    /// paste, which reads as "the feature does nothing" (issue #186).
+    private func ensureAccessibility() -> Bool {
         guard AXIsProcessTrusted() else {
             if promptedForAccessibility {
                 NSSound.beep()
@@ -48,13 +84,9 @@ final class PastePlainService: ObservableObject {
                 promptedForAccessibility = true
                 Permissions.shared.requestAccessibility()
             }
-            return
+            return false
         }
-        // Promised content renders when read, so a busy source app would hold
-        // the main thread here; the lane answers back on main when it can.
-        GeneralPasteboardAccess.shared.async({ Self.plainText(from: .general) }) { [weak self] plain in
-            self?.pastePlain(plain?.isEmpty == false ? plain : nil)
-        }
+        return true
     }
 
     private func pastePlain(_ plain: String?) {
@@ -67,7 +99,11 @@ final class PastePlainService: ObservableObject {
         // press. The strip-and-restore dance below stays as the fallback
         // for every app without that command.
         if plain != nil, pressNativeMatchStyleItem() { return }
+        _ = pasteTransiently(plain)
+    }
 
+    private func pasteTransiently(_ plain: String?, targetPID: pid_t? = nil,
+                                  didFail: (() -> Void)? = nil) -> Bool {
         var releaseHotkey = false
         let willPostShortcut = { [weak self] in
             guard let self else { return }
@@ -80,14 +116,17 @@ final class PastePlainService: ObservableObject {
             if releaseHotkey { self?.syncWithPreferences() }
         }
         if let plain {
-            _ = TransientPaste.shared.paste(plain, willPostShortcut: willPostShortcut,
-                                           didPostShortcut: didPostShortcut)
-        } else {
-            // A global ⌘V registration already consumed the original press.
-            // Forward the paste without reading or replacing media payloads.
-            _ = TransientPaste.shared.pasteCurrentContents(willPostShortcut: willPostShortcut,
-                                                          didPostShortcut: didPostShortcut)
+            return TransientPaste.shared.paste(plain, targetPID: targetPID,
+                                               willPostShortcut: willPostShortcut,
+                                               didPostShortcut: didPostShortcut,
+                                               didFail: didFail)
         }
+        // A global ⌘V registration already consumed the original press.
+        // Forward the paste without reading or replacing media payloads.
+        return TransientPaste.shared.pasteCurrentContents(targetPID: targetPID,
+                                                          willPostShortcut: willPostShortcut,
+                                                          didPostShortcut: didPostShortcut,
+                                                          didFail: didFail)
     }
 
     /// Presses the frontmost app's own matching-style paste when its menus
