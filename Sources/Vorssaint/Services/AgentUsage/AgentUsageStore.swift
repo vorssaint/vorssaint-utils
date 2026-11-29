@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import CoreServices
+import CryptoKit
 import Darwin
 import Foundation
 
@@ -97,23 +98,43 @@ final class AgentUsageStore {
 
     /// Projection by source path keeps identical session/message ids in different
     /// profiles apart. Each cached history changes only when its source records do.
-    func claudeRecords(roots: [URL]) -> [AgentUsageRecord] {
-        let prefixes = roots.map { AgentLogRoot.canonical($0).path + "/" }
+    func claudeRecords(roots: [URL], excluding: [URL] = []) -> [AgentUsageRecord] {
+        let contains = claudeSourceMatcher(roots: roots, excluding: excluding)
         return records.indices.filter { index in
-            records[index].provider == .claude && sources[index].contains { path in prefixes.contains { path.hasPrefix($0) } }
+            records[index].provider == .claude && sources[index].contains(where: contains)
         }.map { records[$0] }
     }
 
-    func claudeSnapshot(roots: [URL], now: Date, calendar: Calendar = .current) -> AgentUsageSnapshot {
+    /// Sources restored from an archive can still name a symlink. Resolve each
+    /// parent once, including when the log itself no longer exists.
+    private func claudeSourceMatcher(roots: [URL], excluding: [URL]) -> (String) -> Bool {
         let prefixes = roots.map { AgentLogRoot.canonical($0).path + "/" }
-        let key = prefixes.joined(separator: "\0")
-        func contains(_ path: String) -> Bool { prefixes.contains { path.hasPrefix($0) } }
+        let excluded = excluding.map { AgentLogRoot.canonical($0).path + "/" }
+        var directories: [String: Bool] = [:]
+        return { path in
+            if excluded.isEmpty && prefixes.contains(where: { path.hasPrefix($0) }) { return true }
+            let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
+            if let matches = directories[directory.path] { return matches }
+            let canonical = AgentLogRoot.canonical(directory).path + "/"
+            let matches = prefixes.contains { canonical.hasPrefix($0) } && !excluded.contains { canonical.hasPrefix($0) }
+            directories[directory.path] = matches
+            return matches
+        }
+    }
+
+    func claudeSnapshot(roots: [URL], excluding: [URL] = [], now: Date, plan: AgentPlan? = nil,
+                        calendar: Calendar = .current) -> AgentUsageSnapshot {
+        let prefixes = roots.map { AgentLogRoot.canonical($0).path + "/" }
+        let key = prefixes.joined(separator: "\0") + "\0!" + excluding.map(\.path).joined(separator: "\0")
+        let contains = claudeSourceMatcher(roots: roots, excluding: excluding)
         if accountSummaries[key] == nil {
-            accountSummaries[key] = (claudeRecords(roots: roots), AgentUsageSummaryCache())
+            accountSummaries[key] = (claudeRecords(roots: roots, excluding: excluding), AgentUsageSummaryCache())
         }
         let stored = accountSummaries[key]!
+        var plans: [AgentProvider: AgentPlan] = [:]
+        plans[.claude] = plan
         return stored.cache.snapshot(records: stored.records, limits: [:], live: live.filter { contains($0.id) },
-                                     plans: [:], providers: [.claude], now: now, calendar: calendar)
+                                     plans: plans, providers: [.claude], now: now, calendar: calendar)
     }
 
     /// Applies one file's entries and returns the turns they finished.
@@ -122,6 +143,10 @@ final class AgentUsageStore {
     func apply(_ entries: [AgentLogEntry], file: String, provider: AgentProvider,
                tracksTurns: Bool, parent: String? = nil, accountScope: String? = nil, modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
         var events: [AgentUsageEvent] = []
+        // Scope identical response ids by history, never by login or config path.
+        let prefix = accountScope.map { scope in
+            SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined() + "|"
+        } ?? ""
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
@@ -129,9 +154,9 @@ final class AgentUsageStore {
                 // do not describe a complete live turn.
                 let historyOnly = provider == .copilot || (provider == .cursor && key.hasPrefix("cursor-transcript:"))
                 let turn = historyOnly ? nil : tracksTurns ? file : parent
-                add(record, billable: billable, key: accountScope.map { $0 + "|" + key } ?? key, source: file, turn: turn, subagent: !tracksTurns)
+                add(record, billable: billable, key: prefix + key, source: file, turn: turn, subagent: !tracksTurns)
             case .usageModel(let key, let model):
-                guard let position = index[accountScope.map { $0 + "|" + key } ?? key] else { continue }
+                guard let position = index[prefix + key] else { continue }
                 if provider == .cursor {
                     // Keep model attribution with the copy that supplied the counts, including on replay.
                     guard sources[position].contains(file) else { continue }
@@ -488,22 +513,33 @@ final class AgentUsageStore {
     /// that no longer runs, or a record seen running is gone. A session that
     /// keeps no record waits as before. At launch, a turn the logs left open
     /// without a record is over too, once the records could be read. True
-    /// when a turn was showing.
+    /// when a live turn or its login attribution changed.
     @discardableResult
-    func closeEndedTurns(_ processes: AgentSessionRegistry, atLaunch: Bool = false, root: URL? = nil) -> Bool {
+    func closeEndedTurns(_ processes: AgentSessionRegistry = AgentSessionRegistry(), atLaunch: Bool = false,
+                         root: URL? = nil, accounts: [AgentSessionRegistry.Account]? = nil) -> Bool {
         registered.formIntersection(turns.keys)
-        var closed = false
+        var changed = false
         for (file, turn) in turns where turn.provider == .claude && (root.map { file.hasPrefix($0.path + "/") } ?? true) {
             let session = ((file as NSString).lastPathComponent as NSString).deletingPathExtension
+            var processes = processes
+            if let accounts {
+                let path = AgentLogRoot.canonical(URL(fileURLWithPath: file)).path
+                let associated = accounts.filter { path.hasPrefix($0.root.path + "/") }
+                processes = AgentSessionRegistry.combined(associated.map(\.registry))
+                let owners = Set(associated.filter { $0.registry.running.contains(session) }.map(\.profile))
+                let profile = owners.count == 1 && processes.complete ? owners.first : nil
+                changed = changed || turn.claudeProfile != profile
+                turns[file]?.claudeProfile = profile
+            }
             if processes.running.contains(session) {
                 registered.insert(file)
             } else if processes.ended.contains(session)
                         || (processes.complete && (registered.contains(file) || (atLaunch && processes.listed))) {
                 registered.remove(file)
-                closed = forget(file: file) || closed
+                changed = forget(file: file) || changed
             }
         }
-        return closed
+        return changed
     }
 
     /// Claude Code retries for minutes without a word while the Mac is
@@ -669,11 +705,16 @@ struct AgentLogRoot: Equatable {
                     additionalClaudeProfiles: [ClaudeAccountProfile] = [],
                     providers: Set<AgentProvider> = Set(AgentProvider.allCases)) -> [AgentLogRoot] {
         var seen = Set<String>()
-        let claude = providers.contains(.claude) ? ([claudeProfile] + additionalClaudeProfiles)
-            .flatMap { ClaudeMonitoredAccount(directory: $0.directory).logURLs(home: home) }
-            .filter { seen.insert(canonical($0).path).inserted }
-            .map { AgentLogRoot(provider: .claude, url: canonical($0)) } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+        let accounts = providers.contains(.claude)
+            ? ([claudeProfile] + additionalClaudeProfiles).map { ClaudeMonitoredAccount(directory: $0.directory) } : []
+        let scopes = ClaudeMonitoredAccount.logScopes(accounts, home: home)
+        let claude = accounts.flatMap { $0.logURLs(home: home, scopes: scopes) }
+            .filter { seen.insert(canonical($0).path).inserted }.map { AgentLogRoot(provider: .claude, url: canonical($0)) }
+        // A history nested inside another is discovered through the outer one.
+        let discovery = claude.filter { root in
+            !claude.contains { other in root.url != other.url && root.url.path.hasPrefix(other.url.path + "/") }
+        }
+        return discovery + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
          (.cursor, ".cursor/projects")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
@@ -765,6 +806,37 @@ struct CursorTranscriptFiles {
 /// Claude Code keeps beside its logs while it runs. A process that exits
 /// removes its record; one that is killed leaves it behind.
 struct AgentSessionRegistry: Equatable {
+    struct Account {
+        let profile: String
+        let root: URL
+        let registry: AgentSessionRegistry
+    }
+
+    /// Read beside each configured login, before resolving its history links.
+    /// A shared history can have several independent process registries.
+    static func read(accounts: [ClaudeMonitoredAccount], home: URL,
+                     isRunning: (Int32) -> Bool = AgentSessionRegistry.isRunning) -> [Account] {
+        accounts.flatMap { account in
+            account.logURLs(home: home).map { log in
+                let folder = log.deletingLastPathComponent().appending(path: "sessions", directoryHint: .isDirectory)
+                return Account(profile: AgentLogRoot.canonical(account.profile.configurationURL(home: home)).path,
+                               root: AgentLogRoot.canonical(log), registry: read([folder], isRunning: isRunning))
+            }
+        }
+    }
+
+    static func combined(_ registries: [AgentSessionRegistry]) -> AgentSessionRegistry {
+        var result = AgentSessionRegistry()
+        for registry in registries {
+            result.running.formUnion(registry.running)
+            result.ended.formUnion(registry.ended)
+            result.complete = result.complete && registry.complete
+            result.listed = result.listed || registry.listed
+        }
+        result.ended.subtract(result.running)
+        return result
+    }
+
     /// Session ids, which name their log files, with a running process.
     var running: Set<String> = []
     /// Session ids whose recorded process no longer runs.
@@ -779,7 +851,10 @@ struct AgentSessionRegistry: Equatable {
     static func read(_ folders: [URL], isRunning: (Int32) -> Bool = AgentSessionRegistry.isRunning) -> AgentSessionRegistry {
         var registry = AgentSessionRegistry()
         for folder in folders {
-            guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { continue }
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else {
+                if FileManager.default.fileExists(atPath: folder.path) { registry.complete = false }
+                continue
+            }
             registry.listed = true
             for name in names where name.hasSuffix(".json") && Int32(name.dropLast(5)) != nil {
                 guard let data = try? Data(contentsOf: folder.appending(path: name)), data.count < 1 << 16,

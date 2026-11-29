@@ -78,6 +78,7 @@ enum AgentUsageReadTests {
         var readerClaudeProfile = ClaudeAccountProfile()
         var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
         var readerClaudeScopes: [String: String] = [:]
+        var readerClaudeRecordScopes: [String: String] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
         var snapshot = AgentUsageSnapshot()
@@ -87,7 +88,6 @@ enum AgentUsageReadTests {
         func saveProgress() {}
         func startTimer() {}
         func loadPrices() {}
-        func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool) {}
         func readClaudePlan() {}
         func readClaudeApp(now: Date) {}
         func watch(_ roots: [AgentLogRoot]) { watchedRoots = roots }
@@ -502,6 +502,8 @@ enum AgentUsageReadTests {
         stopped.start(session: 2, providers: [.copilot], cancellation: cancellation)
         suite.expect(!stopped.snapshot.loaded && stopped.publications.isEmpty && stopped.store.records.isEmpty,
                      "an already cancelled startup cannot publish an empty loaded snapshot")
+        suite.expect(stopped.readerSession == 1 && stopped.watchedRoots.isEmpty,
+                     "a superseded queued startup leaves the reader session and watchers alone")
 
         let empty = Host()
         empty.home = folder.appending(path: "empty-home")

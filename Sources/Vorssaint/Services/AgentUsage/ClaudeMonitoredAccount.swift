@@ -17,6 +17,46 @@ struct ClaudeMonitoredAccount: Codable, Equatable, Identifiable {
         return label.isEmpty ? profile.name(defaultName: defaultName) : label
     }
 
+    enum FolderIssue: Equatable { case duplicate, invalid }
+
+    /// Discovery and validation may touch slow home directories or volumes.
+    static func adding(_ profiles: @escaping () -> [ClaudeAccountProfile], to accounts: [Self], home: URL,
+                       ignoringKnown: Bool = false,
+                       completion: @escaping ((accounts: [Self], issue: FolderIssue?)) -> Void) {
+        DispatchQueue.global(qos: .utility).async {
+            var profiles = profiles()
+            if ignoringKnown {
+                var known = Set(accounts.map { $0.profile.configurationURL(home: home).resolvingSymlinksInPath().path })
+                profiles = profiles.filter { known.insert($0.configurationURL(home: home).resolvingSymlinksInPath().path).inserted }
+            }
+            let result = adding(profiles, to: accounts, home: home)
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    static func adding(_ profiles: [ClaudeAccountProfile], to accounts: [Self], home: URL)
+        -> (accounts: [Self], issue: FolderIssue?) {
+        var updated = accounts
+        var paths = Set(accounts.map { $0.profile.configurationURL(home: home).resolvingSymlinksInPath().path })
+        var issue: FolderIssue?
+        for var profile in profiles {
+            let folder = profile.configurationURL(home: home)
+            let path = folder.resolvingSymlinksInPath().path
+            if paths.contains(path) {
+                if issue == nil { issue = .duplicate }
+                continue
+            }
+            if folder.standardizedFileURL == home.appending(path: ".claude", directoryHint: .isDirectory).standardizedFileURL,
+               !FileManager.default.fileExists(atPath: profile.profileURL(home: home).path) {
+                profile = ClaudeAccountProfile()
+            }
+            guard profile.isAvailable(home: home), updated.count < maximum else { issue = .invalid; continue }
+            paths.insert(path)
+            updated.append(Self(directory: profile.directory))
+        }
+        return (updated, issue)
+    }
+
     /// The legacy config location belongs to the default login only when
     /// it has no profile of its own. Removing an explicit account must not
     /// quietly move that account's history back into the default card.
@@ -27,11 +67,53 @@ struct ClaudeMonitoredAccount: Codable, Equatable, Identifiable {
         }
     }
 
+    /// Only history owned by this account, after earlier accounts claim theirs.
+    func logURLs(home: URL, scopes: [String: String]) -> [URL] {
+        let scope = AgentLogRoot.canonical(profile.configurationURL(home: home)).path
+        return logURLs(home: home).filter { scopes[AgentLogRoot.canonical($0).path + "/"] == scope }
+    }
+
+    /// Earlier subtrees stay with their owner when this account owns an ancestor.
+    func excludedLogURLs(home: URL, scopes: [String: String]) -> [URL] {
+        let scope = AgentLogRoot.canonical(profile.configurationURL(home: home)).path
+        let roots = logURLs(home: home, scopes: scopes).map { AgentLogRoot.canonical($0).path + "/" }
+        return scopes.filter { entry in entry.value != scope && roots.contains { entry.key.hasPrefix($0) } }
+            .keys.sorted().map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    static func logRoot(for path: String, scopes: [String: String]) -> String? {
+        // Rereads through a symlink must use discovery's canonical namespace.
+        let path = AgentLogRoot.canonical(URL(fileURLWithPath: path)).path
+        guard let root = scopes.keys.filter({ path.hasPrefix($0) }).max(by: { $0.count < $1.count }) else { return nil }
+        return scopes[root]
+    }
+
+    /// Response namespaces use only source roots, independent of login order.
+    /// Default and legacy history share ids; a nested account remains distinct
+    /// from its ancestor's other projects, even when ids happen to coincide.
+    static func recordScopes(_ accounts: [Self], home: URL) -> [String: String] {
+        var scopes: [String: String] = [:]
+        for account in accounts {
+            let roots = account.logURLs(home: home).map { AgentLogRoot.canonical($0).path + "/" }
+            let shared = Set(roots.compactMap { scopes[$0] })
+            let group = Set(roots).union(scopes.keys.filter { shared.contains(scopes[$0]!) })
+            guard let source = group.sorted().first else { continue }
+            for root in group { scopes[root] = source }
+        }
+        return scopes
+    }
+
     static func logScopes(_ accounts: [Self], home: URL) -> [String: String] {
         var scopes: [String: String] = [:]
         for account in accounts {
             let scope = AgentLogRoot.canonical(account.profile.configurationURL(home: home)).path
-            for url in account.logURLs(home: home) { scopes[AgentLogRoot.canonical(url).path + "/"] = scope }
+            for url in account.logURLs(home: home) {
+                let root = AgentLogRoot.canonical(url).path + "/"
+                // Keep a later ancestor to discover its other project folders.
+                // An earlier ancestor already covers a later subtree in full.
+                guard !scopes.keys.contains(where: { root.hasPrefix($0) }) else { continue }
+                scopes[root] = scope
+            }
         }
         return scopes
     }
@@ -40,17 +122,10 @@ struct ClaudeMonitoredAccount: Codable, Equatable, Identifiable {
         guard value.utf8.count <= 64 * 1024,
               let decoded = try? JSONDecoder().decode([Self].self, from: Data(value.utf8)) else { return [] }
         var paths = Set<String>()
-        var roots: [String] = []
         return Array(decoded.filter { account in
             guard (account.directory.isEmpty || account.directory.hasPrefix("/")), account.directory.utf8.count <= 4_096,
                   account.name.count <= 40, !account.directory.contains("\0") else { return false }
-            let primary = account.profile.configurationURL(home: home).appending(path: "projects")
-            let claimed = Set(([primary] + account.logURLs(home: home)).map { $0.resolvingSymlinksInPath().path })
-            guard !claimed.contains(where: { path in
-                roots.contains { path == $0 || path.hasPrefix($0 + "/") || $0.hasPrefix(path + "/") }
-            }), paths.insert(account.profile.configurationURL(home: home).resolvingSymlinksInPath().path).inserted else { return false }
-            roots.append(contentsOf: claimed)
-            return true
+            return paths.insert(account.profile.configurationURL(home: home).resolvingSymlinksInPath().path).inserted
         }.prefix(maximum))
     }
 
