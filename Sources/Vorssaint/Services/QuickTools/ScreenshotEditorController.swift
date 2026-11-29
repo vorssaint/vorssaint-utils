@@ -1621,8 +1621,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
 
         // Option-S and Option-D lay a guide through the pointer.
         if flags.intersection([.command, .control, .option, .shift]) == .option,
-           key == kVK_ANSI_S || key == kVK_ANSI_D {
-            toggleLiveMode(.guide(key == kVK_ANSI_S ? .vertical : .horizontal))
+           key == kVK_ANSI_S || key == kVK_ANSI_D,
+           toggleLiveMode(.guide(key == kVK_ANSI_S ? .vertical : .horizontal), isRepeat: event.isARepeat) {
             return true
         }
 
@@ -1703,13 +1703,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         let inspector = model.inspector
         switch key {
         case kVK_LeftArrow, kVK_RightArrow:
-            guard !isRepeat else { return true }
-            toggleLiveMode(.distance(.horizontal))
-            return true
+            return toggleLiveMode(.distance(.horizontal), isRepeat: isRepeat)
         case kVK_UpArrow, kVK_DownArrow:
-            guard !isRepeat else { return true }
-            toggleLiveMode(.distance(.vertical))
-            return true
+            return toggleLiveMode(.distance(.vertical), isRepeat: isRepeat)
         case kVK_ANSI_P where !shift:
             guard inspector.liveMode != nil || model.tool == .ruler else { return false }
             inspector.unit = inspector.unit.toggled
@@ -1719,9 +1715,16 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func toggleLiveMode(_ mode: ScreenshotInspectionSupport.LiveMode) {
-        model.inspector.liveMode = ScreenshotInspectionSupport.toggledMode(model.inspector.liveMode,
-                                                                          pressing: mode)
+    /// A key starts a measurement only with the pointer over the capture, so
+    /// elsewhere it keeps its usual meaning; a running one still answers, to
+    /// end or switch. A held key toggles once.
+    private func toggleLiveMode(_ mode: ScreenshotInspectionSupport.LiveMode, isRepeat: Bool) -> Bool {
+        let inspector = model.inspector
+        guard inspector.liveMode != nil || inspector.pointer != nil else { return false }
+        if !isRepeat {
+            inspector.liveMode = ScreenshotInspectionSupport.toggledMode(inspector.liveMode, pressing: mode)
+        }
+        return true
     }
 
     // MARK: Export actions

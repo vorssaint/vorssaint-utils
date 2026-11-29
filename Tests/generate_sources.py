@@ -2479,6 +2479,10 @@ def main():
           + "}\n}\n")
     editor = "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift"
     editor_view = "Sources/Vorssaint/UI/Screenshot/ScreenshotEditorView.swift"
+    write("ScreenshotInspectionKeys.swift", "import Carbon.HIToolbox\nextension ScreenshotInspectionTests.Keys {\n"
+          + "".join(declaration(editor, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private func handleInspectionKey(", "    private func toggleLiveMode("])
+          + "}\n")
     write("ScreenshotSpotlightEditing.swift", "import CoreGraphics\nimport Foundation\nimport SwiftUI\n"
           + "extension ScreenshotSpotlightEditingTests {\nfinal class Model: State {\n"
           + declaration(editor, "    @Published var spotlightDimStrength: CGFloat {")

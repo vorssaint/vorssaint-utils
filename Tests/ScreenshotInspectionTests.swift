@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Carbon.HIToolbox
 
 /// The screenshot editor's inspection rules, on synthetic pixels.
 enum ScreenshotInspectionTests {
@@ -50,9 +51,57 @@ enum ScreenshotInspectionTests {
     static func run(_ suite: TestSuite) {
         pixels(suite)
         measuring(suite)
+        keys(suite)
         tools(suite)
         rendering(suite)
         preferencesAndStrings(suite)
+    }
+
+    /// The editor's measuring keys, copied from the controller, over a real
+    /// inspector.
+    final class Keys {
+        final class Model {
+            let inspector = ScreenshotEditorInspector()
+            var tool = ScreenshotSupport.Tool.arrow
+        }
+        let model = Model()
+    }
+
+    static func keys(_ suite: TestSuite) {
+        let keys = Keys()
+        let inspector = keys.model.inspector
+        // A dark card two levels of grey away from its window, softened over
+        // a pixel, as macOS draws one.
+        let row: [UInt8] = [42, 42, 42, 47, 48, 48, 48, 48, 49, 48, 48, 42, 42]
+        inspector.setImage(image(width: row.count, height: 3) { x, _ in RGBA(row[x], row[x], row[x]) }, scale: 2)
+
+        suite.expect(!keys.handleInspectionKey(kVK_RightArrow, shift: false, isRepeat: false)
+                     && !keys.handleInspectionKey(kVK_UpArrow, shift: false, isRepeat: false)
+                     && inspector.liveMode == nil,
+                     "an arrow pressed with the pointer off the capture keeps its usual meaning")
+        inspector.pointer = CGPoint(x: 6.3, y: 1.2)
+        suite.expect(keys.handleInspectionKey(kVK_RightArrow, shift: false, isRepeat: false)
+                     && inspector.liveMode == .distance(.horizontal)
+                     && inspector.liveSpan == Inspection.Span(start: CGPoint(x: 3, y: 1.5),
+                                                              end: CGPoint(x: 11, y: 1.5)),
+                     "an arrow over the capture measures to the edges of a dark card")
+        suite.expect(keys.handleInspectionKey(kVK_LeftArrow, shift: false, isRepeat: true)
+                     && inspector.liveMode == .distance(.horizontal),
+                     "a held arrow does not end the measurement it started")
+        inspector.pointer = nil
+        suite.expect(keys.handleInspectionKey(kVK_RightArrow, shift: false, isRepeat: false)
+                     && inspector.liveMode == nil && inspector.liveSpan == nil,
+                     "the same arrow ends a measurement even with the pointer off the capture")
+
+        typealias Tool = ScreenshotSupport.Tool
+        func reserved(_ key: Int, _ modifiers: GlobalShortcutModifiers) -> Bool {
+            Tool.isReservedEditorKey(GlobalShortcut(keyCode: Int64(key), modifiers: modifiers))
+        }
+        suite.expect(reserved(kVK_RightArrow, []) && reserved(kVK_UpArrow, [.shift])
+                     && reserved(kVK_ANSI_S, [.option]) && reserved(kVK_ANSI_D, [.option])
+                     && !reserved(kVK_ANSI_S, []) && !reserved(kVK_ANSI_D, [.option, .shift])
+                     && !reserved(kVK_LeftArrow, [.control]),
+                     "a tool cannot take the measuring keys, and keeps the keys around them")
     }
 
     // MARK: - Pixels

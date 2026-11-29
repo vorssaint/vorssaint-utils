@@ -1691,9 +1691,12 @@ enum ScreenshotSupport {
                         kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_Equal, kVK_ANSI_Minus,
                         kVK_Delete, kVK_ForwardDelete, kVK_ANSI_W, kVK_ANSI_Q].contains(key)
             }
+            // Option-S and Option-D lay guides; the arrows measure.
+            if shortcut.modifiers == [.option] { return [kVK_ANSI_S, kVK_ANSI_D].contains(key) }
             return !shortcut.modifiers.hasPrimaryModifier
                 && [kVK_Escape, kVK_Return, kVK_ANSI_KeypadEnter,
-                    kVK_Delete, kVK_ForwardDelete].contains(key)
+                    kVK_Delete, kVK_ForwardDelete,
+                    kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow].contains(key)
         }
 
         static func shortcutTool(keyCode: Int64, modifiers: GlobalShortcutModifiers,

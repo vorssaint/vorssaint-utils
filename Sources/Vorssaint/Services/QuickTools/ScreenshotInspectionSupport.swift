@@ -118,7 +118,9 @@ enum ScreenshotInspectionSupport {
 
     /// Neighbouring pixels closer than this belong to the same surface, so a
     /// soft gradient or a little compression noise does not stop the ruler.
-    static let edgeTolerance = 18
+    /// Dark interfaces set a card apart from its window by about six levels,
+    /// softened over two pixels, so a wider step would measure through it.
+    static let edgeTolerance = 4
 
     /// The stretch of `line` around `index` with no edge in it: it grows
     /// while each next pixel stays within `tolerance` of the one before.
