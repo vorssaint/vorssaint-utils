@@ -219,6 +219,20 @@ enum CommandBarFeatureTests {
             late?()
             suite.expect(scheduled.count == pending && refreshes == 1,
                          "a late result after close does not publish")
+
+            // Reopening the bar or typing a new query registers the source
+            // again; the callback it kept from the previous registration must
+            // not wake the search that is open now.
+            live.register(first)
+            late?()
+            suite.expect(first.started == 2 && live.registeredCount == 1
+                         && scheduled.count == pending && refreshes == 1,
+                         "a callback kept from the previous registration does not refresh the new search")
+            first.onChange?()
+            suite.expect(scheduled.count == pending + 1,
+                         "the registration that is live does report its changes")
+            scheduled.last?()
+            suite.expect(refreshes == 2, "a change from the live registration still reaches the bar once")
         }
     }
 

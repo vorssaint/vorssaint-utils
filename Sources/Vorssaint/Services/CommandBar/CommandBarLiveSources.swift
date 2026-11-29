@@ -25,10 +25,22 @@ final class CommandBarLiveSources {
 
     typealias Scheduler = (_ delay: TimeInterval, _ work: @escaping () -> Void) -> Void
 
+    /// One subscription of one source. The callback a source receives is bound
+    /// to its own registration, so a callback the source kept from an earlier
+    /// one cannot signal the search that replaced it.
+    private final class Registration {
+        var isLive = true
+    }
+
+    private struct Subscription {
+        let source: CommandBarLiveSource
+        let registration: Registration
+    }
+
     private let debounce: TimeInterval
     private let scheduler: Scheduler
     private let refresh: () -> Void
-    private var sources: [CommandBarLiveSource] = []
+    private var subscriptions: [Subscription] = []
     private var generation = 0
     private var pendingGeneration = 0
 
@@ -40,21 +52,26 @@ final class CommandBarLiveSources {
         self.refresh = refresh
     }
 
-    var registeredCount: Int { sources.count }
-    var isEmpty: Bool { sources.isEmpty }
+    var registeredCount: Int { subscriptions.count }
+    var isEmpty: Bool { subscriptions.isEmpty }
 
     /// One source per feature: registering the same one again is a no-op, so
     /// rebuilding the rows on every keystroke does not resubscribe it.
     func register(_ source: CommandBarLiveSource) {
-        guard !sources.contains(where: { $0 === source }) else { return }
-        sources.append(source)
-        source.start { [weak self] in self?.changed() }
+        guard !subscriptions.contains(where: { $0.source === source }) else { return }
+        let registration = Registration()
+        subscriptions.append(Subscription(source: source, registration: registration))
+        // Held weakly, so a source that keeps its callback past `cancel()` can
+        // neither keep this state alive nor refresh a newer registration.
+        source.start { [weak self, weak registration] in
+            guard let registration, registration.isLive else { return }
+            self?.changed()
+        }
     }
 
     /// A source says its rows may differ now. Only the newest change in a
-    /// burst reaches `refresh`, and only while the source is registered.
-    func changed() {
-        guard !sources.isEmpty else { return }
+    /// burst reaches `refresh`, and only while that source is still registered.
+    private func changed() {
         generation &+= 1
         let token = generation
         pendingGeneration = token
@@ -70,9 +87,12 @@ final class CommandBarLiveSources {
     func stopAll() {
         generation &+= 1
         pendingGeneration = 0
-        let stopped = sources
-        sources.removeAll()
-        stopped.forEach { $0.cancel() }
+        let stopped = subscriptions
+        subscriptions.removeAll()
+        for subscription in stopped {
+            subscription.registration.isLive = false
+            subscription.source.cancel()
+        }
     }
 
     private static func scheduleOnMain(_ delay: TimeInterval, _ work: @escaping () -> Void) {
