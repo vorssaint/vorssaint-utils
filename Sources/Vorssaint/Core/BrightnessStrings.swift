@@ -174,6 +174,7 @@ extension BrightnessFeatureStrings {
         volumeLabel: "Volume",
         mute: "Geluid uit",
         unmute: "Geluid aan",
+        mutedState: "Geluid uit",
         volumeKeysToggle: "Bedien beeldschermluidsprekers met de volumetoetsen",
         volumeKeysCaption: "Als het geluid via een beeldscherm wordt afgespeeld, passen de volumetoetsen het volume van dat beeldscherm aan in plaats van een volume dat macOS niet kan wijzigen.",
         keyboardBrightnessShortcuts: "Gebruik sneltoetsen voor toetsenbordhelderheid",
@@ -187,7 +188,7 @@ extension BrightnessFeatureStrings {
         speakersStep: "Volumestap",
         speakersStepStandard: "Standaard (6,25%)",
         speakersMinimum: "Minimumvolume",
-        speakersMinimumCaption: "Het volume kan niet verder worden verlaagd dan deze waarde. Met ‘Geluid uit’ kun je het geluid nog steeds uitschakelen.",
+        speakersMinimumCaption: "De toets voor volume omlaag stopt bij deze waarde. De toets voor geluid uit werkt alleen op beeldschermen die een dempfunctie hebben.",
         speakersMaximum: "Maximumvolume",
         speakersMaximumCaption: "Het volume kan niet verder worden verhoogd dan deze waarde."
     )

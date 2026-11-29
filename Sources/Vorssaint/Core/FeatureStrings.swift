@@ -2947,7 +2947,7 @@ struct MonitorAlertFeatureStrings {
 
     static let nl = MonitorAlertFeatureStrings(
         section: "Waarschuwingen",
-        caption: "Waarschuwingen verschijnen zodra de gekozen limieten worden bereikt. Waarschuwingen voor CPU-gebruik en -temperatuur negeren pieken korter dan ongeveer 12 seconden. De herhaalinstelling beperkt alleen herhalingen van dezelfde waarschuwing.",
+        caption: "Waarschuwingen verschijnen zodra de gekozen limieten worden bereikt. Waarschuwingen voor CPU-gebruik en -temperatuur negeren pieken korter dan ongeveer 12 seconden. Waarschuwingen voor hetzelfde schijfvolume worden na 6 uur herhaald, met één eerdere waarschuwing als de vrije ruimte onder de helft van de gekozen limiet komt. Voor elke andere waarschuwing geldt de herhaalinstelling afzonderlijk.",
         notificationsDenied: "Meldingen voor Vorssaint zijn uitgeschakeld in Systeeminstellingen. Waarschuwingen kunnen daarom niet verschijnen.",
         cpu: "Hoog CPU-gebruik",
         cpuTemperature: "Hoge CPU-temperatuur",
@@ -2971,7 +2971,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Kritiek geheugen",
         memoryBody: "De geheugendruk heeft het kritieke niveau bereikt.",
         diskTitle: "Weinig schijfruimte",
-        diskBodyFormat: "%@ heeft minder dan %d%% vrije ruimte.",
+        diskBodyFormat: "%@ heeft minder dan %@%% vrije ruimte.",
         batteryTitle: "Batterij bijna leeg",
         batteryBodyFormat: "De batterij is op %d%%.",
         batteryTemperature: "Hoge batterijtemperatuur",

@@ -143,6 +143,10 @@ extension FanControlFeatureStrings {
         unsupported: "Ventilatorregeling is niet beschikbaar op deze Mac.",
         alreadyControlled: "Een ander proces regelt de ventilatoren. Zet die eerst terug op systeemregeling.",
         failed: "De ventilatoren zijn teruggezet op systeemregeling omdat de aangevraagde regeling niet kon worden geverifieerd.",
+        controlStopped: "Het systeem regelt de ventilatoren. Pas je ventilatorinstellingen toe om de aangepaste regeling te hervatten.",
+        applyFailed: "De gevraagde ventilatorinstellingen konden niet worden toegepast. Het systeem regelt de ventilatoren weer.",
+        controlUnconfirmed: "Regeling niet bevestigd",
+        awaitingSystemControl: "De ventilatorregelaar heeft de terugkeer naar systeemregeling nog niet bevestigd.",
         safetyCaption: "De regeling blijft actief totdat je terugschakelt naar ‘Systeem’. Dit gebeurt automatisch als de app de verbinding verliest, de Mac sluimert, sensoren uitvallen of de thermische druk toeneemt.",
         safetyStopped: "Teruggezet op systeemregeling omdat de ventilatorregeling werd onderbroken.",
         menuBarTitle: "Ventilatorsnelheid",
@@ -171,6 +175,7 @@ extension FanControlFeatureStrings {
         averageCPU: "Gemiddelde CPU",
         hottestCPU: "Warmste CPU",
         hottestGPU: "Warmste GPU",
+        gpuIdle: "GPU inactief",
         helperUnavailable: "De beveiligde ventilatorregelaar is niet beschikbaar. Sta Vorssaint toe bij ‘Inlogonderdelen en extensies’ en probeer het opnieuw.",
         resumeAfterRestart: "Hervat na herstart of sluimerstand"
     )

@@ -234,7 +234,7 @@ extension FeatureStrings {
             cameraSummary: "Een spiegel om jezelf vóór een gesprek te bekijken.",
             downloadsSummary: "Lopende en zojuist voltooide downloads.",
             scratchpadSummary: "Snelle notities die vanzelf worden bewaard.",
-            agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode en GitHub Copilot.",
+            agentsSummary: "Gebruik, limieten en kosten van Claude Code, Codex, OpenCode, GitHub Copilot en Cursor.",
             watchSummary: "Lees een venstergedeelte live, met een waarschuwing bij wijzigingen."
         )
         case .ptBR: return NotchEditorStrings(

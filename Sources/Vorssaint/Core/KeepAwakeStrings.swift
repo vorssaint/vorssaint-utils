@@ -205,6 +205,8 @@ extension KeepAwakeAutomationStrings {
         externalDisplayActive: "Actief zolang een extern beeldscherm is aangesloten",
         powerToggle: "Voeding",
         powerActive: "Actief zolang de netvoeding is aangesloten",
+        powerDisconnectDelay: "Vertraging na loskoppelen van de netvoeding",
+        waitingForPower: "Wachten tot de netvoeding weer is aangesloten…",
         runningAppsToggle: "Apps",
         runningAppsActive: "Actief zolang een geselecteerde app actief is",
         runningAppsListTitle: "Geselecteerde apps",

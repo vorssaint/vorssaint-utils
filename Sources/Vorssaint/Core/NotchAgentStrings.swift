@@ -293,8 +293,8 @@ extension NotchAgentStrings {
 
     static let nl = NotchAgentStrings(
         title: "AI-agenten",
-        hubDescription: "Volg abonnementslimieten, tokens, API-waarde en lopend werk van Claude, Codex, OpenCode en GitHub Copilot in Dynamic Island.",
-        settingsDescription: "Leest het gebruik dat Claude Code, Codex, OpenCode en GitHub Copilot op deze Mac vastleggen en de abonnementslimieten die de Claude-app bewaart. Prompts, antwoorden en bestanden worden nooit bewaard. Je gebruik verlaat je Mac nooit.",
+        hubDescription: "Volg abonnementslimieten, tokens, API-waarde en lopend werk van Claude, Codex, OpenCode, GitHub Copilot en Cursor in Dynamic Island.",
+        settingsDescription: "Leest het gebruik dat Claude Code, Codex, OpenCode, GitHub Copilot en Cursor op deze Mac vastleggen en de abonnementslimieten die de Claude-app bewaart. Prompts, antwoorden en bestanden worden nooit bewaard. Je gebruik verlaat je Mac nooit.",
         restingTitle: "AI-limieten",
         limitsCard: "Limieten",
         spendCard: "Uitgaven",
@@ -320,10 +320,10 @@ extension NotchAgentStrings {
         planMultipleFormat: "%1$@ de prijs van %2$@",
         idle: "Inactief",
         noActivity: "Niets in deze periode",
-        empty: "Nog geen gebruik van Claude Code, Codex, OpenCode of GitHub Copilot. Dit verschijnt hier zodra een van deze op deze Mac werkt.",
+        empty: "Nog geen gebruik van Claude Code, Codex, OpenCode, GitHub Copilot of Cursor. Dit verschijnt hier zodra een van deze op deze Mac werkt.",
         loading: "Gebruik lezen…",
         noCards: "Kies in de Dynamic Island-instellingen wat deze pagina toont.",
-        unpriced: "Voor sommige modellen is geen prijs bekend. Dit is daarom een minimum.",
+        partialCostNote: "Ontbrekende tokenaantallen of modelprijzen kunnen tot onvolledige kosten leiden. Elk getoond bedrag is een ondergrens. Een streepje betekent dat de kosten onbekend zijn.",
         streak: "Opeenvolgende dagen",
         activeDays: "Actieve dagen",
         busiestDay: "Drukste dag",
