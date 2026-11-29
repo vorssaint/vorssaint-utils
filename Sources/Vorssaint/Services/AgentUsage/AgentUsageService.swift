@@ -995,8 +995,11 @@ final class AgentUsageService: ObservableObject {
             let modified = readable
                 ? (try? url.resourceValues(forKeys: [.attributeModificationDateKey]))?.attributeModificationDate
                 : nil
-            if readable, let modified, let cached = additionalClaudePlans[account.id], cached.modified == modified,
+            if readable, let modified, var cached = additionalClaudePlans[account.id], cached.modified == modified,
                cached.prices == prices {
+                // Unchanged since it was read, so its login is current now,
+                // even after another reader saw the folder go missing.
+                cached.login.observed = observed
                 kept[account.id] = cached
                 continue
             }

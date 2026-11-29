@@ -162,10 +162,11 @@ final class ClaudeProfileLimitsService: ObservableObject {
     func loginChanged(to login: ClaudeProfileLimitsState.Login, for id: String) {
         guard profiled.contains(id), let index = states.firstIndex(where: { $0.id == id }),
               states[index].accepts(login.observed),
-              states[index].adopt(login.identity, observed: login.observed),
-              !states[index].checking else { return }
+              states[index].adopt(login.identity, observed: login.observed) else { return }
+        // The previous login's failures set no delay for this one.
         states[index].failure = nil
         states[index].failures = 0
+        guard !states[index].checking else { return }
         states[index].attempted = nil
         refresh(id: id)
     }
@@ -288,7 +289,10 @@ final class ClaudeProfileLimitsService: ObservableObject {
                     state.checking = false
                     let current = state.accepts(check.metadata.observed)
                     if current {
-                        _ = state.adopt(check.metadata.identity, observed: check.metadata.observed)
+                        if state.adopt(check.metadata.identity, observed: check.metadata.observed) {
+                            state.failure = nil
+                            state.failures = 0
+                        }
                         state.plan = check.metadata.plan
                     }
                     // Someone signed in again in the folder while this ran:
@@ -318,7 +322,8 @@ final class ClaudeProfileLimitsService: ObservableObject {
                     }
                     self.states[index] = state
                 }
-                if retry { self.refresh(id: next.id, force: true) }
+                // Only a check someone asked for runs again with the page closed.
+                if retry { self.refresh(id: next.id, force: next.asked) }
                 self.startNext()
             }
         }
@@ -347,13 +352,23 @@ final class ClaudeProfileLimitsService: ObservableObject {
 
     private static func read(_ profile: ClaudeAccountProfile, _ request: AgentClaudeServer.Request) -> Check {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let started = profile.read(home: home).identity
-        let result: Result<AgentClaudeServer.Summary, AgentClaudeServer.Failure>
-        if let executable = AgentClaudeServer.executable(home: home, searchPath: ProcessInfo.processInfo.environment["PATH"]) {
+        return check(profile, home: home) {
+            guard let executable = AgentClaudeServer.executable(home: home,
+                                                                searchPath: ProcessInfo.processInfo.environment["PATH"]) else {
+                return .failure(.missing)
+            }
             var environment = AgentCodexServer.environment(for: executable, searchPath: nil)
             environment["PATH"] = AgentClaudeServer.searchPath(after: environment["PATH"] ?? "", home: home)
-            result = request.run(executable, home: home, environment: environment, profile: profile)
-        } else { result = .failure(.missing) }
+            return request.run(executable, home: home, environment: environment, profile: profile)
+        }
+    }
+
+    /// Runs `ask` between two reads of the profile, so a check that started
+    /// under another login is known as one.
+    static func check(_ profile: ClaudeAccountProfile, home: URL,
+                      ask: () -> Result<AgentClaudeServer.Summary, AgentClaudeServer.Failure>) -> Check {
+        let started = profile.read(home: home).identity
+        let result = ask()
         let metadata = profile.read(home: home)
         return Check(metadata: metadata, result: result, switched: metadata.identity != started)
     }

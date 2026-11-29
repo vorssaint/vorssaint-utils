@@ -727,6 +727,20 @@ enum ClaudeMultiAccountTests {
         _ = shown.adopt(missing.identity, observed: missing.observed)
         suite.expect(missing.identity == nil && back.identity?.account == "restored-team" && shown.accepts(back.observed),
                      "a profile that comes back unchanged after it went missing shows its login again")
+        _ = shown.adopt(nil, observed: ProcessInfo.processInfo.systemUptime)
+        host.readAdditionalClaudePlans()
+        suite.expect(shown.accepts(host.additionalClaudePlans[accounts[1].id]!.login.observed),
+                     "an unchanged profile's cached login is current again after the limits service saw the folder missing")
+        let checked = ClaudeProfileLimitsService.check(accounts[1].profile, home: isolated) { .failure(.unreachable) }
+        let spoiled = ClaudeProfileLimitsService.check(accounts[1].profile, home: isolated) {
+            try? JSONSerialization.data(withJSONObject: ["oauthAccount": ["accountUuid": "signed-in-again"]]).write(to: profileURL)
+            return .failure(.unreachable)
+        }
+        suite.expect(!checked.switched && spoiled.switched && spoiled.metadata.identity?.account == "signed-in-again",
+                     "a check knows when someone signed in again in its folder while it ran")
+        try JSONSerialization.data(withJSONObject: [
+            "oauthAccount": ["accountUuid": "restored-team", "organizationType": "claude_max"]
+        ]).write(to: profileURL)
         try manager.removeItem(at: profileURL)
         host.readAdditionalClaudePlans()
         suite.expect(host.additionalClaudePlans[accounts[1].id]?.plan == nil,
@@ -1032,19 +1046,19 @@ enum ClaudeMultiAccountTests {
             accounts[1].directory: ("a", "a", now()), accounts[2].directory: ("b", "b", now())]
         // The next check starts under one login and fails once the profile
         // names another.
-        var switching = false
+        var switching = false, failing = false
         let service = ClaudeProfileLimitsService(defaults: defaults, home: isolated) { profile, _ in
             lock.withLock { calls.append(profile.directory) }
             started.signal()
             _ = proceed.wait(timeout: .now() + 3)
-            let (next, switched) = lock.withLock { () -> ((cli: String, metadata: String, observed: TimeInterval), Bool) in
+            let (next, switched, fails) = lock.withLock { () -> ((cli: String, metadata: String, observed: TimeInterval), Bool, Bool) in
                 defer { switching = false }
-                return (seen[profile.directory]!, switching)
+                return (seen[profile.directory]!, switching, failing)
             }
             let limits = AgentLimits(provider: .claude, windows: [.init(id: "claude.fh", kind: .session,
                 minutes: 300, scope: nil, usedPercent: 30, resetsAt: Date().addingTimeInterval(300))], observedAt: Date(), source: .account)
             return .init(metadata: .init(identity: login(next.metadata), observed: next.observed),
-                         result: switched ? .failure(.unreachable) : .success(.init(limits: limits, identity: login(next.cli))),
+                         result: switched || fails ? .failure(.unreachable) : .success(.init(limits: limits, identity: login(next.cli))),
                          switched: switched)
         }
         defer { service.pause() }
@@ -1102,6 +1116,35 @@ enum ClaudeMultiAccountTests {
         wait { state(1)?.limits != nil }
         suite.expect(state(1)?.identity == login("a3") && state(1)?.limits != nil,
                      "the new login's allowance follows the repeated check")
+        func failures(after login: String) -> Int? {
+            lock.withLock { failing = true; seen[accounts[1].directory] = (login, login, now()) }
+            service.refresh(id: accounts[1].id, force: true)
+            _ = begun()
+            proceed.signal()
+            wait { state(1)?.checking == false }
+            return state(1)?.failures
+        }
+        suite.expect(failures(after: "a3") == 1 && failures(after: "a4") == 1,
+                     "a check that finds another login does not add to the previous login's failures")
+        service.refresh(id: accounts[1].id, force: true)
+        _ = begun()
+        service.loginChanged(to: .init(identity: login("a5"), observed: now()), for: accounts[1].id)
+        suite.expect(state(1)?.failures == 0 && state(1)?.failure == nil,
+                     "a login seen while a check runs sets aside the previous login's failures")
+        lock.withLock { failing = false; seen[accounts[1].directory] = ("a5", "a5", now()) }
+        proceed.signal()
+        wait { state(1)?.checking == false && state(1)?.limits != nil }
+        // An automatic check spoiled after the page closes waits for it.
+        lock.withLock { switching = true; seen[accounts[1].directory] = ("a7", "a7", now()) }
+        service.loginChanged(to: .init(identity: login("a6"), observed: now()), for: accounts[1].id)
+        _ = begun()
+        service.pageDidDisappear()
+        let asked = lock.withLock { calls.count }
+        proceed.signal()
+        wait { state(1)?.checking == false && state(1)?.identity == login("a7") }
+        _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+        suite.expect(state(1)?.checking == false && lock.withLock { calls.count } == asked && state(1)?.attempted == nil,
+                     "an automatic check a login switch spoiled after the page closed waits for the page to open again")
     }
 
     private static func wait(until condition: () -> Bool) {
