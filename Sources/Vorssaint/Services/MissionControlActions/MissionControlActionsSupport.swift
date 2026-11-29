@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -205,6 +206,38 @@ struct MissionControlReplayGate {
         if !missionControlIsOpen() { return false }
         post(events)
         return true
+    }
+}
+
+enum MissionControlKeyLayout {
+    /// Which ⌘W/⌘Q/⌘H/⌘M a key position is under `layout`'s Command map. Nil for every
+    /// other character, and for everything when no layout could be read.
+    static func input(forKeyCode keyCode: Int64, layout: Data?) -> MissionControlInput? {
+        guard let layout, let code = UInt16(exactly: keyCode),
+              let character = commandCharacter(keyCode: code, layout: layout) else { return nil }
+        switch character {
+        case "w": return .commandW
+        case "q": return .commandQ
+        case "h": return .commandH
+        case "m": return .commandM
+        default: return nil
+        }
+    }
+
+    private static func commandCharacter(keyCode: UInt16, layout: Data) -> String? {
+        var deadKeyState: UInt32 = 0
+        var length = 0
+        var characters = [UniChar](repeating: 0, count: 4)
+        let status = layout.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> OSStatus in
+            guard let base = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress
+            else { return OSStatus(paramErr) }
+            return UCKeyTranslate(base, keyCode, UInt16(kUCKeyActionDown),
+                                  UInt32((cmdKey >> 8) & 0xFF), UInt32(LMGetKbdType()),
+                                  OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                                  &deadKeyState, characters.count, &length, &characters)
+        }
+        guard status == noErr, length > 0 else { return nil }
+        return String(utf16CodeUnits: characters, count: length).lowercased()
     }
 }
 

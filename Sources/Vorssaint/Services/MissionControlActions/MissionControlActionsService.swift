@@ -37,6 +37,9 @@ final class MissionControlActionsService {
         var pendingDown: CGEvent?
         var pendingButton: MissionControlPointerButton?
         var pendingKeys: [Int64: PendingKey] = [:]
+        /// Active keyboard layout, read on the main thread. The tap thread cannot ask
+        /// Text Input Services itself.
+        var keyLayout: Data?
     }
 
     private struct AXDisplay {
@@ -65,6 +68,7 @@ final class MissionControlActionsService {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var snapshotTimer: Timer?
+    private var keyboardLayoutObserver: NSObjectProtocol?
     private var snapshotGeneration: UInt = 0
     private var snapshotInFlightGeneration: UInt?
     private let snapshotQueue = DispatchQueue(
@@ -124,7 +128,20 @@ final class MissionControlActionsService {
     // MARK: - Lifecycle
 
     private func startMonitoring() {
+        refreshKeyLayout()
+        if keyboardLayoutObserver == nil {
+            keyboardLayoutObserver = DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in self?.refreshKeyLayout() }
+        }
         startSnapshotTimer()
+    }
+
+    private func refreshKeyLayout() {
+        let layout = GlobalShortcut.currentLayoutData()
+        stateLock.withLock { eventState.keyLayout = layout }
     }
 
     private func startEventTap() {
@@ -160,6 +177,10 @@ final class MissionControlActionsService {
     }
 
     private func stop() {
+        if let observer = keyboardLayoutObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+            keyboardLayoutObserver = nil
+        }
         stopSnapshotTimer()
         stopEventTap()
         stateLock.withLock { eventState.snapshot = nil }
@@ -705,14 +726,11 @@ final class MissionControlActionsService {
         return .middle
     }
 
+    /// The key codes are physical positions; what ⌘ plus a position means is the
+    /// active layout's Command map (Dvorak puts Q on the ANSI quote key).
     private func keyInput(_ keyCode: Int64) -> MissionControlInput? {
-        switch Int(keyCode) {
-        case kVK_ANSI_W: return .commandW
-        case kVK_ANSI_Q: return .commandQ
-        case kVK_ANSI_H: return .commandH
-        case kVK_ANSI_M: return .commandM
-        default: return nil
-        }
+        let layout = stateLock.withLock { eventState.keyLayout }
+        return MissionControlKeyLayout.input(forKeyCode: keyCode, layout: layout)
     }
 
     private func revalidate(_ pending: MissionControlPendingAction,

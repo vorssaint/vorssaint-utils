@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -333,6 +334,50 @@ enum MissionControlActionsTests {
                     decision: .perform, inputKind: kind,
                     runtimeStillValid: false, missionControlStillOpen: true) == .replayEvents
         }, "inside Mission Control, a valid match performs and anything else still replays")
+
+        // Key codes are physical positions; ⌘Q/⌘W follow the active layout's Command map.
+        let layoutSources = (TISCreateInputSourceList(
+            [kTISPropertyInputSourceType: kTISTypeKeyboardLayout] as CFDictionary, true
+        )?.takeRetainedValue() as? [TISInputSource]) ?? []
+        func layoutData(_ idString: String) -> Data? {
+            guard let source = layoutSources.first(where: {
+                guard let identifier = TISGetInputSourceProperty($0, kTISPropertyInputSourceID)
+                else { return false }
+                return Unmanaged<CFString>.fromOpaque(identifier).takeUnretainedValue() as String
+                    == idString
+            }), let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+            else { return nil }
+            return Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue() as Data
+        }
+        let usLayout = layoutData("com.apple.keylayout.US")
+        let dvorakLayout = layoutData("com.apple.keylayout.Dvorak")
+        let dvorakCommandLayout = layoutData("com.apple.keylayout.DVORAK-QWERTYCMD")
+        suite.expect(usLayout != nil && dvorakLayout != nil && dvorakCommandLayout != nil,
+                     "the US, Dvorak and Dvorak-QWERTY Command layouts are installed for the layout tests")
+        func keyInput(_ code: Int, _ layout: Data?) -> MissionControlInput? {
+            MissionControlKeyLayout.input(forKeyCode: Int64(code), layout: layout)
+        }
+        suite.expect(keyInput(kVK_ANSI_Q, usLayout) == .commandQ
+                     && keyInput(kVK_ANSI_W, usLayout) == .commandW
+                     && keyInput(kVK_ANSI_H, usLayout) == .commandH
+                     && keyInput(kVK_ANSI_M, usLayout) == .commandM
+                     && keyInput(kVK_ANSI_A, usLayout) == nil,
+                     "on US, ⌘Q, ⌘W, ⌘H and ⌘M resolve and unrelated keys stay alone")
+        suite.expect(keyInput(kVK_ANSI_X, dvorakLayout) == .commandQ
+                     && keyInput(kVK_ANSI_Comma, dvorakLayout) == .commandW
+                     && keyInput(kVK_ANSI_J, dvorakLayout) == .commandH
+                     && keyInput(kVK_ANSI_M, dvorakLayout) == .commandM
+                     && keyInput(kVK_ANSI_Quote, dvorakLayout) == nil,
+                     "on Dvorak, ⌘Q sits on the physical X key, ⌘W on comma, ⌘H on J")
+        suite.expect(keyInput(kVK_ANSI_Q, dvorakLayout) == nil
+                     && keyInput(kVK_ANSI_W, dvorakLayout) == nil,
+                     "on Dvorak, ⌘ plus the physical ANSI Q and W keys quits and closes nothing")
+        suite.expect(keyInput(kVK_ANSI_Q, dvorakCommandLayout) == .commandQ
+                     && keyInput(kVK_ANSI_W, dvorakCommandLayout) == .commandW
+                     && keyInput(kVK_ANSI_X, dvorakCommandLayout) == nil,
+                     "Dvorak-QWERTY Command keeps ⌘Q and ⌘W on the QWERTY positions")
+        suite.expect(keyInput(kVK_ANSI_Q, nil) == nil,
+                     "without a readable layout no key is treated as a shortcut")
 
         // ⌘Q / ⌘W are intercepted, Mission Control exits while revalidation is pending,
         // then the completion runs: the app behind it must receive no replay.
