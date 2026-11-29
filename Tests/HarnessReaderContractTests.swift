@@ -307,7 +307,8 @@ enum HarnessReaderContractTests {
 
         let root = AgentLogRoot(provider: .vibe, url: AgentLogRoot.canonical(folder))
         let found = AgentLogReader.discover([root], since: .distantPast).map(\.path)
-        let current = root.url.appending(path: "unified/\(id)/\(VibeReader.current)").path
+        let resolved = root.url.appending(path: "unified/\(id)")
+        let current = resolved.appending(path: VibeReader.current).path
         suite.expect(Set(found) == [current, root.url.appending(path: "session_20260701_120000_old/meta.json").path],
                      "discovery finds each unified session's pointer and legacy metadata, not a session without a pointer")
 
@@ -352,7 +353,7 @@ enum HarnessReaderContractTests {
             (#"{"session_id":"x"}"#, "without a generation"),
             (#"{"generation":"0000000000000009""#, "cut short")
         ] {
-            suite.expect(VibeReader.unifiedSession(current: Data(pointer.utf8), folder: session) == nil,
+            suite.expect(VibeReader.unifiedSession(current: Data(pointer.utf8), folder: resolved) == nil,
                          "a Vibe pointer \(why) is not followed")
         }
         // A session with no model reply yet has no totals.
@@ -361,12 +362,56 @@ enum HarnessReaderContractTests {
         suite.expect(reader.parse(Data(noMeta.utf8), state: &state, now: now).isEmpty,
                      "a unified Vibe session with no token usage yet counts nothing")
         if let data = try? Data(contentsOf: URL(fileURLWithPath: current)),
-           let object = VibeReader.unifiedSession(current: data, folder: session).flatMap(AgentLogParser.object) {
+           let object = VibeReader.unifiedSession(current: data, folder: resolved).flatMap(AgentLogParser.object) {
             suite.expect(object["preview"] == nil && object["title"] == nil && object["latestTurn"] == nil
-                            && (object["tokenUsage"] as? [String: Any]) != nil,
+                            && (object["tokenUsage"] as? [String: Any]) != nil
+                            && object["start_time"] as? String == "2026-09-21T23:40:00Z",
                          "only a unified Vibe session's totals, times and folder are taken from its files")
         } else {
             suite.expect(false, "a unified Vibe pointer is followed")
+        }
+
+        // A generation or metadata reached through a link, or metadata too
+        // large to be Vibe's, is not read, even when its target is Vibe's own.
+        let projection = resolved.appending(path: "generations/0000000000000009/projection-state.json")
+        let pointer = Data(#"{"generation":"0000000000000009","session_id":"other"}"#.utf8)
+        func other(_ name: String, _ build: (URL) throws -> Void) throws -> [String: Any]? {
+            let folder = root.url.appending(path: "unified/\(name)")
+            try FileManager.default.createDirectory(at: folder.appending(path: "generations"), withIntermediateDirectories: true)
+            try build(folder)
+            return VibeReader.unifiedSession(current: pointer, folder: folder).flatMap(AgentLogParser.object)
+        }
+        func ownGeneration(_ folder: URL) throws {
+            try FileManager.default.createDirectory(at: folder.appending(path: "generations/0000000000000009"),
+                                                    withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: projection,
+                                             to: folder.appending(path: "generations/0000000000000009/projection-state.json"))
+        }
+        do {
+            let linkedGeneration = try other("linked-generation") { folder in
+                try FileManager.default.createSymbolicLink(at: folder.appending(path: "generations/0000000000000009"),
+                                                           withDestinationURL: projection.deletingLastPathComponent())
+            }
+            suite.expect(linkedGeneration == nil, "a Vibe generation reached through a link is not followed")
+            let linkedMetadata = try other("linked-metadata") { folder in
+                try ownGeneration(folder)
+                try FileManager.default.createSymbolicLink(at: folder.appending(path: VibeReader.metadata),
+                                                           withDestinationURL: resolved.appending(path: VibeReader.metadata))
+            }
+            suite.expect(linkedMetadata?["session_id"] as? String == "other" && linkedMetadata?["start_time"] == nil
+                            && linkedMetadata?["environment"] == nil && linkedMetadata?["tokenUsage"] != nil,
+                         "Vibe metadata reached through a link is ignored and the session still counts")
+            let largeMetadata = try other("large-metadata") { folder in
+                var large = Data(repeating: 0x20, count: AgentLogReader.maximumLine)
+                large.append(Data(#"{"session_id":"large","start_time":"2026-09-21T23:40:00Z"}"#.utf8))
+                try ownGeneration(folder)
+                try large.write(to: folder.appending(path: VibeReader.metadata))
+            }
+            suite.expect(largeMetadata?["session_id"] as? String == "other" && largeMetadata?["start_time"] == nil
+                            && largeMetadata?["tokenUsage"] != nil,
+                         "Vibe metadata past the size limit is not loaded and the session still counts")
+        } catch {
+            suite.expect(false, "the linked Vibe fixtures write their sessions: \(error)")
         }
     }
 

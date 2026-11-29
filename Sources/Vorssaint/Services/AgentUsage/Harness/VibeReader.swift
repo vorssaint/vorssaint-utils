@@ -59,17 +59,19 @@ struct VibeReader: AgentHarnessReader {
     /// `updatedAt` from the generation `CURRENT` names. Nil while that
     /// generation cannot be read, as when a newer one has just replaced it.
     static func unifiedSession(current: Data, folder: URL) -> Data? {
+        // Both files are bounded regular files reached without following a
+        // link, so neither can lead out of the session folder.
+        let files = CursorTranscriptAccess(root: folder)
         guard let pointer = AgentLogParser.object(current),
               let generation = pointer["generation"] as? String,
               // Vibe names generations with sixteen digits; anything else
               // could lead out of the session folder.
               generation.count == 16, generation.allSatisfy({ $0.isASCII && $0.isNumber }),
-              let projection = try? Data(contentsOf: folder.appending(path: "generations/\(generation)/projection-state.json"),
-                                         options: .mappedIfSafe),
-              projection.count <= AgentLogReader.maximumLine,
+              let projection = files.contents(of: "generations/\(generation)/projection-state.json",
+                                              limit: AgentLogReader.maximumLine),
               let snapshot = AgentLogParser.object(projection)?["snapshot"] as? [String: Any],
               let session = snapshot["session"] as? [String: Any] else { return nil }
-        let meta = (try? Data(contentsOf: folder.appending(path: metadata))).flatMap(AgentLogParser.object) ?? [:]
+        let meta = files.contents(of: metadata, limit: AgentLogReader.maximumLine).flatMap(AgentLogParser.object) ?? [:]
         var object: [String: Any] = ["session_id": meta["session_id"] ?? pointer["session_id"] ?? ""]
         for key in ["start_time", "end_time", "origin_directory"] { object[key] = meta[key] }
         if let folder = (meta["environment"] as? [String: Any])?["working_directory"] {
