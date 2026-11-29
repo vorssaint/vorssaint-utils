@@ -116,6 +116,24 @@ enum TransientPasteTests {
                      "successful paste preserves the original rich-text flavor")
 
         reset()
+        before = 0; posted = 0; failed = 0
+        suite.expect(host.paste("requested", canPostShortcut: { false },
+                                willPostShortcut: { before += 1 },
+                                didPostShortcut: { posted += 1 },
+                                didFail: { failed += 1 }),
+                     "a paste gated by canPostShortcut is admitted")
+        pump { pasteboard.string(forType: .string) == "requested" }
+        CGEventSource.held = []
+        pump { posted + failed == 1 }
+        suite.expect(CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "a rejected canPost check cancels synthetic paste keys")
+        suite.expect(before == 0 && posted == 0 && failed == 1,
+                     "a rejected canPost check invokes failure callback")
+        pump { pasteboard.string(forType: .string) == "original" }
+        suite.expect(pasteboard.string(forType: .string) == "original",
+                     "a rejected canPost check still restores original pasteboard")
+
+        reset()
         posted = 0; failed = 0
         suite.expect(host.paste("requested", didPostShortcut: { posted += 1 }, didFail: { failed += 1 }),
                      "another normal paste is admitted")

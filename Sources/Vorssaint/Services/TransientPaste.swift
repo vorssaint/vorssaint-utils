@@ -41,6 +41,7 @@ final class TransientPaste {
 
     @discardableResult
     func paste(_ text: String,
+               canPostShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
@@ -93,6 +94,7 @@ final class TransientPaste {
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    canPost: canPostShortcut,
                     willPost: willPostShortcut,
                     didPost: didPostShortcut,
                     didFail: didFail
@@ -145,6 +147,7 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       canPost: (() -> Bool)? = nil,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
@@ -164,6 +167,11 @@ final class TransientPaste {
                         completion()
                         return
                     }
+                    guard canPost?() != false else {
+                        didFail?()
+                        completion()
+                        return
+                    }
                     postPasteShortcut(willPost: willPost) { succeeded in
                         if succeeded {
                             didPost?()
@@ -179,6 +187,7 @@ final class TransientPaste {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           canPost: canPost,
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,

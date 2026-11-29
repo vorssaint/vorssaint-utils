@@ -7,6 +7,44 @@ import ApplicationServices
 import Combine
 import Speech
 
+private struct TargetDestination {
+    let pid: pid_t
+    let element: AXUIElement?
+
+    static func capture() -> TargetDestination? {
+        guard let frontApp = NSWorkspace.shared.frontmostApplication else { return nil }
+        let pid = frontApp.processIdentifier
+        var element: AXUIElement?
+        if AXIsProcessTrusted() {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.2)
+            var focused: CFTypeRef?
+            if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
+                element = (focused as! AXUIElement)
+            }
+        }
+        return TargetDestination(pid: pid, element: element)
+    }
+
+    func isValidNow() -> Bool {
+        guard let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier == pid else {
+            return false
+        }
+        guard let element else { return true }
+        guard AXIsProcessTrusted() else { return true }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
+        var current: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &current) == .success,
+           let current, CFGetTypeID(current) == AXUIElementGetTypeID() {
+            return CFEqual(current, element)
+        }
+        return false
+    }
+}
+
 final class SpeechToTextService: ObservableObject {
     static let shared = SpeechToTextService()
 
@@ -14,6 +52,8 @@ final class SpeechToTextService: ObservableObject {
     // margin below the legacy recognizer's per-task duration limit.
     private let pauseRotationDelay: TimeInterval = 1.8
     private let safetyRotationDelay: TimeInterval = 50
+    private let handoffTimeout: TimeInterval = 4.0
+    private let maxPendingAudioBuffers = 200
 
     enum State: Equatable {
         case idle, requestingPermission, listening, finishing, unavailable, failed
@@ -30,6 +70,7 @@ final class SpeechToTextService: ObservableObject {
     private var recognizer: SFSpeechRecognizer?
     private var rotationTimer: Timer?
     private var pauseWork: DispatchWorkItem?
+    private var handoffTimeoutTimer: Timer?
     private var pendingAudioBuffers: [AVAudioPCMBuffer] = []
     private var segmentID = 0
     private var rotatingSegment = false
@@ -39,10 +80,12 @@ final class SpeechToTextService: ObservableObject {
     private var generation = UUID()
     private var pushToTalkHeld = false
     private var captureNeedsHold = false
+    private var intendedTarget: TargetDestination?
 
     private init() {
         hotkey.onPress = { [weak self] in self?.beginPushToTalk() }
         hotkey.onRelease = { [weak self] in self?.endPushToTalk() }
+        hotkey.onUnregister = { [weak self] in self?.handleHotkeyUnregistered() }
     }
 
     var statusMessage: String? {
@@ -64,9 +107,14 @@ final class SpeechToTextService: ObservableObject {
             && UserDefaults.standard.bool(forKey: DefaultsKey.speechToTextShortcutEnabled)
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.speechToTextShortcut,
                                             fallback: .speechToTextDefault)
+        if !enabled {
+            cancel()
+        } else if hotkey.registeredShortcut != shortcut && (pushToTalkHeld || state != .idle) {
+            handleHotkeyUnregistered()
+        }
         shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
                                                   storageKey: DefaultsKey.speechToTextShortcut)
-        if !AppFeature.speechToText.isAvailable { cancel() }
+        if !enabled { cancel() }
     }
 
     func suspend() {
@@ -84,6 +132,18 @@ final class SpeechToTextService: ObservableObject {
         }
     }
 
+    private func handleHotkeyUnregistered() {
+        guard pushToTalkHeld || state != .idle else { return }
+        if state == .requestingPermission {
+            cancel()
+        } else if state == .listening {
+            pushToTalkHeld = false
+            finish()
+        } else {
+            cancel()
+        }
+    }
+
     private func beginPushToTalk() {
         guard state == .idle || state == .failed || state == .unavailable else { return }
         pushToTalkHeld = true
@@ -97,6 +157,7 @@ final class SpeechToTextService: ObservableObject {
 
     func start() {
         guard AppFeature.speechToText.isAvailable else { return }
+        intendedTarget = TargetDestination.capture()
         captureNeedsHold = pushToTalkHeld
         generation = UUID()
         let session = generation
@@ -114,6 +175,7 @@ final class SpeechToTextService: ObservableObject {
                     return
                 }
                 guard !self.captureNeedsHold || self.pushToTalkHeld else {
+                    self.intendedTarget = nil
                     self.state = .idle
                     return
                 }
@@ -136,6 +198,7 @@ final class SpeechToTextService: ObservableObject {
         request = nil
         audioRequestLock.unlock()
         activeRequest?.endAudio()
+        scheduleHandoffTimeout(session: generation)
     }
 
     private func beginRecognition(session: UUID) {
@@ -212,6 +275,7 @@ final class SpeechToTextService: ObservableObject {
             self.request = nil
             audioRequestLock.unlock()
             request.endAudio()
+            scheduleHandoffTimeout(session: session)
         } else if state == .listening {
             scheduleSafetyRotation(segment: id, session: session)
         }
@@ -222,6 +286,9 @@ final class SpeechToTextService: ObservableObject {
         if let request {
             request.append(buffer)
         } else {
+            if pendingAudioBuffers.count >= maxPendingAudioBuffers {
+                pendingAudioBuffers.removeFirst()
+            }
             pendingAudioBuffers.append(buffer)
         }
         audioRequestLock.unlock()
@@ -231,7 +298,7 @@ final class SpeechToTextService: ObservableObject {
         rotationTimer?.invalidate()
         rotationTimer = Timer.scheduledTimer(withTimeInterval: safetyRotationDelay, repeats: false) { [weak self] _ in
             guard let self, self.segmentID == segment, self.generation == session else { return }
-            self.rotateRecognitionSegment()
+            self.rotateRecognitionSegment(session: session)
         }
     }
 
@@ -239,13 +306,13 @@ final class SpeechToTextService: ObservableObject {
         pauseWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.segmentID == segment, self.generation == session else { return }
-            self.rotateRecognitionSegment()
+            self.rotateRecognitionSegment(session: session)
         }
         pauseWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + pauseRotationDelay, execute: work)
     }
 
-    private func rotateRecognitionSegment() {
+    private func rotateRecognitionSegment(session: UUID) {
         guard state == .listening else { return }
         audioRequestLock.lock()
         guard let activeRequest = request else {
@@ -260,6 +327,37 @@ final class SpeechToTextService: ObservableObject {
         pauseWork?.cancel()
         pauseWork = nil
         activeRequest.endAudio()
+        scheduleHandoffTimeout(session: session)
+    }
+
+    private func scheduleHandoffTimeout(session: UUID) {
+        handoffTimeoutTimer?.invalidate()
+        handoffTimeoutTimer = Timer.scheduledTimer(withTimeInterval: handoffTimeout, repeats: false) { [weak self] _ in
+            guard let self, self.generation == session else { return }
+            self.recoverFromHandoffStall(session: session)
+        }
+    }
+
+    private func recoverFromHandoffStall(session: UUID) {
+        handoffTimeoutTimer?.invalidate()
+        handoffTimeoutTimer = nil
+        let stalledTask = task
+        task = nil
+        audioRequestLock.lock()
+        request = nil
+        audioRequestLock.unlock()
+        stalledTask?.cancel()
+
+        if !latestHypothesis.isEmpty {
+            enqueueFinalChunk(latestHypothesis)
+            latestHypothesis = ""
+        }
+
+        if state == .listening {
+            startRecognitionSegment(session: session)
+        } else {
+            completeDictation()
+        }
     }
 
     private func handleRecognition(result: SFSpeechRecognitionResult?,
@@ -291,6 +389,8 @@ final class SpeechToTextService: ObservableObject {
             return
         }
 
+        handoffTimeoutTimer?.invalidate()
+        handoffTimeoutTimer = nil
         rotationTimer?.invalidate()
         rotationTimer = nil
         pauseWork?.cancel()
@@ -334,15 +434,33 @@ final class SpeechToTextService: ObservableObject {
     }
 
     private func drainPasteQueue() {
-        guard !pasteInProgress, !pasteQueue.isEmpty else { return }
+        guard !pasteInProgress, !pasteQueue.isEmpty else {
+            if !pasteInProgress, pasteQueue.isEmpty {
+                intendedTarget = nil
+            }
+            return
+        }
+        guard let target = intendedTarget, target.isValidNow() else {
+            pasteQueue.removeAll()
+            intendedTarget = nil
+            return
+        }
         pasteInProgress = true
         let text = pasteQueue.removeFirst()
         let pasteSession = generation
         let accepted = TransientPaste.shared.paste(
             text,
+            canPostShortcut: { [weak self, pasteSession] in
+                guard let self, self.generation == pasteSession,
+                      let target = self.intendedTarget else { return false }
+                return target.isValidNow()
+            },
             didPostShortcut: { [weak self] in
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self, self.generation == pasteSession else {
+                        self?.pasteInProgress = false
+                        return
+                    }
                     self.pasteInProgress = false
                     self.drainPasteQueue()
                 }
@@ -351,11 +469,8 @@ final class SpeechToTextService: ObservableObject {
                 guard let self else { return }
                 DispatchQueue.main.async {
                     self.pasteInProgress = false
-                    if self.generation == pasteSession {
-                        self.fail()
-                    } else {
-                        self.drainPasteQueue()
-                    }
+                    guard self.generation == pasteSession else { return }
+                    self.drainPasteQueue()
                 }
             })
         if !accepted {
@@ -365,6 +480,8 @@ final class SpeechToTextService: ObservableObject {
     }
 
     private func stopCapture() {
+        handoffTimeoutTimer?.invalidate()
+        handoffTimeoutTimer = nil
         rotationTimer?.invalidate()
         rotationTimer = nil
         pauseWork?.cancel()
@@ -380,6 +497,8 @@ final class SpeechToTextService: ObservableObject {
     }
 
     private func fail() {
+        handoffTimeoutTimer?.invalidate()
+        handoffTimeoutTimer = nil
         let activeTask = task
         audioRequestLock.lock()
         let activeRequest = request
@@ -390,6 +509,7 @@ final class SpeechToTextService: ObservableObject {
         activeTask?.cancel()
         pasteQueue.removeAll()
         pasteInProgress = false
+        intendedTarget = nil
         QuickToolHUD.hideListening()
         state = .failed
     }
@@ -398,6 +518,11 @@ final class SpeechToTextService: ObservableObject {
         generation = UUID()
         pushToTalkHeld = false
         captureNeedsHold = false
+        intendedTarget = nil
+        pasteQueue.removeAll()
+        pasteInProgress = false
+        handoffTimeoutTimer?.invalidate()
+        handoffTimeoutTimer = nil
         let activeTask = task
         audioRequestLock.lock()
         let activeRequest = request

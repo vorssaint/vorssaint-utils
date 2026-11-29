@@ -13,12 +13,13 @@ final class QuickToolHotkey {
 
     private let hotKeyID: UInt32
     private var hotKeyRef: EventHotKeyRef?
-    private var registeredShortcut: GlobalShortcut?
+    private(set) var registeredShortcut: GlobalShortcut?
     /// The key the registered combination is stored under, so the take-over
     /// hears about this hotkey coming and going.
     private var claimedKey: String?
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
+    var onUnregister: (() -> Void)?
 
     init(id: UInt32) {
         hotKeyID = id
@@ -55,6 +56,7 @@ final class QuickToolHotkey {
     }
 
     func unregister() {
+        let wasRegistered = (hotKeyRef != nil)
         if let hotKeyRef {
             UnregisterEventHotKey(hotKeyRef)
         }
@@ -65,6 +67,9 @@ final class QuickToolHotkey {
         hotKeyRef = nil
         registeredShortcut = nil
         Self.instances.removeValue(forKey: hotKeyID)
+        if wasRegistered {
+            onUnregister?()
+        }
     }
 
     /// Releases every quick tool key at once, for the moment a shortcut field
