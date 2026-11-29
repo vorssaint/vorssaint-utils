@@ -211,8 +211,8 @@ struct MediaWorkspaceView: View {
         .focusable()
         .focused($isPasteTargetFocused)
         .focusEffectDisabled()
-        .onPasteCommand(of: [.fileURL, .image, .png, .tiff]) { _ in
-            pasteFromClipboard()
+        .onPasteCommand(of: [.fileURL, .image, .png, .tiff]) { providers in
+            paste(providers)
         }
         .onAppear {
             if inNotch && acceptsDirectDrops && !notchPreview {
@@ -1440,46 +1440,76 @@ struct MediaWorkspaceView: View {
     }
 
     private func pasteFromClipboard() {
-        // Mirrors acceptDrop: guard while idle, then recheck the request,
-        // running state, availability and tool once the read finishes, so a
-        // slow paste cannot reset a running conversion or replace inputs after
-        // the tool changed, the view closed, or a newer drop/paste arrived.
+        // The Paste button reads the clipboard. Mirror acceptDrop: guard while
+        // idle, then recheck the request, running state, availability and tool
+        // once the read finishes, so a slow paste cannot reset a running
+        // conversion or replace inputs after the tool changed, the view closed,
+        // or a newer drop/paste arrived.
         guard !isRunning, AppFeature.mediaTools.isAvailable else { return }
         let tool = selectedTool
         let request = UUID()
         workspace.pendingDrop = request
         ClipboardImportService.shared.fetchSnapshot { result in
+            // Release the snapshot board on every exit, including the guards
+            // below, so a cancelled or closed view doesn't leak the named board.
+            let board: NSPasteboard?
+            if case let .compatible(b) = result { board = b } else { board = nil }
+            defer { board?.releaseGlobally() }
+
             guard workspace.pendingDrop == request else { return }
             workspace.pendingDrop = nil
             guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
             switch result {
-            case let .compatible(board):
-                defer { board.releaseGlobally() }
-                let pasted = ClipboardImportService.pasteInput(from: board)
-                guard let inputs = MediaSupport.pasteAcceptedInputs(
-                    pasted.urls,
-                    inputTypes: inputTypes,
-                    allowsMultiple: tool == .imageCompressor,
-                    contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
-                ) else {
-                    for url in pasted.stagedURLs { try? FileManager.default.removeItem(at: url) }
-                    media.rejectUnsupportedInput()
-                    return
-                }
-                for url in pasted.stagedURLs.subtracting(inputs) {
-                    try? FileManager.default.removeItem(at: url)
-                }
-                setInputs(inputs, stagedInputs: pasted.stagedURLs.intersection(inputs))
+            case let .compatible(b):
+                acceptPaste(ClipboardImportService.pasteInput(from: b), tool: tool)
             case .empty, .incompatible:
                 media.rejectUnsupportedInput()
             }
         }
     }
 
+    /// The system Paste command imports the providers it delivered with the
+    /// gesture, so a clipboard that changes while the paste is in flight can
+    /// no longer replace what the user actually copied.
+    private func paste(_ providers: [NSItemProvider]) {
+        guard !isRunning, AppFeature.mediaTools.isAvailable, !providers.isEmpty else { return }
+        let tool = selectedTool
+        let request = UUID()
+        workspace.pendingDrop = request
+        ClipboardImportService.pasteInput(from: providers) { pasted in
+            guard workspace.pendingDrop == request else { return }
+            workspace.pendingDrop = nil
+            guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
+            acceptPaste(pasted, tool: tool)
+        }
+    }
+
+    private func acceptPaste(_ pasted: (urls: [URL], stagedURLs: Set<URL>), tool: MediaTool) {
+        guard let inputs = MediaSupport.pasteAcceptedInputs(
+            pasted.urls,
+            inputTypes: inputTypes,
+            allowsMultiple: tool == .imageCompressor,
+            contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
+        ) else {
+            for url in pasted.stagedURLs { try? FileManager.default.removeItem(at: url) }
+            media.rejectUnsupportedInput()
+            return
+        }
+        for url in pasted.stagedURLs.subtracting(inputs) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        setInputs(inputs, stagedInputs: pasted.stagedURLs.intersection(inputs))
+    }
+
     private func setInputs(_ urls: [URL], resetsMedia: Bool = true, stagedInputs: Set<URL> = []) {
         workspace.pendingDrop = nil
         cancelVideoImport()
         inputURLs = selectedTool == .imageCompressor ? urls : Array(urls.prefix(1))
+        if resetsMedia { media.reset() }
+        // Adopt the staged inputs before computing the output destination, so
+        // a pasted image that just materialized into the temporary directory
+        // defaults to the durable Downloads folder instead of beside its PNG.
+        workspace.adoptStagedInputs(stagedInputs, among: inputURLs)
         inputImageSize = selectedTool == .imageCompressor
             ? inputURL.flatMap { MediaSupport.imageDisplaySize(at: $0) }
             : nil
@@ -1487,8 +1517,6 @@ struct MediaWorkspaceView: View {
         outputWasChosenManually = false
         applyMediaDefaults(for: inputURL, tool: selectedTool)
         localMessage = nil
-        if resetsMedia { media.reset() }
-        workspace.adoptStagedInputs(stagedInputs, among: inputURLs)
     }
 
     private func clearInput() {

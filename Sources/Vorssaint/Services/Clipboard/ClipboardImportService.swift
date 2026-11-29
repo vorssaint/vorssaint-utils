@@ -40,6 +40,13 @@ final class ClipboardImportService {
             return
         }
         fetchSnapshot { result in
+            // Release the snapshot's private board on every exit — including
+            // the availability guard below — so a shelf that closes during a
+            // large paste does not leave the named board registered.
+            let board: NSPasteboard?
+            if case let .compatible(b) = result { board = b } else { board = nil }
+            defer { board?.releaseGlobally() }
+
             // The shelf can be switched off or uninstalled while the
             // pasteboard provider prepares its data. Recheck the destination
             // before importing or surfacing an error for a shelf that closed.
@@ -49,9 +56,8 @@ final class ClipboardImportService {
                 return
             }
             switch result {
-            case let .compatible(board):
-                defer { board.releaseGlobally() }
-                let accepted = shelf.accept(pasteboard: board)
+            case let .compatible(b):
+                let accepted = shelf.accept(pasteboard: b)
                 completion(accepted ? .imported : .failed(.incompatible))
             case .empty:
                 completion(.failed(.empty))
@@ -82,10 +88,68 @@ final class ClipboardImportService {
         return (urls, stagedURLs)
     }
 
+    /// Resolves the providers delivered with the system Paste command into
+    /// ordered URLs, in copy order. A file provider keeps its file URL, an
+    /// image provider materializes to a PNG. The keyboard path uses this so
+    /// the gesture's own items are imported instead of re-reading the general
+    /// clipboard after it may have changed.
+    static func pasteInput(from providers: [NSItemProvider],
+                           completion: @escaping (urls: [URL], stagedURLs: Set<URL>) -> Void) {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var indexed: [(offset: Int, url: URL)] = []
+        var stagedURLs = Set<URL>()
+        for (offset, provider) in providers.enumerated() {
+            group.enter()
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let url: URL?
+                    if let itemURL = item as? URL {
+                        url = itemURL
+                    } else if let data = item as? Data {
+                        url = URL(dataRepresentation: data, relativeTo: nil)
+                    } else {
+                        url = nil
+                    }
+                    if let url {
+                        lock.lock()
+                        indexed.append((offset, url))
+                        lock.unlock()
+                    }
+                    group.leave()
+                }
+            } else if let imageType = provider.registeredTypeIdentifiers.first(where: { id in
+                UTType(id)?.conforms(to: .image) == true
+            }) {
+                provider.loadDataRepresentation(forTypeIdentifier: imageType) { data, _ in
+                    if let data, let url = materializedImageURL(from: data) {
+                        lock.lock()
+                        indexed.append((offset, url))
+                        stagedURLs.insert(url)
+                        lock.unlock()
+                    }
+                    group.leave()
+                }
+            } else {
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            completion(urls: indexed.sorted { $0.offset < $1.offset }.map(\.url),
+                       stagedURLs: stagedURLs)
+        }
+    }
+
     static func materializedImageURL(from pasteboard: NSPasteboard) -> URL? {
-        guard let image = NSImage(pasteboard: pasteboard) else { return nil }
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
+        guard let image = NSImage(pasteboard: pasteboard),
+              let tiff = image.tiffRepresentation else { return nil }
+        return materializedImageURL(from: tiff)
+    }
+
+    /// Writes image data into a temporary PNG, used both for a clipboard
+    /// snapshot and for the data supplied by a paste gesture provider.
+    static func materializedImageURL(from data: Data) -> URL? {
+        guard let rep = NSBitmapImageRep(data: data),
               let png = rep.representation(using: .png, properties: [:]) else { return nil }
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("VorssaintClipboard-\(UUID().uuidString).png", isDirectory: false)
