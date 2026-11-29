@@ -50,12 +50,14 @@ enum FeatureGroup: String, CaseIterable {
 struct AppFeatureMetadata {
     let group: FeatureGroup
     let symbol: String
+    /// An update leaves opt-in features uninstalled and lets the Features hub
+    /// install them. New features are opt-in on purpose, so the argument has
+    /// no default: every row states its install policy and a feature cannot
+    /// join an update by omission.
+    let optIn: Bool
     /// A glyph that follows a setting instead of a fixed name, such as the
     /// Super key's chosen symbol.
     var symbolFromSetting: (() -> String)?
-    /// An update leaves opt-in features uninstalled and lets the Features hub
-    /// install them. New features are opt-in on purpose.
-    var optIn = false
     /// Shown with a beta warning and kept out of presets.
     var beta = false
     /// Monitor alert keys whose reading belongs to this metric feature. Only a
@@ -134,106 +136,106 @@ extension AppFeature {
     /// adding a row here; no other table in this file has to learn about it.
     private static let metadataTable: [AppFeature: AppFeatureMetadata] = [
         // Windows and Dock
-        .switcher: AppFeatureMetadata(group: .windowsDock, symbol: "rectangle.on.rectangle"),
-        .dockPreview: AppFeatureMetadata(group: .windowsDock, symbol: "dock.rectangle"),
-        .dockClick: AppFeatureMetadata(group: .windowsDock, symbol: "dock.arrow.down.rectangle"),
-        .windowMaximizer: AppFeatureMetadata(group: .windowsDock, symbol: "arrow.up.left.and.arrow.down.right"),
-        .windowLayout: AppFeatureMetadata(group: .windowsDock, symbol: "rectangle.3.group"),
-        .autoQuit: AppFeatureMetadata(group: .windowsDock, symbol: "xmark.rectangle"),
+        .switcher: AppFeatureMetadata(group: .windowsDock, symbol: "rectangle.on.rectangle", optIn: false),
+        .dockPreview: AppFeatureMetadata(group: .windowsDock, symbol: "dock.rectangle", optIn: false),
+        .dockClick: AppFeatureMetadata(group: .windowsDock, symbol: "dock.arrow.down.rectangle", optIn: false),
+        .windowMaximizer: AppFeatureMetadata(group: .windowsDock, symbol: "arrow.up.left.and.arrow.down.right", optIn: false),
+        .windowLayout: AppFeatureMetadata(group: .windowsDock, symbol: "rectangle.3.group", optIn: false),
+        .autoQuit: AppFeatureMetadata(group: .windowsDock, symbol: "xmark.rectangle", optIn: false),
         .spacesOrder: AppFeatureMetadata(group: .windowsDock, symbol: "rectangle.split.3x1", optIn: true),
         // Mouse and keyboard
-        .scrollInverter: AppFeatureMetadata(group: .mouseKeyboard, symbol: "arrow.up.arrow.down"),
+        .scrollInverter: AppFeatureMetadata(group: .mouseKeyboard, symbol: "arrow.up.arrow.down", optIn: false),
         .scrollHorizontal: AppFeatureMetadata(group: .mouseKeyboard, symbol: "arrow.triangle.swap", optIn: true),
         .scrollZoom: AppFeatureMetadata(group: .mouseKeyboard, symbol: "plus.magnifyingglass", optIn: true),
         .focusFollowsMouse: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.and.square.on.square.dashed", optIn: true),
-        .smoothScroll: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.motionlines"),
+        .smoothScroll: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.motionlines", optIn: false),
         .linearScroll: AppFeatureMetadata(group: .mouseKeyboard, symbol: "arrow.up.and.down.text.horizontal", optIn: true),
         .scrollSpeed: AppFeatureMetadata(group: .mouseKeyboard, symbol: "gauge.with.dots.needle.67percent", optIn: true),
-        .mouseAcceleration: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.rays"),
-        .mouseNavigation: AppFeatureMetadata(group: .mouseKeyboard, symbol: "arrow.left.arrow.right"),
-        .mouseButtonShortcuts: AppFeatureMetadata(group: .mouseKeyboard, symbol: "button.programmable"),
-        .middleClick: AppFeatureMetadata(group: .mouseKeyboard, symbol: "hand.tap"),
-        .keyboardDebounce: AppFeatureMetadata(group: .mouseKeyboard, symbol: "keyboard"),
-        .textSnippets: AppFeatureMetadata(group: .mouseKeyboard, symbol: "text.append"),
+        .mouseAcceleration: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.rays", optIn: false),
+        .mouseNavigation: AppFeatureMetadata(group: .mouseKeyboard, symbol: "arrow.left.arrow.right", optIn: false),
+        .mouseButtonShortcuts: AppFeatureMetadata(group: .mouseKeyboard, symbol: "button.programmable", optIn: false),
+        .middleClick: AppFeatureMetadata(group: .mouseKeyboard, symbol: "hand.tap", optIn: false),
+        .keyboardDebounce: AppFeatureMetadata(group: .mouseKeyboard, symbol: "keyboard", optIn: false),
+        .textSnippets: AppFeatureMetadata(group: .mouseKeyboard, symbol: "text.append", optIn: false),
         .superKey: AppFeatureMetadata(
-            group: .mouseKeyboard, symbol: "",
+            group: .mouseKeyboard, symbol: "", optIn: false,
             symbolFromSetting: {
                 SuperKeySource.sanitized(
                     UserDefaults.standard.string(forKey: DefaultsKey.superKeySource)
                 ).systemImage
             }),
-        .quitWindowProtection: AppFeatureMetadata(group: .mouseKeyboard, symbol: "shield.lefthalf.filled"),
-        .mouseClickDebounce: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.click"),
+        .quitWindowProtection: AppFeatureMetadata(group: .mouseKeyboard, symbol: "shield.lefthalf.filled", optIn: false),
+        .mouseClickDebounce: AppFeatureMetadata(group: .mouseKeyboard, symbol: "cursorarrow.click", optIn: false),
         // Clipboard and files
-        .clipboardHistory: AppFeatureMetadata(group: .clipboardFiles, symbol: "doc.on.clipboard"),
-        .pastePlain: AppFeatureMetadata(group: .clipboardFiles, symbol: "doc.plaintext"),
-        .finderCutPaste: AppFeatureMetadata(group: .clipboardFiles, symbol: "scissors"),
-        .finderRename: AppFeatureMetadata(group: .clipboardFiles, symbol: "pencil"),
-        .shelf: AppFeatureMetadata(group: .clipboardFiles, symbol: "tray.full"),
-        .urlCleaner: AppFeatureMetadata(group: .clipboardFiles, symbol: "link"),
+        .clipboardHistory: AppFeatureMetadata(group: .clipboardFiles, symbol: "doc.on.clipboard", optIn: false),
+        .pastePlain: AppFeatureMetadata(group: .clipboardFiles, symbol: "doc.plaintext", optIn: false),
+        .finderCutPaste: AppFeatureMetadata(group: .clipboardFiles, symbol: "scissors", optIn: false),
+        .finderRename: AppFeatureMetadata(group: .clipboardFiles, symbol: "pencil", optIn: false),
+        .shelf: AppFeatureMetadata(group: .clipboardFiles, symbol: "tray.full", optIn: false),
+        .urlCleaner: AppFeatureMetadata(group: .clipboardFiles, symbol: "link", optIn: false),
         .diskImageInstaller: AppFeatureMetadata(group: .clipboardFiles, symbol: "externaldrive.badge.plus", optIn: true),
         // Sound
-        .mixer: AppFeatureMetadata(group: .sound, symbol: "speaker.wave.2"),
-        .soundOutputSwitcher: AppFeatureMetadata(group: .sound, symbol: "hifispeaker"),
+        .mixer: AppFeatureMetadata(group: .sound, symbol: "speaker.wave.2", optIn: false),
+        .soundOutputSwitcher: AppFeatureMetadata(group: .sound, symbol: "hifispeaker", optIn: false),
         .audioPriority: AppFeatureMetadata(group: .sound, symbol: "list.number", optIn: true),
-        .micMute: AppFeatureMetadata(group: .sound, symbol: "mic.slash"),
-        .musicBlock: AppFeatureMetadata(group: .sound, symbol: "music.note"),
+        .micMute: AppFeatureMetadata(group: .sound, symbol: "mic.slash", optIn: false),
+        .musicBlock: AppFeatureMetadata(group: .sound, symbol: "music.note", optIn: false),
         // Energy and display
-        .keepAwake: AppFeatureMetadata(group: .energyDisplay, symbol: "moon.zzz.fill"),
-        .brightness: AppFeatureMetadata(group: .energyDisplay, symbol: "display.2"),
-        .extraBrightness: AppFeatureMetadata(group: .energyDisplay, symbol: "sun.max.fill"),
-        .bluetoothSleep: AppFeatureMetadata(group: .energyDisplay, symbol: "wave.3.right.circle"),
+        .keepAwake: AppFeatureMetadata(group: .energyDisplay, symbol: "moon.zzz.fill", optIn: false),
+        .brightness: AppFeatureMetadata(group: .energyDisplay, symbol: "display.2", optIn: false),
+        .extraBrightness: AppFeatureMetadata(group: .energyDisplay, symbol: "sun.max.fill", optIn: false),
+        .bluetoothSleep: AppFeatureMetadata(group: .energyDisplay, symbol: "wave.3.right.circle", optIn: false),
         // Tools
-        .quickLauncher: AppFeatureMetadata(group: .tools, symbol: "wand.and.rays"),
-        .quickToggles: AppFeatureMetadata(group: .tools, symbol: "togglepower"),
+        .quickLauncher: AppFeatureMetadata(group: .tools, symbol: "wand.and.rays", optIn: false),
+        .quickToggles: AppFeatureMetadata(group: .tools, symbol: "togglepower", optIn: false),
         .quitApps: AppFeatureMetadata(group: .tools, symbol: "xmark.app", optIn: true),
-        .colorPicker: AppFeatureMetadata(group: .tools, symbol: "eyedropper"),
-        .screenOCR: AppFeatureMetadata(group: .tools, symbol: "text.viewfinder"),
-        .cleaningMode: AppFeatureMetadata(group: .tools, symbol: "bubbles.and.sparkles"),
-        .mediaTools: AppFeatureMetadata(group: .tools, symbol: "photo.on.rectangle.angled"),
-        .cleaner: AppFeatureMetadata(group: .tools, symbol: "sparkles"),
-        .uninstaller: AppFeatureMetadata(group: .tools, symbol: "trash"),
-        .homebrew: AppFeatureMetadata(group: .tools, symbol: "shippingbox"),
-        .appUpdates: AppFeatureMetadata(group: .tools, symbol: "arrow.down.app"),
-        .screenshot: AppFeatureMetadata(group: .tools, symbol: "camera.viewfinder"),
-        .cameraPreview: AppFeatureMetadata(group: .tools, symbol: "web.camera"),
-        .radialMenu: AppFeatureMetadata(group: .tools, symbol: "circle.grid.cross"),
-        .scratchpad: AppFeatureMetadata(group: .tools, symbol: "note.text"),
-        .commandBar: AppFeatureMetadata(group: .tools, symbol: "command"),
-        .screenRecorder: AppFeatureMetadata(group: .tools, symbol: "record.circle"),
+        .colorPicker: AppFeatureMetadata(group: .tools, symbol: "eyedropper", optIn: false),
+        .screenOCR: AppFeatureMetadata(group: .tools, symbol: "text.viewfinder", optIn: false),
+        .cleaningMode: AppFeatureMetadata(group: .tools, symbol: "bubbles.and.sparkles", optIn: false),
+        .mediaTools: AppFeatureMetadata(group: .tools, symbol: "photo.on.rectangle.angled", optIn: false),
+        .cleaner: AppFeatureMetadata(group: .tools, symbol: "sparkles", optIn: false),
+        .uninstaller: AppFeatureMetadata(group: .tools, symbol: "trash", optIn: false),
+        .homebrew: AppFeatureMetadata(group: .tools, symbol: "shippingbox", optIn: false),
+        .appUpdates: AppFeatureMetadata(group: .tools, symbol: "arrow.down.app", optIn: false),
+        .screenshot: AppFeatureMetadata(group: .tools, symbol: "camera.viewfinder", optIn: false),
+        .cameraPreview: AppFeatureMetadata(group: .tools, symbol: "web.camera", optIn: false),
+        .radialMenu: AppFeatureMetadata(group: .tools, symbol: "circle.grid.cross", optIn: false),
+        .scratchpad: AppFeatureMetadata(group: .tools, symbol: "note.text", optIn: false),
+        .commandBar: AppFeatureMetadata(group: .tools, symbol: "command", optIn: false),
+        .screenRecorder: AppFeatureMetadata(group: .tools, symbol: "record.circle", optIn: false),
         .wallpaper: AppFeatureMetadata(group: .tools, symbol: "photo.on.rectangle", optIn: true),
         .killProcess: AppFeatureMetadata(group: .tools, symbol: "xmark.octagon", optIn: true, beta: true),
         .portManager: AppFeatureMetadata(group: .tools, symbol: "network", optIn: true),
         // Dynamic Island, then its extensions
-        .notch: AppFeatureMetadata(group: .dynamicIsland, symbol: "macbook"),
-        .notchCalendar: AppFeatureMetadata(group: .dynamicIsland, symbol: "calendar"),
-        .notchNotifications: AppFeatureMetadata(group: .dynamicIsland, symbol: "bell"),
-        .notchGestures: AppFeatureMetadata(group: .dynamicIsland, symbol: "hand.draw"),
-        .notchTimer: AppFeatureMetadata(group: .dynamicIsland, symbol: "timer"),
-        .notchAccessories: AppFeatureMetadata(group: .dynamicIsland, symbol: "battery.25percent"),
-        .notchLyrics: AppFeatureMetadata(group: .dynamicIsland, symbol: "quote.bubble"),
-        .notchQueue: AppFeatureMetadata(group: .dynamicIsland, symbol: "list.bullet"),
-        .notchLiveEqualizer: AppFeatureMetadata(group: .dynamicIsland, symbol: "waveform"),
-        .notchDownloads: AppFeatureMetadata(group: .dynamicIsland, symbol: "arrow.down.circle"),
-        .notchAgents: AppFeatureMetadata(group: .dynamicIsland, symbol: "sparkles"),
-        .notchWatch: AppFeatureMetadata(group: .dynamicIsland, symbol: "eye"),
+        .notch: AppFeatureMetadata(group: .dynamicIsland, symbol: "macbook", optIn: false),
+        .notchCalendar: AppFeatureMetadata(group: .dynamicIsland, symbol: "calendar", optIn: false),
+        .notchNotifications: AppFeatureMetadata(group: .dynamicIsland, symbol: "bell", optIn: false),
+        .notchGestures: AppFeatureMetadata(group: .dynamicIsland, symbol: "hand.draw", optIn: false),
+        .notchTimer: AppFeatureMetadata(group: .dynamicIsland, symbol: "timer", optIn: false),
+        .notchAccessories: AppFeatureMetadata(group: .dynamicIsland, symbol: "battery.25percent", optIn: false),
+        .notchLyrics: AppFeatureMetadata(group: .dynamicIsland, symbol: "quote.bubble", optIn: false),
+        .notchQueue: AppFeatureMetadata(group: .dynamicIsland, symbol: "list.bullet", optIn: false),
+        .notchLiveEqualizer: AppFeatureMetadata(group: .dynamicIsland, symbol: "waveform", optIn: false),
+        .notchDownloads: AppFeatureMetadata(group: .dynamicIsland, symbol: "arrow.down.circle", optIn: false),
+        .notchAgents: AppFeatureMetadata(group: .dynamicIsland, symbol: "sparkles", optIn: false),
+        .notchWatch: AppFeatureMetadata(group: .dynamicIsland, symbol: "eye", optIn: false),
         .notchMascot: AppFeatureMetadata(group: .dynamicIsland, symbol: "face.smiling", optIn: true),
         // System monitor
-        .monitorCPU: AppFeatureMetadata(group: .monitor, symbol: "cpu", monitorAlertKeys: [
+        .monitorCPU: AppFeatureMetadata(group: .monitor, symbol: "cpu", optIn: false, monitorAlertKeys: [
             DefaultsKey.monitorAlertCPU, DefaultsKey.monitorAlertCPUTemperature,
         ]),
-        .monitorGPU: AppFeatureMetadata(group: .monitor, symbol: "rectangle.connected.to.line.below"),
-        .monitorMemory: AppFeatureMetadata(group: .monitor, symbol: "memorychip", monitorAlertKeys: [
+        .monitorGPU: AppFeatureMetadata(group: .monitor, symbol: "rectangle.connected.to.line.below", optIn: false),
+        .monitorMemory: AppFeatureMetadata(group: .monitor, symbol: "memorychip", optIn: false, monitorAlertKeys: [
             DefaultsKey.monitorAlertMemory,
         ]),
-        .monitorNetwork: AppFeatureMetadata(group: .monitor, symbol: "network"),
-        .monitorDisk: AppFeatureMetadata(group: .monitor, symbol: "internaldrive", monitorAlertKeys: [
+        .monitorNetwork: AppFeatureMetadata(group: .monitor, symbol: "network", optIn: false),
+        .monitorDisk: AppFeatureMetadata(group: .monitor, symbol: "internaldrive", optIn: false, monitorAlertKeys: [
             DefaultsKey.monitorAlertDisk,
         ]),
-        .monitorPower: AppFeatureMetadata(group: .monitor, symbol: "bolt.fill", monitorAlertKeys: [
+        .monitorPower: AppFeatureMetadata(group: .monitor, symbol: "bolt.fill", optIn: false, monitorAlertKeys: [
             DefaultsKey.monitorAlertBatteryTemperature, DefaultsKey.monitorAlertBattery,
         ]),
-        .connectedDevices: AppFeatureMetadata(group: .monitor, symbol: "cable.connector"),
+        .connectedDevices: AppFeatureMetadata(group: .monitor, symbol: "cable.connector", optIn: false),
         .fanControl: AppFeatureMetadata(group: .monitor, symbol: "fanblades.fill", optIn: true, beta: true),
     ]
 
