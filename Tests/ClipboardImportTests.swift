@@ -211,7 +211,9 @@ enum ClipboardImportTests {
                "an empty clipboard reports empty to the caller")
 
         reset()
-        pasteboard.writeObjects([unknown])
+        let incompatible = NSPasteboardItem()
+        incompatible.setData(Data([1]), forType: NSPasteboard.PasteboardType("com.example.mystery"))
+        pasteboard.writeObjects([incompatible])
         outcome = nil
         ClipboardImportService.shared.pasteIntoCurrentShelf { outcome = $0 }
         pump { outcome != nil }
@@ -264,25 +266,24 @@ enum ClipboardImportTests {
             return item
         }
 
+        reset()
         let fileURL = URL(fileURLWithPath: "/tmp/a.jpg")
-        let files = NSPasteboard.withUniqueName()
-        files.writeObjects([fileURL as NSURL])
-        let filesResult = ClipboardImportService.pasteInput(from: files)
+        pasteboard.writeObjects([fileURL as NSURL])
+        let filesResult = ClipboardImportService.pasteInput(from: pasteboard)
         suite.expect(filesResult.urls.map(\.path) == [fileURL.path] && filesResult.stagedURLs.isEmpty,
                "a file item keeps its file representation and stages nothing")
-        files.releaseGlobally()
 
         if let imageA = imageItem(), let imageB = imageItem() {
-            let mixed = NSPasteboard.withUniqueName()
-            let mixedWriters: [NSPasteboardWriting] = [fileURL as NSURL, imageA, imageB]
-            mixed.writeObjects(mixedWriters)
-            let mixedResult = ClipboardImportService.pasteInput(from: mixed)
+            reset()
+            let mixedFileURL = URL(fileURLWithPath: "/tmp/b.jpg")
+            let mixedWriters: [NSPasteboardWriting] = [mixedFileURL as NSURL, imageA, imageB]
+            pasteboard.writeObjects(mixedWriters)
+            let mixedResult = ClipboardImportService.pasteInput(from: pasteboard)
             suite.expect(mixedResult.urls.count == 3
-                   && mixedResult.urls.first?.path == fileURL.path
+                   && mixedResult.urls.first?.path == mixedFileURL.path
                    && mixedResult.stagedURLs.count == 2,
                    "a mixed batch keeps the file first and materializes both raw images")
             for url in mixedResult.stagedURLs { try? FileManager.default.removeItem(at: url) }
-            mixed.releaseGlobally()
         } else {
             suite.expect(false, "test images could not be rendered")
         }
