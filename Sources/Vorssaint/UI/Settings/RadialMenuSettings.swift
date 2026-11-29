@@ -852,7 +852,6 @@ private struct RadialItemEditor: View {
                     Text(text.kindURL).tag(RadialMenuItem.Kind.url)
                     Text(text.kindShortcut).tag(RadialMenuItem.Kind.shortcut)
                     Text(text.kindAppleShortcut).tag(RadialMenuItem.Kind.appleShortcut)
-                    Text(text.kindScript).tag(RadialMenuItem.Kind.script)
                     if !availableTools.isEmpty {
                         Text(text.kindTool).tag(RadialMenuItem.Kind.tool)
                     }
@@ -894,12 +893,6 @@ private struct RadialItemEditor: View {
                 Text(text.appleShortcutsEmpty)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            }
-            if item.kind == .script {
-                Text(text.scriptCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             if item.kind == .submenu {
                 Text(text.submenuCaption)
@@ -976,15 +969,11 @@ private struct RadialItemEditor: View {
         switch item.kind {
         case .app:
             LabeledContent(text.kindApp) {
-                Button(chooseTitle) { choose(.app) }
+                Button(chooseTitle) { choose(applications: true) }
             }
         case .file:
             LabeledContent(text.kindFile) {
-                Button(chooseTitle) { choose(.file) }
-            }
-        case .script:
-            LabeledContent(text.kindScript) {
-                Button(chooseTitle) { choose(.script) }
+                Button(chooseTitle) { choose(applications: false) }
             }
         case .url:
             VStack(alignment: .leading, spacing: 6) {
@@ -1115,13 +1104,12 @@ private struct RadialItemEditor: View {
         return RadialMenuIconStore.fileName(for: item.payload)
     }
 
-    private func choose(_ kind: RadialMenuItem.Kind) {
+    private func choose(applications: Bool) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseFiles = true
-        // A script is a file, never a folder; a file slice opens either.
-        panel.canChooseDirectories = kind == .file
-        if kind == .app {
+        panel.canChooseDirectories = !applications
+        if applications {
             panel.allowedContentTypes = [.applicationBundle]
             panel.directoryURL = URL(fileURLWithPath: "/Applications")
         }

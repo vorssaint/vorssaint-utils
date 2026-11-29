@@ -27,7 +27,6 @@ struct RadialMenuFeatureStrings {
     let kindURL: String
     let kindShortcut: String
     let kindAppleShortcut: String
-    let kindScript: String
     let kindTool: String
     let kindMedia: String
     let kindSubmenu: String
@@ -111,7 +110,6 @@ struct RadialMenuFeatureStrings {
     let appleShortcutLabel: String
     let appleShortcutsEmpty: String
     let appleShortcutMissing: String
-    let scriptCaption: String
 }
 
 extension FeatureStrings {
@@ -161,7 +159,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Open a link",
         kindShortcut: "Press a shortcut",
         kindAppleShortcut: "Run from Shortcuts",
-        kindScript: "Run a script",
         kindTool: "Vorssaint tool",
         kindMedia: "Media control",
         kindSubmenu: "Submenu",
@@ -244,8 +241,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Picking a profile here only edits it. Give this one a shortcut, a mouse button or the four-finger tap below to open it.",
         appleShortcutLabel: "Shortcut",
         appleShortcutsEmpty: "No shortcuts found. Create one in the Shortcuts app.",
-        appleShortcutMissing: "Shortcut not found",
-        scriptCaption: "Runs this executable file with no input. Its output is not shown, and a beep means it failed."
+        appleShortcutMissing: "Shortcut not found"
     )
 
     static let ptBR = RadialMenuFeatureStrings(
@@ -272,7 +268,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Abrir um link",
         kindShortcut: "Pressionar um atalho",
         kindAppleShortcut: "Executar do app Atalhos",
-        kindScript: "Executar um script",
         kindTool: "Ferramenta do Vorssaint",
         kindMedia: "Controle de mídia",
         kindSubmenu: "Submenu",
@@ -355,8 +350,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Escolher um perfil aqui serve só para editá-lo. Para abrir este perfil, dê a ele um atalho, um botão do mouse ou o toque de quatro dedos abaixo.",
         appleShortcutLabel: "Atalho",
         appleShortcutsEmpty: "Nenhum atalho encontrado. Crie um no app Atalhos.",
-        appleShortcutMissing: "Atalho não encontrado",
-        scriptCaption: "Executa este arquivo executável sem entrada. A saída não é exibida, e um bipe indica que ele falhou."
+        appleShortcutMissing: "Atalho não encontrado"
     )
 
     static let tr = RadialMenuFeatureStrings(
@@ -383,7 +377,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Bağlantı aç",
         kindShortcut: "Kısayola bas",
         kindAppleShortcut: "Kestirmeler’den çalıştır",
-        kindScript: "Betik çalıştır",
         kindTool: "Vorssaint aracı",
         kindMedia: "Ortam denetimi",
         kindSubmenu: "Alt menü",
@@ -466,8 +459,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Burada bir profil seçmek yalnızca onu düzenlemenizi sağlar. Açmak için bu profile aşağıdan bir kısayol, bir fare düğmesi veya dört parmakla dokunma verin.",
         appleShortcutLabel: "Kestirme",
         appleShortcutsEmpty: "Kestirme bulunamadı. Kestirmeler uygulamasında bir tane oluşturun.",
-        appleShortcutMissing: "Kestirme bulunamadı",
-        scriptCaption: "Bu çalıştırılabilir dosyayı girdi olmadan çalıştırır. Çıktısı gösterilmez, bip sesi başarısız olduğu anlamına gelir."
+        appleShortcutMissing: "Kestirme bulunamadı"
     )
 
     static let ru = RadialMenuFeatureStrings(
@@ -494,7 +486,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Открыть ссылку",
         kindShortcut: "Нажать сочетание клавиш",
         kindAppleShortcut: "Запустить из «Быстрых команд»",
-        kindScript: "Запустить скрипт",
         kindTool: "Инструмент Vorssaint",
         kindMedia: "Управление медиа",
         kindSubmenu: "Подменю",
@@ -577,8 +568,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Выбор профиля здесь только открывает его для правки. Чтобы этот профиль открывался, задайте ему ниже сочетание клавиш, кнопку мыши или касание четырьмя пальцами.",
         appleShortcutLabel: "Быстрая команда",
         appleShortcutsEmpty: "Быстрые команды не найдены. Создайте команду в приложении «Быстрые команды».",
-        appleShortcutMissing: "Быстрая команда не найдена",
-        scriptCaption: "Запускает этот исполняемый файл без входных данных. Вывод не показывается, а звуковой сигнал означает ошибку."
+        appleShortcutMissing: "Быстрая команда не найдена"
     )
 
     static let es = RadialMenuFeatureStrings(
@@ -605,7 +595,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Abrir un enlace",
         kindShortcut: "Pulsar un atajo",
         kindAppleShortcut: "Ejecutar desde Atajos",
-        kindScript: "Ejecutar un script",
         kindTool: "Herramienta de Vorssaint",
         kindMedia: "Control multimedia",
         kindSubmenu: "Submenú",
@@ -688,8 +677,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Elegir un perfil aquí solo sirve para editarlo. Dale a este un atajo, un botón del ratón o el toque de cuatro dedos de abajo para abrirlo.",
         appleShortcutLabel: "Atajo",
         appleShortcutsEmpty: "No se encontraron atajos. Crea uno en la app Atajos.",
-        appleShortcutMissing: "Atajo no encontrado",
-        scriptCaption: "Ejecuta este archivo ejecutable sin entrada. Su salida no se muestra, y un pitido indica que falló."
+        appleShortcutMissing: "Atajo no encontrado"
     )
 
     static let sk = RadialMenuFeatureStrings(
@@ -716,7 +704,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Otvoriť odkaz",
         kindShortcut: "Stlačiť skratku",
         kindAppleShortcut: "Spustiť zo Skratiek",
-        kindScript: "Spustiť skript",
         kindTool: "Nástroj Vorssaint",
         kindMedia: "Ovládanie médií",
         kindSubmenu: "Podmenu",
@@ -799,8 +786,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Tu iba vyberáte profil, ktorý upravujete. Aby sa tento profil otváral, priraďte mu nižšie skratku, tlačidlo myši alebo ťuknutie štyrmi prstami.",
         appleShortcutLabel: "Skratka",
         appleShortcutsEmpty: "Nenašli sa žiadne skratky. Vytvorte si nejakú v apke Skratky.",
-        appleShortcutMissing: "Skratka sa nenašla",
-        scriptCaption: "Spustí tento spustiteľný súbor bez vstupu. Výstup sa nezobrazí a pípnutie znamená chybu."
+        appleShortcutMissing: "Skratka sa nenašla"
     )
 
     static let de = RadialMenuFeatureStrings(
@@ -827,7 +813,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Link öffnen",
         kindShortcut: "Kurzbefehl drücken",
         kindAppleShortcut: "Über Kurzbefehle ausführen",
-        kindScript: "Skript ausführen",
         kindTool: "Vorssaint-Werkzeug",
         kindMedia: "Mediensteuerung",
         kindSubmenu: "Untermenü",
@@ -910,8 +895,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Hier wählst du nur das Profil aus, das du bearbeitest. Damit es sich öffnet, gib ihm unten einen Kurzbefehl, eine Maustaste oder das Vier-Finger-Tippen.",
         appleShortcutLabel: "Kurzbefehl",
         appleShortcutsEmpty: "Keine Kurzbefehle gefunden. Erstellen Sie einen in der App „Kurzbefehle“.",
-        appleShortcutMissing: "Kurzbefehl nicht gefunden",
-        scriptCaption: "Führt diese ausführbare Datei ohne Eingabe aus. Die Ausgabe wird nicht angezeigt, und ein Signalton bedeutet einen Fehler."
+        appleShortcutMissing: "Kurzbefehl nicht gefunden"
     )
 
     static let fr = RadialMenuFeatureStrings(
@@ -938,7 +922,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Ouvrir un lien",
         kindShortcut: "Appuyer sur un raccourci",
         kindAppleShortcut: "Exécuter depuis Raccourcis",
-        kindScript: "Exécuter un script",
         kindTool: "Outil Vorssaint",
         kindMedia: "Contrôle multimédia",
         kindSubmenu: "Sous-menu",
@@ -1021,8 +1004,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Choisir un profil ici sert seulement à le modifier. Donnez à celui-ci un raccourci, un bouton de la souris ou le toucher à quatre doigts ci-dessous pour l’ouvrir.",
         appleShortcutLabel: "Raccourci",
         appleShortcutsEmpty: "Aucun raccourci trouvé. Créez-en un dans l’app Raccourcis.",
-        appleShortcutMissing: "Raccourci introuvable",
-        scriptCaption: "Exécute ce fichier exécutable sans entrée. Sa sortie n’est pas affichée, et un bip signale un échec."
+        appleShortcutMissing: "Raccourci introuvable"
     )
 
     static let it = RadialMenuFeatureStrings(
@@ -1049,7 +1031,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Apri un link",
         kindShortcut: "Premi un’abbreviazione",
         kindAppleShortcut: "Esegui da Comandi Rapidi",
-        kindScript: "Esegui uno script",
         kindTool: "Strumento Vorssaint",
         kindMedia: "Controllo multimediale",
         kindSubmenu: "Sottomenu",
@@ -1132,8 +1113,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Scegliere un profilo qui serve solo a modificarlo. Assegna a questo un’abbreviazione, un pulsante del mouse o il tocco a quattro dita qui sotto per aprirlo.",
         appleShortcutLabel: "Comando rapido",
         appleShortcutsEmpty: "Nessun comando rapido trovato. Creane uno nell’app Comandi Rapidi.",
-        appleShortcutMissing: "Comando rapido non trovato",
-        scriptCaption: "Esegue questo file eseguibile senza input. L’output non viene mostrato e un segnale acustico indica un errore."
+        appleShortcutMissing: "Comando rapido non trovato"
     )
 
     static let ja = RadialMenuFeatureStrings(
@@ -1160,7 +1140,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "リンクを開く",
         kindShortcut: "ショートカットを押す",
         kindAppleShortcut: "ショートカットAppから実行",
-        kindScript: "スクリプトを実行",
         kindTool: "Vorssaintのツール",
         kindMedia: "メディアコントロール",
         kindSubmenu: "サブメニュー",
@@ -1243,8 +1222,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "ここでプロファイルを選んでも編集するだけです。このプロファイルを開くには、下でショートカット、マウスボタン、または4本指のタップを設定してください。",
         appleShortcutLabel: "ショートカット",
         appleShortcutsEmpty: "ショートカットが見つかりません。ショートカットAppで作成してください。",
-        appleShortcutMissing: "ショートカットが見つかりません",
-        scriptCaption: "この実行可能ファイルを入力なしで実行します。出力は表示されず、失敗した場合はビープ音が鳴ります。"
+        appleShortcutMissing: "ショートカットが見つかりません"
     )
 
     static let ko = RadialMenuFeatureStrings(
@@ -1271,7 +1249,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "링크 열기",
         kindShortcut: "단축키 누르기",
         kindAppleShortcut: "단축어에서 실행",
-        kindScript: "스크립트 실행",
         kindTool: "Vorssaint 도구",
         kindMedia: "미디어 제어",
         kindSubmenu: "하위 메뉴",
@@ -1354,8 +1331,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "여기서 프로필을 고르면 편집만 됩니다. 이 프로필을 열려면 아래에서 단축키, 마우스 버튼 또는 네 손가락 탭을 지정하세요.",
         appleShortcutLabel: "단축어",
         appleShortcutsEmpty: "단축어가 없습니다. 단축어 앱에서 만들어 보세요.",
-        appleShortcutMissing: "단축어를 찾을 수 없음",
-        scriptCaption: "이 실행 파일을 입력 없이 실행합니다. 출력은 표시되지 않으며, 실패하면 경고음이 울립니다."
+        appleShortcutMissing: "단축어를 찾을 수 없음"
     )
 
     static let zhHans = RadialMenuFeatureStrings(
@@ -1382,7 +1358,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "打开链接",
         kindShortcut: "按下快捷键",
         kindAppleShortcut: "从快捷指令运行",
-        kindScript: "运行脚本",
         kindTool: "Vorssaint 工具",
         kindMedia: "媒体控制",
         kindSubmenu: "子菜单",
@@ -1465,8 +1440,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "在这里选择配置只是为了编辑它。要打开这个配置，请在下方为它设置快捷键、鼠标按钮或四指轻点。",
         appleShortcutLabel: "快捷指令",
         appleShortcutsEmpty: "未找到快捷指令。请在“快捷指令”App 中创建。",
-        appleShortcutMissing: "未找到快捷指令",
-        scriptCaption: "不带输入运行此可执行文件。不会显示输出，发出提示音表示运行失败。"
+        appleShortcutMissing: "未找到快捷指令"
     )
 
     static let zhTW = RadialMenuFeatureStrings(
@@ -1493,7 +1467,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "打開連結",
         kindShortcut: "按下快速鍵",
         kindAppleShortcut: "從捷徑執行",
-        kindScript: "執行腳本",
         kindTool: "Vorssaint 工具",
         kindMedia: "媒體控制",
         kindSubmenu: "子選單",
@@ -1576,8 +1549,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "在這裡選擇設定檔只是為了編輯它。若要打開這個設定檔，請在下方為它設定快速鍵、滑鼠按鈕或四指輕點。",
         appleShortcutLabel: "捷徑",
         appleShortcutsEmpty: "找不到捷徑。請在「捷徑」App 中製作。",
-        appleShortcutMissing: "找不到捷徑",
-        scriptCaption: "不帶輸入執行此可執行檔案。不會顯示輸出，發出提示聲表示執行失敗。"
+        appleShortcutMissing: "找不到捷徑"
     )
 
     static let zhHK = RadialMenuFeatureStrings(
@@ -1604,7 +1576,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "打開連結",
         kindShortcut: "按下快速鍵",
         kindAppleShortcut: "從捷徑執行",
-        kindScript: "執行腳本",
         kindTool: "Vorssaint 工具",
         kindMedia: "媒體控制",
         kindSubmenu: "子選單",
@@ -1687,8 +1658,7 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "在這裡選擇設定檔只是為了編輯它。若要打開這個設定檔，請在下方為它設定快捷鍵、滑鼠按鈕或四指輕點。",
         appleShortcutLabel: "捷徑",
         appleShortcutsEmpty: "找不到捷徑。請在「捷徑」App 中製作。",
-        appleShortcutMissing: "找不到捷徑",
-        scriptCaption: "不帶輸入執行此可執行檔案。不會顯示輸出，發出提示聲表示執行失敗。"
+        appleShortcutMissing: "找不到捷徑"
     )
     static let uk = RadialMenuFeatureStrings(
         pageTitle: "Радіальне меню",
@@ -1714,7 +1684,6 @@ extension RadialMenuFeatureStrings {
         kindURL: "Відкрити посилання",
         kindShortcut: "Натисніть клавіатурне скорочення",
         kindAppleShortcut: "Запустити зі «Швидких команд»",
-        kindScript: "Запустити скрипт",
         kindTool: "Інструмент Vorssaint",
         kindMedia: "Керування медіа",
         kindSubmenu: "Підменю",
@@ -1797,7 +1766,6 @@ extension RadialMenuFeatureStrings {
         profileNoTrigger: "Вибір профілю тут лише відкриває його для редагування. Щоб цей профіль відкривався, задайте йому нижче клавіатурне скорочення, кнопку миші або дотик чотирма пальцями.",
         appleShortcutLabel: "Швидка команда",
         appleShortcutsEmpty: "Швидких команд не знайдено. Створіть команду в програмі «Швидкі команди».",
-        appleShortcutMissing: "Швидку команду не знайдено",
-        scriptCaption: "Запускає цей виконуваний файл без вхідних даних. Вивід не показується, а звуковий сигнал означає помилку."
+        appleShortcutMissing: "Швидку команду не знайдено"
     )
 }

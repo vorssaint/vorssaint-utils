@@ -755,16 +755,11 @@ final class RadialMenuService: ObservableObject {
                 postWhenModifiersReleased(attempt: 0) { Self.postShortcut(shortcut) }
             }
         case .appleShortcut:
-            // Shortcuts and scripts get the same beat as the tools, so the
-            // wheel is gone before they show, type or capture anything.
+            // A shortcut gets the same beat as the tools, so the wheel is
+            // gone before it shows, types or captures anything.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 Shell.runInBackground(RadialMenuSupport.shortcutsToolPath, ["run", item.payload],
                                       timeout: RadialMenuSupport.appleShortcutTimeout)
-            }
-        case .script:
-            let path = (item.payload as NSString).expandingTildeInPath
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                Shell.runInBackground(path, [])
             }
         case .media:
             if let key = item.mediaKey {

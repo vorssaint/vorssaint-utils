@@ -226,13 +226,13 @@ enum RadialMenuProfilePreset: String, CaseIterable, Identifiable {
     }
 }
 
-/// One action on the wheel. `payload` carries the target: an app, file or
-/// script path, a link, tool, media or window-layout identifier, a shortcut
-/// storage value, or the identifier of a shortcut from the Shortcuts app.
-/// Submenus keep their actions in `children`.
+/// One action on the wheel. `payload` carries the target: an app or file path,
+/// a link, tool, media or window-layout identifier, a shortcut storage value,
+/// or the identifier of a shortcut from the Shortcuts app. Submenus keep their
+/// actions in `children`.
 struct RadialMenuItem: Codable, Identifiable, Equatable {
     enum Kind: String, Codable, CaseIterable {
-        case app, file, url, shortcut, appleShortcut, script, tool, quickToggle, windowLayout, media, submenu
+        case app, file, url, shortcut, appleShortcut, tool, quickToggle, windowLayout, media, submenu
     }
 
     var id = UUID()
@@ -268,7 +268,6 @@ struct RadialMenuItem: Codable, Identifiable, Equatable {
         case .url: return "link"
         case .shortcut: return "command"
         case .appleShortcut: return "square.2.layers.3d"
-        case .script: return "terminal"
         case .tool: return tool?.symbolName ?? "wrench.and.screwdriver"
         case .quickToggle: return quickToggle?.symbolName ?? "togglepower"
         case .windowLayout: return windowLayoutAction?.symbolName ?? AppFeature.windowLayout.symbolName
@@ -705,7 +704,7 @@ enum RadialMenuSupport {
     /// disagree about what belongs on a wheel.
     static func isValidPayload(_ item: RadialMenuItem) -> Bool {
         switch item.kind {
-        case .app, .file, .script: return !item.payload.isEmpty
+        case .app, .file: return !item.payload.isEmpty
         case .url: return normalizedURL(item.payload) != nil
         case .shortcut: return GlobalShortcut(storageValue: item.payload) != nil
         case .appleShortcut: return UUID(uuidString: item.payload) != nil
