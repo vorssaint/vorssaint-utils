@@ -46,6 +46,24 @@ enum AgentClaudeServer {
         }
     }
 
+    /// The next time a window in `limits` renews after `now`, exact or
+    /// estimated: past it the reading says nothing about the new window, so
+    /// the account is asked again then instead of at the usual cadence.
+    static func nextRenewal(_ limits: AgentLimits?, after now: Date) -> Date? {
+        (limits?.windows ?? []).compactMap { $0.resetsAt ?? $0.estimatedResetsAt }.filter { $0 > now }.min()
+    }
+
+    /// Whether a finished Claude Code turn should ask the account now: its use
+    /// moved the limits, but a check already started within Claude Code's own
+    /// reuse window would only read the saved copy back.
+    static func checksAfterTurn(lastAttempt: Date, failure: Failure?, now: Date) -> Bool {
+        switch failure {
+        case nil, .unreachable?: return now.timeIntervalSince(lastAttempt) >= reuse
+        // Only the person can fix these; a finished turn changes nothing.
+        case .missing?, .needsSignIn?, .outdated?: return false
+        }
+    }
+
     /// Where Claude Code can be: where its installer, Homebrew and npm put
     /// it, along the app's PATH, then where Node version managers, Bun and
     /// pnpm keep global tools. The Claude app's own copy is left out: it has

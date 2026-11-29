@@ -119,7 +119,8 @@ struct NotchAgentsView: View {
                 NotchAgentLimitsCard(provider: provider, snapshot: snapshot, now: now,
                                      display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
                                      account: account(tile, now: now),
-                                     accountName: provider == .claude ? claudeAccountName : nil)
+                                     accountName: provider == .claude ? claudeAccountName : nil,
+                                     check: provider == .claude && tile.accountID == nil ? claudeCheck : nil)
             }
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
@@ -162,6 +163,13 @@ struct NotchAgentsView: View {
         return NotchAgentAccount(name: state.profile.name, limits: state.currentLimits(at: now), plan: state.plan,
                                  checking: state.checking, failure: failure, refreshHint: strings.refreshHint,
                                  checkLabel: strings.check) { accounts.refresh(id: id, force: true) }
+    }
+
+    /// The default Claude card checks the account on request too, and says
+    /// why its reading may be behind.
+    private var claudeCheck: NotchAgentCheck {
+        NotchAgentCheck(checking: usage.claudeAccountChecking, failure: usage.claudeAccountFailure.map(text.claudeCode),
+                        label: FeatureStrings.codexAccounts(l10n.language).check, refresh: usage.checkClaudeAccount)
     }
 
     private var claudeAccountName: String {
@@ -250,6 +258,35 @@ private struct NotchAgentAccount {
     let refresh: () -> Void
 }
 
+/// A default reading that can also be checked on request: Claude's, which
+/// otherwise waits for the Claude app or the next scheduled check.
+private struct NotchAgentCheck {
+    let checking: Bool
+    let failure: String?
+    let label: String
+    let refresh: () -> Void
+}
+
+private struct NotchAgentRefreshButton: View {
+    let checking: Bool
+    let label: String
+    let refresh: () -> Void
+
+    var body: some View {
+        // A check waiting its turn shows as one under way.
+        if checking {
+            ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
+        } else {
+            Button(action: refresh) {
+                Image(systemName: "arrow.clockwise").font(.system(size: 10))
+            }
+            .buttonStyle(.plain)
+            .help(label)
+            .accessibilityLabel(label)
+        }
+    }
+}
+
 private struct NotchAgentLimitsCard: View {
     let provider: AgentProvider
     let snapshot: AgentUsageSnapshot
@@ -258,6 +295,7 @@ private struct NotchAgentLimitsCard: View {
     let text: NotchAgentStrings
     var account: NotchAgentAccount? = nil
     var accountName: String? = nil
+    var check: NotchAgentCheck? = nil
     @Environment(\.locale) private var locale
 
     private var limits: AgentLimits? {
@@ -289,20 +327,14 @@ private struct NotchAgentLimitsCard: View {
                     HStack(spacing: 4) {
                         if let account {
                             if let plan = account.plan { NotchAgentChip(text: plan, tint: provider.tint) }
-                            // A check waiting its turn shows as one under way.
-                            if account.checking {
-                                ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
-                            } else {
-                                Button(action: account.refresh) {
-                                    Image(systemName: "arrow.clockwise").font(.system(size: 10))
-                                }
-                                .buttonStyle(.plain)
-                                .help(account.checkLabel)
-                                .accessibilityLabel(account.checkLabel)
-                            }
+                            NotchAgentRefreshButton(checking: account.checking, label: account.checkLabel,
+                                                    refresh: account.refresh)
                         } else {
                             if let plan = snapshot.plans[provider] { NotchAgentChip(text: plan.name, tint: provider.tint) }
                             if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
+                            if let check {
+                                NotchAgentRefreshButton(checking: check.checking, label: check.label, refresh: check.refresh)
+                            }
                         }
                     }
                 }
@@ -326,9 +358,17 @@ private struct NotchAgentLimitsCard: View {
                     }
                 } else if windows.isEmpty {
                     estimate
+                    if let failure = check?.failure { status(failure, warning: true) }
                 } else {
                     meters(windows)
-                    if windows.count == 1 { caption }
+                    if let check {
+                        // Why the reading may be behind, or how old it is.
+                        if let note = NotchAgentSupport.accountNotes(
+                            hasWindows: true, checking: check.checking, failure: check.failure, hint: "",
+                            loading: text.loading, updated: limits.map(updated)).caption {
+                            status(note, warning: check.failure != nil || stale)
+                        }
+                    } else if windows.count == 1 { caption }
                 }
             }
         }
@@ -340,6 +380,18 @@ private struct NotchAgentLimitsCard: View {
             ForEach(windows) { row($0) }
         }
         .opacity(stale ? 0.6 : 1)
+    }
+
+    private func updated(_ limits: AgentLimits) -> String {
+        text.updated(limits.observedAt.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(locale)))
+    }
+
+    private func status(_ note: String, warning: Bool) -> some View {
+        Text(note)
+            .font(.system(size: 8.5))
+            .foregroundStyle(warning ? Color.orange : Color.secondary)
+            .lineLimit(1)
+            .help(note)
     }
 
     /// How old a reading is, once it is old enough to have missed use elsewhere.

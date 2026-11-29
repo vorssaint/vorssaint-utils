@@ -80,6 +80,8 @@ final class AgentUsageService: ObservableObject {
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
     private var pageVisible = false
+    /// When the Claude window shown next renews; the account is asked then.
+    private var claudeRenewal: Date?
 
     // Confined to `queue`.
     private var readerSession = -1
@@ -197,6 +199,7 @@ final class AgentUsageService: ObservableObject {
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
         claudeAccountUnreachable = 0
+        claudeRenewal = nil
         online = true
         paused = false
         session += 1
@@ -268,11 +271,40 @@ final class AgentUsageService: ObservableObject {
         pageVisible = false
     }
 
-    /// A deliberate retry after choosing or signing in to an account.
+    /// A deliberate check from the refresh button, or a retry after choosing
+    /// or signing in to an account. It skips the wait after a failure, and
+    /// reads what the Claude app saved meanwhile too, which is all a Claude
+    /// Code that is not signed in leaves to show.
     func checkClaudeAccount() {
-        guard running, !paused, claudeAccountRequest == nil else { return }
+        guard running, !paused else { return }
+        if claudeAccountRequest == nil {
+            claudeAccountAttempted = .distantPast
+            refreshClaudeLimits(pageShows: true)
+        }
+        queue.async { [self] in
+            guard readerSession >= 0 else { return }
+            readClaudePlan()
+            readClaudeApp(now: Date())
+            checkLimits()
+            publish()
+        }
+    }
+
+    /// Asks the account again once the shown session or week renews, and
+    /// after a Claude Code turn ends, rather than waiting out the cadence:
+    /// both are when the reading shown stops matching the account. Main thread.
+    private func checkClaudeWhenDue(now: Date) {
+        if let renewal = claudeRenewal, renewal <= now {
+            claudeAccountAttempted = .distantPast
+        }
+        claudeRenewal = AgentClaudeServer.nextRenewal(snapshot.limits[.claude], after: now)
+    }
+
+    private func checkClaudeAfterTurn(now: Date = Date()) {
+        guard AgentClaudeServer.checksAfterTurn(lastAttempt: claudeAccountAttempted, failure: claudeAccountFailure,
+                                                now: now) else { return }
         claudeAccountAttempted = .distantPast
-        refreshClaudeLimits(pageShows: true)
+        refreshClaudeLimits(now: now)
     }
 
     // MARK: Reading
@@ -646,7 +678,9 @@ final class AgentUsageService: ObservableObject {
     private func tickTimer() {
         guard running else { return }
         syncPrices()
-        refreshClaudeLimits()
+        let now = Date()
+        checkClaudeWhenDue(now: now)
+        refreshClaudeLimits(now: now)
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             let now = Date()
@@ -738,6 +772,9 @@ final class AgentUsageService: ObservableObject {
         let session = readerSession
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
+            if case .finished(.claude, _, _, _, _) = event, self.providers.contains(.claude), !self.paused {
+                self.checkClaudeAfterTurn()
+            }
             switch event {
             case .finished(let provider, let duration, _, _, _):
                 guard self.providers.contains(provider), let minimum = NotchAgentSupport.finishMinimum(),
