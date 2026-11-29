@@ -11,9 +11,12 @@ import AppKit
 enum DeepLinkTests {
     static var defaults: UserDefaults!
     static var beeps = 0
+    static var scriptsRun: [UUID] = []
 
     enum NSSound { static func beep() { DeepLinkTests.beeps += 1 } }
-    enum CommandBarCatalog { static func runScriptDirectly(_ link: CommandBarLink) {} }
+    enum CommandBarCatalog {
+        static func runScriptDirectly(_ link: CommandBarLink) { DeepLinkTests.scriptsRun.append(link.id) }
+    }
 
     /// What the row saw when it ran: its number, and whether the bar was
     /// still on screen. The bar learns typed text only while it is visible.
@@ -30,6 +33,11 @@ enum DeepLinkTests {
         var hiddenCache: Set<String> = []
         var prompted: [String?] = []
         var ran: [Ran] = []
+        var presentationID = UUID()
+        var appScans = 0
+        var pendingAppShortcut = CommandBarRowShortcuts.PendingAppLaunch()
+        var pendingAppLink: DeepLinkSupport.Request?
+        func loadAppsIfNeeded(for id: UUID) { appScans += 1 }
         func freshFullEntry(forStableKey key: String) -> CommandBarEntry? {
             rebuilds += 1
             return entries[key]
@@ -65,6 +73,8 @@ enum DeepLinkTests {
         uninstalledCommandBar(suite)
         numberedLinkWithBarOpen(suite)
         linkThatLaunchesTheApp(suite)
+        rowsThatLoadLater(suite)
+        savedScripts(suite)
     }
 
     private static func parsing(_ suite: TestSuite) {
@@ -100,10 +110,10 @@ enum DeepLinkTests {
     }
 
     private static func row(_ key: String, numericRange: ClosedRange<Int>? = nil,
-                            confirmationPrompt: String? = nil) -> CommandBarEntry {
+                            confirmationPrompt: String? = nil, keepsBarOpen: Bool = false) -> CommandBarEntry {
         CommandBarEntry(id: key, title: key, subtitle: "", icon: .symbol("bolt"),
                         numericRange: numericRange, confirmationPrompt: confirmationPrompt,
-                        run: { _ in })
+                        keepsBarOpen: keepsBarOpen, run: { _ in })
     }
 
     /// A fresh bar over a private defaults domain, with the Command Bar
@@ -115,6 +125,7 @@ enum DeepLinkTests {
         defaults.set(installed, forKey: AppFeature.commandBar.availabilityKey)
         defaults.set(shortcutEnabled, forKey: DefaultsKey.commandBarShortcutEnabled)
         beeps = 0
+        scriptsRun = []
         let bar = Bar()
         bar.isVisible = visible
         for entry in [row("action.keepAwake.60"), row("action.brightness", numericRange: 0...100),
@@ -128,13 +139,13 @@ enum DeepLinkTests {
     /// and runs nothing. A closed bar or a disabled bar shortcut is not
     /// uninstalled, and links keep working there.
     private static func uninstalledCommandBar(_ suite: TestSuite) {
-        for key in ["action.keepAwake.60", "action.emptyTrash", "action.missing"] {
+        for key in ["action.keepAwake.60", "action.emptyTrash", "action.missing", textEdit, displays] {
             let uninstalled = bar(installed: false)
             uninstalled.runExternalRow(withStableKey: key, argument: nil)
             suite.expect(beeps == 1 && uninstalled.ran.isEmpty && uninstalled.prompted.isEmpty,
                          "with the Command Bar uninstalled, a link to \(key) beeps and runs nothing")
-            suite.expect(uninstalled.rebuilds == 0,
-                         "with the Command Bar uninstalled, a link to \(key) does not rebuild its rows")
+            suite.expect(uninstalled.rebuilds == 0 && uninstalled.appScans == 0,
+                         "with the Command Bar uninstalled, a link to \(key) does not rebuild or scan for rows")
         }
         let numbered = bar(installed: false)
         numbered.runExternalRow(withStableKey: "action.brightness", argument: 40)
@@ -207,5 +218,85 @@ enum DeepLinkTests {
                      "after startup a link runs as soon as it arrives")
         delegate.application(Application(), open: [URL(string: "vorssaint://settings/page")!])
         suite.expect(beeps == 1 && Commands.shared.ran.count == 3, "a link the parser rejects beeps")
+    }
+
+    private static let textEdit = "app.bundle.com.apple.TextEdit"
+    private static let displays = "macsettings.com.apple.Displays-Settings.extension"
+
+    /// App rows and System Settings rows load in the background the first
+    /// time the bar opens. Before that, a link to a known app scans once and
+    /// runs the app, and a link to a Settings pane opens the bar, which runs
+    /// the row once the panes load. This is what the row's shortcut does.
+    private static func rowsThatLoadLater(_ suite: TestSuite) {
+        let app = bar(installed: true)
+        app.runExternalRow(withStableKey: textEdit, argument: nil)
+        suite.expect(app.appScans == 1 && beeps == 0 && app.ran.isEmpty && app.prompted.isEmpty,
+                     "a link to a known app before the bar has opened scans for apps instead of beeping")
+        app.entries[textEdit] = row(textEdit)
+        app.runPendingAppLink()
+        suite.expect(app.ran == [Ran(key: textEdit, value: nil, barVisible: false)] && beeps == 0,
+                     "a link to a known app runs the app once the scan finds it, with the bar closed")
+        app.runPendingAppLink()
+        suite.expect(app.ran.count == 1 && app.appScans == 1,
+                     "a link to an app runs once and scans once")
+
+        let missing = bar(installed: true)
+        missing.runExternalRow(withStableKey: "app.bundle.com.example.Gone", argument: nil)
+        missing.runPendingAppLink()
+        suite.expect(beeps == 1 && missing.ran.isEmpty && missing.appScans == 1,
+                     "a link to an app the scan does not find beeps after one scan")
+
+        let superseded = bar(installed: true)
+        superseded.runExternalRow(withStableKey: textEdit, argument: nil)
+        superseded.runExternalRow(withStableKey: "action.keepAwake.60", argument: nil)
+        superseded.entries[textEdit] = row(textEdit)
+        superseded.runPendingAppLink()
+        suite.expect(superseded.ran.map(\.key) == ["action.keepAwake.60"],
+                     "a newer link replaces an app link that still waits for the scan")
+
+        let settings = bar(installed: true)
+        settings.runExternalRow(withStableKey: displays, argument: nil)
+        suite.expect(settings.prompted == [displays] && beeps == 0 && settings.appScans == 0,
+                     "a link to a System Settings pane before the bar has opened opens the bar on that row")
+    }
+
+    /// Any app can open a link, so a link runs a saved script only when the
+    /// script carries its own link mark. The global-shortcut mark is not
+    /// enough, and the bar is not opened as a fallback, because the bar runs a
+    /// script that needs no input as soon as it reaches the row.
+    private static func savedScripts(_ suite: TestSuite) {
+        let shortcutOnly = CommandBarLink(name: "deploy", kind: .script, destination: "/tmp/deploy",
+                                          runsDirectly: true)
+        let allowed = CommandBarLink(name: "backup", kind: .script, destination: "/tmp/backup",
+                                     runsFromDeepLinks: true)
+        let bare = CommandBarLink(name: "clean", kind: .script, destination: "/tmp/clean",
+                                  runsWithoutArgument: true)
+        func scriptBar(visible: Bool = false) -> Bar {
+            let scripts = bar(installed: true, visible: visible)
+            defaults.set(try? JSONEncoder().encode([shortcutOnly, allowed, bare]),
+                         forKey: DefaultsKey.commandBarLinks)
+            for link in [shortcutOnly, allowed, bare] {
+                let key = "link.\(link.id.uuidString)"
+                scripts.entries[key] = row(key, keepsBarOpen: true)
+            }
+            return scripts
+        }
+
+        for (link, why) in [(shortcutOnly, "marked to run from its global shortcut only"),
+                            (bare, "that needs no input and has no mark")] {
+            let refused = scriptBar()
+            refused.runExternalRow(withStableKey: "link.\(link.id.uuidString)", argument: nil)
+            suite.expect(scriptsRun.isEmpty && refused.ran.isEmpty && refused.prompted.isEmpty && beeps == 1,
+                         "a link to a script \(why) beeps, runs nothing and does not open the bar")
+        }
+
+        let runs = scriptBar()
+        runs.runExternalRow(withStableKey: "link.\(allowed.id.uuidString)", argument: nil)
+        suite.expect(scriptsRun == [allowed.id] && runs.prompted.isEmpty && beeps == 0,
+                     "a link to a script marked for links runs it with nothing on screen")
+        let hidden = scriptBar()
+        hidden.hiddenCache = ["link.\(allowed.id.uuidString)"]
+        hidden.runExternalRow(withStableKey: "link.\(allowed.id.uuidString)", argument: nil)
+        suite.expect(scriptsRun.isEmpty, "a link does not run a hidden script, even one marked for links")
     }
 }

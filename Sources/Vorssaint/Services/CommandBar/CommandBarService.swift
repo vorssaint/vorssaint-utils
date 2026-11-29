@@ -179,6 +179,9 @@ final class CommandBarService: ObservableObject {
     private var pendingAnswerRefresh: UUID?
     @Published private(set) var appsLoading = false
     private var pendingAppShortcut = CommandBarRowShortcuts.PendingAppLaunch()
+    /// A `vorssaint://` link to an app row that waits for the app scan, as
+    /// `pendingAppShortcut` does for the row's own shortcut.
+    private var pendingAppLink: DeepLinkSupport.Request?
     private var windowsLoading = false
     private var windowsLoadedAt: Date?
     private var menuEntries: [CommandBarEntry] = [] { didSet { foldedSections[.menus] = nil } }
@@ -304,6 +307,7 @@ final class CommandBarService: ObservableObject {
             cachedApps = []
             uninstallableAppIDs = []
             pendingAppShortcut.cancel()
+            pendingAppLink = nil
             windowsLoadedAt = nil
             rows = []
             cancelPendingRestart()
@@ -312,6 +316,7 @@ final class CommandBarService: ObservableObject {
 
     func suspend() {
         pendingAppShortcut.cancel()
+        pendingAppLink = nil
         hotkey.unregister()
         for hotkey in rowHotkeys.values { hotkey.unregister() }
         rowHotkeys = [:]
@@ -882,6 +887,7 @@ final class CommandBarService: ObservableObject {
     /// closures are rebuilt from current state before the shortcut uses them.
     private func runRow(withStableKey key: String, refreshAppsIfMissing: Bool = true) {
         pendingAppShortcut.cancel()
+        pendingAppLink = nil
         guard AppFeature.commandBar.isAvailable, rowShortcuts[key] != nil else { return }
         guard let entry = freshFullEntry(forStableKey: key) else {
             // An app shortcut also works before the bar has ever opened this
@@ -898,36 +904,70 @@ final class CommandBarService: ObservableObject {
             NSSound.beep()
             return
         }
-        dispatch(entry, argument: nil, key: key)
+        dispatch(entry, argument: nil, key: key, viaDeepLink: false)
     }
 
     /// Runs the row a `vorssaint://` link names, through the same path as the
     /// row's own shortcut. A link works while the bar is closed or its
     /// shortcut is off. With the Command Bar uninstalled in the features hub
     /// its rows are gone, so a link beeps and runs nothing.
-    func runExternalRow(withStableKey key: String, argument: Int?) {
+    func runExternalRow(withStableKey key: String, argument: Int?, refreshAppsIfMissing: Bool = true) {
+        pendingAppShortcut.cancel()
+        pendingAppLink = nil
         guard AppFeature.commandBar.isAvailable else {
             DeepLinkSupport.log.error("deep link \(key, privacy: .private) needs the Command Bar, which is uninstalled")
             NSSound.beep()
             return
         }
         guard let entry = freshFullEntry(forStableKey: key) else {
+            // App and System Settings rows load in the background the first
+            // time the bar opens. Before that, a link waits for them as the
+            // row's shortcut does: an app row scans once and tries again, and
+            // a Settings row opens the bar, which runs it once it loads.
+            let source = CommandBarPreferences.source(ofRowID: key)
+            if refreshAppsIfMissing, source == .apps {
+                pendingAppLink = DeepLinkSupport.Request(stableKey: key, argument: argument)
+                loadAppsIfNeeded(for: presentationID)
+                return
+            }
+            if source == .macSettings {
+                show(promptingFor: key)
+                return
+            }
             DeepLinkSupport.log.error("no row answers deep link \(key, privacy: .private)")
             NSSound.beep()
             return
         }
-        dispatch(entry, argument: argument, key: key)
+        dispatch(entry, argument: argument, key: key, viaDeepLink: true)
+    }
+
+    /// Tries a link to an app row again once the app scan finishes. The retry
+    /// does not scan again, so an app the scan did not find beeps.
+    private func runPendingAppLink() {
+        guard let request = pendingAppLink else { return }
+        pendingAppLink = nil
+        runExternalRow(withStableKey: request.stableKey, argument: request.argument,
+                       refreshAppsIfMissing: false)
     }
 
     /// What a row shortcut and a deep link do once the row is found.
-    private func dispatch(_ entry: CommandBarEntry, argument: Int?, key: String) {
+    private func dispatch(_ entry: CommandBarEntry, argument: Int?, key: String, viaDeepLink: Bool) {
         // A script marked to run directly does its work at once, with no
         // argument and nothing on screen. Direct execution bypasses result
         // filtering. Do nothing when the row is hidden or Links is disabled.
-        if let link = CommandBarLinks.directRunScript(forStableKey: key, in: CommandBarLinks.decode(
-            UserDefaults.standard.data(forKey: DefaultsKey.commandBarLinks))) {
+        // A link needs its own mark, because any app can open one.
+        let links = CommandBarLinks.decode(UserDefaults.standard.data(forKey: DefaultsKey.commandBarLinks))
+        if let link = CommandBarLinks.directRunScript(forStableKey: key, in: links, viaDeepLink: viaDeepLink) {
             guard !hiddenCache.contains(key), isEnabled(.links) else { return }
             CommandBarCatalog.runScriptDirectly(link)
+            return
+        }
+        // Without that mark a link runs no script at all. Opening the bar on
+        // the row is not a safe fallback: the bar runs a script that needs
+        // no input as soon as it reaches the row.
+        if viaDeepLink, CommandBarLinks.script(forStableKey: key, in: links) != nil {
+            DeepLinkSupport.log.error("deep link \(key, privacy: .private) names a script that links may not run")
+            NSSound.beep()
             return
         }
         // A link's number answers only the numeric prompt. A row that also
@@ -3070,6 +3110,7 @@ final class CommandBarService: ObservableObject {
                                                           isAvailable: AppFeature.commandBar.isAvailable) {
                     self.runRow(withStableKey: key, refreshAppsIfMissing: false)
                 }
+                self.runPendingAppLink()
                 guard !unchanged,
                       self.presentationLifecycle.acceptsSharedCacheCompletion(
                     startedBy: id, currentID: self.presentationID,

@@ -16,6 +16,8 @@ open 'vorssaint://run/<id>?v=<number>'
 - A row whose setup is missing opens its Settings page.
 - An unknown ID, or a row whose feature is uninstalled, beeps and runs nothing.
 - A link that launches Vorssaint runs its row once the app has started.
+- An app or System Settings row works before the Command Bar has opened. An app link waits for the app scan. A System Settings link opens the Command Bar, which runs the row once the panes load.
+- A saved script runs from a link only when its entry in Settings has **Run from vorssaint:// links without opening the bar** on. This mark is separate from the global-shortcut mark, because any app can send a link. Without it, a link to the script beeps and runs nothing.
 
 A link that runs nothing logs why. The Developer build logs under `com.vorssaint.utils.dev`.
 
@@ -35,5 +37,7 @@ IDs are the stable `id` values in `Sources/Vorssaint/Services/CommandBar/Command
 | `action.power.<action>` | `action.power.sleep` |
 | `action.keepAwake.<minutes>` | `action.keepAwake.60` |
 | `toggle.<feature>` | `toggle.scrollInverter.vertical` |
+| `app.bundle.<bundle id>` | `app.bundle.com.apple.Safari` |
+| `macsettings.<pane bundle id>` | `macsettings.com.apple.Displays-Settings.extension` |
 
-Rows named after your own content, such as snippets, apps, windows and clipboard items, have no fixed ID.
+Rows named after your own content, such as snippets, windows and clipboard items, have no fixed ID.

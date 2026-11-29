@@ -2787,6 +2787,23 @@ enum CommandBarFeatureTests {
         let legacy = try? JSONDecoder().decode(CommandBarLink.self, from: Data("{}".utf8))
         suite.expect(legacy?.runsDirectly == false,
                "a shortcut saved before the mark existed still loads, unmarked")
+        suite.expect(legacy?.runsFromDeepLinks == false,
+               "a script saved before the link mark existed still loads, closed to links")
+        let directKey = "link.\(directScript.id.uuidString)"
+        suite.expect(CommandBarLinks.directRunScript(forStableKey: directKey, in: [directScript],
+                                                     viaDeepLink: true) == nil,
+               "the global-shortcut mark does not let a vorssaint:// link run the script")
+        var linkScript = directScript
+        linkScript.runsDirectly = false
+        linkScript.runsFromDeepLinks = true
+        suite.expect(CommandBarLinks.directRunScript(forStableKey: directKey, in: [linkScript],
+                                                     viaDeepLink: true) != nil
+                && CommandBarLinks.directRunScript(forStableKey: directKey, in: [linkScript]) == nil,
+               "the link mark lets links run the script, and does not make its shortcut run it")
+        let savedLinkScript = try? JSONDecoder().decode([CommandBarLink].self,
+                                                        from: JSONEncoder().encode([linkScript]))
+        suite.expect(savedLinkScript?.first?.runsFromDeepLinks == true,
+               "the link mark survives a save")
         let overlappingScripts = [
             CommandBarLink(name: "run", kind: .script, destination: "/tmp/short"),
             CommandBarLink(name: "run report", kind: .script, destination: "/tmp/specific"),

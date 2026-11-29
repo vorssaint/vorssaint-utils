@@ -3236,7 +3236,9 @@ def main():
           + "extension DeepLinkTests {\nfinal class Bar: BarFixture {\n"
           + declaration(bar, "    func runExternalRow(").replace(
               "AppFeature.commandBar.isAvailable", "AppFeature.commandBar.isAvailable(in: DeepLinkTests.defaults)")
-          + declaration(bar, "    private func dispatch(").replace("private func", "func", 1)
+          + declaration(bar, "    private func runPendingAppLink(").replace("private func", "func", 1)
+          + declaration(bar, "    private func dispatch(").replace("private func", "func", 1).replace(
+              "UserDefaults.standard", "DeepLinkTests.defaults")
           + "}\nfinal class Delegate: DelegateFixture {\n"
           + waiting_links.replace("private var", "var", 1) + "\n"
           + "".join(declaration(delegate, prefix).replace("private func", "func", 1) for prefix in [
