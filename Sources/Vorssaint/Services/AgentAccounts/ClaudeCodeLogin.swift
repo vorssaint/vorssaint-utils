@@ -19,9 +19,17 @@ enum ClaudeCodeLogin {
     /// How many bytes a refresh may add to a credential: new tokens of
     /// another length and new scopes. Far more than they ever differ by.
     static let refreshGrowth = 256
-    /// Keys of the credential that belong to this Mac, not to an account: a
+    /// Keys of the credential that belong to this Mac, not to an account:
+    /// the ones Claude Code keeps when it replaces a login with another. A
     /// swap keeps the live values, or every MCP server would sign out with it.
-    static let machineKeys = ["mcpOAuth", "mcpOAuthClientConfig", "mcpXaaIdp", "mcpXaaIdpConfig", "pluginSecrets"]
+    static let machineKeys = ["mcpOAuth", "mcpOAuthClientConfig", "mcpXaaIdp", "mcpXaaIdpConfig", "pluginSecrets",
+                              "coworkRemoteDevice", "gatewayTrust", "gatewayAllowlistEntries", "slackTag", "mcpDiscoveryCacheKey"]
+    /// Keys Claude Code removes together with a login, as belonging to it.
+    /// Beside a login that has ended they hold nothing a swap must keep. The
+    /// gateway and hybrid logins it also removes are left out: they may
+    /// sign in on their own.
+    static let endedLoginKeys = ["organizationUuid", "trustedDeviceToken", "trustedDeviceEnrolledAfterRefusalAtMs",
+                                 "designOauth", "chatHistoryOauth", "cloudSessionsOauth", "cloudSessionsSignInEnded"]
     static let identityKey = "oauthAccount"
 
     /// The Keychain account Claude Code files its item under.
@@ -37,8 +45,9 @@ enum ClaudeCodeLogin {
             ? legacy : home.appending(path: ".claude.json", directoryHint: .notDirectory)
     }
 
-    /// Exists only where Claude Code could not use the Keychain. Rewritten
-    /// after a swap when it is there, never created.
+    /// Exists only where Claude Code could not write the Keychain; it then
+    /// removes the item, and the file is the login. Rewritten after a swap
+    /// when it is there, never created.
     static func credentialsFileURL(home: URL) -> URL {
         home.appending(path: ".claude/.credentials.json", directoryHint: .notDirectory)
     }
@@ -64,11 +73,24 @@ enum ClaudeCodeLogin {
                       expiresAt: AgentLogParser.seconds(oauth["expiresAt"]))
     }
 
-    /// A credential Claude Code left signed out: no `claudeAiOauth`, or one
-    /// whose access token `claude auth logout` emptied.
+    /// A credential with nothing a swap would lose. Beside this Mac's own
+    /// keys, which a swap keeps, it holds no `claudeAiOauth`, or one whose
+    /// tokens Claude Code emptied when the login ended, with that login's
+    /// own keys. Any other key may hold a login in a format not known here.
     static func isSignedOut(_ credential: [String: Any]) -> Bool {
-        guard let oauth = credential["claudeAiOauth"], !(oauth is NSNull) else { return true }
-        return (oauth as? [String: Any])?["accessToken"] as? String == ""
+        let rest = credential.keys.filter { $0 != "claudeAiOauth" && !machineKeys.contains($0) }
+        switch credential["claudeAiOauth"] {
+        case nil, is NSNull:
+            return rest.isEmpty
+        case let oauth as [String: Any]:
+            // A grant marked standalone is a sign-in of its own.
+            return oauth["accessToken"] as? String == "" && oauth["refreshToken"] as? String == ""
+                && rest.allSatisfy { key in
+                    endedLoginKeys.contains(key) && (credential[key] as? [String: Any])?["standalone"] as? Bool != true
+                }
+        default:
+            return false
+        }
     }
 
     static func isExpired(_ credential: Data, now: Date) -> Bool {
@@ -356,13 +378,18 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
     /// Writes a file of the login; a test makes one fail to see the rest put back.
     var write: (Data, URL) throws -> Void = AgentLoginFiles.write
 
-    /// Signed out is no item, or one that keeps only this Mac's own keys. Any
-    /// other item whose tokens or owner cannot be read throws: a swap would
-    /// replace a login it does not understand.
+    /// Signed out is no item and no file, or one `isSignedOut` accepts. Any
+    /// other credential whose tokens or owner cannot be read throws: a swap
+    /// would replace a login it does not understand.
     func readLive() throws -> AgentLiveLogin? {
-        guard let credential = try liveCredential() else { return nil }
+        guard let credential = try stored().login else { return nil }
         guard let root = ClaudeCodeLogin.object(credential) else {
             throw AgentLoginError.unreadable("the live credential is not a JSON object")
+        }
+        // Claude Code moves parts of a large credential into Keychain items
+        // of its own and leaves the key to them here. A swap moves one item.
+        guard root["keychainOverflow"] == nil else {
+            throw AgentLoginError.unreadable("the live credential is split across Keychain items")
         }
         if ClaudeCodeLogin.isSignedOut(root) { return nil }
         guard ClaudeCodeLogin.tokens(credential) != nil,
@@ -385,25 +412,27 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
     func activate(_ credential: Data, identity: Data) throws {
         let configURL = ClaudeCodeLogin.configURL(home: home)
         let fileURL = ClaudeCodeLogin.credentialsFileURL(home: home)
-        let before = try liveCredential()
+        let before = try stored()
         // Everything is worked out before the first write, so a file that
         // cannot be read stops the swap with nothing changed.
         guard let config = try? Data(contentsOf: configURL),
               let nextConfig = ClaudeCodeLogin.replacingIdentity(in: config, with: identity) else {
             throw AgentLoginError.unreadable("\(configURL.lastPathComponent) is not a JSON object")
         }
-        guard let next = ClaudeCodeLogin.merged(credential, machineKeysFrom: before),
+        guard let next = ClaudeCodeLogin.merged(credential, machineKeysFrom: before.login),
               ClaudeCodeLogin.tokens(next) != nil else {
             throw AgentLoginError.unreadable("the saved login is not a Claude Code credential")
         }
-        let fileBefore = try? Data(contentsOf: fileURL)
         do {
-            try writeLive(next)
+            try writeLive(next, where: before)
             try write(nextConfig, configURL)
         } catch {
-            // Half a swap is a login whose tokens and name disagree.
-            if let before { try? writeLive(before) }
-            if let fileBefore { try? write(fileBefore, fileURL) }
+            // Half a swap is a login whose tokens and name disagree. Each
+            // place is put back, and an item that was not there removed.
+            if let item = before.item { try? writeItem(item) } else {
+                try? secrets.delete(service: ClaudeCodeLogin.service, account: account)
+            }
+            if let file = before.file { try? write(file, fileURL) }
             try? write(config, configURL)
             throw error
         }
@@ -427,23 +456,40 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
 
     // MARK: Live login
 
-    private func liveCredential() throws -> Data? {
+    /// Claude Code's login as it keeps it: the Keychain item, and the file
+    /// when there is one. Without an item the file is the login.
+    private struct Stored {
+        let item: Data?
+        let file: Data?
+        var login: Data? { item ?? file }
+        /// Claude Code could not write the Keychain and keeps the file alone.
+        var isFileOnly: Bool { item == nil && file != nil }
+    }
+
+    private func stored() throws -> Stored {
+        let fileURL = ClaudeCodeLogin.credentialsFileURL(home: home)
         do {
-            return try secrets.read(service: ClaudeCodeLogin.service, account: account).map { Data($0.utf8) }
+            let item = try secrets.read(service: ClaudeCodeLogin.service, account: account).map { Data($0.utf8) }
+            let file = FileManager.default.fileExists(atPath: fileURL.path) ? try Data(contentsOf: fileURL) : nil
+            return Stored(item: item, file: file)
         } catch {
             throw AgentLoginError.unreadable("\(error)")
         }
     }
 
-    /// The Keychain item, then the file beside it when Claude Code keeps
-    /// one: running sessions watch that file to load a login again.
-    private func writeLive(_ credential: Data) throws {
+    /// Writes a login where Claude Code keeps its own: the Keychain item
+    /// unless it keeps the file alone, and the file when there is one, which
+    /// running sessions watch to load a login again.
+    private func writeLive(_ credential: Data, where place: Stored) throws {
+        if !place.isFileOnly { try writeItem(credential) }
+        if place.file != nil { try write(credential, ClaudeCodeLogin.credentialsFileURL(home: home)) }
+    }
+
+    private func writeItem(_ credential: Data) throws {
         guard let text = String(data: credential, encoding: .utf8) else {
             throw AgentLoginError.unreadable("the credential is not text")
         }
         try secrets.write(text, service: ClaudeCodeLogin.service, account: account)
-        let fileURL = ClaudeCodeLogin.credentialsFileURL(home: home)
-        if FileManager.default.fileExists(atPath: fileURL.path) { try write(credential, fileURL) }
     }
 
     // MARK: Usage
@@ -537,7 +583,7 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
         guard ClaudeCodeLogin.isExpired(live.credential, now: now()) else { return live.credential }
         let fresh = try refresh(live.credential, of: id)
         rotated = fresh
-        do { try writeLive(fresh) } catch {
+        do { try writeLive(fresh, where: stored()) } catch {
             throw AgentUsageFailure.unavailable("the refreshed login could not be stored: \(error)")
         }
         return fresh
