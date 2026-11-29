@@ -345,6 +345,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var actionURLs: [URL] = []
     /// True while this tile waits for its context menu's files to resolve.
     private var menuRequests = ShelfContextMenuRequests<NSEvent>()
+    /// The Open With rows prepared off the main thread for the next menu.
+    private var menuApplications: [ShelfMenuApplication] = []
     private var didDrag = false
     private var draggedIDs: [UUID] = []
     private var isDropTargeted = false
@@ -580,7 +582,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     override func menu(for event: NSEvent) -> NSMenu? { nil }
 
     /// The right-click menu acts on files the shelf resolves off the main
-    /// thread. A click that arrives while that runs is remembered and gets the
+    /// thread, and its application rows need Launch Services and the disk. A
+    /// click that arrives while either lookup runs is remembered and gets the
     /// menu of that resolution, so it never disappears and two menus can never
     /// race each other.
     private func presentContextMenu(with event: NSEvent) {
@@ -590,16 +593,37 @@ final class ShelfTileView: NSView, NSDraggingSource {
         // context menu covers the same corner of the tile it anchors to.
         ShelfTooltipPopover.shared.hide()
         guard menuRequests.begin(event) else { return }
+        let source = window
         let started = ShelfService.shared.resolveActionFiles(startingAt: item) { [weak self] urls in
-            guard let self else { return }
-            guard let menuEvent = self.menuRequests.finish(windowIsOpen: self.window != nil) else { return }
-            self.actionURLs = urls
-            NSMenu.popUpContextMenu(self.makeMenu(urls: urls), with: menuEvent, for: self)
+            // The files are known here; the applications that can open them
+            // still have to be found, which is the second off-main lookup.
+            self?.prepareMenu(urls: urls, from: source)
         }
         if !started {
-            // The service never refuses while it holds a request, but drop the
-            // pending click rather than leave the tile waiting forever.
+            // An identical request is already resolving. Its one menu is the
+            // presentation this click asked for, so drop the pending click
+            // rather than leave the tile waiting forever.
             _ = menuRequests.finish(windowIsOpen: false)
+        }
+    }
+
+    /// Prepares the Open With rows off the main thread, then shows the menu the
+    /// click is waiting for. The shelf may close, or the tile may leave the
+    /// window it was clicked in, during either lookup; the same visibility
+    /// check drag preparation uses keeps the delayed menu from appearing then.
+    private func prepareMenu(urls: [URL], from source: NSWindow?) {
+        guard ShelfTilePresentation.isStillOnScreen(view: self, in: source) else {
+            _ = menuRequests.finish(windowIsOpen: false)
+            return
+        }
+        ShelfService.shared.prepareMenuApplications(for: urls) { [weak self] applications in
+            guard let self else { return }
+            guard let menuEvent = self.menuRequests.finish(
+                windowIsOpen: ShelfTilePresentation.isStillOnScreen(view: self, in: source))
+            else { return }
+            self.actionURLs = urls
+            self.menuApplications = applications
+            NSMenu.popUpContextMenu(self.makeMenu(urls: urls), with: menuEvent, for: self)
         }
     }
 
@@ -625,18 +649,18 @@ final class ShelfTileView: NSView, NSDraggingSource {
         let openWith = NSMenuItem(title: strings.shelfActionOpenWith,
                                   action: nil,
                                   keyEquivalent: "")
-        let applications = commonApplications(for: urls)
+        let applications = menuApplications
         if applications.isEmpty {
             openWith.isEnabled = false
         } else {
             let submenu = NSMenu(title: strings.shelfActionOpenWith)
-            for applicationURL in applications.prefix(40) {
-                let entry = NSMenuItem(title: FileManager.default.displayName(atPath: applicationURL.path),
+            for application in applications {
+                let entry = NSMenuItem(title: application.name,
                                        action: #selector(openFilesWithApplication(_:)),
                                        keyEquivalent: "")
                 entry.target = self
-                entry.representedObject = applicationURL
-                let icon = NSWorkspace.shared.icon(forFile: applicationURL.path)
+                entry.representedObject = application.url
+                let icon = NSWorkspace.shared.icon(forFile: application.url.path)
                 icon.size = NSSize(width: 16, height: 16)
                 entry.image = icon
                 submenu.addItem(entry)
@@ -736,20 +760,6 @@ final class ShelfTileView: NSView, NSDraggingSource {
         NSWorkspace.shared.activateFileViewerSelecting(actionURLs)
     }
 
-    private func commonApplications(for urls: [URL]) -> [URL] {
-        guard let first = urls.first else { return [] }
-        var common = Set(NSWorkspace.shared.urlsForApplications(toOpen: first))
-        for url in urls.dropFirst() {
-            common.formIntersection(NSWorkspace.shared.urlsForApplications(toOpen: url))
-        }
-        return common.filter { FileManager.default.fileExists(atPath: $0.path) }
-            .sorted {
-                FileManager.default.displayName(atPath: $0.path)
-                    .localizedCaseInsensitiveCompare(
-                        FileManager.default.displayName(atPath: $1.path)) == .orderedAscending
-            }
-    }
-
     private func cancelDragPreparation() {
         dragPreparation?.cancel()
         dragPreparation = nil
@@ -771,7 +781,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
             self.pendingDragID = nil
             self.pendingDragEvent = nil
             self.dragPreparation = nil
-            guard let source, self.window === source, source.isVisible, !self.isHiddenOrHasHiddenAncestor,
+            guard let source, ShelfTilePresentation.isStillOnScreen(view: self, in: source),
                   NSEvent.pressedMouseButtons & 1 != 0, shelf.selection == selection else { return }
             let leaves = shelf.dragItemsForTile(self.item.id)
             guard leaves.count == dragged.count,

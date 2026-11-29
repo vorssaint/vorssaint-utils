@@ -264,7 +264,7 @@ struct ShelfView: View {
         // work: the service does it off the main thread and ignores a repeat
         // request while the first one is still resolving.
         let anchor = shareAnchor
-        shelf.resolveActionFiles { urls in
+        shelf.resolveActionFiles(.shareSheet) { urls in
             guard !urls.isEmpty else { return }
             anchor.present(urls)
         }

@@ -42,6 +42,34 @@ enum ShelfFileResolutionTests {
                 && alive.missingIDs.isEmpty && !alive.cancelled,
                "an existing file resolves alive in place and is never retired")
 
+        // MARK: Missing, unreadable and unreadable parents
+
+        suite.expect(ShelfFileResolution.presence(ofPath: plain.path) == .present,
+               "an existing file is present")
+        suite.expect(ShelfFileResolution.presence(ofPath: root.appendingPathComponent("not-there.txt").path)
+                == .absent,
+               "a path that is gone is absent")
+        // A file whose parent cannot be searched is not a missing file:
+        // `fileExists` answers false for it, which used to retire the tile.
+        let sealed = root.appendingPathComponent("sealed", isDirectory: true)
+        let sealedChild = sealed.appendingPathComponent("inside.txt")
+        do {
+            try fm.createDirectory(at: sealed, withIntermediateDirectories: true)
+            try Data("unreadable".utf8).write(to: sealedChild)
+            try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: sealed.path)
+        } catch {
+            suite.expect(false, "shelf resolution permission fixture could not be created: \(error)")
+            return
+        }
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sealed.path) }
+        suite.expect(ShelfFileResolution.presence(ofPath: sealedChild.path) == .unknown,
+               "a file under a parent the process cannot read is unknown, not missing")
+        let unreadable = ShelfFileResolution.resolve(
+            [.init(id: UUID(), url: sealedChild, bookmark: Data([9, 9]))],
+            resolveBookmark: { _ in root.appendingPathComponent("also-not-there.txt").path })
+        suite.expect(unreadable.living.isEmpty && unreadable.missingIDs.isEmpty,
+               "an unreadable parent keeps the tile instead of retiring it")
+
         // MARK: Dead bookmark
 
         let doomedID = UUID()
@@ -86,13 +114,17 @@ enum ShelfFileResolutionTests {
         let volumeCandidate = ShelfFileResolution.Candidate(
             id: UUID(), url: URL(fileURLWithPath: volumePath))
         let absentVolume = ShelfFileResolution.resolve(
-            [volumeCandidate], exists: { $0 != volumePath && $0 != volumeRoot })
+            [volumeCandidate], presence: { _ in .absent })
         let mountedVolume = ShelfFileResolution.resolve(
-            [volumeCandidate], exists: { $0 == volumeRoot })
+            [volumeCandidate], presence: { $0 == volumeRoot ? .present : .absent })
+        let unreadableVolume = ShelfFileResolution.resolve(
+            [volumeCandidate], presence: { $0 == volumePath ? .absent : .unknown })
         suite.expect(absentVolume.living.isEmpty && absentVolume.missingIDs.isEmpty,
                "a file on an absent volume is kept until its drive comes back")
         suite.expect(mountedVolume.missingIDs == [volumeCandidate.id],
                "the same file is retired once its volume is mounted and the file is gone")
+        suite.expect(unreadableVolume.living.isEmpty && unreadableVolume.missingIDs.isEmpty,
+               "a volume root that cannot be checked keeps the file instead of retiring it")
 
         // MARK: Cancellation
 
@@ -112,12 +144,11 @@ enum ShelfFileResolutionTests {
         let work = ShelfFileResolution.resolve(
             (0..<4).map { .init(id: UUID(), url: URL(fileURLWithPath: "/slow/\($0).txt")) },
             on: DispatchQueue(label: "shelf-resolution-cancellation-test"),
-            exists: { _ in
+            presence: { _ in
                 entered.signal()
                 _ = gate.wait(timeout: .now() + 3)
-                return true
-            },
-            isCancelled: { dropped.isSet },
+                return .present
+            },            isCancelled: { dropped.isSet },
             completion: { result in
                 lateResult = result
                 finished.signal()
@@ -186,14 +217,14 @@ enum ShelfFileResolutionTests {
         ShelfFileResolution.resolve(
             candidates,
             on: DispatchQueue(label: "shelf-resolution-performance-test"),
-            exists: { _ in
+            presence: { _ in
                 if Thread.isMainThread { providerOnMain.set() }
                 parked.signal()
                 // The first call parks until the main thread has answered, so
                 // a walk that ran on main would deadlock here and fail below.
                 _ = release.wait(timeout: .now() + 5)
                 usleep(2_000)
-                return true
+                return .present
             },
             completion: { result in
                 perfResult = result
@@ -222,5 +253,65 @@ enum ShelfFileResolutionTests {
                "the main thread answers while a slow provider is parked")
         suite.expect(drained == .success && perfResult?.living.count == count,
                "50 files resolve once the slow provider answers")
+
+        // MARK: Menu applications — Launch Services and names off the main thread
+
+        // Resolving the files is only the first half of a right click: the
+        // Open With rows then ask Launch Services about every file, check each
+        // application path and read its display name. Those reads must not
+        // park the main thread either, so a slow provider covers both halves.
+        let alpha = URL(fileURLWithPath: "/Applications/Alpha.app")
+        let beta = URL(fileURLWithPath: "/Applications/Beta.app")
+        let stale = URL(fileURLWithPath: "/Applications/Stale.app")
+        let applicationsOnMain = Flag()
+        let pathsOnMain = Flag()
+        let namesOnMain = Flag()
+        let applicationsFinished = DispatchSemaphore(value: 0)
+        var menuApplications: [ShelfMenuApplication] = []
+        ShelfMenuSupport.prepare(
+            for: [plain, inside],
+            on: DispatchQueue(label: "shelf-menu-applications-test"),
+            applicationsFor: { url in
+                if Thread.isMainThread { applicationsOnMain.set() }
+                usleep(2_000)
+                // Only Beta is offered for both files; Alpha is offered for
+                // one, Stale is a leftover Launch Services registration.
+                return url == plain ? [alpha, beta, stale] : [beta, stale]
+            },
+            fileExists: { path in
+                if Thread.isMainThread { pathsOnMain.set() }
+                return path != stale.path
+            },
+            displayName: { path in
+                if Thread.isMainThread { namesOnMain.set() }
+                return (path as NSString).lastPathComponent
+            },
+            completion: { applications in
+                menuApplications = applications
+                applicationsFinished.signal()
+            })
+        var mainAnsweredDuringApplications = false
+        DispatchQueue.main.async { mainAnsweredDuringApplications = true }
+        let applicationsDeadline = Date().addingTimeInterval(1)
+        while !mainAnsweredDuringApplications && Date() < applicationsDeadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+        }
+        let applicationsDrained = applicationsFinished.wait(timeout: .now() + 3)
+        suite.expect(mainAnsweredDuringApplications,
+               "the main thread answers while the menu's applications are looked up")
+        suite.expect(!applicationsOnMain.isSet && !pathsOnMain.isSet && !namesOnMain.isSet,
+               "Launch Services, the application path checks and the display names all stay off the main thread")
+        suite.expect(applicationsDrained == .success
+                && menuApplications.map(\.url) == [beta]
+                && menuApplications.map(\.name) == ["Beta.app"],
+               "the submenu keeps applications offered for every file and still on disk, named once")
+
+        var lookedUpForEmptyMenu = false
+        let emptyMenu = ShelfMenuSupport.commonApplications(for: [], applicationsFor: { _ in
+            lookedUpForEmptyMenu = true
+            return [alpha]
+        })
+        suite.expect(emptyMenu.isEmpty && !lookedUpForEmptyMenu,
+               "a menu with no files asks Launch Services nothing")
     }
 }

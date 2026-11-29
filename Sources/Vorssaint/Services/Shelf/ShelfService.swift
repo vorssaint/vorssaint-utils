@@ -278,6 +278,12 @@ final class ShelfService: ObservableObject {
     private static let fileResolutionQueue = DispatchQueue(label: "com.vorssaint.utils.shelf-file-resolution",
                                                            qos: .userInitiated)
 
+    /// The Open With rows of a tile menu ask Launch Services about every file
+    /// and read each application's name from disk; that work runs here, off
+    /// the main thread, before the menu is built.
+    private static let menuPreparationQueue = DispatchQueue(label: "com.vorssaint.utils.shelf-menu-preparation",
+                                                            qos: .userInitiated)
+
     private var persistScheduled = false
     /// Gates persistence until the restore has landed, so an early mutation
     /// cannot overwrite the saved shelf with a partial list.
@@ -1321,20 +1327,21 @@ final class ShelfService: ObservableObject {
         if replace(in: &current) { items = current }
     }
 
-    /// The action resolution currently in flight, if any. Buttons ask the
-    /// service to resolve before acting, and a request that arrives while one
-    /// is running waits for that same answer: one flight, no parallel walks of
-    /// a slow volume, and no dropped `completion`.
-    private var pendingFileAction: DispatchWorkItem?
-    private var waitingFileActions: [([URL]) -> Void] = []
+    /// The action resolutions currently in flight, one per request. A request
+    /// is bound to the files it was made for, so a right-click on another tile
+    /// never receives the first selection's URLs; a repeat of the same request
+    /// is absorbed because that walk's one result is its presentation.
+    private var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()
 
     /// What the panel's own buttons act on: the selection when there is one,
     /// everything otherwise, the way its trash button already reads. A grab
     /// whose files have all died says so and retires them, exactly as a dead
     /// drag does, rather than leaving a button that quietly does nothing.
     @discardableResult
-    func resolveActionFiles(_ completion: @escaping ([URL]) -> Void) -> Bool {
-        resolveActionFiles(in: selectionOrEverything, retiresMissing: true, completion: completion)
+    func resolveActionFiles(_ presentation: ShelfActionPresentation,
+                            completion: @escaping ([URL]) -> Void) -> Bool {
+        resolveActionFiles(in: selectionOrEverything, presentation: presentation,
+                           retiresMissing: true, completion: completion)
     }
 
     /// A tile menu or context action scoped to the clicked tile: the current
@@ -1344,31 +1351,40 @@ final class ShelfService: ObservableObject {
     func resolveActionFiles(startingAt item: Item,
                             completion: @escaping ([URL]) -> Void) -> Bool {
         let candidates = selection.contains(item.id) ? selectedItems() : [item]
-        return resolveActionFiles(in: candidates, retiresMissing: false, completion: completion)
+        return resolveActionFiles(in: candidates, presentation: .contextMenu,
+                                  retiresMissing: false, completion: completion)
     }
 
-    private func resolveActionFiles(in candidates: [Item], retiresMissing: Bool,
-                                    completion: @escaping ([URL]) -> Void) -> Bool {
-        guard pendingFileAction == nil else {
-            // The answer already on its way is this request's answer too.
-            waitingFileActions.append(completion)
-            return true
+    private static func actionLeaves(_ leaves: [Item]) -> [ShelfActionLeaf] {
+        leaves.map { item in
+            guard case let .file(url) = item.payload else {
+                return ShelfActionLeaf(id: item.id, path: nil)
+            }
+            return ShelfActionLeaf(id: item.id, path: url.path)
         }
+    }
+
+    private func resolveActionFiles(in candidates: [Item],
+                                    presentation: ShelfActionPresentation,
+                                    retiresMissing: Bool,
+                                    completion: @escaping ([URL]) -> Void) -> Bool {
         let leaves = dragItems(for: candidates)
+        let request = ShelfActionRequest(presentation: presentation,
+                                         leaves: Self.actionLeaves(leaves))
+        // Only an identical request joins the walk: another selection or
+        // another action must resolve and present on its own.
+        guard pendingFileActions.begin(request) else { return false }
         let holdsFiles = leaves.contains(where: \.holdsFile)
-        let work = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves),
-                                               on: Self.fileResolutionQueue) { [weak self] resolution in
+        ShelfFileResolution.resolve(Self.resolutionCandidates(leaves),
+                                    on: Self.fileResolutionQueue) { [weak self] resolution in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.pendingFileAction = nil
-                let waiting = self.waitingFileActions
-                self.waitingFileActions = []
+                self.pendingFileActions.finish(request)
                 let applied = Self.applying(resolution, to: leaves)
                 if !resolution.cancelled, resolution.livingURLs.isEmpty, retiresMissing, holdsFiles {
                     self.retireMissing(resolution)
                 }
                 completion(resolution.livingURLs)
-                for waiter in waiting { waiter(resolution.livingURLs) }
                 // Healed tiles catch up after the caller has opened, revealed
                 // or shared the file, so no rebuild lands under a menu.
                 guard !resolution.cancelled else { return }
@@ -1377,8 +1393,16 @@ final class ShelfService: ObservableObject {
                 }
             }
         }
-        pendingFileAction = work
         return true
+    }
+
+    /// The Open With rows of a tile menu, prepared on a background queue; the
+    /// completion runs on the main thread right before the menu is built.
+    func prepareMenuApplications(for urls: [URL],
+                                 completion: @escaping ([ShelfMenuApplication]) -> Void) {
+        ShelfMenuSupport.prepare(for: urls, on: Self.menuPreparationQueue) { applications in
+            DispatchQueue.main.async { completion(applications) }
+        }
     }
 
     /// Files on unmounted volumes come back with their drive, so they only

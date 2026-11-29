@@ -303,8 +303,26 @@ enum ShelfFileResolution {
         func file(for id: UUID) -> File? { living.first { $0.id == id } }
     }
 
-    static func fileExists(_ path: String) -> Bool {
-        FileManager.default.fileExists(atPath: path)
+    /// Whether the process can actually see a path. `fileExists(atPath:)`
+    /// answers false for a permission error as readily as for a missing file,
+    /// which would let an unreadable parent retire a tile that still exists.
+    enum Presence: Equatable {
+        case present
+        /// The path itself is gone: the only answer that may retire a tile.
+        case absent
+        /// A permission, provider or I/O error: keep the tile and retry later.
+        case unknown
+    }
+
+    static func presence(ofPath path: String) -> Presence {
+        do {
+            return try URL(fileURLWithPath: path).checkResourceIsReachable() ? .present : .absent
+        } catch {
+            let error = error as NSError
+            let isNoSuchFile = error.domain == NSCocoaErrorDomain
+                && (error.code == NSFileReadNoSuchFileError || error.code == NSFileNoSuchFileError)
+            return isNoSuchFile ? .absent : .unknown
+        }
     }
 
     static func isPackage(_ url: URL) -> Bool {
@@ -314,12 +332,14 @@ enum ShelfFileResolution {
 
     /// A file that is gone and whose volume is not merely unmounted. A volume
     /// under /Volumes that is absent right now keeps its files: the drive may
-    /// come back, and retiring them would lose them for good.
-    static func isMissingForever(_ url: URL, exists: (String) -> Bool = fileExists) -> Bool {
+    /// come back, and retiring them would lose them for good. A root that
+    /// cannot be checked is not proof that the drive is mounted either.
+    static func isMissingForever(_ url: URL,
+                                 presence: (String) -> Presence = presence(ofPath:)) -> Bool {
         guard let volumeRoot = ShelfPersistenceSupport.unmountedVolumeRoot(of: url.path) else {
             return true
         }
-        return exists(volumeRoot)
+        return presence(volumeRoot) == .present
     }
 
     /// Resolve every candidate in order. `isCancelled` is checked between
@@ -327,7 +347,7 @@ enum ShelfFileResolution {
     /// and returns an empty result no caller may act on.
     static func resolve(_ candidates: [Candidate],
                         wantsPackageContent: Bool = false,
-                        exists: (String) -> Bool = fileExists,
+                        presence: (String) -> Presence = presence(ofPath:),
                         isPackageAt: (URL) -> Bool = isPackage,
                         resolveBookmark: (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
                         isCancelled: () -> Bool = { false }) -> Result {
@@ -342,27 +362,42 @@ enum ShelfFileResolution {
                 return flag
             }
         }
+        func retireIfMissingForever(_ url: URL, _ id: UUID) {
+            guard isMissingForever(url, presence: presence) else { return }
+            result.missingIDs.append(id)
+        }
         for candidate in candidates {
             if isCancelled() { return Result(cancelled: true) }
-            if exists(candidate.url.path) {
+            let current = presence(candidate.url.path)
+            if current == .present {
                 result.living.append(File(id: candidate.id, url: candidate.url,
                                           healed: false, bookmark: nil))
                 notePackageContent(candidate.url)
                 continue
             }
+            // A permission or provider error says nothing about the file, so
+            // the candidate is neither retired nor healed from a bookmark that
+            // may be pointing at the same unreadable path.
+            guard current == .absent else { continue }
             // The path died; its bookmark gets one chance to find it again.
             guard let bookmark = candidate.bookmark,
-                  let path = resolveBookmark(bookmark),
-                  exists(path) else {
-                if isMissingForever(candidate.url, exists: exists) {
-                    result.missingIDs.append(candidate.id)
-                }
+                  let path = resolveBookmark(bookmark) else {
+                retireIfMissingForever(candidate.url, candidate.id)
                 continue
             }
-            let healed = URL(fileURLWithPath: path)
-            result.living.append(File(id: candidate.id, url: healed, healed: true,
-                                      bookmark: (try? healed.bookmarkData()) ?? bookmark))
-            notePackageContent(healed)
+            switch presence(path) {
+            case .present:
+                let healed = URL(fileURLWithPath: path)
+                result.living.append(File(id: candidate.id, url: healed, healed: true,
+                                          bookmark: (try? healed.bookmarkData()) ?? bookmark))
+                notePackageContent(healed)
+            case .unknown:
+                // The bookmark names a file the process cannot read right
+                // now; that is not proof the file is gone.
+                continue
+            case .absent:
+                retireIfMissingForever(candidate.url, candidate.id)
+            }
         }
         return result
     }
@@ -373,7 +408,7 @@ enum ShelfFileResolution {
     @discardableResult
     static func resolve(_ candidates: [Candidate], on queue: DispatchQueue,
                         wantsPackageContent: Bool = false,
-                        exists: @escaping (String) -> Bool = fileExists,
+                        presence: @escaping (String) -> Presence = presence(ofPath:),
                         isPackageAt: @escaping (URL) -> Bool = isPackage,
                         resolveBookmark: @escaping (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
                         isCancelled: @escaping () -> Bool = { false },
@@ -388,7 +423,7 @@ enum ShelfFileResolution {
             // observe `cancel()` and does not outlive the result.
             defer { gate.work = nil }
             completion(resolve(candidates, wantsPackageContent: wantsPackageContent,
-                               exists: exists, isPackageAt: isPackageAt,
+                               presence: presence, isPackageAt: isPackageAt,
                                resolveBookmark: resolveBookmark,
                                isCancelled: { isCancelled() || gate.isCancelled }))
         }
@@ -425,6 +460,133 @@ struct ShelfContextMenuRequests<Request> {
         resolving = nil
         deferred = nil
         return windowIsOpen ? request : nil
+    }
+}
+
+/// What an Open/Reveal/Share request will show once its files resolve. Two
+/// requests for the same files share one walk only when they present the same
+/// thing: right-clicking a tile and pressing the panel's share button while
+/// the same files resolve are two actions, and both must still appear.
+enum ShelfActionPresentation: Hashable {
+    case contextMenu
+    case shareSheet
+    case mediaTools
+}
+
+/// One leaf an action will act on: its tile identity and, for a file, the path
+/// it currently has. The path is part of the identity so a tile healed to a
+/// new path during a walk is not mistaken for the request before it.
+struct ShelfActionLeaf: Hashable {
+    let id: UUID
+    let path: String?
+}
+
+/// The complete identity of a pending action request. A right-click on one
+/// tile must never receive the URLs resolved for another tile's selection, so
+/// only a request with exactly these leaves and this presentation may join a
+/// running walk.
+struct ShelfActionRequest: Hashable {
+    let presentation: ShelfActionPresentation
+    let leaves: [ShelfActionLeaf]
+
+    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf]) {
+        self.presentation = presentation
+        self.leaves = leaves
+    }
+}
+
+/// Which Open/Reveal/Share requests are already resolving. Requests are bound
+/// to their own leaves and presentation: a request for other files or another
+/// action starts its own walk instead of receiving someone else's URLs, while
+/// a repeat of the same request is absorbed so its action presents once.
+struct ShelfActionFlights<Key: Hashable> {
+    private var running: Set<Key> = []
+
+    var count: Int { running.count }
+
+    /// True when the caller starts the walk and must keep its completion.
+    /// False when this exact request is already resolving, whose one result is
+    /// the presentation this repeat asked for.
+    mutating func begin(_ key: Key) -> Bool {
+        running.insert(key).inserted
+    }
+
+    mutating func finish(_ key: Key) {
+        running.remove(key)
+    }
+
+    func isRunning(_ key: Key) -> Bool { running.contains(key) }
+}
+
+/// Whether a delayed gesture may still run from a tile. Hiding the Shelf orders
+/// its panel out and leaves the tiles attached to it, so a non-nil window alone
+/// would let a menu or a drag appear over a shelf the user already closed.
+enum ShelfTilePresentation {
+    static func isStillOnScreen(view: NSView, in window: NSWindow?) -> Bool {
+        guard let window, view.window === window, window.isVisible else { return false }
+        return !view.isHiddenOrHasHiddenAncestor
+    }
+}
+
+/// An application row the tile menu's Open With submenu offers. The display
+/// name is read once while the menu is prepared, so building the menu itself
+/// does not go back to the disk.
+struct ShelfMenuApplication: Equatable {
+    let url: URL
+    let name: String
+}
+
+/// Builds the application rows of the tile menu. Launch Services answers per
+/// file, and each candidate's path and display name is a system or disk read,
+/// so callers run this off the main thread before the menu appears.
+enum ShelfMenuSupport {
+    /// Only applications offered for every file, still on disk, each named
+    /// once and sorted the way the submenu has always shown them.
+    static func commonApplications(for urls: [URL],
+                                   applicationsFor: (URL) -> [URL] = {
+                                       NSWorkspace.shared.urlsForApplications(toOpen: $0)
+                                   },
+                                   fileExists: (String) -> Bool = {
+                                       FileManager.default.fileExists(atPath: $0)
+                                   },
+                                   displayName: (String) -> String = {
+                                       FileManager.default.displayName(atPath: $0)
+                                   },
+                                   limit: Int = 40) -> [ShelfMenuApplication] {
+        guard let first = urls.first else { return [] }
+        var common = Set(applicationsFor(first))
+        for url in urls.dropFirst() {
+            common.formIntersection(applicationsFor(url))
+        }
+        let rows = common.filter { fileExists($0.path) }
+            .map { ShelfMenuApplication(url: $0, name: displayName($0.path)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return Array(rows.prefix(limit))
+    }
+
+    /// The same lookup on a background queue; completion runs there too.
+    @discardableResult
+    static func prepare(for urls: [URL], on queue: DispatchQueue,
+                        applicationsFor: @escaping (URL) -> [URL] = {
+                            NSWorkspace.shared.urlsForApplications(toOpen: $0)
+                        },
+                        fileExists: @escaping (String) -> Bool = {
+                            FileManager.default.fileExists(atPath: $0)
+                        },
+                        displayName: @escaping (String) -> String = {
+                            FileManager.default.displayName(atPath: $0)
+                        },
+                        limit: Int = 40,
+                        completion: @escaping ([ShelfMenuApplication]) -> Void) -> DispatchWorkItem {
+        let work = DispatchWorkItem {
+            completion(commonApplications(for: urls,
+                                          applicationsFor: applicationsFor,
+                                          fileExists: fileExists,
+                                          displayName: displayName,
+                                          limit: limit))
+        }
+        queue.async(execute: work)
+        return work
     }
 }
 
