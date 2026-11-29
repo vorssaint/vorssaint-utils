@@ -112,14 +112,15 @@ struct HighChargeReminderDeliveryState {
         let charge: Int
     }
 
-    /// A pending permission prompt or a failed delivery keeps the reminder
-    /// owed, but a Mac can stay above the threshold for hours: the next try
-    /// waits this long, or for a newly granted permission.
+    /// Any result short of delivery keeps the reminder owed, but a Mac can
+    /// stay above the threshold for hours: the next try waits this long, or
+    /// for a newly granted permission. A denial is rechecked as well, since
+    /// notifications turned off and back on in the background can leave the
+    /// cached permission granted throughout.
     static let retryDelay: TimeInterval = 60
 
     private(set) var gate = HighChargeReminderGate()
     private var activeAttemptID: UUID?
-    private var blockedSessionID: UUID?
     private var retryAfter: Date?
     private var observedPermissionGranted: Bool?
     private var grantGeneration: UInt64 = 0
@@ -138,10 +139,8 @@ struct HighChargeReminderDeliveryState {
                                         threshold: threshold)
         if gate.sessionID != previousSessionID {
             activeAttemptID = nil
-            blockedSessionID = nil
             retryAfter = nil
         }
-        guard blockedSessionID != gate.sessionID else { return nil }
         guard let alertCharge else { return nil }
         if let retryAfter, now < retryAfter {
             gate.rearmCurrentSession()
@@ -160,30 +159,19 @@ struct HighChargeReminderDeliveryState {
     mutating func complete(_ attempt: Attempt, result: NotificationPostResult, now: Date) -> Bool {
         guard activeAttemptID == attempt.id, gate.sessionID == attempt.sessionID else { return false }
         activeAttemptID = nil
-        switch result {
-        case .accepted:
-            blockedSessionID = nil
-        case .authorizationPending, .deliveryFailed:
-            gate.rearmCurrentSession()
-            // A grant observed while this attempt was out already allows the
-            // next one.
-            if grantGeneration == attempt.grantGeneration {
-                retryAfter = now.addingTimeInterval(Self.retryDelay)
-            }
-        case .authorizationUnavailable:
-            if grantGeneration > attempt.grantGeneration {
-                blockedSessionID = nil
-                gate.rearmCurrentSession()
-            } else {
-                blockedSessionID = gate.sessionID
-            }
+        guard result != .accepted else { return true }
+        gate.rearmCurrentSession()
+        // A grant observed while this attempt was out already allows the
+        // next one.
+        if grantGeneration == attempt.grantGeneration {
+            retryAfter = now.addingTimeInterval(Self.retryDelay)
         }
         return true
     }
 
-    /// Only a newly observed grant reopens a session blocked by denial. The
-    /// first cached value establishes a baseline, and repeated `.granted`
-    /// refreshes do not create retry generations of their own.
+    /// Only a newly observed grant skips the wait. The first cached value
+    /// establishes a baseline, and repeated `.granted` refreshes do not
+    /// create retry generations of their own.
     mutating func observePermission(granted: Bool) {
         guard let previous = observedPermissionGranted else {
             observedPermissionGranted = granted
@@ -193,15 +181,10 @@ struct HighChargeReminderDeliveryState {
         guard granted, !previous else { return }
         grantGeneration &+= 1
         retryAfter = nil
-        if blockedSessionID == gate.sessionID {
-            blockedSessionID = nil
-            gate.rearmCurrentSession()
-        }
     }
 
     mutating func reset() {
         activeAttemptID = nil
-        blockedSessionID = nil
         retryAfter = nil
         gate.reset()
     }

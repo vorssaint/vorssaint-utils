@@ -1205,7 +1205,7 @@ enum MetricsFeatureTests {
         suite.expect(lateGrantPosts == [80, 80],
                "a pending result read before a grant arrives late without bringing the delay back")
 
-        let deniedController = HighChargeReminderDeliveryController()
+        let deniedController = HighChargeReminderDeliveryController(now: { clock })
         deniedController.observePermission(granted: false)
         var deniedPosts: [Int] = []
         var deniedCompletions: [(NotificationPostResult) -> Void] = []
@@ -1214,8 +1214,8 @@ enum MetricsFeatureTests {
         for _ in 0..<4 {
             evaluate(deniedController, posts: &deniedPosts, completions: &deniedCompletions)
         }
-        suite.expect(deniedPosts == [80] && !deniedController.armed,
-               "denied authorization blocks repeated snapshots in the current charging session")
+        suite.expect(deniedPosts == [80] && deniedController.armed,
+               "denied authorization keeps the reminder armed without asking again on every sample")
         deniedController.observePermission(granted: true)
         evaluate(deniedController, posts: &deniedPosts, completions: &deniedCompletions)
         deniedCompletions[1](.accepted)
@@ -1225,7 +1225,7 @@ enum MetricsFeatureTests {
         deniedController.observePermission(granted: true)
         evaluate(deniedController, posts: &deniedPosts, completions: &deniedCompletions)
         suite.expect(deniedPosts == [80, 80] && !deniedController.armed,
-               "one observed grant reopens a blocked session, but repeated or post-accept grants do not duplicate it")
+               "one observed grant retries a denied session at once, but repeated or post-accept grants do not duplicate it")
 
         let grantRaceController = HighChargeReminderDeliveryController()
         grantRaceController.observePermission(granted: false)
@@ -1239,7 +1239,7 @@ enum MetricsFeatureTests {
         suite.expect(grantRacePosts == [80, 80] && !grantRaceController.armed,
                "a grant observed before a late denied completion permits exactly one current-session retry")
 
-        let cachedGrantController = HighChargeReminderDeliveryController()
+        let cachedGrantController = HighChargeReminderDeliveryController(now: { clock })
         cachedGrantController.observePermission(granted: true)
         var cachedGrantPosts: [Int] = []
         var cachedGrantCompletions: [(NotificationPostResult) -> Void] = []
@@ -1247,8 +1247,16 @@ enum MetricsFeatureTests {
         cachedGrantCompletions[0](.authorizationUnavailable)
         cachedGrantController.observePermission(granted: true)
         evaluate(cachedGrantController, posts: &cachedGrantPosts, completions: &cachedGrantCompletions)
-        suite.expect(cachedGrantPosts == [80] && !cachedGrantController.armed,
+        suite.expect(cachedGrantPosts == [80] && cachedGrantController.armed,
                "an initially cached grant and repeated identical refresh cannot spin a denied attempt")
+        // Notifications switched off and back on in the background: the
+        // cached permission never changes, so only the delay brings the retry.
+        clock = clock.addingTimeInterval(retryDelay)
+        evaluate(cachedGrantController, posts: &cachedGrantPosts, completions: &cachedGrantCompletions)
+        cachedGrantCompletions[1](.accepted)
+        evaluate(cachedGrantController, posts: &cachedGrantPosts, completions: &cachedGrantCompletions)
+        suite.expect(cachedGrantPosts == [80, 80] && !cachedGrantController.armed,
+               "a denial is rechecked after the delay even when the cached permission never changed")
 
         let staleController = HighChargeReminderDeliveryController()
         staleController.observePermission(granted: false)
