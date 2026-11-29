@@ -502,6 +502,14 @@ enum NotchMusicVisibilityTests {
         resting.hasTimerActivity = true
         suite.expect(resting.surfaceSize == resting.compactActivityGeometry.compactActivitySize,
                      "an activity takes the island's room from the companion")
+        resting.modifierIndicator = .capsLock
+        suite.expect(resting.surfaceSize == resting.geometry.noticeSize(wings: NotchModifierIndicator.capsLock.wings),
+                     "an active modifier indicator sizes the island when the picker is closed")
+        resting.showsCompactActivityPicker = true
+        suite.expect(resting.surfaceSize == resting.compactActivityPickerLayout.size,
+                     "an opened compact activity picker keeps priority over an active modifier indicator")
+        resting.modifierIndicator = nil
+        resting.showsCompactActivityPicker = false
         resting.hasTimerActivity = false
         resting.geometry.compactSideRoom = 20
         suite.expect(resting.surfaceSize == resting.geometry.restingSize(showsContent: false),

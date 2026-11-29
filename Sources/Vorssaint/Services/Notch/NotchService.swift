@@ -981,8 +981,8 @@ final class NotchService: ObservableObject {
                 contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
         }
         if peeking { return geometry.peek }
-        if let modifier = modifierIndicator { return geometry.noticeSize(wings: modifier.wings) }
         if showsCompactActivityPicker { return compactActivityPickerLayout.size }
+        if let modifier = modifierIndicator { return geometry.noticeSize(wings: modifier.wings) }
         if compactActivity != nil {
             var resting = compactActivityGeometry.compactActivitySize
             // A strip naming its song reaches further on its cover's side,

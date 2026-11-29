@@ -64,13 +64,18 @@ final class NotchInputFeedbackService: ObservableObject {
         let workspace = NSWorkspace.shared.notificationCenter
         workspaceObservers = [
             workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.screensAsleep = true
+                self?.handleScreensDidSleep()
             },
             workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.screensAsleep = false
+                self?.handleScreensDidWake()
             }
         ]
 
+        startPollTimer()
+    }
+
+    private func startPollTimer() {
+        guard running, !screensAsleep, pollTimer == nil else { return }
         let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self, self.running, !self.screensAsleep else { return }
             self.pollModifierFlags(at: ProcessInfo.processInfo.systemUptime)
@@ -80,11 +85,29 @@ final class NotchInputFeedbackService: ObservableObject {
         pollTimer = timer
     }
 
+    private func stopPollTimer() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func handleScreensDidSleep() {
+        screensAsleep = true
+        stopPollTimer()
+        shiftHoldWork?.cancel()
+        shiftHoldWork = nil
+    }
+
+    private func handleScreensDidWake() {
+        screensAsleep = false
+        guard running else { return }
+        pollModifierFlags(at: ProcessInfo.processInfo.systemUptime)
+        startPollTimer()
+    }
+
     func stop() {
         guard running else { return }
         running = false
-        pollTimer?.invalidate()
-        pollTimer = nil
+        stopPollTimer()
         shiftHoldWork?.cancel()
         shiftHoldWork = nil
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
@@ -114,12 +137,14 @@ final class NotchInputFeedbackService: ObservableObject {
             applyModifierFlags(capsLock: capsLock, shiftDown: shiftDown, otherModifiersDown: otherDown,
                                at: ProcessInfo.processInfo.systemUptime)
         case .keyDown:
+            let flags = event.modifierFlags
             if !event.isARepeat,
                NotchPasteDetector.isPasteKey(
-                   keyCode: event.keyCode,
-                   charactersIgnoringModifiers: event.charactersIgnoringModifiers,
-                   command: event.modifierFlags.contains(.command),
-                   control: event.modifierFlags.contains(.control)
+                   characters: event.characters(byApplyingModifiers: []) ?? event.charactersIgnoringModifiers,
+                   command: flags.contains(.command),
+                   option: flags.contains(.option),
+                   shift: flags.contains(.shift),
+                   control: flags.contains(.control)
                ) {
                 triggerPaste()
             }

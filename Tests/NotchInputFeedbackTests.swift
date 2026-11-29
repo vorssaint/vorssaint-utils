@@ -43,11 +43,16 @@ enum NotchInputFeedbackTests {
     }
 
     private static func pasteDetector(_ suite: TestSuite) {
-        suite.expect(NotchPasteDetector.isPasteKey(keyCode: 9, charactersIgnoringModifiers: "v", command: true, control: false)
-                        && !NotchPasteDetector.isPasteKey(keyCode: 9, charactersIgnoringModifiers: "v", command: false, control: false)
-                        && !NotchPasteDetector.isPasteKey(keyCode: 9, charactersIgnoringModifiers: "v", command: true, control: true)
-                        && !NotchPasteDetector.isPasteKey(keyCode: 8, charactersIgnoringModifiers: "c", command: true, control: false),
-                     "paste key detection matches Command-V without Control")
+        suite.expect(NotchPasteDetector.isPasteKey(characters: "v", command: true, control: false)
+                        && NotchPasteDetector.isPasteKey(characters: "V", command: true, control: false)
+                        && NotchPasteDetector.isPasteKey(characters: "v", command: true, option: true, shift: true, control: false)
+                        && !NotchPasteDetector.isPasteKey(characters: "v", command: true, option: true, shift: false, control: false)
+                        && !NotchPasteDetector.isPasteKey(characters: "v", command: true, option: false, shift: true, control: false)
+                        && !NotchPasteDetector.isPasteKey(characters: "k", command: true, control: false)
+                        && !NotchPasteDetector.isPasteKey(characters: "v", command: false, control: false)
+                        && !NotchPasteDetector.isPasteKey(characters: "v", command: true, control: true)
+                        && !NotchPasteDetector.isPasteKey(characters: "c", command: true, control: false),
+                     "paste key detection matches Command-V or Shift-Option-Command-V in active layout without Finder move or Control")
 
         var detector = NotchPasteDetector()
         suite.expect(detector.recordPaste(at: 10.0)

@@ -89,9 +89,9 @@ struct NotchPasteDetector: Equatable {
     static let debounceInterval: TimeInterval = 0.25
     private(set) var lastReportedAt: TimeInterval = -.infinity
 
-    static func isPasteKey(keyCode: UInt16, charactersIgnoringModifiers: String?, command: Bool, control: Bool) -> Bool {
-        guard command, !control else { return false }
-        return keyCode == 9 || charactersIgnoringModifiers?.lowercased() == "v"
+    static func isPasteKey(characters: String?, command: Bool, option: Bool = false, shift: Bool = false, control: Bool) -> Bool {
+        guard command, !control, option == shift else { return false }
+        return characters?.lowercased() == "v"
     }
 
     mutating func recordPaste(at now: TimeInterval) -> Bool {
