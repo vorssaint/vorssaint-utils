@@ -1282,6 +1282,18 @@ enum UtilitiesFeatureTests {
             .components(separatedBy: "\n")
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
             .joined(separator: "\n")
+        let radialSnippetAction = radialServiceCode
+            .components(separatedBy: "case .snippet:").last?
+            .components(separatedBy: "case .media:").first ?? ""
+        suite.expect(radialSnippetAction.contains("SnippetLibraryService.shared.insert(snippet)")
+                && !radialSnippetAction.contains("DefaultsKey.textSnippetsEnabled"),
+               "explicit wheel insertion does not require automatic text expansion")
+        let snippetLibraryCode = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/Snippets/SnippetLibraryService.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(snippetLibraryCode.contains("processIdentifier == targetPID")
+                && snippetLibraryCode.contains("canPost: canPost"),
+               "the snippet library preserves the target through delayed typing and paste")
         let radialClaimedClick = radialServiceCode
             .components(separatedBy: "if type == .otherMouseDown {")
             .dropFirst().first?

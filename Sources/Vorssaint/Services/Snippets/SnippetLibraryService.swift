@@ -155,8 +155,8 @@ final class SnippetLibraryService: ObservableObject {
         // The panel never activates, so focus normally sits in the target
         // app. When Vorssaint itself is frontmost (its Settings window, for
         // example), the synthetic typing would land in our own fields.
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier
-            == ProcessInfo.processInfo.processIdentifier {
+        guard let targetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+              targetPID != ProcessInfo.processInfo.processIdentifier else {
             NSSound.beep()
             return
         }
@@ -179,7 +179,7 @@ final class SnippetLibraryService: ObservableObject {
         // (the panel never activates), so the caret is exactly where the user
         // left it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.postWhenModifiersReleased(text: text, attempt: 0)
+            self?.postWhenModifiersReleased(text: text, targetPID: targetPID, attempt: 0)
         }
     }
 
@@ -188,7 +188,15 @@ final class SnippetLibraryService: ObservableObject {
     /// clean keyboard first: every 15 ms for up to ~1.5 s, plus a settle beat
     /// (PastePlain's proven dance). Secure input means a password field:
     /// nothing may be typed there.
-    private func postWhenModifiersReleased(text: String, attempt: Int) {
+    private func postWhenModifiersReleased(text: String, targetPID: pid_t, attempt: Int) {
+        let canPost = {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID
+                && !IsSecureEventInputEnabled()
+        }
+        guard canPost() else {
+            NSSound.beep()
+            return
+        }
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         // A modifier still pinned after ~1.5 s means the keyboard never came
@@ -200,12 +208,12 @@ final class SnippetLibraryService: ObservableObject {
         }
         guard held.isEmpty else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) { [weak self] in
-                self?.postWhenModifiersReleased(text: text, attempt: attempt + 1)
+                self?.postWhenModifiersReleased(text: text, targetPID: targetPID, attempt: attempt + 1)
             }
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-            guard !IsSecureEventInputEnabled() else {
+            guard canPost() else {
                 NSSound.beep()
                 return
             }
@@ -213,7 +221,8 @@ final class SnippetLibraryService: ObservableObject {
                                              typedTrigger: "",
                                              text: text,
                                              trailingKeyCode: nil,
-                                             trailingFlags: [])
+                                             trailingFlags: [],
+                                             canPost: canPost)
         }
     }
 

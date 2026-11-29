@@ -462,7 +462,9 @@ final class TextSnippetService {
                               trailingText: String = "",
                               failureKeyCode: CGKeyCode? = nil,
                               failureFlags: CGEventFlags = [],
-                              didExpand: (() -> Void)? = nil) -> Bool {
+                              didExpand: (() -> Void)? = nil,
+                              canPost: (() -> Bool)? = nil) -> Bool {
+        guard canPost?() != false else { return false }
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = syntheticMarker
 
@@ -502,7 +504,8 @@ final class TextSnippetService {
                 didPostShortcut: { didExpand?() },
                 didFail: {
                     if let failureKeyCode { postKey(failureKeyCode, flags: failureFlags) }
-                }
+                },
+                canPost: canPost
             )
         }
 

@@ -747,7 +747,6 @@ final class RadialMenuService: ObservableObject {
             }
         case .snippet:
             guard AppFeature.textSnippets.isAvailable,
-                  UserDefaults.standard.bool(forKey: DefaultsKey.textSnippetsEnabled),
                   let snippet = RadialMenuSupport.snippet(
                     for: item,
                     in: TextSnippetSupport.decode(UserDefaults.standard.data(forKey: DefaultsKey.textSnippets))) else {
