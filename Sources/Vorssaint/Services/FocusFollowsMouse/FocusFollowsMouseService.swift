@@ -182,14 +182,16 @@ final class FocusFollowsMouseService {
                     self.finishEvaluation(evaluation, succeeded: false)
                     return
                 }
-                let targetAppIsFinder = app.bundleIdentifier == Defaults.finderBundleIdentifier
+                let desktopWindowID = targetAppIsFrontmost && target.finderFocusIsOnDesktop
+                    ? Self.finderDesktopWindow(at: evaluation.point, ownerPID: target.processID)
+                    : nil
                 guard FocusFollowsMouseSupport.shouldActivate(
                     targetWindowID: target.windowID,
                     focusedWindowID: target.focusedWindowID,
                     focusedWindowBlocksTarget: target.focusedWindowBlocksTarget,
                     focusedWindowSharesRoot: target.focusedWindowSharesRoot,
                     targetAppIsFrontmost: targetAppIsFrontmost,
-                    targetAppIsFinder: targetAppIsFinder) else {
+                    focusIsOnDesktop: desktopWindowID != nil) else {
                     self.finishEvaluation(evaluation, succeeded: true)
                     return
                 }
@@ -206,9 +208,12 @@ final class FocusFollowsMouseService {
                     let activation = WindowActivator.supersedePendingActivations(for: target.processID)
                     SpaceWindowBridge.focusWithoutRaise(
                         target.windowID, ownerPID: target.processID,
-                        replacing: targetAppIsFrontmost
-                            ? (target.focusedWindowID ?? (targetAppIsFinder ? Self.finderDesktopWindow(at: evaluation.point, ownerPID: target.processID) : nil))
-                            : nil,
+                        replacing: targetAppIsFrontmost ? (target.focusedWindowID ?? desktopWindowID) : nil,
+                        replacedWindowKeepsFocus: desktopWindowID == nil
+                            ? nil : {
+                                let focus = Self.focusedWindowRole(for: target.processID)
+                                return FocusFollowsMouseSupport.desktopKeepsFocus(focus.result, role: focus.role)
+                            },
                         while: { isCurrent() && WindowActivator.isCurrentActivation(activation) },
                         completion: { [weak self] succeeded in
                             self?.finishEvaluation(evaluation, succeeded: succeeded)
@@ -247,6 +252,20 @@ final class FocusFollowsMouseService {
         return nil
     }
 
+    private static func focusedWindowRole(for processID: pid_t) -> (result: AXError, role: String?) {
+        let application = AXUIElementCreateApplication(processID)
+        AXUIElementSetMessagingTimeout(application, 0.35)
+        var value: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &value)
+        var role: CFTypeRef?
+        if let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+            let element = value as! AXUIElement
+            AXUIElementSetMessagingTimeout(element, 0.35)
+            AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        }
+        return (result, role as? String)
+    }
+
     private func target(at point: CGPoint, processID: pid_t) -> Target? {
         guard processID > 0, processID != ProcessInfo.processInfo.processIdentifier else { return nil }
         // An app-scoped hit test cannot enter our tree if window stacking
@@ -267,9 +286,15 @@ final class FocusFollowsMouseService {
         else { return nil }
 
         let focusedWindowID = WindowActivator.focusedWindowID(for: processID)
+        let finderFocus = focusedWindowID == nil
+            && NSRunningApplication(processIdentifier: processID)?.bundleIdentifier == Defaults.finderBundleIdentifier
+            ? Self.focusedWindowRole(for: processID) : nil
         return Target(processID: processID,
                       windowID: windowID,
                       focusedWindowID: focusedWindowID,
+                      finderFocusIsOnDesktop: finderFocus.map {
+                          FocusFollowsMouseSupport.focusedWindowIsDesktop($0.result, role: $0.role)
+                      } ?? false,
                       focusedWindowBlocksTarget: focusedWindowID != nil && focusedWindowID != windowID
                           && focusedWindowBlocks(windowID, in: application),
                       focusedWindowSharesRoot: focusedWindowID.map {
@@ -335,6 +360,7 @@ final class FocusFollowsMouseService {
         let processID: pid_t
         let windowID: CGWindowID
         let focusedWindowID: CGWindowID?
+        let finderFocusIsOnDesktop: Bool
         let focusedWindowBlocksTarget: Bool
         let focusedWindowSharesRoot: Bool
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import ApplicationServices
 import CoreGraphics
 import Foundation
 
@@ -54,11 +55,11 @@ enum FocusFollowsMouseSupport {
                                focusedWindowBlocksTarget: Bool,
                                focusedWindowSharesRoot: Bool,
                                targetAppIsFrontmost: Bool,
-                               targetAppIsFinder: Bool = false) -> Bool {
+                               focusIsOnDesktop: Bool = false) -> Bool {
         guard targetAppIsFrontmost else { return true }
         // Games may not expose focus through Accessibility. Reasserting it can
         // release their captured pointer, so require a known different window.
-        guard let focusedWindowID else { return targetAppIsFinder }
+        guard let focusedWindowID else { return focusIsOnDesktop }
         // A sheet or a modal window keeps focus and macOS hands it straight
         // back, so asking for the window it blocks only flickers. A list of
         // suggestions or a popover belongs to the window it hangs from, and
@@ -82,6 +83,14 @@ enum FocusFollowsMouseSupport {
             root = parent
         }
         return root
+    }
+
+    static func focusedWindowIsDesktop(_ result: AXError, role: String?) -> Bool {
+        result == .success && role == kAXScrollAreaRole as String
+    }
+
+    static func desktopKeepsFocus(_ result: AXError, role: String?) -> Bool {
+        result == .noValue || focusedWindowIsDesktop(result, role: role)
     }
 
     /// A canceled focus handoff gives focus back to the window it took it

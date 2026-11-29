@@ -457,6 +457,7 @@ enum SpaceWindowBridge {
     /// verifiably holds it.
     static func focusWithoutRaise(_ windowID: CGWindowID, ownerPID: pid_t,
                                   replacing focusedWindowID: CGWindowID?,
+                                  replacedWindowKeepsFocus: (() -> Bool)? = nil,
                                   while isCurrent: @escaping () -> Bool,
                                   completion: @escaping (Bool) -> Void) {
         // The no-raise activation is optional. The focus-record handoff still
@@ -476,9 +477,11 @@ enum SpaceWindowBridge {
         let restoreFocus = {
             if FocusFollowsMouseSupport.shouldRestoreFocus(
                 to: focusedWindowID,
-                reportedFocusedWindowID: WindowActivator.focusedWindowID(for: ownerPID),
+                reportedFocusedWindowID: replacedWindowKeepsFocus.map { $0() ? focusedWindowID : nil }
+                    ?? WindowActivator.focusedWindowID(for: ownerPID),
                 appIsFrontmost: NSWorkspace.shared.frontmostApplication?.processIdentifier == ownerPID) {
                 postFocusRecord(focusedWindowID, ownerPID: ownerPID, gained: true)
+                if replacedWindowKeepsFocus != nil { _ = makeKeyWithoutRaise(focusedWindowID, ownerPID: ownerPID) }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
