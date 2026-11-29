@@ -479,7 +479,8 @@ final class RadialMenuService: ObservableObject {
         items.compactMap { item in
             var item = item
             if let tool = item.tool, !tool.isRunnable() { return nil }
-            if item.kind == .quickToggle, !AppFeature.quickToggles.isAvailable { return nil }
+            if item.kind == .quickToggle,
+               !(item.quickToggle?.feature ?? .quickToggles).isAvailable { return nil }
             if item.kind == .windowLayout, !AppFeature.windowLayout.isAvailable { return nil }
             if item.kind == .submenu {
                 item.children = availableItems(item.children)
@@ -591,12 +592,13 @@ final class RadialMenuService: ObservableObject {
             return event
         }) { eventMonitors.append(monitor) }
 
-        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let monitor = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: RadialMenuSupport.sessionMoveMask,
+                                                          handler: { [weak self] event in
             self?.pointerMoved()
             return event
         }) { eventMonitors.append(monitor) }
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: RadialMenuSupport.sessionMoveMask,
+                                                           handler: { [weak self] _ in
             self?.pointerMoved()
         }) { eventMonitors.append(monitor) }
 
@@ -795,12 +797,13 @@ final class RadialMenuService: ObservableObject {
     }
 
     private func run(_ action: RadialMenuQuickToggle) {
-        guard AppFeature.quickToggles.isAvailable else { return }
+        guard action.feature.isAvailable else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             let toggles = QuickTogglesService.shared
             switch action {
             case .darkMode: toggles.toggleDarkMode()
             case .emptyTrash: toggles.emptyTrash()
+            case .quitAllApps: toggles.showQuitApps()
             case .ejectDisks: toggles.ejectAllDisks()
             case .hiddenFiles: toggles.toggleHiddenFiles()
             case .desktopIcons: toggles.toggleDesktopIcons()

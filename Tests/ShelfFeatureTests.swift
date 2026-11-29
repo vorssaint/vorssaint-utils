@@ -128,10 +128,30 @@ enum ShelfFeatureTests {
         suite.expect(ShelfInteractionSupport.removableAfterDrag([pinnedDragID, looseDragID],
                                                                 protectedIDs: [pinnedDragID]) == [looseDragID],
                "a pinned shelf item stays after a drag-out while the rest of the drag leaves")
-        suite.expect(ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: true, dragIncludesPinned: false)
-                && !ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: true, dragIncludesPinned: true)
-                && !ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: false, dragIncludesPinned: false),
+        suite.expect(ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: true, dragIncludesPinned: false,
+                                                               dragIncludesPackageContent: false)
+                && !ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: true, dragIncludesPinned: true,
+                                                              dragIncludesPackageContent: false)
+                && !ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: false, dragIncludesPinned: false,
+                                                              dragIncludesPackageContent: false),
                "a drag holding a pinned shelf item only offers a copy outside the app")
+        suite.expect(!ShelfInteractionSupport.offersMoveOutside(removeAfterDrop: true, dragIncludesPinned: false,
+                                                                dragIncludesPackageContent: true),
+               "a drag holding package content only offers a copy outside the app")
+        let packages: (URL) -> Bool = { ["photoslibrary", "app"].contains($0.pathExtension) }
+        suite.expect(ShelfInteractionSupport.isInsidePackage(URL(fileURLWithPath:
+            "/Users/me/Pictures/Photos Library.photoslibrary/resources/derivatives/E/photo.jpeg"),
+                                                             isPackage: packages)
+                && ShelfInteractionSupport.isInsidePackage(URL(fileURLWithPath:
+            "/Applications/Tool.app/Contents/Resources/icon.png"), isPackage: packages),
+               "a file stored deep inside a package is package content")
+        suite.expect(!ShelfInteractionSupport.isInsidePackage(URL(fileURLWithPath:
+            "/Users/me/Desktop/Exports/photo.jpeg"), isPackage: packages)
+                && !ShelfInteractionSupport.isInsidePackage(URL(fileURLWithPath:
+            "/Users/me/Pictures/Photos Library.photoslibrary"), isPackage: packages)
+                && !ShelfInteractionSupport.isInsidePackage(URL(fileURLWithPath:
+            "/Applications/Tool.app"), isPackage: packages),
+               "ordinary files and whole packages may still be moved")
 
         suite.expect(!ShelfInteractionSupport.isContentDrag(
             gestureChangeCount: 5, restingChangeCount: 5, changeCount: 5, beganInDock: false,
@@ -201,6 +221,57 @@ enum ShelfFeatureTests {
                "unrelated pasteboard types do not activate the shelf")
         ShelfFilePromiseTests.run(suite)
         ShelfDropRoutingTests.run(suite)
+
+        // MARK: Shelf and the screenshot editor (#2812)
+
+        do {
+            let fm = FileManager.default
+            let root = fm.temporaryDirectory.appendingPathComponent("vorss-generated-tests-\(UUID())")
+            defer { try? fm.removeItem(at: root) }
+            let store = root.appendingPathComponent("store")
+            let data = Data("edited capture".utf8)
+            let name = "Screenshot 2026-10-07 at 21.47.24.png"
+            let first = ShelfPersistenceSupport.writeGeneratedFile(data, named: name, in: store, container: root)
+            let second = ShelfPersistenceSupport.writeGeneratedFile(data, named: name, in: store, container: root)
+            suite.expect(first?.lastPathComponent == name && second?.lastPathComponent == name
+                    && first != second && first.flatMap { try? Data(contentsOf: $0) } == data,
+                   "a generated file keeps its name, and another with the same name gets its own folder")
+            if let first {
+                let folder = first.deletingLastPathComponent()
+                let fileMode = (try? fm.attributesOfItem(atPath: first.path))?[.posixPermissions] as? Int
+                let folderMode = (try? fm.attributesOfItem(atPath: folder.path))?[.posixPermissions] as? Int
+                suite.expect(folder.deletingLastPathComponent().standardizedFileURL.path == store.standardizedFileURL.path
+                        && UUID(uuidString: folder.lastPathComponent) != nil
+                        && fileMode == 0o600 && folderMode == 0o700,
+                       "a generated file is owner-only, in a private folder right inside the store")
+                suite.expect(ShelfPersistenceSupport.containsKeptFile(under: folder.path, keptPaths: [first.path]),
+                       "the startup sweep keeps a generated file's folder while its item is on the shelf")
+                ShelfFilePromiseTransfer.discard([first], in: store)
+                suite.expect(!fm.fileExists(atPath: folder.path),
+                       "discarding a generated file takes its folder with it")
+            }
+            for unsafe in ["", ".", "..", "../outside.png", "nested/name.png"] {
+                suite.expect(ShelfPersistenceSupport.writeGeneratedFile(data, named: unsafe, in: store,
+                                                                        container: root) == nil,
+                       "a generated file named \(unsafe.debugDescription) is refused")
+            }
+            let unwritableName = String(repeating: "x", count: 300) + ".png"
+            suite.expect(ShelfPersistenceSupport.writeGeneratedFile(data, named: unwritableName, in: store,
+                                                                    container: root) == nil,
+                   "a file-system write failure refuses the generated file")
+            let storeEntries = (try? fm.contentsOfDirectory(atPath: store.path)) ?? []
+            suite.expect(storeEntries.count == 1,
+                   "refused names and failed writes leave no folder behind, found \(storeEntries.count) entries")
+        }
+        let shotURL = URL(fileURLWithPath: "/tmp/shot.png")
+        suite.expect(ShelfInteractionSupport.editableImage(in: [shotURL]) == shotURL
+                && ShelfInteractionSupport.editableImage(in: [URL(fileURLWithPath: "/tmp/PHOTO.JPG")]) != nil,
+               "a single image on the shelf can open in the screenshot editor")
+        suite.expect(ShelfInteractionSupport.editableImage(in: [shotURL, URL(fileURLWithPath: "/tmp/b.png")]) == nil
+                && ShelfInteractionSupport.editableImage(in: []) == nil
+                && ShelfInteractionSupport.editableImage(in: [URL(fileURLWithPath: "/tmp/notes.txt")]) == nil
+                && ShelfInteractionSupport.editableImage(in: [URL(fileURLWithPath: "/tmp/clip.mov")]) == nil,
+               "the editor is offered for exactly one image, never for several items or other files")
 
         // MARK: Shelf reveal
 

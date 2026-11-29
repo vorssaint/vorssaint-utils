@@ -234,8 +234,30 @@ enum ShelfInteractionSupport {
 
     /// A pinned item is dragged out again and again, so a destination must
     /// never be offered a move: it would take the file away from the Shelf.
-    static func offersMoveOutside(removeAfterDrop: Bool, dragIncludesPinned: Bool) -> Bool {
-        removeAfterDrop && !dragIncludesPinned
+    /// Package contents belong to their owning app and must stay in place too.
+    static func offersMoveOutside(removeAfterDrop: Bool, dragIncludesPinned: Bool,
+                                  dragIncludesPackageContent: Bool) -> Bool {
+        removeAfterDrop && !dragIncludesPinned && !dragIncludesPackageContent
+    }
+
+    /// Only ancestors count: a whole package or a symlink itself can move.
+    /// Resolve the parent so a directory symlink cannot hide package contents.
+    static func isInsidePackage(_ url: URL, isPackage: (URL) -> Bool) -> Bool {
+        var directory = url.standardizedFileURL.deletingLastPathComponent().resolvingSymlinksInPath()
+        while directory.path != "/", !directory.path.isEmpty {
+            if isPackage(directory) { return true }
+            directory = directory.deletingLastPathComponent()
+        }
+        return false
+    }
+
+    /// The picture a tile menu can open in the screenshot editor. The editor
+    /// takes one picture, so the menu must act on a single image file.
+    static func editableImage(in urls: [URL]) -> URL? {
+        guard urls.count == 1, let url = urls.first,
+              UTType(filenameExtension: url.pathExtension.lowercased())?.conforms(to: .image) == true
+        else { return nil }
+        return url
     }
 }
 
@@ -798,6 +820,24 @@ enum ShelfPersistenceSupport {
     static func containsKeptFile(under path: String, keptPaths: Set<String>) -> Bool {
         let path = URL(fileURLWithPath: path).standardizedFileURL.path
         return keptPaths.contains(path) || keptPaths.contains { $0.hasPrefix(path + "/") }
+    }
+
+    /// A file another feature made for the shelf, written owner-only into its
+    /// own folder in the store the way received promises are. It keeps its
+    /// name beside another of the same name, and the startup sweep and
+    /// `ShelfFilePromiseTransfer.discard` treat it like any received file.
+    /// Anything but a plain file name is refused.
+    static func writeGeneratedFile(_ data: Data, named name: String, in store: URL,
+                                   container: URL? = PrivateFileStore.containerURL) -> URL? {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else { return nil }
+        let directory = store.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        guard PrivateFileStore.createDirectory(at: directory, container: container) else { return nil }
+        let url = directory.appendingPathComponent(name)
+        guard PrivateFileStore.write(data, to: url) else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        return url
     }
 
     static func discardablePayloadPaths(candidatePaths: [String],

@@ -27,10 +27,29 @@ enum ScreenshotCapturePolicy {
             : workflowWindowIDs.union(contentWindowIDs)
     }
 
+    /// `islandWindowIDs` are the Dynamic Island windows that show in captures.
+    /// The island has its own preference for that, so "Hide Vorssaint windows"
+    /// leaves them in, but a caller that protects them keeps them out.
     static func excludedWindowIDs(hideVorssaintWindows: Bool,
                                   ownWindowIDs: Set<CGWindowID>,
-                                  protectedWindowIDs: Set<CGWindowID>) -> Set<CGWindowID> {
-        hideVorssaintWindows ? ownWindowIDs : ownWindowIDs.intersection(protectedWindowIDs)
+                                  protectedWindowIDs: Set<CGWindowID>,
+                                  islandWindowIDs: Set<CGWindowID> = []) -> Set<CGWindowID> {
+        let excluded = hideVorssaintWindows ? ownWindowIDs : ownWindowIDs.intersection(protectedWindowIDs)
+        return excluded.subtracting(islandWindowIDs.subtracting(protectedWindowIDs))
+    }
+
+    /// The island windows that show in captures, as the island normally looks.
+    /// While the main island offers the capture controls or shows a capture
+    /// just taken, it is the tool taking the picture and stays out of it, even
+    /// with the preference on (issue #2501). Copies on other displays only
+    /// ever show activities.
+    static func islandCaptureWindowIDs(islandWindowIDs: Set<CGWindowID>,
+                                       mainWindowID: CGWindowID?,
+                                       showsInCaptures: Bool,
+                                       showsCaptureTool: Bool) -> Set<CGWindowID> {
+        guard showsInCaptures else { return [] }
+        guard showsCaptureTool, let mainWindowID else { return islandWindowIDs }
+        return islandWindowIDs.subtracting([mainWindowID])
     }
 
     static func canPickWindow(_ windowID: CGWindowID,
@@ -90,6 +109,17 @@ enum ScreenshotCapturePolicy {
         /// The clicked window first, then what sits on it, back to front.
         let windowIDs: [CGWindowID]
         let bounds: CGRect
+    }
+
+    /// A display crop is safe only when that display contains the whole window
+    /// and no other display draws part of it. A shared edge contains no pixels.
+    static func displayCoveringWindow<Display>(_ bounds: CGRect, in displays: [Display],
+                                               frame: KeyPath<Display, CGRect>) -> Display? {
+        guard !bounds.isEmpty else { return nil }
+        let hits = displays.filter { !bounds.intersection($0[keyPath: frame]).isEmpty }
+        guard hits.count == 1, let display = hits.first,
+              display[keyPath: frame].contains(bounds) else { return nil }
+        return display
     }
 
     /// What a sheet, alert or modal dialog stacked on the clicked window adds

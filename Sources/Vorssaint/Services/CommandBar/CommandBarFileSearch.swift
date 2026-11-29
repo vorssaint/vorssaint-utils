@@ -61,18 +61,15 @@ final class CommandBarFileSearch {
     /// Asks for this query once the field stops moving. A query already
     /// answered, or already being answered, is left alone.
     func schedule(query: String, scopes: [String], patterns: [String]) {
-        currentQuery = query
+        guard currentQuery != query else { return }
+        // Even a query too short for Spotlight supersedes the previous one.
+        cancelPending()
         let explicitPath = CommandBarFileSearchSupport.explicitPath(
             for: query, homeDirectory: NSHomeDirectory())
-        let currentCancellationGeneration = activeQueryLock.withLock { cancellationGeneration }
         guard explicitPath != nil || (!scopes.isEmpty
                 && CommandBarFileSearchSupport.expression(for: query) != nil),
-              cache[query] == nil, inFlight[query] != currentCancellationGeneration
-        else { return }
-        // The newest query is the only one worth waiting for: a search whose
-        // text the person has already typed past must never land.
-        pendingWorkItem?.cancel()
-        stopActiveQuery()
+              cache[query] == nil else { return }
+        currentQuery = query
         let runCancellationGeneration = activeQueryLock.withLock { cancellationGeneration }
         let workItem = DispatchWorkItem { [weak self] in
             self?.execute(query: query, scopes: scopes, patterns: patterns,
@@ -82,8 +79,11 @@ final class CommandBarFileSearch {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.debounce, execute: workItem)
     }
 
-    /// A search waits out its debounce or is going.
-    var isAwaiting: Bool { pendingWorkItem != nil || !inFlight.isEmpty }
+    /// Whether the current query is waiting for its debounce or its result.
+    var isAwaiting: Bool {
+        guard let currentQuery else { return false }
+        return pendingWorkItem != nil || inFlight[currentQuery] != nil
+    }
 
     private func execute(query: String, scopes: [String], patterns: [String],
                          cancellationGeneration runCancellationGeneration: Int) {

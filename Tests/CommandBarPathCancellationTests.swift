@@ -83,6 +83,13 @@ enum CommandBarPathCancellationTests {
                      "a cancelled path can be requested again after cleanup")
 
         search = fresh()
+        enqueue(search, "/waiting")
+        search.schedule(query: "a", scopes: ["/search-folder"], patterns: [])
+        DispatchQueue.finishOne()
+        suite.expect(FileManager.checked.isEmpty && !search.isAwaiting,
+                     "a one-letter query never starts the superseded queued filesystem check")
+
+        search = fresh()
         published = 0
         search.onResult = { published += 1 }
         enqueue(search, "/same")

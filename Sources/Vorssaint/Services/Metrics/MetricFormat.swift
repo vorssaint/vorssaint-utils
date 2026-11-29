@@ -8,6 +8,9 @@ import Foundation
 struct NetworkCounters: Equatable {
     var received: UInt64 = 0
     var sent: UInt64 = 0
+    /// The interfaces summed. Another set reads as other counters, so a
+    /// change of connection never shows as a burst of traffic.
+    var interfaces: Set<String> = []
 }
 
 /// Detects the macOS failure mode where outbound interface counters keep moving
@@ -255,6 +258,69 @@ enum MetricFormat {
         return "\(Int(value.rounded()))\(units[index])"
     }
 
+    /// Whether live network speeds show bits ("12 Mbps") or bytes ("1.5 MB/s").
+    /// Only an explicit choice of bits reads as bits, so someone who never
+    /// picked a unit keeps the bytes they always saw.
+    static var networkSpeedInBits: Bool {
+        UserDefaults.standard.string(forKey: DefaultsKey.networkSpeedUnit) == NetworkSpeedUnit.bits.rawValue
+    }
+
+    /// A network speed in the chosen unit. Used in the panel.
+    static func networkRate(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits) -> String {
+        inBits ? bitsPerSec(bytesPerSecond) : bytesPerSec(bytesPerSecond)
+    }
+
+    /// A compact network speed in the chosen unit, for the menu bar and lists.
+    static func networkRateCompact(_ bytesPerSecond: Double, inBits: Bool = networkSpeedInBits) -> String {
+        inBits ? bitsPerSecCompact(bytesPerSecond) : bytesPerSecCompact(bytesPerSecond)
+    }
+
+    /// A network bit rate, e.g. "12 Mbps". Takes bytes per second and uses
+    /// decimal (1000) steps. Used in the panel.
+    static func bitsPerSec(_ bytesPerSecond: Double) -> String {
+        let units = ["bps", "Kbps", "Mbps", "Gbps", "Tbps", "Pbps"]
+        var value = bytesPerSecond.isFinite ? max(0, bytesPerSecond) * 8 : 0
+        var index = 0
+        // Promote on the number as printed, so 999.6 Kbps reads "1.0 Mbps"
+        // rather than "1000 Kbps", like the byte rates and the compact form.
+        // Under ten the decimal is kept and can never print as 1000.
+        while index < units.count - 1, value.rounded() >= 1000 {
+            value /= 1000
+            index += 1
+        }
+        if index == 0 {
+            return String(format: "%.0f %@", locale: Self.locale, value, units[index])
+        }
+        return value < 10 ? String(format: "%.1f %@", locale: Self.locale, value, units[index])
+            : String(format: "%.0f %@", locale: Self.locale, value, units[index])
+    }
+
+    /// A compact network bit rate for the menu bar, e.g. "9.6Mb", "320Kb",
+    /// "0b". Takes bytes per second and uses decimal (1000) steps, matching
+    /// how link speeds are quoted. Never wider than "999Kb".
+    static func bitsPerSecCompact(_ bytesPerSecond: Double) -> String {
+        let units = ["b", "Kb", "Mb", "Gb", "Tb", "Pb"]
+        var value = bytesPerSecond.isFinite ? max(0, bytesPerSecond) * 8 : 0
+        var index = 0
+        while index < units.count - 1 {
+            let shown = value < 10 && index > 0 ? (value * 10).rounded() / 10 : value.rounded()
+            guard shown >= 1000 else { break }
+            value /= 1000
+            index += 1
+        }
+        if index == 0 {
+            return "\(Int(value.rounded()))b"
+        }
+        if value < 10 {
+            let rounded = (value * 10).rounded() / 10
+            if rounded >= 10 {
+                return "\(Int(rounded.rounded()))\(units[index])"
+            }
+            return String(format: "%.1f%@", locale: Self.locale, rounded, units[index])
+        }
+        return "\(Int(value.rounded()))\(units[index])"
+    }
+
     // MARK: Watts & percentages
 
     /// The top of an auto-scaled graph: the peak rounded up to 1, 2 or 5 of a
@@ -268,6 +334,15 @@ enum MetricFormat {
             }
         }
         return peak
+    }
+
+    /// A network graph ceiling in bytes per second that lands on a round
+    /// number in the chosen unit, so `networkRate` labels it as "20 Kbps"
+    /// or "2.0 KB/s" rather than an awkward conversion of the other.
+    static func networkGraphCeiling(_ peakBytesPerSecond: Double,
+                                    inBits: Bool = networkSpeedInBits) -> Double {
+        guard inBits else { return graphCeiling(peakBytesPerSecond, unitStep: 1024) }
+        return graphCeiling(peakBytesPerSecond * 8, unitStep: 1000) / 8
     }
 
     /// Power, e.g. "8.5 W" / "23 W" (one decimal under 10, none above).
@@ -287,6 +362,17 @@ enum MetricFormat {
         if let measured { return measured }
         guard !externalConnected, let batteryWatts, batteryWatts < 0 else { return nil }
         return -batteryWatts
+    }
+
+    /// DC-In can include connected devices even without a battery. Keep the
+    /// desktop rail fallback in adapter input, separate from system power.
+    static func adapterPowerWatts(measured: Double?,
+                                  dcInRailWatts: Double?,
+                                  hasInternalBattery: Bool,
+                                  externalConnected: Bool) -> Double? {
+        if let measured { return measured }
+        guard !hasInternalBattery, externalConnected else { return nil }
+        return dcInRailWatts
     }
 
     /// A 0...1 fraction as a rounded percentage, e.g. "12%".
@@ -417,17 +503,42 @@ enum MetricFormat {
     /// Whether an interface counts toward "real" network throughput. Loopback and
     /// virtual interfaces (AirDrop, VPN tunnels, bridges, etc.) are excluded so a
     /// VPN does not double-count the traffic already seen on the physical NIC.
+    /// `feth` interfaces come in pairs that each see the other's traffic the
+    /// other way round, so summing both made download and upload equal (#3429).
     static func includeNetworkInterface(_ name: String) -> Bool {
         guard !name.isEmpty else { return false }
         let excluded = ["lo", "gif", "stf", "awdl", "llw", "nan", "utun", "bridge",
-                        "ap", "anpi", "p2p", "XHC", "vmenet", "tap", "tun"]
+                        "ap", "anpi", "p2p", "XHC", "vmenet", "tap", "tun", "feth"]
         return !excluded.contains { name.hasPrefix($0) }
+    }
+
+    /// The interfaces whose counters make up the reading. A bridge the system
+    /// routes through is the connection itself, as when a virtual network
+    /// carries all traffic and the Wi-Fi sits idle, so then the primary
+    /// interfaces are counted instead: leaving the bridge out would leave
+    /// nothing, and adding its members would count the same traffic twice.
+    /// A VPN tunnel as primary keeps the usual rule, which counts the
+    /// physical interface underneath it.
+    static func countedNetworkInterfaces(_ names: [String], primaries: [String]) -> Set<String> {
+        let available = Set(names)
+        let routed = primaries.filter { available.contains($0) }
+        guard routed.contains(where: { $0.hasPrefix("bridge") }) else {
+            return available.filter(includeNetworkInterface)
+        }
+        return Set(routed.filter { $0.hasPrefix("bridge") || includeNetworkInterface($0) })
     }
 }
 
 enum TemperatureUnit: String {
     case celsius
     case fahrenheit
+}
+
+/// How live network speeds read: bytes ("1.5 MB/s"), the default, or bits
+/// ("12 Mbps"), the way connection speeds are usually quoted.
+enum NetworkSpeedUnit: String {
+    case bytes
+    case bits
 }
 
 /// Fixed-size ring of recent samples (oldest → newest) for the history graphs.
