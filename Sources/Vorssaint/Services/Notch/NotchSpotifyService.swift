@@ -26,7 +26,10 @@ final class NotchSpotifyService: ObservableObject {
     private var tokens: NotchSpotifySupport.Tokens?
     private var listener: NWListener?
     private var lookup: Task<Void, Never>?
-    private var lookupTitle: String?
+    private var lookupSong: Song?
+    /// Changes when the account does, so a sign-in or refresh still on the
+    /// network cannot bring back an account that was disconnected or replaced.
+    private var accountSession = 0
     private var failureReset: Task<Void, Never>?
     private var signInTimeout: Task<Void, Never>?
     private var playbackObserver: AnyCancellable?
@@ -78,7 +81,7 @@ final class NotchSpotifyService: ObservableObject {
         guard AppFeature.notchSpotify.isAvailable else { stop(); return }
         guard playbackObserver == nil else { return }
         playbackObserver = NotchMusicService.shared.$playback
-            .map { Song(title: $0?.track.title, bundleIdentifier: $0?.track.appBundleIdentifier) }
+            .map(Song.init)
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] song in MainActor.assumeIsolated { self?.refresh(song) } }
@@ -86,7 +89,20 @@ final class NotchSpotifyService: ObservableObject {
 
     struct Song: Equatable {
         let title: String?
+        let artist: String?
+        let identifier: String?
         let bundleIdentifier: String?
+
+        init(_ playback: NotchPlayback?) {
+            title = playback?.track.title
+            artist = playback?.track.artist
+            identifier = playback?.itemIdentifier
+            bundleIdentifier = playback?.track.appBundleIdentifier
+        }
+
+        func matches(_ item: NotchSpotifySupport.Item) -> Bool {
+            NotchSpotifySupport.sameSong(title: title, artist: artist, identifier: identifier, item)
+        }
     }
 
     /// Turning the feature off ends any sign-in and lookup but keeps the
@@ -97,7 +113,7 @@ final class NotchSpotifyService: ObservableObject {
         if connection == .connecting { connection = tokens == nil ? .disconnected : .connected }
         stopListener()
         lookup?.cancel()
-        lookupTitle = nil
+        lookupSong = nil
         item = nil
         saved = nil
     }
@@ -105,7 +121,8 @@ final class NotchSpotifyService: ObservableObject {
     func disconnect() {
         stopListener()
         lookup?.cancel()
-        lookupTitle = nil
+        lookupSong = nil
+        accountSession += 1
         tokens = nil
         TokenStore.delete()
         item = nil
@@ -162,10 +179,14 @@ final class NotchSpotifyService: ObservableObject {
         let body = NotchSpotifySupport.formBody([("grant_type", "authorization_code"), ("code", code),
                                                  ("redirect_uri", NotchSpotifySupport.redirectURI),
                                                  ("client_id", clientID), ("code_verifier", verifier)])
-        guard let (data, status) = await tokenRequest(body), status == 200,
+        let account = accountSession
+        let reply = await tokenRequest(body)
+        guard account == accountSession, connection == .connecting else { return }
+        guard let (data, status) = reply, status == 200,
               let tokens = NotchSpotifySupport.tokens(from: data) else {
             connection = .failed; return
         }
+        accountSession += 1
         store(tokens)
         connection = .connected
         reload()
@@ -194,7 +215,9 @@ final class NotchSpotifyService: ObservableObject {
         if tokens.isFresh() { return tokens.accessToken }
         let body = NotchSpotifySupport.formBody([("grant_type", "refresh_token"), ("refresh_token", tokens.refreshToken),
                                                  ("client_id", clientID)])
-        guard let (data, status) = await tokenRequest(body) else { return nil }
+        let account = accountSession
+        let reply = await tokenRequest(body)
+        guard account == accountSession, let (data, status) = reply else { return nil }
         guard status == 200, let renewed = NotchSpotifySupport.tokens(from: data, previousRefreshToken: tokens.refreshToken) else {
             if NotchSpotifySupport.refreshRevoked(status: status) { disconnect(); connection = .failed }
             return nil
@@ -210,20 +233,19 @@ final class NotchSpotifyService: ObservableObject {
     /// from Spotify's own app is tried again before the heart gives up on
     /// it. Another player's song is asked about once, for the web player.
     private func refresh(_ song: Song) {
-        let title = song.title
         guard connection == .connected, AppFeature.notchSpotify.isAvailable else { return }
-        guard title != lookupTitle else { return }
-        lookupTitle = title
+        guard song != lookupSong else { return }
+        lookupSong = song
         lookup?.cancel()
-        if item.map({ !NotchSpotifySupport.sameSong(title, $0.name) }) ?? true { item = nil; saved = nil }
-        guard title != nil else { return }
+        if item.map({ !song.matches($0) }) ?? true { item = nil; saved = nil }
+        guard song.title != nil else { return }
         lookup = Task { [weak self] in
             let attempts = song.bundleIdentifier == NotchSpotifySupport.bundleIdentifier ? 3 : 1
             for attempt in 0..<attempts {
                 if attempt > 0 { try? await Task.sleep(for: .seconds(1.5)) }
                 guard let self, !Task.isCancelled else { return }
                 guard let current = await self.currentItem() else { continue }
-                guard !Task.isCancelled, NotchSpotifySupport.sameSong(title, current.name) else { continue }
+                guard !Task.isCancelled, song.matches(current) else { continue }
                 let saved = await self.contains(current.uri)
                 guard !Task.isCancelled else { return }
                 self.item = current
@@ -237,9 +259,8 @@ final class NotchSpotifyService: ObservableObject {
     /// have been liked on another device. The heart keeps its last answer
     /// on screen until the new one lands.
     func reload() {
-        lookupTitle = nil
-        let playback = NotchMusicService.shared.playback
-        refresh(Song(title: playback?.track.title, bundleIdentifier: playback?.track.appBundleIdentifier))
+        lookupSong = nil
+        refresh(Song(NotchMusicService.shared.playback))
     }
 
     func toggleSaved() {
@@ -292,7 +313,7 @@ final class NotchSpotifyService: ObservableObject {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         guard let (data, response) = try? await session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-        if status == 401 { tokens?.expiresAt = .distantPast }
+        if status == 401, tokens?.accessToken == token { tokens?.expiresAt = .distantPast }
         return (data, status)
     }
 

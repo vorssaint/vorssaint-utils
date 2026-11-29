@@ -33,11 +33,11 @@ struct NotchMusicView: View {
         guard AppFeature.notchSpotify.isAvailable, let playback = service.playback else { return false }
         if playback.track.appBundleIdentifier == NotchSpotifySupport.bundleIdentifier { return true }
         return spotify.connection == .connected && spotify.saved != nil
-            && spotify.item.map { NotchSpotifySupport.sameSong(playback.track.title, $0.name) } == true
+            && spotify.item.map(NotchSpotifyService.Song(playback).matches) == true
     }
     /// The answer belongs to the song on screen, not one Spotify left behind.
     private var heartAnswered: Bool {
-        spotify.saved != nil && spotify.item.map { NotchSpotifySupport.sameSong(service.playback?.track.title, $0.name) } == true
+        spotify.saved != nil && spotify.item.map(NotchSpotifyService.Song(service.playback).matches) == true
     }
     private var hasControlsRow: Bool { AppFeature.mixer.isAvailable || showsLyrics || showsQueue || showsHeart }
     private var openExtra: MusicExtra? {

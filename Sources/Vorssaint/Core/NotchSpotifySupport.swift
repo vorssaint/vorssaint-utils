@@ -113,6 +113,8 @@ enum NotchSpotifySupport {
     struct Item: Equatable {
         let uri: String
         let name: String
+        /// A track's artists, or an episode's show.
+        let artists: [String]
     }
 
     /// The track or episode the account is playing, on any device.
@@ -121,7 +123,9 @@ enum NotchSpotifySupport {
               let item = object["item"] as? [String: Any],
               let uri = item["uri"] as? String, validItemURI(uri),
               let name = item["name"] as? String else { return nil }
-        return Item(uri: uri, name: name)
+        let artists = (item["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }
+            ?? ((item["show"] as? [String: Any])?["name"] as? String).map { [$0] } ?? []
+        return Item(uri: uri, name: name, artists: artists)
     }
 
     /// Only catalog tracks and episodes can be saved; a local file cannot.
@@ -137,9 +141,25 @@ enum NotchSpotifySupport {
         return number.boolValue
     }
 
-    /// The island's title and Spotify's name for the same song can differ in
+    /// The island's song is Spotify's when the player's own ID names it.
+    /// Without one, the title and the artist must both agree, since two
+    /// artists can have songs with the same title.
+    static func sameSong(title: String?, artist: String?, identifier: String?, _ item: Item) -> Bool {
+        if let id = itemID(identifier) { return item.uri.split(separator: ":").last.map(String.init) == id }
+        guard sameText(title, item.name), let artist else { return false }
+        return sameText(artist, item.artists.joined(separator: ", ")) || item.artists.contains { sameText(artist, $0) }
+    }
+
+    /// A Spotify ID, alone or inside a URI, that a player reports for its song.
+    static func itemID(_ identifier: String?) -> String? {
+        guard let identifier else { return nil }
+        if validItemURI(identifier) { return identifier.split(separator: ":").last.map(String.init) }
+        return validItemURI("spotify:track:\(identifier)") ? identifier : nil
+    }
+
+    /// The island's text and Spotify's for the same song can differ in
     /// case, accents or spacing; anything more is a different song.
-    static func sameSong(_ island: String?, _ spotify: String) -> Bool {
+    static func sameText(_ island: String?, _ spotify: String) -> Bool {
         guard let island else { return false }
         func normal(_ value: String) -> String {
             value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)

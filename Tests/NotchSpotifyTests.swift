@@ -46,16 +46,29 @@ enum NotchSpotifyTests {
                      "a refresh without a new refresh token keeps the old one")
         suite.expect(first?.isFresh(at: now) == true && first?.isFresh(at: now.addingTimeInterval(3590)) == false,
                      "a token is renewed shortly before it expires")
-        suite.expect(Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:track:\#(id)","name":"Song"}}"#.utf8)) == .init(uri: "spotify:track:\(id)", name: "Song")
+        suite.expect(Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:track:\#(id)","name":"Song","artists":[{"name":"A"},{"name":"B"}]}}"#.utf8))
+                     == .init(uri: "spotify:track:\(id)", name: "Song", artists: ["A", "B"])
+                     && Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:episode:\#(id)","name":"Ep","show":{"name":"Show"}}}"#.utf8))?.artists == ["Show"]
                      && Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:local:a:b:c:1","name":"Local"}}"#.utf8)) == nil
                      && Spotify.currentItem(from: Data(#"{"item":null}"#.utf8)) == nil,
                      "only a catalog track or episode can be liked")
         suite.expect(Spotify.saved(from: Data("[true]".utf8)) == true && Spotify.saved(from: Data("[false]".utf8)) == false
                      && Spotify.saved(from: Data("[1]".utf8)) == nil && Spotify.saved(from: Data("[true,false]".utf8)) == nil,
                      "the saved answer is one Boolean for the one song asked about")
-        suite.expect(Spotify.sameSong("Café  del Mar", "cafe del mar") && !Spotify.sameSong("Song", "Song (Live)")
-                     && !Spotify.sameSong(nil, "Song") && !Spotify.sameSong("", ""),
+        suite.expect(Spotify.sameText("Café  del Mar", "cafe del mar") && !Spotify.sameText("Song", "Song (Live)")
+                     && !Spotify.sameText(nil, "Song") && !Spotify.sameText("", ""),
                      "the heart only follows the song the island shows")
+        let song = Spotify.Item(uri: "spotify:track:\(id)", name: "Song", artists: ["A", "B"])
+        suite.expect(Spotify.sameSong(title: "Song", artist: "a", identifier: nil, song)
+                     && Spotify.sameSong(title: "Song", artist: "A, B", identifier: nil, song)
+                     && !Spotify.sameSong(title: "Song", artist: "C", identifier: nil, song)
+                     && !Spotify.sameSong(title: "Song", artist: nil, identifier: nil, song),
+                     "without an ID, a song with the same title by another artist is a different song")
+        suite.expect(Spotify.sameSong(title: "Other", artist: nil, identifier: id, song)
+                     && Spotify.sameSong(title: nil, artist: nil, identifier: "spotify:track:\(id)", song)
+                     && !Spotify.sameSong(title: "Song", artist: "A", identifier: "0000000000000000000000", song)
+                     && Spotify.sameSong(title: "Song", artist: "A", identifier: "not-an-id", song),
+                     "a player's Spotify ID decides the match when there is one")
         suite.expect(Spotify.libraryURL("me/library/contains", uri: "spotify:track:\(id)")?.absoluteString
                      == "https://api.spotify.com/v1/me/library/contains?uris=spotify:track:\(id)",
                      "library calls name the song by its URI")
