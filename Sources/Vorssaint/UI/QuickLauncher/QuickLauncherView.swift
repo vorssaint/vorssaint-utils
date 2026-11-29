@@ -221,6 +221,16 @@ struct QuickLauncherView: View {
                           launcher.visibleItems.indices.contains(index) ? launcher.visibleItems[index].id : nil
                       }) { item in
                 cell(item, titleInset: titleInset).frame(height: NotchLayout.toolHeight)
+                    .overlay(alignment: .top) {
+                        // In the island Keep awake offers another length, as
+                        // its Controls tile does; the floating launcher and
+                        // edit mode keep the plain tile.
+                        if item == .keepAwake {
+                            // The island cell's icon size and top padding.
+                            NotchKeepAwakeDurationButton(iconSize: 32)
+                                .padding(.top, 4)
+                        }
+                    }
             }
         } else {
             LazyVGrid(columns: columns, spacing: notchSize == nil ? 10 : 6) {
