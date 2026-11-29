@@ -505,6 +505,8 @@ enum SettingsDirectory {
                                                                 .listTitle]),
                                         (.pastePlain, [s.pastePlainName,
                                                        FeatureStrings.pastePlain(language)
+                                                          .keepClipboardPlainToggle,
+                                                       FeatureStrings.pastePlain(language)
                                                           .pasteWithFormatting,
                                                        FeatureStrings.pastePlain(language)
                                                           .clearFormatting,

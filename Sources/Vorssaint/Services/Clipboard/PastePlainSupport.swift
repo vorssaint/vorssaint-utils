@@ -22,6 +22,22 @@ enum PastePlainDecision: Equatable {
 /// AppKit so a unit test can run them without a pasteboard of its own. The
 /// service owns everything that touches one.
 enum PastePlainSupport {
+    /// The most bytes all the representations of one original may take. A
+    /// spreadsheet selection carries a full-size preview of itself beside its
+    /// text, and keeping every representation of it is what this caps: a copy
+    /// over the budget still strips to its text, it just keeps no original to
+    /// restore instead of holding megabytes of previews for the whole
+    /// snapshot lifetime.
+    static let snapshotByteLimit = 4 * 1024 * 1024
+
+    /// Whether rich copies are rewritten as they arrive. This is a second,
+    /// separate opt-in on top of the feature's master toggle: the shortcut
+    /// alone must never start changing ordinary copies on upgrade.
+    static func rewritesClipboard(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.pastePlainEnabled)
+            && defaults.bool(forKey: DefaultsKey.pastePlainKeepClipboardPlain)
+    }
+
     enum LeaveReason: Equatable {
         /// An empty clipboard: nothing to strip, nothing to keep.
         case empty

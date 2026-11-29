@@ -12,6 +12,10 @@ struct PastePlainStrings {
     let pasteWithFormatting: String
     /// The Command Bar action that strips the current clipboard on demand.
     let clearFormatting: String
+    /// The second opt-in: the clipboard is rewritten as copies arrive, and
+    /// the shortcut above pastes the original formatting instead.
+    let keepClipboardPlainToggle: String
+    let keepClipboardPlainCaption: String
     let cleanInvisibleToggle: String
     let cleanInvisibleCaption: String
     let trimWhitespaceToggle: String
@@ -50,6 +54,8 @@ extension PastePlainStrings {
     static let enUS = PastePlainStrings(
         pasteWithFormatting: "Paste with original formatting",
         clearFormatting: "Clear formatting now",
+        keepClipboardPlainToggle: "Keep the clipboard plain",
+        keepClipboardPlainCaption: "Rewrites every rich copy to plain text as you copy, so ⌘V pastes without formatting in any app. The shortcut then pastes the original with its formatting.",
         cleanInvisibleToggle: "Remove invisible characters",
         cleanInvisibleCaption: "Takes zero-width spaces, word joiners, soft hyphens and AI watermark marks out of the plain text.",
         trimWhitespaceToggle: "Trim leading and trailing whitespace",
@@ -65,6 +71,8 @@ extension PastePlainStrings {
     static let ptBR = PastePlainStrings(
         pasteWithFormatting: "Colar com a formatação original",
         clearFormatting: "Limpar formatação agora",
+        keepClipboardPlainToggle: "Manter a área de transferência como texto puro",
+        keepClipboardPlainCaption: "Reescreve cada cópia formatada como texto puro ao copiar, então ⌘V cola sem formatação em qualquer app. O atalho passa a colar o original com sua formatação.",
         cleanInvisibleToggle: "Remover caracteres invisíveis",
         cleanInvisibleCaption: "Tira do texto puro os espaços de largura zero, separadores de palavra, hífens opcionais e marcas d’água de IA.",
         trimWhitespaceToggle: "Cortar espaços no início e no fim",
@@ -80,6 +88,8 @@ extension PastePlainStrings {
     static let tr = PastePlainStrings(
         pasteWithFormatting: "Orijinal biçimlendirmeyle yapıştır",
         clearFormatting: "Biçimlendirmeyi şimdi temizle",
+        keepClipboardPlainToggle: "Panoyu düz metin olarak tut",
+        keepClipboardPlainCaption: "Her biçimlendirilmiş kopyayı kopyalarken düz metne çevirir, böylece ⌘V her uygulamada biçimlendirme olmadan yapıştırır. Kısayol ardından orijinali biçimlendirmesiyle yapıştırır.",
         cleanInvisibleToggle: "Görünmez karakterleri kaldır",
         cleanInvisibleCaption: "Düz metinden sıfır genişlikli boşlukları, sözcük birleştiricileri, isteğe bağlı tireleri ve yapay zekâ filigranlarını kaldırır.",
         trimWhitespaceToggle: "Baştaki ve sondaki boşlukları kırp",
@@ -95,6 +105,8 @@ extension PastePlainStrings {
     static let ru = PastePlainStrings(
         pasteWithFormatting: "Вставить с исходным форматированием",
         clearFormatting: "Убрать форматирование сейчас",
+        keepClipboardPlainToggle: "Держать буфер обмена обычным текстом",
+        keepClipboardPlainCaption: "Переписывает каждую копию с форматированием в обычный текст при копировании, поэтому ⌘V вставляет без форматирования в любом приложении. Сочетание клавиш тогда вставляет оригинал с форматированием.",
         cleanInvisibleToggle: "Удалять невидимые символы",
         cleanInvisibleCaption: "Убирает из простого текста нулевые пробелы, соединители слов, мягкие переносы и водяные знаки ИИ.",
         trimWhitespaceToggle: "Обрезать пробелы в начале и в конце",
@@ -110,6 +122,8 @@ extension PastePlainStrings {
     static let es = PastePlainStrings(
         pasteWithFormatting: "Pegar con el formato original",
         clearFormatting: "Quitar el formato ahora",
+        keepClipboardPlainToggle: "Mantener el portapapeles como texto sin formato",
+        keepClipboardPlainCaption: "Reescribe cada copia con formato como texto sin formato al copiar, así que ⌘V pega sin formato en cualquier app. El atajo pasa a pegar el original con su formato.",
         cleanInvisibleToggle: "Eliminar caracteres invisibles",
         cleanInvisibleCaption: "Quita del texto sin formato los espacios de ancho cero, los separadores de palabras, los guiones opcionales y las marcas de agua de IA.",
         trimWhitespaceToggle: "Recortar espacios al principio y al final",
@@ -125,6 +139,8 @@ extension PastePlainStrings {
     static let sk = PastePlainStrings(
         pasteWithFormatting: "Prilepiť s pôvodným formátovaním",
         clearFormatting: "Odstrániť formátovanie",
+        keepClipboardPlainToggle: "Udržiavať schránku ako čistý text",
+        keepClipboardPlainCaption: "Každú formátovanú kópiu pri kopírovaní prepíše na čistý text, takže ⌘V vlepuje v každej apke bez formátovania. Skratka potom vlepí originál s jeho formátovaním.",
         cleanInvisibleToggle: "Odstraňovať neviditeľné znaky",
         cleanInvisibleCaption: "Z čistého textu odstraňuje znaky s nulovou šírkou, spájače slov, mäkké delenia a vodoznaky AI.",
         trimWhitespaceToggle: "Orezať medzery na začiatku a konci",
@@ -140,6 +156,8 @@ extension PastePlainStrings {
     static let de = PastePlainStrings(
         pasteWithFormatting: "Mit ursprünglicher Formatierung einsetzen",
         clearFormatting: "Formatierung jetzt entfernen",
+        keepClipboardPlainToggle: "Zwischenablage als reinen Text halten",
+        keepClipboardPlainCaption: "Schreibt jede formatierte Kopie beim Kopieren in reinen Text um, sodass ⌘V in jeder App ohne Formatierung einsetzt. Der Kurzbefehl setzt dann das Original mit seiner Formatierung ein.",
         cleanInvisibleToggle: "Unsichtbare Zeichen entfernen",
         cleanInvisibleCaption: "Nimmt aus dem reinen Text Nullbreiten-Leerzeichen, Wortverbinder, weiche Trennstriche und KI-Wasserzeichen heraus.",
         trimWhitespaceToggle: "Leerzeichen am Anfang und Ende entfernen",
@@ -155,6 +173,8 @@ extension PastePlainStrings {
     static let fr = PastePlainStrings(
         pasteWithFormatting: "Coller avec la mise en forme d’origine",
         clearFormatting: "Effacer la mise en forme maintenant",
+        keepClipboardPlainToggle: "Garder le presse-papiers en texte brut",
+        keepClipboardPlainCaption: "Réécrit chaque copie mise en forme en texte brut au moment de la copie : ⌘V colle donc sans mise en forme dans toutes les apps. Le raccourci colle alors l’original avec sa mise en forme.",
         cleanInvisibleToggle: "Supprimer les caractères invisibles",
         cleanInvisibleCaption: "Retire du texte brut les espaces de largeur nulle, les joncteurs de mots, les traits d’union conditionnels et les filigranes d’IA.",
         trimWhitespaceToggle: "Supprimer les espaces en début et fin",
@@ -170,6 +190,8 @@ extension PastePlainStrings {
     static let it = PastePlainStrings(
         pasteWithFormatting: "Incolla con la formattazione originale",
         clearFormatting: "Rimuovi la formattazione ora",
+        keepClipboardPlainToggle: "Mantieni gli appunti come testo semplice",
+        keepClipboardPlainCaption: "Riscrive ogni copia formattata come testo semplice mentre la copi, così ⌘V incolla senza formattazione in ogni app. La scorciatoia incolla quindi l’originale con la sua formattazione.",
         cleanInvisibleToggle: "Rimuovi i caratteri invisibili",
         cleanInvisibleCaption: "Toglie dal testo semplice gli spazi a larghezza zero, i separatori di parole, i trattini facoltativi e i watermark dell’IA.",
         trimWhitespaceToggle: "Taglia gli spazi all’inizio e alla fine",
@@ -185,6 +207,8 @@ extension PastePlainStrings {
     static let ja = PastePlainStrings(
         pasteWithFormatting: "元の書式でペースト",
         clearFormatting: "書式を今すぐ消す",
+        keepClipboardPlainToggle: "クリップボードをプレーンテキストで保つ",
+        keepClipboardPlainCaption: "書式付きのコピーをコピー時にプレーンテキストへ書き換えるため、⌘V はどのAppでも書式なしでペーストされます。ショートカットは元の書式のままペーストします。",
         cleanInvisibleToggle: "不可視文字を取り除く",
         cleanInvisibleCaption: "プレーンテキストから幅ゼロの空白、ワードジョイナー、ソフトハイフン、AIのウォーターマークを取り除きます。",
         trimWhitespaceToggle: "前後の空白を取り除く",
@@ -200,6 +224,8 @@ extension PastePlainStrings {
     static let ko = PastePlainStrings(
         pasteWithFormatting: "원본 서식으로 붙여넣기",
         clearFormatting: "지금 서식 지우기",
+        keepClipboardPlainToggle: "클립보드를 일반 텍스트로 유지",
+        keepClipboardPlainCaption: "서식 있는 복사본을 복사하는 즉시 일반 텍스트로 바꾸므로 ⌘V는 모든 앱에서 서식 없이 붙여넣습니다. 단축키는 원본을 서식과 함께 붙여넣습니다.",
         cleanInvisibleToggle: "보이지 않는 문자 제거",
         cleanInvisibleCaption: "일반 텍스트에서 폭 0 공백, 단어 연결 문자, 소프트 하이픈, AI 워터마크를 제거합니다.",
         trimWhitespaceToggle: "앞뒤 공백 잘라내기",
@@ -215,6 +241,8 @@ extension PastePlainStrings {
     static let zhHans = PastePlainStrings(
         pasteWithFormatting: "按原格式粘贴",
         clearFormatting: "立即清除格式",
+        keepClipboardPlainToggle: "剪贴板保持纯文本",
+        keepClipboardPlainCaption: "拷贝时把每个带格式的拷贝改写为纯文本，⌘V 在任何 App 中粘贴都无格式。快捷键则按原格式粘贴。",
         cleanInvisibleToggle: "移除不可见字符",
         cleanInvisibleCaption: "从纯文本中移除零宽空格、词连接符、软连字符和 AI 水印字符。",
         trimWhitespaceToggle: "去除首尾空白",
@@ -230,6 +258,8 @@ extension PastePlainStrings {
     static let zhTW = PastePlainStrings(
         pasteWithFormatting: "以原格式貼上",
         clearFormatting: "立即清除格式",
+        keepClipboardPlainToggle: "剪貼簿保持純文字",
+        keepClipboardPlainCaption: "拷谝時把每個帶格式的拷谝改寫為純文字，⌘V 在任何 App 中貼上都無格式。快速鍵則按原格式貼上。",
         cleanInvisibleToggle: "移除不可見字元",
         cleanInvisibleCaption: "從純文字中移除零寬空格、文字連接符、軟連字號和 AI 浮水印字元。",
         trimWhitespaceToggle: "去除首尾空白",
@@ -245,6 +275,8 @@ extension PastePlainStrings {
     static let zhHK = PastePlainStrings(
         pasteWithFormatting: "以原格式貼上",
         clearFormatting: "立即清除格式",
+        keepClipboardPlainToggle: "剪貼簿保持純文字",
+        keepClipboardPlainCaption: "拷谝時把每個帶格式的拷谝改寫為純文字，⌘V 在任何 App 中貼上都無格式。快速鍵則按原格式貼上。",
         cleanInvisibleToggle: "移除不可見字元",
         cleanInvisibleCaption: "從純文字中移除零寬空格、文字連接符、軟連字號和 AI 浮水印字元。",
         trimWhitespaceToggle: "去除首尾空白",
@@ -260,6 +292,8 @@ extension PastePlainStrings {
     static let uk = PastePlainStrings(
         pasteWithFormatting: "Вставити з початковим форматуванням",
         clearFormatting: "Прибрати форматування зараз",
+        keepClipboardPlainToggle: "Тримати буфер обміну звичайним текстом",
+        keepClipboardPlainCaption: "Переписує кожну копію з форматуванням у звичайний текст під час копіювання, тому ⌘V вставляє без форматування в будь-якій програмі. Сполучення клавіш тоді вставляє оригінал з форматуванням.",
         cleanInvisibleToggle: "Видаляти невидимі символи",
         cleanInvisibleCaption: "Прибирає з простого тексту нульові пробіли, з’єднувачі слів, м’які переноси та водяні знаки ШІ.",
         trimWhitespaceToggle: "Обрізати пробіли на початку та в кінці",

@@ -2,7 +2,17 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Carbon.HIToolbox
 import UniformTypeIdentifiers
+
+/// The combination installs upgrading from the shortcut-only feature already
+/// had. Read outside the suite, where the fixture's `GlobalShortcut` does not
+/// shadow the type the app ships.
+private let shippedPastePlainShortcut = GlobalShortcut(keyCode: Int64(kVK_ANSI_V),
+                                                       modifiers: [.shift, .option, .command])
+private let shippedPastePlainShortcutValue = shippedPastePlainShortcut.storageValue
+private let pastePlainDefaultSurvivesUpgrade = GlobalShortcut.pastePlainDefault
+    == shippedPastePlainShortcut
 
 /// Paste-plain decisions and paste routing with an in-memory clipboard and
 /// recorded shortcuts. Tests never read or replace the user's general
@@ -154,6 +164,12 @@ enum PastePlainTests {
         var originalPastes = 0
         var registeredDuringPost: Bool?
         weak var host: Service?
+        func paste(_ text: String, willPostShortcut: (() -> Void)?,
+                   didPostShortcut: (() -> Void)?,
+                   didFail: (() -> Void)? = nil) -> Bool {
+            pastedText = text
+            return post(willPostShortcut, didPostShortcut)
+        }
         func pasteCurrentContents(willPostShortcut: (() -> Void)?,
                                   didPostShortcut: (() -> Void)?,
                                   didFail: (() -> Void)? = nil) -> Bool {
@@ -173,9 +189,15 @@ enum PastePlainTests {
     class Fixture {
         var accessibilityTrusted = true
         var promptedForAccessibility = false
+        var hasNativeMatchStyle = false
+        var nativeAttempts = 0
         let hotkey = Hotkey()
         func AXIsProcessTrusted() -> Bool { accessibilityTrusted }
         func syncWithPreferences() { hotkey.registered = true }
+        func pressNativeMatchStyleItem() -> Bool {
+            nativeAttempts += 1
+            return hasNativeMatchStyle
+        }
 
         var lastChangeCount = 0
         var lastStrippedChangeCount = 0
@@ -209,7 +231,7 @@ enum PastePlainTests {
     /// not copy out of the class body.
     struct StripTransaction {
         let changeCount: Int
-        let stripped: (originalItems: [NSPasteboardItem], plainText: String)?
+        let stripped: (originalItems: [NSPasteboardItem]?, plainText: String)?
         let aborted: Bool
     }
 
@@ -236,12 +258,51 @@ enum PastePlainTests {
         // other suite's saved-switch checks can see it.
         UserDefaults.standard.register(
             defaults: [AppFeature.pastePlain.availabilityKey: true])
+        // The shortcut's mode is read from the real defaults, so both tests
+        // that drive it leave the rewrite exactly as they found it: off.
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.pastePlainKeepClipboardPlain)
+        migration(suite)
         decisionMatrix(suite)
         transforms(suite)
         pollGate(suite)
         stripBehaviour(suite)
         pasteRouting(suite)
         NSPasteboard.general.setItems([])
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.pastePlainKeepClipboardPlain)
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.pastePlainEnabled)
+    }
+
+    // MARK: - Upgrade path
+
+    /// The review scenario: an install that never enabled the feature keeps
+    /// its ordinary copies rich after upgrading, an install that relies on the
+    /// shortcut keeps that combination and its meaning, and continuous
+    /// rewriting is an opt-in nobody was silently moved into.
+    private static func migration(_ suite: TestSuite) {
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.pastePlainEnabled] as? Bool == false,
+                     "paste as plain text stays off until it is turned on")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.pastePlainKeepClipboardPlain] as? Bool == false,
+                     "continuous clipboard rewriting is a separate, off-by-default opt-in")
+        suite.expect(pastePlainDefaultSurvivesUpgrade
+                     && Defaults.registeredDefaults[DefaultsKey.pastePlainShortcut] as? String
+                        == shippedPastePlainShortcutValue,
+                     "the existing ⇧⌥⌘V paste-plain shortcut survives the upgrade")
+
+        let name = "vorss.tests.paste-plain-optin"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        suite.expect(!PastePlainSupport.rewritesClipboard(defaults),
+                     "a fresh install rewrites nothing")
+        defaults.set(true, forKey: DefaultsKey.pastePlainEnabled)
+        suite.expect(!PastePlainSupport.rewritesClipboard(defaults),
+                     "enabling the shortcut alone never starts rewriting ordinary copies")
+        defaults.set(true, forKey: DefaultsKey.pastePlainKeepClipboardPlain)
+        suite.expect(PastePlainSupport.rewritesClipboard(defaults),
+                     "the separate opt-in turns the rewrite on")
+        defaults.set(false, forKey: DefaultsKey.pastePlainEnabled)
+        suite.expect(!PastePlainSupport.rewritesClipboard(defaults),
+                     "the feature's master toggle still turns the rewrite off")
+        defaults.removePersistentDomain(forName: name)
     }
 
     // MARK: - Decision matrix
@@ -396,7 +457,8 @@ enum PastePlainTests {
                    ownWrite: Int = 0,
                    excluded: Set<String> = [],
                    failed: (count: Int, at: Date)? = nil,
-                   transforms: PastePlainSupport.TransformOptions = .init()) -> StripTransaction? {
+                   transforms: PastePlainSupport.TransformOptions = .init(),
+                   expires: @escaping () -> Bool = { false }) -> StripTransaction? {
             board.reads = 0
             board.dataReads = 0
             board.writeCount = 0
@@ -409,7 +471,7 @@ enum PastePlainTests {
                                            failedChangeCount: failed?.count,
                                            failedAt: failed?.at ?? .distantPast,
                                            transforms: transforms,
-                                           isExpired: { false })
+                                           isExpired: expires)
         }
         // A rich copy: rewritten as exactly one plain-text item, with the
         // source and remote markers kept and both strip markers added.
@@ -558,6 +620,44 @@ enum PastePlainTests {
         suite.expect(joined?.stripped?.plainText == "first\nsecond"
                      && board.items.count == 1,
                      "multiple items strip to one item joined with line breaks")
+
+        // A captioned text item beside a separate picture: the combined types
+        // pass the media check, but the picture has no text of its own, so
+        // replacing the clipboard would drop it and paste only the caption.
+        board.setItems([[.string: Data("Caption".utf8)], [.png: Data([1, 2, 3])]])
+        let mixed = strip()
+        suite.expect(mixed?.stripped == nil && board.writeCount == 0 && board.items.count == 2,
+                     "a mixed copy of text and a separate picture is left whole")
+        // The same picture on the item that carries the text is a preview of
+        // that text and still strips.
+        board.setItems([[.string: Data("Caption".utf8), .png: Data([1, 2, 3])]])
+        suite.expect(strip()?.stripped?.plainText == "Caption",
+                     "a picture on the text's own item is a preview and strips")
+
+        // The snapshot is bounded: an original over the budget still strips,
+        // because plain text is what the feature is for, but nothing is kept
+        // to restore, so a large preview is never held for the snapshot's
+        // lifetime.
+        let oversized = Data(repeating: 7, count: PastePlainSupport.snapshotByteLimit + 1)
+        board.setItems([[.string: Data("Total: 42".utf8), .tiff: oversized]])
+        let overBudget = strip()
+        suite.expect(overBudget?.stripped?.plainText == "Total: 42"
+                     && overBudget?.stripped?.originalItems == nil
+                     && board.writeCount == 1 && board.items.count == 1,
+                     "an original over the budget strips without keeping a snapshot")
+        board.setItems([[.string: Data("Total: 42".utf8), .tiff: Data([1, 2, 3])]])
+        suite.expect(strip()?.stripped?.originalItems?.count == 1,
+                     "an original within the budget stays restorable")
+
+        // Once the transaction has expired no further flavor is fetched: a
+        // provider that never renders must not keep the shared lane reading
+        // representation after representation.
+        board.setItems([[.string: Data("Report".utf8),
+                         .rtf: Data(#"{\rtf1 r}"#.utf8),
+                         .tiff: Data([1, 2, 3])]])
+        let stopping = strip(expires: { board.dataReads >= 1 })
+        suite.expect(stopping == nil && board.dataReads == 1 && board.writeCount == 0,
+                     "flavors stop being fetched when the transaction expires")
     }
 
     // MARK: - Poll gate
@@ -614,6 +714,87 @@ enum PastePlainTests {
             return host
         }
         let rtfData = Data(#"{\rtf1\ansi hello \b world\b0}"#.utf8)
+
+        // Without the rewrite the shortcut is the feature and keeps its old
+        // job: media and files are forwarded untouched, and text is pasted
+        // plain for this one press while the original is restored afterwards.
+        let fileTypes = ["public.file-url", "NSFilenamesPboardType"]
+        let mediaTypes = ["public.png", "public.tiff", "com.adobe.pdf"]
+        let fallbacks: [String?] = [nil, "https://example.com/image.png", "IMG_1234.HEIC", "  \n"]
+        for type in fileTypes + mediaTypes {
+            for fallback in fallbacks {
+                var content = [AppKit.NSPasteboard.PasteboardType(type): Data([0, 1, 2, 3])]
+                if let fallback { content[.string] = Data(fallback.utf8) }
+                let host = service(content)
+                host.hasNativeMatchStyle = true
+                host.performPastePlain()
+                suite.expect(transient.originalPastes == 1 && transient.pastedText == nil
+                             && host.nativeAttempts == 0 && board.dataReads == 0,
+                             "\(type), text=\(fallback ?? "none"): media is forwarded, not pasted as text")
+                suite.expect(transient.registeredDuringPost == false && host.hotkey.registered,
+                             "\(type): a captured ⌘V is released for forwarding and registered afterward")
+            }
+        }
+        // Text copied with a picture or a PDF of itself still pastes plain.
+        let table = "Item\tQty\nA\t1"
+        for (text, extras) in [(table, ["com.adobe.pdf", "public.tiff"]),
+                               ("Total", ["public.tiff"]),
+                               ("example.com", ["com.adobe.pdf"]),
+                               ("2.4GHz", ["public.tiff"])] {
+            var content: [AppKit.NSPasteboard.PasteboardType: Data] = [
+                .string: Data(text.utf8),
+                .html: Data("<table><tr><td>\(text)</td></tr></table>".utf8),
+            ]
+            for extra in extras { content[AppKit.NSPasteboard.PasteboardType(extra)] = Data([0, 1, 2, 3]) }
+            let host = service(content)
+            host.performPastePlain()
+            suite.expect(transient.pastedText == text && transient.originalPastes == 0
+                         && host.nativeAttempts == 1 && board.dataReads == 0,
+                         "\(text) with \(extras): copied text with a picture of itself still pastes plain")
+        }
+        let filed = service([.string: Data(table.utf8),
+                             AppKit.NSPasteboard.PasteboardType("public.file-url"): Data([1])])
+        filed.performPastePlain()
+        suite.expect(transient.originalPastes == 1 && transient.pastedText == nil,
+                     "a file copy pastes the file even when it also carries text")
+        for content: [AppKit.NSPasteboard.PasteboardType: Data] in [[:], [.string: Data()]] {
+            let host = service(content)
+            host.performPastePlain()
+            suite.expect(transient.originalPastes == 1 && transient.pastedText == nil,
+                         "an empty or non-text result still forwards the original paste")
+        }
+        // Text pastes plain through the destination's own matching-style
+        // command when it has one, and through a temporary plain paste when
+        // it does not.
+        for content: [AppKit.NSPasteboard.PasteboardType: Data] in [
+            [.string: Data("hello world".utf8)], [.rtf: rtfData],
+            [.string: Data("hello world".utf8), .rtf: rtfData],
+        ] {
+            let host = service(content)
+            host.performPastePlain()
+            suite.expect(transient.pastedText == "hello world" && transient.originalPastes == 0
+                         && host.nativeAttempts == 1,
+                         "\(content.count) text flavor(s) keep the existing text-only paste")
+            suite.expect(transient.registeredDuringPost == false && host.hotkey.registered,
+                         "the text fallback still releases ⌘V while posting the paste")
+        }
+        let native = service([.string: Data("hello".utf8)])
+        native.hasNativeMatchStyle = true
+        native.performPastePlain()
+        suite.expect(native.nativeAttempts == 1 && transient.originalPastes == 0
+                     && transient.pastedText == nil && native.hotkey.registered,
+                     "text still prefers the destination's native matching-style command")
+        let customPlain = service([.png: Data([0, 1])])
+        GlobalShortcut.standardPaste = false
+        customPlain.performPastePlain()
+        suite.expect(transient.originalPastes == 1 && transient.registeredDuringPost == true,
+                     "a custom plain-text shortcut forwards media without releasing an unrelated hotkey")
+        GlobalShortcut.standardPaste = true
+
+        // The rewrite is the second opt-in: from here the clipboard is kept
+        // plain and the shortcut answers with the formatting instead.
+        UserDefaults.standard.set(true, forKey: DefaultsKey.pastePlainEnabled)
+        UserDefaults.standard.set(true, forKey: DefaultsKey.pastePlainKeepClipboardPlain)
 
         // No snapshot: whatever is on the clipboard is what the user wants,
         // so the paste is only forwarded.
@@ -725,5 +906,7 @@ enum PastePlainTests {
         transient.host = nil
         GlobalShortcut.standardPaste = true
         Fixture.repasteRestripDelay = 0
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.pastePlainKeepClipboardPlain)
+        UserDefaults.standard.removeObject(forKey: DefaultsKey.pastePlainEnabled)
     }
 }

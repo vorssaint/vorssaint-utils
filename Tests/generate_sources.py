@@ -848,6 +848,8 @@ def main():
                     .replace("private static func", "static func", 1)
                     for prefix in [
                         "    func performPastePlain()",
+                        "    private func pastePlainText()",
+                        "    private func pastePlain(",
                         "    private func forwardPaste(attempt: Int = 0) {",
                         "    private func pasteRich(original items:",
                         "    private func scheduleRestripe()",
@@ -859,6 +861,7 @@ def main():
                         "    private func applyStrip(_ result:",
                         "    private static func stripPasteboard(_ pasteboard:",
                         "    private static func plainText(of item:",
+                        "    static func plainText(from pasteboard:",
                         "    private static func readTransformOptions()"])
           + "}\n}\nextension PastePlainTests.OriginalPasteHost {\n"
           + declaration("Sources/Vorssaint/Services/TransientPaste.swift", "    func pasteCurrentContents(")

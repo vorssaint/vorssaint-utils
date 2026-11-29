@@ -5,13 +5,20 @@ import AppKit
 import ApplicationServices
 import UniformTypeIdentifiers
 
-/// Keeps the clipboard plain at all times: every rich text copy is rewritten
+/// Pastes the clipboard as plain text on a global shortcut: strips fonts,
+/// colors and links, pastes, and quietly puts the original rich content back so
+/// later normal pastes keep their formatting. Requires Accessibility for the
+/// synthesized ⌘V.
+///
+/// A second, explicit opt-in (`pastePlainKeepClipboardPlain`) goes further and
+/// keeps the clipboard plain at all times: every rich text copy is rewritten
 /// to its plain text as it happens, so the system-wide ⌘V — and the paste
 /// command of any app — pastes plain without depending on a "Paste and Match
-/// Style" menu item. The global shortcut does the opposite: it restores the
-/// formatting the last strip set aside, pastes it, and lets the watcher strip
-/// the clipboard again afterwards. Files, images, video, audio, PDFs and
-/// marked secrets are never touched.
+/// Style" menu item. That opt-in also flips the shortcut: with plain text
+/// already on the clipboard, the shortcut restores the formatting the last
+/// strip set aside, pastes it, and lets the watcher strip the clipboard again
+/// afterwards. Files, images, video, audio, PDFs and marked secrets are never
+/// touched.
 final class PastePlainService: ObservableObject {
     static let shared = PastePlainService()
 
@@ -67,9 +74,11 @@ final class PastePlainService: ObservableObject {
     /// What one lane transaction decided and did. `stripped` is nil when the
     /// clipboard was left alone or the transaction expired; `aborted` marks a
     /// copy that could not be read back and must be retried, not consumed.
+    /// A strip whose original did not fit the snapshot budget has no
+    /// `originalItems`: the plain text is written, but nothing is restorable.
     struct StripTransaction {
         let changeCount: Int
-        let stripped: (originalItems: [NSPasteboardItem], plainText: String)?
+        let stripped: (originalItems: [NSPasteboardItem]?, plainText: String)?
         let aborted: Bool
     }
 
@@ -114,7 +123,10 @@ final class PastePlainService: ObservableObject {
                                             fallback: .pastePlainDefault)
         shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
                                                   storageKey: DefaultsKey.pastePlainShortcut)
-        if enabled {
+        // The watcher is the feature's second opt-in, never a side effect of
+        // enabling the shortcut: rewriting ordinary copies is a different
+        // promise from pasting one copy plain on request.
+        if PastePlainSupport.rewritesClipboard() {
             startWatching()
         } else {
             stopWatching()
@@ -126,7 +138,7 @@ final class PastePlainService: ObservableObject {
         stopWatching()
     }
 
-    // MARK: - The shortcut: paste with the original formatting
+    // MARK: - The shortcut
 
     func performPastePlain() {
         // Without Accessibility the synthesized ⌘V can never be posted: say so
@@ -142,8 +154,16 @@ final class PastePlainService: ObservableObject {
             return
         }
         guard !isRichPasteInFlight else { return }
-        // The lane answers back on main: a promised read must never hold the
-        // main thread (issue #887).
+        // Without the rewrite the shortcut is the feature: it pastes this one
+        // copy plain, exactly as before that opt-in existed.
+        guard PastePlainSupport.rewritesClipboard() else {
+            pastePlainText()
+            return
+        }
+        // With the clipboard kept plain, plain text is what ⌘V already gets,
+        // so the shortcut answers with the formatting the last strip set
+        // aside. The lane answers back on main: a promised read must never hold
+        // the main thread (issue #887).
         GeneralPasteboardAccess.shared.async({ NSPasteboard.general.changeCount },
                                             then: { [weak self] changeCount in
             guard let self, !self.isRichPasteInFlight else { return }
@@ -156,6 +176,167 @@ final class PastePlainService: ObservableObject {
             }
         })
     }
+
+    // MARK: - The shortcut without the rewrite: paste this copy plain
+
+    /// The clipboard is read on the lane and the plain text pasted instead of
+    /// the formatting; the original is put back by the transient paste.
+    private func pastePlainText() {
+        GeneralPasteboardAccess.shared.async({ Self.plainText(from: .general) }) { [weak self] plain in
+            self?.pastePlain(plain?.isEmpty == false ? plain : nil)
+        }
+    }
+
+    private func pastePlain(_ plain: String?) {
+        // An app that ships its own matching-style paste does this better
+        // than any synthesized ⌘V: the destination decides the typing
+        // attributes (a stripped string pasted normally can leave the
+        // insertion point stuck with the styling of what it landed in,
+        // issue #349), the pasteboard keeps the original formatting for
+        // later pastes, and held modifier keys don't matter to a menu
+        // press. The strip-and-restore dance below stays as the fallback
+        // for every app without that command.
+        if plain != nil, pressNativeMatchStyleItem() { return }
+
+        var releaseHotkey = false
+        let willPostShortcut = { [weak self] in
+            guard let self else { return }
+            let shortcut = GlobalShortcut.saved(for: DefaultsKey.pastePlainShortcut,
+                                                fallback: .pastePlainDefault)
+            releaseHotkey = shortcut.isStandardPasteCommand
+            if releaseHotkey { self.hotkey.unregister() }
+        }
+        let didPostShortcut = { [weak self] in
+            if releaseHotkey { self?.syncWithPreferences() }
+        }
+        if let plain {
+            _ = TransientPaste.shared.paste(plain, willPostShortcut: willPostShortcut,
+                                           didPostShortcut: didPostShortcut)
+        } else {
+            // A global ⌘V registration already consumed the original press.
+            // Forward the paste without reading or replacing media payloads.
+            _ = TransientPaste.shared.pasteCurrentContents(willPostShortcut: willPostShortcut,
+                                                          didPostShortcut: didPostShortcut)
+        }
+    }
+
+    /// Presses the frontmost app's own matching-style paste when its menus
+    /// carry the universal ⌥⇧⌘V equivalent. Found by key equivalent, never by
+    /// localized title, same as the mouse navigation menu press. Returns
+    /// false when the app has no such command (or refuses the press) so the
+    /// caller falls back to the synthesized paste.
+    /// Bundles known to carry no ⌥⇧⌘V menu item, so their menu bar is not
+    /// re-walked on every single press. An app gets another chance after a
+    /// relaunch (the pid changes) — menus rarely grow the item mid-run, and
+    /// the synthesized fallback covers it if they do.
+    private var noMatchStyleItem: [pid_t: Bool] = [:]
+
+    private func pressNativeMatchStyleItem() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication else { return false }
+        let pid = app.processIdentifier
+        if noMatchStyleItem[pid] == true { return false }
+        let application = AXUIElementCreateApplication(pid)
+        // A busy target must not hold the main thread for AX's default
+        // multi-second timeout; every traversed element gets the same bound.
+        AXUIElementSetMessagingTimeout(application, 0.35)
+        guard let menuBar: AXUIElement = Self.attribute(kAXMenuBarAttribute, from: application) else {
+            return false
+        }
+        var visited = 0
+        guard let item = Self.findMatchStyleItem(in: menuBar, depth: 0, visited: &visited) else {
+            noMatchStyleItem[pid] = true
+            if noMatchStyleItem.count > 64 { noMatchStyleItem.removeAll() }
+            return false
+        }
+        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+    }
+
+    /// Depth 3 is a direct item of a top level menu (bar, bar item, menu,
+    /// item), where every app keeps its paste commands; anything deeper is
+    /// out of reach on purpose, and the visited cap keeps a pathological
+    /// menu bar from stalling the press.
+    private static func findMatchStyleItem(in element: AXUIElement,
+                                           depth: Int,
+                                           visited: inout Int) -> AXUIElement? {
+        guard depth <= 3, visited < 600 else { return nil }
+        visited += 1
+        AXUIElementSetMessagingTimeout(element, 0.35)
+
+        let command: String? = attribute(kAXMenuItemCmdCharAttribute, from: element)
+        let modifiers: NSNumber? = attribute(kAXMenuItemCmdModifiersAttribute, from: element)
+        let enabled: NSNumber? = attribute(kAXEnabledAttribute, from: element)
+        if QuickToolsSupport.isMatchStyleEquivalent(commandCharacter: command,
+                                                    modifierMask: modifiers?.uint32Value,
+                                                    isEnabled: enabled?.boolValue != false) {
+            return element
+        }
+
+        guard depth < 3 else { return nil }
+        let children: [AXUIElement] = attribute(kAXChildrenAttribute, from: element) ?? []
+        for child in children {
+            if let match = findMatchStyleItem(in: child, depth: depth + 1, visited: &visited) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    private static func attribute<T>(_ name: String, from element: AXUIElement) -> T? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else {
+            return nil
+        }
+        return value as? T
+    }
+
+    /// The clipboard's text without any formatting: the plain string when
+    /// present, else the text of its RTF or HTML content.
+    static func plainText(from pasteboard: NSPasteboard) -> String? {
+        // File copies advertise their name or path as text, and reading
+        // anything from a promise can make the source render its files.
+        let fileTypes: Set<String> = [
+            "NSFilenamesPboardType", "NSFileContentsPboardType",
+            "com.apple.NSFilePromiseItemMetaData", "Apple files promise pasteboard type",
+            "com.apple.pasteboard.promised-file-url",
+        ]
+        let types = pasteboard.types ?? []
+        guard !types.contains(where: { raw in
+            fileTypes.contains(raw.rawValue) || UTType(raw.rawValue)?.conforms(to: .fileURL) == true
+        }) else { return nil }
+        let carriesMedia = types.contains { raw in
+            guard let type = UTType(raw.rawValue) else { return false }
+            return type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .video)
+                || type.conforms(to: .audio) || type.conforms(to: .pdf)
+        }
+        if carriesMedia {
+            // A picture or clip copied on its own may name its link or file
+            // as text, which is not text the user asked us to strip. Cells,
+            // slides and documents also carry a picture or PDF of what was
+            // copied, often with their rich text, and their text still
+            // pastes plain.
+            guard let plain = pasteboard.string(forType: .string),
+                  !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            let carriesRichText = types.contains { raw in
+                guard let type = UTType(raw.rawValue) else { return false }
+                return type.conforms(to: .rtf) || type.conforms(to: .rtfd) || type.conforms(to: .flatRTFD)
+            }
+            return carriesRichText || !PastePlainSupport.isMediaTextFallback(plain) ? plain : nil
+        }
+        if let plain = pasteboard.string(forType: .string) {
+            return plain
+        }
+        if let rtf = pasteboard.data(forType: .rtf),
+           let attributed = NSAttributedString(rtf: rtf, documentAttributes: nil) {
+            return attributed.string
+        }
+        if let html = pasteboard.data(forType: .html),
+           let attributed = NSAttributedString(html: html, documentAttributes: nil) {
+            return attributed.string
+        }
+        return nil
+    }
+
+    // MARK: - The shortcut with the rewrite: paste the original formatting
 
     /// No original to restore: the clipboard already holds what the user
     /// wants — plain text after a strip, a picture, a file, or a copy from an
@@ -441,34 +622,61 @@ final class PastePlainService: ObservableObject {
         } else {
             return StripTransaction(changeCount: changeCount, stripped: nil, aborted: false)
         }
-        // Snapshot the original next: the shortcut restores this exact
-        // content later. A flavor the item cannot produce — a synthesized
-        // stand-in like the external UTF-16 form of a string — is skipped,
-        // because a restore never needs it; an item that yields no readable
-        // flavor at all aborts the strip, which is retried on a later poll
-        // instead of clearing incomplete user data.
+        // Text comes before the snapshot: every item must have a usable text
+        // representation of its own, or the rewrite would silently drop that
+        // item. A copy of "caption" beside a separate picture passes the
+        // combined media check above, but a plain rewrite keeps only the
+        // caption and the picture is lost, so that copy stays whole.
         guard let items = pasteboard.pasteboardItems, !items.isEmpty else {
             return StripTransaction(changeCount: changeCount, stripped: nil, aborted: true)
         }
-        var snapshot: [NSPasteboardItem] = []
+        var texts: [String] = []
         for item in items {
+            guard !isExpired() else { return nil }
+            guard let text = plainText(of: item) else {
+                return StripTransaction(changeCount: changeCount, stripped: nil, aborted: false)
+            }
+            texts.append(text)
+        }
+        let plain = texts.joined(separator: "\n")
+        guard !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            // Nothing to write: the copy is left as it is and the change
+            // counts as seen. Retrying could not produce text either.
+            return StripTransaction(changeCount: changeCount, stripped: nil, aborted: false)
+        }
+        // Snapshot the original next: the shortcut restores this content
+        // later. A flavor the item cannot produce — a synthesized stand-in
+        // like the external UTF-16 form of a string — is skipped, because a
+        // restore never needs it; an item that yields no readable flavor at
+        // all aborts the strip, which is retried on a later poll instead of
+        // clearing incomplete user data. The read also stops at the snapshot
+        // budget and at the transaction deadline: a spreadsheet's full-size
+        // preview must not be materialized representation by representation on
+        // the shared lane, nor held for the snapshot's lifetime.
+        var snapshot: [NSPasteboardItem] = []
+        var snapshotBytes = 0
+        var snapshotFits = true
+        itemLoop: for item in items {
             let copy = NSPasteboardItem()
             for type in item.types {
-                if let data = item.data(forType: type) {
-                    copy.setData(data, forType: type)
+                guard !isExpired() else { return nil }
+                guard let data = item.data(forType: type) else { continue }
+                guard snapshotBytes + data.count <= PastePlainSupport.snapshotByteLimit else {
+                    snapshotFits = false
+                    break itemLoop
                 }
+                snapshotBytes += data.count
+                copy.setData(data, forType: type)
             }
             guard !copy.types.isEmpty else {
                 return StripTransaction(changeCount: changeCount, stripped: nil, aborted: true)
             }
             snapshot.append(copy)
         }
-        let plain = snapshot.compactMap(plainText(of:)).joined(separator: "\n")
-        guard !plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            // Nothing to write: the copy is left as it is and the change
-            // counts as seen. Retrying could not produce text either.
-            return StripTransaction(changeCount: changeCount, stripped: nil, aborted: false)
-        }
+        // Over the budget the strip still happens — plain text is what the
+        // user asked the feature for — but no original is kept, so the
+        // shortcut forwards instead of restoring.
+        let original = snapshotFits ? snapshot : nil
         let transformed = PastePlainSupport.applyTransforms(plain, options: transforms)
         // Another app may have copied since the read. Nothing compares and
         // swaps across processes, so this narrows the window, not closes it.
@@ -490,7 +698,7 @@ final class PastePlainService: ObservableObject {
         }
         pasteboard.setData(Data(), forType: .init(PastePlainSupport.modifiedTypeMarker))
         pasteboard.setData(Data(), forType: .init(PastePlainSupport.hasRunMarker))
-        return StripTransaction(changeCount: pasteboard.changeCount, stripped: (snapshot, transformed),
+        return StripTransaction(changeCount: pasteboard.changeCount, stripped: (original, transformed),
                                 aborted: false)
     }
 

@@ -490,11 +490,16 @@ enum CommandBarCatalog {
         }
         if AppFeature.pastePlain.isAvailable {
             let pastePlain = FeatureStrings.pastePlain(language)
+            // With the clipboard kept plain the shortcut is the only way to
+            // the formatting; without it the shortcut is the feature itself
+            // and pastes this one copy plain, as it always has.
+            let keepsPlain = PastePlainSupport.rewritesClipboard()
+            let title = keepsPlain ? pastePlain.pasteWithFormatting : s.pastePlainName
             entries.append(CommandBarEntry(
                 id: "action.pastePlain",
-                title: pastePlain.pasteWithFormatting,
-                subtitle: area(.pastePlain, under: pastePlain.pasteWithFormatting),
-                icon: .symbol("doc.richtext"),
+                title: title,
+                subtitle: area(.pastePlain, under: title),
+                icon: .symbol(keepsPlain ? "doc.richtext" : "doc.plaintext"),
                 shortcut: roleShortcut(.pastePlain),
                 trouble: accessibilityTrouble(),
                 run: { _ in afterBeat { PastePlainService.shared.performPastePlain() } }))

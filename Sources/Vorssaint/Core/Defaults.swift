@@ -618,6 +618,9 @@ enum DefaultsKey {
     static let diskEjectExcludedVolumes = "diskEjectExcludedVolumes" // volume names/UUIDs excluded from Eject all disks
     // Quick tools: paste as plain text, color picker, screen OCR, mic mute.
     static let pastePlainEnabled = "pastePlainEnabled"
+    // The second, separate opt-in of the same feature: rewriting every rich
+    // copy as it arrives. Enabling the shortcut must never turn this on.
+    static let pastePlainKeepClipboardPlain = "pastePlainKeepClipboardPlain"
     static let pastePlainShortcut = "pastePlainShortcut"
     // Apps whose copies keep their formatting instead of being stripped.
     static let pastePlainExcludedApps = "pastePlainExcludedApps"
@@ -1869,10 +1872,11 @@ enum Defaults {
         DefaultsKey.windowPreviewExcludedApps: [String](),
         DefaultsKey.switcherPreviewExcludedApps: [String](),
         DefaultsKey.diskEjectExcludedVolumes: [String](),
-        // The point of the feature is that ⌘V pastes plain everywhere, so it
-        // is on out of the box (an explicit off choice is persisted and wins
-        // over this default, like any other).
-        DefaultsKey.pastePlainEnabled: true,
+        // Paste as plain text stays opt-in, and so does the clipboard
+        // rewriting: upgrading must not change what an ordinary copy leaves on
+        // the clipboard for someone who never turned the feature on.
+        DefaultsKey.pastePlainEnabled: false,
+        DefaultsKey.pastePlainKeepClipboardPlain: false,
         DefaultsKey.pastePlainShortcut: GlobalShortcut.pastePlainDefault.storageValue,
         DefaultsKey.pastePlainExcludedApps: [String](),
         DefaultsKey.pastePlainCleanInvisible: false,

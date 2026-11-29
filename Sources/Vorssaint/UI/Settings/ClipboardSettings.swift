@@ -10,7 +10,8 @@ struct ClipboardSettings: View {
     @ObservedObject private var pastePlain = PastePlainService.shared
     @ObservedObject private var permissions = Permissions.shared
     @State private var clearingIDs: [UUID: Date]?
-    @AppStorage(DefaultsKey.pastePlainEnabled) private var pastePlainEnabled = true
+    @AppStorage(DefaultsKey.pastePlainEnabled) private var pastePlainEnabled = false
+    @AppStorage(DefaultsKey.pastePlainKeepClipboardPlain) private var pastePlainKeepClipboardPlain = false
     @AppStorage(DefaultsKey.pastePlainCleanInvisible) private var pastePlainCleanInvisible = false
     @AppStorage(DefaultsKey.pastePlainTrimWhitespace) private var pastePlainTrimWhitespace = false
     @AppStorage(DefaultsKey.pastePlainCleanLinks) private var pastePlainCleanLinks = false
@@ -44,6 +45,12 @@ struct ClipboardSettings: View {
 
     private var pastePlainText: PastePlainStrings {
         FeatureStrings.pastePlain(l10n.language)
+    }
+
+    /// The second opt-in of the section: it is what makes the clipboard plain
+    /// by itself, and what turns the shortcut into "paste with formatting".
+    private var keepsClipboardPlain: Bool {
+        pastePlainEnabled && pastePlainKeepClipboardPlain
     }
 
     var body: some View {
@@ -136,9 +143,20 @@ struct ClipboardSettings: View {
                     Text(l10n.s.pastePlainCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Toggle(pastePlainText.keepClipboardPlainToggle,
+                           isOn: $pastePlainKeepClipboardPlain)
+                        .disabled(!pastePlainEnabled)
+                        .onChange(of: pastePlainKeepClipboardPlain) { _, _ in
+                            PastePlainService.shared.syncWithPreferences()
+                        }
+                    Text(pastePlainText.keepClipboardPlainCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     ShortcutPreferenceRow(role: .pastePlain,
                                           isEnabled: pastePlainEnabled,
-                                          label: pastePlainText.pasteWithFormatting) {
+                                          label: keepsClipboardPlain
+                                              ? pastePlainText.pasteWithFormatting
+                                              : l10n.s.pastePlainName) {
                         PastePlainService.shared.syncWithPreferences()
                     }
                     if pastePlainEnabled, pastePlain.shortcutRegistrationFailed {
@@ -149,7 +167,7 @@ struct ClipboardSettings: View {
                     if pastePlainEnabled, !permissions.accessibility {
                         PermissionRow(kind: .accessibility)
                     }
-                    if pastePlainEnabled {
+                    if keepsClipboardPlain {
                         Toggle(pastePlainText.cleanInvisibleToggle, isOn: $pastePlainCleanInvisible)
                         Text(pastePlainText.cleanInvisibleCaption)
                             .font(.caption)
