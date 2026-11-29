@@ -1461,7 +1461,8 @@ struct MediaWorkspaceView: View {
             guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
             switch result {
             case let .compatible(b):
-                acceptPaste(ClipboardImportService.pasteInput(from: b), tool: tool)
+                let pasted = ClipboardImportService.pasteInput(from: b)
+                acceptPaste(pasted.urls, stagedURLs: pasted.stagedURLs, tool: tool)
             case .empty, .incompatible:
                 media.rejectUnsupportedInput()
             }
@@ -1476,29 +1477,29 @@ struct MediaWorkspaceView: View {
         let tool = selectedTool
         let request = UUID()
         workspace.pendingDrop = request
-        ClipboardImportService.pasteInput(from: providers) { pasted in
+        ClipboardImportService.pasteInput(from: providers) { urls, stagedURLs in
             guard workspace.pendingDrop == request else { return }
             workspace.pendingDrop = nil
             guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
-            acceptPaste(pasted, tool: tool)
+            acceptPaste(urls, stagedURLs: stagedURLs, tool: tool)
         }
     }
 
-    private func acceptPaste(_ pasted: (urls: [URL], stagedURLs: Set<URL>), tool: MediaTool) {
+    private func acceptPaste(_ urls: [URL], stagedURLs: Set<URL>, tool: MediaTool) {
         guard let inputs = MediaSupport.pasteAcceptedInputs(
-            pasted.urls,
+            urls,
             inputTypes: inputTypes,
             allowsMultiple: tool == .imageCompressor,
             contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
         ) else {
-            for url in pasted.stagedURLs { try? FileManager.default.removeItem(at: url) }
+            for url in stagedURLs { try? FileManager.default.removeItem(at: url) }
             media.rejectUnsupportedInput()
             return
         }
-        for url in pasted.stagedURLs.subtracting(inputs) {
+        for url in stagedURLs.subtracting(inputs) {
             try? FileManager.default.removeItem(at: url)
         }
-        setInputs(inputs, stagedInputs: pasted.stagedURLs.intersection(inputs))
+        setInputs(inputs, stagedInputs: stagedURLs.intersection(inputs))
     }
 
     private func setInputs(_ urls: [URL], resetsMedia: Bool = true, stagedInputs: Set<URL> = []) {

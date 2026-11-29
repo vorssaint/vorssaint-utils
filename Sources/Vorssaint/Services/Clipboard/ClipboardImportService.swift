@@ -94,7 +94,7 @@ final class ClipboardImportService {
     /// the gesture's own items are imported instead of re-reading the general
     /// clipboard after it may have changed.
     static func pasteInput(from providers: [NSItemProvider],
-                           completion: @escaping (urls: [URL], stagedURLs: Set<URL>) -> Void) {
+                           completion: @escaping ([URL], Set<URL>) -> Void) {
         let group = DispatchGroup()
         let lock = NSLock()
         var indexed: [(offset: Int, url: URL)] = []
@@ -135,8 +135,7 @@ final class ClipboardImportService {
             }
         }
         group.notify(queue: .main) {
-            completion(urls: indexed.sorted { $0.offset < $1.offset }.map(\.url),
-                       stagedURLs: stagedURLs)
+            completion(indexed.sorted { $0.offset < $1.offset }.map(\.url), stagedURLs)
         }
     }
 
