@@ -1698,6 +1698,10 @@ final class BrightnessService: ObservableObject {
     /// it touches the published displays, the sliders' pending state and the
     /// keyboard-light work items.
     private func handleKeyEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        // The Fn-Lock's reverse direction posts its brightness media events
+        // at the HID point so the system acts on them; they pass through
+        // this listener untouched, so the system's own handling answers.
+        guard !FnLockKeyEvents.isPosted(event) else { return Unmanaged.passUnretained(event) }
         guard !tapsAreSuspended() else { return Unmanaged.passUnretained(event) }
         guard type.rawValue == CleaningSystemKeyEvent.systemDefinedEventTypeRawValue,
               let nsEvent = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }

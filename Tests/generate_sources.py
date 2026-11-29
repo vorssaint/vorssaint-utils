@@ -526,6 +526,15 @@ def main():
           + "".join(declaration(brightness, prefix).replace("private func", "func", 1)
                     for prefix in ["    private func handleKeyEvent(",
                                    "    private func routeFunctionKey("])
+              .replace("FnLockKeyEvents.isPosted(event)", "isShellPosted(event)")
+          + "}\n}\n")
+    fnlock = "Sources/Vorssaint/Services/FnLock/FnLockService.swift"
+    write("FnLockRouting.swift", "import AppKit\n"
+          + "extension FnLockRoutingTests {\nfinal class Service: Fixture {\n"
+          + "".join(declaration(fnlock, prefix).replace("private func", "func", 1)
+                    for prefix in ["    private func routeKey(",
+                                   "    private func routeSystemDefined("])
+              .replace("recordTranslation(", "noteTranslation(")
           + "}\n}\n")
     activator = "Sources/Vorssaint/Services/Switcher/WindowActivator.swift"
     resolver = "Sources/Vorssaint/Services/Switcher/AXWindowResolver.swift"
