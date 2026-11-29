@@ -649,6 +649,7 @@ enum DefaultsKey {
     static let aiBarModel = "aiBarModel"                     // model name; empty until chosen
     static let aiBarLocalContext = "aiBarLocalContext"       // AIBarContextLevel for a model on this Mac
     static let aiBarRemoteContext = "aiBarRemoteContext"     // AIBarContextLevel for any other endpoint
+    static let aiBarStyle = "aiBarStyle"                     // AIBarStyle: strip under the Finder window, or popup
     static let commandBarShortcutEnabled = "commandBarShortcutEnabled"
     static let commandBarShortcut = "commandBarShortcut"
     /// Compact mode: an empty field shows nothing but itself. Off by default
@@ -1897,6 +1898,7 @@ enum Defaults {
         DefaultsKey.aiBarModel: "",
         DefaultsKey.aiBarLocalContext: AIBarContextLevel.fullPaths.rawValue,
         DefaultsKey.aiBarRemoteContext: AIBarContextLevel.namesOnly.rawValue,
+        DefaultsKey.aiBarStyle: AIBarStyle.strip.rawValue,
         DefaultsKey.commandBarShortcutEnabled: false,
         DefaultsKey.commandBarCompactMode: false,
         DefaultsKey.commandBarASCIILayoutEnabled: false,

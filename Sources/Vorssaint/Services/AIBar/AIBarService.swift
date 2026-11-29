@@ -29,10 +29,16 @@ final class AIBarService: ObservableObject {
     @Published private(set) var shortcutRegistrationFailed = false
     @Published private(set) var detectedModels: [String] = []
     @Published private(set) var isDetectingModels = false
+    @Published private(set) var layout: AIBarLayout = .popup
     @Published var request = ""
 
     private let hotkey = QuickToolHotkey(id: 90)
     private var panel: NSPanel?
+    private var tracker: AIBarWindowTracker?
+    /// The Finder window the strip hangs from, as last reported.
+    private var stripWindow: NSRect?
+    private var activationObserver: NSObjectProtocol?
+    private var resizeObserver: NSObjectProtocol?
     private var generation: Task<Void, Never>?
     private var resignObserver: NSObjectProtocol?
 
@@ -66,22 +72,38 @@ final class AIBarService: ObservableObject {
         AIBarKeychainStore().discardSharedKey()
     }
 
+    func setLayout(_ next: AIBarLayout) {
+        if layout != next { layout = next }
+    }
+
     func toggle() { isVisible ? hide() : show() }
 
     func show() {
         guard AppFeature.aiBar.isAvailable else { return }
         reset()
         let panel = ensurePanel()
-        position(panel, dockedBelow: nil)
+        let style = AIBarStyle.resolved(UserDefaults.standard.string(forKey: DefaultsKey.aiBarStyle))
+        // The strip hooks itself to the front Finder window; when it cannot
+        // (no Accessibility, no standard window) the popup is used instead.
+        let attached = style == .strip && attachStrip(to: panel)
+        if !attached {
+            setLayout(.popup)
+            position(panel, dockedBelow: nil)
+        }
+        let slides = attached && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if slides { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         panel.makeKey()
+        if slides { slideIn(panel) }
         // The Finder is asked off the main thread: a busy Finder must not
         // hold the keystroke that opened the bar.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let urls = FinderBridge.selectionURLs()
             let folder = FinderBridge.insertionLocationPath().map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? urls.first?.deletingLastPathComponent()
-            let bounds = Self.frontFinderWindowFrame()
+            // Only the popup docks by the AppleScript bounds; the strip follows
+            // the window through Accessibility instead.
+            let bounds = attached ? nil : Self.frontFinderWindowFrame()
             let items = urls.map {
                 AIBarItem(url: $0, isDirectory: (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false)
             }
@@ -89,12 +111,97 @@ final class AIBarService: ObservableObject {
                 guard let self, self.isVisible else { return }
                 self.items = items
                 self.folder = folder
-                if let bounds, let panel = self.panel { self.position(panel, dockedBelow: bounds) }
+                if let bounds, let panel = self.panel, self.layout == .popup {
+                    self.position(panel, dockedBelow: bounds)
+                }
             }
         }
     }
 
+    /// Starts following the Finder window and places the panel under it.
+    private func attachStrip(to panel: NSPanel) -> Bool {
+        let tracker = AIBarWindowTracker { [weak self] frame in self?.follow(frame) }
+        self.tracker = tracker
+        guard tracker.start() else {
+            self.tracker = nil
+            return false
+        }
+        // Working in the Finder window leaves the panel unfocused without
+        // closing it; coming forward in any other app does.
+        let own = Bundle.main.bundleIdentifier
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard let self, self.phase != .running,
+                  AIBarFocusPolicy.closesOnActivation(of: app?.bundleIdentifier, own: own) else { return }
+            self.hide()
+        }
+        // The strip grows with its content; it is kept on screen as it does.
+        resizeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.keepStripOnScreen()
+        }
+        return true
+    }
+
+    /// The window moved, resized, or went away.
+    private func follow(_ window: NSRect?) {
+        guard let panel else { return }
+        guard let window else {
+            stripWindow = nil
+            if AIBarFocusPolicy.closesOnWindowLoss(panelIsKey: panel.isKeyWindow) {
+                hide()
+                return
+            }
+            // Being typed in: the bar stays, as the popup. The tracker keeps
+            // watching, so the next Finder window to come forward takes the
+            // strip back.
+            setLayout(.popup)
+            position(panel, dockedBelow: nil)
+            return
+        }
+        stripWindow = window
+        // The width goes in first so the height is measured at the width the
+        // strip will have.
+        let width = AIBarPlacement.stripFrame(window: window, height: 0, screens: Self.visibleScreens).width
+        setLayout(.strip(width: width))
+        panel.contentViewController?.view.layoutSubtreeIfNeeded()
+        keepStripOnScreen()
+    }
+
+    private static var visibleScreens: [NSRect] { NSScreen.screens.map(\.visibleFrame) }
+
+    /// Places the strip under the last known window at the panel's current
+    /// height. With no room below, the strip rises over the window's bottom
+    /// instead of leaving the screen.
+    private func keepStripOnScreen() {
+        guard let panel, let window = stripWindow, layout != .popup else { return }
+        let height = panel.contentViewController?.view.fittingSize.height ?? panel.frame.height
+        let frame = AIBarPlacement.stripFrame(window: window, height: height, screens: Self.visibleScreens)
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+    }
+
+    /// The strip comes out from the window's edge: a short slide and fade.
+    private func slideIn(_ panel: NSPanel) {
+        let final = panel.frame
+        panel.setFrame(final.offsetBy(dx: 0, dy: 16), display: false)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(final, display: true)
+        }
+    }
+
     func hide() {
+        tracker?.stop()
+        tracker = nil
+        stripWindow = nil
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+        activationObserver = nil
+        resizeObserver = nil
+        layout = .popup
         generation?.cancel()
         generation = nil
         if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
@@ -268,26 +375,26 @@ final class AIBarService: ObservableObject {
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             // Clicking away closes the bar, except while a command is running.
-            guard let self, self.phase != .running else { return }
+            guard let self else { return }
+            let finderIsFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == AIBarFocusPolicy.finderBundleID
+            guard AIBarFocusPolicy.closesOnResignKey(running: self.phase == .running,
+                                                     attachedToFinder: self.tracker != nil && self.layout != .popup,
+                                                     finderIsFront: finderIsFront) else { return }
             self.hide()
         }
         self.panel = panel
         return panel
     }
 
-    /// Under the front Finder window when there is one, otherwise a little
-    /// above the middle of the screen the pointer is on.
+    /// The popup: under the given Finder window when there is one, otherwise a
+    /// little above the middle of the screen the pointer is on.
     private func position(_ panel: NSPanel, dockedBelow window: NSRect?) {
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
-        let size = panel.contentViewController?.view.fittingSize ?? NSSize(width: 580, height: 120)
-        let screen = NSScreen.pointerVisibleFrame
-        var origin = NSPoint(x: screen.midX - size.width / 2, y: screen.midY + screen.height * 0.12 - size.height)
-        if let window {
-            origin = NSPoint(x: window.midX - size.width / 2, y: window.minY - size.height - 8)
-            origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - size.width - 8)
-            origin.y = min(max(origin.y, screen.minY + 8), screen.maxY - size.height - 8)
-        }
-        panel.setFrame(NSRect(origin: origin, size: size), display: true)
+        // The popup is always its own width, whatever the strip's was a moment ago.
+        let height = panel.contentViewController?.view.fittingSize.height ?? 120
+        let size = NSSize(width: AIBarLayout.popupWidth, height: height)
+        let frame = AIBarPlacement.popupFrame(window: window, size: size, screen: NSScreen.pointerVisibleFrame)
+        panel.setFrame(frame, display: true)
     }
 
     /// The front Finder window in AppKit coordinates. Finder reports it from

@@ -69,6 +69,91 @@ enum AIBarEndpoint {
     }
 }
 
+/// How the bar presents itself: hooked to the bottom of the front Finder
+/// window, or floating as a popup.
+enum AIBarStyle: String, CaseIterable {
+    case strip
+    case popup
+
+    /// The strip is the style unless the popup was chosen.
+    static func resolved(_ raw: String?) -> AIBarStyle {
+        raw.flatMap(AIBarStyle.init(rawValue:)) ?? .strip
+    }
+}
+
+/// The shape the bar is drawn in right now. The strip's width is the Finder
+/// window's; a strip that cannot attach is drawn as the popup.
+enum AIBarLayout: Equatable {
+    case popup
+    case strip(width: CGFloat)
+
+    static let popupWidth: CGFloat = 580
+
+    var width: CGFloat {
+        switch self {
+        case .popup: return Self.popupWidth
+        case .strip(let width): return width
+        }
+    }
+}
+
+/// When the bar closes by itself. A strip hangs from the Finder window, so
+/// working in that window (dragging it, resizing it) must not close it;
+/// going to anything else still does.
+enum AIBarFocusPolicy {
+    static let finderBundleID = "com.apple.finder"
+
+    /// The panel stopped being the key window.
+    static func closesOnResignKey(running: Bool, attachedToFinder: Bool, finderIsFront: Bool) -> Bool {
+        !running && !(attachedToFinder && finderIsFront)
+    }
+
+    /// Another app came forward while the strip was open.
+    static func closesOnActivation(of bundleID: String?, own: String?) -> Bool {
+        bundleID != Self.finderBundleID && bundleID != own
+    }
+
+    /// Finder's window went away. One being typed in carries on as the popup;
+    /// an idle strip has nothing left to hang from.
+    static func closesOnWindowLoss(panelIsKey: Bool) -> Bool { !panelIsKey }
+}
+
+/// Where the panel sits. Pure, so every edge case is testable.
+enum AIBarPlacement {
+    /// Hangs from the window's bottom edge at the window's width, on the screen
+    /// the window mostly sits on, and never leaves that screen.
+    static func stripFrame(window: NSRect, height: CGFloat, screens: [NSRect]) -> NSRect {
+        func overlap(_ screen: NSRect) -> CGFloat {
+            let shared = screen.intersection(window)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        let screen = screens.max { overlap($0) < overlap($1) } ?? window
+        let left = max(window.minX, screen.minX)
+        let right = min(window.maxX, screen.maxX)
+        let y = max(window.minY - height, screen.minY)
+        return NSRect(x: left, y: y, width: max(right - left, 0), height: height)
+    }
+
+    /// A frame Accessibility reports from the top left of the primary display,
+    /// in AppKit coordinates (origin at the bottom left).
+    static func appKitFrame(topLeft: CGPoint, size: CGSize, primaryHeight: CGFloat) -> NSRect {
+        NSRect(x: topLeft.x, y: primaryHeight - (topLeft.y + size.height), width: size.width, height: size.height)
+    }
+
+    /// Under the window when there is one, otherwise a little above the middle
+    /// of the screen.
+    static func popupFrame(window: NSRect?, size: NSSize, screen: NSRect) -> NSRect {
+        var origin = NSPoint(x: screen.midX - size.width / 2,
+                             y: screen.midY + screen.height * 0.12 - size.height)
+        if let window {
+            origin = NSPoint(x: window.midX - size.width / 2, y: window.minY - size.height - 8)
+            origin.x = min(max(origin.x, screen.minX + 8), screen.maxX - size.width - 8)
+            origin.y = min(max(origin.y, screen.minY + 8), screen.maxY - size.height - 8)
+        }
+        return NSRect(origin: origin, size: size)
+    }
+}
+
 /// Where keys are kept, one per endpoint origin. The Keychain is the real
 /// store; tests use memory.
 protocol AIBarKeyStoring {

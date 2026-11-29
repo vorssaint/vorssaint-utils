@@ -145,7 +145,80 @@ enum AIBarTests {
                          "\(language) names the new address exactly once when an endpoint moved")
             suite.expect(!strings.apiKeyNeedsEndpoint.isEmpty && !strings.apiKeyNeedsEndpoint.contains("%"),
                          "\(language) explains the closed key field")
+            let style = [strings.styleLabel, strings.styleStrip, strings.stylePopup, strings.styleCaption]
+            suite.expect(style.allSatisfy { !$0.isEmpty && !$0.contains("%") } && strings.styleStrip != strings.stylePopup,
+                         "\(language) names the two styles and says what the strip needs")
         }
+
+        // MARK: Style and placement
+
+        suite.expect(AIBarStyle.resolved(nil) == .strip && AIBarStyle.resolved("strip") == .strip
+                        && AIBarStyle.resolved("popup") == .popup && AIBarStyle.resolved("nonsense") == .strip,
+                     "the strip is the style unless the popup is chosen")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.aiBarStyle] as? String == AIBarStyle.strip.rawValue,
+                     "the strip is the registered default")
+
+        let screen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        suite.expect(AIBarPlacement.stripFrame(window: NSRect(x: 100, y: 300, width: 800, height: 500),
+                                               height: 120, screens: [screen])
+                        == NSRect(x: 100, y: 180, width: 800, height: 120),
+                     "the strip hangs from the window's bottom edge at its width")
+        suite.expect(AIBarPlacement.stripFrame(window: NSRect(x: 100, y: 40, width: 800, height: 500),
+                                               height: 120, screens: [screen])
+                        == NSRect(x: 100, y: 0, width: 800, height: 120),
+                     "a window near the screen bottom keeps the strip on screen")
+        suite.expect(AIBarPlacement.stripFrame(window: NSRect(x: -200, y: 300, width: 2000, height: 500),
+                                               height: 120, screens: [screen]).minX == 0
+                        && AIBarPlacement.stripFrame(window: NSRect(x: -200, y: 300, width: 2000, height: 500),
+                                                     height: 120, screens: [screen]).width == 1440,
+                     "a window wider than the screen gets a strip no wider than the screen")
+        let second = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+        suite.expect(AIBarPlacement.stripFrame(window: NSRect(x: 2000, y: 300, width: 800, height: 500),
+                                               height: 120, screens: [screen, second])
+                        == NSRect(x: 2000, y: 180, width: 800, height: 120),
+                     "a window on the second display keeps its strip there")
+        let straddling = AIBarPlacement.stripFrame(window: NSRect(x: -300, y: 300, width: 800, height: 500),
+                                                   height: 120, screens: [screen, second])
+        suite.expect(straddling.minX == 0 && straddling.width == 500,
+                     "a window half off the first screen gets the part that is on it")
+        suite.expect(AIBarPlacement.popupFrame(window: nil, size: NSSize(width: 580, height: 120), screen: screen).origin
+                        == NSPoint(x: 430, y: 438),
+                     "without a window the popup sits a little above the middle of the screen")
+        suite.expect(AIBarPlacement.popupFrame(window: NSRect(x: 100, y: 300, width: 800, height: 500),
+                                               size: NSSize(width: 580, height: 120), screen: screen).origin
+                        == NSPoint(x: 210, y: 172),
+                     "the popup sits centered under the window with an 8pt gap")
+        suite.expect(AIBarPlacement.popupFrame(window: NSRect(x: 0, y: 300, width: 300, height: 500),
+                                               size: NSSize(width: 580, height: 120), screen: screen).origin.x == 8,
+                     "the popup is kept 8pt inside the screen edge")
+
+        suite.expect(AIBarPlacement.appKitFrame(topLeft: CGPoint(x: 100, y: 50), size: CGSize(width: 800, height: 500),
+                                                primaryHeight: 900)
+                        == NSRect(x: 100, y: 350, width: 800, height: 500),
+                     "a frame from the top left of the primary display is flipped to AppKit")
+        suite.expect(AIBarPlacement.appKitFrame(topLeft: CGPoint(x: 1500, y: -300), size: CGSize(width: 400, height: 200),
+                                                primaryHeight: 900)
+                        == NSRect(x: 1500, y: 1000, width: 400, height: 200),
+                     "a window above the primary display keeps a positive AppKit y")
+
+        // MARK: Staying open while the Finder window is worked in
+
+        suite.expect(!AIBarFocusPolicy.closesOnResignKey(running: false, attachedToFinder: true, finderIsFront: true),
+                     "clicking the Finder window the strip hangs from does not close it")
+        suite.expect(AIBarFocusPolicy.closesOnResignKey(running: false, attachedToFinder: true, finderIsFront: false),
+                     "clicking into another app closes the strip")
+        suite.expect(AIBarFocusPolicy.closesOnResignKey(running: false, attachedToFinder: false, finderIsFront: true),
+                     "a popup closes when it loses focus, even to Finder")
+        suite.expect(!AIBarFocusPolicy.closesOnResignKey(running: true, attachedToFinder: false, finderIsFront: false),
+                     "nothing closes the bar while a command is running")
+        suite.expect(!AIBarFocusPolicy.closesOnActivation(of: "com.apple.finder", own: "com.vorssaint.utils")
+                        && !AIBarFocusPolicy.closesOnActivation(of: "com.vorssaint.utils", own: "com.vorssaint.utils")
+                        && AIBarFocusPolicy.closesOnActivation(of: "com.apple.Safari", own: "com.vorssaint.utils")
+                        && AIBarFocusPolicy.closesOnActivation(of: nil, own: "com.vorssaint.utils"),
+                     "activating any app but Finder or this one closes the strip")
+        suite.expect(AIBarFocusPolicy.closesOnWindowLoss(panelIsKey: false)
+                        && !AIBarFocusPolicy.closesOnWindowLoss(panelIsKey: true),
+                     "losing the window closes an idle strip and turns one being typed in into the popup")
 
         // MARK: Where a refused redirect pointed
 

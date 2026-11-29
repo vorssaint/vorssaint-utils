@@ -11,6 +11,18 @@ struct AIBarView: View {
 
     private var strings: AIBarFeatureStrings { FeatureStrings.aiBar(l10n.language) }
     private var busy: Bool { service.phase == .generating || service.phase == .running }
+    /// Rounded all round as a popup; flat along the top as a strip, so it reads
+    /// as the bottom edge of the window it hangs from.
+    private var shape: AnyShape {
+        switch service.layout {
+        case .popup:
+            return AnyShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        case .strip:
+            return AnyShape(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 14,
+                                                   bottomTrailingRadius: 14, topTrailingRadius: 0,
+                                                   style: .continuous))
+        }
+    }
     private var hasRequest: Bool { !service.request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
@@ -26,7 +38,7 @@ struct AIBarView: View {
             }
             footer
         }
-        .frame(width: 580)
+        .frame(width: service.layout.width)
         .background {
             ZStack {
                 Rectangle().fill(.regularMaterial)
@@ -34,12 +46,13 @@ struct AIBarView: View {
                                startPoint: .topLeading, endPoint: .center)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // The border is stroked twice as wide and clipped with everything else,
+        // which leaves the inner 1pt: an inset border for a shape that cannot inset.
         .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.05)],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.05)],
+                                        startPoint: .top, endPoint: .bottom), lineWidth: 2)
         )
+        .clipShape(shape)
         .animation(.spring(response: 0.34, dampingFraction: 0.85), value: service.phase)
         .onAppear { fieldFocused = true }
         .onExitCommand { service.hide() }

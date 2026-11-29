@@ -8,6 +8,7 @@ struct AIBarSettings: View {
     @ObservedObject private var service = AIBarService.shared
     @AppStorage(DefaultsKey.aiBarShortcutEnabled) private var shortcutEnabled = false
     @AppStorage(DefaultsKey.aiBarEndpoint) private var endpoint = "http://localhost:11434/v1"
+    @AppStorage(DefaultsKey.aiBarStyle) private var style = AIBarStyle.strip.rawValue
     @AppStorage(DefaultsKey.aiBarModel) private var model = ""
     @AppStorage(DefaultsKey.aiBarLocalContext) private var localContext = AIBarContextLevel.fullPaths.rawValue
     @AppStorage(DefaultsKey.aiBarRemoteContext) private var remoteContext = AIBarContextLevel.namesOnly.rawValue
@@ -27,6 +28,13 @@ struct AIBarSettings: View {
                 if shortcutEnabled, service.shortcutRegistrationFailed {
                     Text(l10n.s.shortcutUnavailable).font(.caption).foregroundStyle(.orange)
                 }
+            }
+            Section {
+                Picker(strings.styleLabel, selection: $style) {
+                    Text(strings.styleStrip).tag(AIBarStyle.strip.rawValue)
+                    Text(strings.stylePopup).tag(AIBarStyle.popup.rawValue)
+                }
+                Text(strings.styleCaption).font(.caption).foregroundStyle(.secondary)
             }
             Section {
                 HStack {
