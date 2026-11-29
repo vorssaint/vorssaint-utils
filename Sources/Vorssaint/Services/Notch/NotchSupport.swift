@@ -361,6 +361,7 @@ enum NotchLayout {
     static let mixerMinimumHeight: CGFloat = 104
     /// Breathing room every compact strip keeps from its silhouette.
     static let compactEdgeGap: CGFloat = 5
+    static let compactNumericSize: CGFloat = 9
     /// The compact player's equalizer, spaced by its own bar width.
     static let compactMusicBarCount = 7
     static let compactMusicBarWidth: CGFloat = 1.8
@@ -760,15 +761,19 @@ enum NotchMusicStripLayout {
     /// A simulated camera keeps a little air beside its drawn cutout.
     static func innerInset(_ geometry: NotchGeometry) -> CGFloat { geometry.isNotched ? 0 : 8 }
 
+    private static func coverCameraInset(_ geometry: NotchGeometry) -> CGFloat {
+        max(innerInset(geometry), geometry.compactActivityCameraInsets.leading)
+    }
+
     /// A short wing gives clearance back before the cover turns into a chip.
     static func coverInset(_ geometry: NotchGeometry) -> CGFloat {
         max(0, min(geometry.compactMusicArtworkInset, geometry.compactActivityWingWidth
-                   - min(geometry.compactMusicArtworkSide, 20) - innerInset(geometry)))
+                   - min(geometry.compactMusicArtworkSide, 20) - coverCameraInset(geometry)))
     }
 
     static func coverSide(_ geometry: NotchGeometry) -> CGFloat {
         max(0, min(geometry.compactMusicArtworkSide,
-                   geometry.compactActivityWingWidth - coverInset(geometry) - innerInset(geometry)))
+                   geometry.compactActivityWingWidth - coverInset(geometry) - coverCameraInset(geometry)))
     }
 
     /// A simulated camera has room for the track even when its wings disappear.
@@ -809,11 +814,13 @@ enum NotchMusicStripLayout {
     static func namedWings(title: String?, artist: String?, geometry: NotchGeometry,
                            room: CGFloat) -> NotchNoticeWings? {
         let wing = geometry.compactActivityWingWidth
-        guard wing > 0, !fillsCameraGap(geometry), let title, !title.isEmpty else { return nil }
+        guard coverSide(geometry) > 0, !fillsCameraGap(geometry), let title, !title.isEmpty else { return nil }
         let artist = artist?.trimmingCharacters(in: .whitespaces)
         let named = namedWing(title: title, artist: artist?.isEmpty == false ? artist : nil, geometry: geometry)
         let leading = min(named, geometry.noticeWingWidth(preferred: named), max(0, room).rounded(.down))
-        return leading > wing ? NotchNoticeWings(leading: leading, trailing: wing) : nil
+        let labelWidth = leading - endInset - spacing - (wing - coverInset(geometry))
+        guard leading > wing, labelWidth >= titleFont.pointSize else { return nil }
+        return NotchNoticeWings(leading: leading, trailing: wing)
     }
 }
 
@@ -2419,6 +2426,23 @@ struct NotchGeometry: Equatable {
         let available = min(44, max(0, compactSideRoom ?? 0)).rounded(.down)
         return available >= 44 ? available : 0
     }
+
+    func canAlignAgentLimitWithRest(providerCount: Int) -> Bool {
+        isNotched && restingWingWidth > 0 && providerCount == 1
+    }
+
+    /// Reserve what the physical cutout covers beyond the fitted gap on each side.
+    /// The gap stays at the screen center even when a notice extends asymmetrically.
+    var compactCameraInsets: NotchNoticeWings {
+        guard let physicalCamera else { return .zero }
+        let gapStart = screen.midX - cameraWidth / 2
+        let gapEnd = screen.midX + cameraWidth / 2
+        // Account for stroke overhang and pixel rounding at the camera's edge.
+        let clearance: CGFloat = 1.5
+        return NotchNoticeWings(leading: max(0, gapStart - physicalCamera.minX + clearance),
+                                trailing: max(0, physicalCamera.maxX - gapEnd + clearance))
+    }
+
     var collapsed: CGSize {
         CGSize(width: min(screen.width - 24, cameraWidth + restingWingWidth * 2), height: stripHeight)
     }
@@ -2585,7 +2609,13 @@ struct NotchGeometry: Equatable {
     /// of its compact activity stay within the real menu bar's height.
     var compactActivityUsesFooter: Bool { isNotched && allowsActivityFooter && musicWingWidth < 44 }
     var compactActivityContentHeight: CGFloat { compactActivityUsesFooter ? 32 : stripHeight }
-    var compactActivityTopPadding: CGFloat { compactActivityUsesFooter ? stripHeight : 0 }
+    var compactActivityTopPadding: CGFloat {
+        compactActivityUsesFooter ? max(stripHeight, physicalCamera?.height ?? 0) : 0
+    }
+    var compactActivityCameraInsets: NotchNoticeWings {
+        compactActivityUsesFooter ? .zero : compactCameraInsets
+    }
+    var usesCompactNumericSize: Bool { isNotched && !compactActivityUsesFooter }
     var compactActivityHorizontalPadding: CGFloat { compactActivityUsesFooter ? 4 : 0 }
     var compactActivityCameraGap: CGFloat { compactActivityUsesFooter ? 0 : musicCameraGap }
     var compactActivitySize: CGSize {

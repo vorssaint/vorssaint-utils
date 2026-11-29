@@ -45,7 +45,8 @@ enum NotchKeepAwakeSupport {
         let provisional = geometry.compactTimerGeometry(showsDownloads: false,
                                                         wing: NotchTimerSupport.stripWingRange.lowerBound)
         let height = provisional.compactActivityContentHeight
-        let textSize = NotchTimerSupport.stripTextSize(height: height)
+        let textSize = end != nil && provisional.usesCompactNumericSize ? NotchLayout.compactNumericSize
+            : NotchTimerSupport.stripTextSize(height: height)
         let reading = end.map {
             (NotchAgentSupport.readingShape(compactText(until: $0, now: now, locale: locale)) as NSString)
                 .size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: textSize, weight: .medium)])
@@ -54,8 +55,10 @@ enum NotchKeepAwakeSupport {
         let iconSize = NotchTimerSupport.stripIconSize(height: height)
         let mark = symbolWidth(symbol, size: iconSize)
             + provisional.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2)
-        return max(reading + provisional.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0), mark)
-            + NotchTimerSupport.stripCameraGap
+        let insets = provisional.compactActivityCameraInsets
+        let textInset = provisional.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0)
+        return max(reading + textInset + max(NotchTimerSupport.stripCameraGap, insets.trailing),
+                   mark + max(NotchTimerSupport.stripCameraGap, insets.leading))
     }
 
     /// Symbols draw wider than their point size. The island asks for its

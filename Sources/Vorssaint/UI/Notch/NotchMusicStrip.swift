@@ -51,10 +51,6 @@ struct NotchMusicStrip: View {
     private var artworkSide: CGFloat { Layout.coverSide(geometry) }
     private var artworkRadius: CGFloat { min(artworkSide / 2, geometry.compactMusicArtworkRadius) }
     private var artworkInset: CGFloat { Layout.coverInset(geometry) }
-    private var barsInset: CGFloat {
-        max(0, min(geometry.compactMusicBarsInset,
-                   geometry.compactActivityWingWidth - NotchLayout.compactMusicBarsWidth - innerInset))
-    }
 
     private var title: String { playback?.track.title ?? FeatureStrings.radialMenu(l10n.language).mediaNowPlaying }
     private var artist: String? {
@@ -74,40 +70,50 @@ struct NotchMusicStrip: View {
     var body: some View {
         let wing = geometry.compactActivityWingWidth
         let named = namedWing
+        let height = geometry.compactActivityContentHeight
+        let cameraInsets = geometry.compactActivityCameraInsets
+        let artworkCameraInset = max(innerInset, cameraInsets.leading)
+        let barsCameraInset = max(innerInset, cameraInsets.trailing)
+        let namedCoverInset = max(0, wing - artworkInset - artworkSide - artworkCameraInset)
+        let barsRoom = wing - barsCameraInset - NotchLayout.compactMusicBarsWidth
+        let barsInset = min(geometry.compactMusicBarsInset, max(0, barsRoom))
+        // The wing clips the swipe before it reaches the hardware cutout.
+        let swipesBesideCamera = snapshot == nil && geometry.isNotched
         Button { live ? service.activateMusicStrip() : service.openActivity(.music) } label: {
             HStack(spacing: 0) {
                 HStack(spacing: Layout.spacing) {
                     // The words grow out from behind the cover, which keeps its place.
                     if named != nil { namedLabel }
-                    if wing > 0 {
+                    if artworkSide > 0 {
                         // Circular corners, like the strip's, so the two stay parallel.
                         NotchMusicCover(artwork: artwork, side: artworkSide, radius: artworkRadius,
                                         source: playback?.track)
                     }
                 }
                 .padding(.leading, named == nil ? artworkInset : Layout.endInset)
-                .padding(.trailing, named == nil ? innerInset : wing - artworkInset - artworkSide)
-                .frame(width: named ?? wing, height: geometry.compactActivityContentHeight,
-                       alignment: named == nil ? .leading : .trailing)
-                .clipped()
+                .padding(.trailing, named == nil ? 0 : namedCoverInset)
+                .modifier(NotchMusicSwipeFeedback(enabled: swipesBesideCamera))
+                .notchCompactWing(width: named ?? wing, cameraInset: artworkCameraInset, leading: true,
+                                  height: height, alignment: named == nil ? .leading : .trailing)
                 .contentShape(Rectangle())
                 .onHover { if live { service.hoverMusicStrip(.cover, entered: $0) } }
                 Group {
                     if fillsCameraGap { trackLabel } else { Color.clear }
                 }
-                .frame(width: geometry.compactActivityCameraGap, height: geometry.compactActivityContentHeight)
+                .frame(width: geometry.compactActivityCameraGap, height: height)
                 .clipped()
                 HStack {
-                    if wing > 0 { bars }
+                    if barsRoom >= 0 { bars }
                 }
-                .padding(.leading, innerInset)
                 .padding(.trailing, barsInset)
-                .frame(width: wing, height: geometry.compactActivityContentHeight, alignment: .trailing)
+                .modifier(NotchMusicSwipeFeedback(enabled: swipesBesideCamera))
+                .notchCompactWing(width: wing, cameraInset: barsCameraInset, leading: false,
+                                  height: height, alignment: .trailing)
                 .contentShape(Rectangle())
                 .onHover { if live { service.hoverMusicStrip(.bars, entered: $0) } }
             }
-            .frame(height: geometry.compactActivityContentHeight)
-            .modifier(NotchMusicSwipeFeedback(enabled: snapshot == nil))
+            .frame(height: height)
+            .modifier(NotchMusicSwipeFeedback(enabled: snapshot == nil && !geometry.isNotched))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -215,20 +221,22 @@ struct NotchMusicSwipeFeedback: ViewModifier {
     @State private var trigger = 0
     @State private var direction: CGFloat = -1
 
-    func body(content: Content) -> some View {
-        let displacement = reduceMotion ? 0 : direction
-        return content
-            .keyframeAnimator(initialValue: CGFloat.zero, trigger: trigger) { view, travel in
-                view.offset(x: displacement * travel)
-            } keyframes: { _ in
-                CubicKeyframe(8, duration: 0.09)
-                SpringKeyframe(0, duration: 0.25, spring: .smooth)
-            }
-            .onReceive(NotchMusicService.shared.gestureSkips) { forward in
-                guard enabled, !reduceMotion else { return }
-                direction = forward ? -1 : 1
-                trigger &+= 1
-            }
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled && !reduceMotion {
+            content
+                .keyframeAnimator(initialValue: CGFloat.zero, trigger: trigger) { view, travel in
+                    view.offset(x: direction * travel)
+                } keyframes: { _ in
+                    CubicKeyframe(8, duration: 0.09)
+                    SpringKeyframe(0, duration: 0.25, spring: .smooth)
+                }
+                .onReceive(NotchMusicService.shared.gestureSkips) { forward in
+                    direction = forward ? -1 : 1
+                    trigger &+= 1
+                }
+        } else {
+            content
+        }
     }
 }
 

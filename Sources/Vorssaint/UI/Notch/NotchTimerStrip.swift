@@ -24,7 +24,11 @@ struct NotchTimerStrip: View {
     private var geometry: NotchGeometry { displayGeometry ?? service.compactActivityGeometry }
     private var companion: NotchCompactActivity? { service.compactCompanion }
     private var iconSize: CGFloat { NotchTimerSupport.stripIconSize(height: geometry.compactActivityContentHeight) }
-    private var textSize: CGFloat { NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight) }
+    private var textSize: CGFloat {
+        geometry.isNotched && !geometry.compactActivityUsesFooter
+            ? NotchLayout.compactNumericSize
+            : NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight)
+    }
     private var iconInset: CGFloat {
         guard !geometry.compactActivityUsesFooter else { return 0 }
         if let companion { return NotchCompanionMark.inset(companion, geometry: geometry) }
@@ -55,8 +59,9 @@ struct NotchTimerStrip: View {
                     }
                 }
                 .padding(.leading, iconInset)
-                .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
-                       alignment: .leading)
+                .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                  cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
+                                  height: geometry.compactActivityContentHeight, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(companion.map { NotchCompanionMark.label($0, language: l10n.language) }
@@ -97,8 +102,9 @@ struct NotchTimerStrip: View {
                 }
             }
             .padding(.trailing, textInset)
-            .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
-                   alignment: .trailing)
+            .notchCompactWing(width: geometry.compactActivityWingWidth,
+                              cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
+                              height: geometry.compactActivityContentHeight, alignment: .trailing)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(FeatureStrings.notchActivities(l10n.language).phase(timer.session.phase))
@@ -117,41 +123,83 @@ struct NotchCompanionMark: View {
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var calendar = NotchCalendarService.shared
 
+    private var besidePhysicalCamera: Bool { geometry.isNotched && !geometry.compactActivityUsesFooter }
+
     var body: some View {
         switch companion {
         case .downloads:
             downloadIndicator
         case .agents:
             let working = Self.working
-            HStack(spacing: 1) {
-                ForEach(working) { NotchAgentGlyph(provider: $0, size: Self.agentMarkSize(working.count, geometry)) }
+            let size = Self.agentMarkSize(working.count, geometry)
+            if besidePhysicalCamera, working.count > 1 {
+                ViewThatFits(in: .horizontal) {
+                    agentMarks(working, size: size)
+                    agentMarks(working, size: min(8, size))
+                    agentMarks(Array(working.prefix(1)), size: size)
+                }
+            } else {
+                agentMarks(working, size: size)
             }
         case .calendar:
             if let countdown = calendar.countdown {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     NotchCalendarStrip.clockMark(countdown, remaining: NotchCalendarSupport.countdownText(
-                        until: countdown.target, now: context.date))
+                        until: countdown.target, now: context.date), size: NotchCalendarStrip.clockSize(in: geometry))
                 }
             }
         case .music:
-            NotchMusicCover(artwork: music.artwork, side: geometry.compactMusicArtworkSide,
-                            radius: geometry.compactMusicArtworkRadius, source: music.playback?.track)
+            let side = geometry.compactMusicArtworkSide
+            if besidePhysicalCamera {
+                ViewThatFits(in: .horizontal) {
+                    musicCover(side: side)
+                    musicCover(side: min(16, side))
+                }
+            } else {
+                musicCover(side: side)
+            }
         case .timer, .keepAwake, .watch:
             EmptyView()
         }
     }
 
-    private var downloadIndicator: some View {
+    @ViewBuilder private var downloadIndicator: some View {
+        if besidePhysicalCamera {
+            ViewThatFits(in: .horizontal) {
+                downloadProgress.fixedSize(horizontal: true, vertical: false)
+                downloadMark
+            }
+        } else {
+            downloadProgress.clipped()
+        }
+    }
+
+    private var downloadMark: some View {
+        Image(systemName: "arrow.down.circle.fill").font(.system(size: 13))
+    }
+
+    private var downloadProgress: some View {
         HStack(spacing: 5) {
-            Image(systemName: "arrow.down.circle.fill").font(.system(size: 13))
+            downloadMark
             if geometry.compactActivityWingWidth >= 80,
                let fraction = downloads.items.first(where: { $0.active && !$0.completed })?.fraction {
                 Text(fraction, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 10, weight: .medium)).monospacedDigit()
+                    .font(.system(size: besidePhysicalCamera ? NotchLayout.compactNumericSize : 10, weight: .medium))
+                    .monospacedDigit()
             }
         }
         .lineLimit(1)
-        .clipped()
+    }
+
+    private func agentMarks(_ providers: [AgentProvider], size: CGFloat) -> some View {
+        HStack(spacing: 1) {
+            ForEach(providers) { NotchAgentGlyph(provider: $0, size: size) }
+        }
+    }
+
+    private func musicCover(side: CGFloat) -> some View {
+        NotchMusicCover(artwork: music.artwork, side: side, radius: min(side / 2, geometry.compactMusicArtworkRadius),
+                        source: music.playback?.track)
     }
 
     private static var working: [AgentProvider] {
@@ -173,7 +221,7 @@ struct NotchCompanionMark: View {
         case .music:
             return geometry.compactMusicArtworkInset
         case .calendar:
-            return geometry.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+            return NotchCalendarStrip.clockInset(in: geometry)
         case .downloads, .timer, .keepAwake, .watch:
             let side = min(13, NotchTimerSupport.stripIconSize(height: geometry.compactActivityContentHeight))
             return geometry.compactActivityEdgeInset(boxHeight: side, radius: side / 2)

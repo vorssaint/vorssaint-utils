@@ -209,8 +209,9 @@ enum NotchDownloadSupport {
         let provisional = geometry.compactDownloadGeometry(wing: compactNameWingThreshold)
         let icon = min(17, provisional.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2)
         let inset = provisional.compactActivityEdgeInset(boxHeight: icon, radius: icon / 2)
+        let inner = max(4, provisional.compactActivityCameraInsets.leading)
         return min(compactNameMaximumWing,
-                   max(compactNameMinimumWing, (inset + compactNameContentWidth(name, icon: icon) + 4).rounded(.up)))
+                   max(compactNameMinimumWing, (inset + compactNameContentWidth(name, icon: icon) + inner).rounded(.up)))
     }
 
     /// The island asks for its geometry on every layout and progress tick, so

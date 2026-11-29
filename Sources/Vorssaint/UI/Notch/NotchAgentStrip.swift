@@ -4,8 +4,7 @@
 import SwiftUI
 
 /// The closed island while an agent works: its mark on one side of the
-/// camera, one reading the person chose on the other. The wings are as wide
-/// as the reading, and both sit at the ends, where the island shows.
+/// camera, one reading the person chose on the other.
 struct NotchAgentStrip: View {
     @ObservedObject var service: NotchService
     /// Where the island draws it: its own strip as of the last update, or
@@ -35,48 +34,65 @@ struct NotchAgentStrip: View {
         let tint = working.first?.tint ?? .white
         let budget = geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2
         let iconSize = min(working.count > 1 ? 11.0 : 14.0, max(8, budget - 4))
-        let textSize = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight)
+        let currentReading = reading(at: .now, live: live)
         let iconInset = !geometry.compactActivityUsesFooter
             ? geometry.compactActivityEdgeInset(boxHeight: iconSize + 4, radius: (iconSize + 4) / 2) : 0
-        let textInset = !geometry.compactActivityUsesFooter
-            ? geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0) : 0
-        HStack(spacing: 0) {
-            Button { service.openActivity(.agents) } label: {
-                HStack(spacing: 1) {
-                    if geometry.compactActivityWingWidth >= 28 {
-                        ForEach(working) { NotchAgentGlyph(provider: $0, size: iconSize) }
-                    }
-                }
-                .padding(.leading, iconInset)
-                .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
-                       alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            Color.clear.frame(width: geometry.compactActivityCameraGap)
-            Button { service.openActivity(.agents) } label: {
-                Group {
-                    if geometry.compactActivityWingWidth >= 42 {
-                        NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
-                            let text = reading(at: date, live: live)
-                            Text(text)
-                                .font(.system(size: textSize, weight: .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(tint)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                                // A reading that gains a digit, like an hour
-                                // passing, needs wider wings; the service
-                                // measures the same reading.
-                                .onChange(of: NotchAgentSupport.readingShape(text)) { _, _ in
-                                    DispatchQueue.main.async { service.refreshPresentation() }
+        let size = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight,
+                                                   usesCompactSize: geometry.usesCompactNumericSize)
+        let textInset = geometry.compactActivityUsesFooter ? 0
+            : geometry.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
+        let insets = geometry.compactActivityCameraInsets
+        let wing = geometry.compactActivityWingWidth
+        let canAlignWithRest = geometry.canAlignAgentLimitWithRest(providerCount: working.count)
+        NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+            let reading = reading(at: date, live: live)
+            let alignsWithRest = canAlignWithRest && reading.showsLimit
+            HStack(spacing: 0) {
+                Button { service.openActivity(.agents) } label: {
+                    Group {
+                        if alignsWithRest {
+                            NotchRestingWingLayout(geometry: geometry, leading: true) {
+                                marks(working, size: iconSize, fitsWidth: nil)
+                            }
+                            .frame(width: wing, height: geometry.compactActivityContentHeight, alignment: .trailing)
+                        } else {
+                            Group {
+                                if wing >= 28 {
+                                    marks(working, size: iconSize,
+                                          fitsWidth: geometry.isNotched ? wing - iconInset - insets.leading : nil)
                                 }
+                            }
+                            .padding(.leading, iconInset)
+                            .notchCompactWing(width: wing, cameraInset: insets.leading, leading: true,
+                                              height: geometry.compactActivityContentHeight, alignment: .leading)
                         }
                     }
+                    .contentShape(Rectangle())
                 }
-                .padding(.trailing, textInset)
-                .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
-                       alignment: .trailing)
-                .contentShape(Rectangle())
+                Color.clear.frame(width: geometry.compactActivityCameraGap)
+                Button { service.openActivity(.agents) } label: {
+                    let text = Text(reading.text)
+                        .font(.system(size: size, weight: .medium)).monospacedDigit()
+                        .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
+                    Group {
+                        if alignsWithRest {
+                            NotchRestingWingLayout(geometry: geometry, leading: false) { text }
+                                .frame(width: wing, height: geometry.compactActivityContentHeight, alignment: .leading)
+                        } else {
+                            Group {
+                                if wing >= 42 { text }
+                            }
+                            .padding(.trailing, textInset)
+                            .notchCompactWing(width: wing, cameraInset: insets.trailing, leading: false,
+                                              height: geometry.compactActivityContentHeight, alignment: .trailing)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+            }
+            // The service measures readings with the same font as the view.
+            .onChange(of: NotchAgentSupport.readingShape(reading.text)) { _, _ in
+                DispatchQueue.main.async { service.refreshPresentation() }
             }
         }
         .frame(height: geometry.compactActivityContentHeight)
@@ -85,16 +101,24 @@ struct NotchAgentStrip: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
-        .accessibilityValue(reading(at: Date(), live: live))
+        .accessibilityValue(currentReading.text)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { service.openActivity(.agents) }
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
 
-    private func reading(at now: Date, live: [AgentLiveSession]) -> String {
+    private func marks(_ providers: [AgentProvider], size: CGFloat, fitsWidth: CGFloat?) -> some View {
+        let needed = CGFloat(providers.count) * (size * 1.45 + 1) + CGFloat(max(0, providers.count - 1))
+        let visible = fitsWidth.map { $0 < needed } == true ? Array(providers.prefix(1)) : providers
+        return HStack(spacing: 1) {
+            ForEach(visible) { NotchAgentGlyph(provider: $0, size: size) }
+        }
+    }
+
+    private func reading(at now: Date, live: [AgentLiveSession]) -> (text: String, showsLimit: Bool) {
         var snapshot = usage.snapshot
         snapshot.live = live
-        return NotchAgentSupport.stripReading(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+        return NotchAgentSupport.stripReadout(snapshot, readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
                                               display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
                                               focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
     }
@@ -144,16 +168,17 @@ struct NotchAgentRestingWing: View {
                     .frame(width: 11, height: 11)
             } else {
                 Text(AgentFormat.percent(used ? limit.window.usedFraction : limit.window.remainingFraction))
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: NotchLayout.compactNumericSize, weight: .medium))
                     .monospacedDigit()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
         } else if let provider = AgentProvider.allCases.first(where: snapshot.seen.contains) {
             if leading {
                 NotchAgentMark(provider: provider, size: 10)
             } else {
                 Text(AgentFormat.cost(snapshot, for: .today))
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: NotchLayout.compactNumericSize, weight: .medium))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

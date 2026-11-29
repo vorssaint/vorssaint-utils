@@ -36,7 +36,8 @@ struct NotchKeepAwakeStrip: View {
         let height = geometry.compactActivityContentHeight
         let wing = geometry.compactActivityWingWidth
         let iconSize = NotchTimerSupport.stripIconSize(height: height)
-        let textSize = NotchTimerSupport.stripTextSize(height: height)
+        let textSize = end != nil && geometry.isNotched && !geometry.compactActivityUsesFooter
+            ? NotchLayout.compactNumericSize : NotchTimerSupport.stripTextSize(height: height)
         return Button { service.openActivity(NotchCompactActivity.keepAwake.module) } label: {
             HStack(spacing: 0) {
                 Group {
@@ -46,7 +47,8 @@ struct NotchKeepAwakeStrip: View {
                     }
                 }
                 .padding(.leading, geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2))
-                .frame(width: wing, height: height, alignment: .leading)
+                .notchCompactWing(width: wing, cameraInset: geometry.compactActivityCameraInsets.leading,
+                                  leading: true, height: height, alignment: .leading)
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 Group {
                     if wing >= 42 {
@@ -61,7 +63,8 @@ struct NotchKeepAwakeStrip: View {
                 }
                 // Digits carry no descenders, so their ink is about the cap height.
                 .padding(.trailing, geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0))
-                .frame(width: wing, height: height, alignment: .trailing)
+                .notchCompactWing(width: wing, cameraInset: geometry.compactActivityCameraInsets.trailing,
+                                  leading: false, height: height, alignment: .trailing)
             }
             .foregroundStyle(.yellow)
             .frame(height: height)

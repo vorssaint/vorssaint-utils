@@ -1328,7 +1328,7 @@ enum NotchMascotSupport {
     /// has no camera, so it rests in the middle whatever the side.
     static func track(stripWidth: CGFloat, stripHeight: CGFloat, wing: CGFloat,
                       cameraWidth: CGFloat, floats: Bool, bodyHeight: CGFloat,
-                      side: NotchMascotSide = .left) -> NotchMascotTrack {
+                      side: NotchMascotSide = .left, cameraInsets: NotchNoticeWings = .zero) -> NotchMascotTrack {
         if floats {
             let size = self.size(stripHeight: bodyHeight, floats: true)
             return NotchMascotTrack(width: stripWidth, height: stripHeight, size: size, rest: stripWidth / 2,
@@ -1337,10 +1337,13 @@ enum NotchMascotSupport {
         }
         let size = self.size(stripHeight: stripHeight, floats: false)
         let gap = max(4, min(8, wing - size - 6))
-        let rest = max(size / 2, wing - gap - size / 2)
+        let cameraInset = side == .right ? cameraInsets.trailing : cameraInsets.leading
+        let rest = max(size / 2, wing - max(gap, cameraInset) - size / 2)
+        let hiddenStart = min(stripWidth, max(0, wing - cameraInsets.leading))
+        let hiddenEnd = min(stripWidth, max(hiddenStart, wing + cameraWidth + cameraInsets.trailing))
         return NotchMascotTrack(width: stripWidth, height: stripHeight, size: size,
                                 rest: side == .right ? stripWidth - rest : rest,
-                                hidden: wing...(wing + cameraWidth), baseline: stripHeight / 2 + 0.5,
+                                hidden: hiddenStart...hiddenEnd, baseline: stripHeight / 2 + 0.5,
                                 mirrored: side == .right)
     }
 
@@ -1363,9 +1366,12 @@ enum NotchMascotSupport {
         }
         guard !strip.compactActivityUsesFooter else { return nil }
         let wing = strip.compactActivityWingWidth
-        guard wing >= self.size(stripHeight: strip.stripHeight, floats: false) + wingRoom else { return nil }
+        let insets = strip.compactActivityCameraInsets
+        let inset = side == .right ? insets.trailing : insets.leading
+        guard wing >= self.size(stripHeight: strip.stripHeight, floats: false) + max(wingRoom, inset + 6)
+        else { return nil }
         return track(stripWidth: strip.compactActivitySize.width, stripHeight: strip.stripHeight, wing: wing,
                      cameraWidth: strip.compactActivityCameraGap, floats: false, bodyHeight: strip.stripBodyHeight,
-                     side: side)
+                     side: side, cameraInsets: insets)
     }
 }

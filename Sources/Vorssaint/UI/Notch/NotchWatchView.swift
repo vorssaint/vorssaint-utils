@@ -338,13 +338,14 @@ private struct NotchWatchSetupView: View {
 struct NotchWatchThumbnail: View {
     let image: CGImage
     let height: CGFloat
+    var width = NotchWatchSupport.thumbnailWidth
 
     var body: some View {
         // Whole, so a bar shows how far it has filled.
         Image(decorative: image, scale: 2)
             .resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            .frame(width: NotchWatchSupport.thumbnailWidth, height: height)
+            .frame(width: width, height: height)
             .accessibilityHidden(true)
     }
 }
@@ -398,7 +399,8 @@ struct NotchWatchStrip: View {
     private var iconSize: CGFloat {
         NotchTimerSupport.stripAgentMarkSize(height: geometry.compactActivityContentHeight, working: 1)
     }
-    private var textSize: CGFloat { NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight) }
+    private var besidePhysicalCamera: Bool { geometry.isNotched && !geometry.compactActivityUsesFooter }
+    private var textSize: CGFloat { Self.textSize(for: watch.headline, in: geometry) }
     private var iconInset: CGFloat { geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2) }
     private var textInset: CGFloat { geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0) }
 
@@ -407,12 +409,16 @@ struct NotchWatchStrip: View {
             HStack(spacing: 0) {
                 NotchWatchEye(size: iconSize, hidden: watch.state == .hidden)
                     .padding(.leading, iconInset)
-                    .frame(width: geometry.compactActivityWingWidth, alignment: .leading)
+                    .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                      cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
+                                      alignment: .leading)
                     .opacity(geometry.compactActivityWingWidth >= 28 ? 1 : 0)
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 reading
                     .padding(.trailing, textInset)
-                    .frame(width: geometry.compactActivityWingWidth, alignment: .trailing)
+                    .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                      cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
+                                      alignment: .trailing)
                     .clipped()
             }
             .frame(height: geometry.compactActivityContentHeight)
@@ -430,7 +436,14 @@ struct NotchWatchStrip: View {
         if geometry.compactActivityWingWidth < 36 {
             EmptyView()
         } else if watch.showsThumbnail, let preview = watch.preview {
-            NotchWatchThumbnail(image: preview, height: max(8, geometry.compactActivityContentHeight - 6))
+            let height = max(8, geometry.compactActivityContentHeight - 6)
+            let width = besidePhysicalCamera
+                ? min(NotchWatchSupport.thumbnailWidth,
+                      geometry.compactActivityWingWidth - geometry.compactActivityCameraInsets.trailing - textInset)
+                : NotchWatchSupport.thumbnailWidth
+            if width >= 8 {
+                NotchWatchThumbnail(image: preview, height: height, width: width)
+            }
         } else if watch.headline.isEmpty {
             // A hidden window's slashed eye says enough until it is read.
             if watch.state != .hidden { ProgressView().controlSize(.mini) }
@@ -442,5 +455,13 @@ struct NotchWatchStrip: View {
                 .foregroundStyle(Self.tint)
                 .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
         }
+    }
+
+    static func textSize(for headline: String, in geometry: NotchGeometry) -> CGFloat {
+        if geometry.isNotched && !geometry.compactActivityUsesFooter,
+           headline.contains(where: \.isNumber), !headline.contains(where: \.isLetter) {
+            return NotchLayout.compactNumericSize
+        }
+        return NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight)
     }
 }

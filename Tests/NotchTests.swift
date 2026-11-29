@@ -1016,9 +1016,10 @@ enum NotchTests {
     }
 
     private static func noticeLayoutContracts(_ suite: TestSuite) {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        func width(_ text: String) -> CGFloat {
-            (text as NSString).size(withAttributes: [.font: font]).width
+        func width(_ text: String, size: CGFloat = 11) -> CGFloat {
+            (text as NSString).size(withAttributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+            ]).width
         }
         let screen = CGRect(x: -1470, y: 100, width: 1470, height: 956)
         for language in AppLanguage.allCases {
@@ -1035,11 +1036,19 @@ enum NotchTests {
                                                  cameraWidth: physical ? 180 : 0, menuBarHeight: height)
                     for notice in notices {
                         let wings = notice.wings(in: geometry)
-                        func content(_ wing: CGFloat) -> CGFloat { wing - notice.inset(wing: wing) - notice.cameraGap }
-                        suite.expect(width(notice.level == nil ? notice.title : notice.detail) + 18 + 8 <= content(wings.leading),
-                               "power labels and connection status fit beside their icon in \(language)")
-                        suite.expect(notice.level != nil || width(notice.detail) <= content(wings.trailing),
-                               "a device name and a charge percentage fit the opposite wing in \(language)")
+                        let insets = geometry.compactCameraInsets
+                        let numberSize = physical ? NotchLayout.compactNumericSize : 11
+                        let leading = notice.level == nil ? notice.title : notice.detail
+                        let leadingSize = notice.level == nil ? 11 : numberSize
+                        let leadingRoom = wings.leading - notice.inset(wing: wings.leading)
+                            - max(notice.cameraGap, insets.leading)
+                        let trailingRoom = wings.trailing - notice.inset(wing: wings.trailing)
+                            - max(notice.cameraGap, insets.trailing)
+                        suite.expect(width(leading, size: leadingSize) + 18 + 8 <= leadingRoom,
+                                     "power labels and connection status fit beside their icon in \(language)")
+                        let trailingSize = notice.event == .battery ? numberSize : 11
+                        suite.expect(notice.level != nil || width(notice.detail, size: trailingSize) <= trailingRoom,
+                                     "a device name and a charge percentage fit the opposite wing in \(language)")
                         let size = geometry.noticeSize(wings: wings)
                         var shifted = geometry
                         shifted.surfaceShift = geometry.noticeShift(wings)
@@ -1510,10 +1519,72 @@ enum NotchTests {
         suite.expect(shorter.cameraWidth == 176 && shorter.notice.height == 31,
                "a housing reported too large can be narrowed and shortened")
 
+        let offsetScreen = screen.offsetBy(dx: -1470, dy: 956)
+        let cameraWidth: CGFloat = 179
+        let fits: [(width: CGFloat, leftInset: CGFloat, rightInset: CGFloat)] = [
+            (0, 0, 3.5), (1, 0, 3), (-10, 4.5, 8.5)
+        ]
+        for fit in fits {
+            for offset: CGFloat in [-2, 2] {
+                let cameraX = offsetScreen.midX - cameraWidth / 2 + offset
+                let notch = NotchGeometry(screen: offsetScreen, safeAreaTop: 32, cameraWidth: cameraWidth,
+                                          physicalCameraX: cameraX, menuBarHeight: 38, compactSideRoom: 100,
+                                          cameraFit: NotchCameraFit(width: fit.width, height: 0), hideMenuBarGap: true)
+                let expected = NotchNoticeWings(leading: offset < 0 ? fit.rightInset : fit.leftInset,
+                                                trailing: offset < 0 ? fit.leftInset : fit.rightInset)
+                let active = notch.compactCalendarGeometry(wing: 90)
+                let insets = notch.compactCameraInsets
+                suite.expect(insets == expected && active.compactActivityCameraInsets == expected,
+                             "each compact wing clears its own camera edge at fit \(fit.width) and offset \(offset)")
+                let midpoint = notch.frame(for: notch.collapsed).midX
+                let halfGap = notch.cameraWidth / 2
+                suite.expect(midpoint - halfGap - insets.leading <= cameraX - 1.5
+                                && midpoint + halfGap + insets.trailing >= cameraX + cameraWidth + 1.5
+                                && notch.restingWingWidth == 44 && notch.collapsed.width == cameraWidth + fit.width + 88
+                                && active.compactActivitySize.width == cameraWidth + fit.width + 180,
+                             "camera clearance keeps resting and active content visible within the fitted strip at fit \(fit.width)")
+                var crowded = notch
+                crowded.compactSideRoom = 43
+                let footer = crowded.compactCalendarGeometry(wing: 90)
+                suite.expect(footer.compactActivityUsesFooter && footer.compactActivityCameraInsets == .zero
+                                && footer.compactActivitySize.width == notch.cameraWidth,
+                             "a crowded compact row below the camera needs no camera clearance at fit \(fit.width)")
+                suite.expect(notch.canAlignAgentLimitWithRest(providerCount: 1)
+                                && !notch.canAlignAgentLimitWithRest(providerCount: 2)
+                                && !crowded.canAlignAgentLimitWithRest(providerCount: 1),
+                             "the shared single-agent layout requires space for a whole resting wing")
+            }
+        }
+
+        let narrow = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 179, compactSideRoom: 44,
+                                   cameraFit: NotchCameraFit(width: -10, height: -6))
+        let narrowFooter = narrow.compactCalendarGeometry(wing: 90)
+        suite.expect(narrowFooter.compactActivityUsesFooter
+                        && narrowFooter.compactActivityTopPadding == 32
+                        && narrowFooter.compactActivitySize.height == 64,
+                     "an undersized fitted height never puts a footer under the physical camera")
+        let narrowMusic = narrow.compactMusicGeometry
+        let cover = NotchMusicStripLayout.coverSide(narrowMusic)
+        let coverInset = NotchMusicStripLayout.coverInset(narrowMusic)
+        suite.expect(cover > 0 && coverInset + cover + narrowMusic.compactActivityCameraInsets.leading
+                        <= narrowMusic.compactActivityWingWidth + 0.001,
+                     "narrow music artwork still fits in the visible wing at the minimum width")
+        let restingTrack = NotchMascotSupport.track(stripWidth: narrow.collapsed.width, stripHeight: narrow.stripHeight,
+                                                   wing: narrow.restingWingWidth, cameraWidth: narrow.cameraWidth,
+                                                   floats: false, bodyHeight: narrow.stripBodyHeight,
+                                                   cameraInsets: narrow.compactCameraInsets)
+        suite.expect(restingTrack.hidden?.lowerBound == narrow.restingWingWidth - narrow.compactCameraInsets.leading
+                        && restingTrack.rest + restingTrack.size / 2 <= restingTrack.hidden!.lowerBound,
+                     "the resting companion stands outside the same physical exclusion as other content")
+
         let plain = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24)
         let simulated = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
                                       cameraFit: NotchCameraFit(width: 10, height: 6))
         suite.expect(simulated == plain, "a display without a camera keeps its simulated cutout")
+        let capsule = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule)
+        suite.expect([simulated, capsule].allSatisfy { $0.compactCameraInsets == .zero && $0.compactActivityCameraInsets == .zero },
+                     "simulated cutouts and capsules require no physical camera clearance")
+        suite.expect(!simulated.canAlignAgentLimitWithRest(providerCount: 1), "a simulated notch retains its own agent layout")
 
         let extreme = NotchCameraFit(width: 100, height: -100)
         suite.expect(extreme.width == 10 && extreme.height == -6, "a fit stays within its ranges")
@@ -1606,9 +1677,11 @@ enum NotchTests {
         typealias Layout = NotchMusicStripLayout
         let wing = compactMusic.compactActivityWingWidth
         let inset = Layout.coverInset(compactMusic), side = Layout.coverSide(compactMusic)
-        suite.expect(inset == compactMusic.compactMusicArtworkInset && side == compactMusic.compactMusicArtworkSide
-               && Layout.innerInset(compactMusic) == 0,
-               "a physical camera's cover keeps its full size and concentric inset")
+        let cameraInset = compactMusic.compactActivityCameraInsets.leading
+        suite.expect(inset == compactMusic.compactMusicArtworkInset && side > 0
+                        && side == min(compactMusic.compactMusicArtworkSide, wing - inset - cameraInset)
+                        && Layout.innerInset(compactMusic) == 0,
+                     "a physical camera's cover keeps its concentric inset and fits outside the hardware")
         let words = Layout.wordsWidth(title: "Midnight City", artist: "M83")
         suite.expect(Layout.wordsWidth(title: "Midnight City", artist: "M83") == words
                && words > Layout.wordsWidth(title: "Midnight City", artist: nil) - 0.001

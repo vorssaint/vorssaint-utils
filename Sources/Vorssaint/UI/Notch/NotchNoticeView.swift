@@ -13,6 +13,7 @@ struct NotchNoticeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
+    private var numericSize: CGFloat { geometry.isNotched ? NotchLayout.compactNumericSize : 11 }
     private var tint: Color {
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.
@@ -31,18 +32,17 @@ struct NotchNoticeView: View {
     }
 
     var body: some View {
+        let cameraInsets = geometry.compactCameraInsets
         HStack(spacing: 0) {
             leading
                 .padding(.leading, notice.inset(wing: wings.leading))
-                .padding(.trailing, notice.cameraGap)
-                .frame(width: wings.leading, height: geometry.stripHeight)
-                .clipped()
+                .notchCompactWing(width: wings.leading, cameraInset: max(notice.cameraGap, cameraInsets.leading),
+                                  leading: true, height: geometry.stripHeight, alignment: .center)
             Color.clear.frame(width: geometry.noticeCameraGap)
             trailing
                 .padding(.trailing, notice.inset(wing: wings.trailing))
-                .padding(.leading, notice.cameraGap)
-                .frame(width: wings.trailing, height: geometry.stripHeight)
-                .clipped()
+                .notchCompactWing(width: wings.trailing, cameraInset: max(notice.cameraGap, cameraInsets.trailing),
+                                  leading: false, height: geometry.stripHeight, alignment: .center)
         }
         .foregroundStyle(.white)
         .frame(height: geometry.stripHeight)
@@ -102,7 +102,7 @@ struct NotchNoticeView: View {
                 }
                 .frame(width: 18)
                 Text(notice.level == nil ? notice.title : notice.detail)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: notice.level == nil ? 11 : numericSize, weight: .medium))
                     .foregroundStyle(textTint)
                     .monospacedDigit()
                     .lineLimit(1)
@@ -132,7 +132,7 @@ struct NotchNoticeView: View {
                 .transaction { $0.disablesAnimations = false }
         } else {
             Text(notice.detail)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: notice.event == .battery ? numericSize : 11, weight: .medium))
                 .foregroundStyle(textTint.opacity(0.8))
                 .lineLimit(1)
                 .truncationMode(notice.event == .accessory ? .middle : .tail)

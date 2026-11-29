@@ -2637,6 +2637,13 @@ enum NotchAgentTests {
                         && NotchAgentSupport.stripReading(limited, readout: .limit, display: .used, now: now) == AgentFormat.percent(0.79)
                         && NotchAgentSupport.stripReading(short, readout: .limit, display: .remaining, now: now) == "12:34",
                      "a limit reads as left or used, and falls back to the time while none is known")
+        let activeLimit = NotchAgentSupport.stripReadout(limited, readout: .limit, display: .remaining, focus: .mostUsed, now: now)
+        let fallback = NotchAgentSupport.stripReadout(short, readout: .limit, display: .remaining, focus: .mostUsed, now: now)
+        suite.expect(activeLimit.showsLimit && !fallback.showsLimit
+                        && NotchAgentSupport.stripTextSize(height: 32, usesCompactSize: true)
+                        == NotchLayout.compactNumericSize
+                        && NotchAgentSupport.stripTextSize(height: 32, usesCompactSize: false) == 15,
+                     "the aligned limit uses the resting font and unaligned readings retain the regular font")
         suite.expect(NotchAgentSupport.limitShare(window, display: .remaining, text: .enUS)
                         == "\(AgentFormat.percent(0.21)) left"
                         && NotchAgentSupport.limitShare(window, display: .used, text: .enUS)

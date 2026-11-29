@@ -41,24 +41,32 @@ struct NotchNotice: Equatable {
 
     /// The sides this notice takes beside a camera, as its strip draws them.
     func wings(in geometry: NotchGeometry) -> NotchNoticeWings {
-        geometry.noticeWings(preferredWings(
-            wrapsMessage: NotchNotificationBannerLayout.messageLines(stripHeight: geometry.stripHeight) > 1))
+        let preferred = preferredWings(
+            wrapsMessage: NotchNotificationBannerLayout.messageLines(stripHeight: geometry.stripHeight) > 1,
+            numericSize: geometry.isNotched ? NotchLayout.compactNumericSize : 11)
+        let insets = geometry.compactCameraInsets
+        return geometry.noticeWings(NotchNoticeWings(
+            leading: preferred.leading + max(0, insets.leading - cameraGap),
+            trailing: preferred.trailing + max(0, insets.trailing - cameraGap)))
     }
 
-    func preferredWings(wrapsMessage: Bool) -> NotchNoticeWings {
+    func preferredWings(wrapsMessage: Bool, numericSize: CGFloat = 11) -> NotchNoticeWings {
         if let notification {
             let fitted = NotchNotificationBannerLayout.wings(for: notification, wrapsMessage: wrapsMessage)
             return NotchNoticeWings(leading: max(minimumWings.leading, fitted.leading),
                                     trailing: max(minimumWings.trailing, fitted.trailing))
         }
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-        func measured(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
-        let leading = measured(level == nil ? title : detail)
+        func measured(_ text: String, size: CGFloat) -> CGFloat {
+            (text as NSString).size(withAttributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+            ]).width
+        }
+        let leading = measured(level == nil ? title : detail, size: level == nil ? 11 : numericSize)
         // A level's wings are as wide as its mark and its widest reading, so
         // the island holds still as the value gains or loses a digit; the
         // meter takes the same width on the other side.
         if level != nil, event != .accessory {
-            let wing = ceil(Self.levelInset + 18 + 8 + max(leading, measured("100%")))
+            let wing = ceil(Self.levelInset + 18 + 8 + max(leading, measured("100%", size: numericSize)))
             return NotchNoticeWings(leading: wing, trailing: wing)
         }
         // Long accessory names still use bounded truncation.
@@ -67,7 +75,7 @@ struct NotchNotice: Equatable {
         // An empty title leaves the mark alone, without the space after it.
         let mark = fitted(leading > 0 ? leading + 18 + 8 : 18)
         guard level == nil else { return NotchNoticeWings(leading: mark, trailing: mark) }
-        return NotchNoticeWings(leading: mark, trailing: fitted((detail as NSString).size(withAttributes: [.font: font]).width))
+        return NotchNoticeWings(leading: mark, trailing: fitted(measured(detail, size: event == .battery ? numericSize : 11)))
     }
 
     /// The wider side, for what still takes one width for both.
@@ -711,13 +719,13 @@ final class NotchService: ObservableObject {
     private func watchStripWing(in geometry: NotchGeometry) -> CGFloat {
         let provisional = geometry.compactWatchGeometry(wing: NotchWatchSupport.stripWingRange.lowerBound)
         let watch = NotchWatchService.shared
-        let size = NotchTimerSupport.stripTextSize(height: provisional.compactActivityContentHeight)
+        let size = NotchWatchStrip.textSize(for: watch.headline, in: provisional)
         let reading = watch.showsThumbnail ? NotchWatchSupport.thumbnailWidth
             : (watch.headline as NSString).size(withAttributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
             ]).width.rounded(.up)
         let inset = provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
-        return reading + inset + NotchTimerSupport.stripCameraGap
+        return reading + inset + max(NotchTimerSupport.stripCameraGap, provisional.compactActivityCameraInsets.trailing)
     }
 
     private func keepAwakeStripWing(in geometry: NotchGeometry) -> CGFloat {
@@ -735,10 +743,16 @@ final class NotchService: ObservableObject {
         }
         // Measured at the narrowest wing the strip may take.
         let provisional = geometry.compactCalendarGeometry(wing: 0, paired: companion != nil)
-        let inset = provisional.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+        let insets = provisional.compactActivityCameraInsets
+        let titleInset = provisional.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+        let clockInset = NotchCalendarStrip.clockInset(in: provisional)
+        let clockSize = NotchCalendarStrip.clockSize(in: provisional)
         if let companion {
-            let sides = max(inset + calendarClockWidth, companionMarkWidth(companion, in: provisional))
-                + NotchTimerSupport.stripCameraGap
+            let trailing = clockInset + calendarClockWidth(in: provisional)
+                + max(NotchTimerSupport.stripCameraGap, insets.trailing)
+            let leading = companionMarkWidth(companion, in: provisional)
+                + max(NotchTimerSupport.stripCameraGap, insets.leading)
+            let sides = max(leading, trailing)
             // A download keeps room for its percentage, as beside a timer.
             return companion == .downloads ? max(80, sides) : sides
         }
@@ -752,11 +766,11 @@ final class NotchService: ObservableObject {
             + width(title, .systemFont(ofSize: 11, weight: .semibold))
         // The widest clock the selected lead can show, so the island keeps its size
         // while the minutes count down.
-        let clockSide = width(calendarClockShape, .monospacedDigitSystemFont(ofSize: 13, weight: .medium))
+        let clockSide = width(calendarClockShape, .monospacedDigitSystemFont(ofSize: clockSize, weight: .medium))
             + NotchCalendarSupport.stripClockSpacing
             + width(NotchCalendarSupport.timeText(countdown, locale: language.formattingLocale()),
                     .monospacedDigitSystemFont(ofSize: 11, weight: .medium))
-        return inset + max(titleSide, clockSide)
+        return max(titleInset + titleSide + insets.leading, clockInset + clockSide + insets.trailing)
     }
 
     /// The wider of the two sides, the timer's reading or what shares the
@@ -767,13 +781,16 @@ final class NotchService: ObservableObject {
                                                         wing: NotchTimerSupport.stripWingRange.lowerBound)
         let height = provisional.compactActivityContentHeight
         let timer = NotchTimerService.shared
-        let size = NotchTimerSupport.stripTextSize(height: height)
+        let size = provisional.usesCompactNumericSize ? NotchLayout.compactNumericSize
+            : NotchTimerSupport.stripTextSize(height: height)
         let text = NotchTimerSupport.compactText(for: timer.session, at: timer.now,
                                                  locale: Locale(identifier: L10n.shared.language.rawValue))
         let reading = (NotchAgentSupport.readingShape(text) as NSString).size(withAttributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
         ]).width.rounded(.up) + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
-        return max(reading, companionMarkWidth(companion, in: provisional)) + NotchTimerSupport.stripCameraGap
+        let insets = provisional.compactActivityCameraInsets
+        return max(reading + max(NotchTimerSupport.stripCameraGap, insets.trailing),
+                   companionMarkWidth(companion, in: provisional) + max(NotchTimerSupport.stripCameraGap, insets.leading))
     }
 
     /// The width of the mark at a strip's left end, the timer's own without a
@@ -790,7 +807,7 @@ final class NotchService: ObservableObject {
             return CGFloat(max(1, working)) * (side * 1.45 + 1) + CGFloat(max(0, working - 1))
                 + provisional.compactActivityEdgeInset(boxHeight: side + 4, radius: (side + 4) / 2)
         case .calendar:
-            return provisional.compactActivityEdgeInset(boxHeight: 9, radius: 0) + calendarClockWidth
+            return NotchCalendarStrip.clockInset(in: provisional) + calendarClockWidth(in: provisional)
         default:
             // Every mark the strip shows is about a square of its point size.
             let side = NotchTimerSupport.stripIconSize(height: height)
@@ -804,10 +821,10 @@ final class NotchService: ObservableObject {
 
     /// An event's dot and the widest clock its selected lead can show, so the island
     /// keeps its size while the minutes count down.
-    private var calendarClockWidth: CGFloat {
+    private func calendarClockWidth(in geometry: NotchGeometry) -> CGFloat {
         NotchCalendarSupport.stripDotWidth + NotchCalendarSupport.stripClockSpacing
             + (calendarClockShape as NSString).size(withAttributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+                .font: NSFont.monospacedDigitSystemFont(ofSize: NotchCalendarStrip.clockSize(in: geometry), weight: .medium)
             ]).width.rounded(.up)
     }
 
@@ -816,22 +833,27 @@ final class NotchService: ObservableObject {
     /// and air beside the camera.
     private func agentStripWing(in geometry: NotchGeometry) -> CGFloat {
         let provisional = geometry.compactAgentGeometry(wing: NotchAgentSupport.stripWingRange.lowerBound)
-        let size = NotchAgentSupport.stripTextSize(height: provisional.compactActivityContentHeight)
-        let shape = NotchAgentSupport.readingShape(NotchAgentSupport.stripReading(
-            AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
-            display: NotchAgentSupport.limitDisplay(), focus: NotchAgentSupport.limitFocus(), now: Date()))
+        let snapshot = AgentUsageService.shared.snapshot
+        let working = Set(snapshot.live.map(\.provider)).count
+        let readout = NotchAgentSupport.stripReading(snapshot,
+            readout: NotchAgentSupport.readout(), display: NotchAgentSupport.limitDisplay(),
+            focus: NotchAgentSupport.limitFocus(), now: Date())
+        let size = NotchAgentSupport.stripTextSize(height: provisional.compactActivityContentHeight,
+                                                  usesCompactSize: provisional.usesCompactNumericSize)
+        let shape = NotchAgentSupport.readingShape(readout)
         let width = (shape as NSString).size(withAttributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
         ]).width
         let reading = width.rounded(.up) + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
         // The marks on the other side, drawn as the strip draws them: two
         // working agents share a smaller size, each in a frame wider than it.
-        let working = Set(AgentUsageService.shared.snapshot.live.map(\.provider)).count
         let mark = CGFloat(working > 1 ? 11 : 14)
         let frame = mark * 1.45 + 1
         let marks = CGFloat(max(1, working)) * frame + CGFloat(max(0, working - 1))
             + provisional.compactActivityEdgeInset(boxHeight: mark + 4, radius: (mark + 4) / 2)
-        return max(reading, marks) + NotchAgentSupport.stripCameraGap
+        let insets = provisional.compactActivityCameraInsets
+        return max(reading + max(NotchAgentSupport.stripCameraGap, insets.trailing),
+                   marks + max(NotchAgentSupport.stripCameraGap, insets.leading))
     }
 
     var musicShowsVolume: Bool { NotchSupport.showsMusicVolume() }
@@ -5124,7 +5146,8 @@ extension NotchService {
     private var mascotClosedTrack: NotchMascotTrack {
         NotchMascotSupport.track(stripWidth: geometry.collapsed.width, stripHeight: geometry.stripHeight,
                                  wing: geometry.restingWingWidth, cameraWidth: geometry.cameraWidth,
-                                 floats: false, bodyHeight: geometry.stripBodyHeight, side: mascotSide)
+                                 floats: false, bodyHeight: geometry.stripBodyHeight, side: mascotSide,
+                                 cameraInsets: geometry.compactCameraInsets)
     }
 
     /// Its centre's offset from the camera's where it rests closed.
