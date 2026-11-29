@@ -26,7 +26,7 @@ struct AgentAccountPreferences {
                 switch provider {
                 case .claude: return defaults.bool(forKey: autoSwapClaudeKey)
                 case .codex: return defaults.bool(forKey: autoSwapCodexKey)
-                case .opencode, .copilot: return false
+                case .opencode, .copilot, .cursor: return false
                 }
             },
             threshold: {

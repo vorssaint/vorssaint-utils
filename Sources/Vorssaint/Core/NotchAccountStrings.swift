@@ -74,6 +74,9 @@ struct NotchAccountStrings {
     var notSignedInNote: String { "\(notSignedIn)\(signInByTap)" }
     func removeConfirm(_ login: String) -> String { String(format: removeConfirmFormat, login) }
     func autoSwap(_ provider: String) -> String { String(format: autoSwapFormat, provider) }
+    /// Each provider's automatic swap row, as properties Settings search can list.
+    var autoSwapClaude: String { autoSwap(AgentProvider.claude.displayName) }
+    var autoSwapCodex: String { autoSwap(AgentProvider.codex.displayName) }
     func signInAgainTo(_ login: String) -> String { String(format: signInAgainToFormat, login) }
     func renewHint(_ email: String) -> String { String(format: renewHintFormat, email) }
 

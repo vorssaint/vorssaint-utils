@@ -24,10 +24,10 @@ struct NotchAccountsSettingsControls: View {
             SettingsFeatureSwitchRow(symbol: AppFeature.notchAccounts.symbolName, title: text.title,
                                      caption: text.settingsDescription, isOn: $isOn, feature: .notchAccounts)
             if isOn {
-                ForEach(AgentAccountService.providers, id: \.self) { provider in
-                    Divider()
-                    section(provider)
-                }
+                Divider()
+                section(.claude, autoSwap: text.autoSwapClaude, isOn: $autoSwapClaude)
+                Divider()
+                section(.codex, autoSwap: text.autoSwapCodex, isOn: $autoSwapCodex)
                 Divider()
                 SettingsChoiceRow(symbol: "gauge.with.dots.needle.67percent", title: text.threshold, selection: $threshold) {
                     ForEach(Self.thresholds, id: \.self) { value in
@@ -59,7 +59,7 @@ struct NotchAccountsSettingsControls: View {
         }
     }
 
-    @ViewBuilder private func section(_ provider: AgentProvider) -> some View {
+    @ViewBuilder private func section(_ provider: AgentProvider, autoSwap: String, isOn autoSwaps: Binding<Bool>) -> some View {
         let status = service.liveLogin[provider]
         HStack(spacing: 12) {
             NotchAgentMark(provider: provider, size: 13)
@@ -95,8 +95,8 @@ struct NotchAccountsSettingsControls: View {
             }
                 .padding(.leading, settingsRowTextInset)
         }
-        SettingsRow(symbol: "arrow.left.arrow.right", title: text.autoSwap(provider.displayName), caption: text.autoSwapHint) {
-            Toggle(text.autoSwap(provider.displayName), isOn: provider == .claude ? $autoSwapClaude : $autoSwapCodex)
+        SettingsRow(symbol: "arrow.left.arrow.right", title: autoSwap, caption: text.autoSwapHint) {
+            Toggle(autoSwap, isOn: autoSwaps)
                 .labelsHidden()
         }
     }
