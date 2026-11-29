@@ -641,10 +641,17 @@ enum NotchScoresSupport {
     /// one answer of about 6 MB, read once when its list is opened.
     static let choicesMaximumBytes = 12 * 1024 * 1024
 
+    /// Scores reads games: switched on, with its section on the island.
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        isSwitchedOn(in: defaults) && NotchSupport.modules(in: defaults).contains(.scores)
+    }
+
+    /// Scores is on, though its section may not be on the island yet, so
+    /// Settings can still list whom to follow. Once it is off, nothing more
+    /// is asked of ESPN, a list or a crest still loading included.
+    static func isSwitchedOn(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.notchScores.isAvailable(in: defaults)
             && defaults.bool(forKey: DefaultsKey.notchScoresEnabled)
-            && NotchSupport.modules(in: defaults).contains(.scores)
     }
 
     static func showsActivity(in defaults: UserDefaults = .standard) -> Bool {
@@ -1524,7 +1531,7 @@ enum NotchScoresSupport {
     /// Where ESPN keeps a racing driver's photo, Formula 1's and NASCAR's alike.
     static func portrait(athlete id: String) -> URL? {
         guard !id.isEmpty, id.allSatisfy(\.isASCII), id.allSatisfy(\.isNumber) else { return nil }
-        return URL(string: "https://a.espncdn.com/i/headshots/rpm/players/full/\(id).png")
+        return URL(string: "https://\(imageHost)/i/headshots/rpm/players/full/\(id).png")
     }
 
     /// Scoreboards name drivers without the three letters timing screens
@@ -1553,13 +1560,13 @@ enum NotchScoresSupport {
     /// of a 30 KB one. On the island's black, the version drawn for dark
     /// backgrounds comes first; a team without one falls back to its own.
     static func crestURLs(_ url: URL, dark: Bool, pixels: Int = 64) -> [URL] {
-        guard url.host == "a.espncdn.com", url.path.hasPrefix("/i/") else { return [url] }
+        guard url.host?.lowercased() == imageHost, url.path.hasPrefix("/i/") else { return [url] }
         var paths = [url.path]
         if dark, url.path.contains("/500/") {
             paths.insert(url.path.replacingOccurrences(of: "/500/", with: "/500-dark/"), at: 0)
         }
         let resized = paths.compactMap { path -> URL? in
-            var components = URLComponents(string: "https://a.espncdn.com/combiner/i")
+            var components = URLComponents(string: "https://\(imageHost)/combiner/i")
             components?.queryItems = [URLQueryItem(name: "img", value: path),
                                       URLQueryItem(name: "w", value: String(pixels)),
                                       URLQueryItem(name: "h", value: String(pixels))]
@@ -1574,19 +1581,35 @@ enum NotchScoresSupport {
         return resized + [url]
     }
 
-    /// Crests and flags come only from ESPN's image servers, over HTTPS.
+    /// The one host crests, flags and photos load from, as the privacy
+    /// policy names it.
+    static let imageHost = "a.espncdn.com"
+
+    /// Crests and flags come only from ESPN's image server, over HTTPS.
     static func image(_ href: String?) -> URL? {
         guard let href, let url = URL(string: href), url.scheme == "https",
-              url.host?.hasSuffix(".espncdn.com") == true else { return nil }
+              url.host?.lowercased() == imageHost else { return nil }
+        return url
+    }
+
+    /// The domain itself or one of its subdomains: espn.com and
+    /// www.espn.com, never notespn.com.
+    static func isHost(_ host: String?, within domain: String) -> Bool {
+        guard let host = host?.lowercased() else { return false }
+        return host == domain || host.hasSuffix("." + domain)
+    }
+
+    /// ESPN's page for a game, opened in the browser.
+    static func pageURL(_ href: String?) -> URL? {
+        guard let href, let url = URL(string: href), url.scheme == "https",
+              isHost(url.host, within: "espn.com") else { return nil }
         return url
     }
 
     private static func link(_ event: ESPNEvent) -> URL? {
         let links = event.links?.elements ?? []
         let page = links.first { $0.rel?.contains("summary") == true || $0.rel?.contains("live") == true } ?? links.first
-        guard let href = page?.href, let url = URL(string: href), url.scheme == "https",
-              url.host?.hasSuffix("espn.com") == true else { return nil }
-        return url
+        return pageURL(page?.href)
     }
 
     // MARK: Standings

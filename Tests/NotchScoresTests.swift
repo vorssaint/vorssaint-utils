@@ -74,14 +74,25 @@ enum NotchScoresTests {
                         && game?.title == "Brasileirão Série A" && game?.followed == ["819"],
                      "a scoreboard yields only the followed team's game, named as the catalog names its league")
         suite.expect(game?.sides.map(\.abbreviation) == ["FLA", "CAP"] && game?.sides.map(\.score) == ["2", "1"]
-                        && game?.clock.isEmpty == false && game?.link?.host?.hasSuffix("espn.com") == true,
+                        && game?.clock.isEmpty == false && game?.link?.host == "www.espn.com",
                      "a soccer game reads home first, with its scores, clock and ESPN's page for it")
         suite.expect(game?.sides.allSatisfy { $0.logo?.host == "a.espncdn.com" } == true
                         && NotchScoresSupport.image("https://a.espncdn.com/i/teamlogos/soccer/500/819.png") != nil
                         && NotchScoresSupport.image("http://a.espncdn.com/x.png") == nil
                         && NotchScoresSupport.image("https://espncdn.com.example.net/x.png") == nil
-                        && NotchScoresSupport.image("https://example.net/x.png") == nil,
-                     "crests load only from ESPN's image servers over HTTPS")
+                        && NotchScoresSupport.image("https://example.net/x.png") == nil
+                        && NotchScoresSupport.image("https://b.espncdn.com/i/teamlogos/soccer/500/819.png") == nil
+                        && NotchScoresSupport.image("https://secure.espncdn.com/x.png") == nil
+                        && NotchScoresSupport.image("https://A.ESPNCDN.COM/i/x.png") != nil,
+                     "crests load only from the one image host the privacy policy names, over HTTPS")
+        suite.expect(NotchScoresSupport.pageURL("https://www.espn.com/soccer/match/_/gameId/401841313") != nil
+                        && NotchScoresSupport.pageURL("https://espn.com/nfl/") != nil
+                        && NotchScoresSupport.pageURL("https://notespn.com/x") == nil
+                        && NotchScoresSupport.pageURL("https://evil-espn.com/x") == nil
+                        && NotchScoresSupport.pageURL("https://espn.com.example.net/x") == nil
+                        && NotchScoresSupport.pageURL("https://www.espn.com@example.net/x") == nil
+                        && NotchScoresSupport.pageURL("http://www.espn.com/x") == nil,
+                     "a game's page opens only on espn.com or its subdomains, over HTTPS")
         let crest = URL(string: "https://a.espncdn.com/i/teamlogos/soccer/500/819.png")!
         suite.expect(NotchScoresSupport.crestURLs(crest, dark: true).map(\.absoluteString) == [
                         "https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500-dark/819.png&w=64&h=64",
@@ -759,6 +770,30 @@ enum NotchScoresTests {
                      "a league followed whole survives a relaunch beside a team")
         NotchScoresSupport.save([], in: defaults)
         suite.expect(defaults.string(forKey: DefaultsKey.notchScoresFollows) == "", "an empty list is stored empty")
+
+        // What decides whether a list, a table, a car or a crest still
+        // loading is cancelled: Scores switched off, not its section away.
+        defaults.set(true, forKey: AppFeature.notch.availabilityKey)
+        defaults.set(true, forKey: AppFeature.notchScores.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(true, forKey: DefaultsKey.notchScoresEnabled)
+        defaults.set(NotchModule.allCases.map(\.rawValue).joined(separator: ","), forKey: DefaultsKey.notchModuleOrder)
+        defaults.set("", forKey: DefaultsKey.notchHiddenModules)
+        suite.expect(NotchScoresSupport.isSwitchedOn(in: defaults) && NotchScoresSupport.isEnabled(in: defaults),
+                     "with its section on the island, Scores reads games")
+        defaults.set(NotchModule.scores.rawValue, forKey: DefaultsKey.notchHiddenModules)
+        suite.expect(NotchScoresSupport.isSwitchedOn(in: defaults) && !NotchScoresSupport.isEnabled(in: defaults),
+                     "with its section off the island, the games stop but a list asked for in Settings still loads")
+        defaults.set("", forKey: DefaultsKey.notchHiddenModules)
+        defaults.set(false, forKey: DefaultsKey.notchScoresEnabled)
+        suite.expect(!NotchScoresSupport.isSwitchedOn(in: defaults) && !NotchScoresSupport.isEnabled(in: defaults),
+                     "turning Scores off ends every request, lists and crests included")
+        defaults.set(true, forKey: DefaultsKey.notchScoresEnabled)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
+        suite.expect(!NotchScoresSupport.isSwitchedOn(in: defaults), "turning the island off turns Scores off")
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(false, forKey: AppFeature.notchScores.availabilityKey)
+        suite.expect(!NotchScoresSupport.isSwitchedOn(in: defaults), "removing Scores from the features turns it off")
     }
 
     private static func catalogContracts(_ suite: TestSuite) {

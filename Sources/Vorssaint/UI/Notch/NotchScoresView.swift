@@ -18,6 +18,8 @@ struct NotchScoresSettingsControls: View {
     @AppStorage(DefaultsKey.notchScoresLiveActivity) private var liveActivity = true
     @AppStorage(DefaultsKey.notchScoresAlerts) private var alerts = true
     @AppStorage(DefaultsKey.notchScoresFollows) private var storedFollows = ""
+    /// With the island off Scores asks ESPN for nothing, a league's list included.
+    @AppStorage(DefaultsKey.notchEnabled) private var islandEnabled = false
     @State private var category: NotchScoreCategory = .soccer
     @State private var region = NotchScoreRegion.preferred()
     @State private var leagueID = NotchScoreCategory.soccer.leagues.first { $0.region == NotchScoreRegion.preferred() }?.id ?? ""
@@ -57,6 +59,7 @@ struct NotchScoresSettingsControls: View {
             if on { loadChoices() }
         }
         .onChange(of: liveActivity) { NotchService.shared.syncWithPreferences() }
+        .onChange(of: islandEnabled) { _, on in if on { loadChoices() } }
         .onChange(of: category) {
             query = ""
             conference = ""
@@ -126,7 +129,7 @@ struct NotchScoresSettingsControls: View {
                 // A championship, a tour or a promotion has no one to pick: its
                 // races, tournaments and cards are the news. A continental
                 // cup's clubs are picked in their own country.
-                if !category.sport.followsWhole, league.picksTeams {
+                if !category.sport.followsWhole, league.picksTeams, islandEnabled {
                     if leagueConferences.count > 1 {
                         SettingsMenuRow(symbol: "rectangle.3.group", title: text.conference, selection: $conference) {
                             ForEach(leagueConferences) { Text($0.name).tag($0.name) }
@@ -237,7 +240,8 @@ struct NotchScoresSettingsControls: View {
     }
 
     private func loadChoices() {
-        guard enabled, AppFeature.notchScores.isAvailable, !category.sport.followsWhole, let league, league.picksTeams else { return }
+        guard enabled, islandEnabled, AppFeature.notchScores.isAvailable, !category.sport.followsWhole,
+              let league, league.picksTeams else { return }
         scores.loadChoices(for: league)
     }
 }

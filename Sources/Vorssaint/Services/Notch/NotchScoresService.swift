@@ -54,7 +54,14 @@ final class NotchScoresService: ObservableObject {
     /// Bumped on every stop and change of follows, so an answer to an
     /// older question is dropped.
     private var generation = 0
+    /// Scoreboards and fixtures, cancelled on every stop and change of follows.
     private var sessions: [URLSession] = []
+    /// Lists, tables and cars, which outlive a change of follows so a list
+    /// asked for in Settings still arrives, and end only when Scores is off.
+    private var lookupSessions: [URLSession] = []
+    /// Bumped when Scores is turned off, so a list, a table or a car still
+    /// on its way changes nothing.
+    private var lookupGeneration = 0
 
     private init() {}
 
@@ -95,8 +102,11 @@ final class NotchScoresService: ObservableObject {
     }
 
     /// Drops the games and stops every reading. Lists of who can be followed
-    /// are public and stay, so Settings does not ask for them again.
+    /// are public and stay, so Settings does not ask for them again. Once
+    /// Scores is off, every request still on its way ends too: lists,
+    /// tables, cars and crests.
     func stop() {
+        if !NotchScoresSupport.isSwitchedOn() { cancelLookups() }
         guard running || !store.isEmpty || !follows.isEmpty || timer != nil || !sessions.isEmpty else { return }
         generation += 1
         running = false
@@ -130,17 +140,18 @@ final class NotchScoresService: ObservableObject {
 
     /// Who can be followed in `league`, loaded once a session.
     func loadChoices(for league: NotchScoreLeague) {
-        guard choices[league.id] == nil, !loadingChoices.contains(league.id),
+        guard NotchScoresSupport.isSwitchedOn(), choices[league.id] == nil, !loadingChoices.contains(league.id),
               let url = NotchScoresSupport.choicesURL(for: league) else { return }
         loadingChoices.insert(league.id)
         failedChoices.remove(league.id)
-        download(url, tracked: false, maximumBytes: NotchScoresSupport.choicesMaximumBytes) { [weak self] data in
+        let generation = lookupGeneration
+        download(url, lookup: true, maximumBytes: NotchScoresSupport.choicesMaximumBytes) { [weak self] data in
             // A college league's standings take a moment to read; the
             // Settings window keeps moving meanwhile.
             DispatchQueue.global(qos: .userInitiated).async {
                 let list = data.flatMap { NotchScoresSupport.choiceList(from: $0, league: league) }
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self, generation == self.lookupGeneration else { return }
                     self.loadingChoices.remove(league.id)
                     if let list, !list.teams.isEmpty {
                         self.choices[league.id] = list.teams
@@ -157,16 +168,17 @@ final class NotchScoresService: ObservableObject {
     /// soon as one of its games ends; a table changes only between games.
     func loadStandings(for game: NotchScoreGame) {
         let key = game.sport.rawValue + "/" + game.league
-        guard !loadingStandings.contains(key),
+        guard NotchScoresSupport.isSwitchedOn(), !loadingStandings.contains(key),
               Date().timeIntervalSince(standingsRead[key] ?? .distantPast) > NotchScoresSupport.standingsInterval,
               let url = NotchScoresSupport.standingsURL(sport: game.sport, league: game.league) else { return }
         loadingStandings.insert(key)
-        let sport = game.sport, league = game.league
-        download(url, tracked: false, maximumBytes: NotchScoresSupport.choicesMaximumBytes) { [weak self] data in
+        let sport = game.sport, league = game.league, generation = lookupGeneration
+        download(url, lookup: true, maximumBytes: NotchScoresSupport.choicesMaximumBytes) { [weak self] data in
             DispatchQueue.global(qos: .userInitiated).async {
                 let tables = data.flatMap { NotchScoresSupport.standings(from: $0, sport: sport, league: league) }
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    // Cancelled when Scores went off: not counted as read.
+                    guard let self, generation == self.lookupGeneration else { return }
                     self.loadingStandings.remove(key)
                     // A cup without a table answers too; it is not asked again soon.
                     self.standingsRead[key] = Date()
@@ -320,9 +332,9 @@ final class NotchScoresService: ObservableObject {
                   Date().timeIntervalSince(liveriesRead[game.id] ?? .distantPast) > 10 * 60,
                   let url = NotchScoresSupport.liveryURL(game) else { continue }
             liveriesRead[game.id] = Date()
-            let league = game.league
-            download(url, tracked: false) { [weak self] data in
-                guard let self, let found = data.flatMap(NotchScoresSupport.liveries(from:)), !found.isEmpty else { return }
+            let league = game.league, generation = lookupGeneration
+            download(url, lookup: true) { [weak self] data in
+                guard let self, generation == self.lookupGeneration, let found = data.flatMap(NotchScoresSupport.liveries(from:)), !found.isEmpty else { return }
                 var merged = self.liveries
                 for (id, livery) in found { merged[league + "/" + id] = livery }
                 if merged != self.liveries { self.liveries = merged }
@@ -379,23 +391,44 @@ final class NotchScoresService: ObservableObject {
 
     // MARK: Network
 
-    /// Readings are tracked so stopping cancels them; a list asked for in
-    /// Settings finishes on its own, whatever happens to the games.
-    private func download(_ url: URL, tracked: Bool = true, maximumBytes: Int = NotchScoresSupport.maximumBytes,
+    /// Every request is kept so it can be cancelled. A reading of the games
+    /// ends on any stop; a lookup, such as a list asked for in Settings,
+    /// finishes whatever happens to the games, until Scores is turned off.
+    private func download(_ url: URL, lookup: Bool = false, maximumBytes: Int = NotchScoresSupport.maximumBytes,
                           completion: @escaping (Data?) -> Void) {
         var session: URLSession?
         session = NotchScoresDownload.load(url, maximumBytes: maximumBytes) { [weak self] data in
             DispatchQueue.main.async {
-                if let self, let session { self.sessions.removeAll { $0 === session } }
+                if let self, let session {
+                    self.sessions.removeAll { $0 === session }
+                    self.lookupSessions.removeAll { $0 === session }
+                }
                 completion(data)
             }
         }
-        if tracked, let session { sessions.append(session) }
+        guard let session else { return }
+        if lookup { lookupSessions.append(session) } else { sessions.append(session) }
     }
 
     private func cancelDownloads() {
         sessions.forEach { $0.invalidateAndCancel() }
         sessions = []
+    }
+
+    /// Ends every list, table, car and crest still on its way, so turning
+    /// Scores off stops every request. What they found is dropped; the
+    /// cars are asked for again once Scores is back on.
+    private func cancelLookups() {
+        NotchScoresCrests.shared.cancelAll()
+        guard !lookupSessions.isEmpty || !loadingChoices.isEmpty || !loadingStandings.isEmpty
+                || !liveriesRead.isEmpty || !liveries.isEmpty else { return }
+        lookupGeneration += 1
+        lookupSessions.forEach { $0.invalidateAndCancel() }
+        lookupSessions = []
+        if !loadingChoices.isEmpty { loadingChoices = [] }
+        loadingStandings = []
+        liveriesRead = [:]
+        if !liveries.isEmpty { liveries = [:] }
     }
 }
 
@@ -407,9 +440,24 @@ final class NotchScoresCrests: ObservableObject {
     @Published private(set) var images: [String: NSImage] = [:]
     private var loading = Set<String>()
     private var missing = Set<String>()
+    /// The request under way for each crest, so turning Scores off ends it.
+    private var sessions: [String: URLSession] = [:]
+    /// Bumped on cancel, so an answer, or the next address tried after a
+    /// miss, never follows.
+    private var generation = 0
     private static let limit = 400
 
     private init() {}
+
+    /// Ends every crest still loading, and the addresses it would try next.
+    /// Crests already loaded stay in memory.
+    func cancelAll() {
+        guard !loading.isEmpty || !sessions.isEmpty else { return }
+        generation += 1
+        sessions.values.forEach { $0.invalidateAndCancel() }
+        sessions = [:]
+        loading = []
+    }
 
     private static func key(_ url: URL, dark: Bool) -> String { (dark ? "dark " : "light ") + url.absoluteString }
 
@@ -418,7 +466,7 @@ final class NotchScoresCrests: ObservableObject {
     }
 
     func load(_ url: URL?, dark: Bool) {
-        guard let url, NotchScoresSupport.image(url.absoluteString) != nil else { return }
+        guard let url, NotchScoresSupport.isSwitchedOn(), NotchScoresSupport.image(url.absoluteString) != nil else { return }
         let key = Self.key(url, dark: dark)
         guard images[key] == nil, !loading.contains(key), !missing.contains(key) else { return }
         loading.insert(key)
@@ -433,9 +481,11 @@ final class NotchScoresCrests: ObservableObject {
             missing.insert(key)
             return
         }
-        _ = NotchScoresDownload.load(url, accept: "image/*") { [weak self] data in
+        let generation = self.generation
+        sessions[key] = NotchScoresDownload.load(url, accept: "image/*") { [weak self] data in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, generation == self.generation else { return }
+                self.sessions[key] = nil
                 guard let data, let image = NSImage(data: data), image.isValid else {
                     self.attempt(Array(candidates.dropFirst()), key: key)
                     return
