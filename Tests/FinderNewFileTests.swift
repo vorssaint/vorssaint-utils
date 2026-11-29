@@ -262,6 +262,7 @@ enum FinderNewFileTests {
         }
         suite.expect(drained.wait(timeout: .now() + 5) == .success,
                      "teardown can drain the queue on a worker")
+        suite.expect(io.isIdle, "drained Finder I/O has no pending work")
     }
 
 }

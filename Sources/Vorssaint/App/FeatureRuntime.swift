@@ -29,6 +29,8 @@ final class FeatureRuntime: ObservableObject {
     /// uninstalling as unused until the next launch.
     private var offerableThisSession = Set(AppFeature.allCases.filter(\.isAvailable))
 
+    private var relaunchRequested = false
+
     private init() {}
 
     /// True while something that loaded this session is now uninstalled, so
@@ -47,6 +49,16 @@ final class FeatureRuntime: ObservableObject {
     /// first: a reopen that arrives while the app is still here does nothing,
     /// and the restart ends as a plain quit.
     func relaunchApp() {
+        relaunchRequested = true
+        NSApp.terminate(nil)
+    }
+
+    /// Called by the termination delegate after pending Finder I/O and input
+    /// source restoration. Start the bounded helper only when ready to quit,
+    /// rather than spending its timeout waiting for a slow file operation.
+    func prepareRelaunchIfRequested() -> Bool {
+        guard relaunchRequested else { return true }
+        relaunchRequested = false
         let path = Bundle.main.bundlePath
         // Its own session: the reopen fires after we terminate, so the child
         // has to outlive the session it was started from. It gives up if we
@@ -65,8 +77,8 @@ final class FeatureRuntime: ObservableObject {
         // would close the app instead of restarting it.
         guard (try? DetachedProcess.spawn(
             "/bin/sh", ["-c", script, "vorssaint-relaunch", pid, path])) != nil
-        else { return }
-        NSApp.terminate(nil)
+        else { return false }
+        return true
     }
 
     func isAvailable(_ feature: AppFeature) -> Bool { feature.isAvailable }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Foundation
 
 enum FinderNewFileCreator {
@@ -108,6 +109,7 @@ enum FinderNewFileTemplateStore {
 final class FinderNewFileIO {
     private let queue = DispatchQueue(label: "com.vorssaint.finder-new-file.io", qos: .userInitiated)
     private let lock = NSLock()
+    private let pending = DispatchGroup()
     private var generation: UUID? = UUID()
 
     var ticket: UUID? {
@@ -130,13 +132,61 @@ final class FinderNewFileIO {
         lock.unlock()
     }
 
+    var isIdle: Bool { pending.wait(timeout: .now()) == .success }
+
     func enqueue(_ work: @escaping () -> Void) {
-        queue.async { work() }
+        pending.enter()
+        queue.async {
+            defer { self.pending.leave() }
+            work()
+        }
+    }
+
+    /// Include the main-thread completion in the operation's lifetime.
+    /// An imported template must be committed (or cleaned up) before quit.
+    func enqueue<T>(_ work: @escaping () -> T, completion: @escaping (T) -> Void) {
+        pending.enter()
+        queue.async {
+            let result = work()
+            Self.onMain {
+                defer { self.pending.leave() }
+                completion(result)
+            }
+        }
+    }
+
+    /// AppKit may enter a modal termination loop from inside a main-queue
+    /// callback. That queue cannot service a synchronous dispatch in the loop.
+    static func onMain(_ work: @escaping () -> Void) {
+        RunLoop.main.perform(inModes: [.default, .modalPanel]) { work() }
+    }
+
+    func checkOnMain(_ check: @escaping () -> Bool) -> Bool {
+        dispatchPrecondition(condition: .notOnQueue(.main))
+        let ready = DispatchSemaphore(value: 0)
+        var allowed = false
+        Self.onMain {
+            allowed = check()
+            ready.signal()
+        }
+        ready.wait()
+        return allowed
+    }
+
+    /// Called on main after admission stops. The completion may enqueue
+    /// cleanup work, so recheck idleness before delivering the barrier.
+    func whenIdle(_ completion: @escaping () -> Void) {
+        pending.notify(queue: .global(qos: .userInitiated)) {
+            Self.onMain {
+                if self.isIdle { completion() }
+                else { self.whenIdle(completion) }
+            }
+        }
     }
 
     /// Call only from the teardown worker; the main thread must stay responsive.
     func waitUntilIdle() {
         dispatchPrecondition(condition: .notOnQueue(.main))
-        queue.sync {}
+        pending.wait()
     }
 }

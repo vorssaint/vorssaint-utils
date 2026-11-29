@@ -152,7 +152,7 @@ struct FinderNewFileSettings: View {
     }
 
     private func remove(_ item: FinderNewFileItem) {
-        guard item.canDelete else { return }
+        guard FinderNewFileService.acceptsNewWork, item.canDelete else { return }
         let updated = items.filter { $0.id != item.id }
         persist(updated)
         if let template = item.template,
@@ -293,7 +293,7 @@ private struct FinderNewFileDocumentEditor: View {
     }
 
     private func commit() {
-        guard !isSaving, let item = candidate else { return }
+        guard !isSaving, FinderNewFileService.acceptsNewWork, let item = candidate else { return }
         error = nil
         guard let selectedFile else {
             if !save(item) { error = strings.invalidItem }

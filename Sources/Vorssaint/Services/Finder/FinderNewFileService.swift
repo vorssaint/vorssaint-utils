@@ -13,6 +13,7 @@ enum FinderNewFileService {
     // Main-thread state: don't accept a queued Finder action while permissions
     // or the app itself are being removed.
     private static var tearingDown = false
+    private static var quitting = false
 
     static var enabled: Bool {
         !tearingDown && AppFeature.finderNewFile.isAvailable
@@ -51,7 +52,22 @@ enum FinderNewFileService {
     /// write already in progress may finish before permissions/data are removed.
     static func waitForPendingIO() { io.waitUntilIdle() }
 
+    // Normal quit differs from a permission reset: accepted requests keep
+    // their generation and finish, but new work cannot enter. Do not hide
+    // the persisted menu: the extension can launch the host again later.
+    static func beginTermination() -> Bool {
+        quitting = true
+        return !io.isIdle
+    }
+
+    static func finishPendingIOBeforeTermination(_ completion: @escaping () -> Void) {
+        io.whenIdle(completion)
+    }
+
+    static func cancelTermination() { quitting = false }
+
     static var acceptsTemplateEdits: Bool { io.ticket != nil }
+    static var acceptsNewWork: Bool { !quitting && acceptsTemplateEdits }
 
     static func removeTemplate(_ template: FinderNewFileItem.Template) {
         io.enqueue { FinderNewFileTemplateStore.remove(template) }
@@ -59,24 +75,23 @@ enum FinderNewFileService {
 
     static func importTemplate(_ source: URL,
                                completion: @escaping (Result<FinderNewFileItem.Template, Error>) -> Void) {
-        guard let ticket = io.ticket else {
+        guard acceptsNewWork, let ticket = io.ticket else {
             completion(.failure(CocoaError(.userCancelled)))
             return
         }
-        io.enqueue {
-            let result = Result { () throws -> FinderNewFileItem.Template in
+        io.enqueue({
+            Result { () throws -> FinderNewFileItem.Template in
                 guard io.isCurrent(ticket) else { throw CocoaError(.userCancelled) }
                 return try FinderNewFileTemplateStore.importFile(source)
             }
-            DispatchQueue.main.async {
-                guard io.isCurrent(ticket) else {
-                    if case .success(let template) = result { removeTemplate(template) }
-                    completion(.failure(CocoaError(.userCancelled)))
-                    return
-                }
-                completion(result)
+        }, completion: { result in
+            guard io.isCurrent(ticket) else {
+                if case .success(let template) = result { removeTemplate(template) }
+                completion(.failure(CocoaError(.userCancelled)))
+                return
             }
-        }
+            completion(result)
+        })
     }
 
     /// Finder Sync enablement is a PlugInKit user election, not a TCC grant.
@@ -120,20 +135,20 @@ enum FinderNewFileService {
 
     /// Capture the OS sender synchronously, before leaving the Apple event.
     static func handleOpenURLs(_ urls: [URL]) {
-        guard enabled else { return }
+        guard !quitting, enabled else { return }
         let requests = urls.compactMap { FinderNewFileRequest.decode($0) }
         guard !requests.isEmpty else { return }
         guard FinderNewFileSender.isEmbeddedExtension() else {
             NSLog("Vorssaint Finder New File: rejected unauthenticated Apple event")
             return
         }
-        for request in requests {
-            DispatchQueue.main.async { handle(request) }
-        }
+        // Register authenticated requests before a subsequent quit can close
+        // admission. Only the small preflight runs in the Apple event callback.
+        for request in requests { handle(request) }
     }
 
     private static func handle(_ request: FinderNewFileRequest) {
-        guard enabled, extensionEnabled,
+        guard !quitting, enabled, extensionEnabled,
               let id = request.customID ?? request.kind?.itemID,
               let item = items.first(where: { $0.id == id && $0.isEnabled }),
               replayGuard.accept(request), let ticket = io.ticket else { return }
@@ -141,7 +156,7 @@ enum FinderNewFileService {
         // I/O, recheck the main-thread configuration: a waiting request must
         // not run after disablement, editing or a permission reset.
         io.enqueue {
-            let allowed = DispatchQueue.main.sync {
+            let allowed = io.checkOnMain {
                 io.isCurrent(ticket) && request.isValid() && enabled && extensionEnabled
                     && items.contains(item)
             }
@@ -151,8 +166,10 @@ enum FinderNewFileService {
                     templateDirectory: FinderNewFileTemplateStore.directory,
                     bundledTemplates: Bundle.main.resourceURL?.appendingPathComponent("FinderNewFileTemplates", isDirectory: true))
             } catch {
-                DispatchQueue.main.async {
-                    guard io.isCurrent(ticket), enabled else { return }
+                // Do not open a new modal alert while AppKit is quitting.
+                NSLog("Vorssaint Finder New File: creation failed: %@", error.localizedDescription)
+                FinderNewFileIO.onMain {
+                    guard !quitting, io.isCurrent(ticket), enabled else { return }
                     showCreationError(error, directory: request.directory)
                 }
             }
