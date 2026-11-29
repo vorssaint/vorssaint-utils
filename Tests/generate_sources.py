@@ -2620,7 +2620,8 @@ def main():
                                    "    func disconnect()", "    private func currentItem()",
                                    "    private func contains(", "    private func refresh(",
                                    "    func reload()", "    private func cancelMutation()",
-                                   "    private func invalidateRequests()", "    private func accessLost()"])
+                                   "    private func invalidateRequests()", "    private func accessLost()",
+                                   "    private func finishSignIn(", "    private func exchange("])
           + "}\n")
 
     lyrics = "Sources/Vorssaint/Services/Notch/NotchLyricsService.swift"

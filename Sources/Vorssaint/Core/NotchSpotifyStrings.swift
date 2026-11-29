@@ -30,6 +30,12 @@ struct NotchSpotifyStrings {
     let accessLost: String
     /// Shown in the browser tab once sign-in hands control back.
     let signedIn: String
+    /// Shown in the browser tab when the sign-in was declined on Spotify's page.
+    let signInCancelled: String
+    /// Shown in the browser tab when Spotify did not hand over the account.
+    let signInFailed: String
+    /// Shown in Settings after a declined sign-in.
+    let connectCancelled: String
 }
 
 extension FeatureStrings {
@@ -59,7 +65,10 @@ extension FeatureStrings {
             likeFailed: "Could not update Liked Songs.",
             updating: "Updating Liked Songs…",
             accessLost: "Spotify access was denied. Check Web API access in your Spotify app, then reconnect.",
-            signedIn: "Signed in. You can close this tab and return to Vorssaint.")
+            signedIn: "Signed in. You can close this tab and return to Vorssaint.",
+            signInCancelled: "Sign-in was cancelled. You can close this tab.",
+            signInFailed: "Sign-in did not finish. Return to Vorssaint and try again.",
+            connectCancelled: "Sign-in was cancelled on Spotify. Connect again when you’re ready.")
         case .ptBR: return NotchSpotifyStrings(
             feature: "Curtidas do Spotify",
             account: "Spotify",
@@ -84,7 +93,10 @@ extension FeatureStrings {
             likeFailed: "Não foi possível atualizar as Músicas Curtidas.",
             updating: "Atualizando Músicas Curtidas…",
             accessLost: "O acesso ao Spotify foi negado. Confira o acesso à Web API no seu app do Spotify e conecte novamente.",
-            signedIn: "Login concluído. Você pode fechar esta aba e voltar ao Vorssaint.")
+            signedIn: "Login concluído. Você pode fechar esta aba e voltar ao Vorssaint.",
+            signInCancelled: "O login foi cancelado. Você pode fechar esta aba.",
+            signInFailed: "O login não foi concluído. Volte ao Vorssaint e tente novamente.",
+            connectCancelled: "O login foi cancelado no Spotify. Conecte de novo quando quiser.")
         case .tr: return NotchSpotifyStrings(
             feature: "Spotify beğenileri",
             account: "Spotify",
@@ -109,7 +121,10 @@ extension FeatureStrings {
             likeFailed: "Beğenilen Şarkılar güncellenemedi.",
             updating: "Beğenilen Şarkılar güncelleniyor…",
             accessLost: "Spotify erişimi reddedildi. Spotify uygulamanızdaki Web API erişimini kontrol edip yeniden bağlanın.",
-            signedIn: "Giriş yapıldı. Bu sekmeyi kapatıp Vorssaint’e dönebilirsiniz.")
+            signedIn: "Giriş yapıldı. Bu sekmeyi kapatıp Vorssaint’e dönebilirsiniz.",
+            signInCancelled: "Giriş iptal edildi. Bu sekmeyi kapatabilirsiniz.",
+            signInFailed: "Giriş tamamlanmadı. Vorssaint’e dönüp yeniden deneyin.",
+            connectCancelled: "Giriş Spotify’da iptal edildi. Hazır olduğunuzda yeniden bağlanın.")
         case .ru: return NotchSpotifyStrings(
             feature: "Лайки Spotify",
             account: "Spotify",
@@ -134,7 +149,10 @@ extension FeatureStrings {
             likeFailed: "Не удалось обновить «Любимые треки».",
             updating: "Обновление любимых треков…",
             accessLost: "Spotify отказал в доступе. Проверьте доступ к Web API в своём приложении Spotify и подключитесь снова.",
-            signedIn: "Вход выполнен. Можно закрыть эту вкладку и вернуться в Vorssaint.")
+            signedIn: "Вход выполнен. Можно закрыть эту вкладку и вернуться в Vorssaint.",
+            signInCancelled: "Вход отменён. Можно закрыть эту вкладку.",
+            signInFailed: "Вход не завершён. Вернитесь в Vorssaint и попробуйте снова.",
+            connectCancelled: "Вход отменён в Spotify. Подключитесь снова, когда будете готовы.")
         case .es: return NotchSpotifyStrings(
             feature: "Me gusta de Spotify",
             account: "Spotify",
@@ -159,7 +177,10 @@ extension FeatureStrings {
             likeFailed: "No se pudo actualizar Canciones que te gustan.",
             updating: "Actualizando Canciones que te gustan…",
             accessLost: "Spotify denegó el acceso. Revisa el acceso a Web API en tu app de Spotify y vuelve a conectar.",
-            signedIn: "Sesión iniciada. Puedes cerrar esta pestaña y volver a Vorssaint.")
+            signedIn: "Sesión iniciada. Puedes cerrar esta pestaña y volver a Vorssaint.",
+            signInCancelled: "Se canceló el inicio de sesión. Puedes cerrar esta pestaña.",
+            signInFailed: "El inicio de sesión no terminó. Vuelve a Vorssaint e inténtalo de nuevo.",
+            connectCancelled: "Se canceló el inicio de sesión en Spotify. Vuelve a conectar cuando quieras.")
         case .sk: return NotchSpotifyStrings(
             feature: "Obľúbené v Spotify",
             account: "Spotify",
@@ -184,7 +205,10 @@ extension FeatureStrings {
             likeFailed: "Obľúbené skladby sa nepodarilo aktualizovať.",
             updating: "Aktualizujú sa obľúbené skladby…",
             accessLost: "Spotify zamietlo prístup. Skontrolujte prístup k Web API vo svojej aplikácii Spotify a znova sa pripojte.",
-            signedIn: "Prihlásenie prebehlo. Túto kartu môžete zavrieť a vrátiť sa do Vorssaint.")
+            signedIn: "Prihlásenie prebehlo. Túto kartu môžete zavrieť a vrátiť sa do Vorssaint.",
+            signInCancelled: "Prihlásenie bolo zrušené. Túto kartu môžete zavrieť.",
+            signInFailed: "Prihlásenie sa nedokončilo. Vráťte sa do Vorssaint a skúste to znova.",
+            connectCancelled: "Prihlásenie bolo v Spotify zrušené. Pripojte sa znova, keď budete pripravení.")
         case .de: return NotchSpotifyStrings(
             feature: "Spotify-Likes",
             account: "Spotify",
@@ -209,7 +233,10 @@ extension FeatureStrings {
             likeFailed: "Lieblingssongs konnten nicht aktualisiert werden.",
             updating: "Lieblingssongs werden aktualisiert…",
             accessLost: "Spotify hat den Zugriff verweigert. Prüfe den Web-API-Zugriff deiner Spotify-App und verbinde dich erneut.",
-            signedIn: "Angemeldet. Du kannst diesen Tab schließen und zu Vorssaint zurückkehren.")
+            signedIn: "Angemeldet. Du kannst diesen Tab schließen und zu Vorssaint zurückkehren.",
+            signInCancelled: "Anmeldung abgebrochen. Du kannst diesen Tab schließen.",
+            signInFailed: "Die Anmeldung wurde nicht abgeschlossen. Kehre zu Vorssaint zurück und versuche es erneut.",
+            connectCancelled: "Die Anmeldung wurde bei Spotify abgebrochen. Verbinde dich erneut, wenn du so weit bist.")
         case .fr: return NotchSpotifyStrings(
             feature: "J’aime Spotify",
             account: "Spotify",
@@ -234,7 +261,10 @@ extension FeatureStrings {
             likeFailed: "Impossible de mettre à jour les Titres likés.",
             updating: "Mise à jour des titres likés…",
             accessLost: "Spotify a refusé l’accès. Vérifiez l’accès à Web API dans votre application Spotify, puis reconnectez-vous.",
-            signedIn: "Connexion réussie. Vous pouvez fermer cet onglet et revenir à Vorssaint.")
+            signedIn: "Connexion réussie. Vous pouvez fermer cet onglet et revenir à Vorssaint.",
+            signInCancelled: "Connexion annulée. Vous pouvez fermer cet onglet.",
+            signInFailed: "La connexion n’a pas abouti. Revenez à Vorssaint et réessayez.",
+            connectCancelled: "La connexion a été annulée sur Spotify. Reconnectez-vous quand vous voulez.")
         case .it: return NotchSpotifyStrings(
             feature: "Mi piace di Spotify",
             account: "Spotify",
@@ -259,7 +289,10 @@ extension FeatureStrings {
             likeFailed: "Impossibile aggiornare i Brani che ti piacciono.",
             updating: "Aggiornamento dei brani preferiti…",
             accessLost: "Spotify ha negato l’accesso. Controlla l’accesso alla Web API nella tua app Spotify, poi riconnettiti.",
-            signedIn: "Accesso eseguito. Puoi chiudere questa scheda e tornare a Vorssaint.")
+            signedIn: "Accesso eseguito. Puoi chiudere questa scheda e tornare a Vorssaint.",
+            signInCancelled: "Accesso annullato. Puoi chiudere questa scheda.",
+            signInFailed: "L’accesso non è stato completato. Torna a Vorssaint e riprova.",
+            connectCancelled: "L’accesso è stato annullato su Spotify. Collegati di nuovo quando vuoi.")
         case .ja: return NotchSpotifyStrings(
             feature: "Spotify のお気に入り",
             account: "Spotify",
@@ -284,7 +317,10 @@ extension FeatureStrings {
             likeFailed: "お気に入りの曲を更新できませんでした。",
             updating: "お気に入りの曲を更新中…",
             accessLost: "Spotifyへのアクセスが拒否されました。SpotifyアプリのWeb APIアクセスを確認して、再接続してください。",
-            signedIn: "サインインしました。このタブを閉じて Vorssaint に戻ってください。")
+            signedIn: "サインインしました。このタブを閉じて Vorssaint に戻ってください。",
+            signInCancelled: "サインインはキャンセルされました。このタブを閉じてかまいません。",
+            signInFailed: "サインインを完了できませんでした。Vorssaint に戻ってもう一度お試しください。",
+            connectCancelled: "Spotify でサインインがキャンセルされました。準備ができたらもう一度接続してください。")
         case .ko: return NotchSpotifyStrings(
             feature: "Spotify 좋아요",
             account: "Spotify",
@@ -309,7 +345,10 @@ extension FeatureStrings {
             likeFailed: "좋아요 표시한 곡을 업데이트할 수 없습니다.",
             updating: "좋아요 표시한 곡 업데이트 중…",
             accessLost: "Spotify 접근이 거부되었습니다. Spotify 앱의 Web API 접근 설정을 확인한 후 다시 연결하세요.",
-            signedIn: "로그인되었습니다. 이 탭을 닫고 Vorssaint로 돌아가세요.")
+            signedIn: "로그인되었습니다. 이 탭을 닫고 Vorssaint로 돌아가세요.",
+            signInCancelled: "로그인이 취소되었습니다. 이 탭을 닫아도 됩니다.",
+            signInFailed: "로그인을 완료하지 못했습니다. Vorssaint로 돌아가 다시 시도하세요.",
+            connectCancelled: "Spotify에서 로그인이 취소되었습니다. 준비되면 다시 연결하세요.")
         case .uk: return NotchSpotifyStrings(
             feature: "Вподобання Spotify",
             account: "Spotify",
@@ -334,7 +373,10 @@ extension FeatureStrings {
             likeFailed: "Не вдалося оновити «Улюблені треки».",
             updating: "Оновлення улюблених треків…",
             accessLost: "Spotify відхилив доступ. Перевірте доступ до Web API у своєму застосунку Spotify та підключіться знову.",
-            signedIn: "Вхід виконано. Можна закрити цю вкладку й повернутися до Vorssaint.")
+            signedIn: "Вхід виконано. Можна закрити цю вкладку й повернутися до Vorssaint.",
+            signInCancelled: "Вхід скасовано. Можна закрити цю вкладку.",
+            signInFailed: "Вхід не завершено. Поверніться до Vorssaint і спробуйте ще раз.",
+            connectCancelled: "Вхід скасовано в Spotify. Підключіться знову, коли будете готові.")
         case .zhHans: return NotchSpotifyStrings(
             feature: "Spotify 点赞",
             account: "Spotify",
@@ -359,7 +401,10 @@ extension FeatureStrings {
             likeFailed: "无法更新已点赞的歌曲。",
             updating: "正在更新已点赞的歌曲…",
             accessLost: "Spotify 拒绝了访问。请检查你的 Spotify 应用的 Web API 访问设置，然后重新连接。",
-            signedIn: "已登录。你可以关闭此标签页并返回 Vorssaint。")
+            signedIn: "已登录。你可以关闭此标签页并返回 Vorssaint。",
+            signInCancelled: "登录已取消。你可以关闭此标签页。",
+            signInFailed: "登录未完成。请返回 Vorssaint 再试一次。",
+            connectCancelled: "已在 Spotify 取消登录。准备好后可再次连接。")
         case .zhTW: return NotchSpotifyStrings(
             feature: "Spotify 按讚",
             account: "Spotify",
@@ -384,7 +429,10 @@ extension FeatureStrings {
             likeFailed: "無法更新已按讚的歌曲。",
             updating: "正在更新已按讚的歌曲…",
             accessLost: "Spotify 拒絕存取。請檢查你的 Spotify 應用程式的 Web API 存取設定，然後重新連線。",
-            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。")
+            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。",
+            signInCancelled: "登入已取消。你可以關閉此分頁。",
+            signInFailed: "登入未完成。請返回 Vorssaint 再試一次。",
+            connectCancelled: "已在 Spotify 取消登入。準備好後可再次連接。")
         case .zhHK: return NotchSpotifyStrings(
             feature: "Spotify 讚好",
             account: "Spotify",
@@ -409,7 +457,10 @@ extension FeatureStrings {
             likeFailed: "無法更新已讚好的歌曲。",
             updating: "正在更新已讚好的歌曲…",
             accessLost: "Spotify 拒絕存取。請檢查你的 Spotify 應用程式的 Web API 存取設定，然後重新連線。",
-            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。")
+            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。",
+            signInCancelled: "登入已取消。你可以關閉此分頁。",
+            signInFailed: "登入未完成。請返回 Vorssaint 再試一次。",
+            connectCancelled: "已在 Spotify 取消登入。準備好後可再次連接。")
         }
     }
 }

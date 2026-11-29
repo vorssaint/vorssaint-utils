@@ -29,6 +29,9 @@ enum NotchSpotifyRequestTests {
         var busy = false
         var actionFailed = false
         var needsReconnect = false
+        var signInCancelled = false
+        /// Stands in for the loopback listener: present while a sign-in waits.
+        var listener: Int?
         var tokens: NotchSpotifySupport.Tokens? = .init(accessToken: "test-access", refreshToken: "test-refresh",
                                                         expiresAt: .distantFuture)
         var accountGeneration = UUID()
@@ -39,7 +42,7 @@ enum NotchSpotifyRequestTests {
         var matchedSong: Song?
         let session = Session()
         let clientID = "0123456789abcdef0123456789abcdef"
-        func stopListener() {}
+        func stopListener() { listener = nil }
         enum TokenStore {
             static func save(_ tokens: NotchSpotifySupport.Tokens) {}
             static func delete() {}
@@ -77,6 +80,7 @@ enum NotchSpotifyRequestTests {
         Task { @MainActor in
             await mutations(suite)
             await accessFailures(suite)
+            await signIn(suite)
             let sameTitle = Service()
             sameTitle.refresh(.init(playback(artist: "Another artist")))
             suite.expect(sameTitle.saved == nil && sameTitle.item == nil,
@@ -167,6 +171,69 @@ enum NotchSpotifyRequestTests {
         await settle { changed.item?.name == "Other song" }
         suite.expect(changed.saved == false && !changed.busy && !changed.actionFailed,
                      "an old save reply cannot change the next song's saved state")
+    }
+
+    /// A signing-in service with no account yet, as after Connect is pressed.
+    @MainActor private static func signingIn() -> Service {
+        let service = Service()
+        service.tokens = nil
+        service.connection = .connecting
+        service.listener = 1
+        return service
+    }
+
+    @MainActor private static func signIn(_ suite: TestSuite) async {
+        L10n.shared.language = .enUS
+        let text = FeatureStrings.notchSpotify(.enUS)
+        let clientID = "0123456789abcdef0123456789abcdef"
+
+        let stray = signingIn()
+        let strayPage = await stray.finishSignIn(.invalid, clientID: clientID, verifier: "v")
+        suite.expect(strayPage == nil && stray.connection == .connecting && stray.listener != nil,
+                     "a stray request gets no page and the sign-in keeps waiting")
+
+        let declined = signingIn()
+        let declinedPage = await declined.finishSignIn(.denied, clientID: clientID, verifier: "v")
+        suite.expect(declinedPage == text.signInCancelled && declinedPage != text.signedIn,
+                     "declining access on Spotify shows a cancellation page, not a signed-in one")
+        suite.expect(declined.connection == .disconnected && declined.signInCancelled && declined.session.requests.isEmpty,
+                     "a declined sign-in adds no account and requests no tokens")
+
+        let refused = signingIn()
+        var refusedPage: String??
+        Task { @MainActor in refusedPage = await refused.finishSignIn(.code("c"), clientID: clientID, verifier: "v") }
+        await settle { !refused.session.pending.isEmpty }
+        suite.expect(refusedPage == nil, "the browser gets no page while the code exchange is pending")
+        let duplicate = await refused.finishSignIn(.code("c"), clientID: clientID, verifier: "v")
+        suite.expect(duplicate == text.signInFailed && refused.session.requests.count == 1,
+                     "a second callback cannot spend the code again")
+        refused.session.finish(400, #"{"error":"invalid_grant"}"#)
+        await settle { refusedPage != nil }
+        suite.expect(refusedPage == .some(text.signInFailed) && refused.connection == .failed && refused.tokens == nil,
+                     "a refused code exchange shows a failure page and adds no account")
+
+        let offline = signingIn()
+        var offlinePage: String??
+        Task { @MainActor in offlinePage = await offline.finishSignIn(.code("c"), clientID: clientID, verifier: "v") }
+        await settle { !offline.session.pending.isEmpty }
+        offline.session.fail()
+        await settle { offlinePage != nil }
+        suite.expect(offlinePage == .some(text.signInFailed) && offline.connection == .failed,
+                     "an exchange that cannot reach Spotify shows a failure page")
+
+        let accepted = signingIn()
+        var acceptedPage: String??
+        Task { @MainActor in acceptedPage = await accepted.finishSignIn(.code("c"), clientID: clientID, verifier: "v") }
+        await settle { !accepted.session.pending.isEmpty }
+        suite.expect(accepted.session.requests.first?.url == NotchSpotifySupport.tokenURL,
+                     "the code is exchanged at Spotify's token endpoint")
+        accepted.session.finish(200, #"{"access_token":"a","refresh_token":"r","expires_in":3600}"#)
+        await settle { acceptedPage != nil }
+        suite.expect(acceptedPage == .some(text.signedIn) && accepted.connection == .connected && accepted.tokens != nil,
+                     "the signed-in page follows a successful code exchange")
+        accepted.lookup?.cancel()
+        await settle { !accepted.session.pending.isEmpty }
+        while !accepted.session.pending.isEmpty { accepted.session.fail() } // The follow-up song lookup.
     }
 
     @MainActor private static func accessFailures(_ suite: TestSuite) async {

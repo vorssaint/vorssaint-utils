@@ -263,9 +263,9 @@ struct NotchMusicView: View {
             : liked ? strings.unlike : strings.like
         // Until Spotify answers, a tap has nothing to change; the heart stays
         // in the row rather than arriving after everything else.
-        return NotchMusicSideButton(symbol: spotify.busy ? "arrow.triangle.2.circlepath"
-                                    : spotify.actionFailed ? "exclamationmark.triangle" : liked ? "heart.fill" : "heart",
-                                    title: title, active: liked, tint: accent) {
+        return NotchIconButton(symbol: spotify.busy ? "arrow.triangle.2.circlepath"
+                               : spotify.actionFailed ? "exclamationmark.triangle" : liked ? "heart.fill" : "heart",
+                               title: title, selected: liked) {
             if !connected {
                 NotchService.shared.openSettings(showing: .music)
             } else if heartAnswered {
@@ -278,7 +278,7 @@ struct NotchMusicView: View {
     }
 
     /// One row of five equal places across the island, the transport in the
-    /// middle three: shuffle before it and the heart or output after it, each place
+    /// middle three: shuffle before it and the output after it, each place
     /// kept when its button is not offered so play stays in the middle.
     private func transportRow<Leading: View, Middle: View>(
         @ViewBuilder leading: () -> Leading, @ViewBuilder middle: (CGFloat) -> Middle) -> some View {
@@ -289,11 +289,7 @@ struct NotchMusicView: View {
             Color.clear.frame(width: slot).overlay { leading() }
             middle(slot).frame(width: slot * 3)
             Color.clear.frame(width: slot).overlay {
-                if showsHeart {
-                    heartButton
-                } else if AppFeature.mixer.isAvailable {
-                    NotchMusicOutputButton()
-                }
+                if AppFeature.mixer.isAvailable { NotchMusicOutputButton() }
             }
         }
         .frame(height: NotchLayout.musicTransportHeight)
@@ -333,6 +329,16 @@ struct NotchMusicView: View {
                 // bars rest flat while paused, so the title keeps its width.
                 NotchLiveEqualizerBars(isPlaying: playback.isPlaying, bars: 4, barWidth: 2.5, height: 15,
                                        tint: .white.opacity(0.5))
+                // Beside the song it acts on, below the camera, leaving the
+                // output its place in the row of buttons. Its place is kept
+                // while the song is still being matched, so the title does
+                // not narrow once Spotify answers.
+                if AppFeature.notchSpotify.isAvailable {
+                    heartButton
+                        .opacity(showsHeart ? 1 : 0)
+                        .allowsHitTesting(showsHeart)
+                        .accessibilityHidden(!showsHeart)
+                }
                 if band.besideCamera { sectionsButton }
             } corner: {
                 extraButtons

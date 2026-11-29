@@ -158,11 +158,21 @@ struct NotchSpotifySettings: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if spotify.connection == .failed && !spotify.needsReconnect {
+            // One slot, sized for whichever message is taller, so a sign-in
+            // result appearing or clearing never moves the rows around it.
+            let failed = spotify.connection == .failed && !spotify.needsReconnect
+            ZStack(alignment: .topLeading) {
                 Label(text.connectFailed, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.orange)
+                    .opacity(failed ? 1 : 0)
+                    .accessibilityHidden(!failed)
+                Label(text.connectCancelled, systemImage: "xmark.circle")
+                    .foregroundStyle(.secondary)
+                    .opacity(!failed && spotify.signInCancelled ? 1 : 0)
+                    .accessibilityHidden(failed || !spotify.signInCancelled)
             }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .center, spacing: 12) {
                 Text(text.premiumNote)
                     .font(.caption).foregroundStyle(.secondary)

@@ -13,15 +13,16 @@ browser or Spotify queue.
 4. Paste its **Client ID** into settings and choose **Connect Spotify**.
    A client secret is not needed.
 5. Approve access in the browser, then play a Spotify song and open the music page.
+   The browser tab confirms the sign-in only after Spotify has handed over the
+   account. Declining access shows that the sign-in was cancelled instead.
 
 Spotify controls developer-app eligibility and development-mode account limits.
 Follow the current dashboard requirements. Each person uses their own client ID.
 
 ## Using the heart
 
-The heart occupies the trailing playback slot below the camera, beside Next.
-While the heart is available, it replaces the audio-output button in that slot;
-other players retain the output button.
+The heart sits beside the song's title, below the camera. The audio-output
+button keeps its place at the end of the playback row.
 
 A filled heart means the song is saved. A press shows an updating indicator and
 waits for Spotify to accept the save or removal before changing the saved state.

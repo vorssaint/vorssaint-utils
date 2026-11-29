@@ -23,6 +23,8 @@ final class NotchSpotifyService: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var actionFailed = false
     @Published private(set) var needsReconnect = false
+    /// The last sign-in was declined on Spotify's page, so no account was added.
+    @Published private(set) var signInCancelled = false
 
     private var tokens: NotchSpotifySupport.Tokens?
     private var listener: NWListener?
@@ -63,6 +65,7 @@ final class NotchSpotifyService: ObservableObject {
         invalidateRequests()
         needsReconnect = false
         actionFailed = false
+        signInCancelled = false
         let verifier = NotchSpotifySupport.randomToken()
         let state = NotchSpotifySupport.randomToken(bytes: 16)
         guard let url = NotchSpotifySupport.authorizationURL(clientID: clientID, verifier: verifier, state: state),
@@ -138,6 +141,7 @@ final class NotchSpotifyService: ObservableObject {
         TokenStore.delete()
         needsReconnect = false
         actionFailed = false
+        signInCancelled = false
         connection = .disconnected
     }
 
@@ -179,18 +183,12 @@ final class NotchSpotifyService: ObservableObject {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, _, _ in
                 let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let callback = NotchSpotifySupport.callback(fromRequest: request, expectedState: state)
-                let response = NotchSpotifySupport.callbackResponse(
-                    page: callback == .invalid ? nil : FeatureStrings.notchSpotify(L10n.shared.language).signedIn)
-                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+                // The browser waits on this request, so its page can say how
+                // the sign-in actually ended.
                 Task { @MainActor [weak self] in
-                    guard let self, self.connection == .connecting else { return }
-                    switch callback {
-                    case .invalid: return // A favicon or a stray request; keep waiting.
-                    case .denied: self.stopListener(); self.connection = self.tokens == nil ? .failed : .connected
-                    case .code(let code):
-                        self.stopListener()
-                        await self.exchange(code: code, clientID: clientID, verifier: verifier)
-                    }
+                    let page = await self?.finishSignIn(callback, clientID: clientID, verifier: verifier)
+                    connection.send(content: NotchSpotifySupport.callbackResponse(page: page),
+                                    completion: .contentProcessed { _ in connection.cancel() })
                 }
             }
         }
@@ -213,22 +211,45 @@ final class NotchSpotifyService: ObservableObject {
         listener = nil
     }
 
-    private func exchange(code: String, clientID: String, verifier: String) async {
+    /// Ends the sign-in a callback reports and returns the page the browser
+    /// shows for it: success only once Spotify has handed over the tokens.
+    /// A request without the expected state, such as the browser's favicon,
+    /// gets no page and the sign-in keeps waiting.
+    private func finishSignIn(_ callback: NotchSpotifySupport.Callback, clientID: String, verifier: String) async -> String? {
+        if callback == .invalid { return nil }
+        let text = FeatureStrings.notchSpotify(L10n.shared.language)
+        // The first callback stops the listener, so a second one that was
+        // already accepted cannot spend the code again or undo the first.
+        guard connection == .connecting, listener != nil else { return text.signInFailed }
+        stopListener()
+        switch callback {
+        case .invalid: return nil
+        case .denied:
+            signInCancelled = tokens == nil
+            connection = tokens == nil ? .disconnected : .connected
+            return text.signInCancelled
+        case .code(let code):
+            return await exchange(code: code, clientID: clientID, verifier: verifier) ? text.signedIn : text.signInFailed
+        }
+    }
+
+    private func exchange(code: String, clientID: String, verifier: String) async -> Bool {
         let body = NotchSpotifySupport.formBody([("grant_type", "authorization_code"), ("code", code),
                                                  ("redirect_uri", NotchSpotifySupport.redirectURI),
                                                  ("client_id", clientID), ("code_verifier", verifier)])
         let generation = accountGeneration
         let reply = await tokenRequest(body)
-        guard generation == accountGeneration, !Task.isCancelled else { return }
+        guard generation == accountGeneration, !Task.isCancelled else { return false }
         guard let (data, status) = reply, status == 200,
               let tokens = NotchSpotifySupport.tokens(from: data) else {
-            connection = .failed; return
+            connection = .failed; return false
         }
         store(tokens)
         needsReconnect = false
         actionFailed = false
         connection = .connected
         reload()
+        return true
     }
 
     private func tokenRequest(_ body: Data) async -> (Data, Int)? {
