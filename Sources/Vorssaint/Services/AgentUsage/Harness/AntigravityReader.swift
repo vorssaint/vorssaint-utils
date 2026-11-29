@@ -130,7 +130,7 @@ struct AntigravityReader: AgentHarnessReader {
         }
 
         if let usage = measuredUsage(envelope, date: date, stepIndex: stepIndex, model: model,
-                                     keyTag: "step", state: state) {
+                                     keyTag: "step", requests: 1, includeZero: !failed && !running, state: state) {
             entries.append(usage)
         } else if !failed && !running {
             // Legacy transcripts record the reply but omit its token counters.
@@ -163,7 +163,7 @@ struct AntigravityReader: AgentHarnessReader {
             .flatMap { !$0.isEmpty && !$0.hasPrefix("<") ? AgentLogParser.native($0) : nil }
         let model = reportedModel ?? state.model
         if let usage = measuredUsage(envelope, date: date, stepIndex: stepIndex, model: model,
-                                     keyTag: "checkpoint", state: state) {
+                                     keyTag: "checkpoint", requests: 0, state: state) {
             entries.append(usage)
         }
         if aborted, state.turnOpen, !state.antigravitySubagent {
@@ -174,7 +174,7 @@ struct AntigravityReader: AgentHarnessReader {
     }
 
     private func measuredUsage(_ envelope: AgentLogObject, date: Date, stepIndex: Int?, model: String,
-                               keyTag: String, state: AgentLogState) -> AgentLogEntry? {
+                               keyTag: String, requests: Int, includeZero: Bool = false, state: AgentLogState) -> AgentLogEntry? {
         let inputRaw = envelope.unsignedInteger("input_tokens")
         let cacheReadRaw = envelope.unsignedInteger("cache_read_tokens")
         let cacheWriteRaw = envelope.unsignedInteger("cache_write_tokens")
@@ -191,13 +191,15 @@ struct AntigravityReader: AgentHarnessReader {
         let tokens = AgentTokens(input: input, cacheWrite: cacheWrite, cacheRead: cacheRead,
                                  output: output, reasoning: reasoning)
 
+        guard tokens.total > 0 || includeZero else { return nil }
         let billable = AgentBillable(tokens: tokens)
         let priced = AgentPricing.cost(billable, model: model)
         let key = stepIndex.map { "antigravity:\(state.session):\(keyTag):\($0)" }
             ?? "antigravity:\(state.session):\(keyTag):\(date.timeIntervalSince1970)"
         let record = AgentUsageRecord(provider: .antigravity, date: date, model: model,
                                       project: state.project, session: state.session,
-                                      tokens: tokens, cost: tokens.total == 0 ? 0 : priced.cost, savings: priced.savings)
+                                      requests: requests, tokens: tokens, cost: tokens.total == 0 ? 0 : priced.cost,
+                                      savings: priced.savings)
         return .usage(key: key, record: record, billable: billable)
     }
 

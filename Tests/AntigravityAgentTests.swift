@@ -159,8 +159,9 @@ enum AntigravityAgentTests {
         log.now = AgentTimestamp.parse("2026-11-24T10:00:20Z")!
         log.feed(#"{"step_index":3,"type":"CHECKPOINT","status":"DONE","created_at":"2026-11-24T10:00:20Z","input_tokens":300,"cache_read_tokens":4000,"output_tokens":100}"#)
         suite.expect(log.store.records.count == 2 && log.store.records.last?.model == "gemini-4-neon-high"
-                        && log.store.records.last?.tokens.output == 100,
-                     "CHECKPOINT compaction steps inherit the active model and count their measured tokens")
+                        && log.store.records.last?.tokens.output == 100
+                        && log.store.snapshot(plans: [:], providers: [.antigravity], now: log.now).usage(.today).total.requests == 1,
+                     "CHECKPOINT compaction steps inherit the active model and count their measured tokens without adding a response")
 
         log.now = AgentTimestamp.parse("2026-11-24T10:00:40Z")!
         let finished = log.feed(#"{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-24T10:00:40Z","model":"gemini-4-neon-high","input_tokens":200,"cache_read_tokens":5000,"output_tokens":150}"#)
@@ -189,6 +190,7 @@ enum AntigravityAgentTests {
         let canceledCheckpoint = log.feed(#"{"step_index":9,"type":"CHECKPOINT","status":"CANCELED","created_at":"2026-11-24T10:03:10Z","input_tokens":120,"output_tokens":30}"#)
         suite.expect(canceledCheckpoint.isEmpty && !log.state.turnOpen && log.store.live.isEmpty
                         && log.store.records.count == recordsBeforeCheckpoint + 1
+                        && log.store.records.last?.requests == 0
                         && log.store.records.last?.tokens.total == 150
                         && log.store.records.last?.model == "gemini-4-neon-high",
                      "a CANCELED CHECKPOINT closes the open turn without a finish notice while preserving measured tokens")
@@ -235,6 +237,9 @@ enum AntigravityAgentTests {
                      "the period, history and project show the priced share of mixed Antigravity usage")
         let zero = Log()
         zero.feed(#"{"type":"PLANNER_RESPONSE","created_at":"2026-11-24T10:00:00Z","output_tokens":0}"#)
+        zero.feed(#"{"type":"PLANNER_RESPONSE","status":"RUNNING","created_at":"2026-11-24T10:01:00Z","output_tokens":0}"#)
+        zero.feed(#"{"type":"CHECKPOINT","created_at":"2026-11-24T10:02:00Z","output_tokens":0}"#)
+        suite.expect(zero.store.records.count == 1, "empty progress and compaction steps record no extra usage")
         zero.store.reprice()
         suite.expect(zero.store.records.first?.cost == 0, "an explicit zero counter remains measured")
     }

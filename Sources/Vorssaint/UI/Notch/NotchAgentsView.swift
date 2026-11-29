@@ -1022,7 +1022,7 @@ private struct NotchAgentActivityCard: View {
     @Environment(\.locale) private var locale
 
     private func hasActivity(_ day: AgentBucket) -> Bool {
-        day.observedCursorActivity || day.byProvider.values.contains { $0.requests > 0 }
+        day.observedCursorActivity || day.byProvider.values.contains { $0.requests > 0 || $0.tokens.total > 0 }
     }
 
     /// Days in a row with any use, counting today only once it has some.
@@ -1068,7 +1068,7 @@ private struct NotchAgentActivityCard: View {
     /// hovered day takes the place of the busiest one.
     private func figures(total: AgentTotals, byCost: Bool) -> some View {
         let activeDays = snapshot.days.lazy.filter(hasActivity).count
-        let busiest = snapshot.days.lazy.filter { $0.total.requests > 0 }
+        let busiest = snapshot.days.lazy.filter { $0.total.requests > 0 || $0.total.tokens.total > 0 }
             .max { $0.total.weight(byCost: byCost) < $1.total.weight(byCost: byCost) }
         let pointed = hovered.flatMap { date in snapshot.days.first { $0.start == date } }
         let partial = byCost && total.hasPartialCost
