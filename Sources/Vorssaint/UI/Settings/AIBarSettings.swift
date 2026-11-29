@@ -55,7 +55,7 @@ struct AIBarSettings: View {
                     }
                 }
                 SecureField(strings.apiKeyLabel, text: $apiKey)
-                    .onSubmit { AIBarKeychain.write(apiKey) }
+                    .onSubmit { AIBarKeychain.write(apiKey, for: endpoint) }
                 Text(strings.apiKeyCaption).font(.caption).foregroundStyle(.secondary)
             }
             Section {
@@ -65,8 +65,24 @@ struct AIBarSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { apiKey = AIBarKeychain.read() ?? "" }
-        .onDisappear { AIBarKeychain.write(apiKey) }
+        .onAppear {
+            AIBarKeychain.discardSharedKey()
+            apiKey = AIBarKeychain.read(for: endpoint) ?? ""
+        }
+        .onChange(of: endpoint) { previous, current in
+            // The field shows the key of the endpoint above it: what was typed
+            // stays with the previous origin, and a new origin starts empty.
+            saveKey(apiKey, for: previous)
+            apiKey = AIBarKeychain.read(for: current) ?? ""
+        }
+        .onDisappear { saveKey(apiKey, for: endpoint) }
+    }
+
+    /// Writes only an edited key, so passing through an origin while typing
+    /// an address never stores or clears anything for it.
+    private func saveKey(_ key: String, for endpoint: String) {
+        guard key != (AIBarKeychain.read(for: endpoint) ?? "") else { return }
+        AIBarKeychain.write(key, for: endpoint)
     }
 
     private func contextPicker(_ title: String, selection: Binding<String>) -> some View {

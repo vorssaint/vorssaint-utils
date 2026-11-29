@@ -6,18 +6,30 @@ import Security
 
 /// The API key lives in the Keychain, never in preferences: preferences are
 /// backed up and exported, a key must not travel with them.
+///
+/// Each key is stored for the origin of the endpoint it was entered for.
+/// Switching to another provider finds no key until one is entered for it,
+/// so a token is never sent to a server it was not given for.
 enum AIBarKeychain {
     private static let service = "Vorssaint AIBar"
-    private static let account = "api-key"
+    /// The single shared item earlier builds kept. It is never read: nothing
+    /// records which provider it was entered for.
+    private static let sharedAccount = "api-key"
 
-    private static var base: [String: Any] {
+    /// The Keychain account for an endpoint, or nil when it has no origin.
+    static func account(for endpoint: String) -> String? {
+        AIBarEndpoint.origin(endpoint).map { "\(sharedAccount) \($0)" }
+    }
+
+    private static func base(account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service,
          kSecAttrAccount as String: account]
     }
 
-    static func read() -> String? {
-        var query = base
+    static func read(for endpoint: String) -> String? {
+        guard let account = account(for: endpoint) else { return nil }
+        var query = base(account: account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
@@ -27,14 +39,20 @@ enum AIBarKeychain {
     }
 
     @discardableResult
-    static func write(_ key: String) -> Bool {
+    static func write(_ key: String, for endpoint: String) -> Bool {
+        guard let account = account(for: endpoint) else { return false }
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        SecItemDelete(base as CFDictionary)
+        SecItemDelete(base(account: account) as CFDictionary)
         guard !trimmed.isEmpty else { return true }
-        var item = base
+        var item = base(account: account)
         item[kSecValueData as String] = Data(trimmed.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// Removes the shared key earlier builds stored for every endpoint alike.
+    static func discardSharedKey() {
+        SecItemDelete(base(account: sharedAccount) as CFDictionary)
     }
 }
 

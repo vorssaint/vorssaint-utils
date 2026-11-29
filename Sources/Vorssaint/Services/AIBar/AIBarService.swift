@@ -117,7 +117,7 @@ final class AIBarService: ObservableObject {
         let level = AIBarPrompt.level(baseURL: endpoint, local: local, remote: remote)
         let lines = AIBarPrompt.contextLines(items: items, folder: folder, level: level)
         let message = AIBarPrompt.userMessage(request: text, contextLines: lines, level: level)
-        let key = AIBarKeychain.read()
+        let key = AIBarKeychain.read(for: endpoint)
         let strings = FeatureStrings.aiBar(L10n.shared.language)
 
         prediction = nil
@@ -221,7 +221,7 @@ final class AIBarService: ObservableObject {
     func detectModels(endpoint: String) {
         guard !isDetectingModels else { return }
         isDetectingModels = true
-        let key = AIBarKeychain.read()
+        let key = AIBarKeychain.read(for: endpoint)
         Task { @MainActor [weak self] in
             let names = (try? await AIBarClient.listModels(endpoint: endpoint, key: key)) ?? []
             self?.detectedModels = names

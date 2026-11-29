@@ -54,6 +54,19 @@ enum AIBarEndpoint {
         guard let url = chatCompletionsURL(baseURL) else { return false }
         return url.scheme?.lowercased() == "https" || isLocal(baseURL)
     }
+
+    /// Scheme, host and port of an endpoint, with the default port written
+    /// out, so two spellings of one server agree and two servers never do.
+    /// Credentials are kept per origin: a key belongs to the server it was
+    /// entered for and is never offered to another.
+    static func origin(_ baseURL: String) -> String? {
+        guard let url = chatCompletionsURL(baseURL),
+              let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        let port = url.port ?? (scheme == "https" ? 443 : 80)
+        let bracketed = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+        return "\(scheme)://\(bracketed):\(port)"
+    }
 }
 
 enum AIBarPrompt {

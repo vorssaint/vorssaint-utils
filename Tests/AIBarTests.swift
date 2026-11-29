@@ -31,6 +31,32 @@ enum AIBarTests {
                         && !AIBarEndpoint.isLocal("https://openrouter.ai/api/v1"),
                      "the OpenRouter template is a secure, remote endpoint")
 
+        // MARK: Credentials per origin
+
+        suite.expect(AIBarEndpoint.origin("https://api.openai.com/v1") == "https://api.openai.com:443"
+                        && AIBarEndpoint.origin("http://localhost:11434/v1/") == "http://localhost:11434"
+                        && AIBarEndpoint.origin("http://[::1]:8080/v1") == "http://[::1]:8080",
+                     "an origin is scheme, host and port with the default port written out")
+        suite.expect(AIBarEndpoint.origin("HTTPS://API.OpenAI.com:443/v1/chat/completions")
+                        == AIBarEndpoint.origin("https://api.openai.com/v1"),
+                     "two spellings of one server share an origin")
+        suite.expect(AIBarEndpoint.origin("") == nil && AIBarEndpoint.origin("not a url") == nil
+                        && AIBarEndpoint.origin("ftp://x.test/v1") == nil,
+                     "an address that is no endpoint has no origin")
+        let openAI = AIBarKeychain.account(for: "https://api.openai.com/v1")
+        suite.expect(openAI != nil && openAI == AIBarKeychain.account(for: "https://api.openai.com/v2/"),
+                     "a key follows its server across paths")
+        let others = ["https://openrouter.ai/api/v1", "http://api.openai.com/v1", "https://api.openai.com:8443/v1",
+                      "https://api.openai.com.evil.test/v1", "http://localhost:11434/v1"]
+        for other in others {
+            suite.expect(AIBarKeychain.account(for: other) != nil && AIBarKeychain.account(for: other) != openAI,
+                         "\(other) never reads the key stored for api.openai.com")
+        }
+        suite.expect(Set(others.compactMap { AIBarKeychain.account(for: $0) }).count == others.count,
+                     "every origin keeps its own key")
+        suite.expect(AIBarKeychain.account(for: "") == nil && AIBarKeychain.account(for: "not a url") == nil,
+                     "no endpoint, no key: nothing falls back to a shared one")
+
         // MARK: Privacy levels
 
         let items = [AIBarItem(url: URL(fileURLWithPath: "/Users/someone/Private Taxes/return 2025.pdf"), isDirectory: false),
