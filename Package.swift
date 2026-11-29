@@ -15,6 +15,10 @@ let package = Package(
             cSettings: [.unsafeFlags(["-fobjc-arc", "-fblocks"])]
         ),
         .systemLibrary(
+            name: "CoreAudioTapCompat",
+            path: "Sources/CoreAudioTapCompat"
+        ),
+        .systemLibrary(
             name: "HIDEventSystem",
             path: "Sources/HIDEventSystem"
         ),
@@ -22,9 +26,14 @@ let package = Package(
             name: "VMStatisticsCompat",
             path: "Sources/VMStatisticsCompat"
         ),
+        .target(
+            name: "RecorderGIFCodec",
+            path: "Sources/RecorderGIFCodec",
+            sources: ["RecorderGIFCodec.c", "vendor/cgif/cgif_raw.c"]
+        ),
         .executableTarget(
             name: "Vorssaint",
-            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "MenuBarVisibilityBridge"],
+            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec", "MenuBarVisibilityBridge"],
             path: "Sources/Vorssaint"
         )
     ]
