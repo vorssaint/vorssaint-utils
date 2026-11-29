@@ -3215,8 +3215,50 @@ def main():
     checks = "Tests/Fixtures/QuitProtectionRoutingChecks.swift"
     write("QuitProtectionRouting.swift", "import AppKit\nimport ApplicationServices\nimport Combine\n"
           + "extension QuitProtectionRoutingContract {\n"
+          # The preference sync and the re-arm policy are exercised here, so the
+          # fixture reports Accessibility granted; the tap the service builds is
+          # still the real one and is not served in a test process.
           + declaration(service, "final class QuitProtectionService:")
+              .replace("AXIsProcessTrusted()", "true")
           + "}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
+          + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+
+    # The mouse-navigation tap answers the same refusal: its resync has to
+    # replace a tap that ended before the deferred teardown ran, and the
+    # refusal names the tap it released so a newer one is left alone.
+    mouse = "Sources/Vorssaint/Services/MouseNavigation/MouseNavigationService.swift"
+    mouse_start = declaration(mouse, "    private func start()")
+    mouse_stop = declaration(mouse, "    private func stop()")
+    mouse_sync = declaration(mouse, "    func syncWithPreferences()")
+    mouse_refused = declaration(mouse, "    private func tapWasRefused(")
+    if ("tapWasRefused($0)" not in mouse_start
+            or "syncWithPreferences()" not in mouse_refused
+            or "stop()" not in mouse_refused):
+        raise ValueError("Expected the mouse-navigation tap to be released before it is synced again")
+    checks = "Tests/Fixtures/MouseNavigationTapTransitionChecks.swift"
+    write("MouseNavigationTapTransition.swift",
+          "import AppKit\nimport Carbon.HIToolbox\nimport Combine\nimport CoreGraphics\n"
+          + "enum MouseNavigationTapTransitionContract {\n"
+          + "enum AppFeature {\ncase mouseNavigation\nvar isAvailable: Bool { true }\n}\n"
+          + "enum UserDefaults {\n"
+          + 'static let standard = Foundation.UserDefaults(suiteName: "vorss.tests.mouse-nav-transition")!\n}\n'
+          + "final class SessionActivity {\nstatic let shared = SessionActivity()\nlet isActive = true\n}\n"
+          + "}\nextension MouseNavigationTapTransitionContract {\n"
+          + "final class MouseNavigationService {\n"
+          + "var isRunning = false\nvar eventTap: EventTap?\n"
+          + "var passThroughButtons: Set<Int64> = []\nvar keyboardObserver: NSObjectProtocol?\n"
+          + "var webURLHandlers: Set<String> = []\nvar webHandlerObservers: [NSObjectProtocol] = []\n"
+          + "var webHandlerRefreshWork: DispatchWorkItem?\nvar webHandlerRefreshGeneration = 0\n"
+          + "func observeWebHandlerChanges() {}\n"
+          + "static func registeredWebURLHandlers() -> Set<String> { [] }\n"
+          + "func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {\n"
+          + "Unmanaged.passUnretained(event)\n}\n"
+          + mouse_start.replace("private func start()", "func start()", 1)
+              .replace("AXIsProcessTrusted()", "true")
+          + mouse_stop.replace("private func stop()", "func stop()", 1)
+          + mouse_sync.replace("AXIsProcessTrusted()", "true")
+          + mouse_refused.replace("private func tapWasRefused(", "func tapWasRefused(", 1)
+          + "}\n}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
     hud = "Sources/Vorssaint/UI/QuitProtection/QuitProtectionHUD.swift"
     checks = "Tests/Fixtures/QuitProtectionHUDChecks.swift"

@@ -64,9 +64,18 @@ final class MouseNavigationService: ObservableObject {
     func suspend() { stop() }
 
     private func start() {
-        guard eventTap == nil else {
-            isRunning = true
-            return
+        if let current = eventTap {
+            // A live tap means the feature is installed. A tap the window
+            // server refused has ended its lifetime but is not handed back
+            // until its deferred teardown runs, and the session coming back is
+            // exactly what makes the re-arm refused: a resync that arrives in
+            // that gap has to install a fresh tap instead of finding this one
+            // and reporting the feature as running.
+            guard !current.isActive else {
+                isRunning = true
+                return
+            }
+            stop()
         }
         webURLHandlers = Self.registeredWebURLHandlers()
         let mask = CGEventMask(1 << CGEventType.otherMouseDown.rawValue)
@@ -75,7 +84,7 @@ final class MouseNavigationService: ObservableObject {
         let tap = EventTap(
             location: .cghidEventTap,
             mask: mask,
-            onRearmRefused: { [weak self] in self?.syncWithPreferences() },
+            onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
             handler: { [weak self] type, event in
                 guard let self else { return Unmanaged.passUnretained(event) }
                 return self.handle(type: type, event: event)
@@ -127,6 +136,15 @@ final class MouseNavigationService: ObservableObject {
         webURLHandlers.removeAll()
         passThroughButtons.removeAll()
         isRunning = false
+    }
+
+    /// The shared tap refused to re-arm and tore itself down: release it before
+    /// asking again. A resync that arrived in the gap may already have replaced
+    /// it, and that tap is left alone.
+    private func tapWasRefused(_ tap: EventTap) {
+        guard eventTap === tap else { return }
+        stop()
+        syncWithPreferences()
     }
 
     private func observeWebHandlerChanges() {

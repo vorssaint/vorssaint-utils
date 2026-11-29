@@ -244,3 +244,68 @@ extension QuitProtectionRoutingContract.QuitProtectionService {
         send(12, .keyUp)
     }
 }
+
+extension QuitProtectionRoutingContract.QuitProtectionService {
+    /// A refused re-arm ends the tap's lifetime, and its port is handed back a
+    /// turn later on the main queue. The service has to be able to install
+    /// again in that gap, and the notice for the tap it tore down must not
+    /// touch a tap that replaced it.
+    static func tapRecoveryChecks(_ suite: TestSuite) {
+        typealias Contract = QuitProtectionRoutingContract
+        let defaults = Contract.UserDefaults.standard
+        defaults.removePersistentDomain(forName: "vorss.tests.quit-routing")
+        defer { defaults.removePersistentDomain(forName: "vorss.tests.quit-routing") }
+        defaults.set(true, forKey: DefaultsKey.quitProtectionQuitEnabled)
+
+        func refusedTap() -> EventTap {
+            let tap = EventTap(
+                mask: CGEventMask(1 << CGEventType.keyDown.rawValue),
+                handler: { _, event in Unmanaged.passUnretained(event) },
+                rearm: { false }
+            )
+            tap.stop()
+            return tap
+        }
+
+        let service = Self()
+        defer { service.stop() }
+
+        // The session comes back between the refused re-arm and the deferred
+        // teardown: the preference sync must not find the dead tap and decide
+        // the feature is already installed.
+        let refused = refusedTap()
+        service.eventTap = refused
+        service.isRunning = true
+        service.syncWithPreferences()
+        suite.expect(service.eventTap !== refused,
+                     "a resync in the gap after a refused re-arm drops the tap that ended")
+        suite.expect(service.isRunning == (service.eventTap != nil),
+                     "quit protection reports running only while it holds a tap")
+
+        // The deferred teardown then names the tap it released. One installed
+        // since then is left alone; the refused tap it still holds is dropped
+        // before the sync that follows.
+        let replaced = refusedTap()
+        service.stop()
+        let newer = EventTap(
+            mask: CGEventMask(1 << CGEventType.keyDown.rawValue),
+            handler: { _, event in Unmanaged.passUnretained(event) },
+            rearm: { true }
+        )
+        service.eventTap = newer
+        service.isRunning = true
+        service.tapWasRefused(replaced)
+        suite.expect(service.eventTap === newer && newer.isActive,
+                     "a refusal for a tap already replaced leaves the newer tap alone")
+
+        service.stop()
+        let released = refusedTap()
+        service.eventTap = released
+        service.isRunning = true
+        service.tapWasRefused(released)
+        suite.expect(service.eventTap !== released,
+                     "quit protection releases the refused tap before syncing again")
+        suite.expect(service.isRunning == (service.eventTap != nil),
+                     "the sync after a refusal never reports the released tap as running")
+    }
+}
