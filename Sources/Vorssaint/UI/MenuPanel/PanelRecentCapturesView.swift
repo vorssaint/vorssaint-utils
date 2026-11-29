@@ -4,6 +4,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PanelRecentCapturesView: View {
     var onClose: () -> Void
@@ -195,27 +196,27 @@ struct RecentCapturesView: View {
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)
         )
         .overlay {
-            CaptureFileDragSource(thumbnail: thumbnail) { history.dragFileURL(for: entry) }
+            CaptureFileDragSource(thumbnail: thumbnail) { history.dragWriter(for: entry) }
                 .accessibilityHidden(true)
         }
     }
 }
 
-/// Publish a native file URL like the Shelf, so Finder can copy the file directly.
+/// Use a native file drag, with a file promise for screenshots when cloning fails.
 private struct CaptureFileDragSource: NSViewRepresentable {
     let thumbnail: NSImage?
-    let fileURL: () -> URL?
+    let writer: () -> NSPasteboardWriting?
 
     func makeNSView(context: Context) -> DragView { DragView() }
 
     func updateNSView(_ view: DragView, context: Context) {
         view.thumbnail = thumbnail
-        view.fileURL = fileURL
+        view.writer = writer
     }
 
     final class DragView: NSView, NSDraggingSource {
         var thumbnail: NSImage?
-        var fileURL: (() -> URL?)?
+        var writer: (() -> NSPasteboardWriting?)?
         private var start: NSPoint?
 
         override var mouseDownCanMoveWindow: Bool { false }
@@ -227,9 +228,10 @@ private struct CaptureFileDragSource: NSViewRepresentable {
             let point = event.locationInWindow
             guard let start, hypot(point.x - start.x, point.y - start.y) >= 4 else { return }
             self.start = nil
-            guard let url = fileURL?() else { return }
-            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-            let image = thumbnail ?? NSWorkspace.shared.icon(forFile: url.path)
+            guard let writer = writer?() else { return }
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            let image = thumbnail ?? (writer as? URL).map { NSWorkspace.shared.icon(forFile: $0.path) }
+                ?? NSWorkspace.shared.icon(for: .png)
             let rect = AVMakeRect(aspectRatio: image.size, insideRect: bounds)
             item.setDraggingFrame(rect, contents: image)
             beginDraggingSession(with: [item], event: event, source: self)

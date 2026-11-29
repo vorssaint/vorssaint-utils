@@ -77,19 +77,7 @@ enum ScreenshotImageFileTests {
             checkDrag(Service.dragItemProvider(image: opaque, scale: 2, strings: .enUS),
                       format: .png, suite: suite)
             if let cachedPNG = ScreenshotImageFile.encode(export, preferredFormat: .png)?.data {
-                let source = folder.appendingPathComponent("\(UUID().uuidString).png")
-                let captureDate = Date(timeIntervalSince1970: 1)
-                try cachedPNG.write(to: source)
-                let dragURL = Service.temporaryExportFile(pngAt: source, capturedAt: captureDate, strings: .enUS)
-                defer {
-                    if let dragURL { try? FileManager.default.removeItem(at: dragURL.deletingLastPathComponent()) }
-                }
-                try FileManager.default.removeItem(at: source)
-                suite.expect(dragURL?.lastPathComponent == ScreenshotSupport.fileName(
-                    prefix: ScreenshotFeatureStrings.enUS.fileNamePrefix, date: captureDate),
-                    "a history drag uses the original capture time in its file name")
-                suite.expect(dragURL.flatMap { try? Data(contentsOf: $0) } == cachedPNG,
-                             "a history drag retains the full PNG after its cache entry is removed")
+                try checkHistoryDrag(cachedPNG, in: folder, suite: suite)
             } else {
                 suite.expect(false, "a history capture fixture can be encoded as PNG")
             }
@@ -101,6 +89,60 @@ enum ScreenshotImageFileTests {
             suite.expect(false, "file-output fixtures: \(error)")
         }
         transparency(suite)
+    }
+
+    private static func checkHistoryDrag(_ png: Data, in folder: URL, suite: TestSuite) throws {
+        let manager = FileManager.default
+        let source = folder.appendingPathComponent("cached.png")
+        let capturedAt = Date(timeIntervalSince1970: 1)
+        let name = ScreenshotSupport.fileName(prefix: ScreenshotFeatureStrings.enUS.fileNamePrefix, date: capturedAt)
+        if try folder.resourceValues(forKeys: [.volumeSupportsFileCloningKey]).volumeSupportsFileCloning == true {
+            try png.write(to: source)
+            let writer = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS)
+            if let url = writer as? URL {
+                defer { try? manager.removeItem(at: url.deletingLastPathComponent()) }
+                try manager.removeItem(at: source)
+                suite.expect(url.lastPathComponent == name, "a cloned history drag uses the original capture time")
+                suite.expect((try? Data(contentsOf: url)) == png,
+                             "the native drag URL retains the full PNG after cache eviction")
+            } else {
+                suite.expect(false, "a same-volume history clone produces a native file URL")
+            }
+        }
+
+        try png.write(to: source)
+        let writer = RecentCaptureDrag.screenshot(at: source, capturedAt: capturedAt, strings: .enUS) { _, _ in
+            try manager.removeItem(at: source)
+            throw POSIXError(.EXDEV)
+        }
+        guard let provider = writer as? NSFilePromiseProvider, let delegate = provider.delegate,
+              let queue = delegate.operationQueue?(for: provider) else {
+            suite.expect(false, "a failed clone falls back to a file promise with its own write queue")
+            return
+        }
+        suite.expect(provider.fileType == UTType.png.identifier
+            && delegate.filePromiseProvider(provider, fileNameForType: provider.fileType) == name,
+                     "the fallback promises a PNG named with the original capture time")
+        suite.expect(!manager.fileExists(atPath: source.path), "the source is evicted before promise fulfillment")
+        let destination = folder.appendingPathComponent(name)
+        var completed = false
+        var copiedInBackground = false
+        queue.addOperation {
+            let isBackground = !Thread.isMainThread
+            delegate.filePromiseProvider(provider, writePromiseTo: destination) { error in
+                let succeeded = isBackground && error == nil
+                DispatchQueue.main.async {
+                    copiedInBackground = succeeded
+                    completed = true
+                }
+            }
+        }
+        let deadline = Date(timeIntervalSinceNow: 2)
+        while !completed, Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+        }
+        suite.expect(completed && copiedInBackground, "the file promise writes on a background queue")
+        suite.expect((try? Data(contentsOf: destination)) == png, "the file promise retains the full PNG after cache eviction")
     }
 
     private static func checkDrag(_ provider: NSItemProvider?, format: MediaImageFormat, suite: TestSuite) {

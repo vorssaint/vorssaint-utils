@@ -326,7 +326,6 @@ def main():
     write("ScreenshotImageFileOutput.swift", "import AppKit\nextension ScreenshotImageFileTests.Service {\n"
           + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift", prefix)
                     for prefix in ["    static func dragItemProvider(", "    static func temporaryExportFile(image:",
-                                   "    static func temporaryExportFile(pngAt ", "    private static func temporaryExportFile(",
                                    "    static func saveDestination(",
                                    "    private static func fileName("])
           + "}\n")
