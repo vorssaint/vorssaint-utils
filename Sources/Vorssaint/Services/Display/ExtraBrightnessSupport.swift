@@ -13,8 +13,22 @@ import Foundation
 /// panel reserves for HDR. Blacks stay black and contrast is preserved, since
 /// multiplication only scales.
 enum ExtraBrightnessSupport {
-    static func isNativeCaptureProcess(_ name: String) -> Bool {
-        name == "screencapture" || name == "screencaptureui"
+    static func isNativeCaptureProcess(_ name: String, arguments: [String]) -> Bool {
+        if name == "screencaptureui" { return true }
+        guard name == "screencapture" else { return false }
+        var arguments = arguments.makeIterator()
+        while let argument = arguments.next(), argument.hasPrefix("-"), argument != "--" {
+            let flags = argument.dropFirst()
+            for index in flags.indices {
+                let flag = flags[index]
+                if flag == "i" { return true }
+                if "BDGJlRtTV".contains(flag) {
+                    if flags.index(after: index) == flags.endIndex { _ = arguments.next() }
+                    break
+                }
+            }
+        }
+        return false
     }
 
     /// The overlay needs to show extended range content before macOS engages

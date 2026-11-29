@@ -256,11 +256,16 @@ enum AppManagementFeatureTests {
                "missed WhatsApp checks recover after nine without a first-enable surprise")
         let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
         let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
-        suite.expect(ExtraBrightnessSupport.isNativeCaptureProcess("screencapture")
-                && ExtraBrightnessSupport.isNativeCaptureProcess("screencaptureui")
-                && !ExtraBrightnessSupport.isNativeCaptureProcess("ScreenshotControls")
-                && !ExtraBrightnessSupport.isNativeCaptureProcess("Vorssaint"),
-               "capture detection ignores the persistent Screenshot controls extension")
+        let selector: (String, [String]) -> Bool = ExtraBrightnessSupport.isNativeCaptureProcess
+        suite.expect(selector("screencapture", ["-xi", "-w", "window.png"])
+                && selector("screencaptureui", [])
+                && !selector("ScreenshotControls", [])
+                && !selector("Vorssaint", []),
+               "capture detection recognizes interactive selection and ignores the persistent controls")
+        suite.expect(!selector("screencapture", ["-V", "3", "recording.mov"])
+                && !selector("screencapture", ["-Bcom.example.preview", "capture.png"])
+                && !selector("screencapture", ["--", "-i"]),
+               "timed recording and values containing i are not selection mode")
         suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
                "the 2021/2023 500 nit panels take the stronger curve")
         suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,

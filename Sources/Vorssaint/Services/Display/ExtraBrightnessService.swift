@@ -58,6 +58,9 @@ final class ExtraBrightnessService: ObservableObject {
     private var metalDevice: MTLDevice?
     private var commandQueue: MTLCommandQueue?
     private var pollTimer: Timer?
+    private var nativeCaptureActive = false
+    private var nativeCaptureCheckPending = false
+    private var nativeCaptureGeneration = 0
     private var screenObserver: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
     /// While the screens sleep the compositor stops recycling drawables and
@@ -161,11 +164,13 @@ final class ExtraBrightnessService: ObservableObject {
         // sliders or alerts tracks the mouse; the default mode alone pauses
         // there, long enough for the grant to lapse.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.checkNativeCapture()
             self?.renderIfNeeded()
         }
         timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+        checkNativeCapture()
         renderIfNeeded()
     }
 
@@ -177,6 +182,9 @@ final class ExtraBrightnessService: ObservableObject {
         guard pollTimer != nil || !overlayWindows.isEmpty || screenObserver != nil else { return }
         pollTimer?.invalidate()
         pollTimer = nil
+        nativeCaptureGeneration &+= 1
+        nativeCaptureCheckPending = false
+        nativeCaptureActive = false
         if !preservingObservers { removeObserver() }
         overlayWindows.forEach { $0.orderOut(nil) }
         overlayWindows = []
@@ -321,6 +329,22 @@ final class ExtraBrightnessService: ObservableObject {
         return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.AppStore"
     }
 
+    private func checkNativeCapture() {
+        guard !screensAsleep, !nativeCaptureCheckPending else { return }
+        nativeCaptureCheckPending = true
+        let generation = nativeCaptureGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let active = Self.nativeScreenshotPickerIsActive()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.nativeCaptureGeneration == generation else { return }
+                self.nativeCaptureCheckPending = false
+                guard self.nativeCaptureActive != active else { return }
+                self.nativeCaptureActive = active
+                self.renderIfNeeded()
+            }
+        }
+    }
+
     /// Native screenshot selection treats the full-screen brightness windows
     /// as selectable windows even though they do not share their contents.
     private static func nativeScreenshotPickerIsActive() -> Bool {
@@ -337,11 +361,33 @@ final class ExtraBrightnessService: ObservableObject {
             let length = name.withUnsafeMutableBufferPointer {
                 proc_name(pid, $0.baseAddress, UInt32(nameSize))
             }
-            if length > 0, ExtraBrightnessSupport.isNativeCaptureProcess(String(cString: name)) {
-                return true
-            }
+            guard length > 0 else { continue }
+            let executable = String(cString: name)
+            let arguments = executable == "screencapture" ? processArguments(pid) : []
+            if ExtraBrightnessSupport.isNativeCaptureProcess(executable, arguments: arguments) { return true }
         }
         return false
+    }
+
+    private static func processArguments(_ pid: pid_t) -> [String] {
+        var argumentLimit: Int32 = 0
+        var size = MemoryLayout.size(ofValue: argumentLimit)
+        var limitQuery = [CTL_KERN, KERN_ARGMAX]
+        guard sysctl(&limitQuery, 2, &argumentLimit, &size, nil, 0) == 0, argumentLimit > 0 else { return [] }
+        var query = [CTL_KERN, KERN_PROCARGS2, pid]
+        var storage = [UInt8](repeating: 0, count: Int(argumentLimit))
+        size = storage.count
+        let status = storage.withUnsafeMutableBytes { sysctl(&query, 3, $0.baseAddress, &size, nil, 0) }
+        let headerSize = MemoryLayout<Int32>.size
+        guard status == 0, size > headerSize else { return [] }
+        let argc = storage.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard argc > 1 else { return [] }
+        // KERN_PROCARGS2 puts the executable path and NUL padding before argv.
+        let payload = storage[headerSize..<size]
+        guard let pathEnd = payload.firstIndex(of: 0),
+              let argv = payload[pathEnd...].firstIndex(where: { $0 != 0 }) else { return [] }
+        return payload[argv...].split(separator: 0, omittingEmptySubsequences: false)
+            .prefix(Int(argc)).dropFirst().map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// The windows belong to every Space and sit out Exposé. Bound to a single
@@ -509,7 +555,7 @@ final class ExtraBrightnessService: ObservableObject {
         // third-party app's own in-app purchase flow — that would not make
         // the App Store frontmost, and neither signal here is confirmed to
         // catch it; that path is still untested and may still be affected.
-        guard !Self.systemAuthorizationUIIsActive(), !Self.nativeScreenshotPickerIsActive() else {
+        guard !Self.systemAuthorizationUIIsActive(), !nativeCaptureActive else {
             overlayWindows.forEach { $0.orderOut(nil) }
             triggerWindow?.orderOut(nil)
             return
