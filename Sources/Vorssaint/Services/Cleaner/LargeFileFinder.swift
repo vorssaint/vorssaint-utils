@@ -129,17 +129,18 @@ final class LargeFileFinder: ObservableObject {
 
     /// Whether the file still has the size and date it had when it was listed,
     /// so a file replaced since the scan is never removed on an old listing.
+    /// Read fresh: the listed URL still holds the values the scan saw.
     private static func matchesScan(_ item: Item) -> Bool {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey,
                                          .contentModificationDateKey]
-        guard let values = try? item.url.resourceValues(forKeys: keys) else { return false }
+        guard let values = LargeFileSupport.currentValues(of: item.url, forKeys: keys) else { return false }
         let size = (values.totalFileAllocatedSize ?? values.fileAllocatedSize).map(Int64.init)
         return DuplicateFileSupport.unchanged(scannedSize: item.size, scannedModified: item.modified,
                                               currentSize: size, currentModified: values.contentModificationDate)
     }
 
     private static func isPlainFile(_ url: URL) -> Bool {
-        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        let values = LargeFileSupport.currentValues(of: url, forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         return values?.isRegularFile == true && values?.isSymbolicLink != true
     }
 
