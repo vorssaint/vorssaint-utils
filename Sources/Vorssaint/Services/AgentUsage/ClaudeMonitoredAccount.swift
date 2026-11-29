@@ -94,26 +94,18 @@ struct ClaudeMonitoredAccount: Codable, Equatable, Identifiable {
             .keys.sorted().map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
-    static func logRoot(for path: String, scopes: [String: String]) -> String? {
-        // Rereads through a symlink must use discovery's canonical namespace.
-        let path = AgentLogRoot.canonical(URL(fileURLWithPath: path)).path
-        guard let root = scopes.keys.filter({ path.hasPrefix($0) }).max(by: { $0.count < $1.count }) else { return nil }
-        return scopes[root]
+    /// Each account's canonical login profile, which reads the disk.
+    static func profilePaths(_ accounts: [Self], home: URL) -> [String: String] {
+        var paths: [String: String] = [:]
+        for account in accounts { paths[account.id] = AgentLogRoot.canonical(account.profile.profileURL(home: home)).path }
+        return paths
     }
 
-    /// Response namespaces use only source roots, independent of login order.
-    /// Default and legacy history share ids; a nested account remains distinct
-    /// from its ancestor's other projects, even when ids happen to coincide.
-    static func recordScopes(_ accounts: [Self], home: URL) -> [String: String] {
-        var scopes: [String: String] = [:]
-        for account in accounts {
-            let roots = account.logURLs(home: home).map { AgentLogRoot.canonical($0).path + "/" }
-            let shared = Set(roots.compactMap { scopes[$0] })
-            let group = Set(roots).union(scopes.keys.filter { shared.contains(scopes[$0]!) })
-            guard let source = group.sorted().first else { continue }
-            for root in group { scopes[root] = source }
-        }
-        return scopes
+    /// Accounts whose login profile turned out to be an earlier account's:
+    /// one login reached through two folders.
+    static func aliases(_ accounts: [Self], profiles: [String: String]) -> Set<String> {
+        var seen = Set<String>()
+        return Set(accounts.filter { account in profiles[account.id].map { !seen.insert($0).inserted } ?? false }.map(\.id))
     }
 
     static func logScopes(_ accounts: [Self], home: URL) -> [String: String] {

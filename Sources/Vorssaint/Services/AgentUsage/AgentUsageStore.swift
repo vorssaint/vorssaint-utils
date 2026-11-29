@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Vorssaint
 
 import CoreServices
-import CryptoKit
 import Darwin
 import Foundation
 
@@ -137,37 +136,12 @@ final class AgentUsageStore {
                                      plans: plans, providers: [.claude], now: now, calendar: calendar)
     }
 
-    /// Scopes identical response ids by history, never by login or config path.
-    static func namespace(_ scope: String?) -> String {
-        scope.map { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() + "|" } ?? ""
-    }
-
-    /// The namespace a stored key was counted under, empty for none.
-    static func namespace(of key: String) -> String {
-        let prefix = key.prefix(65)
-        guard prefix.count == 65, prefix.last == "|", prefix.dropLast().allSatisfy(\.isHexDigit) else { return "" }
-        return String(prefix)
-    }
-
-    /// The namespace each of `files` counted its Claude responses under.
-    func claudeNamespaces(of files: Set<String>) -> [String: String] {
-        var namespaces: [String: String] = [:]
-        for (key, position) in index where records[position].provider == .claude {
-            for source in sources[position] where files.contains(source) && namespaces[source] == nil {
-                namespaces[source] = Self.namespace(of: key)
-            }
-        }
-        return namespaces
-    }
-
     /// Applies one file's entries and returns the turns they finished.
     /// `parent` is the log whose turn a subagent's responses count toward.
     @discardableResult
     func apply(_ entries: [AgentLogEntry], file: String, provider: AgentProvider,
-               tracksTurns: Bool, parent: String? = nil, accountScope: String? = nil, namespace: String? = nil,
-               modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
+               tracksTurns: Bool, parent: String? = nil, modified: Date, now: Date = Date()) -> [AgentUsageEvent] {
         var events: [AgentUsageEvent] = []
-        let prefix = namespace ?? Self.namespace(accountScope)
         for entry in entries {
             switch entry {
             case .usage(let key, let record, let billable):
@@ -175,9 +149,9 @@ final class AgentUsageStore {
                 // do not describe a complete live turn.
                 let historyOnly = provider == .copilot || (provider == .cursor && key.hasPrefix("cursor-transcript:"))
                 let turn = historyOnly ? nil : tracksTurns ? file : parent
-                add(record, billable: billable, key: prefix + key, source: file, turn: turn, subagent: !tracksTurns)
+                add(record, billable: billable, key: key, source: file, turn: turn, subagent: !tracksTurns)
             case .usageModel(let key, let model):
-                guard let position = index[prefix + key] else { continue }
+                guard let position = index[key] else { continue }
                 if provider == .cursor {
                     // Keep model attribution with the copy that supplied the counts, including on replay.
                     guard sources[position].contains(file) else { continue }

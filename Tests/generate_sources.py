@@ -3165,7 +3165,7 @@ def main():
                                    "    private func filesChanged(", "    private func pollOpenLogs(",
                                    "    private func closeEndedTurns(", "    private func readAdditionalClaudePlans(",
                                    "    private func refreshClaudeOwnership(",
-                                   "    private func claudeNamespace(for"])
+                                   "    private func retireUnwatchedClaudeLogs("])
           + "}\n}\n")
 
     write("AgentClaudeServerService.swift", "import Foundation\n"

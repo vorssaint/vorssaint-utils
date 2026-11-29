@@ -119,12 +119,10 @@ final class AgentUsageService: ObservableObject {
     private var readerClaudeProfile = ClaudeAccountProfile()
     private var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
     private var readerClaudeScopes: [String: String] = [:]
-    private var readerClaudeRecordScopes: [String: String] = [:]
     /// Each Claude account's limit readings key, resolved off the main thread.
     private var readerClaudeLimitKeys: [String: String] = [:]
     /// Accounts whose folder turned out to be an earlier account's.
     private var readerClaudeAliases: Set<String> = []
-    private var readerClaudeNamespaces: [String: String] = [:]
     private var readerClaudeFilter: String?
     private var claudeProfileModified: Date?
     /// A plan's price comes from the price list as well as the profile.
@@ -222,6 +220,7 @@ final class AgentUsageService: ObservableObject {
             refreshClaudeOwnership()
             watch(AgentLogRoot.all(home: home, claudeProfile: readerClaudeProfile,
                 additionalClaudeProfiles: readerClaudeAccounts.dropFirst().map(\.profile), providers: enabled))
+            retireUnwatchedClaudeLogs()
             filesChanged([], rescan: true)
             startPolling()
             // Time went by meanwhile: a window or the day may have moved on.
@@ -229,49 +228,52 @@ final class AgentUsageService: ObservableObject {
         }
     }
 
-    /// Which account owns each Claude history, and the namespace a newly read
-    /// log's response ids are counted under. Resolving them reads every configured
-    /// folder, which a slow or sleeping disk can hold up, so a session that
-    /// does not read Claude never resolves them. A relinked folder moves
-    /// history between accounts' views without reading anything again: a log
-    /// already read keeps its namespace (see `claudeNamespace(for:)`). True
-    /// when ownership changed.
+    /// Which account's view shows each Claude history. Resolving it reads
+    /// every configured folder, which a slow or sleeping disk can hold up, so
+    /// a session that does not read Claude never resolves it. Responses are
+    /// counted by their own ids, whichever folder holds them, so a relinked
+    /// folder only moves history between views. True when ownership changed.
     @discardableResult
     private func refreshClaudeOwnership() -> Bool {
         guard enabled.contains(.claude) else {
             readerClaudeScopes = [:]
-            readerClaudeRecordScopes = [:]
             readerClaudeLimitKeys = [:]
             readerClaudeAliases = []
             return false
         }
         let resolved = resolveClaudeScopes(readerClaudeAccounts)
-        var seen = Set<String>()
-        readerClaudeAliases = Set(readerClaudeAccounts.filter { account in
-            resolved.limitKeys[account.id].map { !seen.insert($0).inserted } ?? false
-        }.map(\.id))
-        readerClaudeLimitKeys = resolved.limitKeys
-        guard resolved.logs != readerClaudeScopes || resolved.records != readerClaudeRecordScopes else { return false }
+        let aliases = ClaudeMonitoredAccount.aliases(readerClaudeAccounts, profiles: resolved.profiles)
+        readerClaudeAliases = aliases
+        // Two logins sharing one folder leave a live session's login unknown,
+        // so neither one's limits stand for that folder.
+        var logins: [String: Set<String>] = [:]
+        for account in readerClaudeAccounts where !aliases.contains(account.id) {
+            if let key = resolved.limitKeys[account.id] { logins[key, default: []].insert(account.id) }
+        }
+        readerClaudeLimitKeys = resolved.limitKeys.filter { (logins[$0.value]?.count ?? 0) <= 1 }
+        guard resolved.logs != readerClaudeScopes else { return false }
         readerClaudeScopes = resolved.logs
-        readerClaudeRecordScopes = resolved.records
         return true
     }
 
-    /// The namespace a Claude log's responses are counted under. It is fixed
-    /// when the log is first read, or recovered from saved progress, so a
-    /// cumulative update read after its folder was relinked, in this launch
-    /// or between launches, updates the response it continues.
-    private func claudeNamespace(for path: String) -> String {
-        if let namespace = readerClaudeNamespaces[path] { return namespace }
-        let namespace = AgentUsageStore.namespace(ClaudeMonitoredAccount.logRoot(for: path, scopes: readerClaudeRecordScopes))
-        readerClaudeNamespaces[path] = namespace
-        return namespace
+    /// A folder no configured account reaches any more, as after a projects
+    /// folder was relinked, is no longer polled and its turns end; what it
+    /// already counted stays. True when a turn ended.
+    @discardableResult
+    private func retireUnwatchedClaudeLogs() -> Bool {
+        let roots = watchedRoots.filter { $0.provider == .claude }
+        var ended = false
+        for (path, cursor) in cursors where cursor.provider == .claude && !roots.contains(where: { $0.accepts(path) }) {
+            cursors[path] = nil
+            if store.forget(file: path) { ended = true }
+        }
+        return ended
     }
 
     private func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
-        -> (logs: [String: String], records: [String: String], limitKeys: [String: String]) {
-        (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeMonitoredAccount.recordScopes(accounts, home: home),
-         ClaudeProfileLimitsState.limitKeys(accounts, home: home))
+        -> (logs: [String: String], limitKeys: [String: String], profiles: [String: String]) {
+        (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeProfileLimitsState.limitKeys(accounts, home: home),
+         ClaudeMonitoredAccount.profilePaths(accounts, home: home))
     }
 
     func stop(keepingProgress keeps: Bool = true, pausingAccounts: Bool = true, waitingForReader waits: Bool = true) {
@@ -395,7 +397,6 @@ final class AgentUsageService: ObservableObject {
             additionalClaudePlans.removeAll()
             store = AgentUsageStore()
             cursors.removeAll()
-            readerClaudeNamespaces = [:]
             refreshClaudeOwnership()
             // Prices first, so the first read is already priced.
             loadPrices()
@@ -414,7 +415,6 @@ final class AgentUsageService: ObservableObject {
                     return
                 }
                 (store, cursors) = (resumed.store, resumed.cursors)
-                readerClaudeNamespaces = store.claudeNamespaces(of: Set(cursors.keys))
                 // What the resume took back leaves the disk at the next save.
                 if resumed.unchanged { savedMark = progressMark }
             }
@@ -670,7 +670,6 @@ final class AgentUsageService: ObservableObject {
         cursors[path] = cursor
         let now = Date()
         var changed = false
-        let namespace = provider == .claude ? claudeNamespace(for: path) : ""
         let consume: (Data) -> Void = { [self] line in
             // Apply in log order while the chunk is alive instead of retaining
             // every parsed entry until a potentially multi-gigabyte file ends.
@@ -683,7 +682,7 @@ final class AgentUsageService: ObservableObject {
             let parent = isSubagent ? "\(path)#\(cursor.state.parentSession)"
                 : cursor.parent ?? cursor.codexParent(among: cursors)
             let finished = store.apply(entries, file: turnFile, provider: provider, tracksTurns: tracksTurns,
-                                       parent: parent, namespace: namespace, modified: cursor.modified, now: now)
+                                       parent: parent, modified: cursor.modified, now: now)
             finished.forEach(report)
         }
         if provider.reader.readsFullHistoryFirst && cursor.offset == 0 {
@@ -780,6 +779,7 @@ final class AgentUsageService: ObservableObject {
                         if read(file.path, provider: file.provider, cursorRoot: cursorRoot) { changed = true }
                     }
                     watch(roots)
+                    if retireUnwatchedClaudeLogs() { changed = true }
                 }
                 lastRootCheck = now
             }
@@ -1158,6 +1158,9 @@ final class AgentUsageService: ObservableObject {
                     guard self.readerSession == session,
                           AgentPricing.install(AgentPriceList.newer(self.shippedPrices, list) ?? list) else { return }
                     self.store.reprice()
+                    // Plan prices come from the same list.
+                    self.readClaudePlan()
+                    self.readAdditionalClaudePlans()
                     self.publish()
                 }
             }

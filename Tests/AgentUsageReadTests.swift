@@ -82,7 +82,6 @@ enum AgentUsageReadTests {
         var readerClaudeProfile = ClaudeAccountProfile()
         var readerClaudeAccounts: [ClaudeMonitoredAccount] = []
         var readerClaudeScopes: [String: String] = [:]
-        var readerClaudeRecordScopes: [String: String] = [:]
         var additionalClaudePlans: [String: (modified: Date?, prices: AgentPriceList, plan: AgentPlan?)] = [:]
         var previousLimits: [AgentProvider: AgentLimits] = [:]
         var budgetDay: Date?
@@ -95,13 +94,12 @@ enum AgentUsageReadTests {
         var claudeFolderResolutions = 0
         var readerClaudeLimitKeys: [String: String] = [:]
         var readerClaudeAliases: Set<String> = []
-        var readerClaudeNamespaces: [String: String] = [:]
         func resolveClaudeScopes(_ accounts: [ClaudeMonitoredAccount])
-            -> (logs: [String: String], records: [String: String], limitKeys: [String: String]) {
+            -> (logs: [String: String], limitKeys: [String: String], profiles: [String: String]) {
             claudeFolderResolutions += 1
             if claudeFolderDelay > 0 { Thread.sleep(forTimeInterval: claudeFolderDelay) }
-            return (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeMonitoredAccount.recordScopes(accounts, home: home),
-                    ClaudeProfileLimitsState.limitKeys(accounts, home: home))
+            return (ClaudeMonitoredAccount.logScopes(accounts, home: home), ClaudeProfileLimitsState.limitKeys(accounts, home: home),
+                    ClaudeMonitoredAccount.profilePaths(accounts, home: home))
         }
         func saveProgress() {}
         func startTimer() {}

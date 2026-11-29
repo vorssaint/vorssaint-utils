@@ -7,6 +7,9 @@ import Foundation
 struct ClaudeProfileLimitsState: Equatable, Identifiable {
     var account: ClaudeMonitoredAccount
     var limits: AgentLimits?
+    /// The canonical folder `limits` was read for; a relinked folder's
+    /// reading belongs to its old target, not to whoever is there now.
+    var folder: String?
     var plan: AgentPlan?
     var identity: ClaudeAccountProfile.Identity?
     var failure: AgentClaudeServer.Failure?
@@ -23,7 +26,7 @@ struct ClaudeProfileLimitsState: Equatable, Identifiable {
         var readings: [String: AgentLimits] = [:]
         if let primary, let limits, let key = keys[primary.id] { readings[key] = limits }
         for state in additional {
-            if let limits = state.limits, let key = keys[state.id] { readings[key] = limits }
+            if let limits = state.limits, let key = keys[state.id], state.folder == key { readings[key] = limits }
         }
         return readings
     }
@@ -228,7 +231,9 @@ final class ClaudeProfileLimitsService: ObservableObject {
         let request = AgentClaudeServer.Request()
         running = (next.id, request)
         let read = reader
+        let home = self.home
         queue.async { [weak self] in
+            let folder = AgentLogRoot.canonical(profile.configurationURL(home: home)).path
             let check = read(profile, request)
             DispatchQueue.main.async {
                 guard let self, self.running?.request === request else { return }
@@ -244,6 +249,7 @@ final class ClaudeProfileLimitsService: ObservableObject {
                     switch check.result {
                     case .success(let reading) where reading.identity == state.identity:
                         state.limits = reading.limits
+                        state.folder = folder
                         state.failure = nil
                         state.failures = 0
                     case .success:

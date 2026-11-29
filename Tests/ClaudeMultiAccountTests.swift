@@ -19,7 +19,7 @@ enum ClaudeMultiAccountTests {
                 try JSONSerialization.data(withJSONObject: ["oauthAccount": ["accountUuid": account.name]])
                     .write(to: profile.profileURL(home: home))
                 let log = projects.appending(path: "same-session.jsonl")
-                let line = #"{"type":"assistant","timestamp":\#(Date().timeIntervalSince1970),"sessionId":"same-session","requestId":"same-request","message":{"id":"same-message","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":\#(10 + index * 10),"output_tokens":1}}}"#
+                let line = #"{"type":"assistant","timestamp":\#(Date().timeIntervalSince1970),"sessionId":"same-session","requestId":"request-\#(index)","message":{"id":"message-\#(index)","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":\#(10 + index * 10),"output_tokens":1}}}"#
                 try Data((line + "\n").utf8).write(to: log)
             }
             let host = AgentUsageReadTests.Host()
@@ -29,7 +29,7 @@ enum ClaudeMultiAccountTests {
             let now = Date()
             let individual = accounts.map { host.store.claudeSnapshot(roots: $0.profile.logURLs(home: home), now: now) }
             suite.expect(host.snapshot.usage(.today).total.tokens.total == 32 && host.store.records.count == 2,
-                         "simultaneous Claude profiles with identical response ids both contribute to combined usage")
+                         "simultaneous Claude profiles both contribute to combined usage")
             suite.expect(individual.map { $0.usage(.today).total.tokens.total } == [11, 21],
                          "account selection projects only that profile's tokens, costs, models and projects")
             let roots = AgentLogRoot.all(home: home, additionalClaudeProfiles: [accounts[1].profile, accounts[1].profile])
@@ -70,8 +70,8 @@ enum ClaudeMultiAccountTests {
             combined.start(session: 2, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
                            claudeProfile: all[0].profile, claudeAccounts: all)
             let totals = all.map { combined.store.claudeSnapshot(roots: $0.logURLs(home: home), now: Date()).usage(.today).total.tokens.total }
-            suite.expect(totals == [11, 21, 11] && combined.snapshot.usage(.today).total.tokens.total == 43,
-                         "an explicit legacy-location login owns its logs separately from the default, even with identical message ids")
+            suite.expect(totals == [11, 21, 11] && combined.snapshot.usage(.today).total.tokens.total == 32,
+                         "history copied into an explicit legacy-location login shows in both views and counts once in the total")
             let removed = AgentUsageReadTests.Host()
             removed.home = home
             removed.start(session: 3, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
@@ -215,10 +215,11 @@ enum ClaudeMultiAccountTests {
                 usedPercent: used, resetsAt: now.addingTimeInterval(300))], observedAt: now, source: .account)
         }
         let personal = limits(10), work = limits(75)
-        let state = ClaudeProfileLimitsState(account: accounts[1], limits: work)
+        let state = ClaudeProfileLimitsState(account: accounts[1], limits: work,
+            folder: AgentLogRoot.canonical(accounts[1].profile.configurationURL(home: home)).path)
         let store = AgentUsageStore()
         store.apply([.turnBegan(now.addingTimeInterval(-120))], file: scopes[1] + "/projects/work.jsonl",
-            provider: .claude, tracksTurns: true, accountScope: scopes[1], modified: now, now: now)
+            provider: .claude, tracksTurns: true, modified: now, now: now)
         store.updateLimits(personal)
         store.closeEndedTurns(accounts: registries)
         var snapshot = store.snapshot(plans: [:], providers: [.claude], now: now)
@@ -230,6 +231,11 @@ enum ClaudeMultiAccountTests {
                         && NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .used, now: now)
                             == AgentFormat.percent(0.75),
                      "a Work-only live session uses Work's limits even with Personal listed first")
+        var relinked = state
+        relinked.folder = "/elsewhere"
+        suite.expect(ClaudeProfileLimitsState.readings(primary: nil, limits: nil, additional: [relinked],
+                        keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home)).isEmpty,
+                     "limits read before a folder was relinked are not shown for whoever is there now")
         suite.expect(NotchAgentSupport.restingLimit(snapshot, focus: .mostUsed, now: now)?.window.usedPercent == 10,
                      "the resting island keeps using the first Claude account's limits")
         suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .remaining,
@@ -263,7 +269,7 @@ enum ClaudeMultiAccountTests {
                      "a Personal session still uses Personal's own limits")
         let resumed = AgentUsageStore()
         resumed.apply([.turnActive(now)], file: scopes[1] + "/projects/resumed.jsonl", provider: .claude,
-            tracksTurns: true, accountScope: scopes[1], modified: now, now: now)
+            tracksTurns: true, modified: now, now: now)
         try session("resumed", account: accounts[1], home: home)
         resumed.closeEndedTurns(accounts: AgentSessionRegistry.read(accounts: accounts, home: home))
         suite.expect(resumed.snapshot(plans: [:], providers: [.claude], now: now)
@@ -294,7 +300,6 @@ enum ClaudeMultiAccountTests {
         watcher.readerClaudeProfile = accounts[0].profile
         watcher.readerClaudeAccounts = accounts
         watcher.readerClaudeScopes = ClaudeMonitoredAccount.logScopes(accounts, home: home)
-        watcher.readerClaudeRecordScopes = ClaudeMonitoredAccount.recordScopes(accounts, home: home)
         let personalRoot = AgentLogRoot.canonical(accounts[0].profile.configurationURL(home: home).appending(path: "projects"))
         watcher.watchedRoots = [AgentLogRoot(provider: .claude, url: personalRoot)]
         let liveFile = personalRoot.appending(path: "project/watched-live.jsonl")
@@ -315,9 +320,9 @@ enum ClaudeMultiAccountTests {
             let root = account.profile.configurationURL(home: home).appending(path: "projects")
             let record = AgentUsageRecord(provider: .claude, date: now, model: "claude-opus-5-5", project: "app",
                 session: "session", tokens: AgentTokens(output: 1), cost: 100, savings: 0)
-            store.apply([.usage(key: "response", record: record, billable: AgentBillable(tokens: record.tokens))],
+            store.apply([.usage(key: "response-" + account.id, record: record, billable: AgentBillable(tokens: record.tokens))],
                 file: root.appending(path: "session.jsonl").path, provider: .claude, tracksTurns: false,
-                accountScope: account.id, modified: now, now: now)
+                modified: now, now: now)
         }
         let combined = store.snapshot(plans: [.claude: AgentPlans.combined([pro, pro])!], providers: [.claude], now: now)
         suite.expect(combined.usage(.month).total.cost == 200 && combined.planMultiple(for: .claude) == 5,
@@ -461,7 +466,8 @@ enum ClaudeMultiAccountTests {
         let workLimits = AgentLimits(provider: .claude, windows: [.init(id: "session", kind: .session,
             minutes: 300, scope: nil, usedPercent: 75, resetsAt: now.addingTimeInterval(300))], observedAt: now, source: .account)
         snapshot.claudeLimits = ClaudeProfileLimitsState.readings(primary: accounts[0], limits: personalLimits,
-            additional: [.init(account: accounts[1], limits: workLimits)], keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home))
+            additional: [.init(account: accounts[1], limits: workLimits,
+                folder: AgentLogRoot.canonical(accounts[1].profile.configurationURL(home: home)).path)], keys: ClaudeProfileLimitsState.limitKeys(accounts, home: home))
         suite.expect(NotchAgentSupport.stripReading(snapshot, readout: .limit, display: .remaining, now: now)
                         == AgentFormat.percent(0.25),
                      "a Work process in Personal's shared history displays Work's allowance")
@@ -502,7 +508,7 @@ enum ClaudeMultiAccountTests {
         try manager.removeItem(at: workRoot)
         try manager.createSymbolicLink(at: workRoot, withDestinationURL: team)
         let now = Date()
-        let line = #"{"type":"assistant","timestamp":\#(now.timeIntervalSince1970),"sessionId":"team","requestId":"same-request","message":{"id":"same-message","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":1}}}"#
+        let line = #"{"type":"assistant","timestamp":\#(now.timeIntervalSince1970),"sessionId":"team","requestId":"team-request","message":{"id":"team-message","model":"claude-opus-5-5","stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":1}}}"#
         let teamLog = team.appending(path: "team.jsonl")
         try Data((line + "\n").utf8).write(to: teamLog)
         let ordered = [accounts[1], accounts[0]]
@@ -526,11 +532,6 @@ enum ClaudeMultiAccountTests {
         suite.expect(selected.usage(.today).total == totals[1]
                         && totals.reduce(0) { $0 + $1.cost } == host.snapshot.usage(.today).total.cost,
                      "nested history keeps account costs and archived attribution consistent with the combined totals")
-        let reordered = ClaudeMonitoredAccount.recordScopes(accounts, home: home)
-        suite.expect(ClaudeMonitoredAccount.logRoot(for: teamLog.path, scopes: reordered)
-                        == ClaudeMonitoredAccount.logRoot(for: teamLog.path,
-                            scopes: ClaudeMonitoredAccount.recordScopes(ordered, home: home)),
-                     "reordering overlapping accounts preserves their response deduplication scope")
     }
 
     private static func archiveKeys(_ suite: TestSuite, home: URL) throws {
@@ -713,10 +714,11 @@ enum ClaudeMultiAccountTests {
         let resumedTokens = resumeHost.store.claudeSnapshot(
             roots: accounts[1].logURLs(home: isolated, scopes: resumeHost.readerClaudeScopes), now: now).usage(.today).total.tokens.total
         suite.expect(resumeHost.readerClaudeScopes[afterRoot] != nil
-                        && resumeHost.readerClaudeRecordScopes[afterRoot] != nil
                         && resumedTokens == 7,
                      "resuming after a projects symlink retarget rebuilds account scopes and attributes newly discovered logs")
         let oldPath = AgentLogRoot.canonical(targetA.deletingLastPathComponent()).path + "/project/old.jsonl"
+        suite.expect(resumeHost.cursors[oldPath] == nil && resumeHost.store.records.contains { $0.session == "old" },
+                     "a folder no account reaches after the retarget is no longer polled, and what it counted stays")
         resumeHost.read(oldPath, provider: .claude)
         let continued = resumeHost.store.records.filter { $0.session == "old" }
         suite.expect(continued.count == 1 && continued.first?.tokens.input == 30,
@@ -767,6 +769,23 @@ enum ClaudeMultiAccountTests {
                             .filter(\.exists) == watched,
                      "ownership that moves while the watched folders stay the same is noticed, keeping what was counted")
 
+        // Two logins can share one folder: the default reads the profile in the
+        // home folder, the other the profile inside its own folder.
+        let shared = isolated.appending(path: "shared-folder", directoryHint: .isDirectory)
+        try manager.createDirectory(at: shared.appending(path: ".claude"), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: ["oauthAccount": ["accountUuid": "home"]])
+            .write(to: shared.appending(path: ".claude.json"))
+        try JSONSerialization.data(withJSONObject: ["oauthAccount": ["accountUuid": "inside"]])
+            .write(to: shared.appending(path: ".claude/.claude.json"))
+        try manager.createSymbolicLink(at: shared.appending(path: "work"), withDestinationURL: shared.appending(path: ".claude"))
+        let sharing = [ClaudeMonitoredAccount(directory: ""), ClaudeMonitoredAccount(directory: shared.appending(path: "work").path)]
+        let sharingHost = AgentUsageReadTests.Host()
+        sharingHost.home = shared
+        sharingHost.start(session: 14, providers: [.claude], cancellation: AgentUsageReadTests.Cancellation(),
+                          claudeProfile: sharing[0].profile, claudeAccounts: sharing)
+        suite.expect(sharingHost.readerClaudeAliases.isEmpty && sharingHost.readerClaudeLimitKeys.isEmpty,
+                     "two logins sharing one folder both keep their plans, and neither one's limits stand for that folder")
+
         // The default login groups both of its folders under the one that sorts first.
         let legacy = isolated.appending(path: "legacy", directoryHint: .isDirectory)
         let defaults = legacy.appending(path: ".config/claude/projects", directoryHint: .isDirectory)
@@ -815,7 +834,7 @@ enum ClaudeMultiAccountTests {
         host.paused = true
         host.resume()
         suite.expect(host.claudeFolderResolutions == 0 && host.readerClaudeScopes.isEmpty
-                        && host.readerClaudeRecordScopes.isEmpty && !host.watchedRoots.contains { $0.provider == .claude },
+                        && !host.watchedRoots.contains { $0.provider == .claude },
                      "a Codex-only session never resolves a slow secondary Claude folder at start or resume")
         let claude = AgentUsageReadTests.Host()
         claude.home = home

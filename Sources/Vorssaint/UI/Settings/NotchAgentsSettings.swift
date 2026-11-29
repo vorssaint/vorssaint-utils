@@ -259,9 +259,11 @@ struct NotchAgentsSettingsControls: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.displayName)
+                // Blank, at the same height, until the folders have been checked.
                 Text(roots[provider] == true ? text.found : text.notFound)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .opacity(roots[provider] == nil ? 0 : 1)
             }
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
@@ -276,12 +278,19 @@ struct NotchAgentsSettingsControls: View {
         let accounts = ClaudeMonitoredAccount.configured()
         rootsRequest += 1
         let request = rootsRequest
+        // A slow Claude folder must not hold up the other agents' status, and
+        // a slower, older scan never replaces a newer one.
+        func report(_ providers: Set<AgentProvider>, found: [AgentLogRoot]) {
+            DispatchQueue.main.async {
+                guard request == rootsRequest else { return }
+                for provider in providers { roots[provider] = found.contains { $0.provider == provider && $0.exists } }
+            }
+        }
         DispatchQueue.global(qos: .utility).async {
-            let found = AgentLogRoot.all(claudeProfile: accounts[0].profile,
-                additionalClaudeProfiles: accounts.dropFirst().map(\.profile)).filter(\.exists).map(\.provider)
-            let result = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
-            // A slower, older scan never replaces a newer one.
-            DispatchQueue.main.async { if request == rootsRequest { roots = result } }
+            let others = Set(AgentProvider.allCases).subtracting([.claude])
+            report(others, found: AgentLogRoot.all(providers: others))
+            report([.claude], found: AgentLogRoot.all(claudeProfile: accounts[0].profile,
+                additionalClaudeProfiles: accounts.dropFirst().map(\.profile), providers: [.claude]))
         }
     }
 
