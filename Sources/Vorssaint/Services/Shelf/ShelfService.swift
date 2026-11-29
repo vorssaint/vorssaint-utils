@@ -1746,6 +1746,7 @@ final class ShelfService: ObservableObject {
         switch reason {
         case .empty: body = strings.emptyBody
         case .incompatible: body = strings.incompatibleBody
+        case .unavailable: return
         }
         let alert = NSAlert()
         alert.alertStyle = .warning

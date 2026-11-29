@@ -12,6 +12,9 @@ enum ClipboardImportOutcome: Equatable {
 enum ClipboardImportFailure: Equatable {
     case empty
     case incompatible
+    /// The destination went away while the pasteboard was being read, so the
+    /// caller should neither import nor report a modal error.
+    case unavailable
 }
 
 enum ClipboardSnapshot {
@@ -37,6 +40,14 @@ final class ClipboardImportService {
             return
         }
         fetchSnapshot { result in
+            // The shelf can be switched off or uninstalled while the
+            // pasteboard provider prepares its data. Recheck the destination
+            // before importing or surfacing an error for a shelf that closed.
+            guard AppFeature.shelf.isAvailable,
+                  UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled) else {
+                completion(.failed(.unavailable))
+                return
+            }
             switch result {
             case let .compatible(board):
                 defer { board.releaseGlobally() }
@@ -48,6 +59,27 @@ final class ClipboardImportService {
                 completion(.failed(.incompatible))
             }
         }
+    }
+
+    /// Ordered URLs for each pasteboard item, for media paste. A file keeps
+    /// its file representation, a raw image materializes to a PNG, and any
+    /// other item drops out, so a mixed batch of files and screenshots
+    /// preserves copy order instead of collapsing to one representation.
+    /// `stagedURLs` are the PNGs this call just wrote; the caller owns them
+    /// and must remove them once the input leaves the workspace.
+    static func pasteInput(from pasteboard: NSPasteboard) -> (urls: [URL], stagedURLs: Set<URL>) {
+        var urls: [URL] = []
+        var stagedURLs = Set<URL>()
+        for item in pasteboard.pasteboardItems ?? [] {
+            let fileURLs = fileURLs(from: item)
+            if !fileURLs.isEmpty {
+                urls.append(contentsOf: fileURLs)
+            } else if let imageURL = materializedImageURL(from: item) {
+                urls.append(imageURL)
+                stagedURLs.insert(imageURL)
+            }
+        }
+        return (urls, stagedURLs)
     }
 
     static func materializedImageURL(from pasteboard: NSPasteboard) -> URL? {
@@ -63,6 +95,45 @@ final class ClipboardImportService {
         } catch {
             return nil
         }
+    }
+
+    static func materializedImageURL(from item: NSPasteboardItem) -> URL? {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard writeCopy(of: item, to: board) else { return nil }
+        return materializedImageURL(from: board)
+    }
+
+    /// File URLs a single pasteboard item carries. Reading through a fresh
+    /// board keeps this independent from the shelf's whole-board read, so a
+    /// mixed batch resolves each item on its own.
+    private static func fileURLs(from item: NSPasteboardItem) -> [URL] {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard writeCopy(of: item, to: board) else { return [] }
+        let fileOptions: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: fileOptions) as? [NSURL],
+           !urls.isEmpty {
+            return unique(urls.map { $0 as URL }.filter(\.isFileURL))
+        }
+        if let paths = board.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
+           !paths.isEmpty {
+            return unique(paths.map { URL(fileURLWithPath: $0) })
+        }
+        return []
+    }
+
+    private static func writeCopy(of item: NSPasteboardItem, to board: NSPasteboard) -> Bool {
+        let copy = NSPasteboardItem()
+        for type in item.types {
+            if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+        }
+        return !copy.types.isEmpty && board.writeObjects([copy])
+    }
+
+    private static func unique(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return urls.filter { seen.insert($0.standardizedFileURL.path).inserted }
     }
 
     private static func snapshotGeneralPasteboard() -> ClipboardSnapshot {

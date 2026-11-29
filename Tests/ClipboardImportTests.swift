@@ -54,6 +54,7 @@ enum ClipboardImportTests {
     enum ClipboardImportFailure: Equatable {
         case empty
         case incompatible
+        case unavailable
     }
 
     enum ClipboardSnapshot {
@@ -235,5 +236,55 @@ enum ClipboardImportTests {
         pump { outcome != nil }
         suite.expect(outcome == .failed(.incompatible) && ShelfService.shared.acceptsCount == 1,
                "a shelf that refuses the snapshot surfaces an incompatible result")
+
+        // The availability gate runs again after the read, so a shelf that
+        // closes while the provider prepares its data is not imported into.
+        reset()
+        pasteboard.setString("hello", forType: .string)
+        outcome = nil
+        ClipboardImportService.shared.pasteIntoCurrentShelf { outcome = $0 }
+        AppFeature.shelf.isAvailable = false
+        pump { outcome != nil }
+        suite.expect(outcome == .failed(.unavailable) && ShelfService.shared.acceptsCount == 0,
+               "a shelf switched off during the read is rechecked before importing")
+
+        // Media paste resolves each item independently, in copy order: a file
+        // keeps its file representation and a raw image materializes to a
+        // staged PNG, instead of collapsing a mixed batch to one form.
+        func imageItem() -> NSPasteboardItem? {
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 16,
+                                                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                isPlanar: false, colorSpaceName: .deviceRGB,
+                                                bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+            let image = NSImage(size: NSSize(width: 16, height: 16))
+            image.addRepresentation(bitmap)
+            guard let tiff = image.tiffRepresentation else { return nil }
+            let item = NSPasteboardItem()
+            item.setData(tiff, forType: .tiff)
+            return item
+        }
+
+        let fileURL = URL(fileURLWithPath: "/tmp/a.jpg")
+        let files = NSPasteboard.withUniqueName()
+        files.writeObjects([fileURL as NSURL])
+        let filesResult = ClipboardImportService.pasteInput(from: files)
+        suite.expect(filesResult.urls.map(\.path) == [fileURL.path] && filesResult.stagedURLs.isEmpty,
+               "a file item keeps its file representation and stages nothing")
+        files.releaseGlobally()
+
+        if let imageA = imageItem(), let imageB = imageItem() {
+            let mixed = NSPasteboard.withUniqueName()
+            let mixedWriters: [NSPasteboardWriting] = [fileURL as NSURL, imageA, imageB]
+            mixed.writeObjects(mixedWriters)
+            let mixedResult = ClipboardImportService.pasteInput(from: mixed)
+            suite.expect(mixedResult.urls.count == 3
+                   && mixedResult.urls.first?.path == fileURL.path
+                   && mixedResult.stagedURLs.count == 2,
+                   "a mixed batch keeps the file first and materializes both raw images")
+            for url in mixedResult.stagedURLs { try? FileManager.default.removeItem(at: url) }
+            mixed.releaseGlobally()
+        } else {
+            suite.expect(false, "test images could not be rendered")
+        }
     }
 }

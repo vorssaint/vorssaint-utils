@@ -1440,36 +1440,43 @@ struct MediaWorkspaceView: View {
     }
 
     private func pasteFromClipboard() {
+        // Mirrors acceptDrop: guard while idle, then recheck the request,
+        // running state, availability and tool once the read finishes, so a
+        // slow paste cannot reset a running conversion or replace inputs after
+        // the tool changed, the view closed, or a newer drop/paste arrived.
+        guard !isRunning, AppFeature.mediaTools.isAvailable else { return }
+        let tool = selectedTool
+        let request = UUID()
+        workspace.pendingDrop = request
         ClipboardImportService.shared.fetchSnapshot { result in
+            guard workspace.pendingDrop == request else { return }
+            workspace.pendingDrop = nil
+            guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
             switch result {
             case let .compatible(board):
                 defer { board.releaseGlobally() }
-                let urls = ShelfService.shared.fileURLs(from: board)
-                if urls.isEmpty, let imageURL = ClipboardImportService.materializedImageURL(from: board) {
-                    acceptPastedURLs([imageURL])
-                } else {
-                    acceptPastedURLs(urls)
+                let pasted = ClipboardImportService.pasteInput(from: board)
+                guard let inputs = MediaSupport.pasteAcceptedInputs(
+                    pasted.urls,
+                    inputTypes: inputTypes,
+                    allowsMultiple: tool == .imageCompressor,
+                    contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
+                ) else {
+                    for url in pasted.stagedURLs { try? FileManager.default.removeItem(at: url) }
+                    media.rejectUnsupportedInput()
+                    return
                 }
+                for url in pasted.stagedURLs.subtracting(inputs) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+                setInputs(inputs, stagedInputs: pasted.stagedURLs.intersection(inputs))
             case .empty, .incompatible:
                 media.rejectUnsupportedInput()
             }
         }
     }
 
-    private func acceptPastedURLs(_ urls: [URL]) {
-        guard let inputs = MediaSupport.pasteAcceptedInputs(
-            urls,
-            inputTypes: inputTypes,
-            allowsMultiple: selectedTool == .imageCompressor,
-            contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
-        ) else {
-            media.rejectUnsupportedInput()
-            return
-        }
-        setInputs(inputs)
-    }
-
-    private func setInputs(_ urls: [URL], resetsMedia: Bool = true) {
+    private func setInputs(_ urls: [URL], resetsMedia: Bool = true, stagedInputs: Set<URL> = []) {
         workspace.pendingDrop = nil
         cancelVideoImport()
         inputURLs = selectedTool == .imageCompressor ? urls : Array(urls.prefix(1))
@@ -1481,9 +1488,11 @@ struct MediaWorkspaceView: View {
         applyMediaDefaults(for: inputURL, tool: selectedTool)
         localMessage = nil
         if resetsMedia { media.reset() }
+        workspace.adoptStagedInputs(stagedInputs, among: inputURLs)
     }
 
     private func clearInput() {
+        workspace.retireStagedInputs()
         workspace.pendingDrop = nil
         mediaDefaultsTask?.cancel()
         workspace.durationLoading.reset()
@@ -1670,24 +1679,41 @@ struct MediaWorkspaceView: View {
 
     private func defaultOutputURL(for inputURLs: [URL], tool: MediaTool) -> URL? {
         guard let inputURL = inputURLs.first else { return nil }
+        let directory = outputDirectory(for: inputURLs)
         switch tool {
         case .videoCompressor:
-            return MediaSupport.uniqueOutputURL(for: inputURL, suffix: "-compressed", fileExtension: "mp4")
+            return MediaSupport.uniqueOutputURL(in: directory,
+                                                baseName: "\(MediaSupport.visibleOutputBaseName(for: inputURL))-compressed",
+                                                fileExtension: "mp4")
         case .gifMaker:
-            return MediaSupport.uniqueOutputURL(for: inputURL, suffix: "", fileExtension: "gif")
+            return MediaSupport.uniqueOutputURL(in: directory,
+                                                baseName: MediaSupport.visibleOutputBaseName(for: inputURL),
+                                                fileExtension: "gif")
         case .imageCompressor:
             if inputURLs.count > 1 {
-                return inputURL.deletingLastPathComponent()
+                return directory
             }
             let sourceSize = inputImageSize ?? CGSize(width: 1600, height: 1200)
             return MediaSupport.imageOutputURL(for: inputURL,
-                                               outputDirectory: inputURL.deletingLastPathComponent(),
+                                               outputDirectory: directory,
                                                options: currentImageOptions,
                                                index: 1,
                                                outputSize: currentResizeMode.targetSize(for: sourceSize))
         case .textExtractor:
-            return MediaSupport.uniqueOutputURL(for: inputURL, suffix: "-text", fileExtension: "txt")
+            return MediaSupport.uniqueOutputURL(in: directory,
+                                                baseName: "\(MediaSupport.visibleOutputBaseName(for: inputURL))-text",
+                                                fileExtension: "txt")
         }
+    }
+
+    /// The directory a result defaults into. A staged clipboard image has no
+    /// home folder, so its result lands in a durable destination instead of
+    /// beside the temporary PNG that will be removed.
+    private func outputDirectory(for inputURLs: [URL]) -> URL {
+        if let inputURL = inputURLs.first, workspace.isStagedInput(inputURL) {
+            return MediaSupport.durableOutputDirectory() ?? inputURL.deletingLastPathComponent()
+        }
+        return inputURLs.first?.deletingLastPathComponent() ?? FileManager.default.temporaryDirectory
     }
 
     private func message(for failure: MediaFailure) -> String {

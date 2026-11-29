@@ -643,6 +643,12 @@ enum MediaSupport {
             .appendingPathExtension(fileExtension)
     }
 
+    /// A durable place for a result whose input has no real home folder, such
+    /// as a pasted screenshot materialized into the temporary directory.
+    static func durableOutputDirectory(fileManager: FileManager = .default) -> URL? {
+        fileManager.urls(for: .downloadsDirectory, in: .userDomainMask).first
+    }
+
     static func visibleOutputBaseName(for inputURL: URL) -> String {
         let raw = inputURL.deletingPathExtension().lastPathComponent
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
