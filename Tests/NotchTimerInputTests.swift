@@ -27,12 +27,9 @@ enum NotchTimerInputTests {
                                          range: 0...59, label: "Seconds")
         let delegate = input.makeCoordinator()
         let editor = NSTextView()
-        delegate.controlTextDidBeginEditing(Notification(name: NSControl.textDidBeginEditingNotification, object: field))
         field.stringValue = "٣٧"
         delegate.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         suite.expect(value == 37, "native editing updates the bound duration before Start can be clicked")
-        _ = delegate.control(field, textView: editor, doCommandBy: #selector(NSResponder.cancelOperation(_:)))
-        suite.expect(value == 12, "Escape restores the selected component's original value")
         field.stringValue = "9"
         delegate.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         delegate.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
@@ -70,6 +67,93 @@ enum NotchTimerInputTests {
                          "a precise timer never completes before its last millisecond")
             suite.expect(session.finishIfDue(at: 100 + Double(expected)),
                          "a precise timer completes at its exact deadline")
+        }
+        escapeAfterFocus(suite)
+        keyLoop(suite)
+    }
+
+    /// Escape restores the value a field had when it took focus.
+    private static func escapeAfterFocus(_ suite: TestSuite) {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 120, height: 60),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var value = 25
+        let delegate = NotchTimerNumberField(value: Binding(get: { value }, set: { value = $0 }),
+                                             range: NotchPomodoroConfiguration.focusRange, label: "Focus").makeCoordinator()
+        let field = NotchTimerNumberNativeField(frame: CGRect(x: 10, y: 15, width: 60, height: 30))
+        field.delegate = delegate
+        window.contentView?.addSubview(field)
+        let edits: [(name: String, edited: Int, edit: (NSTextView) -> Void)] = [
+            ("nothing", 25, { _ in }),
+            ("an arrow key", 26, { $0.doCommand(by: #selector(NSResponder.moveUp(_:))) }),
+            ("typing", 7, { $0.insertText("7", replacementRange: $0.selectedRange()) }),
+        ]
+        for (name, edited, edit) in edits {
+            value = 25
+            window.makeFirstResponder(field)
+            let editor = window.firstResponder as? NSTextView
+            editor.map(edit)
+            let changed = value
+            editor?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            suite.expect(changed == edited && value == 25,
+                         "Escape after \(name) restores the value from when the field took focus")
+        }
+    }
+
+    /// Plain fields stand in for the island's controls on either side of the page.
+    private static func keyLoop(_ suite: TestSuite) {
+        _ = NSApplication.shared
+        let tab = #selector(NSResponder.insertTab(_:)), backTab = #selector(NSResponder.insertBacktab(_:))
+        let text = FeatureStrings.notchActivities(.enUS)
+        let pages: [(mode: String, view: AnyView, fields: Int)] = [
+            ("timer", AnyView(NotchTimerDurationPicker(seconds: .constant(90), text: text)), 3),
+            ("Pomodoro", AnyView(NotchTimerNumberField(value: .constant(25), range: NotchPomodoroConfiguration.focusRange,
+                                                       label: text.focus).frame(width: 64, height: 34)), 1),
+        ]
+        for page in pages {
+            let window = NSWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: 400, height: 80),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.autorecalculatesKeyViewLoop = false
+            defer { window.contentView = nil; window.close() }
+            let content = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 80))
+            window.contentView = content
+            let before = NSTextField(frame: CGRect(x: 0, y: 25, width: 40, height: 30))
+            let after = NSTextField(frame: CGRect(x: 360, y: 25, width: 40, height: 30))
+            let host = NSHostingView(rootView: AnyView(EmptyView()))
+            host.frame = CGRect(x: 50, y: 0, width: 300, height: 80)
+            for view in [before, host, after] { content.addSubview(view) }
+            // The loop is built before the page mounts, as in the island.
+            window.recalculateKeyViewLoop()
+            window.selectKeyView(following: before)
+            host.rootView = page.view
+            NotchCompactTests.settle(host)
+            let shown = NotchCompactTests.descendants(host).compactMap { $0 as? NotchTimerNumberNativeField }
+                .sorted { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }
+            guard shown.count == page.fields else {
+                suite.expect(false, "the \(page.mode) page shows \(page.fields) duration fields, got \(shown.count)")
+                continue
+            }
+            func press(_ command: Selector, in field: NSView) -> NSView? {
+                window.makeFirstResponder(field)
+                (window.firstResponder as? NSTextView)?.doCommand(by: command)
+                return (window.firstResponder as? NSTextView)?.delegate as? NSView
+            }
+            suite.expect(press(tab, in: before) === shown[0] && press(backTab, in: after) === shown[page.fields - 1],
+                         "Tab and Shift-Tab from the island's other controls enter the \(page.mode) duration fields at either end")
+            // SwiftUI can relink a mounted page and leave its fields out.
+            shown.forEach { $0.nextKeyView = nil }
+            for index in shown.indices.dropLast() {
+                suite.expect(press(tab, in: shown[index]) === shown[index + 1]
+                             && press(backTab, in: shown[index + 1]) === shown[index],
+                             "Tab and Shift-Tab step between neighboring \(page.mode) duration fields")
+            }
+            suite.expect(press(tab, in: shown[page.fields - 1]) === after,
+                         "Tab from the last \(page.mode) duration field continues to the island's next control")
+            suite.expect(press(backTab, in: shown[0]) === before,
+                         "Shift-Tab from the first \(page.mode) duration field returns to the island's previous control")
         }
     }
 }

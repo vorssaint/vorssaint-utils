@@ -298,9 +298,13 @@ struct NotchTimerView: View {
         .accessibilityValue(display(option, current))
     }
 
+    // The ruler sends every drag event, so only a change is saved.
     private var timerDuration: Binding<Int> {
         Binding(get: { NotchTimerSupport.durationSeconds(minutes: savedMinutes, seconds: savedSeconds) },
-                set: { savedMinutes = $0 / 60; savedSeconds = $0 % 60 })
+                set: { seconds in
+                    if savedMinutes != seconds / 60 { savedMinutes = seconds / 60 }
+                    if savedSeconds != seconds % 60 { savedSeconds = seconds % 60 }
+                })
     }
 
     private func binding(_ option: NotchPomodoroOption) -> Binding<Int> {
@@ -314,7 +318,10 @@ struct NotchTimerView: View {
         }
         let range = option.range
         return Binding(get: { min(range.upperBound, max(range.lowerBound, stored.wrappedValue)) },
-                       set: { stored.wrappedValue = min(range.upperBound, max(range.lowerBound, $0)) })
+                       set: { value in
+                           let bounded = min(range.upperBound, max(range.lowerBound, value))
+                           if stored.wrappedValue != bounded { stored.wrappedValue = bounded }
+                       })
     }
 
     private func title(_ option: NotchPomodoroOption) -> String {

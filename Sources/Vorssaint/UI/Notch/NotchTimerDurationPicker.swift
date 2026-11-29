@@ -86,7 +86,8 @@ struct NotchTimerNumberField: NSViewRepresentable {
         private var originalValue = 0
         init(_ parent: NotchTimerNumberField) { self.parent = parent }
 
-        func controlTextDidBeginEditing(_ notification: Notification) {
+        /// AppKit begins editing only at the first typed change, after any arrow keys.
+        func fieldDidTakeFocus() {
             originalValue = parent.value
         }
 
@@ -105,14 +106,14 @@ struct NotchTimerNumberField: NSViewRepresentable {
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
-            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
-                (control as? NotchTimerNumberNativeField)?.moveToAdjacent(
-                    backwards: selector == #selector(NSResponder.insertBacktab(_:)))
             case #selector(NSResponder.cancelOperation(_:)):
                 parent.value = originalValue
                 control.window?.makeFirstResponder(nil)
             case #selector(NSResponder.insertNewline(_:)):
                 control.window?.makeFirstResponder(nil)
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+                (control as? NotchTimerNumberNativeField)?.recalculateKeyViewLoop()
+                return false
             case #selector(NSResponder.moveUp(_:)), #selector(NSResponder.moveDown(_:)):
                 let delta = selector == #selector(NSResponder.moveUp(_:)) ? 1 : -1
                 parent.value = min(parent.range.upperBound, max(parent.range.lowerBound, parent.value + delta))
@@ -126,19 +127,20 @@ struct NotchTimerNumberField: NSViewRepresentable {
 }
 
 final class NotchTimerNumberNativeField: NSTextField {
-    func moveToAdjacent(backwards: Bool) {
-        guard let window, let root = window.contentView else { return }
-        // SwiftUI's hosting view does not link these fields into AppKit's key loop.
-        func fields(in view: NSView) -> [NotchTimerNumberNativeField] {
-            if let field = view as? NotchTimerNumberNativeField,
-               !field.isHiddenOrHasHiddenAncestor { return [field] }
-            return view.subviews.flatMap { fields(in: $0) }
-        }
-        let ordered = fields(in: root).sorted { $0.convert(.zero, to: nil).x < $1.convert(.zero, to: nil).x }
-        guard let index = ordered.firstIndex(where: { $0 === self }) else { return }
-        let next = ordered[(index + (backwards ? -1 : 1) + ordered.count) % ordered.count]
-        window.makeFirstResponder(next)
-        next.selectText(nil)
+    // The island's panel keeps its key view loop when subviews change, and SwiftUI can relink it later.
+    func recalculateKeyViewLoop() {
+        if let window, !window.autorecalculatesKeyViewLoop { window.recalculateKeyViewLoop() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        recalculateKeyViewLoop()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { (delegate as? NotchTimerNumberField.Coordinator)?.fieldDidTakeFocus() }
+        return accepted
     }
 
     override func mouseDown(with event: NSEvent) {
