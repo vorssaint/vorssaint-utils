@@ -103,7 +103,7 @@ struct AgentUsageRecord: Equatable {
 }
 
 /// A usage allowance and how much of it is spent, as the provider reports it.
-struct AgentLimitWindow: Equatable, Identifiable {
+struct AgentLimitWindow: Hashable, Identifiable {
     enum Kind: String {
         case session, weekly, other
     }
@@ -123,8 +123,8 @@ struct AgentLimitWindow: Equatable, Identifiable {
     var remainingFraction: Double { 1 - usedFraction }
 }
 
-struct AgentLimits: Equatable {
-    enum Source: Equatable {
+struct AgentLimits: Hashable {
+    enum Source: Hashable {
         /// Saved on this Mac by the Claude app, which checks them itself.
         case claudeApp
         /// Copied by the agent into its session log with each response.
