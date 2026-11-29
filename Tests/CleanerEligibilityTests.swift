@@ -486,12 +486,12 @@ enum CleanerEligibilityTests {
         defer { launchCopyFixture = nil; runningExecutables = []; browserLaunches = [:] }
         let original = root.appendingPathComponent("Original.bin")
         try Data((0..<600_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }).write(to: original)
-        func copy(_ name: String, created: Date) throws -> URL {
+        func copy(_ name: String, created: Date, version: String = "9.1") throws -> URL {
             let url = owner.appendingPathComponent("code_sign_clone." + name, isDirectory: true)
             let contents = url.appendingPathComponent("Browser.app.bundle/Contents", isDirectory: true)
             try manager.createDirectory(at: contents.appendingPathComponent("MacOS"), withIntermediateDirectories: true)
             try PropertyListSerialization.data(fromPropertyList: ["CFBundleName": "Browser",
-                                                                  "CFBundleShortVersionString": "9.1"],
+                                                                  "CFBundleShortVersionString": version],
                                                format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
             // copyItem clones on APFS, so the copies share their blocks.
@@ -501,7 +501,8 @@ enum CleanerEligibilityTests {
         }
         let older = try copy("aaaaaa", created: Date(timeIntervalSinceNow: -7_200))
         let newer = try copy("bbbbbb", created: Date(timeIntervalSinceNow: -3_600))
-        let inUse = try copy("cccccc", created: Date(timeIntervalSinceNow: -10_800))
+        // The running browser is on the newer version, as after an update.
+        let inUse = try copy("cccccc", created: Date(timeIntervalSinceNow: -10_800), version: "9.2")
         try manager.createDirectory(at: owner.appendingPathComponent("unrelated"), withIntermediateDirectories: true)
         runningExecutables = ["/private" + inUse.path + "/Browser.app.bundle/Contents/MacOS/Browser"]
 
@@ -509,8 +510,18 @@ enum CleanerEligibilityTests {
         suite.expect(found.map(\.url.path) == [older.path, newer.path]
                 && found.allSatisfy { $0.category == .launchCopies && $0.recommended && $0.detail == "Browser 9.1" },
                "leftover launch copies are listed oldest first, without the one a browser runs from")
-        suite.expect(found.first?.size ?? 0 > 500_000 && (found.last?.size ?? 1) < found.first?.size ?? 0,
-               "copies sharing one version count it once instead of once per copy: \(found.map(\.size))")
+        // The two old copies are clones of each other: each holds next to
+        // nothing alone, and the binary they share is freed only with both.
+        let shared = found.first?.shared
+        suite.expect(found.allSatisfy { $0.size < 100_000 } && shared != nil && found.last?.shared == shared
+                && shared?.bytes ?? 0 > 500_000,
+               "each copy counts only its own blocks, the shared ones go to its version: \(found.map(\.size))")
+        let own = found.reduce(0) { $0 + $1.size }
+        suite.expect(size(of: found) { $0.url == older } == found[0].size
+                && size(of: found) { $0.url == newer } == found[1].size,
+               "selecting one of two copies of a version claims only that copy's own blocks")
+        suite.expect(size(of: found) { _ in true } == own + (shared?.bytes ?? 0),
+               "selecting both copies frees their shared blocks once")
         suite.expect(canRemove(Item(url: older, category: .launchCopies, detail: "")),
                "a leftover launch copy can be moved to the Trash")
         suite.expect(!canRemove(Item(url: inUse, category: .launchCopies, detail: "")),
@@ -522,7 +533,10 @@ enum CleanerEligibilityTests {
         // made since it launched are kept, older ones are leftovers.
         runningExecutables = []
         browserLaunches = ["com.example.Browser": [Date(timeIntervalSinceNow: -5_000)]]
-        suite.expect(scanLaunchCopies().map(\.url.path) == [inUse.path, older.path]
+        let held = scanLaunchCopies()
+        suite.expect(held.filter { $0.detail == "Browser 9.1" }.allSatisfy { $0.shared == nil },
+               "a copy kept back for the running browser keeps its version's shared blocks, so none are claimed")
+        suite.expect(held.map(\.url.path) == [inUse.path, older.path]
                 && canRemove(Item(url: older, category: .launchCopies, detail: ""))
                 && !canRemove(Item(url: newer, category: .launchCopies, detail: "")),
                "a copy made since its browser launched is kept even when no process names it")
@@ -535,6 +549,24 @@ enum CleanerEligibilityTests {
                 && CleanerSupport.launchCopyMayBelongToRunningBrowser(
                     created: Date(timeIntervalSinceNow: -30), browserLaunches: [Date()]),
                "an unreadable date keeps a copy, a browser not running keeps none, a minute's slack before launch")
+        let a = CleanerSupport.SharedBlocks(group: "a|1", bytes: 100), b = CleanerSupport.SharedBlocks(group: "b|2", bytes: 7)
+        let rows: [(CleanerSupport.SharedBlocks?, Bool)] = [(a, true), (a, false), (b, true), (nil, true)]
+        suite.expect(CleanerSupport.sharedBytesFreed(rows, shared: \.0, removed: \.1) == 7
+                && CleanerSupport.sharedBytesFreed(rows, shared: \.0) { _ in true } == 107
+                && CleanerSupport.sharedBytesFreed(rows, shared: \.0) { _ in false } == 0,
+               "shared blocks count once per group, and only when every row of the group goes")
+        let versions = [CleanerSupport.LaunchCopy(owner: "o", version: "1", allocated: 900, exclusive: 100),
+                        CleanerSupport.LaunchCopy(owner: "o", version: "1", allocated: 900, exclusive: 50),
+                        CleanerSupport.LaunchCopy(owner: "o", version: "2", allocated: 900, exclusive: 40),
+                        CleanerSupport.LaunchCopy(owner: "o", version: nil, allocated: 900, exclusive: 30)]
+        let sized = CleanerSupport.launchCopySizes(versions, installedVersions: ["o": "2"])
+        suite.expect(sized.map(\.size) == [100, 50, 40, 30]
+                && sized[0].shared == CleanerSupport.SharedBlocks(group: "o|1", bytes: 800) && sized[1].shared == sized[0].shared
+                && sized[2].shared == nil && sized[3].shared == nil,
+               "only an old, known version shares its blocks between its copies")
+        suite.expect(CleanerSupport.launchCopySizes(versions, installedVersions: [:], heldVersions: ["o|1"])
+                .prefix(2).allSatisfy { $0.shared == nil },
+               "a version a kept copy still holds shares nothing")
         suite.expect(!canRemove(Item(url: owner, category: .launchCopies, detail: ""))
                 && !canRemove(Item(url: owner.appendingPathComponent("unrelated"), category: .launchCopies, detail: "")),
                "only a copy itself is ever removed, never its browser's folder or anything else in it")

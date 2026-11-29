@@ -1437,6 +1437,7 @@ def main():
                                  "scanScreenshots(", "isScreenCapture(", "extendedAttribute(",
                                  "installedAudioPluginBundleIDs(", "cachedAppLookup(",
                                  "scanLaunchCopies(", "exclusiveSize("])
+          + declaration(cleaner, "    static func size(of rows:")
           + declaration(cleaner, "    private static func leftoverOwner(")
           + declaration(cleaner, "    private static func containerOwner(")
           + declaration(cleaner, "    private static func mayRemove(")

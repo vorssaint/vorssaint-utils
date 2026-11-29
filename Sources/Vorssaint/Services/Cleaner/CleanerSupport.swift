@@ -494,19 +494,48 @@ enum CleanerSupport {
         let exclusive: Int64
     }
 
+    /// Blocks several rows hold together, as clones do. Removing some of the
+    /// rows frees none of them; removing every row of the group frees them once.
+    struct SharedBlocks: Equatable {
+        let group: String
+        let bytes: Int64
+    }
+
     /// What removing each copy frees, as far as it can be told. Copies are
-    /// APFS clones: one of the installed version shares its blocks with the
-    /// app in Applications and frees about nothing, and copies of one older
-    /// version share theirs with each other, so that version is counted once,
-    /// on its first copy. A copy of unknown version counts only what it holds
-    /// alone, which may be less than it frees but never more.
-    static func launchCopySizes(_ copies: [LaunchCopy], installedVersions: [String: String]) -> [Int64] {
-        var counted = Set<String>()
+    /// APFS clones, so each row counts only the blocks it holds alone. Copies
+    /// of one older version share the rest with each other: that version's
+    /// shared blocks go to the group, freed only when every copy of it goes.
+    /// Nothing is shared when the version is the installed one, whose blocks
+    /// the app in Applications keeps, when it is unknown, or when a copy of it
+    /// was kept back as possibly in use (`heldVersions`), since that copy
+    /// keeps them too. The figures may be less than a clean frees, never more.
+    static func launchCopySizes(_ copies: [LaunchCopy], installedVersions: [String: String],
+                                heldVersions: Set<String> = []) -> [(size: Int64, shared: SharedBlocks?)] {
+        var groups: [String: SharedBlocks] = [:]
         return copies.map { copy in
-            guard let version = copy.version, installedVersions[copy.owner] != version,
-                  counted.insert(copy.owner + "|" + version).inserted else { return copy.exclusive }
-            return copy.allocated
+            guard let version = copy.version, installedVersions[copy.owner] != version else {
+                return (copy.exclusive, nil)
+            }
+            let group = copy.owner + "|" + version
+            guard !heldVersions.contains(group) else { return (copy.exclusive, nil) }
+            // Read from the oldest copy, the first one listed.
+            let shared = groups[group] ?? SharedBlocks(group: group, bytes: max(0, copy.allocated - copy.exclusive))
+            groups[group] = shared
+            return (copy.exclusive, shared)
         }
+    }
+
+    /// The shared blocks a set of removals frees: each group once, and only
+    /// when every row of it in `rows` is removed.
+    static func sharedBytesFreed<Row>(_ rows: [Row], shared: (Row) -> SharedBlocks?,
+                                      removed: (Row) -> Bool) -> Int64 {
+        var complete: [String: (bytes: Int64, all: Bool)] = [:]
+        for row in rows {
+            guard let blocks = shared(row) else { continue }
+            let all = (complete[blocks.group]?.all ?? true) && removed(row)
+            complete[blocks.group] = (blocks.bytes, all)
+        }
+        return complete.values.reduce(0) { $0 + ($1.all ? $1.bytes : 0) }
     }
 
 }

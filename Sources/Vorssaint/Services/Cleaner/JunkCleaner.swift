@@ -49,18 +49,22 @@ final class JunkCleaner: ObservableObject {
         /// Recommended items start selected and live in the safe section of
         /// the interface; the rest wait unchecked under optional.
         let recommended: Bool
+        /// Blocks this row holds together with other rows, freed only when
+        /// all of them go. `size` leaves them out.
+        let shared: CleanerSupport.SharedBlocks?
         var include: Bool
 
         var name: String { url.lastPathComponent }
 
         init(url: URL, category: CleanerSupport.Category, size: Int64,
-             detail: String, recommended: Bool) {
+             detail: String, recommended: Bool, shared: CleanerSupport.SharedBlocks? = nil) {
             self.url = url
             self.category = category
             self.size = size
             self.detail = detail
             self.fileIdentity = UninstallerSupport.fileIdentity(at: url)
             self.recommended = recommended
+            self.shared = shared
             self.include = recommended
         }
 
@@ -82,8 +86,15 @@ final class JunkCleaner: ObservableObject {
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?
 
-    var selectedSize: Int64 { items.filter(\.include).reduce(0) { $0 + $1.size } }
-    var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
+    var selectedSize: Int64 { Self.size(of: items, removed: \.include) }
+    var totalSize: Int64 { Self.size(of: items) { _ in true } }
+
+    /// What removing `removed` of `rows` frees: each row's own size, and the
+    /// blocks rows share once every row sharing them goes.
+    static func size(of rows: [Item], removed: (Item) -> Bool) -> Int64 {
+        rows.filter(removed).reduce(0) { $0 + $1.size }
+            + CleanerSupport.sharedBytesFreed(rows, shared: \.shared, removed: removed)
+    }
     var selectedCount: Int { items.filter(\.include).count }
 
     func items(in category: CleanerSupport.Category) -> [Item] {
@@ -196,6 +207,8 @@ final class JunkCleaner: ObservableObject {
     func cleanSelected(escalate: Bool) {
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
+        // Shared blocks are freed only if every row sharing them went, chosen or not.
+        let listed = items
         phase = .cleaning
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -203,6 +216,7 @@ final class JunkCleaner: ObservableObject {
             var freed: Int64 = 0
             var failed = 0
             var stubborn: [Item] = []
+            var gone = Set<UUID>()
 
             // Emptying the Trash MUST come first: the row means the Trash as
             // it was scanned. Running it after the moves would silently wipe
@@ -222,6 +236,7 @@ final class JunkCleaner: ObservableObject {
                 do {
                     try fm.trashItem(at: item.url, resultingItemURL: nil)
                     freed += item.size
+                    gone.insert(item.id)
                 } catch {
                     stubborn.append(item)
                 }
@@ -238,10 +253,13 @@ final class JunkCleaner: ObservableObject {
                 }
                 let removed = stillSafe.filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
                 freed += removed.reduce(0) { $0 + $1.size }
+                gone.formUnion(removed.map(\.id))
                 failed += stubborn.count - removed.count
             } else {
                 failed += stubborn.count
             }
+
+            freed += CleanerSupport.sharedBytesFreed(listed, shared: \.shared) { gone.contains($0.id) }
 
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.phase == .cleaning else { return }
@@ -693,6 +711,8 @@ final class JunkCleaner: ObservableObject {
         let fm = FileManager.default
         let running = runningExecutablePaths()
         var found: [(url: URL, name: String, copy: CleanerSupport.LaunchCopy)] = []
+        // Versions a kept copy still holds, whose shared blocks a clean cannot free.
+        var held = Set<String>()
         for folder in (try? fm.contentsOfDirectory(atPath: root)) ?? []
         where folder.hasSuffix(CleanerSupport.launchCopyFolderSuffix) {
             let folderURL = URL(fileURLWithPath: root).appendingPathComponent(folder)
@@ -702,16 +722,20 @@ final class JunkCleaner: ObservableObject {
                 var isDirectory: ObjCBool = false
                 guard CleanerSupport.isLaunchCopy(url.path, root: root),
                       !UninstallerSupport.isSymbolicLink(url),
-                      fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue,
-                      !CleanerSupport.launchCopyInUse(url.path, executablePaths: running),
-                      !CleanerSupport.launchCopyMayBelongToRunningBrowser(
-                        created: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
-                        browserLaunches: launchDates(of: CleanerSupport.launchCopyOwner(url.path)))
+                      fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue
                 else { continue }
                 let bundle = ((try? fm.contentsOfDirectory(atPath: url.path)) ?? [])
                     .first { $0.contains(".app") }
                     .flatMap { Bundle(url: url.appendingPathComponent($0)) }
                 let version = bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                guard !CleanerSupport.launchCopyInUse(url.path, executablePaths: running),
+                      !CleanerSupport.launchCopyMayBelongToRunningBrowser(
+                        created: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
+                        browserLaunches: launchDates(of: CleanerSupport.launchCopyOwner(url.path)))
+                else {
+                    if let version { held.insert(CleanerSupport.launchCopyOwner(url.path) + "|" + version) }
+                    continue
+                }
                 let name = bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
                 found.append((url, [name, version].compactMap { $0 }.joined(separator: " "),
                               CleanerSupport.LaunchCopy(owner: CleanerSupport.launchCopyOwner(url.path),
@@ -720,8 +744,7 @@ final class JunkCleaner: ObservableObject {
                                                         exclusive: exclusiveSize(of: url, fm: fm))))
             }
         }
-        // Oldest first, so a version's shared blocks are counted on the copy
-        // that has been sitting there longest.
+        // Oldest first, the order the list shows.
         found.sort {
             let lhs = (try? $0.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
             let rhs = (try? $1.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
@@ -734,10 +757,12 @@ final class JunkCleaner: ObservableObject {
                 installed[owner] = version
             }
         }
-        let sizes = CleanerSupport.launchCopySizes(found.map(\.copy), installedVersions: installed)
+        let sizes = CleanerSupport.launchCopySizes(found.map(\.copy), installedVersions: installed,
+                                                   heldVersions: held)
         return zip(found, sizes).map { copy, size in
-            Item(url: copy.url, category: .launchCopies, size: size,
-                 detail: copy.name.isEmpty ? copy.copy.owner : copy.name, recommended: true)
+            Item(url: copy.url, category: .launchCopies, size: size.size,
+                 detail: copy.name.isEmpty ? copy.copy.owner : copy.name, recommended: true,
+                 shared: size.shared)
         }
     }
 
