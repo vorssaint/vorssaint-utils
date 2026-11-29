@@ -361,7 +361,7 @@ enum SwitcherActivationTests {
         let windowPlan = SwitcherSupport.activationPlan(targetsSpecificWindow: true)
         func select(owner: pid_t = 20) { Activator.activateApp(app, plan: windowPlan, windowID: 77, windowOwnerPID: owner) }
         reset(); select()
-        suite.expect(events == ["owner:20", "front:77", "event:1", "raise:77:20:false"],
+        suite.expect(events == ["owner:20", "front:77", "event:1", "event:2", "raise:77:20:false"],
                      "a delivered window selection raises the exact window without activating every sibling")
         suite.expect(frontOptions == [0x200], "intentional window activation keeps its user-generated front request")
         // The press that makes the window key must name the window and aim far
@@ -370,21 +370,23 @@ enum SwitcherActivationTests {
         // Compatibility layers must skip this input path altogether.
         let windowIDBytes = withUnsafeBytes(of: CGWindowID(77).littleEndian, Array.init)
         let farPointBytes = withUnsafeBytes(of: CGPoint(x: 300_000, y: 300_000), Array.init)
-        suite.expect(records.count == 1 && records.allSatisfy { record in
+        suite.expect(records.count == 2 && records.allSatisfy { record in
             record[0x04] == 0xf8 && record[0x3a] == 0x10
                 && Array(record[0x3c..<0x40]) == windowIDBytes
+                && Array(record[0x10..<0x20]) == farPointBytes
                 && Array(record[0x20..<0x30]) == farPointBytes
-        }, "the key-making press names the window and points far past its bottom-right")
-        suite.expect(records.map { $0[0x08] } == [1], "the key-making event is a lone press with no release")
+        }, "the key-making press names the window and points both of its locations far past its bottom-right")
+        suite.expect(records.map { $0[0x08] } == [1, 2], "the key-making press is released so no button stays held")
         reset(raise: false); select()
         suite.expect(events.contains("activate:20:false"), "a window lost by Accessibility retains cooperative recovery")
         reset(front: .failure); select()
         suite.expect(!events.contains("event:1") && events.contains("activate:20:false"), "a refused front request uses the previous activation path")
-        for down in [CGError.success, .failure] {
-            reset(down: down); select()
-            suite.expect(events.contains("activate:20:false") == (down != .success),
-                         "a refused press triggers recovery")
-            suite.expect(!events.contains("event:2"), "no release is ever posted")
+        for (down, up) in [(CGError.success, CGError.success), (.failure, .success), (.success, .failure)] {
+            reset(down: down, up: up); select()
+            suite.expect(events.contains("activate:20:false") == (down != .success || up != .success),
+                         "a refused press or release triggers recovery")
+            suite.expect(events.contains("event:2") == (down == .success),
+                         "a release follows only a delivered press")
         }
         reset(); Bridge.postEventRecord = nil; select()
         suite.expect(!events.contains("front:77") && events.contains("activate:20:false"), "missing event transport cannot claim success")
@@ -464,15 +466,15 @@ enum SwitcherActivationTests {
         }
 
         reset(); select()
-        suite.expect(events == ["owner:20", "front:77", "event:1"]
+        suite.expect(events == ["owner:20", "front:77", "event:1", "event:2"]
                         && Activator.activationAXQueue.pending.count == 1,
                      "exact-window routing returns before remote Accessibility focus")
         Activator.activationAXQueue.drain()
-        suite.expect(events == ["owner:20", "front:77", "event:1", "raise:77:20:false"],
+        suite.expect(events == ["owner:20", "front:77", "event:1", "event:2", "raise:77:20:false"],
                      "the activation lane raises the exact window once it runs")
 
         reset(); selectWithoutGeneration()
-        suite.expect(events == ["owner:20", "front:77", "event:1", "raise:77:20:false"]
+        suite.expect(events == ["owner:20", "front:77", "event:1", "event:2", "raise:77:20:false"]
                         && Activator.activationAXQueue.pending.isEmpty,
                      "an unguarded legacy exact-window call preserves synchronous focus")
         reset(raise: false); selectWithoutGeneration()
@@ -922,7 +924,7 @@ enum SwitcherActivationTests {
             reset(); current = true; results = []
         }
         func focusRecords() -> [(CGWindowID, UInt8)] {
-            records.map { record in
+            records.filter { $0[0x08] == 0x0d }.map { record in
                 let id = record[0x3c..<0x40].enumerated().reduce(UInt32(0)) {
                     $0 | UInt32($1.element) << (8 * $1.offset)
                 }
@@ -933,28 +935,31 @@ enum SwitcherActivationTests {
             let actual = focusRecords()
             return actual.count == expected.count && zip(actual, expected).allSatisfy {
                 $0.0.0 == $0.1.0 && $0.0.1 == $0.1.1
-            } && records.allSatisfy { $0[0x04] == 0xf8 && $0[0x08] == 0x0d }
+            } && records.allSatisfy { $0[0x04] == 0xf8 }
+        }
+        func presses() -> [UInt8] {
+            records.filter { $0[0x08] != 0x0d }.map { $0[0x08] }
         }
 
         resetFocus(); Workspace.shared.frontmostApplication = App(processIdentifier: 30)
         focus()
-        suite.expect(results == [true] && frontOptions == [0x400] && hasFocusRecords([(77, 1)]),
-                     "hover activates another app without ordering windows or posting a mouse press")
+        suite.expect(results == [true] && frontOptions == [0x200] && hasFocusRecords([]) && presses() == [1, 2],
+                     "hover activates another app's window and makes it key with a released press")
         suite.expect(Queue.main.pending.isEmpty,
                      "cross-app focus has no same-app handoff to delay")
-        suite.expect(!events.contains("event:1") && !events.contains { $0.hasPrefix("raise:") },
-                     "a successful no-raise activation does not fall back to a raise or a click")
+        suite.expect(!events.contains { $0.hasPrefix("raise:") },
+                     "a successful no-raise activation does not fall back to a raise")
 
         resetFocus(); focus(replacing: 66)
         suite.expect(results.isEmpty && frontOptions.isEmpty && hasFocusRecords([(66, 2)])
                         && Queue.main.pending.count == 1,
                      "same-app hover releases the old window before scheduling the new focus")
         Queue.main.finish()
-        suite.expect(results == [true] && frontOptions == [0x400]
-                        && hasFocusRecords([(66, 2), (77, 1)]),
-                     "same-app hover gives the target keyboard focus without ordering windows or clicking")
-        suite.expect(!events.contains("event:1") && !events.contains { $0.hasPrefix("raise:") },
-                     "a successful same-app no-raise handoff does not fall back to a raise or a click")
+        suite.expect(results == [true] && frontOptions == [0x200]
+                        && hasFocusRecords([(66, 2), (77, 1)]) && presses() == [1, 2],
+                     "same-app hover hands focus over, then activates the target and presses it key")
+        suite.expect(!events.contains { $0.hasPrefix("raise:") },
+                     "a successful same-app no-raise handoff does not fall back to a raise")
 
         for oldWindow: CGWindowID? in [nil, 66] {
             resetFocus(); current = false; focus(replacing: oldWindow)
@@ -972,6 +977,10 @@ enum SwitcherActivationTests {
             suite.expect(results == [false] && frontOptions.isEmpty && records.isEmpty,
                          "an unknown process cannot receive hover focus")
         }
+
+        resetFocus(); App.executablePaths[20] = "/usr/local/bin/wine64-preloader"; focus()
+        suite.expect(results == [true] && frontOptions == [0x200] && records.isEmpty,
+                     "Wine receives hover activation without a mouse press")
 
         for reported: CGWindowID? in [nil, 66, 88] {
             for frontPID: pid_t in [20, 30] {
@@ -993,10 +1002,10 @@ enum SwitcherActivationTests {
             resetFocus()
             Bridge.setFrontProcess = { _, _, options in frontOptions.append(options); return .failure }
             focus(replacing: oldWindow); Queue.main.finish()
-            suite.expect(results == [true] && frontOptions == [0x400]
-                            && hasFocusRecords(oldWindow == nil ? [(77, 1)] : [(66, 2), (77, 1)])
-                            && !events.contains("event:1"),
-                         "a refused no-raise activation falls back to the focus handoff and reports success")
+            suite.expect(results == [true] && frontOptions == [0x200]
+                            && hasFocusRecords(oldWindow == nil ? [(77, 1)] : [(66, 2), (77, 1), (77, 1)])
+                            && presses().isEmpty,
+                         "a refused activation falls back to the focus handoff without a press")
 
             for activationResult: CGError? in [.success, .failure, nil] {
                 resetFocus()
@@ -1015,30 +1024,49 @@ enum SwitcherActivationTests {
                     return bytes[0x08] == 0x0d && bytes[0x3c] == 77 ? .failure : .success
                 }
                 focus(replacing: oldWindow); Queue.main.finish()
-                suite.expect(results == [false] && frontOptions == (activationResult == nil ? [] : [0x400])
-                                && hasFocusRecords(oldWindow == nil ? [(77, 1)] : [(66, 2), (77, 1), (66, 1)]),
-                             "an undelivered focus gain restores old focus without a raising request or mouse press")
+                if activationResult == .success {
+                    suite.expect(results == [true] && frontOptions == [0x200] && presses() == [1, 2]
+                                    && hasFocusRecords(oldWindow == nil ? [] : [(66, 2), (77, 1)]),
+                                 "a delivered activation and press do not depend on the focus record")
+                } else {
+                    suite.expect(results == [false] && frontOptions == (activationResult == nil ? [] : [0x200])
+                                    && presses().isEmpty
+                                    && hasFocusRecords(oldWindow == nil
+                                        ? [(77, 1)] : [(66, 2), (77, 1), (77, 1), (66, 1)]),
+                                 "an undelivered focus gain restores old focus without a raising request or mouse press")
+                }
             }
-
-            resetFocus()
-            var lookups = 0
-            Bridge.processForPID = { _, _ in
-                lookups += 1
-                return lookups == (oldWindow == nil ? 2 : 3) ? -1 : noErr
-            }
-            focus(replacing: oldWindow); Queue.main.finish()
-            suite.expect(results == [false] && frontOptions == [0x400]
-                            && hasFocusRecords(oldWindow == nil ? [] : [(66, 2), (66, 1)]),
-                         "losing the process after activation reports failure without a raising fallback")
         }
+
+        for (down, up) in [(CGError.failure, CGError.success), (.success, .failure)] {
+            resetFocus(); focus(replacing: 66)
+            Bridge.postEventRecord = { _, bytes in
+                records.append(Array(UnsafeBufferPointer(start: bytes, count: 0x100)))
+                return bytes[0x08] == 1 ? down : bytes[0x08] == 2 ? up : .success
+            }
+            Queue.main.finish()
+            suite.expect(results == [false] && presses() == (down == .success ? [1, 2] : [1])
+                            && hasFocusRecords([(66, 2), (77, 1), (66, 1)]),
+                         "an undelivered press reports failure and restores the verified old focus")
+        }
+
+        resetFocus()
+        var lookups = 0
+        Bridge.processForPID = { _, _ in
+            lookups += 1
+            return lookups >= 2 ? -1 : noErr
+        }
+        focus(replacing: 66); Queue.main.finish()
+        suite.expect(results == [false] && frontOptions.isEmpty && hasFocusRecords([(66, 2)]),
+                     "losing the process during a same-app handoff reports failure without activation")
 
         for oldWindow: CGWindowID? in [nil, 66] {
             resetFocus()
             Bridge.setFrontProcess = nil
             focus(replacing: oldWindow); Queue.main.finish()
-            suite.expect(results == [true] && frontOptions.isEmpty
-                            && hasFocusRecords(oldWindow == nil ? [(77, 1)] : [(66, 2), (77, 1)]),
-                         "a missing no-raise activation still moves focus through the previous handoff")
+            suite.expect(results == [true] && frontOptions.isEmpty && presses().isEmpty
+                            && hasFocusRecords(oldWindow == nil ? [(77, 1)] : [(66, 2), (77, 1), (77, 1)]),
+                         "a missing activation still moves focus through the previous handoff")
         }
 
         resetFocus(); focus(replacing: 66)
@@ -1060,8 +1088,8 @@ enum SwitcherActivationTests {
             return bytes[0x08] == 0x0d && bytes[0x3c] == 77 ? .failure : .success
         }
         Queue.main.finish()
-        suite.expect(results == [false] && frontOptions == [0x400]
-                        && hasFocusRecords([(66, 2), (77, 1)]),
+        suite.expect(results == [false] && frontOptions == [0x200]
+                        && hasFocusRecords([(66, 2), (77, 1), (77, 1)]),
                      "a failed focus gain neither raises the target nor restores old focus over a newer window")
         resetFocus()
     }
