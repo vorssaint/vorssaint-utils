@@ -190,7 +190,8 @@ final class KeyboardTyperService: NSObject, ObservableObject, NSWindowDelegate {
 
     private func type(_ strokes: [KeyboardTyperStroke], delay: Int, into target: NSRunningApplication,
                       run: TypingRun, after wait: TimeInterval) {
-        installTargetMonitors(run: run, targetPID: target.processIdentifier)
+        let targetPID = target.processIdentifier
+        installTargetMonitors(run: run, targetPID: targetPID)
         // Browsers and some remote clients read each key through the Mac's own
         // layout (a web console sends the character, not the key), so the Mac
         // types with the destination's for the length of the run. Switched
@@ -198,9 +199,13 @@ final class KeyboardTyperService: NSObject, ObservableObject, NSWindowDelegate {
         // countdown can bring that window's own input source back.
         let switched = runLayoutID.map(switchInputSource(to:)) ?? false
         queue.asyncAfter(deadline: .now() + max(wait, switched ? 0.2 : 0)) { [weak self] in
+            // Activation can fail or lag: no key goes out until the target is
+            // in front, and the run stops the moment it no longer is.
+            let deadline = Date() + 2
+            while !run.isCancelled, !run.isFront(targetPID), Date() < deadline { usleep(20_000) }
             let source = CGEventSource(stateID: .hidSystemState)
             for stroke in strokes {
-                guard !run.isCancelled else { break }
+                guard !run.isCancelled, run.isFront(targetPID) else { run.cancel(); break }
                 Self.post(stroke, source: source)
                 if delay > 0 { usleep(useconds_t(delay * 1000)) }
             }
@@ -263,10 +268,18 @@ final class KeyboardTyperService: NSObject, ObservableObject, NSWindowDelegate {
                                                            handler: { _ in run.cancel() }) {
             stopMonitors.append(monitor)
         }
+        // Clicks in this app's own windows, such as the nonactivating island,
+        // skip the global monitor and can leave the target in front.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown],
+                                                          handler: { event in run.cancel(); return event }) {
+            stopMonitors.append(monitor)
+        }
+        run.noteFront(NSWorkspace.shared.frontmostApplication?.processIdentifier)
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            run.noteFront(app?.processIdentifier)
             if app?.processIdentifier != targetPID { run.cancel() }
         }
     }
@@ -406,6 +419,8 @@ final class KeyboardTyperService: NSObject, ObservableObject, NSWindowDelegate {
     func loadSnippetsIfNeeded() {
         guard !snippetsLoaded else { return }
         snippetsLoaded = true
+        // Only this read decides: a success before a reset must not let a failed one save.
+        snippetsCanSave = false
         guard let url = Self.snippetsURL else { return }
         do {
             snippets = try JSONDecoder().decode([KeyboardTyperSnippet].self, from: Data(contentsOf: url))
@@ -476,11 +491,15 @@ final class KeyboardTyperService: NSObject, ObservableObject, NSWindowDelegate {
     }
 }
 
-/// One run's stop switch, flipped on the main thread and read by the typing queue.
+/// One run's stop switch and the app last seen in front, both written on the
+/// main thread and read by the typing queue.
 private final class TypingRun {
     private let lock = NSLock()
     private var cancelled = false
+    private var frontPID: pid_t?
 
     var isCancelled: Bool { lock.withLock { cancelled } }
     func cancel() { lock.withLock { cancelled = true } }
+    func noteFront(_ pid: pid_t?) { lock.withLock { frontPID = pid } }
+    func isFront(_ pid: pid_t) -> Bool { lock.withLock { frontPID == pid } }
 }
