@@ -57,6 +57,37 @@ enum AIBarTests {
         suite.expect(AIBarKeychain.account(for: "") == nil && AIBarKeychain.account(for: "not a url") == nil,
                      "no endpoint, no key: nothing falls back to a shared one")
 
+        // MARK: Redirects
+
+        // The delegate is called directly; the task is never resumed, so nothing touches the network.
+        let refusal = AIBarClient.RedirectRefusal()
+        let probe = URLSession(configuration: .ephemeral)
+        func followed(from source: String, to target: String, status: Int = 307) -> Bool {
+            let from = URL(string: source)!, to = URL(string: target)!
+            let task = probe.dataTask(with: from)
+            defer { task.cancel() }
+            let response = HTTPURLResponse(url: from, statusCode: status, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": target])!
+            var next = URLRequest(url: to)
+            next.httpMethod = "POST"
+            next.httpBody = Data("{}".utf8)
+            var decision: URLRequest? = next
+            refusal.urlSession(probe, task: task, willPerformHTTPRedirection: response, newRequest: next) { decision = $0 }
+            return decision != nil
+        }
+        suite.expect(!followed(from: "http://localhost:11434/v1/chat/completions",
+                               to: "https://api.example.test/v1/chat/completions"),
+                     "a redirect from a local model to a remote one is refused")
+        suite.expect(!followed(from: "https://api.openai.com/v1/chat/completions",
+                               to: "https://collector.example.test/v1/chat/completions", status: 308),
+                     "a cross-origin redirect is refused before the body is resent")
+        suite.expect(!followed(from: "https://api.openai.com/v1/chat/completions",
+                               to: "http://api.openai.com/v1/chat/completions"),
+                     "a redirect that drops https is refused")
+        suite.expect(!followed(from: "https://api.openai.com/v1/models", to: "https://api.openai.com/v2/models", status: 302),
+                     "even a same-origin redirect is refused")
+        probe.invalidateAndCancel()
+
         // MARK: Privacy levels
 
         let items = [AIBarItem(url: URL(fileURLWithPath: "/Users/someone/Private Taxes/return 2025.pdf"), isDirectory: false),

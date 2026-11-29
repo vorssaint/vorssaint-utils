@@ -135,7 +135,8 @@ final class AIBarService: ObservableObject {
                 switch error as? AIBarClient.Failure {
                 case .notConfigured: text = strings.notConfigured
                 case .insecureEndpoint: text = strings.insecureEndpoint
-                case .status(let code): text = String(format: strings.unreachableFormat, "HTTP \(code)")
+                case .status(let code), .redirected(let code):
+                    text = String(format: strings.unreachableFormat, "HTTP \(code)")
                 case .network(let detail): text = String(format: strings.unreachableFormat, detail)
                 default: text = strings.cannot
                 }

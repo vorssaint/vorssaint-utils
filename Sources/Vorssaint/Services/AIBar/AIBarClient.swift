@@ -66,7 +66,23 @@ enum AIBarClient {
         case insecureEndpoint
         case network(String)
         case status(Int)
+        /// The server answered with a redirect, which is never followed.
+        case redirected(Int)
         case malformed
+    }
+
+    /// Refuses every redirect. The privacy level, the transport check and
+    /// the key were all chosen for the configured address; following a
+    /// redirect would resend the prompt and the key to another origin, or
+    /// over plain http, without any of them applied again. Same-origin
+    /// redirects are refused too: an endpoint has no need to move.
+    final class RedirectRefusal: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
     }
 
     private static let session: URLSession = {
@@ -75,7 +91,7 @@ enum AIBarClient {
         configuration.waitsForConnectivity = false
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: RedirectRefusal(), delegateQueue: nil)
     }()
 
     static func requestBody(model: String, system: String, user: String) -> Data? {
@@ -115,6 +131,10 @@ enum AIBarClient {
     private static func send(_ request: URLRequest) async throws -> Data {
         do {
             let (data, response) = try await session.data(for: request)
+            // A refused redirect ends the task with the redirect response itself.
+            if let status = (response as? HTTPURLResponse)?.statusCode, (300..<400).contains(status) {
+                throw Failure.redirected(status)
+            }
             if let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
                 throw Failure.status(status)
             }
