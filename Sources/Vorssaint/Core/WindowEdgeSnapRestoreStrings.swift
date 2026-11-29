@@ -7,6 +7,7 @@ struct WindowEdgeSnapRestoreStrings {
 
     static func localized(_ language: AppLanguage) -> WindowEdgeSnapRestoreStrings {
         switch language {
+        case .sv: return .init(title: "Återställ storlek när ett fäst fönster dras bort", caption: "Dra ett fäst fönster från sin plats för att återställa storleken det hade före fästningen. Pekaren stannar på samma ställe i namnlisten. Appar i listan Ignorera appar hoppas över.")
         case .enUS: return .init(title: "Restore size when dragging a snapped window away", caption: "Drag a snapped window out of its place and it returns to the size it had before snapping, with the pointer kept at the same spot on its title bar. Apps listed under Ignore apps are skipped.")
         case .ptBR: return .init(title: "Restaurar o tamanho ao arrastar uma janela encaixada", caption: "Ao arrastar uma janela encaixada para fora do lugar, ela volta ao tamanho que tinha antes de encaixar, com o ponteiro na mesma posição da barra de título. Apps listados em Ignorar apps são ignorados.")
         case .tr: return .init(title: "Yerleştirilmiş pencere sürüklenince boyutu geri yükle", caption: "Yerleştirilmiş bir pencereyi yerinden sürüklediğinizde, yerleştirilmeden önceki boyutuna döner ve imleç başlık çubuğundaki aynı noktada kalır. Yoksayılacak uygulamalar bölümündeki uygulamalar atlanır.")

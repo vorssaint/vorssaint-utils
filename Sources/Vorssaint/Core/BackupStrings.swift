@@ -116,9 +116,14 @@ extension BackupFeatureStrings {
         exportFailed: "Kunde inte spara säkerhetskopian.",
         importConfirmTitle: "Importera dessa inställningar?",
         importConfirmBody: "Dina nuvarande inställningar ersätts av filens och appen startar om. Inget annat på denna Mac berörs.",
+        importConfigFileNotice: "Vid omstart går inställningarna i XDG-filen före de importerade värdena.",
         importMissingIslandBody: "Denna säkerhetskopia har inga inställningar för Dynamic Island. Den här datorns Dynamic Island-inställningar kommer att behållas. Återexportera med Vorssaint 3.4 eller nyare på den andra Mac-datorn för att kopiera dem. Andra inställningar importeras och appen startas om.",
         importAction: "Importera och starta om",
-        invalidFile: "Den här filen är inte en giltig Vorssaint-säkerhetskopia."
+        invalidFile: "Den här filen är inte en giltig Vorssaint-säkerhetskopia.",
+        configFileButton: "Spara i inställningsfil…",
+        configFileConfirmTitle: "Spara i inställningsfilen?",
+        configFileConfirmFormat: "Alla aktuella inställningar skrivs till %@ och ersätter filen om den redan finns. Vorssaint använder filen vid varje start, så spara igen om du ändrar inställningarna här.",
+        configFileAction: "Spara"
     )
 
     static let ptBR = BackupFeatureStrings(

@@ -323,7 +323,7 @@ extension NotchAgentStrings {
         empty: "Ingen användning av Claude Code, Codex, OpenCode eller GitHub Copilot än. Den visas här så snart någon av dem arbetar på den här datorn.",
         loading: "Läser användning…",
         noCards: "Välj vad denna sida ska visa i Dynamic Island-inställningarna.",
-        unpriced: "Vissa modeller har inget känt pris, så detta är ett minimivärde.",
+        partialCostNote: "Tokenantal eller modellpriser kan saknas, så kostnaden kan vara ofullständig. Visat belopp är en lägsta gräns. Ett streck betyder att kostnaden är okänd.",
         streak: "Dagar i följd",
         activeDays: "Aktiva dagar",
         busiestDay: "Mest aktiva dagen",

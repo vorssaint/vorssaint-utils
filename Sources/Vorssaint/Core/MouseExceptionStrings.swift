@@ -79,6 +79,7 @@ extension MouseExceptionStrings {
         removeButton: "Ta bort",
         captionSmoothScroll: "Rullhjulet behåller sina vanliga steg i de här apparna, för appar som tolkar det på sitt eget sätt, till exempel 3D- och designverktyg.",
         captionLinearScroll: "Rullhjulet behåller den takt som macOS ger det i de här apparna, för spel och 3D-verktyg som själva räknar hacken.",
+        captionScrollSpeed: "Rullhjulet behåller sin normala hastighet i de här apparna medan hastighetstangenten hålls ned.",
         captionScrollDirection: "Rullhjulet behåller den riktning som macOS ger det i de här apparna.",
         captionNavigation: "Sidoknapparna fortsätter göra det de redan gör i de här apparna.",
         captionButtonShortcuts: "Dina extra musknappar är inaktiva i de här apparna och knapptryckningen når dem i stället.",

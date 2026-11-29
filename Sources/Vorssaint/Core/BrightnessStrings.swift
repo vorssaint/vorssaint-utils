@@ -169,6 +169,14 @@ extension BrightnessFeatureStrings {
         displayBrightnessIncrease: "Öka skärmens ljusstyrka",
         keyboardLight: "Tangentbordsljus",
         keyboardLightCaption: "Slår på eller av tangentbordets bakgrundsbelysning.",
+        volumeToggle: "Bildskärmshögtalare",
+        volumeCaption: "Skärmar med egna högtalare får ett volymreglage här, via samma kanal som knapparna använder. Skärmar utan högtalare visar inget reglage.",
+        volumeLabel: "Volym",
+        mute: "Tysta",
+        unmute: "Slå på ljudet",
+        mutedState: "Ljud av",
+        volumeKeysToggle: "Låt volymtangenterna styra bildskärmshögtalare",
+        volumeKeysCaption: "När ljudet kommer från en bildskärm styr tangentbordets volymtangenter den skärmen i stället för en volym som macOS inte kan ändra.",
         keyboardBrightnessShortcuts: "Använd kortkommandon för tangentbordets ljusstyrka",
         keyboardBrightnessDecrease: "Minska tangentbordets ljusstyrka",
         keyboardBrightnessIncrease: "Öka tangentbordets ljusstyrka",
@@ -176,7 +184,13 @@ extension BrightnessFeatureStrings {
         extendedDimming: "Extra neddimning",
         islandPromptTitle: "Visa ljusstyrka i Dynamic Island?",
         islandPromptMessage: "Dynamic Island visar ljusstyrkeändringar bara när ”Styr skärmar” är på i skärminställningarna.",
-        islandPromptKeepOff: "Fortsätt ha avstängt"
+        islandPromptKeepOff: "Fortsätt ha avstängt",
+        speakersStep: "Volymsteg",
+        speakersStepStandard: "Standard (6,25 %)",
+        speakersMinimum: "Lägsta volym",
+        speakersMinimumCaption: "Volym ned stannar här. Ljud av-knappen fungerar bara på skärmar med ljud av-reglage.",
+        speakersMaximum: "Högsta volym",
+        speakersMaximumCaption: "Volym upp stannar här."
     )
 
     static let ptBR = BrightnessFeatureStrings(

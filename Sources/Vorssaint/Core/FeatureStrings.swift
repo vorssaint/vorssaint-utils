@@ -684,7 +684,8 @@ struct ClipboardFeatureStrings {
         clearRecentConfirmMessage: "Fästa objekt och allt som kopieras efter detta blir kvar. Detta går inte att ångra.",
         historyLayout: "Historiklayout",
         historyLayoutCards: "Kort",
-        historyLayoutList: "Lista"
+        historyLayoutList: "Lista",
+        showSourceAppIconsInList: "Visa källappens symboler i listvyn"
     )
 
     static let ptBR = ClipboardFeatureStrings(

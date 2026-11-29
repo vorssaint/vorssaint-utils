@@ -205,6 +205,8 @@ extension KeepAwakeAutomationStrings {
         externalDisplayActive: "Aktiv medan en extern skärm är ansluten",
         powerToggle: "Effekt",
         powerActive: "Aktiv när den är ansluten till ström",
+        powerDisconnectDelay: "Fördröjning efter frånkoppling av ström",
+        waitingForPower: "Väntar på att strömmen ska återkomma…",
         runningAppsToggle: "Applikationer",
         runningAppsActive: "Aktiv medan en vald app körs",
         runningAppsListTitle: "Valda appar",

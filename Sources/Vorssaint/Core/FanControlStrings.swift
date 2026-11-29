@@ -143,6 +143,10 @@ extension FanControlFeatureStrings {
         unsupported: "Fläktstyrning är inte tillgänglig på den här datorn.",
         alreadyControlled: "En annan process styr fläktarna. Återställ först systemstyrningen.",
         failed: "Fläktarna återgick till systemstyrning eftersom den begärda styrningen inte kunde verifieras.",
+        controlStopped: "Systemet styr fläktarna. Tillämpa fläktinställningarna för att återuppta egen styrning.",
+        applyFailed: "Fläktinställningarna kunde inte tillämpas. Systemet styr fläktarna igen.",
+        controlUnconfirmed: "Styrningen har inte bekräftats",
+        awaitingSystemControl: "Fläktstyrningen har ännu inte bekräftat att systemstyrningen återställts.",
         safetyCaption: "Styrningen är aktiv tills du återgår till System. Den återställs automatiskt om appen kopplas från, datorn försätts i vila, sensorerna slutar svara eller värmetrycket ökar.",
         safetyStopped: "Återgick till systemstyrning eftersom fläktstyrningen avbröts.",
         menuBarTitle: "Fläkthastighet",
@@ -171,6 +175,7 @@ extension FanControlFeatureStrings {
         averageCPU: "Genomsnittlig CPU",
         hottestCPU: "Varmaste CPU",
         hottestGPU: "Varmaste GPU",
+        gpuIdle: "GPU inaktiv",
         helperUnavailable: "Den skyddade fläktstyrningen är inte tillgänglig. Tillåt Vorssaint under Inloggningsobjekt och försök sedan igen.",
         resumeAfterRestart: "Återuppta efter omstart eller vila"
     )

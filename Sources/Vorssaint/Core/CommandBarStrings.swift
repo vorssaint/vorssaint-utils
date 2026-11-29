@@ -209,7 +209,7 @@ extension CommandBarFeatureStrings {
         suggestionsLabel: "Suggestions",
         noResultsTitle: "Nothing here by that name.",
         noResultsAction: "See suggestions",
-        argumentRangeFormat: "%d till %d",
+        argumentRangeFormat: "%d to %d",
         argumentHint: "Return applies · Esc goes back",
         confirmHint: "Return confirms · Esc cancels",
         kindApp: "App",
