@@ -398,6 +398,45 @@ enum MenuBarMovePlanner {
     }
 }
 
+/// One ⌘-drag as the mouse events it posts, in order. The events are made,
+/// posted and waited between through closures, so a test can watch the order
+/// and fail any of them. The release is made before the press goes out: the
+/// gesture never leaves the button down, whichever event cannot be made.
+struct MenuBarDragGesture {
+    struct Pace {
+        /// Press and hold before moving, or the press is not taken as a grab.
+        var pressDwell: TimeInterval
+        var betweenSteps: TimeInterval
+        /// Pause over the target before letting go.
+        var dropDwell: TimeInterval
+    }
+
+    var make: (CGEventType, CGPoint) -> CGEvent?
+    var post: (CGEvent) -> Void
+    var wait: (TimeInterval) -> Void
+
+    /// Presses at `start`, drags through `path` and releases at its last
+    /// point. False, with nothing posted, when the press or its release
+    /// cannot be made.
+    func run(from start: CGPoint, through path: [CGPoint], pace: Pace) -> Bool {
+        guard let end = path.last, let release = make(.leftMouseUp, end),
+              let press = make(.leftMouseDown, start) else { return false }
+        post(press)
+        wait(pace.pressDwell)
+        for point in path {
+            // A drag event that cannot be made is left out; the next one
+            // carries the icon on.
+            if let event = make(.leftMouseDragged, point) { post(event) }
+            wait(pace.betweenSteps)
+        }
+        wait(pace.dropDwell)
+        // Made again so it is stamped after the drag; the one made before the
+        // press stands in when that fails.
+        post(make(.leftMouseUp, end) ?? release)
+        return true
+    }
+}
+
 /// Decides when the menu bar has stopped changing after launch: the same
 /// inventory on enough consecutive walks. Login items keep adding icons for a
 /// while, and collapsing early would freeze a boundary they have yet to cross.

@@ -804,6 +804,9 @@ final class MenuBarOrganizerService: ObservableObject {
 
     /// The reorder pass, off the main thread. Every move is verified by a
     /// fresh walk and retried once, re-aimed at the frames as they sit then.
+    /// A drag the mover will not post ends the pass, and the moves left count
+    /// as failed: whatever stopped that drag, the user's hand on the mouse
+    /// most of all, would stop the next one too.
     private static func reorder(to target: [MenuBarItemIdentity], afterReveal: Bool,
                                 cancellation: Cancellation) -> (moved: Int, failed: Int) {
         func movableItems() -> [MenuBarItemSnapshot] {
@@ -814,7 +817,9 @@ final class MenuBarOrganizerService: ObservableObject {
         let bar = CGDisplayBounds(CGMainDisplayID())
         var moved = 0
         var failed = 0
-        for move in MenuBarMovePlanner.plan(current: items.map(\.identity), target: target) {
+        let plan = MenuBarMovePlanner.plan(current: items.map(\.identity), target: target)
+        for (index, move) in plan.enumerated() {
+            var refused = false
             for _ in 0..<2 {
                 let order = items.map(\.identity)
                 guard !cancellation.isCancelled, !MenuBarMovePlanner.isSatisfied(move, in: order) else { break }
@@ -822,10 +827,18 @@ final class MenuBarOrganizerService: ObservableObject {
                 guard let frame = frames[move.item],
                       let drop = MenuBarMovePlanner.dropPoint(for: move, frames: frames, order: order) else { break }
                 let aim = CGPoint(x: min(max(drop.x, bar.minX + 1), bar.maxX - 1), y: drop.y)
-                MenuBarItemMover.commandDrag(from: CGPoint(x: frame.midX, y: frame.midY), to: aim)
+                guard MenuBarItemMover.commandDrag(from: CGPoint(x: frame.midX, y: frame.midY), to: aim) else {
+                    refused = true
+                    break
+                }
                 // The agent animates the reflow before the tree settles.
                 Thread.sleep(forTimeInterval: 0.35)
                 items = movableItems()
+            }
+            if refused {
+                Self.log.notice("apply stops: the mover did not post a drag")
+                failed += plan.count - index
+                break
             }
             if MenuBarMovePlanner.isSatisfied(move, in: items.map(\.identity)) {
                 moved += 1

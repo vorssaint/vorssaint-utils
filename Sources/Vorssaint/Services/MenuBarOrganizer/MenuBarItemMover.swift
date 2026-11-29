@@ -19,15 +19,12 @@ enum MenuBarItemMover {
 
     /// The gesture's timing. The agent only follows a drag that looks human.
     private enum Pace {
-        /// How long the pointer must have rested before the drag may begin.
+        /// How long the pointer must have rested, with no button held, before
+        /// the drag may begin.
         static let pointerRest: TimeInterval = 0.25
-        /// A hand that never rests does not postpone the move forever.
+        /// A hand that never rests gets the move skipped, not interrupted.
         static let pointerRestPatience: TimeInterval = 1.5
-        /// Press and hold before moving, or the press is not taken as a grab.
-        static let pressDwell: TimeInterval = 0.18
-        static let betweenSteps: TimeInterval = 0.03
-        /// Pause over the target before letting go.
-        static let dropDwell: TimeInterval = 0.12
+        static let gesture = MenuBarDragGesture.Pace(pressDwell: 0.18, betweenSteps: 0.03, dropDwell: 0.12)
         /// Longest hop between two drag events. Beyond this the agent stops
         /// noticing the slots the icon passes over.
         static let longestHop: CGFloat = 40
@@ -38,35 +35,38 @@ enum MenuBarItemMover {
     /// ⌘-drags from `start` to `end`, both in CG global coordinates (top-left
     /// origin, as Accessibility frames report them), then puts the pointer
     /// back where it was. Blocking; never on the main thread.
-    static func commandDrag(from start: CGPoint, to end: CGPoint) {
-        awaitRestingPointer()
-        guard let source = CGEventSource(stateID: .hidSystemState) else { return }
+    ///
+    /// False when nothing was posted: the user's hand stayed on the mouse or
+    /// holds a button, the filter that keeps it out could not start, or the
+    /// events could not be made. A drag then would interrupt one of theirs.
+    static func commandDrag(from start: CGPoint, to end: CGPoint) -> Bool {
+        guard awaitRestingPointer(), let source = CGEventSource(stateID: .hidSystemState) else { return false }
         source.userData = syntheticTag
         let home = CGEvent(source: nil)?.location
 
-        InputGuard.protecting { inputGuard in
-            func emit(_ type: CGEventType, at point: CGPoint, thenWait pause: TimeInterval) {
-                if let event = CGEvent(mouseEventSource: source, mouseType: type,
-                                       mouseCursorPosition: point, mouseButton: .left) {
-                    event.flags = .maskCommand
-                    event.setIntegerValueField(.eventSourceUserData, value: syntheticTag)
+        return InputGuard.protecting { inputGuard -> Bool in
+            // A press that came in before the filter is a drag of the user's.
+            guard !anyButtonHeld() else { return false }
+            let gesture = MenuBarDragGesture(
+                make: { type, point in
+                    let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                        mouseCursorPosition: point, mouseButton: .left)
+                    event?.flags = .maskCommand
+                    event?.setIntegerValueField(.eventSourceUserData, value: syntheticTag)
+                    return event
+                },
+                post: { event in
                     event.post(tap: .cghidEventTap)
-                }
-                // The ⌘-click brings another app to the front, and macOS
-                // answers that by showing the cursor and re-coupling the mouse.
-                inputGuard.reapply()
-                Thread.sleep(forTimeInterval: pause)
-            }
-
-            emit(.leftMouseDown, at: start, thenWait: Pace.pressDwell)
-            for point in path(from: start, to: end) {
-                emit(.leftMouseDragged, at: point, thenWait: Pace.betweenSteps)
-            }
-            Thread.sleep(forTimeInterval: Pace.dropDwell)
-            emit(.leftMouseUp, at: end, thenWait: 0)
+                    // The ⌘-click brings another app to the front, and macOS
+                    // answers that by showing the cursor and re-coupling the mouse.
+                    inputGuard.reapply()
+                },
+                wait: { Thread.sleep(forTimeInterval: $0) })
+            guard gesture.run(from: start, through: path(from: start, to: end), pace: Pace.gesture) else { return false }
             // Still hidden here, so the trip home is not seen.
             if let home { CGWarpMouseCursorPosition(home) }
-        }
+            return true
+        } ?? false
     }
 
     /// The points to drag through, ending exactly on `end`. Smoothstep eases
@@ -83,17 +83,24 @@ enum MenuBarItemMover {
         }
     }
 
-    /// Returns once the physical mouse has been still for `Pace.pointerRest`,
-    /// or when patience runs out. Starting under a moving hand would fight it.
-    private static func awaitRestingPointer() {
+    /// True once the physical mouse has been still for `Pace.pointerRest`
+    /// with no button held; false when patience runs out first. Starting
+    /// under a moving hand would fight it.
+    private static func awaitRestingPointer() -> Bool {
         let deadline = Date().addingTimeInterval(Pace.pointerRestPatience)
-        while Date() < deadline {
+        while true {
             let sinceLastInput = InputGuard.watchedEvents
                 .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }
                 .min() ?? .infinity
-            if sinceLastInput >= Pace.pointerRest { return }
-            Thread.sleep(forTimeInterval: min(0.05, Pace.pointerRest - sinceLastInput))
+            if sinceLastInput >= Pace.pointerRest, !anyButtonHeld() { return true }
+            guard Date() < deadline else { return false }
+            Thread.sleep(forTimeInterval: 0.05)
         }
+    }
+
+    /// Read from the hardware's state, which the input filter does not hide.
+    private static func anyButtonHeld() -> Bool {
+        [CGMouseButton.left, .right, .center].contains { CGEventSource.buttonState(.hidSystemState, button: $0) }
     }
 }
 
@@ -112,15 +119,21 @@ private final class InputGuard {
     private let display = CGMainDisplayID()
     /// Hides are counted by the window server, so each needs its own show.
     private var cursorHides = 0
-    private var filter: PhysicalInputFilter?
+    private let filter: PhysicalInputFilter
+
+    private init(filter: PhysicalInputFilter) {
+        self.filter = filter
+    }
 
     /// Runs `body` under the guard and lifts it afterwards, whichever way
-    /// `body` ends.
-    static func protecting(_ body: (InputGuard) -> Void) {
-        let inputGuard = InputGuard()
-        inputGuard.raise()
+    /// `body` ends. Nil, without running `body`, when the filter cannot start
+    /// (it needs Accessibility): the gesture is not posted unguarded.
+    static func protecting<T>(_ body: (InputGuard) -> T) -> T? {
+        guard let filter = PhysicalInputFilter.start() else { return nil }
+        let inputGuard = InputGuard(filter: filter)
+        inputGuard.reapply()
         defer { inputGuard.lower() }
-        body(inputGuard)
+        return body(inputGuard)
     }
 
     /// Call after anything that may have changed the frontmost app, since that
@@ -130,19 +143,11 @@ private final class InputGuard {
         if CGDisplayHideCursor(display) == .success { cursorHides += 1 }
     }
 
-    private func raise() {
-        // Without Accessibility there is no filter; the two measures in
-        // `reapply` still keep most of a stray movement away.
-        filter = PhysicalInputFilter.start()
-        reapply()
-    }
-
     private func lower() {
         for _ in 0..<cursorHides { CGDisplayShowCursor(display) }
         cursorHides = 0
         CGAssociateMouseAndMouseCursorPosition(1)
-        filter?.stop()
-        filter = nil
+        filter.stop()
     }
 }
 

@@ -50,6 +50,7 @@ enum MenuBarOrganizerTests {
         peekSets(suite)
         movePlanner(suite)
         dropPoints(suite)
+        dragGesture(suite)
         quietGate(suite)
         hiddenRecords(suite)
         editor(suite)
@@ -522,6 +523,42 @@ enum MenuBarOrganizerTests {
                                                   frames: [a: CGRect(x: 100, y: 0, width: 30, height: 33)],
                                                   order: [a]) == nil,
                      "a lone item has nowhere to go")
+    }
+
+    /// The gesture's events in the order they are posted, with event making
+    /// failed wherever `fails` says so (the type and how often it was made).
+    private static func dragGesture(_ suite: TestSuite) {
+        let start = CGPoint(x: 100, y: 12)
+        let path = [CGPoint(x: 120, y: 12), CGPoint(x: 140, y: 12), CGPoint(x: 160, y: 12)]
+        let pace = MenuBarDragGesture.Pace(pressDwell: 0.18, betweenSteps: 0.03, dropDwell: 0.12)
+        func run(failing fails: @escaping (CGEventType, Int) -> Bool = { _, _ in false })
+            -> (ran: Bool, posted: [CGEventType], released: CGPoint?) {
+            var made: [CGEventType: Int] = [:]
+            var posted: [CGEvent] = []
+            let gesture = MenuBarDragGesture(
+                make: { type, point in
+                    made[type, default: 0] += 1
+                    guard !fails(type, made[type, default: 0]) else { return nil }
+                    return CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)
+                },
+                post: { posted.append($0) },
+                wait: { _ in })
+            let ran = gesture.run(from: start, through: path, pace: pace)
+            return (ran, posted.map(\.type), posted.last { $0.type == .leftMouseUp }?.location)
+        }
+
+        let whole = run()
+        suite.expect(whole.ran && whole.posted == [.leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseDragged, .leftMouseUp]
+                        && whole.released == path.last,
+                     "a drag is one press, an event per point, and a release on the last point")
+        let noRelease = run { type, _ in type == .leftMouseUp }
+        let noPress = run { type, _ in type == .leftMouseDown }
+        suite.expect(!noRelease.ran && noRelease.posted.isEmpty && !noPress.ran && noPress.posted.isEmpty,
+                     "without a release or a press to post, nothing is posted at all")
+        let gaps = run { type, count in type == .leftMouseDragged && count == 2 || type == .leftMouseUp && count == 2 }
+        suite.expect(gaps.ran && gaps.posted == [.leftMouseDown, .leftMouseDragged, .leftMouseDragged, .leftMouseUp]
+                        && gaps.released == path.last,
+                     "a drag event that cannot be made is left out, and the release made before the press stands in for one that fails at the end")
     }
 
     private static func quietGate(_ suite: TestSuite) {
