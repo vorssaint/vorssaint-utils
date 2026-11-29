@@ -1206,6 +1206,12 @@ def main():
           + declaration("Sources/Vorssaint/Services/Audio/AudioPriorityService.swift", "    private func loadPreferences()").replace("private func", "func", 1)
           + "}\n")
     virtual_service = "Sources/Vorssaint/Services/Audio/VirtualOutputService.swift"
+    write("SoftwareVolumeRecovery.swift", "import CoreAudio\nimport Foundation\n"
+          + "extension SoftwareVolumeRecoveryTests.Host {\n"
+          + declaration(virtual_service, "    @discardableResult private func deactivate()").replace("private func", "func", 1)
+          + declaration(virtual_service, "    func removeComponent(")
+          + declaration(virtual_service, "    private func heartbeat()").replace("private func", "func", 1)
+          + "}\n")
     write("SoftwareVolumeFormat.swift", "import AudioToolbox\nimport Foundation\n"
           + "extension SoftwareVolumeFormatTests.HAL {\n"
           + declaration("Sources/Vorssaint/Services/Audio/VirtualOutputHAL.swift", "    private static func normalizedLayout(")

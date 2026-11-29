@@ -31,6 +31,7 @@ final class VirtualOutputService: ObservableObject {
     private var perceptualVolume = false // Applied driver mode, lifecycle queue only.
     private var volumeCurveVerified = false
     private var previousOutput: String?
+    private var deactivationPending = false // Lifecycle queue; keep recovery state until both routes are safe.
     private var lastCycles: Int64 = 0
     private var lastProgress = ProcessInfo.processInfo.systemUptime
     private var suspended = false
@@ -39,6 +40,7 @@ final class VirtualOutputService: ObservableObject {
     private var updateAlert: NonModalAlert?
 
     func sync(enabled: Bool) {
+        let enabled = enabled && !isRemoving
         acceptsOutputSelections = enabled
         if !enabled {
             updateAlert?.dismiss(with: .alertSecondButtonReturn); updateAlert = nil
@@ -46,6 +48,7 @@ final class VirtualOutputService: ObservableObject {
             requestedOutputUID = nil; _ = outputRequests.next()
         }
         queue.async { [self] in
+            if deactivationPending, !deactivate() { return }
             let device = VirtualOutputHAL.componentDevice()
             let present = VirtualOutputHAL.installedComponentExists()
             let needsUpdate = VirtualOutputSupport.needsComponentUpdate(installed: present,
@@ -124,6 +127,12 @@ final class VirtualOutputService: ObservableObject {
         guard VirtualOutputHAL.restorableOutputs(systemSounds: false).contains(uid) else {
             publish(error: .outputUnavailable); return
         }
+        if deactivationPending {
+            // A new choice can supply a now-available restoration target, but
+            // must settle the earlier teardown before opening another bridge.
+            previousOutput = uid
+            guard deactivate() else { return }
+        }
         let physical = VirtualOutputHAL.physicalDevices().contains(where: { $0.uid == uid })
         suspended = false
         let playback = VirtualOutputHAL.defaultUID()
@@ -132,7 +141,7 @@ final class VirtualOutputService: ObservableObject {
         if !physical || VirtualOutputHAL.hasHardwareVolume(uid) {
             let effects = VirtualOutputHAL.defaultUID(kAudioHardwarePropertyDefaultSystemOutputDevice)
             let followsPlayback = effects == virtualUID ? ownsVirtualOutput : effects == playback
-            deactivate()
+            guard deactivate() else { return }
             // An earlier queued choice may already have released the virtual
             // owner, so restoring on deactivation alone is insufficient.
             if VirtualOutputHAL.defaultUID() != uid, !VirtualOutputHAL.select(uid) {
@@ -157,7 +166,7 @@ final class VirtualOutputService: ObservableObject {
         updateAlert?.dismiss(with: .alertSecondButtonReturn); updateAlert = nil
         installerOpened = false
         requestedOutputUID = nil; _ = outputRequests.next()
-        queue.sync { deactivate() }
+        queue.sync { _ = deactivate() }
     }
     /// Main queue; one offer per app launch, never for an unused optional package.
     private func offerComponentUpdateIfNeeded(enabled: Bool, needsUpdate: Bool) {
@@ -200,7 +209,7 @@ final class VirtualOutputService: ObservableObject {
         return NSWorkspace.shared.open(installer)
     }
     /// Disable and restore playback before requesting root removal. Cancelling
-    /// authorization keeps the driver installed and the ordinary mixer usable.
+    /// authorization restores the prior enabled state if the driver is intact.
     func removeComponent(completion: ((Bool) -> Void)? = nil) {
         guard !isRemoving else { completion?(false); return }
         requestedOutputUID = nil; _ = outputRequests.next()
@@ -211,10 +220,22 @@ final class VirtualOutputService: ObservableObject {
             return
         }
         isRemoving = true
+        let wasEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.mixerSoftwareVolumeEnabled)
+        let installedBuild = VirtualOutputHAL.installedComponentBuild
+        acceptsOutputSelections = false
         UserDefaults.standard.set(false, forKey: DefaultsKey.mixerSoftwareVolumeEnabled)
         let command = "/bin/zsh '" + script.path.replacingOccurrences(of: "'", with: "'\\''") + "'"
         queue.async { [self] in
-            deactivate()
+            guard deactivate() else {
+                DispatchQueue.main.async {
+                    self.isRemoving = false
+                    self.acceptsOutputSelections = wasEnabled
+                    UserDefaults.standard.set(wasEnabled, forKey: DefaultsKey.mixerSoftwareVolumeEnabled)
+                    self.error = VirtualOutputStrings.localized(L10n.shared.language).message(.restoreFailed)
+                    completion?(false)
+                }
+                return
+            }
             DispatchQueue.main.async {
                 AdminShell.run(command, prompt: VirtualOutputStrings.localized(L10n.shared.language).removeTitle) { success in
                     DispatchQueue.main.async {
@@ -227,6 +248,12 @@ final class VirtualOutputService: ObservableObject {
                             UserDefaults.standard.removeObject(forKey: DefaultsKey.mixerSoftwareVolumes)
                             UserDefaults.standard.removeObject(forKey: DefaultsKey.mixerSoftwareMutedDecibels)
                             UserDefaults.standard.removeObject(forKey: DefaultsKey.softwareVolumePhysicalOutputUID)
+                        } else if wasEnabled, self.componentPresent, self.componentReady,
+                                  let installedBuild, installedBuild == VirtualOutputHAL.installedComponentBuild {
+                            // Cancellation and a failed, non-destructive uninstall
+                            // must not silently change the user's working setup.
+                            UserDefaults.standard.set(true, forKey: DefaultsKey.mixerSoftwareVolumeEnabled)
+                            self.sync(enabled: true)
                         }
                         completion?(removed)
                     }
@@ -236,6 +263,7 @@ final class VirtualOutputService: ObservableObject {
     }
     private func publish(error issue: VirtualOutputSupport.Issue? = nil, refreshApps: Bool = true) {
         let active = bridge != nil, uid = bridge?.physicalUID
+        let issue = deactivationPending ? .restoreFailed : issue
         DispatchQueue.main.async {
             self.isActive = active
             self.isStarting = false
@@ -306,14 +334,11 @@ final class VirtualOutputService: ObservableObject {
                !VirtualOutputHAL.select(virtualUID, selector: kAudioHardwarePropertyDefaultSystemOutputDevice) {
                 throw VirtualOutputBridge.Failure("Could not route system sound effects")
             }
+            deactivationPending = false
             UserDefaults.standard.set(physicalUID, forKey: DefaultsKey.softwareVolumePhysicalOutputUID)
             lastCycles = next.progress.cycles
             lastProgress = ProcessInfo.processInfo.systemUptime
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + 1, repeating: 1)
-            timer.setEventHandler { [weak self] in self?.heartbeat() }
-            self.timer = timer
-            timer.resume()
+            startHeartbeat()
             publish()
         } catch {
             let message = (error as? VirtualOutputBridge.Failure)?.errorDescription ?? "Unexpected output setup failure"
@@ -323,12 +348,13 @@ final class VirtualOutputService: ObservableObject {
         }
     }
     private func heartbeat() {
+        if deactivationPending { deactivate(); return }
         guard let bridge, let virtual else { return }
         let now = ProcessInfo.processInfo.systemUptime, cycles = bridge.progress.cycles
         guard bridge.configurationIsCurrent() else {
             // The next sync either rebuilds for a changed format or restores
             // a remaining physical output after a disconnection.
-            DispatchQueue.main.async { self.sync(enabled: true) }
+            DispatchQueue.main.async { self.sync(enabled: self.acceptsOutputSelections) }
             return
         }
         rememberLevel()
@@ -347,6 +373,14 @@ final class VirtualOutputService: ObservableObject {
             deactivate(); suspended = true
             publish(error: .stopped)
         }
+    }
+    private func startHeartbeat() {
+        guard timer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 1, repeating: 1)
+        timer.setEventHandler { [weak self] in self?.heartbeat() }
+        self.timer = timer
+        timer.resume()
     }
     private func rememberLevel() {
         guard ownsVirtualOutput, let virtual, let uid = bridge?.physicalUID,
@@ -399,21 +433,37 @@ final class VirtualOutputService: ObservableObject {
         perceptualVolume = requested
         volumeCurveVerified = true
     }
-    private func deactivate() {
+    @discardableResult private func deactivate() -> Bool {
         rememberLevel()
-        timer?.cancel(); timer = nil
         let physicals = VirtualOutputHAL.physicalDevices().map(\.uid)
-        if let restore = VirtualOutputSupport.restoreUID(current: VirtualOutputHAL.defaultUID(), virtual: virtualUID,
-                                                        previous: previousOutput, available: VirtualOutputHAL.restorableOutputs(systemSounds: false),
-                                                        fallback: physicals, owned: ownsVirtualOutput) {
-            _ = VirtualOutputHAL.select(restore)
+        func restore(_ selector: AudioObjectPropertySelector, systemSounds: Bool) -> Bool {
+            guard let current = VirtualOutputHAL.defaultUID(selector) else { return false }
+            guard current == virtualUID else { return true } // Preserve external/manual choices.
+            let available = VirtualOutputHAL.restorableOutputs(systemSounds: systemSounds)
+            guard let target = VirtualOutputSupport.restoreUID(current: current, virtual: virtualUID,
+                previous: previousOutput, available: available, fallback: physicals.filter(available.contains)),
+                VirtualOutputHAL.select(target, selector: selector) else { return false }
+            return VirtualOutputHAL.defaultUID(selector) == target
         }
-        let effectsOutputs = VirtualOutputHAL.restorableOutputs(systemSounds: true)
-        if let restore = VirtualOutputSupport.restoreUID(current: VirtualOutputHAL.defaultUID(kAudioHardwarePropertyDefaultSystemOutputDevice),
-                                                        virtual: virtualUID, previous: previousOutput, available: effectsOutputs,
-                                                        fallback: physicals.filter(effectsOutputs.contains), owned: ownsVirtualOutput) {
-            _ = VirtualOutputHAL.select(restore, selector: kAudioHardwarePropertyDefaultSystemOutputDevice)
+        if ownsVirtualOutput {
+            // Try both even if one fails; retain the bridge until neither default
+            // needs it. A successful setter alone does not confirm HAL switched.
+            let playback = restore(kAudioHardwarePropertyDefaultOutputDevice, systemSounds: false)
+            let effects = restore(kAudioHardwarePropertyDefaultSystemOutputDevice, systemSounds: true)
+            guard playback, effects,
+                  let current = VirtualOutputHAL.defaultUID(), current != virtualUID,
+                  let alerts = VirtualOutputHAL.defaultUID(kAudioHardwarePropertyDefaultSystemOutputDevice), alerts != virtualUID else {
+                deactivationPending = true
+                if let virtual {
+                    _ = VirtualOutputHAL.write(virtual, VirtualOutputSupport.ownerSelector, value: kCFBooleanTrue!)
+                }
+                startHeartbeat()
+                publish(error: .restoreFailed, refreshApps: false)
+                return false
+            }
         }
+        deactivationPending = false
+        timer?.cancel(); timer = nil
         bridge?.stop(); bridge = nil
         if ownsVirtualOutput, let virtual {
             _ = VirtualOutputHAL.write(virtual, VirtualOutputSupport.ownerSelector, value: kCFBooleanFalse!)
@@ -422,5 +472,6 @@ final class VirtualOutputService: ObservableObject {
         virtual = nil
         previousOutput = nil
         publish()
+        return true
     }
 }

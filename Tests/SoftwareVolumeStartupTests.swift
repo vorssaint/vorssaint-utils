@@ -82,6 +82,7 @@ enum SoftwareVolumeStartupTests {
         var virtualUID = VirtualOutputSupport.deviceUID
         var bridge: Bridge?
         var ownsVirtualOutput = true, suspended = false, isStarting = false, perceptualVolume = false, volumeCurveVerified = false
+        var deactivationPending = false
         var error: VirtualOutputSupport.Issue?
         var queue = DispatchQueue(label: "com.vorssaint.tests.startup-controls")
         var timer: Timers.Timer?
@@ -93,7 +94,8 @@ enum SoftwareVolumeStartupTests {
             self.error = error
             if refreshApps { refreshRequests += 1 }
         }
-        func deactivate() { bridge?.stop(); bridge = nil; ownsVirtualOutput = false; deactivated = true }
+        @discardableResult func deactivate() -> Bool { bridge?.stop(); bridge = nil; ownsVirtualOutput = false; deactivated = true; return true }
+        func startHeartbeat() { timer = Timers.Timer() }
     }
 
     static func run(_ suite: TestSuite) {
@@ -123,6 +125,11 @@ enum SoftwareVolumeStartupTests {
             return host
         }
         _ = replace(saved: nil)
+        let pendingRecovery = replace(saved: 0.5)
+        pendingRecovery.deactivationPending = true
+        pendingRecovery.replaceBridge(physicalUID: "destination")
+        suite.expect(!pendingRecovery.deactivationPending && pendingRecovery.bridge?.physicalUID == "destination",
+                     "a successfully replaced enabled session supersedes pending teardown instead of losing its new bridge on the next heartbeat")
         suite.expect(HAL.playback == VirtualOutputSupport.deviceUID && HAL.effects == HAL.playback,
                      "effects following physical playback enter the virtual master with it")
         let split = replace(saved: nil) { HAL.effects = "alerts" }

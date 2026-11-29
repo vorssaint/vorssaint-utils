@@ -9,6 +9,7 @@ codesign -s - --identifier com.vorssaint.utils.pcm-tests build/software-volume-d
 xcrun swiftc Sources/Vorssaint/Services/QuickTools/MicMuteSupport.swift Sources/Vorssaint/Services/Audio/VirtualOutputSupport.swift Tests/SoftwareVolume/BridgeTests.swift -o build/software-volume-bridge-tests
 ./build/software-volume-bridge-tests
 python3 Tests/SoftwareVolume/UninstallTests.py
+python3 Tests/SoftwareVolume/PackagingTests.py
 
 for test in PCM Playback Multichannel; do
     xcrun clang -std=gnu11 -O2 "Tests/SoftwareVolume${test}Tests.c" -framework CoreAudio -o "build/software-volume-${test:l}-tests"

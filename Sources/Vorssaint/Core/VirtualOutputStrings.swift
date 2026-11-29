@@ -51,6 +51,7 @@ struct VirtualOutputStrings {
     let updateTitle: String
     let updateBody: String
     private let curveFailure: String
+    private let restoreFailure: String
     private let details: Details
     var installTitle: String { details.installTitle }
     var installBody: String { details.installBody }
@@ -68,6 +69,7 @@ struct VirtualOutputStrings {
         case .installerMissing: return details.installerMissing
         case .removalFailed: return details.removalFailed
         case .curveFailed: return curveFailure
+        case .restoreFailed: return restoreFailure
         }
     }
     private init(language: AppLanguage, title: String, caption: String, install: String) {
@@ -75,6 +77,26 @@ struct VirtualOutputStrings {
         (self.update, self.updateTitle, self.updateBody) = Self.updateText(language)
         self.details = Self.extra(language)
         self.curveFailure = Self.perceptualVolume(language).error
+        self.restoreFailure = Self.restoreText(language)
+    }
+    private static func restoreText(_ language: AppLanguage) -> String {
+        switch language {
+        case .enUS: return "Could not restore the audio outputs. Recovery remains active; select another output or try again."
+        case .ptBR: return "Não foi possível restaurar as saídas de áudio. A recuperação continua ativa; selecione outra saída ou tente novamente."
+        case .tr: return "Ses çıkışları geri yüklenemedi. Kurtarma etkin kalıyor; başka bir çıkış seçin veya yeniden deneyin."
+        case .ru: return "Не удалось восстановить аудиовыходы. Восстановление остаётся активным; выберите другой выход или повторите попытку."
+        case .es: return "No se pudieron restaurar las salidas de audio. La recuperación sigue activa; selecciona otra salida o inténtalo de nuevo."
+        case .sk: return "Zvukové výstupy sa nepodarilo obnoviť. Obnova zostáva aktívna; vyberte iný výstup alebo to skúste znova."
+        case .de: return "Die Audioausgänge konnten nicht wiederhergestellt werden. Die Wiederherstellung bleibt aktiv; wählen Sie einen anderen Ausgang oder versuchen Sie es erneut."
+        case .fr: return "Impossible de rétablir les sorties audio. La récupération reste active ; sélectionnez une autre sortie ou réessayez."
+        case .it: return "Impossibile ripristinare le uscite audio. Il recupero rimane attivo; seleziona un’altra uscita o riprova."
+        case .ja: return "オーディオ出力を復元できませんでした。復旧処理は継続しています。別の出力を選択するか、もう一度お試しください。"
+        case .ko: return "오디오 출력을 복원하지 못했습니다. 복구는 계속 활성화되어 있습니다. 다른 출력을 선택하거나 다시 시도하세요."
+        case .uk: return "Не вдалося відновити аудіовиходи. Відновлення залишається активним; виберіть інший вихід або спробуйте ще раз."
+        case .zhHans: return "无法恢复音频输出。恢复仍在进行；请选择其他输出或重试。"
+        case .zhTW: return "無法恢復音訊輸出。恢復仍在進行；請選擇其他輸出或重試。"
+        case .zhHK: return "無法還原音訊輸出。還原仍在進行；請選擇其他輸出或重試。"
+        }
     }
     static func localized(_ language: AppLanguage) -> Self {
         switch language {

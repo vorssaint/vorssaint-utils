@@ -87,9 +87,9 @@ enum MixerUniversalRoutingContract {
         static var current = VirtualOutputSupport.deviceUID
         static var nativeSelections: [String] = []
         static var systemCurrent = "alerts"
-        static func physicalDevices() -> [(uid: String, id: AudioObjectID)] { [("fixed",1),("nativeA",2),("nativeB",3)] }
+        static func physicalDevices() -> [(uid: String, id: AudioObjectID)] { [("fixed",1),("nativeA",2),("nativeB",3),("fixedB",4)] }
         static func hasHardwareVolume(_ uid: String) -> Bool { uid.hasPrefix("native") }
-        static func restorableOutputs(systemSounds: Bool) -> [String] { ["fixed", "nativeA", "nativeB", "externalVirtual"] }
+        static func restorableOutputs(systemSounds: Bool) -> [String] { ["fixed", "nativeA", "nativeB", "fixedB", "externalVirtual"] }
         static func componentDevice() -> AudioObjectID? { 99 }
         static func uid(_ device: AudioObjectID) -> String? { VirtualOutputSupport.deviceUID }
         static func defaultUID(_ selector: AudioObjectPropertySelector = kAudioHardwarePropertyDefaultOutputDevice) -> String? { selector == kAudioHardwarePropertyDefaultSystemOutputDevice ? systemCurrent : current }
@@ -163,6 +163,9 @@ enum MixerUniversalRoutingContract {
         struct Bridge { let physicalUID: String }
         var queue = DeferredQueue()
         var isActive = true, isStarting = false, isRemoving = false, suspended = false
+        var deactivationPending = false
+        var deactivationSucceeds = true
+        var replacements = 0
         var acceptsOutputSelections = true
         var installerOpened = false
         var updateAlert: UpdateAlert?
@@ -175,11 +178,15 @@ enum MixerUniversalRoutingContract {
         var virtualUID = VirtualOutputSupport.deviceUID
         var bridge: Bridge? = Bridge(physicalUID: "fixed")
         var errors: [VirtualOutputSupport.Issue] = []
-        func deactivate() {
+        @discardableResult func deactivate() -> Bool {
+            guard deactivationSucceeds else { return false }
             if virtual != nil, SelectionHAL.current == virtualUID { SelectionHAL.current = previousOutput ?? "nativeA" }
             virtual = nil; bridge = nil; physicalOutputUID = nil; isActive = false
+            deactivationPending = false
+            return true
         }
         func replaceBridge(physicalUID: String) {
+            replacements += 1
             guard virtual != nil else { return }
             self.physicalOutputUID = physicalUID; bridge = Bridge(physicalUID: physicalUID)
             SelectionHAL.current = virtualUID; isActive = true
@@ -607,6 +614,20 @@ enum MixerUniversalRoutingContract {
         coalesced.queue.flush(); SelectionQueues.main.flush()
         suite.expect(SelectionHAL.nativeSelections.isEmpty && SelectionHAL.current == VirtualOutputSupport.deviceUID,
                      "superseded queued output choices do not reconfigure hardware or interrupt audio")
+
+        let reselected = SelectionSession()
+        reselected.deactivationPending = true
+        _ = reselected.selectOutput("fixed")
+        reselected.queue.flush(); SelectionQueues.main.flush()
+        suite.expect(!reselected.deactivationPending && reselected.bridge?.physicalUID == "fixed",
+                     "an explicit reselection settles pending teardown before preparing fallback again")
+        let pendingSwitch = SelectionSession()
+        pendingSwitch.deactivationPending = true
+        pendingSwitch.deactivationSucceeds = false
+        _ = pendingSwitch.selectOutput("fixedB")
+        pendingSwitch.queue.flush(); SelectionQueues.main.flush()
+        suite.expect(pendingSwitch.bridge?.physicalUID == "fixed" && pendingSwitch.replacements == 0 && pendingSwitch.deactivationPending,
+                     "a new fixed-output request cannot build a replacement while an earlier teardown still cannot restore its defaults")
 
         SelectionHAL.current = VirtualOutputSupport.deviceUID
         SelectionHAL.nativeSelections = []

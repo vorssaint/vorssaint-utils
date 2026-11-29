@@ -63,6 +63,7 @@ struct MetricsTests {
                 SoundOutputSwitchContract.run(suite)
                 MixerUniversalRoutingContract.run(suite)
                 SoftwareVolumeStartupTests.run(suite)
+                SoftwareVolumeRecoveryTests.run(suite)
                 SoftwareVolumeBridgeLifecycleTests.run(suite)
                 AirPlayRingBufferContract.run(suite)
                 AirPlayRouteContract.run(suite)

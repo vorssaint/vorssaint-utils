@@ -98,7 +98,7 @@ enum VirtualOutputSupport {
         if !requested { return .disable }
         return componentReady ? .enable : .install
     }
-    enum Issue { case outputUnavailable, setupFailed, privacyUnverified, inUse, stopped, installerMissing, removalFailed, curveFailed }
+    enum Issue { case outputUnavailable, setupFailed, privacyUnverified, inUse, stopped, installerMissing, removalFailed, curveFailed, restoreFailed }
 
     enum InputSource { case physicalOutput(streams: Int), processTap(physicalStreams: Int) }
     static func inputMask(streamCount: Int, source: InputSource) -> [UInt32]? {

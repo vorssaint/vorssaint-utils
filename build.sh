@@ -761,8 +761,9 @@ cp Resources/com.vorssaint.utils.fan-control.plist \
 cp Resources/Info.plist "$STAGE/Contents/Info.plist"
 cp CHANGELOG.md "$STAGE/Contents/Resources/CHANGELOG.md"
 # Bundle the optional installer; opening the mixer never executes it.
-./Tools/build-software-volume-driver.sh
-./Tools/package-software-volume-driver.sh
+DEVID="$(developer_id_identity)"
+VORSSAINT_DRIVER_SIGN_IDENTITY="${VORSSAINT_DRIVER_SIGN_IDENTITY:-$DEVID}" ./Tools/build-software-volume-driver.sh
+VORSSAINT_APP_SIGN_IDENTITY="$DEVID" ./Tools/package-software-volume-driver.sh
 cp build/VorssaintAudio.pkg "$STAGE/Contents/Resources/"
 SOFTWARE_VOLUME_DRIVER_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Sources/SoftwareVolumeDriver/Info.plist)"
 [[ "$SOFTWARE_VOLUME_DRIVER_BUILD" == <-> ]] || { echo "Invalid audio driver build" >&2; exit 1; }
@@ -832,7 +833,7 @@ xattr -c -r "$STAGE" 2>/dev/null || true
 #      as a fallback so contributors without a Developer ID still get a constant
 #      designated requirement across their local builds.
 #   3. Ad-hoc — fresh clone with no identity at all.
-DEVID="$(developer_id_identity)"
+# DEVID was pinned before building and checking the bundled audio component.
 codesign_app() {
     local target="$1"
     if [[ -n "$DEVID" ]]; then
