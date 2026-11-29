@@ -14,6 +14,8 @@ struct ShortcutsSettings: View {
     @AppStorage(DefaultsKey.keyboardBrightnessShortcutsEnabled) private var keyboardBrightnessShortcutsEnabled = false
     @AppStorage(DefaultsKey.keepAwakeShortcut) private var keepAwakeShortcut = GlobalShortcut.keepAwakeDefault.storageValue
     @AppStorage(DefaultsKey.snippetLibraryShortcut) private var snippetLibraryShortcut = GlobalShortcut.snippetLibraryDefault.storageValue
+    @AppStorage(DefaultsKey.instantSpacesCycleEnabled) private var cycleEnabled = false
+    @AppStorage(DefaultsKey.instantSpacesCycleCustom) private var cycleCustom = false
     /// Keyed by group too: brightness has a row in two groups, and each opens on its own.
     @State private var expandedFeatures: [FeatureGroup: Set<AppFeature>] = [.tools: [.screenshot]]
     @State private var showsAppShortcuts = false
@@ -221,7 +223,7 @@ struct ShortcutsSettings: View {
                          reservesClearButtonSpace: Bool = false) -> some View {
         let title = role.title(l10n.s)
         let featureTitle = role.feature.hubTitle(l10n.s, hub: hub)
-        let active = hasAssignedShortcut(role) && role.requiredEnableKeys.allSatisfy {
+        let active = role == .instantSpacesCycle ? cycleEnabled : hasAssignedShortcut(role) && role.requiredEnableKeys.allSatisfy {
             UserDefaults.standard.bool(forKey: $0)
         }
         return ShortcutPreferenceRow(
@@ -237,11 +239,17 @@ struct ShortcutsSettings: View {
             superKeyModifiers: superKey.modifiers,
             includeInactiveConflicts: true,
             reservesClearButtonSpace: reservesClearButtonSpace,
+            functionKeySelected: role == .instantSpacesCycle && !cycleCustom,
+            captureFunctionKeyAction: role == .instantSpacesCycle ? {
+                cycleCustom = false
+                FeatureRuntime.shared.sync(role.availabilityFeatures)
+            } : nil,
             additionalConflict: { shortcut in
                 guard AppFeature.windowLayout.isAvailable else { return nil }
                 return WindowLayoutService.shared.shortcutConflictTitle(shortcut, excluding: nil)
             },
             onChange: {
+                if role == .instantSpacesCycle { cycleCustom = true }
                 FeatureRuntime.shared.sync(role.availabilityFeatures)
             }
         )
@@ -261,6 +269,7 @@ struct ShortcutsSettings: View {
 
     private func featureHasActiveShortcut(_ feature: AppFeature,
                                           roles: [GlobalShortcutRole]) -> Bool {
+        if feature == .instantSpaces, cycleEnabled { return true }
         if feature == .windowLayout,
            UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutShortcutsEnabled),
            WindowLayoutAction.shortcutActions.contains(where: { $0.savedShortcut != nil }) {

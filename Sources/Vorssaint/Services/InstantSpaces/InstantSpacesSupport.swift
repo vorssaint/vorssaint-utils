@@ -41,28 +41,7 @@ enum InstantSpacesSupport {
         return spaces[(index + 1) % spaces.count]
     }
 
-    /// A bare Fn tap is committed on release. A chord or repeated flags event
-    /// must never turn Fn-arrow navigation into a Space switch.
-    struct FnPress {
-        private(set) var isDown = false
-        private var chorded = false
-
-        mutating func begin(flags: CGEventFlags) {
-            guard !isDown else { return }
-            isDown = true
-            chorded = !GlobalShortcutModifiers(cgFlags: flags).isEmpty
-        }
-
-        mutating func markChorded() {
-            if isDown { chorded = true }
-        }
-
-        mutating func finish() -> Bool {
-            let bare = isDown && !chorded
-            self = FnPress()
-            return bare
-        }
-    }
+    typealias FnPress = BareFunctionKeyPress
 
     /// One intent per direction, with enough return travel to distinguish a
     /// deliberate reversal from fingers settling at the end of a swipe.

@@ -13,8 +13,8 @@ Desktop numbers omit fullscreen Spaces; adjacent navigation includes them.
 Numbered shortcuts targeting another display retain native macOS handling.
 
 Space cycling advances through Spaces on the display under the pointer, including
-fullscreen Spaces, and wraps from the last Space to the first. Choose Fn or turn
-on “Use a custom shortcut” and record a combination with the standard recorder.
+fullscreen Spaces, and wraps from the last Space to the first. Click the shortcut field and tap and release Fn, or record a combination with
+the standard recorder. The field displays Fn when bare-Fn cycling is selected.
 The custom shortcut participates in Vorssaint's conflict checks. Cycling works
 independently of the system-keyboard and trackpad controls.
 

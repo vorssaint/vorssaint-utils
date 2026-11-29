@@ -1233,3 +1233,26 @@ struct ModifierShortcutRecording {
         return nil
     }
 }
+
+/// A bare Fn tap is committed on release. A chord or repeated flags event
+/// must never turn Fn-arrow navigation into a Space switch.
+struct BareFunctionKeyPress {
+    private(set) var isDown = false
+    private var chorded = false
+
+    mutating func begin(flags: CGEventFlags) {
+        guard !isDown else { return }
+        isDown = true
+        chorded = !GlobalShortcutModifiers(cgFlags: flags).isEmpty
+    }
+
+    mutating func markChorded() {
+        if isDown { chorded = true }
+    }
+
+    mutating func finish() -> Bool {
+        let bare = isDown && !chorded
+        self = BareFunctionKeyPress()
+        return bare
+    }
+}

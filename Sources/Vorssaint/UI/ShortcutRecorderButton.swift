@@ -28,6 +28,8 @@ struct ShortcutRecorderButton: NSViewRepresentable {
     var captureWithFlagsAction: ((GlobalShortcut, CGEventFlags) -> Void)? = nil
     /// Only hold-trigger fields opt into recording a chord without a key.
     var captureModifiersAction: ((GlobalShortcutModifiers) -> Void)? = nil
+    /// Only fields with a bare-Fn action opt in; ordinary shortcut fields keep their rules.
+    var captureFunctionKeyAction: (() -> Void)? = nil
     let invalidAction: () -> Void
     let captureAction: (GlobalShortcut) -> Void
 
@@ -81,6 +83,7 @@ struct ShortcutRecorderButton: NSViewRepresentable {
         button.recordingChanged = recordingChanged
         button.captureWithFlagsAction = captureWithFlagsAction
         button.captureModifiersAction = captureModifiersAction
+        button.captureFunctionKeyAction = captureFunctionKeyAction
         button.invalidAction = invalidAction
         button.captureAction = captureAction
         button.isEnabled = isEnabled
@@ -98,6 +101,8 @@ final class RecorderButton: NSButton {
     var recordingChanged: ((Bool) -> Void)?
     var captureWithFlagsAction: ((GlobalShortcut, CGEventFlags) -> Void)?
     var captureModifiersAction: ((GlobalShortcutModifiers) -> Void)?
+    var captureFunctionKeyAction: (() -> Void)?
+    private var functionKeyPress = BareFunctionKeyPress()
     private var modifierRecording = ModifierShortcutRecording()
     var invalidAction: (() -> Void)?
     var captureAction: ((GlobalShortcut) -> Void)?
@@ -139,12 +144,15 @@ final class RecorderButton: NSButton {
         isRecording = true
         awaitingKeyForHeldModifiers = false
         modifierRecording = ModifierShortcutRecording()
+        functionKeyPress = BareFunctionKeyPress()
         ShortcutCapture.begin()
         // The tap keeps the typed combination to the field: without it, a
         // combination the system or another app answers to performs that
         // action while being recorded. When the tap cannot exist (no
         // Accessibility), the view events below still record as before.
-        ShortcutRecordingTap.begin { [weak self] keyCode, modifiers, flags in
+        ShortcutRecordingTap.begin(functionKeyHandler: captureFunctionKeyAction == nil ? nil : { [weak self] type, event in
+            self?.handleFunctionKeyEvent(type: type, event: event) ?? false
+        }) { [weak self] keyCode, modifiers, flags in
             guard let self, self.isRecording else { return }
             self.handleRecordingKey(keyCode: keyCode, modifiers: modifiers, flags: flags)
         }
@@ -195,6 +203,7 @@ final class RecorderButton: NSButton {
             super.flagsChanged(with: event)
             return
         }
+        if let cgEvent = event.cgEvent, handleFunctionKeyEvent(type: .flagsChanged, event: cgEvent) { return }
         let modifiers = GlobalShortcutModifiers(eventFlags: event.modifierFlags)
         if let captureModifiersAction {
             let unsupported = event.modifierFlags.contains(.function)
@@ -221,6 +230,21 @@ final class RecorderButton: NSButton {
         }
     }
 
+    private func handleFunctionKeyEvent(type: CGEventType, event: CGEvent) -> Bool {
+        guard isRecording, let captureFunctionKeyAction else { return false }
+        if type == .flagsChanged, event.getIntegerValueField(.keyboardEventKeycode) == 63 {
+            if event.flags.contains(.maskSecondaryFn) {
+                functionKeyPress.begin(flags: event.flags)
+            } else if functionKeyPress.finish() {
+                stopRecording()
+                captureFunctionKeyAction()
+            }
+            return true
+        }
+        functionKeyPress.markChorded()
+        return false
+    }
+
     override func resignFirstResponder() -> Bool {
         stopRecording()
         return super.resignFirstResponder()
@@ -243,6 +267,7 @@ final class RecorderButton: NSButton {
                                     flags: CGEventFlags) {
         // A key arrived, so the modifiers being held did produce something.
         awaitingKeyForHeldModifiers = false
+        functionKeyPress.markChorded()
         modifierRecording.keyPressed()
 
         if keyCode == Int64(kVK_Escape), !modifiers.hasPrimaryModifier {
@@ -318,6 +343,8 @@ struct ShortcutPreferenceRow: View {
     private let superKeyModifiers: GlobalShortcutModifiers
     private let includeInactiveConflicts: Bool
     private let reservesClearButtonSpace: Bool
+    private let functionKeySelected: Bool
+    private let captureFunctionKeyAction: (() -> Void)?
     private let onChange: () -> Void
     private let additionalConflict: (GlobalShortcut) -> String?
     @AppStorage private var rawValue: String
@@ -336,8 +363,12 @@ struct ShortcutPreferenceRow: View {
          superKeyModifiers: GlobalShortcutModifiers = .validMask,
          includeInactiveConflicts: Bool = false,
          reservesClearButtonSpace: Bool = false,
+         functionKeySelected: Bool = false,
+         captureFunctionKeyAction: (() -> Void)? = nil,
          additionalConflict: @escaping (GlobalShortcut) -> String? = { _ in nil },
          onChange: @escaping () -> Void) {
+        self.functionKeySelected = functionKeySelected
+        self.captureFunctionKeyAction = captureFunctionKeyAction
         self.role = role
         self.isEnabled = isEnabled
         self.label = label
@@ -368,7 +399,7 @@ struct ShortcutPreferenceRow: View {
                         ShortcutRecorderButton(shortcut: pendingTakeOver ?? shortcut,
                                                isEnabled: isEnabled,
                                                waitingTitle: l10n.s.shortcutPressKeys,
-                                               emptyTitle: role.supportsClearing && assignedShortcut == nil
+                                               emptyTitle: functionKeySelected ? "Fn" : role.supportsClearing && assignedShortcut == nil
                                                    && pendingTakeOver == nil ? l10n.s.shortcutNone : nil,
                                                clearAction: role.supportsClearing ? clear : nil,
                                                notCapturedAction: { errorText = l10n.s.shortcutNotCaptured },
@@ -379,6 +410,7 @@ struct ShortcutPreferenceRow: View {
                                                        pendingTakeOver = nil
                                                    }
                                                },
+                                               captureFunctionKeyAction: captureFunctionKeyAction,
                                                invalidAction: {
                                                    errorText = l10n.s.shortcutInvalid
                                                },
@@ -403,7 +435,7 @@ struct ShortcutPreferenceRow: View {
                                 .accessibilityHidden(true)
                         }
                         Button(l10n.s.shortcutReset, action: reset)
-                        .disabled(!isEnabled || (assignedShortcut == role.defaultShortcut))
+                        .disabled(!isEnabled || (!functionKeySelected && assignedShortcut == role.defaultShortcut))
                     }
                     if let alternative = superKeyAlternative {
                         Text(String(format: FeatureStrings.shortcuts(l10n.language)

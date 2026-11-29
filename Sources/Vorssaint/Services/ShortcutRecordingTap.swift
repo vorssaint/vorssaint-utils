@@ -22,6 +22,7 @@ enum ShortcutRecordingTap {
     private static var tap: CFMachPort?
     private static var runLoopSource: CFRunLoopSource?
     private static var handler: ((Int64, GlobalShortcutModifiers, CGEventFlags) -> Void)?
+    private static var functionKeyHandler: ((CGEventType, CGEvent) -> Bool)?
     /// The key most recently pressed while recording and possibly still down.
     private static var heldKeyCode: Int64?
     /// Set when recording ends with a key still down: its autorepeats and
@@ -40,7 +41,8 @@ enum ShortcutRecordingTap {
     /// handler. Returns false when the tap cannot exist (no Accessibility),
     /// in which case the caller keeps its ordinary event path.
     @discardableResult
-    static func begin(_ newHandler: @escaping (Int64, GlobalShortcutModifiers, CGEventFlags) -> Void) -> Bool {
+    static func begin(functionKeyHandler newFunctionKeyHandler: ((CGEventType, CGEvent) -> Bool)? = nil,
+                      _ newHandler: @escaping (Int64, GlobalShortcutModifiers, CGEventFlags) -> Void) -> Bool {
         drainWatchdog?.cancel()
         drainWatchdog = nil
         drainingKeyCode = nil
@@ -60,6 +62,8 @@ enum ShortcutRecordingTap {
             guard AXIsProcessTrusted() else { return false }
             let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue)
                 | (CGEventMask(1) << CGEventType.keyUp.rawValue)
+                | (CGEventMask(1) << CGEventType.flagsChanged.rawValue)
+                | (CGEventMask(1) << 14)
             guard let created = CGEvent.tapCreate(
                 tap: .cghidEventTap,
                 place: .headInsertEventTap,
@@ -76,6 +80,7 @@ enum ShortcutRecordingTap {
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
             CGEvent.tapEnable(tap: created, enable: true)
         }
+        functionKeyHandler = newFunctionKeyHandler
         handler = newHandler
         return true
     }
@@ -83,6 +88,7 @@ enum ShortcutRecordingTap {
     /// Safe to call twice and when begin failed. When the recorded key is
     /// still down, the tap lingers just long enough to swallow its release.
     static func end() {
+        functionKeyHandler = nil
         handler = nil
         guard tap != nil else { return }
         if let heldKeyCode {
@@ -109,6 +115,7 @@ enum ShortcutRecordingTap {
         drainWatchdog = nil
         drainingKeyCode = nil
         heldKeyCode = nil
+        functionKeyHandler = nil
         handler = nil
         resetSuperKey()
         if let tap {
@@ -137,6 +144,8 @@ enum ShortcutRecordingTap {
             }
             return Unmanaged.passUnretained(event)
         }
+        if functionKeyHandler?(type, event) == true { return nil }
+        guard type == .keyDown || type == .keyUp else { return Unmanaged.passUnretained(event) }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         if let handler {

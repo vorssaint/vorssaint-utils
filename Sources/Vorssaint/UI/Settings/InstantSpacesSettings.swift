@@ -32,14 +32,18 @@ struct InstantSpacesSettings: View {
             Section(strings.cycle) {
                 Toggle(strings.cycle, isOn: $cycle)
                 if cycle {
-                    Toggle(strings.cycleCustom, isOn: $cycleCustom)
-                    if cycleCustom {
-                        ShortcutPreferenceRow(role: .instantSpacesCycle, isEnabled: cycle,
-                                              label: strings.cycle, includeInactiveConflicts: true,
-                                              additionalConflict: { shortcut in
-                            guard AppFeature.windowLayout.isAvailable else { return nil }
-                            return WindowLayoutService.shared.shortcutConflictTitle(shortcut, excluding: nil)
-                        }) { service.syncWithPreferences() }
+                    ShortcutPreferenceRow(role: .instantSpacesCycle, isEnabled: cycle,
+                                          label: strings.cycle, includeInactiveConflicts: true,
+                                          functionKeySelected: !cycleCustom,
+                                          captureFunctionKeyAction: {
+                        cycleCustom = false
+                        service.syncWithPreferences()
+                    }, additionalConflict: { shortcut in
+                        guard AppFeature.windowLayout.isAvailable else { return nil }
+                        return WindowLayoutService.shared.shortcutConflictTitle(shortcut, excluding: nil)
+                    }) {
+                        cycleCustom = true
+                        service.syncWithPreferences()
                     }
                     Text(strings.cycleCaption)
                         .font(.caption)

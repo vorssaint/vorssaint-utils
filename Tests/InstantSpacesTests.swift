@@ -233,7 +233,7 @@ enum InstantSpacesTests {
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.instantSpaces(language)
             suite.expect([strings.title, strings.description, strings.keyboard, strings.keyboardCaption,
-                          strings.trackpad, strings.trackpadCaption, strings.cycle, strings.cycleCustom,
+                          strings.trackpad, strings.trackpadCaption, strings.cycle,
                           strings.cycleCaption, strings.compatibility, strings.unavailable]
                 .allSatisfy { !$0.isEmpty }, "Instant Spaces covers every field in \(language)")
         }
