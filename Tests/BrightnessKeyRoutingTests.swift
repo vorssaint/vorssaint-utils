@@ -92,6 +92,7 @@ enum BrightnessKeyRoutingTests {
         var functionKeySystemTarget: UInt32? = 1
         var overlayReplacesNativeOSD = false
         var brightnessOSDSupported = true
+        var keyRoutingRunning = true
         let stateLock = NSLock()
         let keyThreadLock = NSLock()
         let displays = [Display(id: 1, isBuiltIn: true, brightness: 0.5),
