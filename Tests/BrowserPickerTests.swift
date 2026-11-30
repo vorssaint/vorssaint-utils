@@ -108,8 +108,8 @@ enum BrowserPickerTests {
                 && matched("https://EXAMPLE.com/wiki/x", [patternRule("Example.COM/wiki/*")]) == work,
             "a wildcard's path keeps its case like a site rule's path, its host does not")
         suite.expect(matched("https://example.com/a?utm_source=x", [patternRule("example.com/a")]) == work
-                && matched("https://example.com/a?tab=2", [patternRule("example.com/a?tab=*")]) == work
-                && matched("https://example.com/a?tab=2", [patternRule("example.com/a?id=*")]) == nil,
+                && matched("https://example.com/a?tab=2", [patternRule("example.com/a\\?tab=*")]) == work
+                && matched("https://example.com/a?tab=2", [patternRule("example.com/a\\?id=*")]) == nil,
             "a path part ignores the query unless it names one")
         suite.expect(matched("https://example.com:8443/", [patternRule("example.com:8443")]) == work
                 && matched("https://example.com/", [patternRule("example.com:8443")]) == nil
@@ -118,6 +118,14 @@ enum BrowserPickerTests {
         suite.expect(matched("https://example.com/", [patternRule("example.?om")]) == work
                 && matched("https://exampleXcom/", [patternRule("example.com")]) == nil,
             "? stands for one character and a dot is literal")
+        suite.expect(matched("https://example.com/page", [patternRule("example.com/p?ge")]) == work
+                && matched("https://example.com/page?ref=mail", [patternRule("example.com/p?ge")]) == work
+                && matched("https://example.com/page?ref=mail", [patternRule("example.com/p\\?ge")]) == nil,
+            "a ? in the path is a wildcard and \\? starts a literal query pattern")
+        suite.expect(matched("https://example.com/a", [patternRule("example.com/a\\?tab=*")]) == nil
+                && matched("https://example.com/ab?tab=2", [patternRule("example.com/a\\?tab=*")]) == nil
+                && matched("https://example.com/a#top", [patternRule("example.com/a#to?")]) == work,
+            "a query or fragment pattern is matched against its own part of the link")
 
         let figma = #"^https://([a-z0-9-]+\.)?figma\.com/(file|design)/"#
         suite.expect(matched("https://www.figma.com/design/x", [patternRule(figma, .regularExpression)]) == work
@@ -126,6 +134,16 @@ enum BrowserPickerTests {
             "a regular expression is searched for in the whole link")
         suite.expect(matched("https://JIRA.company.com/", [patternRule("jira\\.", .regularExpression)]) == work,
             "a regular expression ignores case and matches anywhere unless anchored")
+        let overlong = String(repeating: "a", count: 5000)
+        let nested = String(repeating: "(", count: 600) + "a" + String(repeating: ")", count: 600)
+        suite.expect(matched("https://example.com/" + overlong, [patternRule(".*", .regularExpression)]) == nil
+                && matched("https://example.com/a", [patternRule(nested, .regularExpression)]) == nil,
+            "an overlong link or expression never reaches a regular expression")
+        let start = Date()
+        let stalled = matched("https://example.com/" + String(repeating: "a", count: 1200) + "!",
+                              [patternRule("(a+)+b", .regularExpression)])
+        suite.expect(stalled == nil && Date().timeIntervalSince(start) < 1,
+            "a slow regular expression cannot stall routing")
 
         suite.expect(BrowserPickerPattern(kind: .wildcard, text: "  ").problem == .empty
                 && BrowserPickerPattern(kind: .wildcard, text: "/docs/*").problem == .missingHost

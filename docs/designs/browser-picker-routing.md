@@ -64,7 +64,7 @@ macOS allows only a single global default web browser. Users operating across di
     *   `BrowserPickerDefaultBrowser`: Manages system default browser registration and rollback via Launch Services APIs (`LSSetDefaultHandlerForURLScheme`).
 3.  **Rule Engine (`Sources/Vorssaint/Core/`)**:
     *   `BrowserPickerRule`: Encapsulates rule definition, target specification (`.application` or `.profile`), enabled status, and ordering.
-    *   `BrowserPickerPatterns`: Evaluates wildcard globs (scheme, host with port, path) and case-insensitive regular expressions against incoming links.
+    *   `BrowserPickerPatterns`: Evaluates wildcard globs (scheme, host with port, path, query, fragment) and case-insensitive regular expressions against incoming links. In a path, `?` is a one-character wildcard; `\?` is the literal query delimiter that starts a query pattern and `#` starts a fragment pattern, so tracking parameters do not break a path rule. A regular expression gets a 10 ms matching budget, a 512-byte pattern limit and a 4096-byte link limit, so a slow rule cannot hold up routing or the editor.
 4.  **UI & HUD Layer (`Sources/Vorssaint/UI/BrowserPicker/` & `UI/Settings/`)**:
     *   `BrowserPickerPanel`: Non-activating `NSPanel` floating at pointer location (`level = .floating`, `.nonactivatingPanel`).
     *   `BrowserPickerView`: SwiftUI interface displaying browser/profile badges, keyboard numbers, and link preview.

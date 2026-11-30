@@ -22,6 +22,17 @@ struct BrowserPickerPattern: Codable, Hashable {
     var kind: Kind
     var text: String
 
+    /// How long one rule may search while routing a link or while the editor
+    /// checks a test link. A slow expression must not stall the picker or the
+    /// app.
+    private static let matchingBudget: TimeInterval = 0.01
+    /// A longer subject makes a backtracking expression expensive. Such a link
+    /// is offered to the picker instead of being handed to an expression.
+    private static let maxRegularExpressionLinkLength = 4096
+    /// Compiling an expression is unbounded work in the editor, so a pattern
+    /// longer than this cannot be saved.
+    private static let maxRegularExpressionLength = 512
+
     /// Why the pattern cannot be saved, or nil when it can.
     var problem: Problem? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -46,13 +57,18 @@ struct BrowserPickerPattern: Codable, Hashable {
     // MARK: - Link
 
     /// A web link in the parts a pattern looks at. The host has the same form
-    /// a site rule stores, so both kinds of rule see one host.
+    /// a site rule stores, so both kinds of rule see one host. Query and
+    /// fragment are kept apart from the path so a wildcard in the path can
+    /// describe it without also describing tracking parameters.
     struct Link {
         let scheme: String
         let host: String
         let hostWithPort: String
         /// The percent-encoded path, "/" when the link has none.
         let path: String
+        /// The percent-encoded query and fragment, without their delimiters.
+        let query: String?
+        let fragment: String?
         /// Path, query and fragment.
         let pathAndLater: String
 
@@ -67,35 +83,47 @@ struct BrowserPickerPattern: Codable, Hashable {
             hostWithPort = components.port.map { "\(host):\($0)" } ?? host
             let path = components.percentEncodedPath
             self.path = path.isEmpty ? "/" : path
+            query = components.percentEncodedQuery
+            fragment = components.percentEncodedFragment
             var later = self.path
-            if let query = components.percentEncodedQuery { later += "?" + query }
-            if let fragment = components.percentEncodedFragment { later += "#" + fragment }
+            if let query = self.query { later += "?" + query }
+            if let fragment = self.fragment { later += "#" + fragment }
             pathAndLater = later
         }
     }
 
     // MARK: - Wildcards
 
-    /// A wildcard reads as `[scheme://]host[/path…]`, where `*` stands for any
-    /// text and `?` for one character:
+    /// A wildcard reads as `[scheme://]host[/path…][\?query][#fragment]`.
     ///
     /// - The host part follows a site rule: `github.com` also takes its
     ///   subdomains, and `*.zoom.us` takes `zoom.us` itself as well. With a
     ///   wildcard elsewhere (`jira.*`) it is matched as written, anchored at
     ///   both ends. A port in the pattern must match; without one any port does.
     /// - A scheme, when given, must match: `http://*` takes only plain http.
-    /// - A path part is matched against the link's path, anchored, with the
-    ///   case it is written in, like a site rule's path. It is compared with
-    ///   the query and fragment as well only when it names one itself, so a
-    ///   tracking parameter never breaks `meet.google.com/abc`.
+    /// - In the path, `*` stands for any text and `?` for one character. The
+    ///   path is matched against the link's path alone, so a tracking query
+    ///   never breaks `example.com/p?ge` matching `/page?ref=mail`.
+    /// - `\?` is a literal query delimiter and starts a query pattern, such as
+    ///   `example.com/a\?tab=*`. `#` starts a fragment pattern. Both are
+    ///   matched against their own part of the link; `*` and `?` remain
+    ///   wildcards there. A backslash escapes the next character everywhere.
     static func wildcardMatches(_ text: String, _ link: Link) -> Bool {
         let parts = wildcardParts(text)
         guard !parts.host.isEmpty else { return false }
         if let scheme = parts.scheme, !glob(scheme, link.scheme) { return false }
         guard hostMatches(parts.host, link) else { return false }
         guard !parts.rest.isEmpty else { return true }
-        let named = parts.rest.contains("?") || parts.rest.contains("#")
-        return glob(parts.rest, named ? link.pathAndLater : link.path, ignoringCase: false)
+
+        let suffixes = wildcardSuffixes(parts.rest)
+        guard glob(suffixes.path, link.path, ignoringCase: false) else { return false }
+        if let query = suffixes.query {
+            guard glob(query, link.query ?? "", ignoringCase: false) else { return false }
+        }
+        if let fragment = suffixes.fragment {
+            guard glob(fragment, link.fragment ?? "", ignoringCase: false) else { return false }
+        }
+        return true
     }
 
     /// Splits a wildcard into its scheme, host and the rest. Scheme and host
@@ -113,6 +141,39 @@ struct BrowserPickerPattern: Codable, Hashable {
         return (scheme, host, String(remainder[end...]))
     }
 
+    /// Splits what follows the host into path, query and fragment patterns.
+    /// An unescaped `?` is part of the path and a one-character wildcard; a
+    /// `\?` is the literal query delimiter. A `#` is the fragment delimiter
+    /// unless it is escaped.
+    private static func wildcardSuffixes(_ rest: String) -> (path: String, query: String?, fragment: String?) {
+        let text = String(rest)
+        let queryMark = text.range(of: "\\?")
+        var fragmentMark: Range<String.Index>?
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index] == "#" {
+                let unescaped = index == text.startIndex || text[text.index(before: index)] != "\\"
+                if unescaped {
+                    fragmentMark = index..<text.index(after: index)
+                    break
+                }
+            }
+            index = text.index(after: index)
+        }
+        let end = text.endIndex
+        let pathEnd = min(queryMark?.lowerBound ?? end, fragmentMark?.lowerBound ?? end)
+        let path = String(text[..<pathEnd])
+        var query: String?
+        if let queryMark = queryMark, queryMark.lowerBound == pathEnd {
+            let queryEnd = fragmentMark?.lowerBound ?? end
+            query = queryMark.upperBound == queryEnd ? "" : String(text[queryMark.upperBound..<queryEnd])
+        }
+        let fragment = fragmentMark.map { mark in
+            mark.upperBound == end ? "" : String(text[mark.upperBound...])
+        }
+        return (path, query, fragment)
+    }
+
     private static func hostMatches(_ pattern: String, _ link: Link) -> Bool {
         let host = pattern.contains(":") ? link.hostWithPort : link.host
         if pattern.hasPrefix("*.") {
@@ -126,10 +187,20 @@ struct BrowserPickerPattern: Codable, Hashable {
     }
 
     /// Anchored glob: `*` is any run of characters, slashes included, `?` is
-    /// one character, everything else is literal.
+    /// one character, and a backslash makes the next character literal, so
+    /// `\?` matches a question mark and `\*` matches an asterisk.
     static func glob(_ pattern: String, _ text: String, ignoringCase: Bool = true) -> Bool {
         var expression = "^"
-        for character in pattern {
+        var iterator = pattern.makeIterator()
+        while let character = iterator.next() {
+            if character == "\\" {
+                if let escaped = iterator.next() {
+                    expression += NSRegularExpression.escapedPattern(for: String(escaped))
+                } else {
+                    expression += NSRegularExpression.escapedPattern(for: "\\")
+                }
+                continue
+            }
             switch character {
             case "*": expression += ".*"
             case "?": expression += "."
@@ -147,14 +218,25 @@ struct BrowserPickerPattern: Codable, Hashable {
 
     /// A regular expression is searched for in the whole link, such as
     /// `https://example.com/page?x=1`, ignoring case. It matches anywhere
-    /// unless it anchors itself with `^` or `$`.
+    /// unless it anchors itself with `^` or `$`. Matching is time-bounded and
+    /// very long links are refused, so a slow expression cannot hold up
+    /// routing or the rule editor.
     static func regularExpressionMatches(_ text: String, _ link: Link) -> Bool {
         guard let expression = regularExpression(text) else { return false }
         let full = link.full
-        return expression.firstMatch(in: full, range: NSRange(full.startIndex..., in: full)) != nil
+        guard full.utf8.count <= maxRegularExpressionLinkLength else { return false }
+        let deadline = Date().addingTimeInterval(matchingBudget)
+        var matched = false
+        expression.enumerateMatches(in: full, options: [.reportProgress],
+                                    range: NSRange(full.startIndex..., in: full)) { result, _, stop in
+            if result != nil { matched = true }
+            if matched || Date() > deadline { stop.pointee = true }
+        }
+        return matched
     }
 
     private static func regularExpression(_ text: String) -> NSRegularExpression? {
-        try? NSRegularExpression(pattern: text, options: [.caseInsensitive])
+        guard text.utf8.count <= maxRegularExpressionLength else { return nil }
+        return try? NSRegularExpression(pattern: text, options: [.caseInsensitive])
     }
 }
