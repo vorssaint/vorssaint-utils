@@ -58,6 +58,22 @@ enum NotchActivityTests {
                      "the ring goes dark right after the hold")
         suite.expect(!CameraMicActivitySupport.isActive(lastLoudAt: spoke, now: spoke.addingTimeInterval(1)),
                      "the ring goes dark once the speaker stops")
+        // Switching the system input while the mirror is open must not leave
+        // the ring vouching for the old microphone.
+        let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/QuickTools/CameraPreviewService.swift",
+                                    encoding: .utf8)) ?? "")
+            .filter { !$0.isWhitespace }
+        suite.expect(service.contains("mSelector:kAudioHardwarePropertyDefaultInputDevice")
+                     && service.contains("&&watchDefaultInput()letmicrophone=listens?Self.defaultInputMicrophone()")
+                     && service.contains("unwatchDefaultInput()micMeter=nil"),
+                     "a listening mirror follows the system input only while it is open")
+        suite.expect(service.contains("micDeviceUID=microphone?.uniqueIDmicPicksUpSound=falsesessionQueue.async"),
+                     "a new system input replaces the meter and starts the ring dark")
+        suite.expect(service.contains("oldMeter?.detach(from:session)")
+                     && !service.contains("whereinput.ports.contains(where:{$0.mediaType==.audio})"),
+                     "a microphone swap removes only the meter's own input, never the camera")
+        suite.expect(service.contains("addInputWithNoConnections(input)") && service.contains("$0.mediaType==.audio"),
+                     "only the microphone's audio reaches the meter")
     }
 
     /// Keep Awake as an activity: off until turned on, gated like the others,
