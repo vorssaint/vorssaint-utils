@@ -333,10 +333,11 @@ final class ExtraBrightnessService: ObservableObject {
         nativeCaptureCheckPending = true
         let generation = nativeCaptureGeneration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let active = ExtraBrightnessSupport.nativeCaptureSelectorIsActive()
+            let captureWindows = ExtraBrightnessSupport.nativeCaptureWindowNumbers()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.nativeCaptureGeneration == generation else { return }
                 self.nativeCaptureCheckPending = false
+                let active = ExtraBrightnessSupport.nativeCaptureSelectorReceivesInput(captureWindows)
                 guard self.nativeCaptureActive != active else { return }
                 self.nativeCaptureActive = active
                 self.renderIfNeeded()
