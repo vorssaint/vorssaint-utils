@@ -123,7 +123,7 @@ All notable changes to this project are documented here. The format follows
 - Text Snippets skips an expansion when the last key has already reached the app. It also checks the destination before a delayed paste.
 - Paste Image as File skips a delayed paste in Finder if the copy or the destination changes. If a read takes more than a second, you may need to paste again.
 - Capture tools in Dynamic Island use shorter names when space is tight, so you can tell a scrolling capture from a regular screenshot.
-- The scratchpad's formatted reading sets the tasks that are done aside under a closed "Completed" line at the end, which opens to uncheck them.
+- The scratchpad's formatted reading sets the tasks that are done aside under a closed "Completed" line at the end, which opens to uncheck them. A done task goes with the subtasks and notes nested under it, and one with a subtask still open stays in view with them.
 
 ## [3.4.6] - 2026-12-05
 
