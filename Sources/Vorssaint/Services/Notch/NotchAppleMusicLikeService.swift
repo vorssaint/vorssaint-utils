@@ -9,8 +9,8 @@ import Foundation
 /// through a consent already given: a press on the heart is what asks for it.
 final class NotchAppleMusicLikeService: ObservableObject {
     static let shared = NotchAppleMusicLikeService()
-    /// Nil until Music answers, or while it has not been allowed to.
-    @Published private(set) var liked: Bool?
+    /// What the heart shows, with the track and the song it was read for.
+    @Published private(set) var favorite = NotchAppleMusicLikeSupport.Favorite()
     @Published private(set) var busy = false
     @Published private(set) var failed = false
     @Published private(set) var requestingAccess = false
@@ -18,6 +18,9 @@ final class NotchAppleMusicLikeService: ObservableObject {
     private var generation = UUID()
 
     private init() {}
+
+    /// Nil until Music answers, or while it has not been allowed to.
+    var liked: Bool? { favorite.liked }
 
     func offers(_ playback: NotchPlayback?) -> Bool {
         playback?.track.appBundleIdentifier == NotchAppleMusicLikeSupport.bundleIdentifier
@@ -35,41 +38,56 @@ final class NotchAppleMusicLikeService: ObservableObject {
         failed = false
         let choice = NotchMusicSidePlace.sanitized(UserDefaults.standard.string(forKey: DefaultsKey.notchMusicSideButton))
         guard let playback, choice.showsHeart(offered: offers(playback), preview: false),
-              let target = NotchMusicAutomation.Target(playback) else { liked = nil; return }
+              let target = NotchMusicAutomation.Target(playback) else { favorite.begin(nil); return }
+        favorite.begin(NotchMusicIdentity(playback))
         queue.async { [weak self] in
-            var state: Bool?
+            var reading: NotchAppleMusicLikeSupport.Reading?
             if NotchMusicAutomation.access(to: target) == .granted {
                 let reply = AppleScriptRunner.runDetailed(NotchAppleMusicLikeSupport.readScript)
-                state = reply.ok ? NotchAppleMusicLikeSupport.state(in: reply.output) : nil
+                reading = reply.ok ? NotchAppleMusicLikeSupport.reading(in: reply.output) : nil
             }
             DispatchQueue.main.async {
                 guard let self, self.generation == requested else { return }
-                self.liked = state
+                self.favorite.read(reading)
             }
         }
     }
 
     /// The first press while Music has not been allowed asks for consent only.
+    /// A press writes to the track the state was read for, and to no other.
     func toggle(for playback: NotchPlayback?) {
         guard offers(playback), !busy, !requestingAccess else { return }
-        guard let current = liked else { requestAccess(for: playback); return }
-        busy = true
-        failed = false
-        let requested = generation
-        queue.async { [weak self] in
-            let reply = AppleScriptRunner.runDetailed(NotchAppleMusicLikeSupport.writeScript(!current))
-            let state = reply.ok ? NotchAppleMusicLikeSupport.state(in: reply.output) : nil
-            DispatchQueue.main.async {
-                guard let self, self.generation == requested else { return }
-                self.busy = false
-                if let state { self.liked = state } else { self.failed = true }
+        switch favorite.press(on: playback.map(NotchMusicIdentity.init)) {
+        case .ask:
+            requestAccess(for: playback)
+        case .reread:
+            refresh(for: playback)
+        case .write(let track, let liked):
+            guard let script = NotchAppleMusicLikeSupport.writeScript(liked, track: track) else { refresh(for: playback); return }
+            busy = true
+            failed = false
+            let requested = generation
+            queue.async { [weak self] in
+                let reply = AppleScriptRunner.runDetailed(script)
+                let result = reply.ok ? NotchAppleMusicLikeSupport.write(in: reply.output) : .failed
+                DispatchQueue.main.async {
+                    guard let self, self.generation == requested else { return }
+                    self.busy = false
+                    self.favorite.wrote(result)
+                    switch result {
+                    case .failed: self.failed = true
+                    // The song moved on before the script ran: nothing was written, and the heart reads the one playing now.
+                    case .changed: self.refresh(for: NotchMusicService.shared.playback)
+                    case .liked: break
+                    }
+                }
             }
         }
     }
 
     func stop() {
         generation = UUID()
-        liked = nil
+        favorite.begin(nil)
         busy = false
         failed = false
     }
