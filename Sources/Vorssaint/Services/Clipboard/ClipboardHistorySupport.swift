@@ -985,15 +985,19 @@ enum ClipboardHistoryNavigation {
         return nil
     }
 
-    /// Which way a key turns the shelf's tabs, or nil. Tab and Shift-Tab do
-    /// so always; Command and a side arrow only while the search is empty,
-    /// where they would otherwise move a caret that has nowhere to go.
+    /// Which way a key turns the shelf's group tabs, or nil. Control-Tab and
+    /// Control-Shift-Tab do, as they switch tabs elsewhere on the Mac, and
+    /// Command with a side arrow while the search is empty, where it would
+    /// otherwise move a caret that has nowhere to go. Plain Tab and
+    /// Shift-Tab stay with the window's focus traversal, and with no groups
+    /// there is nothing to turn, so no key is taken at all.
     static func pinboardStep(keyCode: UInt16, modifiers: NSEvent.ModifierFlags,
-                             layout: ClipboardHistoryLayout, queryIsEmpty: Bool) -> Int? {
-        guard layout == .cards else { return nil }
+                             layout: ClipboardHistoryLayout, queryIsEmpty: Bool, hasPinboards: Bool) -> Int? {
+        guard layout == .cards, hasPinboards else { return nil }
         if keyCode == UInt16(kVK_Tab) {
-            if modifiers.isEmpty { return 1 }
-            if modifiers == [.shift] { return -1 }
+            if modifiers == [.control] { return 1 }
+            if modifiers == [.control, .shift] { return -1 }
+            return nil
         }
         guard queryIsEmpty, modifiers == [.command] else { return nil }
         if keyCode == UInt16(kVK_RightArrow) { return 1 }

@@ -1846,7 +1846,7 @@ final class ClipboardHistoryService: ObservableObject {
             }
             if let step = ClipboardHistoryNavigation.pinboardStep(
                 keyCode: event.keyCode, modifiers: modifiers, layout: self.quickLayout,
-                queryIsEmpty: self.quickQuery.isEmpty) {
+                queryIsEmpty: self.quickQuery.isEmpty, hasPinboards: !self.pinboards.isEmpty) {
                 self.cyclePinboard(step)
                 return nil
             }
