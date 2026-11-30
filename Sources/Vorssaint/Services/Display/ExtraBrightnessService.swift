@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
-import Darwin
 import Metal
 import QuartzCore
 
@@ -334,7 +333,7 @@ final class ExtraBrightnessService: ObservableObject {
         nativeCaptureCheckPending = true
         let generation = nativeCaptureGeneration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let active = Self.nativeScreenshotPickerIsActive()
+            let active = ExtraBrightnessSupport.nativeCaptureSelectorIsActive()
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.nativeCaptureGeneration == generation else { return }
                 self.nativeCaptureCheckPending = false
@@ -343,51 +342,6 @@ final class ExtraBrightnessService: ObservableObject {
                 self.renderIfNeeded()
             }
         }
-    }
-
-    /// Native screenshot selection treats the full-screen brightness windows
-    /// as selectable windows even though they do not share their contents.
-    private static func nativeScreenshotPickerIsActive() -> Bool {
-        let capacity = proc_listallpids(nil, 0) + 32
-        guard capacity > 0 else { return false }
-        var pids = [pid_t](repeating: 0, count: Int(capacity))
-        let count = pids.withUnsafeMutableBufferPointer {
-            proc_listallpids($0.baseAddress, Int32($0.count * MemoryLayout<pid_t>.stride))
-        }
-        guard count > 0 else { return false }
-        for pid in pids.prefix(Int(count)) where pid > 0 {
-            let nameSize = 64
-            var name = [CChar](repeating: 0, count: nameSize)
-            let length = name.withUnsafeMutableBufferPointer {
-                proc_name(pid, $0.baseAddress, UInt32(nameSize))
-            }
-            guard length > 0 else { continue }
-            let executable = String(cString: name)
-            let arguments = executable == "screencapture" ? processArguments(pid) : []
-            if ExtraBrightnessSupport.isNativeCaptureProcess(executable, arguments: arguments) { return true }
-        }
-        return false
-    }
-
-    private static func processArguments(_ pid: pid_t) -> [String] {
-        var argumentLimit: Int32 = 0
-        var size = MemoryLayout.size(ofValue: argumentLimit)
-        var limitQuery = [CTL_KERN, KERN_ARGMAX]
-        guard sysctl(&limitQuery, 2, &argumentLimit, &size, nil, 0) == 0, argumentLimit > 0 else { return [] }
-        var query = [CTL_KERN, KERN_PROCARGS2, pid]
-        var storage = [UInt8](repeating: 0, count: Int(argumentLimit))
-        size = storage.count
-        let status = storage.withUnsafeMutableBytes { sysctl(&query, 3, $0.baseAddress, &size, nil, 0) }
-        let headerSize = MemoryLayout<Int32>.size
-        guard status == 0, size > headerSize else { return [] }
-        let argc = storage.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
-        guard argc > 1 else { return [] }
-        // KERN_PROCARGS2 puts the executable path and NUL padding before argv.
-        let payload = storage[headerSize..<size]
-        guard let pathEnd = payload.firstIndex(of: 0),
-              let argv = payload[pathEnd...].firstIndex(where: { $0 != 0 }) else { return [] }
-        return payload[argv...].split(separator: 0, omittingEmptySubsequences: false)
-            .prefix(Int(argc)).dropFirst().map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// The windows belong to every Space and sit out Exposé. Bound to a single

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import CoreGraphics
+import Darwin
 import Foundation
 
 /// Decisions and math for the extra brightness boost, kept free of AppKit and
@@ -13,22 +14,27 @@ import Foundation
 /// panel reserves for HDR. Blacks stay black and contrast is preserved, since
 /// multiplication only scales.
 enum ExtraBrightnessSupport {
-    static func isNativeCaptureProcess(_ name: String, arguments: [String]) -> Bool {
-        if name == "screencaptureui" { return true }
-        guard name == "screencapture" else { return false }
-        var arguments = arguments.makeIterator()
-        while let argument = arguments.next(), argument.hasPrefix("-"), argument != "--" {
-            let flags = argument.dropFirst()
-            for index in flags.indices {
-                let flag = flags[index]
-                if flag == "i" { return true }
-                if "BDGJlRtTV".contains(flag) {
-                    if flags.index(after: index) == flags.endIndex { _ = arguments.next() }
-                    break
-                }
-            }
+    static func isNativeCaptureSelectorWindow(_ owner: @autoclosure () -> String?, _ layer: Int) -> Bool {
+        // The native picker orders out its input shield when selection ends.
+        guard layer == 1498 else { return false }
+        let owner = owner()
+        return owner == "screencapture" || owner == "screencaptureui"
+    }
+
+    static func nativeCaptureSelectorIsActive() -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return false }
+        return windows.contains { window in
+            guard let layer = window[kCGWindowLayer as String] as? Int,
+                  let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid > 0 else { return false }
+            return isNativeCaptureSelectorWindow(processName(pid), layer)
         }
-        return false
+    }
+
+    private static func processName(_ pid: pid_t) -> String? {
+        var name = [CChar](repeating: 0, count: 64)
+        guard proc_name(pid, &name, UInt32(name.count)) > 0 else { return nil }
+        return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
     /// The overlay needs to show extended range content before macOS engages

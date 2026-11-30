@@ -256,16 +256,18 @@ enum AppManagementFeatureTests {
                "missed WhatsApp checks recover after nine without a first-enable surprise")
         let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
         let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
-        let selector: (String, [String]) -> Bool = ExtraBrightnessSupport.isNativeCaptureProcess
-        suite.expect(selector("screencapture", ["-xi", "-w", "window.png"])
-                && selector("screencaptureui", [])
-                && !selector("ScreenshotControls", [])
-                && !selector("Vorssaint", []),
-               "capture detection recognizes interactive selection and ignores the persistent controls")
-        suite.expect(!selector("screencapture", ["-V", "3", "recording.mov"])
-                && !selector("screencapture", ["-Bcom.example.preview", "capture.png"])
-                && !selector("screencapture", ["--", "-i"]),
-               "timed recording and values containing i are not selection mode")
+        func selector(_ owner: String, _ layer: Int) -> Bool {
+            ExtraBrightnessSupport.isNativeCaptureSelectorWindow(owner, layer)
+        }
+        suite.expect(selector("screencapture", 1498)
+                && selector("screencaptureui", 1498)
+                && !selector("Screenshot", 1498)
+                && !selector("Vorssaint", 1498),
+               "only a native capture process can own the selection shield")
+        suite.expect(!selector("screencapture", 0)
+                && !selector("screencaptureui", 25)
+                && !selector("Screenshot", 1499),
+               "other capture windows keep brightness visible after the selection shield disappears")
         suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
                "the 2021/2023 500 nit panels take the stronger curve")
         suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,
