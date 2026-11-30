@@ -146,6 +146,8 @@ final class AgentInputMonitor: ObservableObject {
     private(set) var folder: URL
     /// The folder to watch now: the selected Claude profile's.
     private let currentFolder: () -> URL
+    /// Brings the profile's hook script up to date, off the main thread.
+    private let refreshHook: () -> Void
     private var profileObserver: NSObjectProtocol?
     private var source: DispatchSourceFileSystemObject?
     private var sweep: Timer?
@@ -156,8 +158,10 @@ final class AgentInputMonitor: ObservableObject {
     /// late never publishes the old folder's waits.
     private var generation = 0
 
-    init(folder: @escaping () -> URL = { AgentInputSupport.folder() }) {
+    init(folder: @escaping () -> URL = { AgentInputSupport.folder() },
+         refreshHook: @escaping () -> Void = { ClaudeHookSetup.refreshScript() }) {
         currentFolder = folder
+        self.refreshHook = refreshHook
         self.folder = folder()
     }
 
@@ -179,6 +183,8 @@ final class AgentInputMonitor: ObservableObject {
     }
 
     private func watch() {
+        // A hook set up by an older Vorssaint writes what this one reads.
+        queue.async { [refreshHook] in refreshHook() }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let descriptor = open(folder.path, O_EVTONLY)
         guard descriptor >= 0 else { return }

@@ -101,7 +101,8 @@ enum AgentInputContract {
             .appending(path: "vorssaint-agent-input-other-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: otherFolder) }
         var watched = folder
-        let monitor = AgentInputMonitor(folder: { watched })
+        var refreshed = false
+        let monitor = AgentInputMonitor(folder: { watched }, refreshHook: { refreshed = true })
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.4)) }
         let fresh = file(["session_id": session, "reason": "question", "since": Date().timeIntervalSince1970])
         try? fresh.write(to: folder.appending(path: "\(session).\(call).json"))
@@ -113,7 +114,7 @@ enum AgentInputContract {
         let rightAfter = monitor.requests.isEmpty
         settle()
         suite.expect(beforeSwitch == [session] && rightAfter && monitor.requests.isEmpty
-                        && monitor.isRunning && monitor.folder == otherFolder,
+                        && monitor.isRunning && monitor.folder == otherFolder && refreshed,
                      "switching profiles drops the old profile's waits at once and watches the new folder")
         monitor.stop()
 
@@ -190,6 +191,19 @@ enum ClaudeHookSetupContract {
                         && FileManager.default.fileExists(atPath: settingsURL.deletingLastPathComponent()
                             .appending(path: "settings.json.before-vorssaint").path),
                      "Set up writes the script, connects Claude Code and keeps a backup")
+
+        // An older Vorssaint's script is brought up to date, settings untouched
+        let settingsBefore = try? Data(contentsOf: settingsURL)
+        try? "#!/bin/bash\n# older\n".write(toFile: scriptPath, atomically: true, encoding: .utf8)
+        let olderStatus = ClaudeHookSetup.status(home: home, profile: standard)
+        let refreshedScript = ClaudeHookSetup.refreshScript(home: home, profile: standard)
+        suite.expect(olderStatus == .notConnected && refreshedScript
+                        && (try? String(contentsOfFile: scriptPath, encoding: .utf8)) == ClaudeHookSetup.scriptSource
+                        && FileManager.default.isExecutableFile(atPath: scriptPath)
+                        && (try? Data(contentsOf: settingsURL)) == settingsBefore
+                        && ClaudeHookSetup.status(home: home, profile: standard) == .connected
+                        && !ClaudeHookSetup.refreshScript(home: home, profile: standard),
+                     "an out-of-date script that the settings still run is rewritten, and settings.json is left alone")
 
         // The script itself, as Claude Code runs it
         func hook(_ action: String, _ json: String) {
@@ -287,6 +301,13 @@ enum ClaudeHookSetupContract {
                         && !FileManager.default.fileExists(atPath: scriptPath)
                         && !FileManager.default.fileExists(atPath: folder.path),
                      "Remove restores the settings and removes the script and any waits")
+        try? FileManager.default.createDirectory(at: URL(fileURLWithPath: scriptPath).deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        try? "# older\n".write(toFile: scriptPath, atomically: true, encoding: .utf8)
+        suite.expect(!ClaudeHookSetup.refreshScript(home: home, profile: standard)
+                        && (try? String(contentsOfFile: scriptPath, encoding: .utf8)) == "# older\n",
+                     "a script the settings no longer run is never rewritten")
+        try? FileManager.default.removeItem(atPath: scriptPath)
 
         try? Data("{ not json".utf8).write(to: settingsURL)
         let refused = (try? ClaudeHookSetup.connect(home: home, profile: standard)) == nil
