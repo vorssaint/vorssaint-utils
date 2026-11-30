@@ -77,6 +77,8 @@ struct WallpaperSection: View {
                 }
             }
             .controlSize(.small)
+            // Keep the last control clear of the scroll view's lower edge.
+            .padding(.bottom, 8)
             .onAppear { service.beginViewing(viewerID) }
             .onDisappear {
                 isRemovingSources = false
@@ -339,7 +341,6 @@ private struct WallpaperShuffleControls<Options: View>: View {
     @ViewBuilder let options: () -> Options
     @State private var editsCustomInterval = false
     @State private var draft = ""
-    @FocusState private var customFieldFocused: Bool
 
     private var validDraft: Int? {
         guard let value = Int(draft.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -429,8 +430,6 @@ private struct WallpaperShuffleControls<Options: View>: View {
                     .accessibilityHidden(true)
                 TextField(text.shuffleMinutes, text: $draft)
                     .accessibilityHint(customRange)
-                    .focused($customFieldFocused)
-                    .onAppear { customFieldFocused = true }
                     .onSubmit(applyDraft)
 
                 Button(text.shuffleApply, action: applyDraft)
@@ -462,7 +461,6 @@ private struct WallpaperShuffleControls<Options: View>: View {
 
     private func closeEditor() {
         editsCustomInterval = false
-        customFieldFocused = false
     }
 
     private func durationLabel(_ minutes: Int) -> String {
