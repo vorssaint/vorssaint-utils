@@ -5,7 +5,7 @@ import AppKit
 import SwiftUI
 
 /// Saved logins in the island: copy a user name at once, or a password after
-/// Touch ID, and make a fresh password. Nothing secret is drawn here; the
+/// Touch ID. Nothing secret is drawn here; the
 /// page lists titles and user names only.
 struct NotchPasswordsView: View {
     let size: CGSize
@@ -18,8 +18,6 @@ struct NotchPasswordsView: View {
             if vault.entries.isEmpty {
                 NotchEmptyView(symbol: "key.horizontal", message: text.empty) {
                     NotchPillButton(title: text.add, prominent: true, action: openSettings)
-                    NotchPillButton(title: FeatureStrings.commandBarPasswords(l10n.language).sourceTitle,
-                                    action: PasswordGeneratorAction.generateAndCopy)
                 }
             } else {
                 VStack(spacing: 8) {
@@ -28,8 +26,6 @@ struct NotchPasswordsView: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.7))
                         Spacer()
-                        chip(FeatureStrings.commandBarPasswords(l10n.language).sourceTitle, symbol: "wand.and.sparkles",
-                             action: PasswordGeneratorAction.generateAndCopy)
                         chip(text.add, symbol: "plus", action: openSettings)
                     }
                     ScrollView {
