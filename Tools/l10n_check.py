@@ -334,27 +334,29 @@ def quote_problems(v):
         i += 2
     return probs
 
-FMT = re.compile(r'%(?:(\d+)\$)?[-+0#]*(\*(?:\d+\$)?|\d+)?(?:\.(\*(?:\d+\$)?|\d+))?(?:hh|h|ll|l|q|L|z|t|j)?([@dDiuUxXoOfFeEgGcCsSpaA%])')
-SAME = {'i': 'd', 'D': 'd', 'u': 'd', 'U': 'd', 'F': 'f', 'E': 'e', 'G': 'g', 'X': 'x', 'C': 'c', 'S': 's'}
+FMT = re.compile(r'%(?:(\d+)\$)?[-+0#]*(\*(?:\d+\$)?|\d+)?(?:\.(\*(?:\d+\$)?|\d+))?(hh|h|ll|l|q|L|z|t|j)?([@dDiuUxXoOfFeEgGcCsSpaA%])')
+SAME = {'i': 'd', 'u': 'd', 'D': 'ld', 'U': 'ld', 'O': 'lo', 'F': 'f', 'E': 'e', 'G': 'g', 'X': 'x'}
 
 def placeholders(v):
-    """the type of each format argument, in argument order: %d and %ld
-    count the same, %% is not an argument, a * width or precision takes an
-    integer argument of its own, and %2$@ is the second argument wherever it
-    stands, so a translation may reorder numbered arguments"""
+    """the type of each format argument, in argument order: the length
+    modifier is part of the type (%ld is not %d, %S is not %s), %% is not an
+    argument, a * width or precision takes an integer argument of its own, and
+    %2$@ is the second argument wherever it stands, so a translation may
+    reorder numbered arguments; a position outside 1…n is reported, not used"""
     slots, nxt = {}, 1
     def take(pos, t):
         nonlocal nxt
         if pos is None: pos, nxt = nxt, nxt + 1
-        pos = int(pos)
+        else: pos = int(pos[:10])   # ten digits are already out of range; int() refuses 4300+
         slots[pos] = t if slots.get(pos, t) == t else f'{slots[pos]}|{t}'
     for m in FMT.finditer(v or ''):
-        pos, width, prec, c = m.groups()
+        pos, width, prec, size, c = m.groups()
         if c == '%': continue
         for star in (width, prec):
             if star and star[0] == '*': take(star[1:-1] or None, 'd')
-        take(pos, SAME.get(c, c))
-    return [slots.get(i, 'unused') for i in range(1, max(slots, default=0) + 1)]
+        take(pos, (size or '').replace('q', 'll') + SAME.get(c, c))
+    bad = [f'position {p} outside 1…{len(slots)}' for p in sorted(slots) if not 1 <= p <= len(slots)]
+    return bad or [slots[i] for i in range(1, len(slots) + 1)]
 
 def interpolations(v):
     return len(re.findall(r'\\\(', v or ''))
