@@ -33,6 +33,7 @@ enum SettingsSearchCoverageTests {
         "Sources/Vorssaint/UI/Notch/NotchHomeAssistantView.swift",
         "Sources/Vorssaint/UI/Settings/DictationSettings.swift",
         "Sources/Vorssaint/UI/Settings/MenuBarOrganizerSettings.swift",
+        "Sources/Vorssaint/UI/Settings/NotchNotificationDatabaseSettings.swift",
     ]
 
     /// Labels that name no setting, so a search for them has nowhere to go.

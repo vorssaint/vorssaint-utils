@@ -13,7 +13,7 @@ struct NotchNotificationsView: View {
 
     var body: some View {
         Group {
-            if !permissions.accessibility {
+            if !permissions.accessibility && !(NotchNotificationSupport.readsDatabase() && permissions.fullDiskAccess) {
                 VStack(alignment: .leading, spacing: 10) {
                     PermissionRow(kind: .accessibility)
                     Text(text.privacy).font(.callout).foregroundStyle(.white.opacity(0.7))
