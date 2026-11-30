@@ -270,9 +270,15 @@ struct NotchClipboardView: View {
         } : nil)
     }
 
+    private var canPasteSelection: Bool {
+        guard let target = history.batchPasteTarget, !target.isTerminated else { return false }
+        return AXIsProcessTrusted()
+            && ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: target.bundleIdentifier)
+    }
+
     private var selectionBar: some View {
         HStack(spacing: 8) {
-            Button(String(format: AXIsProcessTrusted() ? text.pasteSelectedFormat : text.copySelectedFormat,
+            Button(String(format: canPasteSelection ? text.pasteSelectedFormat : text.copySelectedFormat,
                           selectedIDs.count), action: activateSelection)
             Spacer(minLength: 0)
             Button(text.clearSelection, action: resetSelection)
@@ -497,6 +503,11 @@ struct NotchClipboardView: View {
                 }
             } else {
                 HStack(spacing: 6) {
+                    if copiedID == entry.id {
+                        Image(systemName: "checkmark").font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(Text(text.copied))
+                    }
                     if entry.isPinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
                     if place < 9, service.panelIsKey {
                         Text("⌘\(place + 1)").font(.system(size: 9.5, weight: .medium)).monospacedDigit()

@@ -654,6 +654,7 @@ enum NotchClipboardPageTests {
         }
 
         let snapshot = page()
+        suite.expect(snapshot.canPasteSelection, "a trusted live target offers the paste action")
         let originalTarget = snapshot.history.batchPasteTarget
         snapshot.history.deferWrite = true
         snapshot.service.onCollapse = { [weak snapshot] in
@@ -699,6 +700,7 @@ enum NotchClipboardPageTests {
 
         let exited = page()
         exited.history.batchPasteTarget?.isTerminated = true
+        suite.expect(!exited.canPasteSelection, "a terminated target offers only the copy action")
         exited.activateSelection()
         suite.expect(exited.history.writtenBatches == [[a.id, c.id]] && exited.history.pastedTargets.isEmpty
                      && exited.service.collapseCount == 0 && exited.copiedID == a.id
@@ -706,6 +708,7 @@ enum NotchClipboardPageTests {
                      "a terminated clipboard target keeps the batch copy, beeps, and confirms without collapsing or pasting")
         let missing = page()
         missing.history.batchPasteTarget = nil
+        suite.expect(!missing.canPasteSelection, "a missing target offers only the copy action")
         missing.activateSelection()
         suite.expect(missing.history.writtenBatches == [[a.id, c.id]] && missing.history.pastedTargets.isEmpty
                      && missing.service.collapseCount == 0 && missing.copiedID == a.id
@@ -713,6 +716,7 @@ enum NotchClipboardPageTests {
                      "a missing clipboard target keeps the batch copy and confirms without collapsing, beeping or pasting")
         let remote = page()
         remote.history.batchPasteTarget?.bundleIdentifier = "com.microsoft.rdc.macos"
+        suite.expect(!remote.canPasteSelection, "a remote desktop target offers only the copy action")
         remote.activateSelection()
         suite.expect(remote.history.writtenBatches == [[a.id, c.id]] && remote.history.pastedTargets.isEmpty
                      && remote.service.collapseCount == 0 && remote.copiedID == a.id,
@@ -731,6 +735,7 @@ enum NotchClipboardPageTests {
 
         let revoked = page()
         revoked.history.accessibilityTrusted = false
+        suite.expect(!revoked.canPasteSelection, "without live accessibility the selection offers only the copy action")
         revoked.activateSelection()
         suite.expect(revoked.history.writtenBatches == [[a.id, c.id]]
                      && revoked.history.pastedTargets.isEmpty && revoked.history.beepCount == 0

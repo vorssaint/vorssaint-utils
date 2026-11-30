@@ -122,7 +122,7 @@ final class ClipboardHistoryService: ObservableObject {
     private var hotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
-    private var pasteTargetApp: NSRunningApplication?
+    @Published private var pasteTargetApp: NSRunningApplication?
     var batchPasteTarget: NSRunningApplication? { pasteTargetApp }
     private var promptedForAccessibility = false
     /// Writes coalesce per mutation cycle; the JSON encode and the disk write
