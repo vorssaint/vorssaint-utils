@@ -5,7 +5,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-enum NotchTimerMode: String, CaseIterable { case timer, pomodoro, stopwatch }
+enum NotchTimerMode: String, CaseIterable { case timer, pomodoro, stopwatch, alarm }
 enum NotchTimerPhase: String { case timer, focus, shortBreak, longBreak, stopwatch }
 
 enum NotchTimerRulerScale {
@@ -142,6 +142,8 @@ struct NotchTimerSession: Equatable {
             phase = .stopwatch
             duration = 0
             anchor = now
+        case .alarm:
+            return
         }
     }
 
@@ -234,7 +236,13 @@ enum NotchTimerSupport {
 
         /// The glyph a menu with no room for the name shows: the closed
         /// island's own, a countdown's timer or the stopwatch.
-        static func symbol(for mode: NotchTimerMode) -> String { mode == .stopwatch ? "stopwatch" : "timer" }
+        static func symbol(for mode: NotchTimerMode) -> String {
+            switch mode {
+            case .stopwatch: return "stopwatch"
+            case .alarm: return "alarm"
+            case .timer, .pomodoro: return "timer"
+            }
+        }
     }
 
     /// The start capsule in the top row; the test measures it against a side

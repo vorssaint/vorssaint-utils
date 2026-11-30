@@ -630,8 +630,11 @@ enum NotchLayout {
     /// adds a line of readouts and lets the ruler give up height before
     /// anything is cut. A session's button and clock take the ruler row's
     /// height, so starting one never grows the island.
+    static let alarmPageHeight: CGFloat = 154
+
     static func timer(mode: NotchTimerMode, hasSession: Bool, height: CGFloat) -> CGFloat {
         if hasSession { return timerRulerHeight }
+        if mode == .alarm { return alarmPageHeight }
         return timerRulerHeight(mode: mode, height: height) + timerBottomRowHeight(mode: mode)
     }
 
@@ -818,12 +821,13 @@ enum NotchMusicStripLayout {
 }
 
 enum NotchCompactActivity: String, Identifiable {
-    case timer, watch, downloads, agents, calendar, music, keepAwake
+    case alarm, timer, watch, downloads, agents, calendar, music, keepAwake
 
     var id: String { rawValue }
 
     func title(_ language: AppLanguage) -> String {
         switch self {
+        case .alarm: return FeatureStrings.notchActivities(language).alarm
         case .timer: return FeatureStrings.notchActivities(language).timer
         case .watch: return FeatureStrings.notchWatch(language).title
         case .downloads: return FeatureStrings.notchFiles(language).downloadsTitle
@@ -837,7 +841,7 @@ enum NotchCompactActivity: String, Identifiable {
     /// Keep Awake has no page of its own: its tile is on Controls.
     var module: NotchModule {
         switch self {
-        case .timer: return .timer
+        case .alarm, .timer: return .timer
         case .watch: return .watch
         case .downloads: return .downloads
         case .agents: return .agents
@@ -1132,6 +1136,14 @@ enum NotchCapsuleLayout {
                                   geometry: geometry, language: language, calendarLeadTime: calendarLeadTime)
         let content = mark + markGap(companion) + width(NotchAgentSupport.readingShape(reading), font: readingFont)
         return surface(content: content, leading: companion == .music ? artworkInset(geometry) : endPadding,
+                       maximum: Maximum.activity, geometry: geometry)
+    }
+
+    static func alarmSurface(reading: String, isRinging: Bool, geometry: NotchGeometry) -> CGSize {
+        let markSide = isRinging ? max(symbolWidth, artworkSide(geometry)) : symbolWidth
+        let textWidth = width(NotchAgentSupport.readingShape(reading), font: readingFont)
+        let actionWidth: CGFloat = isRinging ? spacing + 42 : 0
+        return surface(content: markSide + spacing + textWidth + actionWidth,
                        maximum: Maximum.activity, geometry: geometry)
     }
 
@@ -1793,10 +1805,10 @@ enum NotchSupport {
     /// Keep Awake comes last: a session can run all day, even more than
     /// music plays, and it only says that the Mac stays awake. A watch
     /// follows the timer: the person started both and is waiting on them.
-    static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
+    static func compactActivities(alarm: Bool = false, timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
                                   calendar: Bool, music: Bool, keepAwake: Bool = false) -> [NotchCompactActivity] {
         let candidates: [(Bool, NotchCompactActivity)] = [
-            (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
+            (alarm, .alarm), (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
             (calendar, .calendar), (music, .music), (keepAwake, .keepAwake)
         ]
         return candidates.compactMap { $0.0 ? $0.1 : nil }
@@ -2514,6 +2526,16 @@ struct NotchGeometry: Equatable {
         compact.minimumCompactWidth = cameraWidth + wing * 2
         // Menu changes, including full-screen transitions, must not push the
         // timer below the camera. Its expanded view remains available by click.
+        compact.allowsActivityFooter = false
+        return compact
+    }
+    func compactAlarmGeometry(wing fitted: CGFloat = NotchAlarmSupport.stripWingRange.upperBound) -> NotchGeometry {
+        var compact = self
+        let room = compactSideRoom ?? 0
+        let range = NotchAlarmSupport.stripWingRange
+        let wing = min(range.upperBound, max(range.lowerBound, fitted.isFinite ? fitted.rounded(.up) : 0))
+        compact.compactSideRoom = room.isFinite && room >= 64 ? min(wing, room) : 0
+        compact.minimumCompactWidth = cameraWidth + wing * 2
         compact.allowsActivityFooter = false
         return compact
     }

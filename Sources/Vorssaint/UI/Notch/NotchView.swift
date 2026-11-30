@@ -233,6 +233,7 @@ struct NotchView: View {
     @ViewBuilder private func activityStrip(_ activity: NotchCompactActivity, size: CGSize) -> some View {
         if floats {
             switch activity {
+            case .alarm: NotchCapsuleAlarmStrip(service: service, size: size)
             case .timer: NotchCapsuleTimerStrip(service: service, size: size)
             case .watch: NotchCapsuleWatchStrip(service: service, size: size)
             case .downloads: NotchCapsuleDownloadStrip(service: service, size: size)
@@ -247,6 +248,7 @@ struct NotchView: View {
             // service to an island with no activity, where they are empty.
             let geometry = service.compactActivityGeometry
             switch activity {
+            case .alarm: NotchAlarmStrip(service: service, displayGeometry: geometry)
             case .timer: NotchTimerStrip(service: service, displayGeometry: geometry)
             case .watch: NotchWatchStrip(service: service, displayGeometry: geometry)
             case .downloads: NotchDownloadStrip(service: service, displayGeometry: geometry)
@@ -476,9 +478,10 @@ struct NotchView: View {
                 shortcutCount: shortcuts.count, width: size.width, height: size.height).height)
         case .timer:
             let session = NotchTimerService.shared.session
+            let savedMode = NotchTimerSupport.savedMode()
             size.height = max(size.height, NotchLayout.timer(
-                mode: session.hasSession ? session.mode : NotchTimerSupport.savedMode(),
-                hasSession: session.hasSession, height: size.height))
+                mode: savedMode == .alarm ? .alarm : (session.hasSession ? session.mode : savedMode),
+                hasSession: savedMode != .alarm && session.hasSession, height: size.height))
         case .calendar:
             size.height = max(size.height, NotchLayout.calendarMonthMinimumHeight)
         case .clipboard:

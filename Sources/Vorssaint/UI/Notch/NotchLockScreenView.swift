@@ -300,6 +300,7 @@ struct NotchLockScreenActivities: View {
     @ObservedObject var model: NotchLockScreenModel
     let size: CGSize
     @ObservedObject private var timer = NotchTimerService.shared
+    @ObservedObject private var alarm = NotchAlarmService.shared
     @ObservedObject private var usage = AgentUsageService.shared
     @ObservedObject private var downloads = NotchDownloadService.shared
     @ObservedObject private var calendar = NotchCalendarService.shared
@@ -327,7 +328,7 @@ struct NotchLockScreenActivities: View {
     private func available(at date: Date) -> [NotchLockScreenActivity] {
         let gates = model.gates
         return NotchLockScreenSupport.activities(
-            timer: gates.timer && timer.session.hasSession,
+            timer: gates.timer && (timer.session.hasSession || alarm.state.isActive),
             calendar: calendar.countdown.map {
                 ($0.ongoing ? gates.timeLeft : gates.countdown || calendar.isChosen($0.event)) && $0.isShown(at: date, leadTime: calendar.countdownLeadTime)
             } == true,
@@ -353,20 +354,35 @@ struct NotchLockScreenActivities: View {
     @ViewBuilder private func entry(_ item: NotchLockScreenActivity, at date: Date) -> some View {
         switch item {
         case .timer:
-            let session = timer.session
-            let now = timer.now
-            let finished = NotchLockScreenSupport.timerFinished(session, at: now)
-            let text = FeatureStrings.notchActivities(l10n.language)
-            let clock = finished ? text.finished : NotchTimerSupport.clockText(for: session, at: now)
-            HStack(spacing: 7) {
-                Image(systemName: finished ? "checkmark.circle.fill" : session.isPaused ? "pause.circle.fill"
-                      : session.countsUp ? "stopwatch.fill" : "timer")
-                    .foregroundStyle(.orange)
-                Text(session.mode == .pomodoro && !finished ? text.phase(session.phase) + " " + clock : clock)
+            if alarm.state.isRinging || (!timer.session.hasSession && alarm.state.isActive) {
+                let text = FeatureStrings.notchActivities(l10n.language)
+                let reading = NotchAlarmSupport.compactText(for: alarm.state, at: date,
+                                                            locale: Locale(identifier: l10n.language.rawValue))
+                HStack(spacing: 7) {
+                    Image(systemName: alarm.state.isRinging ? "alarm.waves.left.and.right.fill" : "alarm.fill")
+                        .foregroundStyle(.orange)
+                        .symbolEffect(.pulse, isActive: alarm.state.isRinging && !reduceMotion)
+                    Text(alarm.state.label.isEmpty ? "\(text.alarm) \(reading)" : "\(alarm.state.label) \(reading)")
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(text.alarm)
+                .accessibilityValue(reading)
+            } else {
+                let session = timer.session
+                let now = timer.now
+                let finished = NotchLockScreenSupport.timerFinished(session, at: now)
+                let text = FeatureStrings.notchActivities(l10n.language)
+                let clock = finished ? text.finished : NotchTimerSupport.clockText(for: session, at: now)
+                HStack(spacing: 7) {
+                    Image(systemName: finished ? "checkmark.circle.fill" : session.isPaused ? "pause.circle.fill"
+                          : session.countsUp ? "stopwatch.fill" : "timer")
+                        .foregroundStyle(.orange)
+                    Text(session.mode == .pomodoro && !finished ? text.phase(session.phase) + " " + clock : clock)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(text.phase(session.phase))
+                .accessibilityValue(clock)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(text.phase(session.phase))
-            .accessibilityValue(clock)
         case .calendar:
             if let countdown = calendar.countdown {
                 let text = FeatureStrings.notchCalendar(l10n.language)
