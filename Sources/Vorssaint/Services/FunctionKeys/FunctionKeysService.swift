@@ -142,13 +142,16 @@ final class FunctionKeysService: ObservableObject {
         }
     }
 
-    /// Command-F, as if typed: the app in front opens its own search. Only
-    /// Command is held, so the Fn flag the Spotlight key carries stays behind.
+    /// Command-F, as if typed: the app in front opens its own search. The key
+    /// is the one that types F on the keyboard in use, and only Command is
+    /// held, so the Fn flag the Spotlight key carries stays behind.
     private static func postFind() {
+        // A layout with no such key would press some other shortcut with a
+        // fixed one. The key was taken, so say that nothing happened.
+        guard let keyCode = FunctionKeysSupport.findKeyCode() else { NSSound.beep(); return }
         let source = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: FunctionKeysSupport.findKeyCode,
-                                keyDown: down)
+            let event = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: down)
             event?.flags = FunctionKeysSupport.findShortcutFlags
             event?.post(tap: .cghidEventTap)
         }
