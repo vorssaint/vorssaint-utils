@@ -18,10 +18,13 @@ struct MuseReader: AgentHarnessReader {
         guard let envelope = AgentLogObject(line), let payload = envelope.object("payload"),
               let kind = payload.string("kind", maxBytes: 32), Self.kinds.contains(kind) else { return [] }
         // Usage and turns are filed under the time Muse recorded. A record
-        // without a readable one is skipped rather than filed under the time
-        // of the read, so a replayed call never lands on the wrong day.
-        // Session details need no time.
-        let recorded = Self.date(envelope.value("recorded_at"))
+        // without a readable one, or with one well past the clock, is skipped
+        // rather than filed under the time of the read or out of every
+        // period, so a replayed call never lands on the wrong day. Session
+        // details need no time.
+        let recorded = Self.date(envelope.value("recorded_at")).flatMap {
+            $0 <= now.addingTimeInterval(Self.clockSlack) ? $0 : nil
+        }
         if state.session.isEmpty, let stream = envelope.object("stream"), let id = stream.string("id"), !id.isEmpty {
             state.session = AgentLogParser.native(id)
         }
@@ -37,7 +40,8 @@ struct MuseReader: AgentHarnessReader {
             return state.turnOpen ? [.turnContext(model: state.model, project: state.project)] : []
         case "run":
             guard let date = recorded, let event = payload.object("event") else { return [] }
-            return runEvent(event, id: envelope.string("id"), date: date, state: &state)
+            return runEvent(event, run: payload.string("run_id", maxBytes: 128), id: envelope.string("id"),
+                            date: date, state: &state)
         case "approval":
             // A reviewer model checks a risky action. Its own log beside the
             // session is never read, so these calls are counted once, here.
@@ -53,20 +57,30 @@ struct MuseReader: AgentHarnessReader {
 
     /// The record kinds that carry session details, run boundaries or tokens.
     private static let kinds: Set<String> = ["metadata", "run_model", "run", "approval"]
+    /// How far past the clock a record may be stamped and still be read.
+    private static let clockSlack: TimeInterval = 600
 
-    private func runEvent(_ event: AgentLogObject, id: String?, date: Date, state: inout AgentLogState) -> [AgentLogEntry] {
+    /// Each run opens its own turn and only its own end closes it. A run that
+    /// never wrote its end, as when Muse was killed, leaves its turn to the
+    /// next run rather than adding to it, and a stray end from an earlier run
+    /// leaves the working one open.
+    private func runEvent(_ event: AgentLogObject, run: String?, id: String?, date: Date,
+                          state: inout AgentLogState) -> [AgentLogEntry] {
         switch event.string("kind") {
         case "started":
-            let entry: AgentLogEntry = state.turnOpen ? .turnActive(date) : .turnBegan(date)
+            let same = state.turnOpen && run != nil && run == state.museRunID
             state.turnOpen = true
-            return [entry, .turnContext(model: state.model, project: state.project)]
+            state.museRunID = run
+            return [same ? .turnActive(date) : .turnBegan(date), .turnContext(model: state.model, project: state.project)]
         case "model_completed":
             guard let usage = event.value("usage") as? [String: Any] else { return [] }
             if let model = event.string("model"), !model.isEmpty { state.model = AgentLogParser.native(model) }
             return call(usage, model: state.model, id: id, date: date, state: state)
         case "terminal":
             guard state.turnOpen else { return [] }
+            if let open = state.museRunID, let run, run != open { return [] }
             state.turnOpen = false
+            state.museRunID = nil
             let duration = (event.value("turn_duration_ms") as? NSNumber).map { $0.doubleValue / 1000 }
             return [.turnEnded(date, completed: event.string("terminal") == "completed", duration: duration)]
         default:

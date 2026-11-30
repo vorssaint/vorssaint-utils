@@ -477,6 +477,10 @@ enum AgentUsageReadTests {
         suite.expect(host.read(child.path, provider: .muse)
                         && host.store.records.first(where: { $0.session == "c" })?.project == "project",
                      "a Muse subagent's usage counts toward its session's project")
+        let late = Host()
+        suite.expect(late.read(child.path, provider: .muse)
+                        && late.store.records.first(where: { $0.session == "c" })?.project == "project",
+                     "a Muse subagent read before its session still counts toward the session's project")
     }
 
     private static func startup(_ suite: TestSuite, folder: URL, cases: [(AgentProvider, [String])]) {
