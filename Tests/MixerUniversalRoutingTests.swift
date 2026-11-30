@@ -49,6 +49,8 @@ enum MixerUniversalRoutingContract {
         typealias AirPlayRouteManager = AirPlay
         typealias UserDefaults = Preferences
         static var silentObjects: Set<AudioObjectID> = []
+        static var bundleIDs: [AudioObjectID: String] = [:]
+        static var processNames: [pid_t: String] = [:]
         static var deviceLists: [AudioObjectID: [AudioObjectID]] = [:]
         static var reads: [(AudioObjectID, AudioObjectPropertySelector, AudioObjectPropertyScope)] = []
         static var writes: [(AudioObjectID, AudioObjectPropertySelector)] = []
@@ -295,12 +297,46 @@ enum MixerUniversalRoutingContract {
                      "a saved mute adds no row when there is no unowned client to tap")
     }
 
+    // A helper detached from a call app or pro audio host has no regular-app
+    // owner either. It keeps the protection its app has, silent or playing.
+    private static func unownedProtectedAudio(_ suite: TestSuite) {
+        let id = MixerRoutingSupport.otherAudioPersistenceID
+        defer {
+            Mixer.silentObjects = []; Mixer.bundleIDs = [:]; Mixer.processNames = [:]
+        }
+        func tapped(_ objects: [AudioObjectID], optedIn: Set<String> = []) -> [AudioObjectID]? {
+            let request = Mixer.RefreshRequest(savedVolumes: [id: 0], callAppVolumeEnabled: optedIn)
+            return Mixer.processRows(for: objects, request: request, availableUIDs: [], defaultUID: nil)
+                .first { $0.id == id }?.audioObjects
+        }
+        for bundle in ["com.hnc.Discord.helper", "com.microsoft.teams2.helper", "us.zoom.CptHost",
+                       "com.ableton.live.helper"] {
+            Mixer.bundleIDs = [106: bundle]
+            for silent in [Set<AudioObjectID>(), [106]] {
+                Mixer.silentObjects = silent
+                suite.expect(tapped([105, 106]) == [105] && tapped([106]) == nil,
+                             "\(bundle) without an app owner stays out of the shared row's tap")
+            }
+        }
+        Mixer.silentObjects = []
+        Mixer.bundleIDs = [106: "com.hnc.Discord.helper"]
+        suite.expect(tapped([105, 106], optedIn: ["com.hnc.discord", "com.hnc.discord.helper"]) == [105],
+                     "opting a call app in covers its own row, not the shared one")
+        Mixer.bundleIDs = [:]
+        Mixer.processNames = [30001: "zoom.us"]
+        suite.expect(tapped([105, 106]) == [105], "a protected process without a bundle id is known by its name")
+        Mixer.processNames = [:]
+        Mixer.bundleIDs = [106: "com.apple.WebKit.GPU"]
+        suite.expect(tapped([105, 106]) == [105, 106], "other unowned audio is still covered")
+    }
+
     static func run(_ suite: TestSuite) {
         Preferences.standard.values = [:]
         Preferences.standard.arrays = [:]
         distinctProcessVolumes(suite)
         unownedAudioRow(suite)
         unownedAudioBetweenSounds(suite)
+        unownedProtectedAudio(suite)
         callAudioCompatibility(suite)
         Mixer.deviceLists = [100: [10], 200: [20]]
         Mixer.reads = []; Mixer.writes = []; Mixer.writeStatus = noErr
@@ -475,7 +511,7 @@ extension MixerUniversalRoutingContract.Mixer {
     struct RefreshRequest {
         let savedVolumes: [String: Double]
         let ownPid: pid_t = 1
-        let callAppVolumeEnabled = Set<String>()
+        var callAppVolumeEnabled = Set<String>()
         var hiddenRowIDs = Set<String>()
         var otherAudioName = "Other / System audio"
         var savedOutputs: [String: String] = [:]
@@ -503,7 +539,7 @@ extension MixerUniversalRoutingContract.Mixer {
                 isRegularApp: { NSRunningApplication(processIdentifier: $0) != nil }, parentPid: { _ in 0 })
         }
         static func displayName(pid: pid_t, fallback: String) -> String {
-            NSRunningApplication(processIdentifier: pid)?.localizedName ?? fallback
+            NSRunningApplication(processIdentifier: pid)?.localizedName ?? processNames[pid] ?? fallback
         }
     }
 
@@ -519,5 +555,5 @@ extension MixerUniversalRoutingContract.Mixer {
         running = silentObjects.contains(object) ? 0 : 1
         return true
     }
-    static func processBundleIdentifier(of object: AudioObjectID) -> String? { nil }
+    static func processBundleIdentifier(of object: AudioObjectID) -> String? { bundleIDs[object] }
 }

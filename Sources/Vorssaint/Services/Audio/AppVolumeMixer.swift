@@ -1949,6 +1949,12 @@ final class AppVolumeMixer: ObservableObject {
             // is -1 for some apps and would merge them (issue #3929).
             guard let owner = ResponsibleProcess.regularAppOwnerPid(of: pid),
                   let app = NSRunningApplication(processIdentifier: owner) else {
+                // A helper detached from a call app or pro audio host keeps
+                // its app's protection. Opting a call app in covers that
+                // app's own row, never this shared one.
+                if MixerRoutingSupport.bypassesProcessTap(
+                    bundleIdentifier: Self.processBundleIdentifier(of: object),
+                    name: ResponsibleProcess.displayName(pid: pid, fallback: "")) { continue }
                 unownedAudioObjects.append(object)
                 if running != 0 { unownedIsPlaying = true }
                 continue
