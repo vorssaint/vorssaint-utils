@@ -80,6 +80,8 @@ struct SystemSnapshot {
     var diskWriteHistory: [Double] = []    // bytes/sec
     var systemPowerHistory: [Double] = []  // watts
     var batteryHistory: [Double] = []      // 0...1 charge level
+    var cpuTemperatureHistory: [Double] = []  // °C
+    var gpuTemperatureHistory: [Double] = []  // °C
 }
 
 /// What parts of the menu panel are actually visible right now. The popover can
@@ -227,6 +229,8 @@ final class SystemMonitor: ObservableObject {
     private var diskWriteHistory: MetricHistory
     private var powerHistory: MetricHistory
     private var batteryHistory: MetricHistory
+    private var cpuTemperatureHistory: MetricHistory
+    private var gpuTemperatureHistory: MetricHistory
     private var powerSourceRunLoopSource: CFRunLoopSource?
 
     private init() {
@@ -240,6 +244,8 @@ final class SystemMonitor: ObservableObject {
         diskWriteHistory = MetricHistory(capacity: historyCapacity)
         powerHistory = MetricHistory(capacity: historyCapacity)
         batteryHistory = MetricHistory(capacity: historyCapacity)
+        cpuTemperatureHistory = MetricHistory(capacity: historyCapacity)
+        gpuTemperatureHistory = MetricHistory(capacity: historyCapacity)
         if PowerSampler.hasInternalBattery {
             installPowerSourceObserver()
         }
@@ -906,6 +912,9 @@ final class SystemMonitor: ObservableObject {
                         now: now,
                         maxAge: temperatureBridge,
                         minimum: TemperatureSensorSelector.minimumChipTemperature)
+                    // Only real reads join the graph; carried-over ticks would
+                    // repeat a value the history already holds.
+                    if let temperature = next.cpuTemperature { self.cpuTemperatureHistory.push(temperature) }
                 } else {
                     next.cpuTemperature = self.cpuTemperatureCache?.value
                 }
@@ -921,6 +930,7 @@ final class SystemMonitor: ObservableObject {
                         now: now,
                         maxAge: temperatureBridge,
                         minimum: TemperatureSensorSelector.minimumChipTemperature)
+                    if let temperature = next.gpuTemperature { self.gpuTemperatureHistory.push(temperature) }
                 } else {
                     next.gpuTemperature = self.gpuTemperatureCache?.value
                 }
@@ -978,6 +988,10 @@ final class SystemMonitor: ObservableObject {
                 ? self.powerHistory.publishedValues(whileVisible: foregroundSampling) : []
             next.batteryHistory = plan.needPower
                 ? self.batteryHistory.publishedValues(whileVisible: foregroundSampling) : []
+            next.cpuTemperatureHistory = plan.needCPUTemperature
+                ? self.cpuTemperatureHistory.publishedValues(whileVisible: foregroundSampling) : []
+            next.gpuTemperatureHistory = plan.needGPUTemperature
+                ? self.gpuTemperatureHistory.publishedValues(whileVisible: foregroundSampling) : []
 
             DispatchQueue.main.async {
                 // Skip pure carry-over publishes (nothing sampled, same plan,
