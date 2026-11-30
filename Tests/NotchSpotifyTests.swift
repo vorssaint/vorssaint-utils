@@ -9,6 +9,7 @@ enum NotchSpotifyTests {
         queue(suite)
         listener(suite)
         settings(suite)
+        appleMusicFavorite(suite)
     }
 
 
@@ -123,5 +124,43 @@ enum NotchSpotifyTests {
                      && Like.writeScript(false).contains("favorited of current track to false")
                      && Like.writeScript(true).contains(Like.bundleIdentifier),
                      "the favorite scripts never open a closed Music and address it by bundle")
+    }
+
+    /// The page opening asks Music nothing unless the heart is there to show it, and never through a
+    /// consent that has not been given.
+    private static func appleMusicFavorite(_ suite: TestSuite) {
+        // The heart is on the page only where it can be seen.
+        suite.expect(NotchMusicSidePlace.like.showsHeart(offered: true, preview: false)
+                     && !NotchMusicSidePlace.output.showsHeart(offered: true, preview: false)
+                     && !NotchMusicSidePlace.like.showsHeart(offered: false, preview: false)
+                     && !NotchMusicSidePlace.like.showsHeart(offered: true, preview: true),
+                     "the heart is on the page only when Settings chose it, in the island itself and for a song that has one")
+
+        // The service is not in the test binary, so the order of its steps is pinned at its source.
+        func text(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+        let service = text("Sources/Vorssaint/Services/Notch/NotchAppleMusicLikeService.swift")
+        func method(_ signature: String) -> String {
+            guard let start = service.range(of: signature),
+                  let end = service.range(of: "\n    }\n", range: start.upperBound..<service.endIndex)
+            else { return "" }
+            return String(service[start.lowerBound..<end.upperBound])
+        }
+        let refresh = method("func refresh(for playback: NotchPlayback?)")
+        if let gate = refresh.range(of: "showsHeart("), let background = refresh.range(of: "queue.async"),
+           let consent = refresh.range(of: "NotchMusicAutomation.access(to: target) == .granted"),
+           let ask = refresh.range(of: "AppleScriptRunner.runDetailed(NotchAppleMusicLikeSupport.readScript)") {
+            suite.expect(gate.lowerBound < background.lowerBound && consent.lowerBound < ask.lowerBound,
+                         "Music is asked nothing while the heart is not on the page, and only once the consent already given has been checked without asking")
+        } else {
+            suite.expect(false, "a refresh checks that the heart is shown, then the consent, and only then asks Music")
+        }
+        suite.expect(!refresh.isEmpty && !refresh.contains("consentToAutomate")
+                     && service.components(separatedBy: "consentToAutomate").count == 2
+                     && method("private func requestAccess(").contains("consentToAutomate"),
+                     "the one call that can raise the system's prompt is the one a press on the heart makes")
+        let view = text("Sources/Vorssaint/UI/Notch/NotchMusicView.swift")
+        suite.expect(view.contains(".showsHeart(offered: showsHeart, preview: preview)")
+                     && view.contains(".onChange(of: sideButtonChoice)"),
+                     "the page shows the heart by the same rule the service reads by, and reads again when Settings changes the choice")
     }
 }

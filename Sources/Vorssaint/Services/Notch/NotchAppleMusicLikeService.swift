@@ -5,7 +5,8 @@ import Foundation
 
 /// Whether the song Apple Music plays is a favorite, and a way to change it,
 /// through the same Automation consent the playback buttons use. Read only
-/// while the music page is open.
+/// while the music page is open, only while its heart is on the page, and only
+/// through a consent already given: a press on the heart is what asks for it.
 final class NotchAppleMusicLikeService: ObservableObject {
     static let shared = NotchAppleMusicLikeService()
     /// Nil until Music answers, or while it has not been allowed to.
@@ -23,16 +24,24 @@ final class NotchAppleMusicLikeService: ObservableObject {
     }
 
     /// Runs when the page opens and whenever its song or player changes, since
-    /// a song can also be favorited in Music itself.
+    /// a song can also be favorited in Music itself. Opening the page must not
+    /// raise the system's prompt to control Music, so nothing is sent while the
+    /// side button is still the audio output, and nothing in the background
+    /// unless the consent has been given already.
     func refresh(for playback: NotchPlayback?) {
         let requested = UUID()
         generation = requested
         busy = false
         failed = false
-        guard offers(playback) else { liked = nil; return }
+        let choice = NotchMusicSidePlace.sanitized(UserDefaults.standard.string(forKey: DefaultsKey.notchMusicSideButton))
+        guard let playback, choice.showsHeart(offered: offers(playback), preview: false),
+              let target = NotchMusicAutomation.Target(playback) else { liked = nil; return }
         queue.async { [weak self] in
-            let reply = AppleScriptRunner.runDetailed(NotchAppleMusicLikeSupport.readScript)
-            let state = reply.ok ? NotchAppleMusicLikeSupport.state(in: reply.output) : nil
+            var state: Bool?
+            if NotchMusicAutomation.access(to: target) == .granted {
+                let reply = AppleScriptRunner.runDetailed(NotchAppleMusicLikeSupport.readScript)
+                state = reply.ok ? NotchAppleMusicLikeSupport.state(in: reply.output) : nil
+            }
             DispatchQueue.main.async {
                 guard let self, self.generation == requested else { return }
                 self.liked = state
