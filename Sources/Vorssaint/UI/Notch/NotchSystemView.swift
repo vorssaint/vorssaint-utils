@@ -184,8 +184,11 @@ struct NotchSystemView: View {
                 Label(card.title, systemImage: card.symbol)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary).lineLimit(1)
+                // The number carries the warning too: a graph tinted orange
+                // looks unchanged where the system accent is orange.
                 Text(card.value ?? "…")
                     .font(.system(size: card.detail == nil ? 22 : 15, weight: .medium, design: .rounded))
+                    .foregroundStyle(card.wantsAttention ? Color.orange : Color.primary)
                     .monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.75)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: card.value)
                 if let detail = card.detail {
@@ -209,8 +212,9 @@ struct NotchSystemView: View {
         .accessibilityValue([card.value, card.detail].compactMap { $0 }.joined(separator: ", "))
     }
 
-    /// The card's history along its lower part, behind the value. Network's
-    /// upload hangs from the line its download rises from.
+    /// The card's history along its lower part, behind the value, faint
+    /// enough that a high line crossing the number leaves it readable.
+    /// Network's upload hangs from the line its download rises from.
     @ViewBuilder
     private func graph(_ card: Card) -> some View {
         if let values = card.graph {
@@ -227,6 +231,7 @@ struct NotchSystemView: View {
                 }
             }
             .frame(height: Self.graphHeight)
+            .opacity(0.6)
         }
     }
 
