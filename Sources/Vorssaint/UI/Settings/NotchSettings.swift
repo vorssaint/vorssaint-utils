@@ -14,6 +14,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
     @AppStorage(DefaultsKey.notchNotificationsEnabled) private var notificationsEnabled = true
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNativeNotifications = false
+    @AppStorage(DefaultsKey.notchNotificationHideOtherSenders) private var hideOtherSenders = false
     @AppStorage(DefaultsKey.notchTimerEnabled) private var timerEnabled = true
     @AppStorage(DefaultsKey.notchTimerSoundEnabled) private var timerSoundEnabled = true
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
@@ -118,7 +119,7 @@ struct NotchSettings: View {
     private var configuration: [String] {
         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
          String(calendarTimeLeft),
-         String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
+         String(notificationsEnabled), String(dismissNativeNotifications), String(hideOtherSenders), String(gesturesEnabled),
          String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
@@ -459,6 +460,11 @@ struct NotchSettings: View {
             let notifications = FeatureStrings.notchNotifications(l10n.language)
             switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
                       isOn: $dismissNativeNotifications)
+            let senders = FeatureStrings.notchNotificationSenders(l10n.language)
+            NotchNotificationSendersList()
+            switchRow("person.crop.circle.badge.xmark", senders.hideOthers, caption: senders.hideOthersHint,
+                      isOn: $hideOtherSenders)
+                .disabled(!dismissNativeNotifications)
             if notificationsEnabled, !permissions.accessibility { PermissionRow(kind: .accessibility) }
         case .downloads:
             NotchDownloadsSettingsControls()

@@ -33,6 +33,8 @@ final class NotchNotificationService: ObservableObject {
     /// Banners the island shows, whose originals stay out of sight.
     private var shownIDs = Set<UUID>()
     private var closingIDs = Set<UUID>()
+    /// Banners on screen that an app's sender list keeps out of the island.
+    private var leftOutIDs = Set<UUID>()
     private var placing = false
     private var hidesNative = false
     private var heldCheck: NotchNotificationInbox.ArrivalCheck?
@@ -175,13 +177,25 @@ final class NotchNotificationService: ObservableObject {
                     ?? InstalledApps.url(for: identifier).map { NSWorkspace.shared.icon(forFile: $0.path) }
             }
         }
-        for item in live {
+        let rules = NotchNotificationSenderFilter.rules()
+        let admitted = live.filter {
+            NotchNotificationSenderFilter.admits($0.content, from: sources[$0.content.app] ?? nil, rules: rules)
+        }
+        for item in admitted {
             if let identifier = sources[item.content.app] ?? nil { sourceApplications[item.id] = identifier }
         }
         let liveIDs = Set(live.map(\.id))
         shownIDs.formIntersection(liveIDs)
         closingIDs.formIntersection(liveIDs)
-        let arrivals = inbox.update(live)
+        let leftOut = liveIDs.subtracting(admitted.map(\.id))
+        let newlyLeftOut = leftOut.subtracting(leftOutIDs)
+        leftOutIDs = leftOut
+        let arrivals = inbox.update(admitted)
+        // Where windows cannot be moved, a banner the list keeps out is closed
+        // like one the island shows; elsewhere the placing pass moves it.
+        if !NotchNotificationSupport.movesNativeWindow, NotchNotificationSenderFilter.hidesLeftOut() {
+            for id in newlyLeftOut where closingIDs.insert(id).inserted { closeNative(id) }
+        }
         trimIcons()
         for item in arrivals { received.send(item) }
         scheduleArrivalCheck()
@@ -255,7 +269,9 @@ final class NotchNotificationService: ObservableObject {
     /// Runs once the current pass is over, when the island has already taken
     /// or passed over every banner that just arrived.
     private func placeNative() {
-        guard monitoring, !placing, hidesNative || !shownIDs.isEmpty else { return }
+        guard monitoring, !placing,
+              hidesNative || !shownIDs.isEmpty || (!leftOutIDs.isEmpty && NotchNotificationSenderFilter.hidesLeftOut())
+        else { return }
         placing = true
         let requested = generation
         DispatchQueue.main.async { [weak self] in
@@ -263,7 +279,11 @@ final class NotchNotificationService: ObservableObject {
             self.placing = false
             guard let reader = self.reader else { return }
             let replacesNative = NotchNotificationSupport.dismissesNative()
-            let shown = replacesNative ? self.shownIDs : []
+            // Banners the sender list keeps out leave with the ones the island
+            // shows, unless one already failed to move and is being closed.
+            let leftOut = NotchNotificationSenderFilter.hidesLeftOut() && NotchNotificationSupport.movesNativeWindow
+                ? self.leftOutIDs.subtracting(self.closingIDs) : []
+            let shown = replacesNative ? self.shownIDs.union(leftOut) : []
             let held = replacesNative ? Set(self.inbox.pendingItems.map(\.id)) : []
             // Counted as hidden while the move is on its way, so stopping waits for it.
             self.hidesNative = self.hidesNative || !shown.isEmpty
@@ -286,14 +306,21 @@ final class NotchNotificationService: ObservableObject {
     /// Where a window cannot be moved, the original is closed instead after
     /// a short grace for its sound.
     private func closeNative(_ id: UUID) {
-        guard monitoring, NotchNotificationSupport.dismissesNative(),
-              items.contains(where: { $0.id == id }) else { return }
+        guard monitoring, mayRemoveNative(id) else { return }
         let requested = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + NotchNotificationSupport.nativeCloseGrace) { [weak self] in
             guard let self, self.generation == requested, self.monitoring, let reader = self.reader,
-                  NotchNotificationSupport.dismissesNative() else { return }
+                  self.mayRemoveNative(id) else { return }
             self.queue.async { _ = reader.closeNative(id) }
         }
+    }
+
+    /// The island shows this banner, or its app's sender list keeps it out
+    /// and such banners are to leave the screen as well.
+    private func mayRemoveNative(_ id: UUID) -> Bool {
+        guard NotchNotificationSupport.dismissesNative() else { return false }
+        return items.contains(where: { $0.id == id })
+            || (leftOutIDs.contains(id) && NotchNotificationSenderFilter.hidesLeftOut())
     }
 
     func canOpen(_ item: NotchSystemNotification) -> Bool {
@@ -349,7 +376,7 @@ final class NotchNotificationService: ObservableObject {
         }
         observer = nil; application = nil; pid = nil; reader = nil
         monitoring = false; reading = false; rescan = false; openingID = nil
-        shownIDs.removeAll(); closingIDs.removeAll(); placing = false; hidesNative = false
+        shownIDs.removeAll(); closingIDs.removeAll(); leftOutIDs.removeAll(); placing = false; hidesNative = false
         appIcons.removeAll()
         sourceApplications.removeAll()
         unavailableID = nil

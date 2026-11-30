@@ -22,6 +22,7 @@ enum NotchNotificationTests {
                && NotchSupport.shouldReplace(.systemNotification, with: .battery),
                "a preview held open yields only to the next message or to what the user just did")
         previewLayoutContracts(expect: expect)
+        senderFilterContracts(suite)
         expect(NotchNotificationSupport.closeAction(in: ["Name:Close\nTarget:0x0\nSelector:(null)"], title: "Close") != nil
                && NotchNotificationSupport.closeAction(in: ["Name:Close All\nTarget:0x0"], title: "Close") == nil,
                "native closing uses the exact system action label and cannot match a group action")
@@ -179,6 +180,70 @@ enum NotchNotificationTests {
                "notification preferences are included in settings backup")
         suite.expect(AppFeature.notchNotifications.permissions == [.accessibility],
                "banner mirroring needs Accessibility rather than access to private notification databases")
+    }
+
+    private static func senderFilterContracts(_ suite: TestSuite) {
+        typealias Filter = NotchNotificationSenderFilter
+        suite.expect(Filter.names(from: " Family \n\nwork chat\nWORK CHAT\n\u{200e}Alex\u{200f}\r\nDad") == ["Family", "work chat", "Alex", "Dad"],
+               "sender names are read one per line, without blank lines, repeats or direction marks")
+        suite.expect(Filter.names(from: String(repeating: "a\n", count: 1_000)).count == 1
+                && Filter.names(from: (0..<1_000).map { "Chat \($0)" }.joined(separator: "\n")).count == Filter.maximumNames
+                && Filter.names(from: String(repeating: "x", count: Filter.maximumNameLength + 1)).isEmpty,
+               "a pasted or restored sender list has a bounded size")
+        let rules = Filter.rules(storedValue: ["test.chat": "Family\nAlex", "test.muted": "", "test.broken": 42,
+                                               " test.spaced": "Alex", "": "Alex"])
+        suite.expect(rules == ["test.chat": ["Family", "Alex"], "test.muted": []],
+               "only well-formed sender lists become rules, so a damaged backup never silences an app")
+        let family = NotchNotificationContent(app: "Chat", title: "family", subtitle: "", body: "Dinner at 8")
+        let group = NotchNotificationContent(app: "Chat", title: "Weekend trip", subtitle: "Alex", body: "Booked")
+        let stranger = NotchNotificationContent(app: "Chat", title: "Unknown", subtitle: "", body: "Hi")
+        let similar = NotchNotificationContent(app: "Chat", title: "Alexander", subtitle: "", body: "Hi")
+        let accented = NotchNotificationContent(app: "Chat", title: "Fämily", subtitle: "", body: "Hi")
+        suite.expect(Filter.admits(family, from: "test.chat", rules: rules)
+                && Filter.admits(group, from: "test.chat", rules: rules),
+               "a listed app reaches the island from a named chat or person, in any letter case")
+        suite.expect(!Filter.admits(stranger, from: "test.chat", rules: rules)
+                && !Filter.admits(similar, from: "test.chat", rules: rules)
+                && !Filter.admits(accented, from: "test.chat", rules: rules),
+               "other senders, longer names and differently accented names stay out of the island")
+        suite.expect(!Filter.admits(family, from: "test.muted", rules: rules),
+               "a listed app without names stays out of the island")
+        suite.expect(Filter.admits(stranger, from: "test.mail", rules: rules)
+                && Filter.admits(stranger, from: nil, rules: rules)
+                && Filter.admits(stranger, from: "test.chat", rules: [:]),
+               "apps without a list, and banners whose app is unknown, are not filtered")
+        let domain = "com.vorssaint.tests.notch-notification-senders"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
+        for (key, value) in AppFeature.availabilityDefaults { defaults.set(value, forKey: key) }
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        suite.expect(Filter.rules(in: defaults).isEmpty && !Filter.hidesLeftOut(in: defaults),
+               "no app is filtered and no banner is hidden by default")
+        defaults.set(true, forKey: DefaultsKey.notchNotificationHideOtherSenders)
+        suite.expect(!Filter.hidesLeftOut(in: defaults),
+               "banners left out stay on screen while the island keeps the system banners")
+        defaults.set(true, forKey: DefaultsKey.notchDismissNativeNotifications)
+        suite.expect(Filter.hidesLeftOut(in: defaults),
+               "banners left out leave the screen only when asked and system banners are hidden")
+        let backupKeys = SettingsBackupSupport.exportKeys()
+        suite.expect(backupKeys.isSuperset(of: [DefaultsKey.notchNotificationSenders, DefaultsKey.notchNotificationHideOtherSenders]),
+               "sender lists travel with the settings backup")
+        let stored: [String: String] = ["test.chat": "Family\nAlex"]
+        let backup = SettingsBackupSupport.payload(appVersion: "test") { key in
+            key == DefaultsKey.notchNotificationSenders ? stored : nil
+        }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: backup)?[DefaultsKey.notchNotificationSenders] as? [String: String] == stored
+                && !SettingsBackupSupport.valueLooksRight(DefaultsKey.notchNotificationSenders, "Family"),
+               "sender lists survive a settings backup round trip and malformed ones are refused")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.notchNotificationSenders(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 9 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && strings.addButton.hasSuffix("…") && !strings.addButton.contains("..."),
+                   "sender filter copy is present and follows the punctuation rules in \(language.rawValue)")
+        }
     }
 
     private static func previewLayoutContracts(expect: (Bool, String) -> Void) {
