@@ -4301,6 +4301,16 @@ enum ScreenshotFeatureTests {
                 && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenQRShortcut)
                 && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenQRShortcutEnabled),
                "QR scanning reuses screen text and keeps its own shortcut, off until enabled")
+        suite.expect(ScreenCaptureTool.text.textCaptureRead(dedicatedTextShortcut: true)
+                    == ScreenCaptureTool.TextCaptureRead.text
+                && ScreenCaptureTool.text.textCaptureRead(dedicatedTextShortcut: false)
+                    == ScreenCaptureTool.TextCaptureRead.combined
+                && ScreenCaptureTool.qr.textCaptureRead(dedicatedTextShortcut: false)
+                    == ScreenCaptureTool.TextCaptureRead.qr
+                && ScreenCaptureTool.qr.textCaptureRead(dedicatedTextShortcut: true)
+                    == ScreenCaptureTool.TextCaptureRead.qr
+                && ScreenCaptureTool.screenshot.textCaptureRead(dedicatedTextShortcut: true) == nil,
+               "the text shortcut reads OCR only, a QR selection stays codes only, and other text captures keep combined detection")
         // The keys a tool registers have to be the ones its settings row writes.
         // Three roles once had a row and no registrar, so the key was recorded
         // and the combination did nothing (issue #708).

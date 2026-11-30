@@ -45,10 +45,18 @@ final class ScreenTextService: ObservableObject {
         ScreenCaptureService.shared.capture(initial: .qr)
     }
 
+    /// Text capture opened any way other than the Copy text shortcut.
+    /// Read QR codes is the combined mode, and only this path consults it.
     func receiveUnifiedCapture(_ capture: ScreenshotSelectionController.Capture) {
         recognize(capture.image,
                   detectQRCodes: UserDefaults.standard.bool(
                     forKey: DefaultsKey.screenOCRDetectQRCodes))
+    }
+
+    /// The Copy text shortcut. OCR only, so a code beside the paragraph
+    /// cannot replace the text even when Read QR codes is on.
+    func receiveDedicatedTextCapture(_ capture: ScreenshotSelectionController.Capture) {
+        recognize(capture.image, detectQRCodes: false)
     }
 
     func receiveQRCapture(_ capture: ScreenshotSelectionController.Capture) {
@@ -200,17 +208,21 @@ final class ScreenTextService: ObservableObject {
     }
 
     /// Copies the value and shows that same value in the card at the top.
+    /// A rejected pasteboard write stays quiet: the card would claim a copy
+    /// that is not on the clipboard.
     private static func presentCopied(_ value: String, openURL: URL?) {
-        copyToPasteboard(value)
+        guard copyToPasteboard(value) else { return }
         QuickToolHUD.showCopied(title: L10n.shared.s.copiedToClipboard,
                                 detail: value,
                                 openURL: openURL)
     }
 
-    static func copyToPasteboard(_ value: String) {
+    /// The Bool is whether the general pasteboard accepted the string.
+    @discardableResult
+    static func copyToPasteboard(_ value: String) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareVorssaintSource()
-        pasteboard.setString(value, forType: .string)
+        return pasteboard.setString(value, forType: .string)
     }
 }

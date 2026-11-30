@@ -2428,7 +2428,10 @@ def main():
           + "extension ScreenTextCompletionTests {\nfinal class ScreenTextService: State {\n"
           + "".join(declaration(screen_text, prefix).replace("private func", "func", 1)
                     for prefix in ["    func copyText(", "    func receiveUnifiedCapture(",
-                                   "    private func recognize(", "    func syncWithPreferences()",
+                                   "    func receiveDedicatedTextCapture(",
+                                   "    func receiveQRCapture(",
+                                   "    private func recognize(", "    private func recognizeQR(",
+                                   "    func syncWithPreferences()",
                                    "    func suspend()", "    private func cancelSession()",
                                    "    private static func presentCopied(",
                                    "    enum Outcome:"])

@@ -13,6 +13,12 @@ enum ScreenTextCompletionTests {
             let payload: String
             let url: URL?
         }
+        static var readings: [Int: Reading] = [:]
+        static var reads: [Int] = []
+        static func read(_ image: Int) -> Reading? {
+            reads.append(image)
+            return readings[image]
+        }
     }
     enum ScreenshotSelectionController {
         struct Capture { let image: CGImage }
@@ -46,7 +52,12 @@ enum ScreenTextCompletionTests {
     struct L10n {
         static let shared = Self()
         struct Language { let rawValue = "en-US" }
-        struct Strings { let ocrCopied = "copied"; let ocrNoText = "empty"; let copiedToClipboard = "copied" }
+        struct Strings {
+            let ocrCopied = "copied"
+            let ocrNoText = "empty"
+            let copiedToClipboard = "copied"
+            let qrScanNone = "none"
+        }
         let language = Language()
         let s = Strings()
     }
@@ -62,10 +73,12 @@ enum ScreenTextCompletionTests {
     enum QuickToolHUD {
         static var messages: [String] = []
         static var details: [String] = []
+        static var openURLs: [URL?] = []
         static func show(icon: String, message: String) { messages.append(message) }
         static func showCopied(title: String, detail: String, openURL: URL? = nil) {
             messages.append(title)
             details.append(detail)
+            openURLs.append(openURL)
         }
     }
     final class QRResultController {
@@ -85,12 +98,20 @@ enum ScreenTextCompletionTests {
             boundedImages.append(image)
             return scaledImages[image] ?? image
         }
+        static var acceptsClipboardWrite = true
         static func outcome(for image: Int, detectQRCodes: Bool, removeLineBreaks: Bool,
                             fallbackLanguages: [String]) -> ScreenTextService.Outcome {
             requests.append((image, detectQRCodes, removeLineBreaks, fallbackLanguages))
+            if detectQRCodes, let reading = BarcodeDetector.read(image) {
+                return .qr(reading)
+            }
             return outcomes[image] ?? .text("capture \(image)")
         }
-        static func copyToPasteboard(_ value: String) { NSPasteboard.general.write(value) }
+        static func copyToPasteboard(_ value: String) -> Bool {
+            guard acceptsClipboardWrite else { return false }
+            NSPasteboard.general.write(value)
+            return true
+        }
     }
 
     static func reset() {
@@ -103,7 +124,11 @@ enum ScreenTextCompletionTests {
         NSPasteboard.general.changeCount = 0
         QuickToolHUD.messages = []
         QuickToolHUD.details = []
+        QuickToolHUD.openURLs = []
         QRResultController.shared.readings = []
+        BarcodeDetector.readings = [:]
+        BarcodeDetector.reads = []
+        State.acceptsClipboardWrite = true
         State.outcomes = [:]
         State.requests = []
         State.scaledImages = [:]
@@ -235,5 +260,117 @@ enum ScreenTextCompletionTests {
                      && NSPasteboard.general.value == "https://example.com"
                      && QRResultController.shared.readings.isEmpty,
                      "a detected QR code is copied and the card shows the link")
+
+        let paragraph = "selected paragraph"
+        let code = BarcodeDetector.Reading(payload: "https://qr.example/payload",
+                                           url: URL(string: "https://qr.example/payload"))
+        func mixedImage() {
+            State.outcomes[9] = .text(paragraph)
+            BarcodeDetector.readings[9] = code
+        }
+
+        reset()
+        mixedImage()
+        State.acceptsClipboardWrite = true
+        UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = true
+        let copiedText = ScreenTextService()
+        copiedText.receiveDedicatedTextCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.count == 1 && State.requests[0].qr == false
+                     && BarcodeDetector.reads.isEmpty
+                     && NSPasteboard.general.value == paragraph
+                     && QuickToolHUD.messages == ["copied"]
+                     && QuickToolHUD.details == [paragraph]
+                     && QuickToolHUD.openURLs == [nil],
+                     "a successful OCR clipboard write displays the copied paragraph")
+
+        reset()
+        mixedImage()
+        State.acceptsClipboardWrite = false
+        UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = true
+        let rejectedText = ScreenTextService()
+        rejectedText.receiveDedicatedTextCapture(.init(image: 9))
+        finish()
+        suite.expect(NSPasteboard.general.value == "original" && QuickToolHUD.messages.isEmpty
+                     && QuickToolHUD.details.isEmpty,
+                     "a failed OCR clipboard write does not display success")
+
+        reset()
+        mixedImage()
+        State.acceptsClipboardWrite = true
+        let copiedCode = ScreenTextService()
+        copiedCode.receiveQRCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.isEmpty && BarcodeDetector.reads == [9]
+                     && NSPasteboard.general.value == code.payload
+                     && QuickToolHUD.messages == ["copied"]
+                     && QuickToolHUD.details == [code.payload]
+                     && QuickToolHUD.openURLs == [code.url],
+                     "a successful QR clipboard write displays the code and keeps its link")
+
+        reset()
+        mixedImage()
+        State.acceptsClipboardWrite = false
+        let rejectedCode = ScreenTextService()
+        rejectedCode.receiveQRCapture(.init(image: 9))
+        finish()
+        suite.expect(NSPasteboard.general.value == "original" && QuickToolHUD.messages.isEmpty
+                     && QuickToolHUD.details.isEmpty && QuickToolHUD.openURLs.isEmpty,
+                     "a failed QR clipboard write does not display success")
+
+        reset()
+        mixedImage()
+        UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = true
+        let dedicatedText = ScreenTextService()
+        dedicatedText.receiveDedicatedTextCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.count == 1 && !State.requests[0].qr
+                     && NSPasteboard.general.value == paragraph
+                     && QuickToolHUD.details == [paragraph],
+                     "the dedicated OCR shortcut ignores the combined QR-detection preference")
+
+        reset()
+        mixedImage()
+        UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = true
+        let textOnly = ScreenTextService()
+        textOnly.receiveQRCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.isEmpty && NSPasteboard.general.value == code.payload
+                     && QuickToolHUD.details == [code.payload]
+                     && !QuickToolHUD.details.contains(paragraph),
+                     "the dedicated QR shortcut returns the code and not the paragraph")
+
+        reset()
+        State.outcomes[9] = .text(paragraph)
+        let textWithoutCode = ScreenTextService()
+        textWithoutCode.receiveQRCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.isEmpty && BarcodeDetector.reads == [9]
+                     && NSPasteboard.general.value == "original"
+                     && QuickToolHUD.messages == ["none"],
+                     "the dedicated QR shortcut does not fall through to OCR text")
+
+        reset()
+        mixedImage()
+        UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = true
+        let combined = ScreenTextService()
+        combined.receiveUnifiedCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.count == 1 && State.requests[0].qr
+                     && NSPasteboard.general.value == code.payload
+                     && QuickToolHUD.details == [code.payload]
+                     && QuickToolHUD.openURLs == [code.url],
+                     "combined capture still returns the QR code when that preference is on")
+
+        reset()
+        mixedImage()
+        UserDefaults.values[DefaultsKey.screenOCRDetectQRCodes] = false
+        let combinedOff = ScreenTextService()
+        combinedOff.receiveUnifiedCapture(.init(image: 9))
+        finish()
+        suite.expect(State.requests.count == 1 && !State.requests[0].qr
+                     && NSPasteboard.general.value == paragraph
+                     && QuickToolHUD.details == [paragraph],
+                     "combined capture still returns the paragraph when Read QR codes is off")
     }
 }

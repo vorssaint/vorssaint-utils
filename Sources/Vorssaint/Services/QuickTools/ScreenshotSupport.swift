@@ -108,6 +108,27 @@ enum ScreenCaptureTool: String, CaseIterable {
         !fromShortcut || (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
     }
 
+    /// How a finished text or QR selection should read the picture.
+    /// The Copy text shortcut is OCR only. Read QR codes stays the combined
+    /// mode for text captures that were not opened by that shortcut. The QR
+    /// tool never reads text, whether or not the session started on text.
+    enum TextCaptureRead: Equatable {
+        case text
+        case qr
+        case combined
+    }
+
+    func textCaptureRead(dedicatedTextShortcut: Bool) -> TextCaptureRead? {
+        switch self {
+        case .qr:
+            return .qr
+        case .text:
+            return dedicatedTextShortcut ? .text : .combined
+        case .screenshot, .recording, .color, .scrolling:
+            return nil
+        }
+    }
+
     /// A running recording blocks the capture menu, because picking recording
     /// from it would stop the take. A shortcut that skips the menu can only
     /// reach its own tool, so it may run on top of the recording.
