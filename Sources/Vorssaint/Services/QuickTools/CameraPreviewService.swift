@@ -4,6 +4,7 @@
 import AppKit
 import AVFoundation
 import Carbon.HIToolbox
+import CoreAudio
 import SwiftUI
 
 /// A quick mirror before video calls: a small floating panel with the live
@@ -28,6 +29,11 @@ final class CameraPreviewService: ObservableObject {
     private var sessionRequest: CameraPreviewRequest?
     private var sessionObservers: [NSObjectProtocol] = []
     private var micMeter: CameraMicMeter?
+    /// True while a listening mirror follows the system input.
+    private var followsDefaultInput = false
+    /// The microphone the ring samples; nil while the default input has no
+    /// capture device yet, so a later connection retries.
+    private var micDeviceUID: String?
 
     /// The session is created on show and destroyed on hide. The view builds
     /// its preview layer from it while the panel is up.
@@ -198,17 +204,15 @@ final class CameraPreviewService: ObservableObject {
             return
         }
         selectedDeviceID = device.uniqueID
+        // Watch first, so a switch while the session starts is not missed. A
+        // ring that cannot follow the system input does not listen at all.
         let listens = CameraMicActivitySupport.listens(
             microphoneAuthorized: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized)
-        let microphone = listens ? AVCaptureDevice.default(for: .audio) : nil
-        let meter = microphone.map { _ in CameraMicMeter { [weak self] meterID, active in
-            DispatchQueue.main.async {
-                // A late buffer from a closed session must not light the next mirror.
-                guard let self, self.micMeter?.id == meterID, self.micPicksUpSound != active else { return }
-                self.micPicksUpSound = active
-            }
-        } }
+            && watchDefaultInput()
+        let microphone = listens ? Self.defaultInputMicrophone() : nil
+        let meter = microphone.map { _ in makeMicMeter() }
         micMeter = meter
+        micDeviceUID = microphone?.uniqueID
         let session = AVCaptureSession()
         let request = CameraPreviewRequest()
         sessionRequest = request
@@ -230,8 +234,9 @@ final class CameraPreviewService: ObservableObject {
                 session.addInput(input)
             }
             let hasInput = !session.inputs.isEmpty
+            var micAttached = true
             if hasInput, let microphone, let meter {
-                meter.attach(microphone, to: session)
+                micAttached = meter.attach(microphone, to: session)
             }
             session.commitConfiguration()
             if hasInput, !request.isCancelled {
@@ -242,6 +247,12 @@ final class CameraPreviewService: ObservableObject {
                 guard let self, self.isPresented, self.session === session else { return }
                 self.state = isRunning ? .running : .unavailable
                 if !isRunning { self.stopSession() }
+                else {
+                    // A failed attach and a default that changed or
+                    // registered while starting get one more look.
+                    if !micAttached, self.micMeter === meter { self.micMeter = nil; self.micDeviceUID = nil }
+                    self.followDefaultInput()
+                }
             }
         }
     }
@@ -250,7 +261,9 @@ final class CameraPreviewService: ObservableObject {
         sessionObservers.forEach(NotificationCenter.default.removeObserver)
         sessionObservers.removeAll()
         sessionRequest?.cancel(); sessionRequest = nil
+        unwatchDefaultInput()
         micMeter = nil
+        micDeviceUID = nil
         micPicksUpSound = false
         guard let session else { return }
         self.session = nil
@@ -270,6 +283,107 @@ final class CameraPreviewService: ObservableObject {
     func micActivityPreferenceChanged() {
         guard isPresented, state == .running || state == .starting else { return }
         startSession()
+    }
+
+    private func makeMicMeter() -> CameraMicMeter {
+        CameraMicMeter { [weak self] meterID, active in
+            DispatchQueue.main.async {
+                // A late buffer from a closed session or a replaced
+                // microphone must not light the ring.
+                guard let self, self.micMeter?.id == meterID, self.micPicksUpSound != active else { return }
+                self.micPicksUpSound = active
+            }
+        }
+    }
+
+    private static let defaultInputAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+
+    /// A plain function and the shared instance as context, so removal names
+    /// exactly the listener that was added.
+    private static let defaultInputListener: AudioObjectPropertyListenerProc = { _, _, _, context in
+        guard let context else { return noErr }
+        let service = Unmanaged<CameraPreviewService>.fromOpaque(context).takeUnretainedValue()
+        DispatchQueue.main.async { service.followDefaultInput() }
+        return noErr
+    }
+
+    /// Unretained is safe: the service is a single instance that lives as
+    /// long as the app.
+    private var listenerContext: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
+
+    private func watchDefaultInput() -> Bool {
+        guard !followsDefaultInput else { return true }
+        var address = Self.defaultInputAddress
+        followsDefaultInput = AudioObjectAddPropertyListener(AudioObjectID(kAudioObjectSystemObject),
+            &address, Self.defaultInputListener, listenerContext) == noErr
+        return followsDefaultInput
+    }
+
+    private func unwatchDefaultInput() {
+        guard followsDefaultInput else { return }
+        followsDefaultInput = false
+        var address = Self.defaultInputAddress
+        AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject),
+            &address, Self.defaultInputListener, listenerContext)
+    }
+
+    /// The system's default input as a capture device, matched by its HAL UID.
+    /// No stand-in: a device AVFoundation has not registered yet stays nil.
+    private static func defaultInputMicrophone() -> AVCaptureDevice? {
+        defaultInputUID().flatMap { AVCaptureDevice(uniqueID: $0) }
+    }
+
+    private static func defaultInputUID() -> String? {
+        var deviceID = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var defaultAddress = defaultInputAddress
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &defaultAddress,
+                                         0, nil, &size, &deviceID) == noErr,
+              deviceID != kAudioObjectUnknown else { return nil }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var uid: Unmanaged<CFString>?
+        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &uid) == noErr else { return nil }
+        return uid?.takeRetainedValue() as String?
+    }
+
+    /// The system input moved, or a device arrived, while the mirror listens.
+    /// The ring follows the current default and starts dark, so it never
+    /// vouches for a microphone the call will not use.
+    private func followDefaultInput() {
+        guard isPresented, followsDefaultInput else { return }
+        // A start still in flight may attach the old device, so it starts over.
+        guard state == .running, let session, let request = sessionRequest else {
+            if state == .starting { startSession() }
+            return
+        }
+        let microphone = Self.defaultInputMicrophone()
+        guard microphone?.uniqueID != micDeviceUID else { return }
+        let oldMeter = micMeter
+        let meter = microphone.map { _ in makeMicMeter() }
+        micMeter = meter
+        micDeviceUID = microphone?.uniqueID
+        micPicksUpSound = false
+        sessionQueue.async {
+            guard !request.isCancelled else { return }
+            session.beginConfiguration()
+            oldMeter?.detach(from: session)
+            let attached = microphone.flatMap { microphone in meter.map { $0.attach(microphone, to: session) } } ?? true
+            session.commitConfiguration()
+            // A failed attach is retried by the next input or device event.
+            if !attached {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.micMeter === meter else { return }
+                    self.micMeter = nil
+                    self.micDeviceUID = nil
+                }
+            }
+        }
     }
 
     func retryCapture() {
@@ -375,6 +489,9 @@ final class CameraPreviewService: ObservableObject {
         case .idle, .waitingPermission, .denied, .unavailable:
             break
         }
+        // AVFoundation may register a new default microphone only after the
+        // HAL announced it.
+        if state == .running { followDefaultInput() }
     }
 
     // MARK: - Panel
@@ -509,6 +626,10 @@ private final class CameraMicMeter: NSObject, AVCaptureAudioDataOutputSampleBuff
     private let queue = DispatchQueue(label: "com.vorssaint.utils.camera-preview.mic")
     let id = UUID()
     private let onChange: (UUID, Bool) -> Void
+    /// What attach added, so a microphone swap removes only these and never
+    /// a camera input that also carries audio.
+    private var input: AVCaptureDeviceInput?
+    private var output: AVCaptureAudioDataOutput?
     private var lastLoudAt: Date?
     private var active = false
 
@@ -517,13 +638,34 @@ private final class CameraMicMeter: NSObject, AVCaptureAudioDataOutputSampleBuff
     }
 
     /// Called on the session queue inside a configuration block.
-    func attach(_ microphone: AVCaptureDevice, to session: AVCaptureSession) {
-        guard let input = try? AVCaptureDeviceInput(device: microphone), session.canAddInput(input) else { return }
+    /// Connects only the microphone's audio to the meter, so a camera that
+    /// also carries audio can never light the ring.
+    @discardableResult
+    func attach(_ microphone: AVCaptureDevice, to session: AVCaptureSession) -> Bool {
+        guard let input = try? AVCaptureDeviceInput(device: microphone), session.canAddInput(input) else { return false }
         let output = AVCaptureAudioDataOutput()
-        guard session.canAddOutput(output) else { return }
-        session.addInput(input)
+        guard session.canAddOutput(output) else { return false }
+        session.addInputWithNoConnections(input)
+        session.addOutputWithNoConnections(output)
+        let connection = AVCaptureConnection(inputPorts: input.ports.filter { $0.mediaType == .audio }, output: output)
+        guard session.canAddConnection(connection) else {
+            session.removeOutput(output)
+            session.removeInput(input)
+            return false
+        }
+        session.addConnection(connection)
         output.setSampleBufferDelegate(self, queue: queue)
-        session.addOutput(output)
+        self.input = input
+        self.output = output
+        return true
+    }
+
+    /// Called on the session queue inside a configuration block.
+    func detach(from session: AVCaptureSession) {
+        if let output { session.removeOutput(output) }
+        if let input { session.removeInput(input) }
+        output = nil
+        input = nil
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
