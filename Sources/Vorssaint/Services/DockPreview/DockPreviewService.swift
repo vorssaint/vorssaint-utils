@@ -41,6 +41,7 @@ final class DockPreviewService: ObservableObject {
     private var dockHoldInputSource: CFRunLoopSource?
     private var pendingHover: PendingHover?
     private var pendingHide: DispatchWorkItem?
+    private var previewCaptureTask: Task<Void, Never>?
     private var lastMoveSampledAt: TimeInterval = 0
     private var pendingMove: DispatchWorkItem?
     private var pendingMovePoint: CGPoint?
@@ -761,8 +762,11 @@ final class DockPreviewService: ObservableObject {
         })
         selectedWindowID = nil
 
-        WindowPreviewProvider.shared.refreshPreviews(for: list, maxPixelSize: 420 * PreviewSizing.scale,
-                                                     excludedAppsKey: DefaultsKey.windowPreviewExcludedApps) { [weak self] windowID, image in
+        previewCaptureTask?.cancel()
+        previewCaptureTask = WindowPreviewProvider.shared.refreshPreviews(
+            for: list, maxPixelSize: 420 * PreviewSizing.scale,
+            excludedAppsKey: DefaultsKey.windowPreviewExcludedApps
+        ) { [weak self] windowID, image in
             guard let self, self.isVisible, self.windows.contains(where: { $0.previewWindowID == windowID }) else { return }
             self.previews[windowID] = image
         }
@@ -780,7 +784,8 @@ final class DockPreviewService: ObservableObject {
         DockPreviewDragGhost.shared.end()
         cancelPendingHover()
         cancelPendingHide()
-        WindowPreviewProvider.shared.cancel()
+        previewCaptureTask?.cancel()
+        previewCaptureTask = nil
         // Remove the surface before publishing empty content. During a Space
         // transition, an animated dismissal can otherwise carry a blank panel.
         panel?.orderOut(nil)
@@ -1181,15 +1186,15 @@ final class DockPreviewService: ObservableObject {
               let dockPID = dockProcessID()
         else { return nil }
 
-        var rawElement: AXUIElement?
-        // Resolve only after finding a visible Dock, and reuse the answer
-        // when a pass-through overlay made the ownership check ask first.
-        func hitElement() -> AXUIElement? {
-            if let rawElement { return rawElement }
+        // Asked only when a pass-through overlay covers the Dock, since only
+        // the system-wide element can tell whose it is. Its answer is reused
+        // when it turns out to be the Dock's.
+        var overlayHit: AXUIElement?
+        func systemWideHitProcessID() -> pid_t? {
             guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),
                                                    Float(axPoint.x), Float(axPoint.y),
-                                                   &rawElement) == .success else { return nil }
-            return rawElement
+                                                   &overlayHit) == .success else { return nil }
+            return overlayHit.flatMap { pid(of: $0) }
         }
 
         guard DockClickSupport.dockOwnsPoint(
@@ -1198,33 +1203,60 @@ final class DockPreviewService: ObservableObject {
             dockProcessID: dockPID,
             dockLayer: Int(CGWindowLevelForKey(.dockWindow)),
             ownProcessID: getpid(),
-            accessibilityHitProcessID: { hitElement().flatMap { self.pid(of: $0) } }
-        ), let element = hitElement() else { return nil }
+            accessibilityHitProcessID: systemWideHitProcessID
+        ), let element = overlayHit ?? dockElement(at: axPoint, dockPID: dockPID) else { return nil }
 
-        for candidate in elementAndParents(from: element) {
-            guard pid(of: candidate) == dockPID,
-                  let frame = appKitFrame(of: candidate),
-                  let app = runningApplication(forDockElement: candidate)
+        // Resolving by bundle comes first, for the whole chain. Only a tile
+        // names a process, while the labels below read the same across the
+        // tiles of an app that runs as several processes: letting a label match
+        // answer first would collapse those tiles onto one instance and, by
+        // returning here, keep the tile itself from ever being asked. Taking
+        // the frame from the element that resolved also pins the panel to the
+        // icon rather than to whatever sat under the pointer inside it.
+        let chain = elementAndParents(from: element).filter { pid(of: $0) == dockPID }
+        for candidate in chain {
+            switch DockTileResolver.resolution(forTile: candidate) {
+            case .instance(let app):
+                guard let frame = appKitFrame(of: candidate) else { continue }
+                return DockHit(app: app, iconFrame: frame, preferences: preferences)
+            case .unpaired:
+                return nil
+            case .unknown:
+                continue
+            }
+        }
+        for candidate in chain {
+            guard let frame = appKitFrame(of: candidate),
+                  let app = applicationByLabel(forDockElement: candidate)
             else { continue }
             return DockHit(app: app, iconFrame: frame, preferences: preferences)
         }
         return nil
     }
 
-    private func runningApplication(forDockElement element: AXUIElement) -> NSRunningApplication? {
+    /// The Dock element under the pointer, asked of the Dock alone. The
+    /// system-wide element would ask whichever app owns the window there, and
+    /// the Dock strip's ownership margin reaches over the windows beside it,
+    /// so a hung app next to the Dock stalled the main thread on every move
+    /// until Accessibility gave up on it (issue #3208).
+    private func dockElement(at axPoint: CGPoint, dockPID: pid_t) -> AXUIElement? {
+        let dock = AXUIElementCreateApplication(dockPID)
+        AXUIElementSetMessagingTimeout(dock, DockPreviewSupport.dockHitTimeout)
+        var element: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(dock, Float(axPoint.x), Float(axPoint.y),
+                                               &element) == .success else { return nil }
+        return element
+    }
+
+    /// Last resort for a Dock element whose chain named no bundle at all, or
+    /// named one no running app owns. Labels cannot tell two processes of one
+    /// app apart, so this only ever runs where there is nothing to tell apart.
+    private func applicationByLabel(forDockElement element: AXUIElement) -> NSRunningApplication? {
+        let labels = labelCandidates(from: element)
+        guard !labels.isEmpty else { return nil }
         let running = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && !$0.isTerminated
         }
-
-        if let url = urlAttribute(element) {
-            let standardized = url.standardizedFileURL.path
-            if let app = running.first(where: { $0.bundleURL?.standardizedFileURL.path == standardized }) {
-                return app
-            }
-        }
-
-        let labels = labelCandidates(from: element)
-        guard !labels.isEmpty else { return nil }
         return running.first { app in
             let names = [
                 app.localizedName,
@@ -1397,14 +1429,6 @@ final class DockPreviewService: ObservableObject {
         return value as? String
     }
 
-    private func urlAttribute(_ element: AXUIElement) -> URL? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXURLAttribute as CFString, &value) == .success,
-              let value
-        else { return nil }
-        return value as? URL
-    }
-
     private func normalizeLabel(_ value: String) -> String {
         let firstLine = value.components(separatedBy: .newlines).first ?? value
         return firstLine
@@ -1490,6 +1514,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     private let appPID: pid_t
     private let onClose: (UUID) -> Void
     private let previewProvider = WindowPreviewProvider()
+    private var previewCaptureTask: Task<Void, Never>?
     private var refreshTimer: Timer?
     private var pendingMinimizeConfirmations: [CGWindowID: UUID] = [:]
 
@@ -1511,7 +1536,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     deinit {
         refreshTimer?.invalidate()
         pendingMinimizeConfirmations.removeAll()
-        previewProvider.cancel()
+        previewCaptureTask?.cancel()
     }
 
     func preview(_ item: SwitcherItem) {
@@ -1586,7 +1611,8 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     func closePreviewPanel() {
         refreshTimer?.invalidate()
         pendingMinimizeConfirmations.removeAll()
-        previewProvider.cancel()
+        previewCaptureTask?.cancel()
+        previewCaptureTask = nil
         onClose(id)
     }
 
@@ -1718,8 +1744,11 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
                                         missingPreview: Bool) {
         guard windowIDsChanged || missingPreview else { return }
 
-        previewProvider.refreshPreviews(for: items, maxPixelSize: 420 * PreviewSizing.scale,
-                                        excludedAppsKey: DefaultsKey.windowPreviewExcludedApps) { [weak self] windowID, image in
+        previewCaptureTask?.cancel()
+        previewCaptureTask = previewProvider.refreshPreviews(
+            for: items, maxPixelSize: 420 * PreviewSizing.scale,
+            excludedAppsKey: DefaultsKey.windowPreviewExcludedApps
+        ) { [weak self] windowID, image in
             guard let self, self.windows.contains(where: { $0.previewWindowID == windowID }) else { return }
             self.previews[windowID] = image
         }

@@ -20,11 +20,57 @@ enum UninstallerSupport {
     /// An app the uninstaller has agreed to take: its verified bundle
     /// identifier, its standardized path, and the identities that later
     /// prove the bundle on disk is still the one that was selected.
-    struct Selection {
+    struct Selection: Equatable {
         let bundleID: String
         let url: URL
         let identity: FileIdentity
         let infoIdentity: FileIdentity
+
+        var isCurrent: Bool {
+            url == url.resolvingSymlinksInPath()
+                && applicationIdentityMatches(url, appIdentity: identity, infoIdentity: infoIdentity)
+                && bundleIdentifier(of: url) == bundleID
+        }
+    }
+
+    /// Why the uninstaller turned an app down. A refused drop springs back,
+    /// so the empty state names the rule instead of staying silent (#1582).
+    enum Refusal: Error, Equatable {
+        /// A web link, a document or a folder rather than an app.
+        case notAnApp
+        /// Part of macOS: protected by the system, with live OS state as its data.
+        case systemApp
+        /// Apple's apps and components other apps embed: their identifiers
+        /// also name data that macOS or those apps still use.
+        case sharedIdentifier
+        /// Shipped inside another app, which needs it.
+        case insideAnotherApp
+        /// Vorssaint itself, which removes itself from Advanced settings.
+        case thisApp
+        /// A link to an app kept somewhere else, never its destination.
+        case link
+        /// No Info.plist or bundle identifier that says which app it is.
+        case unidentified
+        case unverifiedTrashMove
+    }
+
+    /// An app the uninstaller turned down, named the way the drop zone says it.
+    struct RefusedApp: Equatable {
+        let name: String
+        let refusal: Refusal
+
+        func message(_ strings: Strings) -> String {
+            switch refusal {
+            case .notAnApp: return strings.uninstallerRefusedNotApp
+            case .systemApp: return String(format: strings.uninstallerRefusedSystemFormat, name)
+            case .sharedIdentifier: return String(format: strings.uninstallerRefusedSharedFormat, name)
+            case .insideAnotherApp: return String(format: strings.uninstallerRefusedNestedFormat, name)
+            case .thisApp: return String(format: strings.uninstallerRefusedSelfFormat, strings.tabAdvanced)
+            case .link: return String(format: strings.uninstallerRefusedLinkFormat, name)
+            case .unidentified: return String(format: strings.uninstallerRefusedUnidentifiedFormat, name)
+            case .unverifiedTrashMove: return strings.uninstallerTrashUnavailable
+            }
+        }
     }
 
     /// Tokens that identify one selected app. Bundle identifiers stay exact;
@@ -43,6 +89,26 @@ enum UninstallerSupport {
         case exact
         /// Related by a longer name fragment or team prefix. Starts unchecked.
         case related
+    }
+
+    /// What a select-all control shows for the leftover rows: nothing chosen,
+    /// everything chosen, or some of each.
+    enum BulkSelection: Equatable {
+        case none, some, all
+
+        init(included: Int, total: Int) {
+            if total == 0 || included == 0 {
+                self = .none
+            } else if included >= total {
+                self = .all
+            } else {
+                self = .some
+            }
+        }
+
+        /// The choice the next click applies: anything short of all fills in
+        /// the rest, a full selection clears.
+        var nextInclude: Bool { self != .all }
     }
 
     struct DirListing: Equatable {
@@ -116,6 +182,19 @@ enum UninstallerSupport {
         return paths.contains { path in protected.contains { path.contains($0) } }
     }
 
+    /// A bundle's Info.plist values, read from disk on every call.
+    /// Bundle(url:) caches by path for the life of the process, so a
+    /// different app that later sits at a path already read, such as a
+    /// Trash name reused after Empty Trash, would still show the old one.
+    /// This reads the same Info.plist Bundle would, wrappers included.
+    static func infoDictionary(of bundleURL: URL) -> [String: Any]? {
+        CFBundleCopyInfoDictionaryInDirectory(bundleURL as CFURL) as? [String: Any]
+    }
+
+    static func bundleIdentifier(of bundleURL: URL) -> String? {
+        infoDictionary(of: bundleURL)?["CFBundleIdentifier"] as? String
+    }
+
     static func verifiedBundleID(_ rawValue: String?) -> String? {
         guard let rawValue,
               CleanerSupport.looksLikeBundleID(rawValue),
@@ -126,25 +205,95 @@ enum UninstallerSupport {
     /// The one answer for "will the uninstaller take this app": the picker
     /// offers only what this accepts, and a drop of anything else is refused.
     static func selection(for appURL: URL) -> Selection? {
+        try? evaluate(appURL).get()
+    }
+
+    /// The selection, or the rule that refused it.
+    static func evaluate(_ appURL: URL) -> Result<Selection, Refusal> {
         // Browser links are not bundles on disk and must be refused before loading one.
-        guard appURL.isFileURL else { return nil }
-        guard let bundle = Bundle(url: appURL) else { return nil }
+        guard appURL.isFileURL else { return .failure(.notAnApp) }
+        // An app inside another app's bundle, a tool it ships or a helper,
+        // belongs to that app: removing it alone would break the app.
+        guard !appURL.standardizedFileURL.pathComponents.dropLast().contains(where: {
+            $0.lowercased().hasSuffix(".app")
+        }) else { return .failure(.insideAnotherApp) }
+        // Something named like an app that does not read as one is still
+        // reported as an app, never as a stray document.
+        let unreadable: Refusal = appURL.pathExtension.lowercased() == "app" ? .unidentified : .notAnApp
+        guard let info = infoDictionary(of: appURL) else { return .failure(unreadable) }
         // System apps are SIP-protected and their support data is live OS
         // state; removing either would be wrong, so refuse the selection.
-        guard !InstalledApps.isSystemApplication(at: appURL) else { return nil }
+        guard !InstalledApps.isSystemApplication(at: appURL) else { return .failure(.systemApp) }
         // Only a verified bundle identifier becomes a path component. A
         // display name is presentation only and can never claim user data.
-        guard let bundleID = verifiedBundleID(bundle.bundleIdentifier) else { return nil }
+        guard let rawBundleID = info["CFBundleIdentifier"] as? String,
+              CleanerSupport.looksLikeBundleID(rawBundleID) else { return .failure(unreadable) }
+        guard let bundleID = verifiedBundleID(rawBundleID) else {
+            return .failure(isOwnBundleID(rawBundleID) ? .thisApp : .sharedIdentifier)
+        }
         let selectedURL = appURL.standardizedFileURL
-        guard selectedURL == selectedURL.resolvingSymlinksInPath() else { return nil }
-        guard selectedURL != Bundle.main.bundleURL.standardizedFileURL else { return nil }
-        guard !isSymbolicLink(appURL) else { return nil }
-        guard let selectedIdentity = fileIdentity(at: selectedURL) else { return nil }
-        let infoURL = selectedURL.appendingPathComponent("Contents/Info.plist")
+        guard selectedURL == selectedURL.resolvingSymlinksInPath() else { return .failure(.link) }
+        guard selectedURL != Bundle.main.bundleURL.standardizedFileURL else { return .failure(.thisApp) }
+        guard !isSymbolicLink(appURL) else { return .failure(.link) }
+        guard let selectedIdentity = fileIdentity(at: selectedURL) else { return .failure(unreadable) }
+        let infoURL = infoPlistURL(in: selectedURL)
         guard let selectedInfoIdentity = fileIdentity(at: infoURL),
-              removalPathIsSafe(infoURL, within: selectedURL) else { return nil }
-        return Selection(bundleID: bundleID, url: selectedURL,
-                         identity: selectedIdentity, infoIdentity: selectedInfoIdentity)
+              removalPathIsSafe(infoURL, within: selectedURL) else { return .failure(.unidentified) }
+        return .success(Selection(bundleID: bundleID, url: selectedURL,
+                                  identity: selectedIdentity, infoIdentity: selectedInfoIdentity))
+    }
+
+    /// The Info.plist that holds the identifier a selection verified. A Mac
+    /// app keeps it in Contents. An iPhone or iPad app installed on a Mac
+    /// with Apple silicon is a wrapper instead: the real bundle sits in its
+    /// Wrapper folder with the Info.plist at the top, and Bundle reads it
+    /// through the WrappedBundle link even when a Contents folder exists too.
+    static func infoPlistURL(in appURL: URL) -> URL {
+        guard let wrapped = wrappedBundleURL(in: appURL) else {
+            return appURL.appendingPathComponent("Contents/Info.plist")
+        }
+        let contents = wrapped.appendingPathComponent("Contents", isDirectory: true)
+        return fileIdentity(at: contents) == nil
+            ? wrapped.appendingPathComponent("Info.plist")
+            : contents.appendingPathComponent("Info.plist")
+    }
+
+    /// The bundle a wrapper's WrappedBundle link names. Bundle follows only a
+    /// relative link to an app inside the Wrapper folder, and only with a
+    /// lowercase .app, so nothing else counts as a wrapper here either.
+    static func wrappedBundleURL(in appURL: URL) -> URL? {
+        let link = appURL.appendingPathComponent("WrappedBundle")
+        guard isSymbolicLink(link),
+              let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: link.path),
+              !destination.hasPrefix("/"), !destination.hasSuffix("/") else { return nil }
+        let wrapper = appURL.appendingPathComponent("Wrapper", isDirectory: true).standardizedFileURL
+        let bundle = appURL.appendingPathComponent(destination, isDirectory: true).standardizedFileURL
+        guard bundle.path.hasPrefix(wrapper.path + "/"),
+              bundle.pathExtension == "app" else { return nil }
+        return bundle
+    }
+
+    /// Whether the app at url is still the one a selection verified: the same
+    /// bundle and the same Info.plist, found the way the selection found it,
+    /// so a wrapper stays selected once its scan ends.
+    static func applicationIdentityMatches(
+        _ url: URL,
+        appIdentity: FileIdentity?,
+        infoIdentity: FileIdentity?
+    ) -> Bool {
+        guard let appIdentity, let infoIdentity,
+              fileIdentity(at: url) == appIdentity else { return false }
+        let infoURL = infoPlistURL(in: url)
+        return fileIdentity(at: infoURL) == infoIdentity
+            && removalPathIsSafe(infoURL, within: url)
+    }
+
+    /// The name the uninstaller shows for an app, without its extension.
+    static func appName(at url: URL) -> String {
+        var name = url.isFileURL
+            ? FileManager.default.displayName(atPath: url.path) : url.lastPathComponent
+        if name.hasSuffix(".app") { name.removeLast(4) }
+        return name
     }
 
     /// What the pickers list. An app that selection(for:) would refuse is
@@ -234,6 +383,77 @@ enum UninstallerSupport {
             home.appendingPathComponent("Applications", isDirectory: true),
         ].map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
         return roots.contains { path.hasPrefix($0 + "/") }
+    }
+
+    // MARK: - Trash
+
+    /// The user's Trash on the startup disk, where Finder moves an app
+    /// deleted from /Applications or ~/Applications.
+    static func trashURL(home: URL) -> URL {
+        home.appendingPathComponent(".Trash", isDirectory: true)
+    }
+
+    /// Only direct children of the local Trash participate in a cleanup offer.
+    static func isInTrash(_ url: URL, home: URL) -> Bool {
+        let parent = url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent().path
+        let trash = trashURL(home: home).resolvingSymlinksInPath().standardizedFileURL.path
+        return parent == trash
+    }
+
+    /// A witnessed rename from a real installation. A Trash path alone also
+    /// describes discarded downloads and old versions left by an updater.
+    struct TrashMove: Equatable {
+        let originalURL: URL
+        let selection: Selection
+
+        init?(from original: URL, to trashed: URL, inode: UInt64, home: URL) {
+            guard original.pathExtension.lowercased() == "app",
+                  trashed.pathExtension.lowercased() == "app",
+                  !original.pathComponents.dropLast().contains(where: { $0.lowercased().hasSuffix(".app") }),
+                  !original.pathComponents.contains(where: { $0.hasPrefix(".") }),
+                  applicationIsInTrustedInstallRoot(original, home: home),
+                  isInTrash(trashed, home: home),
+                  isConfirmedAbsent(at: original),
+                  let selected = UninstallerSupport.selection(for: trashed),
+                  selected.identity.inode == inode,
+                  fileIdentity(at: original.deletingLastPathComponent())?.device == selected.identity.device
+            else { return nil }
+            originalURL = original.standardizedFileURL
+            selection = selected
+        }
+
+        var isCurrent: Bool {
+            isConfirmedAbsent(at: originalURL) && selection.isCurrent
+        }
+
+        func isLastCopy(registered: [URL], running: Bool, home: URL) -> Bool {
+            guard !running, isCurrent else { return false }
+            return registered.allSatisfy { url in
+                if isInTrash(url, home: home) || isConfirmedAbsent(at: url) { return true }
+                // Launch Services can still associate a reused path with its old ID.
+                guard let actual = bundleIdentifier(of: url) else { return false }
+                return actual.caseInsensitiveCompare(selection.bundleID) != .orderedSame
+            }
+        }
+    }
+
+    /// FSEvents reports both sides of a rename with the same file ID. Only
+    /// pair consecutive records. Two separate moves via Downloads, a lost
+    /// event or an update replacing the original path grant no ownership.
+    struct TrashRenames {
+        private var source: (id: UInt64, inode: UInt64, url: URL)?
+
+        mutating func accept(_ url: URL, inode: UInt64, eventID: UInt64, home: URL) -> TrashMove? {
+            let previous = source
+            source = nil
+            guard inode != 0, url.pathExtension.lowercased() == "app" else { return nil }
+            if applicationIsInTrustedInstallRoot(url, home: home) {
+                source = (eventID, inode, url)
+                return nil
+            }
+            guard let previous, previous.id &+ 1 == eventID, previous.inode == inode else { return nil }
+            return TrashMove(from: previous.url, to: url, inode: inode, home: home)
+        }
     }
 
     static func strippedAppName(_ raw: String) -> String {
@@ -677,6 +897,13 @@ enum UninstallerSupport {
         relative.split(separator: "/").reduce(root) {
             $0.appendingPathComponent(String($1), isDirectory: true)
         }
+    }
+
+    /// Vorssaint's own identifiers, among the protected ones.
+    private static func isOwnBundleID(_ id: String) -> Bool {
+        let lowered = id.lowercased()
+        return lowered == "com.vorssaint" || lowered.hasPrefix("com.vorssaint.")
+            || lowered.hasPrefix("vorss.")
     }
 
     private static func stripKnownSuffix(_ rawName: String) -> String {

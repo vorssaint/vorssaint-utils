@@ -2,16 +2,35 @@
 // Copyright (C) 2026 Vorssaint
 
 import Combine
+import CoreAudio
 import Foundation
 
 /// Runs the production subscription and notice selection with real Combine
 /// delivery and a controlled audio source, without changing hardware volume.
 enum NotchVolumeFeedbackTests {
+    struct ProcessInfo {
+        static var processInfo = ProcessInfo()
+        var systemUptime: TimeInterval = 100
+    }
+
+    struct OutputDevice {
+        let uid: String
+        let name: String
+        let isHeadphones: Bool
+    }
+
     final class AppVolumeMixer {
         static var shared = AppVolumeMixer()
+        var outputDevices = [
+            OutputDevice(uid: "speakers", name: "MacBook Pro Speakers", isHeadphones: false),
+            OutputDevice(uid: "headphones", name: "Wireless Headphones", isHeadphones: true)
+        ]
         @Published var currentOutputDeviceUID: String? = "speakers"
         @Published var systemOutputVolume: Double? = 0.3
         @Published var systemOutputMuted: Bool? = false
+        var outputIsMonitorSpeakers = false
+        var currentOutputControlLifetime = UUID()
+        var currentOutputKeyGeneration = 0
 
         func publish(device: String?, volume: Double?, muted: Bool?, identityFirst: Bool = true) {
             if identityFirst { currentOutputDeviceUID = device }
@@ -26,7 +45,7 @@ enum NotchVolumeFeedbackTests {
         var volumeDeviceUID: String?
         var volumeBaseline: Double?
         var muteBaseline: Bool?
-        var ownVolumeAdjustmentUntil: TimeInterval = 0
+        var ownLevelAdjustmentUntil: [NotchEvent: TimeInterval] = [:]
         var lastVolumeRide: TimeInterval = -.infinity
         var expanded = false
         var showsSystemFeedback = true
@@ -53,6 +72,66 @@ enum NotchVolumeFeedbackTests {
             suite.expect(delivered, "queued volume publications settle within the test deadline")
         }
         defer { AppVolumeMixer.shared = AppVolumeMixer() }
+        let outputs: [(name: String, dataSource: String?, terminals: [UInt32], symbol: String)] = [
+            ("MacBook Pro Speakers", nil, [kAudioStreamTerminalTypeSpeaker], "speaker.wave.2.fill"),
+            ("Built-in Output", "Headphones", [], "headphones"),
+            ("WH-1000XM5", "Headphones", [], "headphones"),
+            ("Alex's AirPods", nil, [kAudioStreamTerminalTypeHeadphones], "airpods"),
+            ("Alex's AirPods Pro", nil, [kAudioStreamTerminalTypeHeadphones], "airpodspro"),
+            ("Alex's AirPods Max", nil, [kAudioStreamTerminalTypeHeadphones], "airpodsmax"),
+            ("JBL Flip 6", nil, [kAudioStreamTerminalTypeSpeaker], "speaker.wave.2.fill"),
+            ("HUAWEI FreeClip 2", nil, [kAudioStreamTerminalTypeHeadphones], "headphones"),
+            ("My renamed audio device", nil, [kAudioStreamTerminalTypeHeadphones], "headphones"),
+            ("Soundcore speaker", nil, [kAudioStreamTerminalTypeSpeaker], "speaker.wave.2.fill")
+        ]
+        for output in outputs {
+            let mixer = AppVolumeMixer()
+            AppVolumeMixer.shared = mixer
+            mixer.outputDevices.append(OutputDevice(
+                uid: "selected", name: output.name,
+                isHeadphones: MixerRoutingSupport.outputLooksLikeHeadphones(
+                    name: output.name, uid: "selected", dataSourceName: output.dataSource,
+                    terminalTypes: output.terminals)))
+            mixer.currentOutputDeviceUID = "selected"
+            let service = Service()
+            service.showCurrentVolume()
+            suite.expect(service.notice?.symbol == output.symbol,
+                         "volume keys identify the active output: \(output.name)")
+            service.showVolume(0.6)
+            suite.expect(service.notice?.symbol == output.symbol && service.notice?.level == 0.6,
+                         "explicit volume feedback identifies the active output: \(output.name)")
+            for muted in [false, true] {
+                service.showVolume(muted ? 0.6 : 0, muted: muted)
+                let silentSymbol = output.symbol == "speaker.wave.2.fill" ? "speaker.slash.fill" : output.symbol
+                suite.expect(service.notice?.symbol == silentSymbol && service.notice?.level == 0
+                             && service.notice?.detail == "0%",
+                             "silent output keeps its device identity and reports zero: \(output.name)")
+            }
+            mixer.currentOutputDeviceUID = "missing"
+            service.showCurrentVolume()
+            suite.expect(service.notice?.symbol == "speaker.wave.2.fill",
+                         "missing output metadata falls back without using another connected device")
+        }
+        let monitor = AppVolumeMixer()
+        monitor.outputIsMonitorSpeakers = true
+        AppVolumeMixer.shared = monitor
+        for muted: Bool? in [nil, false, true] {
+            monitor.systemOutputMuted = muted
+            monitor.systemOutputVolume = muted == true ? 0.6 : 0
+            let service = Service()
+            service.showCurrentVolume()
+            suite.expect(service.notice?.level == 0 && service.notice?.detail == "0%"
+                         && service.notice?.symbol == (muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill"),
+                         "a monitor's HUD shows a muted speaker only for a confirmed audio mute")
+            let spoken = service.notice?.accessibilityText
+            let levelOnly = "\(FeatureStrings.notch(L10n.shared.language).volume), 0%"
+            if muted == true {
+                suite.expect(spoken?.hasSuffix(", 0%") == true && spoken != levelOnly,
+                             "the accessible volume HUD announces confirmed mute alongside the level")
+            } else {
+                suite.expect(spoken == levelOnly, "an unmuted or unknown monitor announces only its reported level")
+            }
+        }
         let connection = NotchNotice(event: .accessory, title: "Wireless Headphones",
                                      detail: "Connected", symbol: "headphones")
         for identityFirst in [false, true] {
@@ -72,6 +151,8 @@ enum NotchVolumeFeedbackTests {
             drain()
             suite.expect(service.notice?.event == .volume && service.notice?.level == 0.8 && service.presented.count == 1,
                    "a real adjustment on the new output appears once with its final mute state")
+            suite.expect(service.notice?.symbol == "headphones",
+                   "observed volume feedback uses the new output after either publication order")
             service.presented.removeAll()
             service.notice = connection
             mixer.publish(device: "another-output", volume: 0.8, muted: false, identityFirst: identityFirst)
@@ -82,6 +163,8 @@ enum NotchVolumeFeedbackTests {
             drain()
             suite.expect(service.notice?.event == .volume && service.notice?.level == 0,
                    "the first real mute change after an equal-volume switch is not swallowed")
+            suite.expect(service.notice?.symbol == "speaker.slash.fill",
+                   "switching away from headphones clears the previous device icon")
             service.presented.removeAll()
             service.notice = connection
             mixer.publish(device: nil, volume: nil, muted: nil)
@@ -112,26 +195,26 @@ enum NotchVolumeFeedbackTests {
                    "volume changes supply header feedback while the island is open on any page")
             service.presented.removeAll()
             // Each step of the island's slider or mute button marks its change.
-            service.noteOwnVolumeAdjustment()
+            service.noteOwnLevelAdjustment(.volume)
             mixer.systemOutputVolume = 0.35
             drain()
-            service.noteOwnVolumeAdjustment()
+            service.noteOwnLevelAdjustment(.volume)
             mixer.systemOutputMuted = true
             drain()
             suite.expect(service.presented.isEmpty,
-                   "the island's own level and mute controls leave the open header's title alone")
+                   "the island's own level and mute controls leave the open island's top row alone")
             service.showCurrentVolume()
             suite.expect(service.presented.count == 1 && service.notice?.level == 0,
                    "a volume key right after an own adjustment still shows feedback")
             service.presented.removeAll()
-            service.ownVolumeAdjustmentUntil = 0
+            service.ownLevelAdjustmentUntil = [:]
             mixer.systemOutputMuted = false
             drain()
             suite.expect(service.presented.count == 1 && service.notice?.level == 0.35,
-                   "a change after the own adjustment's moment shows in the open header again")
+                   "a change after the own adjustment's moment shows in the open island's top row again")
             service.presented.removeAll()
             service.expanded = false
-            service.noteOwnVolumeAdjustment()
+            service.noteOwnLevelAdjustment(.volume)
             mixer.systemOutputVolume = 0.5
             drain()
             suite.expect(service.presented.count == 1,
@@ -167,6 +250,27 @@ enum NotchVolumeFeedbackTests {
         suite.expect(!service.showVolume(0.9) && service.notice?.level == 0.2,
                "an island that cannot show volume leaves the confirmation to the caller")
         service.subscriptions.removeAll()
+
+        // The island's keyboard light controls mark their own changes the same
+        // way, apart from volume's, and still count as shown.
+        let lights = Service()
+        lights.expanded = true
+        lights.noteOwnLevelAdjustment(.keyboardLight)
+        let ownKeyboardQuiet = lights.showKeyboardLight(0.5) && lights.presented.isEmpty
+        let otherLevelShows = lights.showBrightness(0.4) && lights.presented.last?.event == .brightness
+        suite.expect(ownKeyboardQuiet && otherLevelShows,
+               "the island's own keyboard light slider leaves the open island's top row alone")
+        lights.presented.removeAll()
+        lights.notice = nil
+        lights.ownLevelAdjustmentUntil = [:]
+        let laterShows = lights.showKeyboardLight(0.6) && lights.presented.last?.level == 0.6
+        lights.presented.removeAll()
+        lights.notice = nil
+        lights.expanded = false
+        lights.noteOwnLevelAdjustment(.keyboardLight)
+        let closedShows = lights.showKeyboardLight(0.7) && lights.presented.last?.level == 0.7
+        suite.expect(laterShows && closedShows,
+               "a level change after the slider's moment, or on a closed island, shows its reading")
 
         // An output that adapts its own level, measured from AirPods Pro
         // reacting to the room: a hundredth at a time, a ramp up and back
@@ -222,5 +326,62 @@ enum NotchVolumeFeedbackTests {
         suite.expect(island.presented.count == 2 && island.notice?.level == 0.42 + 1.0 / 16,
                "a key press after the ramp reports from the level the ramp left behind")
         island.subscriptions.removeAll()
+
+        let usb = AppVolumeMixer()
+        AppVolumeMixer.shared = usb
+        usb.systemOutputVolume = 0.43
+        let native = Service()
+        native.bindVolumeEvents()
+        drain()
+        usb.systemOutputVolume = 0.44
+        native.noteNativeVolumeKey(.volumeUp)
+        drain()
+        suite.expect(native.presented.isEmpty, "a previously queued USB reading cannot confirm a new native press")
+        ProcessInfo.processInfo.systemUptime += 0.2
+        usb.systemOutputVolume = 0.45
+        drain()
+        usb.systemOutputVolume = 0.45
+        usb.systemOutputVolume = 0.47
+        drain()
+        suite.expect(native.presented.map(\.level) == [0.45],
+                     "a delayed one-percent key step announces once and the existing adaptive ramp stays quiet")
+        native.presented.removeAll()
+        native.noteNativeVolumeKey(.volumeDown)
+        usb.systemOutputVolume = 0.48
+        drain()
+        usb.systemOutputVolume = 0.47
+        drain()
+        suite.expect(native.presented.isEmpty, "an opposite movement cancels the press before a later correction")
+
+        native.noteNativeVolumeKey(.volumeDown)
+        ProcessInfo.processInfo.systemUptime += 2
+        usb.systemOutputVolume = 0.46
+        drain()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.currentOutputKeyGeneration += 1
+        usb.systemOutputVolume = 0.47
+        drain()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.currentOutputControlLifetime = UUID()
+        usb.systemOutputVolume = 0.48
+        drain()
+        suite.expect(native.presented.isEmpty,
+                     "expired keys, superseding slider writes and a reconnected output never claim a fine reading")
+
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.publish(device: "headphones", volume: nil, muted: nil)
+        drain()
+        native.noteNativeVolumeKey(.volumeUp)
+        usb.publish(device: "headphones", volume: 0.31, muted: false)
+        drain()
+        suite.expect(native.presented.isEmpty, "a new device's delayed first reading stays a silent baseline")
+        native.expanded = true
+        native.noteOwnLevelAdjustment(.volume)
+        native.noteNativeVolumeKey(.mute)
+        usb.systemOutputMuted = true
+        drain()
+        suite.expect(native.presented.map(\.level) == [0],
+                     "a confirmed native mute announces once even after an island slider adjustment")
+        native.subscriptions.removeAll()
     }
 }

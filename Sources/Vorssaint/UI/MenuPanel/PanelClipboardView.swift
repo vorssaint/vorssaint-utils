@@ -9,11 +9,12 @@ struct PanelClipboardView: View {
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var enabled = false
     @AppStorage(DefaultsKey.clipboardHistoryShortcutEnabled) private var shortcutEnabled = true
     @State private var query = ""
+    @State private var searchSurface = ClipboardHistorySearchSurface.view(UUID())
     @State private var copiedID: UUID?
     /// Counts copies, so the list also follows an entry copied again while
     /// it still carries the tick.
     @State private var copyCount = 0
-    @State private var clearingIDs: Set<UUID>?
+    @State private var clearingIDs: [UUID: Date]?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.notchPresentation) private var inNotch
 
@@ -24,7 +25,7 @@ struct PanelClipboardView: View {
     }
 
     /// The alert would hang from the island as a sheet; there it asks on its own.
-    private func confirmClearAboveIsland(_ ids: Set<UUID>) {
+    private func confirmClearAboveIsland(_ ids: [UUID: Date]) {
         let text = text
         DispatchQueue.main.async {
             guard NSAlert.confirmAboveIsland(String(format: text.clearRecentConfirmFormat, ids.count),
@@ -37,7 +38,7 @@ struct PanelClipboardView: View {
     }
 
     private var filteredEntries: [ClipboardHistoryEntry] {
-        history.filteredEntries(matching: query)
+        history.filteredEntries(matching: query, surface: searchSurface)
     }
 
     private var canReorderEntries: Bool {
@@ -55,7 +56,10 @@ struct PanelClipboardView: View {
             entriesList
         }
         .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-        .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
+        .onDisappear {
+            history.cancelSearch(on: searchSurface)
+            PanelInteractionState.shared.viewKeepsPopoverOpen = false
+        }
     }
 
     private var header: some View {
@@ -97,7 +101,7 @@ struct PanelClipboardView: View {
                     .font(.system(size: 11))
                     .disabled(history.entries.isEmpty)
                 Button {
-                    let ids = Set(history.recentEntries.map(\.id))
+                    let ids = history.recentEntriesSnapshot
                     if inNotch { confirmClearAboveIsland(ids) } else { clearingIDs = ids }
                 } label: {
                     Image(systemName: "trash")
