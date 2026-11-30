@@ -56,6 +56,9 @@ extension MenuBarIconAnimation {
     static func frameInterval(cpuUsage: Double?) -> TimeInterval {
         let usage = cpuUsage ?? 0
         let load = usage.isFinite ? min(max(usage, 0), 1) : 0
-        return 1 / (4 + 10 * load)
+        // Every frame redraws the whole menu bar item, title included, so the
+        // pace stays low and rises only a little with load: a busy Mac must
+        // not be asked to redraw faster.
+        return 1 / (3 + 1.5 * load)
     }
 }
