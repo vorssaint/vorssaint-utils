@@ -29,10 +29,12 @@ enum AgentOpenCodeServerTests {
                      "OpenCode's answer gives the rolling and weekly allowance as the windows Codex reports")
         suite.expect(AgentOpenCodeServer.reading(answer(nil), observed: now) == .noAllowance,
                      "a workspace with no Go object says so explicitly, rather than looking malformed")
-        suite.expect(AgentOpenCodeServer.reading(["data": NSNull()], observed: now) == .invalid
+        suite.expect(AgentOpenCodeServer.reading(["data": [:] as [String: Any]], observed: now) == .invalid
+                        && AgentOpenCodeServer.reading(["data": ["budgets": []]], observed: now) == .invalid
+                        && AgentOpenCodeServer.reading(["data": NSNull()], observed: now) == .invalid
                         && AgentOpenCodeServer.reading(["data": ["go": [:], "workspace": [:], "budgets": []]],
                                                        observed: now) == .invalid,
-                     "an unreadable answer or an empty Go object is invalid, not no allowance")
+                     "an empty data object, a shape without a workspace, or an empty Go object is invalid, not no allowance")
         let partial = AgentOpenCodeServer.limits(answer(["rolling": meter("3"), "weekly": meter(27)]), observed: now)
         suite.expect(partial?.windows.map(\.id) == ["opencode.weekly"],
                      "a meter that is not a number is left out instead of reading as no use")
