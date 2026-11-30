@@ -2615,13 +2615,14 @@ def main():
           + "".join(declaration(spotify, prefix).replace("private func", "func", 1)
                     for prefix in ["    struct Song: Equatable", "    func offersHeart(", "    func hasSavedAnswer(",
                                    "    func toggleSaved()", "    private func send(",
-                                   "    private func api(", "    private func accessToken()",
+                                   "    private func api(", "    private func accessToken(",
                                    "    private func tokenRequest(", "    private func store(",
                                    "    func disconnect()", "    private func currentItem()",
                                    "    private func contains(", "    private func refresh(",
                                    "    func reload()", "    private func cancelMutation()",
                                    "    private func invalidateRequests()", "    private func accessLost()",
-                                   "    private func finishSignIn(", "    private func exchange("])
+                                   "    private func finishSignIn(", "    private func exchange(",
+                                   "    private func forget()", "    private func retireMutation()"])
           + "}\n")
 
     lyrics = "Sources/Vorssaint/Services/Notch/NotchLyricsService.swift"

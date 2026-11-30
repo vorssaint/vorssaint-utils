@@ -25,15 +25,30 @@ final class NotchSpotifyService: ObservableObject {
     @Published private(set) var needsReconnect = false
     /// The last sign-in was declined on Spotify's page, so no account was added.
     @Published private(set) var signInCancelled = false
+    /// Another app holds the sign-in port, as the other Vorssaint build can.
+    @Published private(set) var portBusy = false
+    /// Disconnect could not remove the saved account, so it was kept.
+    @Published private(set) var disconnectFailed = false
 
     private var tokens: NotchSpotifySupport.Tokens?
     private var listener: NWListener?
+    /// Opened once the listener is ready, so the browser never reaches a
+    /// port this sign-in could not take.
+    private var pendingAuthorization: URL?
+    /// Connections accepted for the current sign-in whose request has not
+    /// arrived yet, such as a browser's preconnect; ending the sign-in ends them.
+    private var waitingConnections: [NWConnection] = []
+    private var exchangeRequest: Task<(Data, Int)?, Never>?
     private var lookup: Task<Void, Never>?
     @Published private(set) var matchedSong: Song?
     private var lookupSong: Song?
     private var accountGeneration = UUID()
     private var mutationID: UUID?
     private var mutation: Task<Void, Never>?
+    /// Likes or removals already sent when their song was left. They are let
+    /// finish, and a lookup of the same song waits for them, so it cannot read
+    /// the saved state from before the change.
+    private var retiredWrites: [String: (id: UUID, task: Task<Void, Never>)] = [:]
     private var signInTimeout: Task<Void, Never>?
     private var playbackObserver: AnyCancellable?
     private let session: URLSession
@@ -48,7 +63,12 @@ final class NotchSpotifyService: ObservableObject {
         configuration.timeoutIntervalForRequest = 15
         configuration.waitsForConnectivity = false
         session = URLSession(configuration: configuration)
-        tokens = TokenStore.load()
+        // An account belongs to the client ID that signed it in; a restored
+        // backup with another client ID starts signed out, and the account
+        // that cannot be used is removed rather than left on disk.
+        if let saved = TokenStore.load() {
+            if saved.belongs(to: clientID) { tokens = saved } else { TokenStore.delete() }
+        }
         connection = tokens == nil ? .disconnected : .connected
     }
 
@@ -66,19 +86,21 @@ final class NotchSpotifyService: ObservableObject {
         needsReconnect = false
         actionFailed = false
         signInCancelled = false
+        portBusy = false
         let verifier = NotchSpotifySupport.randomToken()
         let state = NotchSpotifySupport.randomToken(bytes: 16)
         guard let url = NotchSpotifySupport.authorizationURL(clientID: clientID, verifier: verifier, state: state),
               startListener(clientID: clientID, verifier: verifier, state: state) else { connection = .failed; return }
         connection = .connecting
-        NSWorkspace.shared.open(url)
-        // An abandoned sign-in frees the port again.
+        pendingAuthorization = url
+        // An abandoned sign-in frees the port again. Nothing went wrong, so
+        // Settings offers Connect again rather than an error.
         signInTimeout?.cancel()
         signInTimeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(180))
             guard let self, !Task.isCancelled, self.connection == .connecting else { return }
             self.stopListener()
-            self.connection = self.tokens == nil ? .failed : .connected
+            self.connection = self.tokens == nil ? .disconnected : .connected
         }
     }
 
@@ -104,12 +126,12 @@ final class NotchSpotifyService: ObservableObject {
         }
 
         var title: String? { recording?.title }
-        var bundleIdentifier: String? { recording?.bundle }
 
         func matches(_ item: NotchSpotifySupport.Item) -> Bool {
             guard let recording else { return false }
             return NotchSpotifySupport.matches(title: recording.title, artist: recording.artist,
-                                               album: recording.album, identifier: recording.itemIdentifier, item: item)
+                                               album: recording.album, duration: recording.duration,
+                                               identifier: recording.itemIdentifier, item: item)
         }
     }
 
@@ -135,10 +157,17 @@ final class NotchSpotifyService: ObservableObject {
     }
 
     func disconnect() {
+        // An account file that stayed would sign back in at the next launch.
+        guard TokenStore.delete() else { disconnectFailed = true; return }
+        forget()
+    }
+
+    /// Ends every use of the account in memory.
+    private func forget() {
         stopListener()
         invalidateRequests()
         tokens = nil
-        TokenStore.delete()
+        disconnectFailed = false
         needsReconnect = false
         actionFailed = false
         signInCancelled = false
@@ -150,10 +179,24 @@ final class NotchSpotifyService: ObservableObject {
         mutation?.cancel()
         mutation = nil
         busy = false
+        retiredWrites.values.forEach { $0.task.cancel() }
+        retiredWrites = [:]
+    }
+
+    /// The song changed while a like or removal was on its way. Its result
+    /// no longer belongs on screen, but Spotify may already have it, so the
+    /// request is let finish rather than cancelled.
+    private func retireMutation() {
+        if let mutation, let mutationID, let uri = item?.uri { retiredWrites[uri] = (mutationID, mutation) }
+        mutationID = nil
+        mutation = nil
+        busy = false
     }
 
     private func invalidateRequests() {
         accountGeneration = UUID()
+        exchangeRequest?.cancel()
+        exchangeRequest = nil
         lookup?.cancel()
         lookup = nil
         lookupSong = nil
@@ -165,7 +208,9 @@ final class NotchSpotifyService: ObservableObject {
 
     private func accessLost() {
         let previousMatch = matchedSong
-        disconnect()
+        // The account no longer works, so it goes even if the file cannot.
+        TokenStore.delete()
+        forget()
         matchedSong = previousMatch
         needsReconnect = true
         actionFailed = true
@@ -178,26 +223,39 @@ final class NotchSpotifyService: ObservableObject {
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: NotchSpotifySupport.callbackPort)!)
         parameters.allowLocalEndpointReuse = true
         guard let listener = try? NWListener(using: parameters) else { return false }
-        listener.newConnectionHandler = { [weak self] connection in
+        // Bound to this listener, so a callback from an earlier sign-in cannot
+        // end or finish a newer one.
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            MainActor.assumeIsolated { self?.waitingConnections.append(connection) }
             connection.start(queue: .main)
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, _, _ in
-                let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            Self.readRequest(connection) { data in
+                let request = String(decoding: data, as: UTF8.self)
                 let callback = NotchSpotifySupport.callback(fromRequest: request, expectedState: state)
                 // The browser waits on this request, so its page can say how
                 // the sign-in actually ended.
-                Task { @MainActor [weak self] in
-                    let page = await self?.finishSignIn(callback, clientID: clientID, verifier: verifier)
+                Task { @MainActor [weak self, weak listener] in
+                    self?.waitingConnections.removeAll { $0 === connection }
+                    let page = await self?.finishSignIn(callback, from: listener, clientID: clientID, verifier: verifier)
                     connection.send(content: NotchSpotifySupport.callbackResponse(page: page),
                                     completion: .contentProcessed { _ in connection.cancel() })
                 }
             }
         }
-        listener.stateUpdateHandler = { [weak self] state in
-            guard case .failed = state else { return }
-            Task { @MainActor [weak self] in
-                guard let self, self.connection == .connecting else { return }
-                self.stopListener()
-                self.connection = .failed
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            Task { @MainActor [weak self, weak listener] in
+                guard let self, let listener, self.listener === listener, self.connection == .connecting else { return }
+                switch state {
+                case .ready:
+                    if let url = self.pendingAuthorization {
+                        self.pendingAuthorization = nil
+                        NSWorkspace.shared.open(url)
+                    }
+                case .failed(let error):
+                    self.stopListener()
+                    self.portBusy = error == .posix(.EADDRINUSE)
+                    self.connection = .failed
+                default: break
+                }
             }
         }
         listener.start(queue: .main)
@@ -209,18 +267,38 @@ final class NotchSpotifyService: ObservableObject {
         signInTimeout?.cancel()
         listener?.cancel()
         listener = nil
+        pendingAuthorization = nil
+        waitingConnections.forEach { $0.cancel() }
+        waitingConnections = []
+    }
+
+    /// Reads the browser's request through the end of its headers, however
+    /// many pieces it arrives in, up to a size limit.
+    nonisolated private static func readRequest(_ connection: NWConnection, _ received: Data = Data(),
+                                                completion: @escaping @Sendable (Data) -> Void) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: max(1, 16 * 1024 - received.count)) { data, _, isComplete, error in
+            var request = received
+            if let data { request.append(data) }
+            if request.range(of: Data("\r\n\r\n".utf8)) != nil || isComplete || error != nil || request.count >= 16 * 1024 {
+                completion(request)
+            } else {
+                readRequest(connection, request, completion: completion)
+            }
+        }
     }
 
     /// Ends the sign-in a callback reports and returns the page the browser
     /// shows for it: success only once Spotify has handed over the tokens.
     /// A request without the expected state, such as the browser's favicon,
     /// gets no page and the sign-in keeps waiting.
-    private func finishSignIn(_ callback: NotchSpotifySupport.Callback, clientID: String, verifier: String) async -> String? {
+    private func finishSignIn(_ callback: NotchSpotifySupport.Callback, from origin: AnyObject?,
+                              clientID: String, verifier: String) async -> String? {
         if callback == .invalid { return nil }
         let text = FeatureStrings.notchSpotify(L10n.shared.language)
-        // The first callback stops the listener, so a second one that was
-        // already accepted cannot spend the code again or undo the first.
-        guard connection == .connecting, listener != nil else { return text.signInFailed }
+        // Only the current attempt's listener may finish it. The first
+        // callback stops that listener, so a second one already accepted, or
+        // one queued by an earlier attempt, cannot spend a code or undo it.
+        guard connection == .connecting, let origin, listener === origin else { return text.signInFailed }
         stopListener()
         switch callback {
         case .invalid: return nil
@@ -228,8 +306,14 @@ final class NotchSpotifyService: ObservableObject {
             signInCancelled = tokens == nil
             connection = tokens == nil ? .disconnected : .connected
             return text.signInCancelled
+        case .failed:
+            connection = tokens == nil ? .failed : .connected
+            return text.signInFailed
         case .code(let code):
-            return await exchange(code: code, clientID: clientID, verifier: verifier) ? text.signedIn : text.signInFailed
+            let signedIn = await exchange(code: code, clientID: clientID, verifier: verifier)
+            // In the language in use once the exchange is over.
+            let result = FeatureStrings.notchSpotify(L10n.shared.language)
+            return signedIn ? result.signedIn : result.signInFailed
         }
     }
 
@@ -238,13 +322,20 @@ final class NotchSpotifyService: ObservableObject {
                                                  ("redirect_uri", NotchSpotifySupport.redirectURI),
                                                  ("client_id", clientID), ("code_verifier", verifier)])
         let generation = accountGeneration
-        let reply = await tokenRequest(body)
-        guard generation == accountGeneration, !Task.isCancelled else { return false }
+        // Held so that turning the feature off or disconnecting cancels it.
+        let request = Task { await tokenRequest(body) }
+        exchangeRequest = request
+        let reply = await request.value
+        guard generation == accountGeneration, !Task.isCancelled, !request.isCancelled else { return false }
+        exchangeRequest = nil
         guard let (data, status) = reply, status == 200,
-              let tokens = NotchSpotifySupport.tokens(from: data) else {
+              var tokens = NotchSpotifySupport.tokens(from: data) else {
             connection = .failed; return false
         }
-        store(tokens)
+        tokens.clientID = clientID
+        // An account that could not be saved would vanish at the next launch.
+        guard TokenStore.save(tokens) else { connection = .failed; return false }
+        self.tokens = tokens
         needsReconnect = false
         actionFailed = false
         connection = .connected
@@ -270,20 +361,25 @@ final class NotchSpotifyService: ObservableObject {
     /// A fresh access token, refreshed when it is about to expire. Only a
     /// refresh Spotify refuses, as when access was removed from the account,
     /// signs out; being offline keeps the account for the next try.
-    private func accessToken() async -> String? {
+    /// `reportFailure` is off for a write whose song may have been left by
+    /// the time it fails: its failure belongs to no heart on screen.
+    private func accessToken(reportFailure: Bool = true) async -> String? {
         guard let tokens else { return nil }
+        // A different client ID cannot use or refresh this account: sign in again.
+        guard tokens.belongs(to: clientID) else { TokenStore.delete(); forget(); return nil }
         if tokens.isFresh() { return tokens.accessToken }
         let body = NotchSpotifySupport.formBody([("grant_type", "refresh_token"), ("refresh_token", tokens.refreshToken),
                                                  ("client_id", clientID)])
         let generation = accountGeneration
         let reply = await tokenRequest(body)
         guard generation == accountGeneration, !Task.isCancelled else { return nil }
-        guard let (data, status) = reply else { actionFailed = true; return nil }
-        guard status == 200, let renewed = NotchSpotifySupport.tokens(from: data, previousRefreshToken: tokens.refreshToken) else {
+        guard let (data, status) = reply else { if reportFailure { actionFailed = true }; return nil }
+        guard status == 200, var renewed = NotchSpotifySupport.tokens(from: data, previousRefreshToken: tokens.refreshToken) else {
             if NotchSpotifySupport.refreshRevoked(status: status) { accessLost() }
-            else { actionFailed = true }
+            else if reportFailure { actionFailed = true }
             return nil
         }
+        renewed.clientID = tokens.clientID
         store(renewed)
         return renewed.accessToken
     }
@@ -291,15 +387,15 @@ final class NotchSpotifyService: ObservableObject {
     // MARK: Liked Songs
 
     /// Finds the song Spotify is playing and whether it is saved. Spotify
-    /// can trail the island by a moment after a skip, so a different name
-    /// from Spotify's own app is tried again before the heart gives up on
-    /// it. Another player's song is asked about once, for the web player.
+    /// can trail the island by a moment after a skip, in its own app and in
+    /// the web player alike, so a different song is asked about again before
+    /// the heart gives up on it.
     private func refresh(_ song: Song, force: Bool = false) {
         let title = song.title
         guard connection == .connected, AppFeature.notchSpotify.isAvailable else { return }
         guard force || song != lookupSong else { return }
         if matchedSong != song {
-            cancelMutation()
+            retireMutation()
             item = nil
             saved = nil
             matchedSong = nil
@@ -309,13 +405,14 @@ final class NotchSpotifyService: ObservableObject {
         lookup?.cancel()
         guard title != nil else { return }
         lookup = Task { [weak self] in
-            let attempts = song.bundleIdentifier == NotchSpotifySupport.bundleIdentifier ? 3 : 1
-            for attempt in 0..<attempts {
+            for attempt in 0..<3 {
                 if attempt > 0 { try? await Task.sleep(for: .seconds(1.5)) }
                 guard let self, !Task.isCancelled else { return }
                 guard let current = await self.currentItem() else { continue }
                 guard !Task.isCancelled, song.matches(current) else { continue }
                 self.matchedSong = song
+                if let write = self.retiredWrites[current.uri] { await write.task.value }
+                guard !Task.isCancelled else { return }
                 let saved = await self.contains(current.uri)
                 guard !Task.isCancelled else { return }
                 self.item = current
@@ -356,6 +453,7 @@ final class NotchSpotifyService: ObservableObject {
                     self.mutationID = nil
                     self.mutation = nil
                 }
+                if self.retiredWrites[item.uri]?.id == requestID { self.retiredWrites[item.uri] = nil }
             }
             let done = await self.send(wanted ? "PUT" : "DELETE", uri: item.uri)
             guard !Task.isCancelled, self.accountGeneration == generation,
@@ -368,9 +466,8 @@ final class NotchSpotifyService: ObservableObject {
     }
 
     private func currentItem() async -> NotchSpotifySupport.Item? {
-        guard var components = URLComponents(url: NotchSpotifySupport.apiBase.appendingPathComponent("me/player/currently-playing"),
+        guard let components = URLComponents(url: NotchSpotifySupport.apiBase.appendingPathComponent("me/player/currently-playing"),
                                              resolvingAgainstBaseURL: false) else { return nil }
-        components.queryItems = [URLQueryItem(name: "additional_types", value: "track,episode")]
         guard let url = components.url, let (data, status) = await api("GET", url: url), status == 200 else { return nil }
         return NotchSpotifySupport.currentItem(from: data)
     }
@@ -383,13 +480,13 @@ final class NotchSpotifyService: ObservableObject {
 
     private func send(_ method: String, uri: String) async -> Bool {
         guard let url = NotchSpotifySupport.libraryURL("me/library", uri: uri),
-              let (_, status) = await api(method, url: url) else { return false }
+              let (_, status) = await api(method, url: url, reportFailure: false) else { return false }
         return (200..<300).contains(status)
     }
 
-    private func api(_ method: String, url: URL) async -> (Data, Int)? {
+    private func api(_ method: String, url: URL, reportFailure: Bool = true) async -> (Data, Int)? {
         let generation = accountGeneration
-        guard var token = await accessToken(), generation == accountGeneration, !Task.isCancelled else { return nil }
+        guard var token = await accessToken(reportFailure: reportFailure), generation == accountGeneration, !Task.isCancelled else { return nil }
         // A 401 may just be an expired token. Refresh and retry once; a second
         // 401 or a 403 requires the person to restore access and reconnect.
         for attempt in 0..<2 {
@@ -400,12 +497,12 @@ final class NotchSpotifyService: ObservableObject {
             guard generation == accountGeneration, !Task.isCancelled else { return nil }
             guard let (data, response) = reply,
                   let status = (response as? HTTPURLResponse)?.statusCode else {
-                actionFailed = true
+                if reportFailure { actionFailed = true }
                 return nil
             }
             if status == 401, attempt == 0 {
                 tokens?.expiresAt = .distantPast
-                guard let renewed = await accessToken(), generation == accountGeneration, !Task.isCancelled else { return nil }
+                guard let renewed = await accessToken(reportFailure: reportFailure), generation == accountGeneration, !Task.isCancelled else { return nil }
                 token = renewed
                 continue
             }
@@ -413,7 +510,7 @@ final class NotchSpotifyService: ObservableObject {
                 accessLost()
                 return nil
             }
-            if status >= 400 { actionFailed = true }
+            if status >= 400, reportFailure { actionFailed = true }
             return (data, status)
         }
         return nil
@@ -432,15 +529,23 @@ final class NotchSpotifyService: ObservableObject {
             return try? JSONDecoder().decode(NotchSpotifySupport.Tokens.self, from: data)
         }
 
-        static func save(_ tokens: NotchSpotifySupport.Tokens) {
+        @discardableResult
+        static func save(_ tokens: NotchSpotifySupport.Tokens) -> Bool {
             guard let file, PrivateFileStore.createDirectory(at: file.deletingLastPathComponent()),
-                  let data = try? JSONEncoder().encode(tokens) else { return }
-            _ = PrivateFileStore.write(data, to: file)
+                  let data = try? JSONEncoder().encode(tokens) else { return false }
+            return PrivateFileStore.write(data, to: file)
         }
 
-        static func delete() {
-            guard let file else { return }
-            try? FileManager.default.removeItem(at: file)
+        /// Whether no saved account is left; a file that was never there counts.
+        @discardableResult
+        static func delete() -> Bool {
+            guard let file else { return true }
+            do { try FileManager.default.removeItem(at: file) } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                return true
+            } catch {
+                return false
+            }
+            return true
         }
     }
 }

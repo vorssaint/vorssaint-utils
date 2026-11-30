@@ -21,16 +21,31 @@ struct NotchSpotifySettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            if spotify.needsReconnect || spotify.actionFailed {
-                Label(spotify.needsReconnect ? text.accessLost : text.likeFailed,
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, settingsRowTextInset)
+            accountStatus
+            if spotify.connection != .connected {
+                setup.padding(.leading, settingsRowTextInset)
+                    .disabled(!AppFeature.notchSpotify.isAvailable)
             }
-            if spotify.connection != .connected { setup.padding(.leading, settingsRowTextInset) }
         }
         .animation(.smooth(duration: 0.25), value: spotify.connection)
+    }
+
+    /// One slot, sized for the tallest account message, so a message
+    /// appearing or clearing never moves the rows below it.
+    private var accountStatus: some View {
+        let shown = spotify.disconnectFailed ? text.disconnectFailed
+            : spotify.needsReconnect ? text.accessLost
+            : spotify.actionFailed ? text.likeFailed : nil
+        return ZStack(alignment: .topLeading) {
+            ForEach([text.disconnectFailed, text.accessLost, text.likeFailed], id: \.self) { message in
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .opacity(message == shown ? 1 : 0)
+                    .accessibilityHidden(message != shown)
+            }
+        }
+        .font(.caption).foregroundStyle(.orange)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, settingsRowTextInset)
     }
 
     private var header: some View {
@@ -164,8 +179,12 @@ struct NotchSpotifySettings: View {
             ZStack(alignment: .topLeading) {
                 Label(text.connectFailed, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                    .opacity(failed ? 1 : 0)
-                    .accessibilityHidden(!failed)
+                    .opacity(failed && !spotify.portBusy ? 1 : 0)
+                    .accessibilityHidden(!failed || spotify.portBusy)
+                Label(text.portBusy, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .opacity(failed && spotify.portBusy ? 1 : 0)
+                    .accessibilityHidden(!failed || !spotify.portBusy)
                 Label(text.connectCancelled, systemImage: "xmark.circle")
                     .foregroundStyle(.secondary)
                     .opacity(!failed && spotify.signInCancelled ? 1 : 0)

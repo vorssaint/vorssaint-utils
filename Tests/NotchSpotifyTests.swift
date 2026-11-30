@@ -38,6 +38,10 @@ enum NotchSpotifyTests {
                      "a callback with another state, path or method is ignored")
         suite.expect(Spotify.callback(fromRequest: "GET /callback?error=access_denied&state=s1 HTTP/1.1\r\n", expectedState: "s1") == .denied,
                      "declining in the browser ends the sign-in")
+        suite.expect(Spotify.callback(fromRequest: "GET /callback?error=server_error&state=s1 HTTP/1.1\r\n", expectedState: "s1") == .failed,
+                     "a Spotify error other than declining is a failure, not a cancellation")
+        suite.expect(!(item("scope")?.contains("user-read-playback-state") ?? true),
+                     "sign-in asks only for the scopes the heart uses")
         let now = Date(timeIntervalSince1970: 1_000)
         let first = Spotify.tokens(from: Data(#"{"access_token":"a","refresh_token":"r","expires_in":3600}"#.utf8), now: now)
         let renewed = Spotify.tokens(from: Data(#"{"access_token":"b","expires_in":3600}"#.utf8), previousRefreshToken: "r", now: now)
@@ -50,7 +54,9 @@ enum NotchSpotifyTests {
         suite.expect(Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:track:\#(id)","name":"Song"}}"#.utf8)) == .init(uri: "spotify:track:\(id)", name: "Song")
                      && Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:local:a:b:c:1","name":"Local"}}"#.utf8)) == nil
                      && Spotify.currentItem(from: Data(#"{"item":null}"#.utf8)) == nil,
-                     "only a catalog track or episode can be liked")
+                     "only a catalog track can be liked")
+        suite.expect(Spotify.currentItem(from: Data(#"{"item":{"uri":"spotify:episode:\#(id)","name":"Episode"}}"#.utf8)) == nil,
+                     "a podcast episode is not offered for Liked Songs")
         suite.expect(Spotify.saved(from: Data("[true]".utf8)) == true && Spotify.saved(from: Data("[false]".utf8)) == false
                      && Spotify.saved(from: Data("[1]".utf8)) == nil && Spotify.saved(from: Data("[true,false]".utf8)) == nil,
                      "the saved answer is one Boolean for the one song asked about")
@@ -67,6 +73,24 @@ enum NotchSpotifyTests {
                      && !Spotify.matches(title: "Song", artist: "Artist", album: "Album",
                                          identifier: "spotify:track:0123456789abcdefghijkl", item: recording),
                      "a Spotify recording identifier takes precedence over display metadata")
+        suite.expect(!Spotify.matches(title: "Song", artist: "Artist", album: "Album", identifier: "spotify:local:Artist:Album:Song:180", item: recording)
+                     && !Spotify.matches(title: "Song", artist: "Artist", album: "Album", identifier: "spotify:episode:\(id)", item: recording),
+                     "a local file or episode is never matched to a catalog track by its metadata")
+        var timed = recording
+        timed.duration = 180
+        suite.expect(Spotify.matches(title: "Song", artist: "Artist", album: "", duration: 181, identifier: nil, item: timed)
+                     && !Spotify.matches(title: "Song", artist: "Artist", album: "", duration: 300, identifier: nil, item: timed)
+                     && Spotify.matches(title: "Song", artist: "Artist", album: "", duration: 0, identifier: nil, item: timed),
+                     "a recording of another length is a different recording when both lengths are known")
+        var edge = recording
+        edge.duration = 182
+        suite.expect(Spotify.matches(title: "Song", artist: "Artist", album: "", duration: 180.25, identifier: nil, item: edge)
+                     == Spotify.matches(title: "Song", artist: "Artist", album: "", duration: 179.75, identifier: nil, item: edge),
+                     "a length refined within the same second cannot change whether a recording matches")
+        let owned = Spotify.Tokens(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, clientID: "client-a")
+        suite.expect(owned.belongs(to: "client-a") && !owned.belongs(to: "client-b")
+                     && Spotify.Tokens(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture).belongs(to: "client-b"),
+                     "an account is used only with the client ID that signed it in")
         suite.expect(Spotify.libraryURL("me/library/contains", uri: "spotify:track:\(id)")?.absoluteString
                      == "https://api.spotify.com/v1/me/library/contains?uris=spotify:track:\(id)",
                      "library calls name the song by its URI")
@@ -95,7 +119,7 @@ enum NotchSpotifyTests {
                      "Spotify likes are opt-in and ask for no system permission")
         for language in AppLanguage.allCases {
             let strings = Mirror(reflecting: FeatureStrings.notchSpotify(language)).children.compactMap { $0.value as? String }
-            suite.expect(strings.count == 27 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
+            suite.expect(strings.count == 29 && strings.allSatisfy { !$0.isEmpty && !$0.contains("—") },
                          "Spotify strings are complete in \(language.rawValue)")
         }
     }

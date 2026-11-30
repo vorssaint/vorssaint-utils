@@ -12,7 +12,7 @@ enum NotchSpotifySupport {
     static let bundleIdentifier = "com.spotify.client"
     static let callbackPort: UInt16 = 43827
     static let redirectURI = "http://127.0.0.1:\(callbackPort)/callback"
-    static let scopes = "user-read-currently-playing user-read-playback-state user-library-read user-library-modify"
+    static let scopes = "user-read-currently-playing user-library-read user-library-modify"
     static let authorizeURL = URL(string: "https://accounts.spotify.com/authorize")!
     static let tokenURL = URL(string: "https://accounts.spotify.com/api/token")!
     static let apiBase = URL(string: "https://api.spotify.com/v1")!
@@ -51,7 +51,9 @@ enum NotchSpotifySupport {
         return components?.url
     }
 
-    enum Callback: Equatable { case code(String), denied, invalid }
+    /// `denied` is the person declining on Spotify's page; `failed` is any
+    /// other error Spotify reports.
+    enum Callback: Equatable { case code(String), denied, failed, invalid }
 
     /// Reads the first line of the browser's request to the loopback
     /// listener. Only a callback carrying the expected state is accepted.
@@ -64,7 +66,8 @@ enum NotchSpotifySupport {
         func value(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
         guard value("state") == expectedState else { return .invalid }
         if let code = value("code"), !code.isEmpty, code.utf8.count <= 2048 { return .code(code) }
-        return value("error") == nil ? .invalid : .denied
+        guard let error = value("error") else { return .invalid }
+        return error == "access_denied" ? .denied : .failed
     }
 
     /// The loopback listener's whole reply. A request that is not the
@@ -97,6 +100,10 @@ enum NotchSpotifySupport {
         var accessToken: String
         var refreshToken: String
         var expiresAt: Date
+        /// The client ID that signed in; only it can use or refresh these.
+        var clientID: String? = nil
+
+        func belongs(to clientID: String) -> Bool { self.clientID == nil || self.clientID == clientID }
 
         func isFresh(at date: Date = Date()) -> Bool { expiresAt.timeIntervalSince(date) > 60 }
     }
@@ -115,9 +122,10 @@ enum NotchSpotifySupport {
         let name: String
         var artists: [String] = []
         var album: String? = nil
+        var duration: TimeInterval? = nil
     }
 
-    /// The track or episode the account is playing, on any device.
+    /// The track the account is playing, on any device.
     static func currentItem(from data: Data) -> Item? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let item = object["item"] as? [String: Any],
@@ -125,13 +133,15 @@ enum NotchSpotifySupport {
               let name = item["name"] as? String else { return nil }
         let artists = (item["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
         let album = (item["album"] as? [String: Any])?["name"] as? String
-        return Item(uri: uri, name: name, artists: artists, album: album)
+        let duration = (item["duration_ms"] as? NSNumber).map { $0.doubleValue / 1000 }
+        return Item(uri: uri, name: name, artists: artists, album: album, duration: duration)
     }
 
-    /// Only catalog tracks and episodes can be saved; a local file cannot.
+    /// Liked Songs holds catalog tracks: not a local file, and not a
+    /// podcast episode, which Spotify saves elsewhere.
     static func validItemURI(_ uri: String) -> Bool {
         let parts = uri.split(separator: ":", omittingEmptySubsequences: false)
-        return parts.count == 3 && parts[0] == "spotify" && ["track", "episode"].contains(parts[1])
+        return parts.count == 3 && parts[0] == "spotify" && parts[1] == "track"
             && parts[2].utf8.count == 22 && parts[2].unicodeScalars.allSatisfy { $0.isASCII && CharacterSet.alphanumerics.contains($0) }
     }
 
@@ -154,15 +164,23 @@ enum NotchSpotifySupport {
     }
 
     /// Prefer a Spotify identifier. Without one, require artist metadata as
-    /// well as the title; album metadata disambiguates releases when present.
-    static func matches(title: String, artist: String, album: String, identifier: String?, item: Item) -> Bool {
+    /// well as the title; album and length tell recordings apart when both
+    /// sides report them, as a live and a studio take of one song.
+    static func matches(title: String, artist: String, album: String, duration: Double = 0,
+                        identifier: String?, item: Item) -> Bool {
         if let identifier, validItemURI(identifier) { return identifier == item.uri }
+        // A local file or an episode Spotify names itself is not a catalog
+        // track, however its title and artist read.
+        if let identifier, identifier.hasPrefix("spotify:") { return false }
         guard sameSong(title, item.name), !artist.isEmpty, !item.artists.isEmpty,
               sameSong(artist, item.artists.joined(separator: ", "))
                 || item.artists.contains(where: { sameSong(artist, $0) }) else { return false }
-        if !album.isEmpty, let spotifyAlbum = item.album, !spotifyAlbum.isEmpty {
-            return sameSong(album, spotifyAlbum)
+        if !album.isEmpty, let spotifyAlbum = item.album, !spotifyAlbum.isEmpty, !sameSong(album, spotifyAlbum) {
+            return false
         }
+        // In whole seconds, as the island tells recordings apart, so a player
+        // refining a song's length cannot change whether it matches.
+        if duration > 0, let length = item.duration, length > 0, abs(length.rounded() - duration.rounded()) > 2 { return false }
         return true
     }
 

@@ -456,8 +456,9 @@ struct NotchSettings: View {
                                      caption: NotchAudioLevelSupport.isSupported ? music.liveEqualizerHint : music.liveEqualizerUnavailable,
                                      isOn: $liveEqualizer, feature: .notchLiveEqualizer, enabled: NotchAudioLevelSupport.isSupported)
             Divider()
+            // Disconnect stays usable with the feature off, so removing the
+            // account never needs Spotify activity turned back on.
             NotchSpotifySettings()
-                .disabled(!AppFeature.notchSpotify.isAvailable)
         case .notifications:
             let notifications = FeatureStrings.notchNotifications(l10n.language)
             switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,

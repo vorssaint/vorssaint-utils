@@ -14,7 +14,10 @@ browser or Spotify queue.
    A client secret is not needed.
 5. Approve access in the browser, then play a Spotify song and open the music page.
    The browser tab confirms the sign-in only after Spotify has handed over the
-   account. Declining access shows that the sign-in was cancelled instead.
+   account. Declining access shows that the sign-in was cancelled instead; an
+   abandoned sign-in ends after three minutes and offers Connect again.
+   If another app, such as the other Vorssaint build, holds the sign-in port,
+   Settings says so and the browser is not opened.
 
 Spotify controls developer-app eligibility and development-mode account limits.
 Follow the current dashboard requirements. Each person uses their own client ID.
@@ -37,14 +40,25 @@ Opening the page refreshes saved state, including changes made on another device
 The integration follows the displayed recording's metadata, player, item identifier,
 and playback revision. Matching prefers a Spotify URI when available; otherwise
 it requires a matching title and artist and compares album names when present.
-A song with insufficient metadata does not get an actionable saved-state answer.
+When both sides report a length, the metadata fallback also rejects a track
+whose length, in whole seconds, differs by more than two seconds. A song with insufficient metadata does
+not get an actionable saved-state answer. Only Spotify tracks are offered;
+podcast episodes and local files are not.
+
+Skipping away while a like or removal is on its way lets it finish; returning
+to that song waits for it before reading the saved state again.
 
 ## Account storage
 
 Sign-in uses PKCE in the default browser with a temporary loopback listener.
 Tokens are stored in an owner-only file under the app's Application Support
 folder, excluded from settings backups. Disconnect removes that local account.
-The client ID is a preference and participates in settings backups.
+The client ID is a preference and participates in settings backups. The saved
+account belongs to the client ID that signed it in: restoring a backup with a
+different client ID, or changing it, removes that account and asks for a new
+sign-in. Disconnect
+remains available while the feature is off; if the account file cannot be
+removed, Settings says so and keeps the account until a retry succeeds.
 
 Developer and official builds have separate preferences and account storage.
 Connecting one does not connect the other.

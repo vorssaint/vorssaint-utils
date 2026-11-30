@@ -36,6 +36,10 @@ struct NotchSpotifyStrings {
     let signInFailed: String
     /// Shown in Settings after a declined sign-in.
     let connectCancelled: String
+    /// Shown in Settings when another app holds the sign-in port.
+    let portBusy: String
+    /// Shown in Settings when Disconnect could not remove the saved account.
+    let disconnectFailed: String
 }
 
 extension FeatureStrings {
@@ -68,7 +72,9 @@ extension FeatureStrings {
             signedIn: "Signed in. You can close this tab and return to Vorssaint.",
             signInCancelled: "Sign-in was cancelled. You can close this tab.",
             signInFailed: "Sign-in did not finish. Return to Vorssaint and try again.",
-            connectCancelled: "Sign-in was cancelled on Spotify. Connect again when you’re ready.")
+            connectCancelled: "Sign-in was cancelled on Spotify. Connect again when you’re ready.",
+            portBusy: "Another app is using the sign-in port. Quit the other Vorssaint build, then try again.",
+            disconnectFailed: "Could not remove the saved Spotify account. Try Disconnect again.")
         case .ptBR: return NotchSpotifyStrings(
             feature: "Curtidas do Spotify",
             account: "Spotify",
@@ -96,7 +102,9 @@ extension FeatureStrings {
             signedIn: "Login concluído. Você pode fechar esta aba e voltar ao Vorssaint.",
             signInCancelled: "O login foi cancelado. Você pode fechar esta aba.",
             signInFailed: "O login não foi concluído. Volte ao Vorssaint e tente novamente.",
-            connectCancelled: "O login foi cancelado no Spotify. Conecte de novo quando quiser.")
+            connectCancelled: "O login foi cancelado no Spotify. Conecte de novo quando quiser.",
+            portBusy: "Outro app está usando a porta de login. Feche a outra versão do Vorssaint e tente novamente.",
+            disconnectFailed: "Não foi possível remover a conta do Spotify salva. Tente desconectar novamente.")
         case .tr: return NotchSpotifyStrings(
             feature: "Spotify beğenileri",
             account: "Spotify",
@@ -124,7 +132,9 @@ extension FeatureStrings {
             signedIn: "Giriş yapıldı. Bu sekmeyi kapatıp Vorssaint’e dönebilirsiniz.",
             signInCancelled: "Giriş iptal edildi. Bu sekmeyi kapatabilirsiniz.",
             signInFailed: "Giriş tamamlanmadı. Vorssaint’e dönüp yeniden deneyin.",
-            connectCancelled: "Giriş Spotify’da iptal edildi. Hazır olduğunuzda yeniden bağlanın.")
+            connectCancelled: "Giriş Spotify’da iptal edildi. Hazır olduğunuzda yeniden bağlanın.",
+            portBusy: "Giriş bağlantı noktasını başka bir uygulama kullanıyor. Diğer Vorssaint sürümünden çıkıp yeniden deneyin.",
+            disconnectFailed: "Kayıtlı Spotify hesabı kaldırılamadı. Bağlantıyı yeniden kesmeyi deneyin.")
         case .ru: return NotchSpotifyStrings(
             feature: "Лайки Spotify",
             account: "Spotify",
@@ -152,7 +162,9 @@ extension FeatureStrings {
             signedIn: "Вход выполнен. Можно закрыть эту вкладку и вернуться в Vorssaint.",
             signInCancelled: "Вход отменён. Можно закрыть эту вкладку.",
             signInFailed: "Вход не завершён. Вернитесь в Vorssaint и попробуйте снова.",
-            connectCancelled: "Вход отменён в Spotify. Подключитесь снова, когда будете готовы.")
+            connectCancelled: "Вход отменён в Spotify. Подключитесь снова, когда будете готовы.",
+            portBusy: "Порт для входа занят другим приложением. Закройте другую сборку Vorssaint и попробуйте снова.",
+            disconnectFailed: "Не удалось удалить сохранённую учётную запись Spotify. Попробуйте отключить снова.")
         case .es: return NotchSpotifyStrings(
             feature: "Me gusta de Spotify",
             account: "Spotify",
@@ -180,7 +192,9 @@ extension FeatureStrings {
             signedIn: "Sesión iniciada. Puedes cerrar esta pestaña y volver a Vorssaint.",
             signInCancelled: "Se canceló el inicio de sesión. Puedes cerrar esta pestaña.",
             signInFailed: "El inicio de sesión no terminó. Vuelve a Vorssaint e inténtalo de nuevo.",
-            connectCancelled: "Se canceló el inicio de sesión en Spotify. Vuelve a conectar cuando quieras.")
+            connectCancelled: "Se canceló el inicio de sesión en Spotify. Vuelve a conectar cuando quieras.",
+            portBusy: "Otra app está usando el puerto de inicio de sesión. Cierra la otra versión de Vorssaint e inténtalo de nuevo.",
+            disconnectFailed: "No se pudo quitar la cuenta de Spotify guardada. Vuelve a intentar desconectar.")
         case .sk: return NotchSpotifyStrings(
             feature: "Obľúbené v Spotify",
             account: "Spotify",
@@ -208,7 +222,9 @@ extension FeatureStrings {
             signedIn: "Prihlásenie prebehlo. Túto kartu môžete zavrieť a vrátiť sa do Vorssaint.",
             signInCancelled: "Prihlásenie bolo zrušené. Túto kartu môžete zavrieť.",
             signInFailed: "Prihlásenie sa nedokončilo. Vráťte sa do Vorssaint a skúste to znova.",
-            connectCancelled: "Prihlásenie bolo v Spotify zrušené. Pripojte sa znova, keď budete pripravení.")
+            connectCancelled: "Prihlásenie bolo v Spotify zrušené. Pripojte sa znova, keď budete pripravení.",
+            portBusy: "Port na prihlásenie používa iná aplikácia. Ukončite druhú verziu Vorssaint a skúste to znova.",
+            disconnectFailed: "Uložený účet Spotify sa nepodarilo odstrániť. Skúste ho znova odpojiť.")
         case .de: return NotchSpotifyStrings(
             feature: "Spotify-Likes",
             account: "Spotify",
@@ -236,7 +252,9 @@ extension FeatureStrings {
             signedIn: "Angemeldet. Du kannst diesen Tab schließen und zu Vorssaint zurückkehren.",
             signInCancelled: "Anmeldung abgebrochen. Du kannst diesen Tab schließen.",
             signInFailed: "Die Anmeldung wurde nicht abgeschlossen. Kehre zu Vorssaint zurück und versuche es erneut.",
-            connectCancelled: "Die Anmeldung wurde bei Spotify abgebrochen. Verbinde dich erneut, wenn du so weit bist.")
+            connectCancelled: "Die Anmeldung wurde bei Spotify abgebrochen. Verbinde dich erneut, wenn du so weit bist.",
+            portBusy: "Eine andere App verwendet den Anmeldeport. Beende die andere Vorssaint-Version und versuche es erneut.",
+            disconnectFailed: "Das gespeicherte Spotify-Konto konnte nicht entfernt werden. Versuche erneut, die Verbindung zu trennen.")
         case .fr: return NotchSpotifyStrings(
             feature: "J’aime Spotify",
             account: "Spotify",
@@ -264,7 +282,9 @@ extension FeatureStrings {
             signedIn: "Connexion réussie. Vous pouvez fermer cet onglet et revenir à Vorssaint.",
             signInCancelled: "Connexion annulée. Vous pouvez fermer cet onglet.",
             signInFailed: "La connexion n’a pas abouti. Revenez à Vorssaint et réessayez.",
-            connectCancelled: "La connexion a été annulée sur Spotify. Reconnectez-vous quand vous voulez.")
+            connectCancelled: "La connexion a été annulée sur Spotify. Reconnectez-vous quand vous voulez.",
+            portBusy: "Une autre app utilise le port de connexion. Quittez l’autre version de Vorssaint, puis réessayez.",
+            disconnectFailed: "Impossible de supprimer le compte Spotify enregistré. Réessayez de vous déconnecter.")
         case .it: return NotchSpotifyStrings(
             feature: "Mi piace di Spotify",
             account: "Spotify",
@@ -292,7 +312,9 @@ extension FeatureStrings {
             signedIn: "Accesso eseguito. Puoi chiudere questa scheda e tornare a Vorssaint.",
             signInCancelled: "Accesso annullato. Puoi chiudere questa scheda.",
             signInFailed: "L’accesso non è stato completato. Torna a Vorssaint e riprova.",
-            connectCancelled: "L’accesso è stato annullato su Spotify. Collegati di nuovo quando vuoi.")
+            connectCancelled: "L’accesso è stato annullato su Spotify. Collegati di nuovo quando vuoi.",
+            portBusy: "Un’altra app sta usando la porta di accesso. Chiudi l’altra versione di Vorssaint e riprova.",
+            disconnectFailed: "Impossibile rimuovere l’account Spotify salvato. Riprova a disconnetterti.")
         case .ja: return NotchSpotifyStrings(
             feature: "Spotify のお気に入り",
             account: "Spotify",
@@ -320,7 +342,9 @@ extension FeatureStrings {
             signedIn: "サインインしました。このタブを閉じて Vorssaint に戻ってください。",
             signInCancelled: "サインインはキャンセルされました。このタブを閉じてかまいません。",
             signInFailed: "サインインを完了できませんでした。Vorssaint に戻ってもう一度お試しください。",
-            connectCancelled: "Spotify でサインインがキャンセルされました。準備ができたらもう一度接続してください。")
+            connectCancelled: "Spotify でサインインがキャンセルされました。準備ができたらもう一度接続してください。",
+            portBusy: "別のアプリがサインイン用のポートを使用しています。もう一方の Vorssaint を終了してから、もう一度お試しください。",
+            disconnectFailed: "保存された Spotify アカウントを削除できませんでした。もう一度接続を解除してください。")
         case .ko: return NotchSpotifyStrings(
             feature: "Spotify 좋아요",
             account: "Spotify",
@@ -348,7 +372,9 @@ extension FeatureStrings {
             signedIn: "로그인되었습니다. 이 탭을 닫고 Vorssaint로 돌아가세요.",
             signInCancelled: "로그인이 취소되었습니다. 이 탭을 닫아도 됩니다.",
             signInFailed: "로그인을 완료하지 못했습니다. Vorssaint로 돌아가 다시 시도하세요.",
-            connectCancelled: "Spotify에서 로그인이 취소되었습니다. 준비되면 다시 연결하세요.")
+            connectCancelled: "Spotify에서 로그인이 취소되었습니다. 준비되면 다시 연결하세요.",
+            portBusy: "다른 앱이 로그인 포트를 사용 중입니다. 다른 Vorssaint 빌드를 종료한 후 다시 시도하세요.",
+            disconnectFailed: "저장된 Spotify 계정을 제거하지 못했습니다. 연결 해제를 다시 시도하세요.")
         case .uk: return NotchSpotifyStrings(
             feature: "Вподобання Spotify",
             account: "Spotify",
@@ -376,7 +402,9 @@ extension FeatureStrings {
             signedIn: "Вхід виконано. Можна закрити цю вкладку й повернутися до Vorssaint.",
             signInCancelled: "Вхід скасовано. Можна закрити цю вкладку.",
             signInFailed: "Вхід не завершено. Поверніться до Vorssaint і спробуйте ще раз.",
-            connectCancelled: "Вхід скасовано в Spotify. Підключіться знову, коли будете готові.")
+            connectCancelled: "Вхід скасовано в Spotify. Підключіться знову, коли будете готові.",
+            portBusy: "Порт для входу зайнятий іншою програмою. Закрийте іншу збірку Vorssaint і спробуйте ще раз.",
+            disconnectFailed: "Не вдалося видалити збережений обліковий запис Spotify. Спробуйте від’єднати ще раз.")
         case .zhHans: return NotchSpotifyStrings(
             feature: "Spotify 点赞",
             account: "Spotify",
@@ -404,7 +432,9 @@ extension FeatureStrings {
             signedIn: "已登录。你可以关闭此标签页并返回 Vorssaint。",
             signInCancelled: "登录已取消。你可以关闭此标签页。",
             signInFailed: "登录未完成。请返回 Vorssaint 再试一次。",
-            connectCancelled: "已在 Spotify 取消登录。准备好后可再次连接。")
+            connectCancelled: "已在 Spotify 取消登录。准备好后可再次连接。",
+            portBusy: "另一个应用正在使用登录端口。请退出另一个 Vorssaint 版本后重试。",
+            disconnectFailed: "无法移除已保存的 Spotify 帐户。请再次尝试断开连接。")
         case .zhTW: return NotchSpotifyStrings(
             feature: "Spotify 按讚",
             account: "Spotify",
@@ -432,7 +462,9 @@ extension FeatureStrings {
             signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。",
             signInCancelled: "登入已取消。你可以關閉此分頁。",
             signInFailed: "登入未完成。請返回 Vorssaint 再試一次。",
-            connectCancelled: "已在 Spotify 取消登入。準備好後可再次連接。")
+            connectCancelled: "已在 Spotify 取消登入。準備好後可再次連接。",
+            portBusy: "另一個 App 正在使用登入連接埠。請結束另一個 Vorssaint 版本後再試一次。",
+            disconnectFailed: "無法移除已儲存的 Spotify 帳號。請再試一次中斷連線。")
         case .zhHK: return NotchSpotifyStrings(
             feature: "Spotify 讚好",
             account: "Spotify",
@@ -460,7 +492,9 @@ extension FeatureStrings {
             signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。",
             signInCancelled: "登入已取消。你可以關閉此分頁。",
             signInFailed: "登入未完成。請返回 Vorssaint 再試一次。",
-            connectCancelled: "已在 Spotify 取消登入。準備好後可再次連接。")
+            connectCancelled: "已在 Spotify 取消登入。準備好後可再次連接。",
+            portBusy: "另一個 App 正在使用登入連接埠。請結束另一個 Vorssaint 版本後再試一次。",
+            disconnectFailed: "無法移除已儲存的 Spotify 帳戶。請再試一次中斷連線。")
         }
     }
 }
