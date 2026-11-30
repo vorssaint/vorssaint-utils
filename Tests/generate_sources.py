@@ -2783,12 +2783,15 @@ def main():
           + "var upcoming: NotchQueueSnapshot?\nvar playback: NotchPlayback?\n"
           + "var queueActionFailed = false\nvar queueActionPending = false\nvar sendAllowed = true\n"
           + "var commands: [NotchPlaybackCommand] = []\n"
+          + "var readsSpotifyQueue: Bool { false }\nfunc playSpotifyQueued(_ item: NotchQueueItem) {}\n"
           + "func send(_ command: NotchPlaybackCommand) -> Bool { commands.append(command); return sendAllowed && command.message != nil }\n"
           + declaration(music, "    func playQueued(")
           + "}\n}\n")
     write("NotchQueueHold.swift", "import Foundation\n\nextension NotchQueueHoldContract {\n"
           + "final class Service {\nvar queueEnabled = true\nvar queueRequest: UUID?\nvar queueReply: [String: Any]?\n"
           + "var playback: NotchPlayback?\nvar queueCovers = NotchQueueCovers<Data>()\nvar upcomingArtwork: [String: Data] = [:]\n"
+          + "var queueVisible = true\nvar readsSpotifyQueue: Bool { false }\nvar spotifyQueueSongKey: String?\n"
+          + "func spotifyQueueSong(_ playback: NotchPlayback) -> String { \"\" }\nfunc refreshSpotifyQueue(_ request: UUID) {}\n"
           + declaration(music, "    @Published private(set) var upcoming:")
             .replace("@Published private(set) ", "", 1).replace("NSImage.init(data:)", "{ $0 }", 1)
           + declaration(music, "    var upcomingIsHeld:")

@@ -354,6 +354,34 @@ final class NotchSpotifyService: ObservableObject {
         return NotchSpotifySupport.currentItem(from: data)
     }
 
+    /// What Spotify will play next on the account, or nil when it cannot be read.
+    func upcomingSongs() async -> [NotchQueueItem]? {
+        guard connection == .connected else { return nil }
+        let url = NotchSpotifySupport.apiBase.appendingPathComponent("me/player/queue")
+        guard let (data, status) = await api("GET", url: url), status == 200,
+              let rows = NotchSpotifySupport.queueItems(from: data, limit: NotchQueueSupport.maximumItems) else { return nil }
+        // Covers come from Spotify's image host, a few kilobytes each, all at once.
+        let covers = await withTaskGroup(of: (Int, Data?).self) { group -> [Int: Data] in
+            for (index, row) in rows.enumerated() {
+                guard let cover = row.cover else { continue }
+                group.addTask { [session] in
+                    guard let (bytes, response) = try? await session.data(from: cover),
+                          (response as? HTTPURLResponse)?.statusCode == 200,
+                          bytes.count <= NotchQueueSupport.maximumArtworkBytes else { return (index, nil) }
+                    return (index, bytes)
+                }
+            }
+            var found: [Int: Data] = [:]
+            for await (index, bytes) in group { if let bytes { found[index] = bytes } }
+            return found
+        }
+        return rows.enumerated().map { index, row in
+            var item = row.item
+            item.artwork = covers[index]
+            return item
+        }
+    }
+
     private func contains(_ uri: String) async -> Bool? {
         guard let url = NotchSpotifySupport.libraryURL("me/library/contains", uri: uri),
               let (data, status) = await api("GET", url: url), status == 200 else { return nil }
