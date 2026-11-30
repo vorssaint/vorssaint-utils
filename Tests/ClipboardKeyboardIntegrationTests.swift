@@ -56,11 +56,16 @@ enum ClipboardKeyboardIntegrationTests {
 
     final class Host {
         final class App {
+            let processIdentifier: pid_t
             var isTerminated = false
             var bundleIdentifier: String? = "com.example.writer"
+            init(processIdentifier: pid_t = 123) { self.processIdentifier = processIdentifier }
             func activate(options: [Int]) { Host.current?.events.append("activate") }
         }
         typealias NSRunningApplication = App
+        enum NSWorkspace {
+            static var shared: Host { current! }
+        }
         enum NSSound {
             static func beep() { Host.current?.events.append("beep") }
         }
@@ -79,6 +84,7 @@ enum ClipboardKeyboardIntegrationTests {
             }
         }
         static var current: Host?
+        var frontmostApplication: App?
         var events: [String] = []
         var pending: (() -> Void)?
         var trusted = true
@@ -140,7 +146,9 @@ enum ClipboardKeyboardIntegrationTests {
         suite.expect(host.events == ["activate", "beep"],
                      "a target exiting during activation never pastes into another application")
         let success = Host()
-        success.pasteIntoPreviousApp(Host.App())
+        let liveTarget = Host.App()
+        success.pasteIntoPreviousApp(liveTarget)
+        success.frontmostApplication = liveTarget
         success.pending?()
         suite.expect(success.events == ["activate", "paste"], "a live target receives exactly one deferred paste")
         Host.current = nil
@@ -254,6 +262,8 @@ enum ClipboardKeyboardIntegrationTests {
         suite.expect(host.copiedBatches == [snapshot.map(\.id)] && host.events.isEmpty,
                      "batch writes one captured snapshot before any paste or activation")
         host.pendingCopy?(true)
+        suite.expect(host.events == ["activate"], "batch paste waits for deferred delivery")
+        host.frontmostApplication = target
         host.pending?()
         suite.expect(host.events == ["activate", "paste"],
                      "clearing UI state while writing cannot change the captured batch or target")
@@ -274,6 +284,27 @@ enum ClipboardKeyboardIntegrationTests {
         suite.expect(result == true && exitsDuringWrite.copiedBatches == [snapshot.map(\.id)]
                      && exitsDuringWrite.events == ["beep"] && exitsDuringWrite.pending == nil,
                      "a target exiting while batch content is written keeps the copy, beeps, and never pastes")
+
+        let otherInstance = Host.App(processIdentifier: 456)
+        for (reason, before, after, terminated) in [
+            ("activation fails", otherInstance, otherInstance, false),
+            ("focus switches to another instance of the same app", target, otherInstance, false),
+            ("the target exits after activation", target, target, true),
+        ] {
+            let delayed = Host()
+            result = nil
+            target.isTerminated = false
+            delayed.frontmostApplication = before
+            delayed.activateBatch(snapshot, paste: true, target: target) { result = $0 }
+            delayed.pendingCopy?(true)
+            delayed.frontmostApplication = after
+            target.isTerminated = terminated
+            delayed.pending?()
+            suite.expect(result == true && delayed.copiedBatches == [snapshot.map(\.id)]
+                         && delayed.events == ["activate", "beep"],
+                         "batch paste keeps the copy and skips the shortcut when \(reason)")
+        }
+        target.isTerminated = false
 
         let revoked = Host()
         result = nil

@@ -52,13 +52,20 @@ enum ClipboardFeatureTests {
         final class App {
             let isTerminated: Bool
             let bundleIdentifier: String?
+            let processIdentifier: pid_t = 123
             init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer") {
                 self.isTerminated = isTerminated
                 self.bundleIdentifier = bundleIdentifier
             }
-            func activate(options: [Int]) { host?.events.append("activate") }
+            func activate(options: [Int]) {
+                host?.events.append("activate")
+                host?.frontmostApplication = self
+            }
         }
         typealias NSRunningApplication = App
+        enum NSWorkspace {
+            static var shared: QuickPasteHost { host! }
+        }
         enum Sound {
             static func beep() { host?.events.append("beep") }
         }
@@ -74,6 +81,7 @@ enum ClipboardFeatureTests {
         }
         typealias DispatchQueue = Queue
         static var host: QuickPasteHost?
+        var frontmostApplication: App?
         var events: [String] = []
         var trusted = true
         var promptedForAccessibility = false
