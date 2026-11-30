@@ -16,6 +16,7 @@ struct ClipboardSyncStrings {
     let localNote: String
     let checking: String
     let noAccount: String
+    let otherAccount: String
     let unavailable: String
     let storageFull: String
     let syncedFormat: String
@@ -27,6 +28,7 @@ struct ClipboardSyncStrings {
     let statusSyncing: String
     let statusChecking: String
     let statusNoAccount: String
+    let statusOtherAccount: String
     let statusUnavailable: String
     let statusStorageFull: String
     let statusHelp: String
@@ -66,6 +68,7 @@ extension ClipboardSyncStrings {
         localNote: "Saved items are also copied to your iCloud account while sync is on. Very large items are ignored.",
         checking: "Checking iCloud…",
         noAccount: "Sign in to iCloud in System Settings to sync.",
+        otherAccount: "Sync is paused because iCloud is signed in to a different Apple Account than the one sync was turned on with. Sign back in to that account, or turn sync off and on to sync this history with the new one.",
         unavailable: "iCloud can’t be reached right now. Vorssaint will try again.",
         storageFull: "Your iCloud storage is full, so new items can’t sync.",
         syncedFormat: "Last synced at %@",
@@ -76,6 +79,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Syncing…",
         statusChecking: "Checking…",
         statusNoAccount: "Not signed in to iCloud",
+        statusOtherAccount: "Paused: different Apple Account",
         statusUnavailable: "Can’t reach iCloud",
         statusStorageFull: "iCloud storage is full",
         statusHelp: "Syncs a few seconds after each change on this Mac and at least once a minute, picking up the other Macs’ changes each time. Click to sync now."
@@ -92,6 +96,7 @@ extension ClipboardSyncStrings {
         localNote: "Os itens guardados também vão para a sua conta do iCloud enquanto a sincronização está ativada. Itens muito grandes são ignorados.",
         checking: "Verificando o iCloud…",
         noAccount: "Inicie sessão no iCloud nos Ajustes do Sistema para sincronizar.",
+        otherAccount: "A sincronização está pausada porque o iCloud está conectado a uma Conta Apple diferente daquela com que ela foi ativada. Inicie sessão de novo nessa conta ou desative e ative a sincronização para sincronizar este histórico com a nova conta.",
         unavailable: "O iCloud não está disponível agora. O Vorssaint tentará de novo.",
         storageFull: "Seu armazenamento do iCloud está cheio, então novos itens não podem ser sincronizados.",
         syncedFormat: "Última sincronização às %@",
@@ -102,6 +107,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Sincronizando…",
         statusChecking: "Verificando…",
         statusNoAccount: "Sem sessão no iCloud",
+        statusOtherAccount: "Pausado: outra Conta Apple",
         statusUnavailable: "Não foi possível acessar o iCloud",
         statusStorageFull: "O armazenamento do iCloud está cheio",
         statusHelp: "Sincroniza alguns segundos após cada alteração neste Mac e pelo menos uma vez por minuto, trazendo as alterações dos outros Macs a cada vez. Clique para sincronizar agora."
@@ -118,6 +124,7 @@ extension ClipboardSyncStrings {
         localNote: "Eşzamanlama açıkken kaydedilen öğeler iCloud hesabınıza da kopyalanır. Çok büyük öğeler yok sayılır.",
         checking: "iCloud denetleniyor…",
         noAccount: "Eşzamanlamak için Sistem Ayarları’ndan iCloud’a giriş yapın.",
+        otherAccount: "iCloud’a eşzamanlamanın açıldığı hesaptan farklı bir Apple Hesabı’yla giriş yapıldığı için eşzamanlama duraklatıldı. O hesaba yeniden giriş yapın ya da bu geçmişi yeni hesapla eşzamanlamak için eşzamanlamayı kapatıp yeniden açın.",
         unavailable: "iCloud’a şu anda ulaşılamıyor. Vorssaint yeniden deneyecek.",
         storageFull: "iCloud depolama alanınız dolu, bu yüzden yeni öğeler eşzamanlanamıyor.",
         syncedFormat: "Son eşzamanlama: %@",
@@ -128,6 +135,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Eşzamanlanıyor…",
         statusChecking: "Denetleniyor…",
         statusNoAccount: "iCloud’a giriş yapılmamış",
+        statusOtherAccount: "Duraklatıldı: başka bir Apple Hesabı",
         statusUnavailable: "iCloud’a ulaşılamıyor",
         statusStorageFull: "iCloud depolama alanı dolu",
         statusHelp: "Bu Mac’teki her değişiklikten birkaç saniye sonra ve en az dakikada bir eşzamanlar; her seferinde diğer Mac’lerin değişikliklerini de alır. Hemen eşzamanlamak için tıklayın."
@@ -144,6 +152,7 @@ extension ClipboardSyncStrings {
         localNote: "Пока синхронизация включена, сохранённые элементы также копируются в ваш iCloud. Слишком большие элементы игнорируются.",
         checking: "Проверка iCloud…",
         noAccount: "Войдите в iCloud в Системных настройках, чтобы синхронизировать.",
+        otherAccount: "Синхронизация приостановлена: в iCloud выполнен вход в другой Аккаунт Apple, а не в тот, с которым она была включена. Снова войдите в тот аккаунт или выключите и включите синхронизацию, чтобы синхронизировать эту историю с новым.",
         unavailable: "iCloud сейчас недоступен. Vorssaint попробует снова.",
         storageFull: "Хранилище iCloud заполнено, поэтому новые элементы не синхронизируются.",
         syncedFormat: "Последняя синхронизация: %@",
@@ -154,6 +163,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Синхронизация…",
         statusChecking: "Проверка…",
         statusNoAccount: "Вход в iCloud не выполнен",
+        statusOtherAccount: "Приостановлено: другой Аккаунт Apple",
         statusUnavailable: "Нет доступа к iCloud",
         statusStorageFull: "Хранилище iCloud заполнено",
         statusHelp: "Синхронизирует через несколько секунд после каждого изменения на этом Mac и не реже раза в минуту, каждый раз получая изменения с других Mac. Нажмите, чтобы синхронизировать сейчас."
@@ -170,6 +180,7 @@ extension ClipboardSyncStrings {
         localNote: "Mientras la sincronización está activada, los elementos guardados también se copian en tu cuenta de iCloud. Los elementos muy grandes se ignoran.",
         checking: "Comprobando iCloud…",
         noAccount: "Inicia sesión en iCloud en Ajustes del Sistema para sincronizar.",
+        otherAccount: "La sincronización está en pausa porque iCloud tiene la sesión iniciada con una cuenta de Apple distinta de aquella con la que se activó. Vuelve a iniciar sesión en esa cuenta, o desactiva y activa la sincronización para sincronizar este historial con la nueva.",
         unavailable: "iCloud no está disponible ahora. Vorssaint lo intentará de nuevo.",
         storageFull: "Tu almacenamiento de iCloud está lleno, así que los elementos nuevos no se pueden sincronizar.",
         syncedFormat: "Última sincronización a las %@",
@@ -180,6 +191,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Sincronizando…",
         statusChecking: "Comprobando…",
         statusNoAccount: "No has iniciado sesión en iCloud",
+        statusOtherAccount: "En pausa: otra cuenta de Apple",
         statusUnavailable: "No se puede acceder a iCloud",
         statusStorageFull: "El almacenamiento de iCloud está lleno",
         statusHelp: "Sincroniza unos segundos después de cada cambio en este Mac y al menos una vez por minuto, recogiendo cada vez los cambios de los otros Mac. Haz clic para sincronizar ahora."
@@ -196,6 +208,7 @@ extension ClipboardSyncStrings {
         localNote: "Kým je synchronizácia zapnutá, uložené položky sa kopírujú aj do vášho účtu iCloud. Príliš veľké položky sa ignorujú.",
         checking: "Kontroluje sa iCloud…",
         noAccount: "Na synchronizáciu sa prihláste do iCloudu v Systémových nastaveniach.",
+        otherAccount: "Synchronizácia je pozastavená, pretože iCloud je prihlásený do iného Apple účtu, než s akým bola zapnutá. Znova sa prihláste do toho účtu alebo synchronizáciu vypnite a zapnite, aby sa táto história synchronizovala s novým účtom.",
         unavailable: "iCloud momentálne nie je dostupný. Vorssaint to skúsi znova.",
         storageFull: "Vaše úložisko iCloud je plné, preto sa nové položky nemôžu synchronizovať.",
         syncedFormat: "Naposledy synchronizované o %@",
@@ -206,6 +219,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Synchronizuje sa…",
         statusChecking: "Kontroluje sa…",
         statusNoAccount: "Nie ste prihlásení do iCloudu",
+        statusOtherAccount: "Pozastavené: iný Apple účet",
         statusUnavailable: "iCloud nie je dostupný",
         statusStorageFull: "Úložisko iCloud je plné",
         statusHelp: "Synchronizuje pár sekúnd po každej zmene na tomto Macu a aspoň raz za minútu, pričom zakaždým prevezme zmeny z ostatných Macov. Kliknutím synchronizujete hneď."
@@ -222,6 +236,7 @@ extension ClipboardSyncStrings {
         localNote: "Solange die Synchronisierung an ist, werden gespeicherte Einträge auch in deinen iCloud-Account kopiert. Sehr große Inhalte werden ignoriert.",
         checking: "iCloud wird geprüft…",
         noAccount: "Melde dich in den Systemeinstellungen bei iCloud an, um zu synchronisieren.",
+        otherAccount: "Die Synchronisierung ist pausiert, weil iCloud mit einem anderen Apple Account angemeldet ist als dem, mit dem sie eingeschaltet wurde. Melde dich wieder bei diesem Account an oder schalte die Synchronisierung aus und wieder ein, um diesen Verlauf mit dem neuen zu synchronisieren.",
         unavailable: "iCloud ist gerade nicht erreichbar. Vorssaint versucht es erneut.",
         storageFull: "Dein iCloud-Speicher ist voll, daher können neue Einträge nicht synchronisiert werden.",
         syncedFormat: "Zuletzt synchronisiert um %@",
@@ -232,6 +247,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Wird synchronisiert…",
         statusChecking: "Wird geprüft…",
         statusNoAccount: "Nicht bei iCloud angemeldet",
+        statusOtherAccount: "Pausiert: anderer Apple Account",
         statusUnavailable: "iCloud nicht erreichbar",
         statusStorageFull: "iCloud-Speicher ist voll",
         statusHelp: "Synchronisiert ein paar Sekunden nach jeder Änderung auf diesem Mac und mindestens einmal pro Minute und holt dabei jedes Mal die Änderungen der anderen Macs. Klicke, um jetzt zu synchronisieren."
@@ -248,6 +264,7 @@ extension ClipboardSyncStrings {
         localNote: "Tant que la synchronisation est activée, les éléments enregistrés sont aussi copiés dans votre compte iCloud. Les éléments très volumineux sont ignorés.",
         checking: "Vérification d’iCloud…",
         noAccount: "Connectez-vous à iCloud dans Réglages Système pour synchroniser.",
+        otherAccount: "La synchronisation est en pause, car iCloud est connecté à un autre compte Apple que celui avec lequel elle a été activée. Reconnectez-vous à ce compte, ou désactivez puis réactivez la synchronisation pour synchroniser cet historique avec le nouveau.",
         unavailable: "iCloud est injoignable pour le moment. Vorssaint réessaiera.",
         storageFull: "Votre stockage iCloud est plein, les nouveaux éléments ne peuvent donc pas être synchronisés.",
         syncedFormat: "Dernière synchronisation à %@",
@@ -258,6 +275,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Synchronisation…",
         statusChecking: "Vérification…",
         statusNoAccount: "Non connecté à iCloud",
+        statusOtherAccount: "En pause\u{00A0}: autre compte Apple",
         statusUnavailable: "iCloud est injoignable",
         statusStorageFull: "Le stockage iCloud est plein",
         statusHelp: "Synchronise quelques secondes après chaque modification sur ce Mac et au moins une fois par minute, en récupérant à chaque fois les modifications des autres Mac. Cliquez pour synchroniser maintenant."
@@ -274,6 +292,7 @@ extension ClipboardSyncStrings {
         localNote: "Finché la sincronizzazione è attiva, gli elementi salvati vengono copiati anche nel tuo account iCloud. Gli elementi molto grandi vengono ignorati.",
         checking: "Controllo di iCloud…",
         noAccount: "Accedi a iCloud in Impostazioni di Sistema per sincronizzare.",
+        otherAccount: "La sincronizzazione è in pausa perché iCloud ha eseguito l’accesso con un Account Apple diverso da quello con cui è stata attivata. Accedi di nuovo a quell’account, oppure disattiva e riattiva la sincronizzazione per sincronizzare questa cronologia con il nuovo.",
         unavailable: "iCloud non è raggiungibile in questo momento. Vorssaint riproverà.",
         storageFull: "Lo spazio di iCloud è pieno, quindi i nuovi elementi non possono essere sincronizzati.",
         syncedFormat: "Ultima sincronizzazione alle %@",
@@ -284,6 +303,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Sincronizzazione…",
         statusChecking: "Controllo…",
         statusNoAccount: "Accesso a iCloud non eseguito",
+        statusOtherAccount: "In pausa: altro Account Apple",
         statusUnavailable: "Impossibile raggiungere iCloud",
         statusStorageFull: "Lo spazio di iCloud è pieno",
         statusHelp: "Sincronizza qualche secondo dopo ogni modifica su questo Mac e almeno una volta al minuto, recuperando ogni volta le modifiche degli altri Mac. Fai clic per sincronizzare ora."
@@ -300,6 +320,7 @@ extension ClipboardSyncStrings {
         localNote: "同期がオンの間、保存した項目はiCloudアカウントにもコピーされます。大きすぎる項目は無視されます。",
         checking: "iCloudを確認中…",
         noAccount: "同期するには、システム設定でiCloudにサインインしてください。",
+        otherAccount: "同期をオンにしたときとは別のApple AccountでiCloudにサインインしているため、同期を一時停止しています。そのアカウントにサインインし直すか、同期をオフにしてからオンにすると、この履歴を新しいアカウントと同期します。",
         unavailable: "現在iCloudに接続できません。Vorssaintがあとで再試行します。",
         storageFull: "iCloudストレージがいっぱいのため、新しい項目を同期できません。",
         syncedFormat: "最終同期: %@",
@@ -310,6 +331,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "同期中…",
         statusChecking: "確認中…",
         statusNoAccount: "iCloudにサインインしていません",
+        statusOtherAccount: "一時停止中: 別のApple Account",
         statusUnavailable: "iCloudに接続できません",
         statusStorageFull: "iCloudストレージがいっぱいです",
         statusHelp: "このMacで変更があってから数秒後と、少なくとも1分に1回同期し、そのたびにほかのMacの変更も取り込みます。クリックするとすぐに同期します。"
@@ -326,6 +348,7 @@ extension ClipboardSyncStrings {
         localNote: "동기화가 켜져 있는 동안 저장된 항목이 iCloud 계정에도 복사됩니다. 너무 큰 항목은 무시됩니다.",
         checking: "iCloud 확인 중…",
         noAccount: "동기화하려면 시스템 설정에서 iCloud에 로그인하십시오.",
+        otherAccount: "동기화를 켰을 때와 다른 Apple 계정으로 iCloud에 로그인되어 있어 동기화가 일시 정지되었습니다. 해당 계정으로 다시 로그인하거나, 동기화를 껐다가 다시 켜서 이 기록을 새 계정과 동기화하십시오.",
         unavailable: "지금은 iCloud에 연결할 수 없습니다. Vorssaint가 다시 시도합니다.",
         storageFull: "iCloud 저장 공간이 가득 차서 새 항목을 동기화할 수 없습니다.",
         syncedFormat: "마지막 동기화: %@",
@@ -336,6 +359,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "동기화 중…",
         statusChecking: "확인 중…",
         statusNoAccount: "iCloud에 로그인되어 있지 않음",
+        statusOtherAccount: "일시 정지됨: 다른 Apple 계정",
         statusUnavailable: "iCloud에 연결할 수 없음",
         statusStorageFull: "iCloud 저장 공간이 가득 참",
         statusHelp: "이 Mac에서 변경될 때마다 몇 초 후, 그리고 최소 1분에 한 번 동기화하며 그때마다 다른 Mac의 변경 사항도 가져옵니다. 지금 동기화하려면 클릭하십시오."
@@ -352,6 +376,7 @@ extension ClipboardSyncStrings {
         localNote: "开启同步时，保存的项目也会拷贝到你的 iCloud 账户。特别大的内容会被忽略。",
         checking: "正在检查 iCloud…",
         noAccount: "请在系统设置中登录 iCloud 以进行同步。",
+        otherAccount: "iCloud 当前登录的 Apple 账户与开启同步时的账户不同，因此同步已暂停。请重新登录该账户，或关闭再打开同步，将此历史记录与新账户同步。",
         unavailable: "目前无法连接 iCloud。Vorssaint 会再试一次。",
         storageFull: "你的 iCloud 储存空间已满，因此新项目无法同步。",
         syncedFormat: "上次同步：%@",
@@ -362,6 +387,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "正在同步…",
         statusChecking: "正在检查…",
         statusNoAccount: "未登录 iCloud",
+        statusOtherAccount: "已暂停：其他 Apple 账户",
         statusUnavailable: "无法连接 iCloud",
         statusStorageFull: "iCloud 储存空间已满",
         statusHelp: "在这台 Mac 上每次更改后几秒以及至少每分钟同步一次，每次都会取回其他 Mac 的更改。点按可立即同步。"
@@ -378,6 +404,7 @@ extension ClipboardSyncStrings {
         localNote: "開啟同步時，儲存的項目也會拷貝到你的 iCloud 帳號。過大的內容會被略過。",
         checking: "正在檢查 iCloud…",
         noAccount: "請在系統設定中登入 iCloud 以進行同步。",
+        otherAccount: "iCloud 目前登入的 Apple 帳號與開啟同步時的帳號不同，因此同步已暫停。請重新登入該帳號，或關閉再開啟同步，將此紀錄與新帳號同步。",
         unavailable: "目前無法連線至 iCloud。Vorssaint 會再試一次。",
         storageFull: "你的 iCloud 儲存空間已滿，因此新項目無法同步。",
         syncedFormat: "上次同步：%@",
@@ -388,6 +415,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "正在同步…",
         statusChecking: "正在檢查…",
         statusNoAccount: "未登入 iCloud",
+        statusOtherAccount: "已暫停：其他 Apple 帳號",
         statusUnavailable: "無法連線至 iCloud",
         statusStorageFull: "iCloud 儲存空間已滿",
         statusHelp: "在這台 Mac 上每次更改後幾秒以及至少每分鐘同步一次，每次都會取回其他 Mac 的更改。按一下即可立即同步。"
@@ -404,6 +432,7 @@ extension ClipboardSyncStrings {
         localNote: "開啟同步時，儲存的項目亦會拷貝到你的 iCloud 帳户。過大的內容會被略過。",
         checking: "正在檢查 iCloud…",
         noAccount: "請在系統設定中登入 iCloud 以進行同步。",
+        otherAccount: "iCloud 目前登入的 Apple 帳户與開啟同步時的帳户不同，因此同步已暫停。請重新登入該帳户，或關閉再開啟同步，將此記錄與新帳户同步。",
         unavailable: "目前無法連線至 iCloud。Vorssaint 會再試一次。",
         storageFull: "你的 iCloud 儲存空間已滿，因此新項目無法同步。",
         syncedFormat: "上次同步：%@",
@@ -414,6 +443,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "正在同步…",
         statusChecking: "正在檢查…",
         statusNoAccount: "未登入 iCloud",
+        statusOtherAccount: "已暫停：其他 Apple 帳户",
         statusUnavailable: "無法連線至 iCloud",
         statusStorageFull: "iCloud 儲存空間已滿",
         statusHelp: "在這部 Mac 上每次更改後幾秒以及至少每分鐘同步一次，每次都會取回其他 Mac 的更改。按一下即可立即同步。"
@@ -430,6 +460,7 @@ extension ClipboardSyncStrings {
         localNote: "Поки синхронізацію ввімкнено, збережені елементи також копіюються у ваш обліковий запис iCloud. Надто великі елементи ігноруються.",
         checking: "Перевірка iCloud…",
         noAccount: "Увійдіть в iCloud у Системних параметрах, щоб синхронізувати.",
+        otherAccount: "Синхронізацію призупинено, бо в iCloud виконано вхід в інший обліковий запис Apple, ніж той, з яким її було ввімкнено. Знову увійдіть у той обліковий запис або вимкніть і ввімкніть синхронізацію, щоб синхронізувати цю історію з новим.",
         unavailable: "iCloud зараз недоступний. Vorssaint спробує ще раз.",
         storageFull: "Сховище iCloud заповнене, тому нові елементи не синхронізуються.",
         syncedFormat: "Остання синхронізація: %@",
@@ -440,6 +471,7 @@ extension ClipboardSyncStrings {
         statusSyncing: "Синхронізація…",
         statusChecking: "Перевірка…",
         statusNoAccount: "Вхід в iCloud не виконано",
+        statusOtherAccount: "Призупинено: інший обліковий запис Apple",
         statusUnavailable: "Немає доступу до iCloud",
         statusStorageFull: "Сховище iCloud заповнене",
         statusHelp: "Синхронізує через кілька секунд після кожної зміни на цьому Mac і щонайменше раз на хвилину, щоразу отримуючи зміни з інших Mac. Натисніть, щоб синхронізувати зараз."

@@ -8,6 +8,9 @@ enum ClipboardHistorySyncStatus: Equatable {
     case off
     case checking
     case noAccount
+    /// iCloud is signed in to another Apple Account than the one sync was
+    /// turned on in, so sync waits.
+    case otherAccount
     case unavailable
     case storageFull
     case synced(at: Date, otherMacs: Int)
@@ -48,6 +51,9 @@ struct ClipboardSyncStatusDisplay: Equatable {
         case .noAccount:
             self.init(symbol: "icloud.slash", text: strings.statusNoAccount,
                       help: strings.noAccount + "\n" + help, tone: .warning)
+        case .otherAccount:
+            self.init(symbol: "pause.circle", text: strings.statusOtherAccount,
+                      help: strings.otherAccount + "\n" + help, tone: .warning)
         case .unavailable:
             self.init(symbol: "exclamationmark.icloud", text: strings.statusUnavailable,
                       help: strings.unavailable + "\n" + help, tone: .warning)

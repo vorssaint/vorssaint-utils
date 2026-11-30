@@ -428,3 +428,63 @@ enum ClipboardHistorySync {
         entries.compactMap { $0.kind == .image && $0.imageFile == pendingImageFile ? $0.imageHash : nil }
     }
 }
+
+/// What this Mac remembers about sync between launches, bound to the Apple
+/// Account sync was turned on in: its deletions and pin changes, plus those
+/// adopted from the other Macs, belong to that account's iCloud, and so do
+/// the records this Mac wrote there. Accounts are CloudKit's user record
+/// names for this container.
+struct ClipboardHistorySyncState: Codable, Equatable {
+    /// The account sync works with; nil until the first round reads it.
+    var account: String?
+    var deleted: [String: Date] = [:]
+    var pinChanges: [String: Date] = [:]
+    /// Accounts whose iCloud still holds this Mac's records after sync was
+    /// turned off there. Each is cleaned up only while it is signed in.
+    var pendingRemovals: Set<String> = []
+
+    enum Round: Equatable {
+        /// The signed-in account is the one sync works with.
+        case sync
+        /// Another account is signed in: nothing is read from it or written
+        /// to it, and nothing from this Mac's history is published there.
+        case paused
+    }
+
+    /// Decides what a round may do in `signedIn`. The first round binds sync
+    /// to that account; turning sync back on in an account whose removal was
+    /// still pending takes the removal back, since its records are written
+    /// again anyway.
+    mutating func begin(in signedIn: String) -> Round {
+        if account == nil { account = signedIn }
+        guard account == signedIn else { return .paused }
+        pendingRemovals.remove(signedIn)
+        return .sync
+    }
+
+    /// Turning sync off: the clocks go, and the account it worked with owes
+    /// the removal of this Mac's records. Turned back on, sync binds anew.
+    mutating func turnOff() {
+        var removals = pendingRemovals
+        if let account { removals.insert(account) }
+        self = ClipboardHistorySyncState(pendingRemovals: removals)
+    }
+
+    /// The account's iCloud lost this Mac's data on its own, as when the
+    /// user deletes it in iCloud settings: nothing is left to remove there,
+    /// and sync starts over in whichever account is signed in next.
+    mutating func forgetAccount() {
+        var removals = pendingRemovals
+        if let account { removals.remove(account) }
+        self = ClipboardHistorySyncState(pendingRemovals: removals)
+    }
+
+    /// Whether a removal is owed in the account signed in now.
+    func owesRemoval(in signedIn: String) -> Bool {
+        pendingRemovals.contains(signedIn)
+    }
+
+    mutating func removed(from signedIn: String) {
+        pendingRemovals.remove(signedIn)
+    }
+}

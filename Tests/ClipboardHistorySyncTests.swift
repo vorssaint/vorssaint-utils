@@ -159,6 +159,7 @@ enum ClipboardHistorySyncTests {
             merging(suite)
             twoMacs(suite)
             cloudRecords(suite)
+            accountBinding(suite)
             statusDisplay(suite)
             strings(suite)
         }
@@ -606,6 +607,66 @@ enum ClipboardHistorySyncTests {
                      "a Mac's own record and its entries are told apart by name")
     }
 
+    /// Sync, its clocks and the removal of this Mac's records belong to the
+    /// Apple Account sync was turned on in.
+    private static func accountBinding(_ suite: TestSuite) {
+        let deletedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        var state = ClipboardHistorySyncState()
+        suite.expect(state.begin(in: "account-a") == .sync && state.account == "account-a",
+                     "the first round binds sync to the account signed in")
+        state.deleted["t:x"] = deletedAt
+        state.pinChanges["t:y"] = deletedAt
+        let bound = state
+        suite.expect(state.begin(in: "account-b") == .paused && state == bound,
+                     "another account pauses sync and keeps the first one's clocks for it")
+        suite.expect(state.begin(in: "account-a") == .sync && state == bound,
+                     "signing back in to the first account goes on where it was")
+
+        // Turned off while the other account was signed in: the removal
+        // belongs to the account the records went to, not the one signed in.
+        state.turnOff()
+        suite.expect(state.account == nil && state.deleted.isEmpty && state.pinChanges.isEmpty
+                     && state.pendingRemovals == ["account-a"],
+                     "turning sync off drops the clocks and owes a removal in the account it synced with")
+        suite.expect(!state.owesRemoval(in: "account-b") && state.owesRemoval(in: "account-a"),
+                     "a removal runs only in the account that owes it")
+        var other = state
+        other.removed(from: "account-b")
+        suite.expect(other.pendingRemovals == ["account-a"],
+                     "cleaning up another account never settles the first one's removal")
+
+        // Turned back on with the other account signed in: sync binds to it,
+        // and the first account still owes its removal.
+        var moved = state
+        suite.expect(moved.begin(in: "account-b") == .sync && moved.account == "account-b"
+                     && moved.pendingRemovals == ["account-a"],
+                     "turning sync on again with another account syncs with that one only")
+        moved.turnOff()
+        suite.expect(moved.pendingRemovals == ["account-a", "account-b"],
+                     "each account that held this Mac's records owes its own removal")
+        moved.removed(from: "account-a")
+        suite.expect(moved.pendingRemovals == ["account-b"], "a finished removal settles only its account")
+
+        // Turned back on in the account that still owed the removal: its
+        // records are written again anyway, so the removal is dropped.
+        var back = state
+        suite.expect(back.begin(in: "account-a") == .sync && back.pendingRemovals.isEmpty,
+                     "turning sync back on in the same account takes the removal back")
+
+        var deletedInSettings = bound
+        deletedInSettings.pendingRemovals = ["account-a", "account-c"]
+        deletedInSettings.forgetAccount()
+        suite.expect(deletedInSettings == ClipboardHistorySyncState(pendingRemovals: ["account-c"]),
+                     "data deleted in iCloud settings leaves nothing to remove there, and sync binds anew")
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let decoded = (try? encoder.encode(moved)).flatMap {
+            try? JSONDecoder().decode(ClipboardHistorySyncState.self, from: $0)
+        }
+        suite.expect(decoded == moved, "the account and its pending removals survive a relaunch")
+    }
+
     /// The history window's status line, for every state sync can be in.
     private static func statusDisplay(_ suite: TestSuite) {
         let now = Date()
@@ -630,7 +691,7 @@ enum ClipboardHistorySyncTests {
                      && twoMinutes.text.contains("2") && twoMinutes.text.hasSuffix(" · Other Macs: 1")
                      && fiveMinutes.text.contains("5") && twoMinutes.text != fiveMinutes.text,
                      "an older sync says how long ago, and the line moves on while the window stays open, found \(twoMinutes.text) then \(fiveMinutes.text)")
-        for status in [ClipboardHistorySyncStatus.checking, .noAccount, .unavailable, .storageFull,
+        for status in [ClipboardHistorySyncStatus.checking, .noAccount, .otherAccount, .unavailable, .storageFull,
                        .synced(at: now, otherMacs: 3)] {
             let busy = shown(status, syncing: true)
             suite.expect(busy.text == english.statusSyncing && busy.tone == .busy
@@ -641,6 +702,11 @@ enum ClipboardHistorySyncTests {
         let signedOut = shown(.noAccount)
         let unavailable = shown(.unavailable)
         let full = shown(.storageFull)
+        let otherAccount = shown(.otherAccount)
+        suite.expect(otherAccount.text == english.statusOtherAccount && otherAccount.tone == .warning
+                     && otherAccount.help.hasPrefix(english.otherAccount)
+                     && otherAccount.help.hasSuffix(english.statusHelp),
+                     "a different Apple Account says that sync waits and how to go on")
         suite.expect(checking.text == "Checking…" && checking.tone == .busy
                      && signedOut.text == "Not signed in to iCloud" && signedOut.tone == .warning
                      && signedOut.symbol == "icloud.slash"
@@ -664,7 +730,7 @@ enum ClipboardHistorySyncTests {
         for language in AppLanguage.allCases {
             let text = FeatureStrings.clipboardSync(language)
             let values = Mirror(reflecting: text).children.compactMap { $0.value as? String }
-            suite.expect(values.count == 23 && values.allSatisfy { !$0.isEmpty },
+            suite.expect(values.count == 25 && values.allSatisfy { !$0.isEmpty },
                          "every sync string is translated (\(language.rawValue))")
             suite.expect(values.allSatisfy { !$0.contains("\u{2014}") && !$0.contains("\u{2013}") && !$0.contains("'") },
                          "sync strings use no long dashes and curly apostrophes (\(language.rawValue))")

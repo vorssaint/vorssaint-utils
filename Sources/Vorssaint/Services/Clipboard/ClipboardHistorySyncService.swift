@@ -44,15 +44,6 @@ final class ClipboardHistorySyncService: ObservableObject {
 
     static var isAvailable: Bool { containerIdentifier != nil }
 
-    /// What this Mac remembers between launches: its deletions and pin
-    /// changes, plus those adopted from the other Macs, and whether turning
-    /// sync off still has to take this Mac's records out of iCloud.
-    private struct State: Codable, Equatable {
-        var deleted: [String: Date] = [:]
-        var pinChanges: [String: Date] = [:]
-        var removalPending = false
-    }
-
     /// What decides which remote entries fit here; a change merges again.
     private struct Signature: Equatable {
         let policy: ClipboardHistorySyncPolicy
@@ -66,7 +57,7 @@ final class ClipboardHistorySyncService: ObservableObject {
     private lazy var container: CKContainer? = Self.containerIdentifier.map { CKContainer(identifier: $0) }
     private var running = false
     private var device: String?
-    private var state = State()
+    private var state = ClipboardHistorySyncState()
     private var stateLoaded = false
     private var timer: Timer?
     private var defaultsObserver: NSObjectProtocol?
@@ -82,7 +73,13 @@ final class ClipboardHistorySyncService: ObservableObject {
     /// moved, or a picture was still missing at the last look.
     private var forceMerge = true
     private var retryAfter: Date?
-    private var accountChecked = false
+    /// The Apple Account signed in now, as CloudKit names it for this
+    /// container; read again after every account change.
+    private var currentAccount: String?
+    /// Moves on with every account change, so a round that started in one
+    /// account stops before it reads or writes anything in the next.
+    private var accountEpoch = 0
+    private struct AccountChanged: Error {}
     private var zoneReady = false
 
     /// This Mac's mirror of the zone, kept current from the change feed.
@@ -112,7 +109,7 @@ final class ClipboardHistorySyncService: ObservableObject {
         guard Self.isAvailable, !UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistorySyncEnabled)
         else { return }
         loadState()
-        if state.removalPending { Task { @MainActor in await self.removeThisMac() } }
+        if !state.pendingRemovals.isEmpty { Task { @MainActor in await self.removeThisMac() } }
     }
 
     /// Reads the other Macs' changes and publishes this Mac's at once, instead
@@ -134,7 +131,7 @@ final class ClipboardHistorySyncService: ObservableObject {
         }
         stop()
         loadState()
-        state = State(removalPending: true)
+        state.turnOff()
         saveState()
         Task { @MainActor in await self.removeThisMac() }
     }
@@ -181,10 +178,6 @@ final class ClipboardHistorySyncService: ObservableObject {
         running = true
         status = .checking
         loadState()
-        if state.removalPending {
-            state.removalPending = false
-            saveState()
-        }
         device = device ?? Self.deviceIdentifier()
         forceMerge = true
         publishPending = true
@@ -220,9 +213,11 @@ final class ClipboardHistorySyncService: ObservableObject {
     }
 
     /// Another account, or the same one signed in again, starts from a clean
-    /// mirror: nothing known about the old one applies.
+    /// mirror: nothing known about the old one applies. The next round reads
+    /// which account it is, and only the one sync was turned on in goes on.
     private func accountChanged() {
-        accountChecked = false
+        currentAccount = nil
+        accountEpoch += 1
         zoneReady = false
         resetMirror()
         forceMerge = true
@@ -291,12 +286,15 @@ final class ClipboardHistorySyncService: ObservableObject {
         }
         if let retryAfter, retryAfter > Date() { return }
         busy = true
+        let epoch = accountEpoch
         let database = container.privateCloudDatabase
         do {
-            if !accountChecked {
+            if currentAccount == nil {
                 switch try await container.accountStatus() {
                 case .available:
-                    accountChecked = true
+                    let account = try await container.userRecordID().recordName
+                    try ensureAccount(epoch)
+                    currentAccount = account
                 case .noAccount, .restricted:
                     status = .noAccount
                     busy = false
@@ -307,20 +305,36 @@ final class ClipboardHistorySyncService: ObservableObject {
                     return
                 }
             }
+            guard let account = currentAccount else { throw AccountChanged() }
+            let before = state
+            let round = state.begin(in: account)
+            if state != before { saveState() }
+            guard round == .sync else {
+                // Nothing of this history goes into an account it was not
+                // turned on in: the person signs back in, or turns sync off
+                // and on to sync with this one.
+                status = .otherAccount
+                busy = false
+                return
+            }
             if !zoneReady {
                 let zone = CKRecordZone(zoneID: ClipboardHistoryCloudRecords.zoneID)
                 let result = try await database.modifyRecordZones(saving: [zone], deleting: [])
+                try ensureAccount(epoch)
                 if case .failure(let error)? = result.saveResults[zone.zoneID] { throw error }
                 zoneReady = true
             }
-            if try await fetchChanges(database) { forceMerge = true }
-            if running, forceMerge { try await merge(database, device: device) }
-            if running, publishPending { try await publish(database, device: device) }
+            if try await fetchChanges(database, epoch: epoch) { forceMerge = true }
+            if running, forceMerge { try await merge(database, device: device, epoch: epoch) }
+            if running, publishPending { try await publish(database, device: device, epoch: epoch) }
             retryAfter = nil
             if running {
                 status = .synced(at: Date(), otherMacs: ClipboardHistoryCloudRecords.devices(
                     entries: entryRecords, states: deviceStates, excluding: device).count)
             }
+        } catch is AccountChanged {
+            // The next round starts over in the account signed in now.
+            syncAgain = true
         } catch {
             handle(error)
         }
@@ -346,8 +360,10 @@ final class ClipboardHistorySyncService: ObservableObject {
             UserDefaults.standard.set(false, forKey: DefaultsKey.clipboardHistorySyncEnabled)
             stop()
             resetMirror()
+            state.forgetAccount()
+            saveState()
         } else if codes.contains(.notAuthenticated) {
-            accountChecked = false
+            currentAccount = nil
             status = .noAccount
         } else if codes.contains(.quotaExceeded) {
             status = .storageFull
@@ -368,13 +384,14 @@ final class ClipboardHistorySyncService: ObservableObject {
     /// Mac changed anything: this Mac's own writes come back here too, and
     /// those need no merge.
     @MainActor
-    private func fetchChanges(_ database: CKDatabase) async throws -> Bool {
+    private func fetchChanges(_ database: CKDatabase, epoch: Int) async throws -> Bool {
         var changed = false
         var moreComing = true
         while moreComing {
             let result = try await database.recordZoneChanges(inZoneWith: ClipboardHistoryCloudRecords.zoneID,
                                                               since: changeToken,
                                                               desiredKeys: ClipboardHistoryCloudRecords.mergeFields)
+            try ensureAccount(epoch)
             for (_, modification) in result.modificationResultsByID {
                 guard case .success(let modification) = modification else { continue }
                 if absorb(modification.record) { changed = true }
@@ -417,7 +434,7 @@ final class ClipboardHistorySyncService: ObservableObject {
     // MARK: - Merging
 
     @MainActor
-    private func merge(_ database: CKDatabase, device: String) async throws {
+    private func merge(_ database: CKDatabase, device: String, epoch: Int) async throws {
         forceMerge = false
         let history = ClipboardHistoryService.shared
         let snapshot = history.entries
@@ -445,6 +462,7 @@ final class ClipboardHistorySyncService: ObservableObject {
                     continuation.resume(returning: (merge, trimmed))
                 }
             }
+        try ensureAccount(epoch)
         state.deleted = ClipboardHistorySync.latest(state.deleted, merge.tombstones)
         state.pinChanges = ClipboardHistorySync.latest(state.pinChanges, merge.pinChanges)
         saveState()
@@ -452,6 +470,7 @@ final class ClipboardHistorySyncService: ObservableObject {
         let pending = ClipboardHistorySync.pendingImageHashes(trimmed)
         let batch = Array(pending.prefix(Self.imageBatch))
         let images = batch.isEmpty ? [:] : try await fetchImages(batch, database)
+        try ensureAccount(epoch)
         guard running else { return }
         guard history.entries == snapshot else {
             // The history moved while CloudKit answered; merge again.
@@ -522,7 +541,7 @@ final class ClipboardHistorySyncService: ObservableObject {
     // MARK: - Publishing
 
     @MainActor
-    private func publish(_ database: CKDatabase, device: String) async throws {
+    private func publish(_ database: CKDatabase, device: String, epoch: Int) async throws {
         publishPending = false
         let entries = ClipboardHistoryService.shared.entries
         let policy = Self.currentPolicy()
@@ -541,6 +560,7 @@ final class ClipboardHistorySyncService: ObservableObject {
                 })
             }
         }
+        try ensureAccount(epoch)
         let published = entryRecords.filter { $0.value.device == device }
             .map { (recordName: $0.key, record: $0.value.record) }
         let plan = ClipboardHistoryCloudRecords.plan(desired: desired, published: published) {
@@ -578,8 +598,11 @@ final class ClipboardHistorySyncService: ObservableObject {
             let deleteBatch = Array(deleting.prefix(ClipboardHistoryCloudRecords.maxBatchRecords - saveCount))
             deleting.removeFirst(deleteBatch.count)
             // Each record has one writer, this Mac, so its copy always wins.
+            // Nothing is written once another account may be signed in.
+            try ensureAccount(epoch)
             let result = try await database.modifyRecords(saving: saveBatch, deleting: deleteBatch,
                                                           savePolicy: .allKeys, atomically: false)
+            try ensureAccount(epoch)
             for (_, saved) in result.saveResults {
                 switch saved {
                 case .success(let record): absorb(record)
@@ -601,11 +624,14 @@ final class ClipboardHistorySyncService: ObservableObject {
 
     // MARK: - Leaving
 
-    /// Deletes every record this Mac wrote. The zone stays: another Mac may
-    /// still be using it.
+    /// Deletes every record this Mac wrote in the account signed in now, when
+    /// that account owes the removal. The zone stays: another Mac may still
+    /// be using it. An account that does not owe one keeps its records, and
+    /// the removal waits for a launch with the right one signed in.
     @MainActor
     private func removeThisMac() async {
-        guard let container, let device = device ?? Self.deviceIdentifier(), !running else { return }
+        guard let container, let device = device ?? Self.deviceIdentifier(), !running,
+              !state.pendingRemovals.isEmpty else { return }
         guard !busy else {
             // A round still in flight finishes first.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -615,34 +641,46 @@ final class ClipboardHistorySyncService: ObservableObject {
         }
         busy = true
         let database = container.privateCloudDatabase
-        do {
-            guard try await container.accountStatus() == .available else {
-                busy = false
-                return
+        // CloudKit writes into whichever account is signed in when a request
+        // runs, so the account is read again right before each write.
+        func signedIn() async throws -> String? {
+            guard try await container.accountStatus() == .available else { return nil }
+            return try await container.userRecordID().recordName
+        }
+        if let account = try? await signedIn(), state.owesRemoval(in: account) {
+            do {
+                resetMirror()
+                _ = try await fetchChanges(database, epoch: accountEpoch)
+                guard try await signedIn() == account else { throw AccountChanged() }
+                var deleting = entryRecords.filter { $0.value.device == device }
+                    .map { CKRecord.ID(recordName: $0.key, zoneID: ClipboardHistoryCloudRecords.zoneID) }
+                if deviceStates[device] != nil { deleting.append(ClipboardHistoryCloudRecords.deviceRecordID(device)) }
+                while !deleting.isEmpty {
+                    guard try await signedIn() == account else { throw AccountChanged() }
+                    let batch = Array(deleting.prefix(ClipboardHistoryCloudRecords.maxBatchRecords))
+                    deleting.removeFirst(batch.count)
+                    let result = try await database.modifyRecords(saving: [], deleting: batch)
+                    for case .failure(let error) in result.deleteResults.values { throw error }
+                }
+                state.removed(from: account)
+                saveState()
+            } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
+                // Nothing of this Mac's is left in that account's iCloud.
+                if (try? await signedIn()) == account {
+                    state.removed(from: account)
+                    saveState()
+                }
+            } catch {
+                // Tried again at the next launch.
             }
-            resetMirror()
-            _ = try await fetchChanges(database)
-            var deleting = entryRecords.filter { $0.value.device == device }
-                .map { CKRecord.ID(recordName: $0.key, zoneID: ClipboardHistoryCloudRecords.zoneID) }
-            if deviceStates[device] != nil { deleting.append(ClipboardHistoryCloudRecords.deviceRecordID(device)) }
-            while !deleting.isEmpty {
-                let batch = Array(deleting.prefix(ClipboardHistoryCloudRecords.maxBatchRecords))
-                deleting.removeFirst(batch.count)
-                let result = try await database.modifyRecords(saving: [], deleting: batch)
-                for case .failure(let error) in result.deleteResults.values { throw error }
-            }
-            state.removalPending = false
-            saveState()
-        } catch let error as CKError where error.code == .zoneNotFound || error.code == .userDeletedZone {
-            // Nothing of this Mac's is left in iCloud.
-            state.removalPending = false
-            saveState()
-        } catch {
-            // Tried again at the next launch.
         }
         resetMirror()
         zoneReady = false
         busy = false
+    }
+
+    private func ensureAccount(_ epoch: Int) throws {
+        guard epoch == accountEpoch else { throw AccountChanged() }
     }
 
     // MARK: - Local state
@@ -659,18 +697,20 @@ final class ClipboardHistorySyncService: ObservableObject {
               let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
               values.isRegularFile == true, (values.fileSize ?? .max) <= 4 * ClipboardHistorySync.maxDeletedBytes,
               let data = try? Data(contentsOf: url),
-              let decoded = try? decoder.decode(State.self, from: data)
+              let decoded = try? decoder.decode(ClipboardHistorySyncState.self, from: data)
         else { return }
-        state = State(deleted: ClipboardHistorySync.prunedTombstones(decoded.deleted),
-                      pinChanges: decoded.pinChanges.filter { ClipboardHistorySync.isValidKey($0.key) },
-                      removalPending: decoded.removalPending)
+        state = ClipboardHistorySyncState(
+            account: decoded.account,
+            deleted: ClipboardHistorySync.prunedTombstones(decoded.deleted),
+            pinChanges: decoded.pinChanges.filter { ClipboardHistorySync.isValidKey($0.key) },
+            pendingRemovals: decoded.pendingRemovals)
     }
 
     private func saveState() {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let url = Self.stateURL else { return }
-        let data = state == State() ? nil : try? encoder.encode(state)
+        let data = state == ClipboardHistorySyncState() ? nil : try? encoder.encode(state)
         Self.stateQueue.async {
             guard let data else {
                 try? FileManager.default.removeItem(at: url)
