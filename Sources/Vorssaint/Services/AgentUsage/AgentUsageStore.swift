@@ -108,6 +108,8 @@ final class AgentUsageStore {
                 let historyOnly = provider == .copilot || (provider == .cursor && key.hasPrefix("cursor-transcript:"))
                 let turn = historyOnly ? nil : tracksTurns ? file : parent
                 add(record, billable: billable, key: key, source: file, turn: turn, subagent: !tracksTurns)
+            case .historicalUsage(let key, let record, let billable):
+                add(record, billable: billable, key: key, source: file, turn: nil, subagent: false)
             case .usageModel(let key, let model):
                 guard let position = index[key] else { continue }
                 if provider == .cursor {
@@ -641,7 +643,7 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"), (.workbuddy, ".workbuddy/projects")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -668,6 +670,10 @@ struct AgentLogRoot: Equatable {
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        if provider == .workbuddy {
+            return parts.count == 2 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && UUID(uuidString: String(parts[1].dropLast(6))) != nil
+        }
         if provider == .copilot {
             return parts.count == 2 && !parts[0].isEmpty && !parts[0].hasPrefix(".") && parts[1] == "events.jsonl"
         }
@@ -1158,6 +1164,16 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            if root.provider == .workbuddy {
+                let projects = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for project in projects {
+                    let files = (try? FileManager.default.contentsOfDirectory(
+                        at: project, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+                    for file in files { include(file, from: root) }
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,

@@ -143,6 +143,8 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Scratchpad.** Keep autosaved notes in tabs, with Markdown preview and export, in a floating window or Dynamic Island.
 - **Cleaning Mode.** Lock keyboard input while cleaning, with a black screen or a small visible indicator.
 
+WorkBuddy follows top-level session logs under `~/.workbuddy/projects/` for live activity and completion notifications. Only logged token usage is counted; WorkBuddy subscription limits are not available. Older logs without a terminal event stop showing activity after the idle timeout and do not trigger a completion notification. Nested subagent logs are not read separately. WorkBuddy can be turned off in Dynamic Island → AI Agents.
+
 ### Capture and create
 
 - **Screen capture.** Switch between screenshots, recording, text recognition and color picking in one selector with a pixel magnifier.

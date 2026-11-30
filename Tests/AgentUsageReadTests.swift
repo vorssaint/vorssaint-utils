@@ -152,6 +152,7 @@ enum AgentUsageReadTests {
                 case .opencode: entries += AgentLogParser.parseOpenCode(line, state: &cursor.state, now: now)
                 case .copilot: entries += AgentLogParser.parseCopilot(line, state: &cursor.state, now: now)
                 case .cursor: entries += AgentLogParser.parseCursor(line, state: &cursor.state, now: now)
+                case .workbuddy: entries += provider.reader.parse(line, state: &cursor.state, now: now)
                 }
             }
             if provider == .copilot {
@@ -506,5 +507,90 @@ enum AgentUsageReadTests {
         empty.start(session: 1, providers: Set(AgentProvider.allCases), cancellation: Cancellation())
         suite.expect(empty.publications.count == 1 && empty.snapshot.loaded && empty.snapshot.seen.isEmpty,
                      "a completed pass with genuinely no history leaves the loading state")
+    }
+}
+
+enum WorkBuddyAgentTests {
+    static func run(_ suite: TestSuite) {
+        let session = "7AF89E61-B2A6-46DE-982B-90BD5C786A83"
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        guard let root = AgentLogRoot.all(home: folder, providers: [.workbuddy]).first else {
+            suite.expect(false, "WorkBuddy registers its local transcript root")
+            return
+        }
+        let project = root.url.appending(path: "example-project")
+        let transcript = project.appending(path: "\(session).jsonl")
+        let subagent = project.appending(path: "subagents/\(session).jsonl")
+        let start = #"{"type":"message","role":"user","timestamp":1796000000000,"cwd":"/tmp/example","providerData":{"startsNewUserRequest":true,"conversationRequestId":"request-one"}}"#
+        let intermediate = #"{"type":"message","role":"assistant","status":"completed","timestamp":1796000001000,"providerData":{"conversationRequestId":"request-one","requestModelId":"fixture-model"}}"#
+        let tool = #"{"type":"function_call","timestamp":1796000002000,"sessionId":"\#(session)","providerData":{"conversationRequestId":"request-one","stepSeq":1,"requestModelId":"fixture-model"},"message":{"usage":{"input_tokens":120,"output_tokens":40,"cache_read_input_tokens":80,"total_tokens":160}}}"#
+        let staleEnd = #"{"type":"acp-terminal-state","timestamp":1796000002500,"rootRequestId":"older-request","stopReason":"end_turn"}"#
+        let end = #"{"type":"acp-terminal-state","timestamp":1796000003000,"rootRequestId":"request-one","stopReason":"end_turn"}"#
+        let staleUsage = tool.replacingOccurrences(of: "request-one", with: "older-request")
+            .replacingOccurrences(of: "fixture-model", with: "older-model")
+            .replacingOccurrences(of: "1796000002000", with: "1796000002750")
+        let lateUsage = tool.replacingOccurrences(of: #""stepSeq":1"#, with: #""stepSeq":2"#)
+            .replacingOccurrences(of: "1796000002000", with: "1796000003500")
+        let now = Date(timeIntervalSince1970: 1_796_000_004)
+        do {
+            try FileManager.default.createDirectory(at: subagent.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data((start + "\n" + intermediate + "\n" + tool + "\n" + tool + "\n").utf8).write(to: transcript)
+            try Data((start + "\n").utf8).write(to: subagent)
+        } catch {
+            suite.expect(false, "WorkBuddy fixture can create transcripts: \(error)")
+            return
+        }
+        let roots = AgentLogRoot.all(home: folder, providers: [.workbuddy])
+        let discovered = AgentLogReader.discover(roots, since: .distantPast)
+        suite.expect(discovered.count == 1 && discovered.first?.path == AgentLogRoot.canonical(transcript).path
+                        && discovered.first?.provider == .workbuddy,
+                     "WorkBuddy discovers only top-level UUID session files, not nested subagent transcripts")
+        let cursor = AgentLogCursor(path: transcript.path, provider: .workbuddy)
+        let store = AgentUsageStore()
+        store.reportsTransitions = true
+        func consume(_ line: Data, cursor: AgentLogCursor) -> [AgentUsageEvent] {
+            let entries = cursor.provider.reader.parse(line, state: &cursor.state, now: now)
+            return store.apply(entries, file: cursor.path, provider: .workbuddy, tracksTurns: true, modified: now, now: now)
+        }
+        var events: [AgentUsageEvent] = []
+        AgentLogReader.readAppended(cursor) { events += consume($0, cursor: cursor) }
+        suite.expect(events.isEmpty && store.live.first?.project == "example" && store.live.first?.model == "fixture-model",
+                     "WorkBuddy stays live after an intermediate completed assistant message and a tool call")
+        suite.expect(store.records.count == 1 && store.records.first?.tokens == AgentTokens(input: 40, cacheRead: 80, output: 40),
+                     "WorkBuddy counts each request step once and does not double-count cached input")
+        let archive = AgentUsageArchive.Contents(providers: [.workbuddy], store: store.saved, cursors: [cursor.saved])
+        let decoded = AgentUsageArchive.decode(AgentUsageArchive.encode(archive, build: "workbuddy-fixture"), build: "workbuddy-fixture")
+        guard let saved = decoded?.cursors.first, let resumed = AgentLogCursor(saved: saved) else {
+            suite.expect(false, "WorkBuddy resume restores its transcript offset and active request")
+            return
+        }
+        suite.expect(resumed.state.workbuddyRequest == "request-one" && consume(Data(staleEnd.utf8), cursor: resumed).isEmpty && !store.live.isEmpty,
+                     "A terminal event for another WorkBuddy request cannot close the active one after resume")
+        let current = store.live.first
+        suite.expect(consume(Data(staleUsage.utf8), cursor: resumed).isEmpty && store.live.first == current
+                        && store.records.count == 2 && store.records.last?.model == "older-model",
+                     "Older WorkBuddy requests contribute to history but cannot change the active request")
+        let finished = consume(Data(end.utf8), cursor: resumed)
+        suite.expect(finished == [.finished(provider: .workbuddy, duration: 3, cost: 0, tokens: 160, project: "example")]
+                        && store.live.isEmpty && consume(Data(end.utf8), cursor: resumed).isEmpty,
+                     "WorkBuddy emits one completion on the matching end_turn event")
+        suite.expect(consume(Data(lateUsage.utf8), cursor: resumed).isEmpty && store.live.isEmpty && store.records.count == 3,
+                     "Usage written after a WorkBuddy terminal event contributes to history without reopening the turn")
+        _ = consume(Data(start.utf8), cursor: resumed)
+        let cancelled = end.replacingOccurrences(of: "end_turn", with: "cancelled")
+        suite.expect(consume(Data(cancelled.utf8), cursor: resumed).isEmpty && store.live.isEmpty,
+                     "A cancelled WorkBuddy request stops monitoring without a completion notice")
+        _ = consume(Data(start.utf8), cursor: resumed)
+        _ = consume(Data(intermediate.utf8), cursor: resumed)
+        let replacement = start.replacingOccurrences(of: "request-one", with: "request-two")
+            .replacingOccurrences(of: "1796000000000", with: "1796000000250")
+            .replacingOccurrences(of: "/tmp/example", with: "/tmp/replacement")
+        suite.expect(consume(Data(replacement.utf8), cursor: resumed).isEmpty
+                        && store.live.first?.started == Date(timeIntervalSince1970: 1_796_000_000.25)
+                        && store.live.first?.project == "replacement" && store.live.first?.model == "",
+                     "A new WorkBuddy request supersedes the pending request even within one second")
+        suite.expect(consume(Data(end.utf8), cursor: resumed).isEmpty && store.live.first?.project == "replacement",
+                     "The superseded WorkBuddy request cannot finish its replacement")
     }
 }
