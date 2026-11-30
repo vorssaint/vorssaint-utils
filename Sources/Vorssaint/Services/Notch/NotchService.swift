@@ -3882,6 +3882,7 @@ final class NotchService: ObservableObject {
             self?.updateSession { $0.displaysSleeping = false }
         }
         observe(workspace, NSWorkspace.sessionDidResignActiveNotification) { [weak self] in
+            MainActor.assumeIsolated { LidLogoCompletionCue.shared.consoleDidResign() }
             self?.updateSession { $0.onConsole = false }
         }
         observe(workspace, NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] in

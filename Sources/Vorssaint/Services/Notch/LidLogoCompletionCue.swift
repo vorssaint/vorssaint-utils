@@ -11,6 +11,10 @@ final class LidLogoCompletionCue {
     static let shared = LidLogoCompletionCue(
         driver: { LidLogoFadeClient.available },
         journal: PrivateFileStore.containerURL?.appendingPathComponent("lid-logo-restore"),
+        isOnConsole: {
+            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+            return session?[kCGSessionOnConsoleKey as String] as? Bool == true
+        },
         mayControlLogo: {
             // These apps may be running a fade of their own. Leave the logo to them.
             let controllers = ["logolight", "lidlight", "backglow", "codeman"]
@@ -40,11 +44,14 @@ final class LidLogoCompletionCue {
         var cooldown: Duration = .seconds(8)
         var reminderInterval: Duration = .seconds(25)
         var reminderLifetime: Duration = .seconds(30 * 60)
+        var recoveryDelay: Duration = .seconds(1)
+        var maximumRecoveryDelay: Duration = .seconds(30)
     }
 
     private let timing: Timing
     private let driver: () -> (any LidLogoFading)?
     private let journal: URL?
+    private let isOnConsole: () -> Bool
     private let mayControlLogo: () -> Bool
     private let recoveryCenter: NotificationCenter
     private var breath: Task<Void, Never>?
@@ -55,14 +62,18 @@ final class LidLogoCompletionCue {
     private var queuedCompletion: CueKind?
     private var queuedStart: Task<Void, Never>?
     private var nextCue = ContinuousClock.now
+    private var retry: Task<Void, Never>?
+    private var recoveryDelay: Duration?
+    private var sessionResigned = false
     private var recoveryObservers: [NSObjectProtocol] = []
 
     init(driver: @escaping () -> (any LidLogoFading)?, journal: URL?,
-         mayControlLogo: @escaping () -> Bool,
+         isOnConsole: @escaping () -> Bool = { true }, mayControlLogo: @escaping () -> Bool,
          recoveryCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
          timing: Timing = Timing()) {
         self.driver = driver
         self.journal = journal
+        self.isOnConsole = isOnConsole
         self.mayControlLogo = mayControlLogo
         self.recoveryCenter = recoveryCenter
         self.timing = timing
@@ -71,6 +82,8 @@ final class LidLogoCompletionCue {
     private var restorePending: Bool {
         journal.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
+
+    private var ownsConsole: Bool { !sessionResigned && isOnConsole() }
 
     func play(repeatReminders: Bool = false, remindersEnabled: @escaping () -> Bool = { true }) {
         _ = startCompletion(.completion)
@@ -132,15 +145,17 @@ final class LidLogoCompletionCue {
     private func startBreath(_ kind: CueKind, timing: Timing, pulses: Int) -> Bool {
         guard breath == nil else { return false }
         if restorePending { recover(); return false }
-        guard let driver = driver(), driver.canFade, mayControlLogo(), let journal,
+        guard ownsConsole, let driver = driver(), driver.canFade, mayControlLogo(),
+              let keyboards = driver.keyboardStates(), let journal,
               PrivateFileStore.createDirectory(at: journal.deletingLastPathComponent()),
-              PrivateFileStore.write(Data(), to: journal)
+              writeRecoveryRecord(keyboards)
         else { return false }
 
         // Record recovery before the first write. Never touch the persisted logo
         // on/off setting or change the screen's brightness.
         observeRecoveryIfNeeded()
-        switch driver.fadeOut(duration: timing.dim) {
+        guard ownsConsole else { clearRecoveryRecord(); return false }
+        switch driver.fadeOut(duration: timing.dim, keyboards: keyboards) {
         case .unavailable:
             clearRecoveryRecord()
             return false
@@ -172,6 +187,12 @@ final class LidLogoCompletionCue {
         if playing == .completion { stopBreath() }
     }
 
+    func consoleDidResign() {
+        // Record the handoff before cancellation can try to unblank.
+        if restorePending { sessionResigned = true }
+        cancel()
+    }
+
     func cancel() {
         clearReminderTimer()
         clearQueuedCompletion()
@@ -187,6 +208,8 @@ final class LidLogoCompletionCue {
 
     func recover() {
         guard breath == nil else { return }
+        retry?.cancel()
+        retry = nil
         restore(duration: 0, timing: timing)
     }
 
@@ -196,11 +219,27 @@ final class LidLogoCompletionCue {
     }
 
     private func restore(duration: Double, timing: Timing, remainingPulses: Int = 0) {
-        guard restorePending, let driver = driver() else { return }
+        guard restorePending, let journal else { return }
         observeRecoveryIfNeeded()
-        guard driver.isAwake, mayControlLogo(), driver.restore(duration: duration) else {
-            playing = nil
-            clearQueuedCompletion()
+        guard ownsConsole, mayControlLogo(), let driver = driver(), driver.isAwake else {
+            abandonPulse()
+            return
+        }
+        guard let data = try? Data(contentsOf: journal), let connected = driver.keyboardStates() else {
+            abandonPulse()
+            scheduleRecovery()
+            return
+        }
+        // Older builds only recorded that a fade was pending. Preserve each
+        // keyboard's current state when migrating that record or adding a new ID.
+        let saved = try? JSONDecoder().decode(LidLogoKeyboardStates.self, from: data)
+        let combined = (saved ?? [:]).merging(connected) { original, _ in original }
+        let present = combined.filter { connected[$0.key] != nil }
+        guard saved == combined || writeRecoveryRecord(combined),
+              ownsConsole, driver.restore(duration: duration, keyboards: present)
+        else {
+            abandonPulse()
+            scheduleRecovery()
             return
         }
 
@@ -210,7 +249,7 @@ final class LidLogoCompletionCue {
                 try await Task.sleep(for: .seconds(duration + timing.settle))
                 // A rise from dark can wait for the next display frame. Allow
                 // a late return without writing another hardware command.
-                for _ in 0..<2 where !driver.isAtBaseline {
+                for _ in 0..<2 where ownsConsole && !driver.isAtBaseline {
                     try await Task.sleep(for: .milliseconds(250))
                 }
             } catch { return }
@@ -218,8 +257,9 @@ final class LidLogoCompletionCue {
             breath = nil
             let finished = playing
             playing = nil
-            guard driver.isAtBaseline, mayControlLogo(), driver.finishRestore() else {
-                clearQueuedCompletion()
+            guard ownsConsole, driver.isAtBaseline, mayControlLogo(), driver.finishRestore() else {
+                abandonPulse()
+                scheduleRecovery()
                 return
             }
             clearRecoveryRecord()
@@ -231,7 +271,31 @@ final class LidLogoCompletionCue {
         }
     }
 
+    private func abandonPulse() {
+        playing = nil
+        clearQueuedCompletion()
+    }
+
+    private func scheduleRecovery() {
+        guard retry == nil, ownsConsole, mayControlLogo(), driver()?.isAwake == true else { return }
+        let delay = recoveryDelay ?? timing.recoveryDelay
+        recoveryDelay = min(delay + delay, timing.maximumRecoveryDelay)
+        retry = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.retry = nil
+            self?.recover()
+        }
+    }
+
+    private func writeRecoveryRecord(_ keyboards: LidLogoKeyboardStates) -> Bool {
+        guard let journal, let data = try? JSONEncoder().encode(keyboards) else { return false }
+        return PrivateFileStore.write(data, to: journal)
+    }
+
     private func clearRecoveryRecord() {
+        retry?.cancel()
+        retry = nil
+        recoveryDelay = nil
         if let journal { try? FileManager.default.removeItem(at: journal) }
         if !restorePending {
             recoveryObservers.forEach(recoveryCenter.removeObserver)
@@ -241,11 +305,19 @@ final class LidLogoCompletionCue {
 
     private func observeRecoveryIfNeeded() {
         guard recoveryObservers.isEmpty else { return }
-        // Retry after the display wakes or a competing controller quits.
+        // The console handoff can arrive before the session dictionary changes.
+        recoveryObservers.append(recoveryCenter.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.consoleDidResign() }
+        })
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
-                     NSWorkspace.didTerminateApplicationNotification] {
+                     NSWorkspace.didTerminateApplicationNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             recoveryObservers.append(recoveryCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.recover() }
+                MainActor.assumeIsolated {
+                    if name == NSWorkspace.sessionDidBecomeActiveNotification { self?.sessionResigned = false }
+                    self?.recover()
+                }
             })
         }
     }
@@ -259,12 +331,15 @@ enum LidLogoFadeStart {
     case started
 }
 
+typealias LidLogoKeyboardStates = [UInt64: Int]
+
 protocol LidLogoFading: AnyObject {
     @MainActor var isAwake: Bool { get }
     @MainActor var isAtBaseline: Bool { get }
     @MainActor var canFade: Bool { get }
-    @MainActor func fadeOut(duration: Double) -> LidLogoFadeStart
-    @MainActor func restore(duration: Double) -> Bool
+    @MainActor func keyboardStates() -> LidLogoKeyboardStates?
+    @MainActor func fadeOut(duration: Double, keyboards: LidLogoKeyboardStates) -> LidLogoFadeStart
+    @MainActor func restore(duration: Double, keyboards: LidLogoKeyboardStates) -> Bool
     @MainActor func finishRestore() -> Bool
 }
 
@@ -273,6 +348,7 @@ protocol LidLogoFading: AnyObject {
 private final class LidLogoFadeClient: LidLogoFading {
     private typealias Read = @convention(c) (NSObject, Selector, NSString) -> Unmanaged<AnyObject>?
     private typealias Write = @convention(c) (NSObject, Selector, NSNumber, NSString) -> Bool
+    private typealias ReadKeyboard = @convention(c) (NSObject, Selector, NSString, UInt64) -> Unmanaged<AnyObject>?
     private typealias WriteKeyboard = @convention(c) (NSObject, Selector, NSNumber, NSString, UInt64) -> Bool
     private typealias CopyIDs = @convention(c) (NSObject, Selector) -> Unmanaged<AnyObject>?
 
@@ -282,10 +358,12 @@ private final class LidLogoFadeClient: LidLogoFading {
     private let keyboard: NSObject
     private let read: Read
     private let write: Write
+    private let readKeyboard: ReadKeyboard
     private let writeKeyboard: WriteKeyboard
     private let copyIDs: CopyIDs
     private let readSelector = NSSelectorFromString("copyPropertyForKey:")
     private let writeSelector = NSSelectorFromString("setProperty:forKey:")
+    private let readKeyboardSelector = NSSelectorFromString("copyPropertyForKey:keyboardID:")
     private let keyboardSelector = NSSelectorFromString("setProperty:withKey:keyboardID:")
     private let idsSelector = NSSelectorFromString("copyKeyboardBacklightIDs")
 
@@ -297,6 +375,7 @@ private final class LidLogoFadeClient: LidLogoFading {
               let keyboardType = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type,
               let get = Self.method(type, readSelector, returns: "@", arguments: ["@"]),
               let set = Self.method(type, writeSelector, returns: "B", arguments: ["@", "@"]),
+              let getKeyboard = Self.method(type, readKeyboardSelector, returns: "@", arguments: ["@", "Q"]),
               let setKeyboard = Self.method(type, keyboardSelector, returns: "B", arguments: ["@", "@", "Q"]),
               let ids = Self.method(keyboardType, idsSelector, returns: "@", arguments: [])
         else { return nil }
@@ -304,6 +383,7 @@ private final class LidLogoFadeClient: LidLogoFading {
         keyboard = keyboardType.init()
         read = unsafeBitCast(method_getImplementation(get), to: Read.self)
         write = unsafeBitCast(method_getImplementation(set), to: Write.self)
+        readKeyboard = unsafeBitCast(method_getImplementation(getKeyboard), to: ReadKeyboard.self)
         writeKeyboard = unsafeBitCast(method_getImplementation(setKeyboard), to: WriteKeyboard.self)
         copyIDs = unsafeBitCast(method_getImplementation(ids), to: CopyIDs.self)
     }
@@ -348,41 +428,49 @@ private final class LidLogoFadeClient: LidLogoFading {
     }
 
     var canFade: Bool {
-        (property("LEBacklightMode") as? NSNumber)?.intValue == 2
-            && (property("DisplayLogicalState") as? NSNumber)?.intValue == 2
-            && isAtBaseline
-            && !keyboardIDs().isEmpty
+        (property("LEBacklightMode") as? NSNumber)?.intValue == 2 && isAtBaseline
     }
 
-    func fadeOut(duration: Double) -> LidLogoFadeStart {
-        let ids = keyboardIDs()
-        guard !ids.isEmpty else { return .unavailable }
-        guard set(NSNumber(value: duration), key: "LEPWMFactorFadeDuration"), set(1, key: "DisplayLogicalState")
-        else { return .interrupted }
-        // A global Blank also reaches the keyboard. Undo it there immediately.
-        var keyboardsRestored = true
-        for id in ids {
-            if !writeKeyboard(client, keyboardSelector, 2, "DisplayLogicalState", id.uint64Value) {
-                keyboardsRestored = false
+    func keyboardStates() -> LidLogoKeyboardStates? {
+        guard let ids = copyIDs(keyboard, idsSelector)?.takeRetainedValue() as? [NSNumber],
+              !ids.isEmpty else { return nil }
+        var states: LidLogoKeyboardStates = [:]
+        for id in ids.map(\.uint64Value) {
+            guard let state = readKeyboard(client, readKeyboardSelector, "DisplayLogicalState", id)?
+                .takeRetainedValue() as? NSNumber, (0...6).contains(state.intValue)
+            else { return nil }
+            states[id] = state.intValue
+        }
+        return states
+    }
+
+    func fadeOut(duration: Double, keyboards: LidLogoKeyboardStates) -> LidLogoFadeStart {
+        guard set(NSNumber(value: duration), key: "LEPWMFactorFadeDuration") else { return .interrupted }
+        return setLogicalState(1, preserving: keyboards) ? .started : .interrupted
+    }
+
+    func restore(duration: Double, keyboards: LidLogoKeyboardStates) -> Bool {
+        let durationSet = set(NSNumber(value: duration), key: "LEPWMFactorFadeDuration")
+        let unblanked = setLogicalState(2, preserving: keyboards)
+        return durationSet && unblanked
+    }
+
+    private func setLogicalState(_ state: Int, preserving keyboards: LidLogoKeyboardStates) -> Bool {
+        var succeeded = set(NSNumber(value: state), key: "DisplayLogicalState")
+        // Restore each keyboard after either broadcast, even if the daemon
+        // reports a partial failure. This leaves its brightness setting alone.
+        for (id, original) in keyboards.sorted(by: { $0.key < $1.key }) {
+            if !writeKeyboard(client, keyboardSelector, NSNumber(value: original), "DisplayLogicalState", id) {
+                succeeded = false
             }
         }
-        return keyboardsRestored ? .started : .interrupted
-    }
-
-    func restore(duration: Double) -> Bool {
-        let durationSet = set(NSNumber(value: duration), key: "LEPWMFactorFadeDuration")
-        let unblanked = set(2, key: "DisplayLogicalState")
-        return durationSet && unblanked
+        return succeeded
     }
 
     func finishRestore() -> Bool {
         // Resetting the duration before the re-light starts can make the
         // return snap on instead of fading, especially on a static display.
         set(0, key: "LEPWMFactorFadeDuration")
-    }
-
-    private func keyboardIDs() -> [NSNumber] {
-        copyIDs(keyboard, idsSelector)?.takeRetainedValue() as? [NSNumber] ?? []
     }
 
     private func property(_ key: String) -> AnyObject? {

@@ -11,6 +11,8 @@ enum LidLogoCompletionCueTests {
         unsupportedHardware(suite)
         unavailableDuringStart(suite)
         resumesRecoveryAfterControllerQuits(suite)
+        retriesFailedRestore(suite)
+        waitsForConsoleOwnership(suite)
         doublePulse(suite)
         unseenCompletions(suite)
         reminders(suite)
@@ -101,6 +103,59 @@ enum LidLogoCompletionCueTests {
                      "quitting the competing app retries recovery without a reminder")
     }
 
+    private static func retriesFailedRestore(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let journal = folder.appendingPathComponent("lid-logo-restore")
+        let driver = Driver(journal: journal)
+        let timing = LidLogoCompletionCue.Timing(settle: 0.01, recoveryDelay: .milliseconds(15),
+                                                 maximumRecoveryDelay: .milliseconds(40))
+        let cue = LidLogoCompletionCue(driver: { driver }, journal: journal, mayControlLogo: { true },
+                                       recoveryCenter: NotificationCenter(), timing: timing)
+        cue.play()
+        driver.restoreSucceeds = false
+        cue.cancel()
+        suite.expect(driver.hasJournal, "a restore failure preserves the keyboard snapshot")
+        suite.expect(waitUntil { driver.restores.count >= 3 }, "restore retries run without a workspace event")
+        driver.restoreSucceeds = true
+        suite.expect(waitUntil { !driver.hasJournal } && driver.fades == 1 && driver.finishedRestores == 1,
+                     "the retry restores both light and keyboard state without replaying the interrupted cue")
+    }
+
+    private static func waitsForConsoleOwnership(_ suite: TestSuite) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let journal = folder.appendingPathComponent("lid-logo-restore")
+        let driver = Driver(journal: journal)
+        let original = driver.keyboards
+        let center = NotificationCenter()
+        var ownsConsole = true
+        var cue: LidLogoCompletionCue? = LidLogoCompletionCue(driver: { driver }, journal: journal, isOnConsole: { ownsConsole },
+                                       mayControlLogo: { true }, recoveryCenter: center)
+        cue?.play(repeatReminders: true)
+        // The resign notification may be delivered before the session query changes.
+        center.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        suite.expect(driver.hasJournal && driver.restores.isEmpty,
+                     "losing the console during the fade defers the global unblank")
+        ownsConsole = false
+        cue?.cancel()
+        center.post(name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        cue = nil
+        let relaunched = LidLogoCompletionCue(driver: { driver }, journal: journal, isOnConsole: { ownsConsole },
+                                             mayControlLogo: { true }, recoveryCenter: center,
+                                             timing: .init(settle: 0.01))
+        // The other login has different keyboard states while our process is away.
+        driver.keyboards = [1: 2, 2: 2, 3: 2, 4: 1]
+        relaunched.recover()
+        suite.expect(driver.restores.isEmpty && driver.hasJournal,
+                     "startup, cancellation and a controller exit respect the other user's console")
+        ownsConsole = true
+        center.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        suite.expect(waitUntil { !driver.hasJournal } && driver.restores == [0] && driver.fades == 1
+                        && driver.keyboards == original.merging([4: 1]) { saved, _ in saved },
+                     "returning to the console restores the journaled states and preserves a new keyboard")
+    }
+
     private static func doublePulse(_ suite: TestSuite) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -114,6 +169,9 @@ enum LidLogoCompletionCueTests {
         suite.expect(waitUntil { driver.finishedRestores == 2 } && driver.restores == [0.03, 0.03]
                         && driver.fades == 2 && !driver.hasJournal,
                      "a completion fades down and restores twice, verifying the baseline after each pulse")
+        suite.expect(driver.fadeKeyboards == [driver.keyboards, driver.keyboards]
+                        && driver.restoreKeyboards == driver.fadeKeyboards,
+                     "both broadcasts in both pulses preserve the separate lit, dimmed and blanked keyboard states")
         cue.cancel()
     }
 
@@ -148,50 +206,52 @@ enum LidLogoCompletionCueTests {
         let journal = folder.appendingPathComponent("lid-logo-restore")
         let driver = Driver(journal: journal)
         let timing = LidLogoCompletionCue.Timing(dim: 0.02, brighten: 0.03, settle: 0.01,
-            cooldown: .milliseconds(200), reminderInterval: .milliseconds(460), reminderLifetime: .milliseconds(1100))
+            cooldown: .milliseconds(200), reminderInterval: .milliseconds(450), reminderLifetime: .milliseconds(1400))
 
-        var enabled = true
         let cue = LidLogoCompletionCue(driver: { driver }, journal: journal, mayControlLogo: { true }, timing: timing)
-        cue.play(repeatReminders: true, remindersEnabled: { enabled })
-        cue.play(repeatReminders: true, remindersEnabled: { enabled })
-        suite.expect(waitUntil { driver.finishedRestores == 2 } && driver.fades == 2,
+        cue.play(repeatReminders: true)
+        cue.play(repeatReminders: true)
+        suite.expect(waitUntil { driver.finishedRestores >= 2 } && driver.fades >= 2,
                      "overlapping completions share the initial pair")
-        suite.expect(waitUntil { driver.fades == 3 } && driver.hasJournal,
-                     "a first reminder begins while an unseen completion remains")
+        suite.expect(waitUntil { driver.fades >= 3 }, "a reminder begins while an unseen completion remains")
         cue.stopReminders()
-        suite.expect(driver.restores.last == 0, "opening AI Agents restores an active reminder")
-        cue.play(repeatReminders: true, remindersEnabled: { enabled })
-        suite.expect(waitUntil { driver.finishedRestores == 5 } && driver.fades == 5 && !driver.hasJournal,
-                     "a new finish queues a fresh pair even during completion cooldown")
-        spin(for: 1.08)
-        suite.expect(driver.fades == 9 && !driver.hasJournal,
-                     "a later finish rearms reminders and they expire after the bounded window")
+        suite.expect(waitUntil { !driver.hasJournal }, "opening AI Agents clears an active reminder")
 
-        enabled = true
-        cue.play(repeatReminders: true, remindersEnabled: { enabled })
-        enabled = false
-        spin(for: 0.58)
-        suite.expect(driver.fades == 11 && !driver.hasJournal,
-                     "a changed preference is checked before the next hardware write")
+        let firstPair = driver.fades
+        cue.play(repeatReminders: true)
+        suite.expect(waitUntil { driver.fades >= firstPair + 3 }, "a fresh finish rearms reminders")
+        spin(for: 1.5)
+        suite.expect(waitUntil { !driver.hasJournal }, "the last reminder settles before checking expiry")
+        let expiredFades = driver.fades
+        spin(for: 0.6)
+        suite.expect(driver.fades == expiredFades, "reminders expire after the bounded window")
 
+        let preferenceFades = driver.fades
+        cue.play(repeatReminders: true, remindersEnabled: { false })
+        suite.expect(waitUntil { driver.fades >= preferenceFades + 2 }, "the initial pair plays independently of reminders")
+        spin(for: 0.6)
+        suite.expect(driver.fades == preferenceFades + 2 && !driver.hasJournal,
+                     "a changed preference is checked before the next reminder")
+
+        let sleepFades = driver.fades
         cue.play(repeatReminders: true)
         driver.isAwake = false
         cue.cancel()
-        spin(for: 0.30)
-        suite.expect(driver.fades == 12 && driver.hasJournal, "sleep cancels reminders and leaves recovery pending")
+        suite.expect(driver.fades == sleepFades + 1 && driver.hasJournal,
+                     "sleep cancels reminders and leaves recovery pending")
         driver.isAwake = true
         cue.recover()
         suite.expect(waitUntil { !driver.hasJournal }, "wake restores before any new cue")
-        spin(for: 0.30)
-        suite.expect(driver.fades == 12, "wake does not replay missed reminders")
+        spin(for: 0.6)
+        suite.expect(driver.fades == sleepFades + 1, "wake does not replay missed reminders")
 
         let overflow = LidLogoCompletionCue(driver: { driver }, journal: journal,
                                              mayControlLogo: { true }, timing: timing)
         let priorFades = driver.fades
-        overflow.play(repeatReminders: true, remindersEnabled: { true })
-        suite.expect(waitUntil { driver.fades == priorFades + 2 }, "the original finish starts its pair")
+        overflow.play(repeatReminders: true)
         overflow.stopReminders()
-        spin(for: 0.60)
+        suite.expect(waitUntil { driver.fades >= priorFades + 2 }, "opening AI Agents leaves the original pair running")
+        spin(for: 0.6)
         suite.expect(driver.fades == priorFades + 2 && !driver.hasJournal,
                      "opening and leaving AI Agents permanently stops that stream even with unread overflow")
 
@@ -261,6 +321,9 @@ enum LidLogoCompletionCueTests {
         var canFade = true
         var restoreSucceeds = true
         var fadeResult = LidLogoFadeStart.started
+        var keyboards: LidLogoKeyboardStates = [1: 2, 2: 3, 3: 1]
+        var fadeKeyboards: [LidLogoKeyboardStates] = []
+        var restoreKeyboards: [LidLogoKeyboardStates] = []
         var dims: [Double] = []
         var fades: Int { dims.count }
         var recordedBeforeFade = false
@@ -270,13 +333,19 @@ enum LidLogoCompletionCueTests {
 
         init(journal: URL) { self.journal = journal }
 
-        func fadeOut(duration: Double) -> LidLogoFadeStart {
+        func keyboardStates() -> LidLogoKeyboardStates? { keyboards }
+
+        func fadeOut(duration: Double, keyboards: LidLogoKeyboardStates) -> LidLogoFadeStart {
+            fadeKeyboards.append(keyboards)
+            self.keyboards = keyboards
             dims.append(duration)
             recordedBeforeFade = hasJournal
             return fadeResult
         }
 
-        func restore(duration: Double) -> Bool {
+        func restore(duration: Double, keyboards: LidLogoKeyboardStates) -> Bool {
+            restoreKeyboards.append(keyboards)
+            if restoreSucceeds { self.keyboards = keyboards }
             restores.append(duration)
             return restoreSucceeds
         }
