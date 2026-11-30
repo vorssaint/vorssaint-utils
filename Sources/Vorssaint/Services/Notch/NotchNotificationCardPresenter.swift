@@ -17,6 +17,7 @@ final class NotchNotificationCardPresenter {
     private var hosting: NSHostingView<NotchNotificationCardView>?
     private var dismissWork: DispatchWorkItem?
     private var hoverSubscription: AnyCancellable?
+    private var islandSubscription: AnyCancellable?
 
     private init() {}
 
@@ -24,7 +25,9 @@ final class NotchNotificationCardPresenter {
     @discardableResult
     func show(_ item: NotchSystemNotification, style: NotchNotificationStyle, on screenFrame: CGRect,
               menuBarHeight: CGFloat) -> Bool {
-        guard style.showsCard else { return false }
+        // An open island has the message in its own list, and a card would
+        // lie over the page; the island's usual handling takes it instead.
+        guard style.showsCard, !NotchService.shared.expanded else { return false }
         let screen = NSScreen.screens.first { $0.frame == screenFrame } ?? NSScreen.main
         guard let screen else { return false }
         let panel = self.panel ?? makePanel()
@@ -101,6 +104,10 @@ final class NotchNotificationCardPresenter {
         panel.contentView = hosting
         self.hosting = hosting
         self.panel = panel
+        // Opening the island takes the card away rather than covering its page.
+        islandSubscription = NotchService.shared.$expanded.removeDuplicates().sink { [weak self] expanded in
+            if expanded { self?.dismiss() }
+        }
         // Hovering holds the card; leaving gives it a short while more.
         hoverSubscription = model.$hovering.removeDuplicates().dropFirst().sink { [weak self] hovering in
             guard let self, self.model.presented else { return }
