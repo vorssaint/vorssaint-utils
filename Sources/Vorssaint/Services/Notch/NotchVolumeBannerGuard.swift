@@ -23,7 +23,8 @@ final class NotchVolumeBannerGuard {
     /// Banners this guard moved, where macOS had placed each and the display
     /// that showed it. A banner per display at most, so only the latest few
     /// are kept.
-    private var hidden: [(window: AXUIElement, place: Place)] = []
+    private var hidden: [Held] = []
+    private typealias Held = (window: AXUIElement, place: Place)
     private typealias Place = (origin: CGPoint, display: CGRect)
     /// A new window is announced already named. Its earlier creation
     /// notice would only cost a read.
@@ -84,36 +85,49 @@ final class NotchVolumeBannerGuard {
         screenObserver.map(NotificationCenter.default.removeObserver)
         screenObserver = nil
         detach()
-        restoreHidden()
+        let banners = hidden
+        hidden.removeAll()
+        putBack(banners, stopping: true)
+    }
+
+    private func restoreHidden(attempt: Int = 0) {
+        let banners = hidden
+        hidden.removeAll()
+        putBack(banners, attempt: attempt)
     }
 
     /// A banner that could not be put back, because it or the displays could
     /// not be read or the menu bar refused the move while the display list
-    /// was changing, stays held. It is tried again a moment later, a few
-    /// times while the island stays covered, and at the next display change
-    /// or cover after that.
-    private func restoreHidden(attempt: Int = 0) {
-        let banners = hidden
-        hidden.removeAll()
+    /// was changing, is tried again every quarter second for longer than a
+    /// banner lasts: while the island stays covered, or after the guard
+    /// stopped until it starts again. Still running, the guard also holds it
+    /// for the next display change or cover.
+    private func putBack(_ banners: [Held], attempt: Int = 0, stopping: Bool = false) {
         guard !banners.isEmpty, let access else { return }
         queue.async { [weak self] in
             let waiting = banners.filter { !Self.restore($0.window, to: $0.place, using: access) }
             guard !waiting.isEmpty else { return }
             DispatchQueue.main.async {
-                guard let self, self.running else { return }
-                let held = waiting.filter { banner in !self.hidden.contains { CFEqual($0.window, banner.window) } }
-                self.hidden = Array((held + self.hidden).suffix(8))
+                guard let self else { return }
+                if self.running { waiting.forEach { self.hold($0.window, at: $0.place) } }
                 guard attempt < Self.retries else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in
-                    guard let self, self.running, NotchService.shared.volumeBanner == .covered else { return }
-                    self.restoreHidden(attempt: attempt + 1)
+                    guard let self else { return }
+                    if stopping {
+                        if self.running { waiting.forEach { self.hold($0.window, at: $0.place) } } else {
+                            self.putBack(waiting, attempt: attempt + 1, stopping: true)
+                        }
+                    } else if self.running, NotchService.shared.volumeBanner == .covered {
+                        self.restoreHidden(attempt: attempt + 1)
+                    }
                 }
             }
         }
     }
 
-    /// A banner lasts about two seconds, so a few quick tries cover it.
-    private static let retries = 4
+    /// A banner lasts about two seconds and a display change can keep the
+    /// menu bar busy a little longer, so tries go on for three seconds.
+    private static let retries = 12
     private static let retryDelay: TimeInterval = 0.25
 
     private func attach() {
@@ -124,6 +138,9 @@ final class NotchVolumeBannerGuard {
         let nextPID = NSRunningApplication.runningApplications(withBundleIdentifier: NotchVolumeBannerSupport.host)
             .first?.processIdentifier
         guard nextPID != pid || observer == nil else { return }
+        // Banners of a menu bar that quit went with it, and a new one draws
+        // its own in view.
+        if pid != nil, nextPID != pid { hidden.removeAll() }
         detach()
         guard let nextPID else { return }
         var created: AXObserver?
@@ -167,22 +184,33 @@ final class NotchVolumeBannerGuard {
     /// Decides without asking the menu bar, so an island showing no volume
     /// costs no call. The first frame of the fade-in still shows, since the
     /// menu bar takes a move only after it.
-    private func noticed(_ element: AXUIElement) {
+    private func noticed(_ element: AXUIElement, attempt: Int = 0) {
         guard running, let access, NotchService.shared.volumeBanner == .shown else { return }
-        let queue = self.queue
         queue.async { [weak self] in
-            guard let place = Self.hide(element, using: access) else { return }
+            guard let banner = Self.hide(element, using: access) else { return }
             DispatchQueue.main.async {
+                guard let self else { return }
+                let held: [Held] = [(element, banner.place)]
                 // Decided again as it lands: the guard may have stopped, or
                 // the island stopped showing volume, while the move ran.
-                guard let self, self.running, NotchService.shared.volumeBanner == .shown else {
-                    queue.async { [weak self] in
-                        guard !Self.restore(element, to: place, using: access) else { return }
-                        DispatchQueue.main.async { self?.hold(element, at: place) }
+                guard self.running else { self.putBack(held, stopping: true); return }
+                switch NotchService.shared.volumeBanner {
+                case .shown:
+                    // A move can time out and still land a moment later, so
+                    // the banner is held either way: putting back one that
+                    // never left costs nothing. One still in view beside the
+                    // island is moved again shortly.
+                    self.hold(element, at: banner.place)
+                    guard !banner.moved, attempt < Self.retries else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in
+                        self?.noticed(element, attempt: attempt + 1)
                     }
-                    return
+                case .covered:
+                    self.hold(element, at: banner.place)
+                    self.restoreHidden()
+                case .quiet:
+                    self.putBack(held)
                 }
-                self.hold(element, at: place)
             }
         }
     }
@@ -197,18 +225,18 @@ final class NotchVolumeBannerGuard {
         hidden = Array(hidden.suffix(8))
     }
 
-    /// Where macOS had placed the banner and the display that showed it, once
-    /// it is out of sight.
-    private static func hide(_ element: AXUIElement, using access: NotchNativeNotificationAccess) -> Place? {
+    /// Where macOS had placed a banner still in view and the display that
+    /// showed it, and whether the move out of sight took.
+    private static func hide(_ element: AXUIElement,
+                             using access: NotchNativeNotificationAccess) -> (place: Place, moved: Bool)? {
         AXUIElementSetMessagingTimeout(element, 0.1)
         let window = read(element)
         let screens = screens()
         guard window.identifier == NotchVolumeBannerSupport.identifier, window.role == kAXWindowRole,
               let frame = window.frame,
               let display = NotchVolumeBannerSupport.display(for: frame, screens: screens),
-              let away = NotchVolumeBannerSupport.hiddenOrigin(for: frame, screens: screens),
-              access.move(element, to: away) else { return nil }
-        return (frame.origin, display)
+              let away = NotchVolumeBannerSupport.hiddenOrigin(for: frame, screens: screens) else { return nil }
+        return ((frame.origin, display), access.move(element, to: away))
     }
 
     /// A banner still on its way out comes back, so a change the island
