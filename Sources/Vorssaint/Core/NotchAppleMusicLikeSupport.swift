@@ -48,4 +48,10 @@ enum NotchMusicSidePlace: String, CaseIterable {
     static func sanitized(_ rawValue: String?) -> NotchMusicSidePlace {
         rawValue.flatMap(NotchMusicSidePlace.init(rawValue:)) ?? .output
     }
+
+    /// Whether the heart is on the page: Settings chose it, this is the island
+    /// and not Settings' preview of it, and the song has one to offer.
+    func showsHeart(offered: Bool, preview: Bool) -> Bool {
+        self == .like && !preview && offered
+    }
 }

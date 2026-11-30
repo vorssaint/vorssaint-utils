@@ -114,6 +114,8 @@ struct NotchMusicView: View {
             spotify.reload()
         }
         .onChange(of: extra) { syncExtras() }
+        // Choosing the heart while the page is open reads the favorite then; choosing the output drops it.
+        .onChange(of: sideButtonChoice) { if !preview { appleMusic.refresh(for: service.playback) } }
         .onChange(of: service.playback.map(NotchMusicIdentity.init)) {
             syncExtras()
             if !preview { shuffle.refresh(for: service.playback); appleMusic.refresh(for: service.playback) }
@@ -302,7 +304,7 @@ struct NotchMusicView: View {
     /// The place after the transport: the heart when it is chosen and there is
     /// one for the song playing, the audio output otherwise.
     @ViewBuilder private var sideButton: some View {
-        if NotchMusicSidePlace.sanitized(sideButtonChoice) == .like, !preview, showsHeart {
+        if NotchMusicSidePlace.sanitized(sideButtonChoice).showsHeart(offered: showsHeart, preview: preview) {
             heartButton
         } else if AppFeature.mixer.isAvailable {
             NotchMusicOutputButton()
