@@ -17,7 +17,11 @@ struct MuseReader: AgentHarnessReader {
         // is ever read. A record of any other kind changes nothing.
         guard let envelope = AgentLogObject(line), let payload = envelope.object("payload"),
               let kind = payload.string("kind", maxBytes: 32), Self.kinds.contains(kind) else { return [] }
-        let date = Self.date(envelope.value("recorded_at")) ?? now
+        // Usage and turns are filed under the time Muse recorded. A record
+        // without a readable one is skipped rather than filed under the time
+        // of the read, so a replayed call never lands on the wrong day.
+        // Session details need no time.
+        let recorded = Self.date(envelope.value("recorded_at"))
         if state.session.isEmpty, let stream = envelope.object("stream"), let id = stream.string("id"), !id.isEmpty {
             state.session = AgentLogParser.native(id)
         }
@@ -32,12 +36,13 @@ struct MuseReader: AgentHarnessReader {
             state.model = AgentLogParser.native(model)
             return state.turnOpen ? [.turnContext(model: state.model, project: state.project)] : []
         case "run":
-            guard let event = payload.object("event") else { return [] }
+            guard let date = recorded, let event = payload.object("event") else { return [] }
             return runEvent(event, id: envelope.string("id"), date: date, state: &state)
         case "approval":
             // A reviewer model checks a risky action. Its own log beside the
             // session is never read, so these calls are counted once, here.
-            guard let event = payload.object("event"), event.string("kind") == "automated_review_completed",
+            guard let date = recorded, let event = payload.object("event"),
+                  event.string("kind") == "automated_review_completed",
                   let usage = event.value("usage") as? [String: Any] else { return [] }
             let model = event.object("model")?.string("model_id").flatMap { $0.isEmpty ? nil : AgentLogParser.native($0) }
             return call(usage, model: model ?? state.model, id: envelope.string("id"), date: date, state: state)
@@ -96,9 +101,10 @@ struct MuseReader: AgentHarnessReader {
                            reasoning: AgentLogParser.int(usage["reasoning_tokens"]))
     }
 
-    /// Muse stamps records in microseconds since 1970.
+    /// Muse stamps records in microseconds since 1970. Nil for anything else,
+    /// a true or false included.
     static func date(_ value: Any?) -> Date? {
-        guard let number = value as? NSNumber else { return nil }
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
         let raw = number.doubleValue
         guard raw.isFinite, raw > 0 else { return nil }
         return Date(timeIntervalSince1970: raw / 1_000_000)
