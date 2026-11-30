@@ -195,6 +195,11 @@ struct AgentGoConsoleRequestGate {
     func accepts(_ id: UUID) -> Bool { activeID == id }
 }
 
+extension Notification.Name {
+    /// Posted on the main thread after the Console reading is stored or revoked.
+    static let agentGoConsoleReadingDidChange = Notification.Name("agentGoConsoleReadingDidChange")
+}
+
 /// The Console's Go allowances for the AI page: checked when the page
 /// shows, at most every few minutes, and only while the person keeps the
 /// check on with a key saved.
@@ -209,11 +214,14 @@ final class AgentGoConsoleService: ObservableObject {
     private let readingLock = NSLock()
     private var cachedLimits: AgentLimits?
     private var cachedReading: AgentGoConsole.Reading?
+    private var cachedRevision: UInt64 = 0
     private var attempted = Date.distantPast
     private var requestGate = AgentGoConsoleRequestGate()
     private var request: GoConsoleRequest?
 
     private init() {}
+
+    var readingRevision: UInt64 { readingLock.withLock { cachedRevision } }
 
     /// Fresh enough to show: a reading younger than freshness, or nil.
     func currentLimits(now: Date = Date()) -> AgentLimits? {
@@ -289,6 +297,7 @@ final class AgentGoConsoleService: ObservableObject {
     @MainActor
     func authorizationDidChange() {
         invalidateRequest()
+        NotificationCenter.default.post(name: .agentGoConsoleReadingDidChange, object: nil)
         guard NotchAgentSupport.goConsole() else { return }
         refresh()
     }
@@ -305,6 +314,7 @@ final class AgentGoConsoleService: ObservableObject {
         readingLock.withLock {
             cachedLimits = nil
             cachedReading = nil
+            cachedRevision &+= 1
         }
         failure = nil
     }
@@ -318,11 +328,13 @@ final class AgentGoConsoleService: ObservableObject {
         readingLock.withLock {
             cachedLimits = limits
             cachedReading = reading
+            cachedRevision &+= 1
         }
         self.failure = failure
         self.limits = limits
         self.reading = reading
         checking = false
+        NotificationCenter.default.post(name: .agentGoConsoleReadingDidChange, object: nil)
     }
 }
 

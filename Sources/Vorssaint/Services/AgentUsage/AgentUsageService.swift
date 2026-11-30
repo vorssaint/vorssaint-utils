@@ -119,7 +119,12 @@ final class AgentUsageService: ObservableObject {
     private var savedMark: Int?
     private var lastSave = Date.distantPast
 
-    private init() {}
+    private init() {
+        NotificationCenter.default.addObserver(forName: .agentGoConsoleReadingDidChange, object: nil,
+                                               queue: .main) { [weak self] _ in
+            self?.refreshConsoleAllowance()
+        }
+    }
 
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
@@ -562,6 +567,13 @@ final class AgentUsageService: ObservableObject {
         // summary or require a display update.
         guard changed else { return }
         checkLimits()
+        schedulePublish()
+    }
+
+    /// The Console reading changed or was revoked: republish once so the
+    /// island drops back to the local estimate without waiting for a tick.
+    func refreshConsoleAllowance() {
+        guard running else { return }
         schedulePublish()
     }
 
