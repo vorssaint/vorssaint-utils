@@ -216,10 +216,10 @@ private final class ScreenshotPinWindow: OverlayPanel {
             guard let pinWindow else { return }
             let delta = ScreenshotPinSupport.wheelLines(event.scrollingDeltaY,
                                                         precise: event.hasPreciseScrollingDeltas)
-            let screen = pinWindow.screen?.visibleFrame.size ?? NSScreen.pointerVisibleFrame.size
             let frame = ScreenshotPinSupport.zoomedFrame(
                 pinWindow.frame, scrollDelta: delta, anchor: NSEvent.mouseLocation,
-                minimumSize: pinWindow.minSize, maximumSize: screen)
+                minimumSize: pinWindow.minSize,
+                bounds: pinWindow.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame)
             guard frame != pinWindow.frame else { return }
             pinWindow.setFrame(frame, display: true)
         }
