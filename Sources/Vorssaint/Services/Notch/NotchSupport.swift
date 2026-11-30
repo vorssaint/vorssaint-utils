@@ -2108,10 +2108,22 @@ enum NotchSupport {
     }
 
     /// Whether picking the section in the island opens its feature's own
-    /// window instead: its row says Separate window and Always is on.
+    /// window instead: its row says Separate window, Always is on, and that
+    /// window can open. Otherwise the island's own page opens, so the section
+    /// never closes the island with nothing to show.
     static func opensSeparately(_ module: NotchModule, in defaults: UserDefaults = .standard) -> Bool {
         guard let keys = separateWindowKeys(for: module) else { return false }
         return defaults.bool(forKey: keys.always) && !(defaults.object(forKey: keys.island) as? Bool ?? true)
+            && separateWindowOpens(module, in: defaults)
+    }
+
+    /// The Shelf's own panel stays shut while the Shelf is installed but
+    /// switched off, though its island page still works.
+    private static func separateWindowOpens(_ module: NotchModule, in defaults: UserDefaults) -> Bool {
+        switch module {
+        case .files: return defaults.bool(forKey: DefaultsKey.shelfEnabled)
+        default: return true
+        }
     }
 
     /// A notice the pointer holds open is being read. Only the same kind of

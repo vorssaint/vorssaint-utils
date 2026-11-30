@@ -2629,6 +2629,7 @@ enum NotchTests {
         defaults.set(false, forKey: DefaultsKey.notchClipboardWindow)
         suite.expect(!NotchSupport.routesClipboardWindow(in: defaults), "clipboard can still use its separate window")
         defaults.set(true, forKey: DefaultsKey.notchClipboardWindow)
+        defaults.set(true, forKey: DefaultsKey.shelfEnabled)
         for module in [NotchModule.tools, .clipboard, .files, .scratchpad] {
             guard let keys = NotchSupport.separateWindowKeys(for: module) else {
                 suite.expect(false, "\(module.rawValue) has a Where things open row"); continue
@@ -2648,6 +2649,19 @@ enum NotchTests {
                    "without Always a separate \(module.rawValue) window is still only for its shortcut")
             defaults.set(true, forKey: keys.island)
         }
+        // The Shelf can be installed but switched off: its island page still
+        // opens, its own panel does not, so Always must not take the page away.
+        defaults.set(true, forKey: DefaultsKey.notchShelfAlways)
+        defaults.set(false, forKey: DefaultsKey.notchShelf)
+        defaults.set(false, forKey: DefaultsKey.shelfEnabled)
+        suite.expect(NotchSupport.modules(in: defaults).contains(.files) && !NotchSupport.opensSeparately(.files, in: defaults),
+               "with the Shelf switched off, Always still opens the Files page in the island")
+        defaults.set(true, forKey: DefaultsKey.shelfEnabled)
+        suite.expect(NotchSupport.opensSeparately(.files, in: defaults),
+               "once the Shelf is switched on, Always opens its own panel again")
+        defaults.removeObject(forKey: DefaultsKey.shelfEnabled)
+        defaults.set(false, forKey: DefaultsKey.notchShelfAlways)
+        defaults.set(true, forKey: DefaultsKey.notchShelf)
         suite.expect([NotchModule.captures, .controls, .music, .downloads].allSatisfy {
             NotchSupport.separateWindowKeys(for: $0) == nil && !NotchSupport.opensSeparately($0, in: defaults)
         }, "sections without a window of their own always open in the island")
