@@ -88,8 +88,8 @@ final class ScreenTextService: ObservableObject {
                 case .text(let text, let toggled):
                     Self.copyToPasteboard(text)
                     if let toggled {
-                        Self.offerLineBreakChoice(copied: text, toggled: toggled,
-                                                  removedBreaks: removeLineBreaks)
+                        self?.offerLineBreakChoice(copied: text, toggled: toggled,
+                                                   removedBreaks: removeLineBreaks, generation: generation)
                     } else {
                         QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrCopied,
                                           detail: QuickToolsSupport.copiedTextPreview(text))
@@ -153,8 +153,11 @@ final class ScreenTextService: ObservableObject {
     /// The confirmation shows what was copied and offers the other
     /// line-break choice (issue #1794). Choosing it copies that text instead,
     /// shows it in place of the first, and keeps the choice for the next
-    /// capture, as the setting does; a copy made since is left alone.
-    private static func offerLineBreakChoice(copied text: String, toggled: String, removedBreaks: Bool) {
+    /// capture, as the setting does. Like the first copy, it answers only
+    /// while screen OCR is still on, no newer capture has started and
+    /// nothing was copied since.
+    private func offerLineBreakChoice(copied text: String, toggled: String, removedBreaks: Bool,
+                                      generation: Int) {
         let strings = FeatureStrings.screenText(L10n.shared.language)
         let changeCount = NSPasteboard.general.changeCount
         QuickToolHUD.showAction(
@@ -162,11 +165,14 @@ final class ScreenTextService: ObservableObject {
             message: removedBreaks ? strings.ocrCopiedWithoutBreaks : L10n.shared.s.ocrCopied,
             detail: QuickToolsSupport.copiedTextPreview(text),
             actionTitle: removedBreaks ? strings.ocrKeepBreaks : strings.ocrRemoveBreaks
-        ) {
-            guard NSPasteboard.general.changeCount == changeCount else { return }
+        ) { [weak self] in
+            guard let self, self.recognitionGeneration == generation,
+                  AppFeature.screenOCR.isAvailable,
+                  NSPasteboard.general.changeCount == changeCount else { return }
             UserDefaults.standard.set(!removedBreaks, forKey: DefaultsKey.screenOCRRemoveLineBreaks)
-            copyToPasteboard(toggled)
-            offerLineBreakChoice(copied: toggled, toggled: text, removedBreaks: !removedBreaks)
+            Self.copyToPasteboard(toggled)
+            self.offerLineBreakChoice(copied: toggled, toggled: text, removedBreaks: !removedBreaks,
+                                      generation: generation)
         }
     }
 

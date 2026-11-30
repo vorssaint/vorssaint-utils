@@ -37,12 +37,12 @@ enum ScreenTextCompletionTests {
         static let standard = Self()
         static var values: [String: Bool] = [:]
         func bool(forKey key: String) -> Bool { Self.values[key] ?? false }
+        func set(_ value: Bool, forKey key: String) { Self.values[key] = value }
     }
     struct L10n {
         static let shared = Self()
-        struct Language { let rawValue = "en-US" }
         struct Strings { let ocrCopied = "copied"; let ocrNoText = "empty" }
-        let language = Language()
+        let language = AppLanguage.enUS
         let s = Strings()
     }
     enum MediaSupport {
@@ -60,6 +60,13 @@ enum ScreenTextCompletionTests {
         static func show(icon: String, message: String, detail: String? = nil) {
             messages.append(message)
             details.append(detail)
+        }
+        /// Every confirmation that offered the other line-break choice, with
+        /// its button.
+        static var offers: [(message: String, detail: String?, action: () -> Void)] = []
+        static func showAction(icon: String, message: String, detail: String?, actionTitle: String,
+                               action: @escaping () -> Void) {
+            offers.append((message, detail, action))
         }
     }
     final class QRResultController {
@@ -85,10 +92,6 @@ enum ScreenTextCompletionTests {
             return outcomes[image] ?? .text("capture \(image)")
         }
         static func copyToPasteboard(_ value: String) { NSPasteboard.general.write(value) }
-        static var offers: [(copied: String, toggled: String, removedBreaks: Bool)] = []
-        static func offerLineBreakChoice(copied: String, toggled: String, removedBreaks: Bool) {
-            offers.append((copied, toggled, removedBreaks))
-        }
     }
 
     static func reset() {
@@ -101,12 +104,12 @@ enum ScreenTextCompletionTests {
         NSPasteboard.general.changeCount = 0
         QuickToolHUD.messages = []
         QuickToolHUD.details = []
+        QuickToolHUD.offers = []
         QRResultController.shared.readings = []
         State.outcomes = [:]
         State.requests = []
         State.scaledImages = [:]
         State.boundedImages = []
-        State.offers = []
     }
 
     static func finish() {
@@ -223,11 +226,54 @@ enum ScreenTextCompletionTests {
             let service = ScreenTextService()
             service.copyText(from: 3)
             finish()
+            let removedMessage = FeatureStrings.screenText(.enUS).ocrCopiedWithoutBreaks
             suite.expect(NSPasteboard.general.value == "copied" && QuickToolHUD.messages.isEmpty
-                         && State.offers.count == 1 && State.offers[0].copied == "copied"
-                         && State.offers[0].toggled == "other" && State.offers[0].removedBreaks == removeBreaks,
+                         && QuickToolHUD.offers.map(\.message) == [removeBreaks ? removedMessage : "copied"]
+                         && QuickToolHUD.offers.first?.detail == "copied",
                          "text with another line-break choice is copied and the choice offered, "
                          + "removeBreaks=\(removeBreaks)")
+            QuickToolHUD.offers.first?.action()
+            suite.expect(NSPasteboard.general.value == "other"
+                         && UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] == !removeBreaks
+                         && QuickToolHUD.offers.count == 2 && QuickToolHUD.offers[1].detail == "other",
+                         "the other choice copies its text, keeps the choice and offers the first back, "
+                         + "removeBreaks=\(removeBreaks)")
+            QuickToolHUD.offers[1].action()
+            suite.expect(NSPasteboard.general.value == "copied"
+                         && UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] == removeBreaks,
+                         "choosing again goes back to the first text, removeBreaks=\(removeBreaks)")
+        }
+
+        // The button outlives the capture it belongs to by a few seconds. It
+        // checks what the first copy checked, so a newer capture, OCR being
+        // turned off and a copy made since each leave the clipboard and the
+        // saved choice alone.
+        for interruption in ["newer capture", "turned off", "turned off and on", "suspended", "user copy"] {
+            reset()
+            State.outcomes[3] = .text("copied", toggled: "other")
+            State.outcomes[4] = .empty
+            let service = ScreenTextService()
+            service.copyText(from: 3)
+            finish()
+            switch interruption {
+            case "newer capture":
+                service.copyText(from: 4)
+            case "turned off":
+                AppFeature.available = false
+            case "turned off and on":
+                AppFeature.available = false
+                service.syncWithPreferences()
+                AppFeature.available = true
+            case "suspended":
+                service.suspend()
+            default:
+                NSPasteboard.general.write("newer user copy")
+            }
+            let clipboard = NSPasteboard.general.value
+            QuickToolHUD.offers.first?.action()
+            suite.expect(QuickToolHUD.offers.count == 1 && NSPasteboard.general.value == clipboard
+                         && UserDefaults.values[DefaultsKey.screenOCRRemoveLineBreaks] == true,
+                         "an old line-break button does nothing after \(interruption)")
         }
 
         reset()

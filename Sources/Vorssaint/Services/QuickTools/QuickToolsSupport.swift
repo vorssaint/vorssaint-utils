@@ -90,8 +90,6 @@ enum QuickToolsSupport {
         let y: Double
     }
 
-    /// Joins recognized lines in natural reading order: top to bottom, left
-    /// to right within the same visual row. Empty lines are dropped.
     /// What a confirmation shows of copied text: its first lines with
     /// anything in them, each trimmed, within about `rows` rows of
     /// `rowLength` characters. A line that runs past the rows left, or text
@@ -131,6 +129,8 @@ enum QuickToolsSupport {
         return (text, toggled == text ? nil : toggled)
     }
 
+    /// Joins recognized lines in natural reading order: top to bottom, left
+    /// to right within the same visual row. Empty lines are dropped.
     static func joinedRecognizedText(_ lines: [RecognizedLine],
                                      removingLineBreaks: Bool) -> String {
         let texts = lines
