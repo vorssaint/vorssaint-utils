@@ -18,6 +18,9 @@ final class NotchNotificationCardPresenter {
     private var dismissWork: DispatchWorkItem?
     private var hoverSubscription: AnyCancellable?
     private var islandSubscription: AnyCancellable?
+    private var screen: NSScreen?
+    private var menuBarHeight: CGFloat = 0
+    private var placeWork: DispatchWorkItem?
 
     private init() {}
 
@@ -25,9 +28,7 @@ final class NotchNotificationCardPresenter {
     @discardableResult
     func show(_ item: NotchSystemNotification, style: NotchNotificationStyle, on screenFrame: CGRect,
               menuBarHeight: CGFloat) -> Bool {
-        // An open island has the message in its own list, and a card would
-        // lie over the page; the island's usual handling takes it instead.
-        guard style.showsCard, !NotchService.shared.expanded else { return false }
+        guard style.showsCard else { return false }
         let screen = NSScreen.screens.first { $0.frame == screenFrame } ?? NSScreen.main
         guard let screen else { return false }
         let panel = self.panel ?? makePanel()
@@ -42,9 +43,9 @@ final class NotchNotificationCardPresenter {
         hosting?.rootView = makeView()
         hosting?.layoutSubtreeIfNeeded()
         let size = hosting?.fittingSize ?? CGSize(width: NotchNotificationCardLayout.width(for: style), height: 96)
-        let frame = NotchNotificationCardLayout.frame(for: style, size: size, screen: screen.frame,
-                                                      visible: screen.visibleFrame, menuBarHeight: menuBarHeight)
-        panel.setFrame(frame.integral, display: true)
+        self.screen = screen
+        self.menuBarHeight = menuBarHeight
+        panel.setFrame(frame(size: size, style: style, on: screen), display: true)
         if !panel.isVisible {
             model.presented = false
             panel.orderFrontRegardless()
@@ -67,6 +68,32 @@ final class NotchNotificationCardPresenter {
             panel.orderOut(nil)
             self.model.item = nil
         }
+    }
+
+    private func frame(size: CGSize, style: NotchNotificationStyle, on screen: NSScreen) -> CGRect {
+        NotchNotificationCardLayout.frame(for: style, size: size, screen: screen.frame, visible: screen.visibleFrame,
+                                          menuBarHeight: menuBarHeight,
+                                          openIsland: NotchService.shared.openIslandFrame).integral
+    }
+
+    private func placeAfterIslandMoves() {
+        placeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            // A card under the pointer stays put: moving it would take the
+            // pointer off the island, close it, and move the card back.
+            guard let self, let panel = self.panel, panel.isVisible, !self.model.hovering,
+                  let screen = self.screen else { return }
+            let target = self.frame(size: panel.frame.size, style: self.model.style, on: screen)
+            guard target != panel.frame else { return }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(target, display: true)
+            }
+        }
+        placeWork = work
+        // Long enough for the island's open spring to reach its size.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
     }
 
     private func schedule(after delay: TimeInterval) {
@@ -104,9 +131,10 @@ final class NotchNotificationCardPresenter {
         panel.contentView = hosting
         self.hosting = hosting
         self.panel = panel
-        // Opening the island takes the card away rather than covering its page.
-        islandSubscription = NotchService.shared.$expanded.removeDuplicates().sink { [weak self] expanded in
-            if expanded { self?.dismiss() }
+        // The open island would lie over the card, so the card moves below
+        // it, and back up once it closes; its size settles after the spring.
+        islandSubscription = NotchService.shared.$expanded.removeDuplicates().dropFirst().sink { [weak self] _ in
+            self?.placeAfterIslandMoves()
         }
         // Hovering holds the card; leaving gives it a short while more.
         hoverSubscription = model.$hovering.removeDuplicates().dropFirst().sink { [weak self] hovering in
@@ -117,6 +145,7 @@ final class NotchNotificationCardPresenter {
                 self.model.duration = NotchNotificationCardLayout.durationAfterHover
                 self.model.shownAt = Date()
                 self.schedule(after: NotchNotificationCardLayout.durationAfterHover)
+                self.placeAfterIslandMoves()
             }
         }
         return panel

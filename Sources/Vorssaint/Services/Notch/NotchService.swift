@@ -184,6 +184,11 @@ final class NotchService: ObservableObject {
 
     private var windowHost: NotchWindowHost?
     private var panel: NotchPanel? { windowHost?.panel }
+    /// Where the open island stands, so a notification card can hang below it.
+    var openIslandFrame: CGRect? {
+        guard expanded, let panel, panel.isVisible else { return nil }
+        return panel.frame
+    }
     private var captureControlsCancel: (() -> Void)?
     private var captureControlsSubscription: AnyCancellable?
     private var captureControlsWork: DispatchWorkItem?

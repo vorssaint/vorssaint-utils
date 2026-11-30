@@ -37,9 +37,14 @@ enum NotchNotificationCardLayout {
     /// The card's frame in screen coordinates (origin at the bottom left).
     /// Below the island it is centred under the camera; in the corner it
     /// sits under the menu bar at the trailing edge of the visible area.
+    /// An open island in the card's way pushes it down below the island.
     static func frame(for style: NotchNotificationStyle, size: CGSize, screen: CGRect,
-                      visible: CGRect, menuBarHeight: CGFloat) -> CGRect {
-        let top = visible.maxY > screen.minY && visible.maxY <= screen.maxY ? visible.maxY : screen.maxY - menuBarHeight
+                      visible: CGRect, menuBarHeight: CGFloat, openIsland: CGRect? = nil) -> CGRect {
+        var top = visible.maxY > screen.minY && visible.maxY <= screen.maxY ? visible.maxY : screen.maxY - menuBarHeight
+        if style != .corner, let island = openIsland, screen.intersects(island),
+           island.minX < screen.midX + size.width / 2, island.maxX > screen.midX - size.width / 2 {
+            top = min(top, island.minY)
+        }
         switch style {
         case .corner:
             return CGRect(x: max(visible.minX, visible.maxX - size.width - cornerInset),

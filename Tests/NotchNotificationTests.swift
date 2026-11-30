@@ -212,6 +212,18 @@ enum NotchNotificationTests {
         suite.expect(corner.maxX == visible.maxX - Layout.cornerInset && corner.maxY == visible.maxY - Layout.cornerInset
                 && visible.contains(corner),
                "the corner card sits inside the visible area at its top trailing corner")
+        let openIsland = CGRect(x: 456, y: 560, width: 600, height: 422)
+        let belowOpen = Layout.frame(for: .card, size: size, screen: screen, visible: visible, menuBarHeight: 37,
+                                     openIsland: openIsland)
+        let cornerBesideOpen = Layout.frame(for: .corner, size: size, screen: screen, visible: visible, menuBarHeight: 37,
+                                            openIsland: openIsland)
+        suite.expect(belowOpen.maxY == openIsland.minY - Layout.islandGap && !belowOpen.intersects(openIsland)
+                && abs(belowOpen.midX - screen.midX) < 0.5
+                && cornerBesideOpen.maxY == visible.maxY - Layout.cornerInset,
+               "an open island pushes the card below itself and leaves the corner card where it is")
+        let elsewhere = Layout.frame(for: .card, size: size, screen: screen, visible: visible, menuBarHeight: 37,
+                                     openIsland: CGRect(x: 1600, y: 500, width: 600, height: 400))
+        suite.expect(elsewhere == card, "an island open on another display does not move the card")
         let second = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
         let onSecond = Layout.frame(for: .card, size: size, screen: second,
                                     visible: CGRect(x: 1512, y: 0, width: 1920, height: 1055), menuBarHeight: 25)
