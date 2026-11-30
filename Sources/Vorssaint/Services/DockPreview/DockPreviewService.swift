@@ -73,6 +73,10 @@ final class DockPreviewService: ObservableObject {
     private var panel: NSPanel?
     /// The app of the currently shown panel. `nil` means no session.
     private var currentSessionPID: pid_t?
+    /// Moves on whenever a preview session starts, re-points or ends, so a
+    /// window lookup still running for an earlier session is dropped even when
+    /// the user reopened the preview for the same app in the meantime.
+    private var previewSessionGeneration = 0
     /// True once the cursor has reached the panel. Before this, the icon and
     /// corridor keep the session alive so the icon→panel hop survives; after it,
     /// only the panel keeps it alive, so returning to the Dock closes or switches
@@ -262,9 +266,11 @@ final class DockPreviewService: ObservableObject {
                          quitOnLastWindowOnly: false, appWindowIDs: [])
             return
         }
+        let generation = previewSessionGeneration
         lookUpDockPreviewAppWindowIDs(for: item.pid) { [weak self] ids in
-            // The panel can have closed, or moved to another app, during the lookup.
-            guard let self, self.isVisible,
+            // Only the session that asked may act: the preview can have closed,
+            // moved to another app, or reopened for this one during the lookup.
+            guard let self, self.isVisible, self.previewSessionGeneration == generation,
                   let current = self.windows.first(where: { $0.windowID == windowID })
             else { return }
             self.appWindowIDs = ids
@@ -793,6 +799,7 @@ final class DockPreviewService: ObservableObject {
             tearDownVisuals()
         }
 
+        previewSessionGeneration &+= 1
         currentSessionPID = hit.app.processIdentifier
         isPinned = false
         hasEnteredPanel = false
@@ -848,6 +855,7 @@ final class DockPreviewService: ObservableObject {
         selectedWindowID = nil
         currentAppName = nil
         appWindowIDs = []
+        previewSessionGeneration &+= 1
         currentSessionPID = nil
         isPinned = false
         activePanelFrame = nil
@@ -958,8 +966,9 @@ final class DockPreviewService: ObservableObject {
     private func refreshAppWindowIDs(for pid: pid_t) {
         appWindowIDs = []
         guard dockPreviewQuitsOnLastWindowOnly() else { return }
+        let generation = previewSessionGeneration
         lookUpDockPreviewAppWindowIDs(for: pid) { [weak self] ids in
-            guard let self, self.isVisible, self.currentSessionPID == pid else { return }
+            guard let self, self.isVisible, self.previewSessionGeneration == generation else { return }
             self.appWindowIDs = ids
         }
     }
@@ -1630,8 +1639,9 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         close(item, quitAppOnClose: UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitAppOnClose))
     }
 
-    /// A closed panel stops its refresh timer.
-    private var isOpen: Bool { refreshTimer?.isValid == true }
+    /// A pinned panel is one preview session; closing it moves this on, so a
+    /// window lookup still running for it is dropped.
+    private var previewSessionGeneration = 0
 
     private func close(_ item: SwitcherItem, quitAppOnClose: Bool) {
         guard windows.contains(item),
@@ -1643,9 +1653,11 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
                          quitOnLastWindowOnly: false, appWindowIDs: [])
             return
         }
+        let generation = previewSessionGeneration
         lookUpDockPreviewAppWindowIDs(for: item.pid) { [weak self] ids in
-            // The panel can have closed, or its cards changed, during the lookup.
-            guard let self, self.isOpen,
+            // Only the session that asked may act: the panel can have closed, or
+            // its cards changed, during the lookup.
+            guard let self, self.previewSessionGeneration == generation,
                   let current = self.windows.first(where: { $0.windowID == windowID })
             else { return }
             self.appWindowIDs = ids
@@ -1659,8 +1671,9 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
             appWindowIDs = []
             return
         }
+        let generation = previewSessionGeneration
         lookUpDockPreviewAppWindowIDs(for: appPID) { [weak self] ids in
-            guard let self, self.isOpen else { return }
+            guard let self, self.previewSessionGeneration == generation else { return }
             self.appWindowIDs = ids
         }
     }
@@ -1706,6 +1719,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
 
     func closePreviewPanel() {
         refreshTimer?.invalidate()
+        previewSessionGeneration &+= 1
         pendingMinimizeConfirmations.removeAll()
         previewCaptureTask?.cancel()
         previewCaptureTask = nil

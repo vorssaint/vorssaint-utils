@@ -1381,6 +1381,7 @@ enum SwitcherModelFeatureTests {
             }
         }
         DockPreviewScopeTests.run(suite)
+        DockPreviewCloseSessionTests.run(suite)
 
         // MARK: Windows whose Accessibility reads time out
 
