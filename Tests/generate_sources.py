@@ -1765,6 +1765,10 @@ def main():
           + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    private func renewNativeKeyDrain(")
               .replace("private func", "func", 1)
           + "}\n}\n")
+    # The charts and the fan card pin their axis with the app's own modifier,
+    # which lives in the theme file the unit tests do not compile.
+    write("LayoutDirection.swift", "import SwiftUI\n"
+          + "extension View { func unmirroredLayout() -> some View { environment(\\.layoutDirection, .leftToRight) } }\n")
     write("NotchNotice.swift", "import AppKit\n" + declaration(notch, "struct NotchNotice:"))
     agent_view = "Sources/Vorssaint/UI/Notch/NotchAgentsView.swift"
     write("NotchAgentLimitReading.swift", "import SwiftUI\nextension NotchAgentLimitReadingTests {\n"
