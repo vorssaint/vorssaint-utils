@@ -132,9 +132,10 @@ enum SwitcherRememberedSelectionTests {
                 Self.history.confirmSwitchSource(window, replacing: previous, for: request)
                 Tracker.shared.history = Self.history.windowHistory
             }
-            func recordObservedFocus(windowID: CGWindowID, pid: pid_t) {
+            func recordObservedFocus(windowID: CGWindowID, pid: pid_t, observedByAccessibility: Bool = true) {
                 Self.history.windowHistory = windows
-                Self.history.recordObservedFocus(windowID: windowID, pid: pid)
+                Self.history.recordObservedFocus(windowID: windowID, pid: pid,
+                                                 observedByAccessibility: observedByAccessibility)
                 Tracker.shared.history = Self.history.windowHistory
             }
             func recordDestroyedWindow(_ windowID: CGWindowID) {

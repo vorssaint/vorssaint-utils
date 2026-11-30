@@ -457,14 +457,15 @@ final class SwitcherWindowInventory {
         focusBurstGeneration &+= 1
         guard let pid = focusBurst.pid else { return }
         // A raised window can sit above the key window without taking keyboard
-        // focus, so the focus Accessibility already observed on the tracker's
-        // watcher is better evidence than the window server's order. The order
-        // remains the fallback while Accessibility has no answer.
-        let observed = WindowUseTracker.shared.frontAppFocus(for: pid).latest
-        let confirmedFocus = observed?.wasObserved == true ? observed?.windowID : nil
+        // focus, so a live Accessibility observation is better evidence than
+        // the window server's order. The order remains the fallback while
+        // Accessibility has no answer; a fallback recorded by an earlier burst
+        // is not such an observation and must not outrank this burst's order.
+        let accessibilityFocus = WindowUseTracker.shared.frontAppFocus(for: pid).accessibilityWindowID
         guard let windowID = focusBurst.resolve(frontToBack: WindowUseTracker.frontToBack().windows,
-                                                confirmedFocus: confirmedFocus) else { return }
-        WindowUseTracker.shared.recordObservedFocus(windowID: windowID, pid: pid)
+                                                confirmedFocus: accessibilityFocus) else { return }
+        WindowUseTracker.shared.recordObservedFocus(windowID: windowID, pid: pid,
+                                                    observedByAccessibility: accessibilityFocus == windowID)
     }
 
     private func discover(_ windowID: CGWindowID) {

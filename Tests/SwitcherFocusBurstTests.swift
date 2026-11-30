@@ -57,6 +57,31 @@ enum SwitcherFocusBurstTests {
             for id: CGWindowID in [41, 42] { unlisted.add(id, pid: 600) }
             suite.expect(unlisted.resolve(frontToBack: [90, 91]) == 41,
                          "with no candidate on screen the first announcement is promoted")
+
+            // Two bursts in a row: the first has to fall back to the window
+            // server's order because Accessibility has no answer, and the
+            // second puts another candidate in front while Accessibility is
+            // still silent. The recorded fallback must not win the second
+            // burst as if Accessibility had confirmed it.
+            var history = WindowFocusHistory()
+            let request = history.activate(1100)!
+            func settle(_ candidates: [CGWindowID], frontToBack: [CGWindowID]) -> CGWindowID? {
+                var burst = SwitcherFocusBurst()
+                for id in candidates { burst.add(id, pid: 1100) }
+                let confirmed = history.frontAppFocus(for: 1100).accessibilityWindowID
+                let winner = burst.resolve(frontToBack: frontToBack, confirmedFocus: confirmed)
+                if let winner {
+                    _ = history.focus(winner, for: request, observedByAccessibility: confirmed == winner)
+                }
+                return winner
+            }
+            suite.expect(settle([111, 112], frontToBack: [111, 112]) == 111,
+                         "the first burst falls back to the window server's order")
+            suite.expect(settle([111, 112], frontToBack: [112, 111]) == 112,
+                         "a recorded fallback does not win the next burst when another window is in front")
+            _ = history.focus(111, for: request)
+            suite.expect(settle([111, 112], frontToBack: [112, 111]) == 111,
+                         "a live accessibility observation still outranks the window server's order")
             var emptyOrder = SwitcherFocusBurst()
             for id: CGWindowID in [51, 52] { emptyOrder.add(id, pid: 700) }
             suite.expect(emptyOrder.resolve(frontToBack: []) == 51,
