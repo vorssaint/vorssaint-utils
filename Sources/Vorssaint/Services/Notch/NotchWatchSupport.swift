@@ -164,6 +164,47 @@ enum NotchWatchSupport {
             && NotchSupport.modules(in: defaults).contains(.watch)
     }
 
+    static func isSoundEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.notchWatchSound) as? Bool ?? true
+    }
+
+    /// A single ding is easy to miss when you are waiting on something
+    /// important; repeating uses the same budget as a finished timer.
+    static func repeatsSound(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchWatchSoundRepeat)
+    }
+
+    /// How completion should speak up. Decide before playback starts: an
+    /// open Watch page still gets one ding, but must not start a repeating
+    /// loop that would then be stopped mid-tone.
+    enum CompletionAlert: Equatable {
+        case silent
+        case once
+        case repeating
+    }
+
+    static func completionAlert(soundEnabled: Bool, repeats: Bool, pageVisible: Bool) -> CompletionAlert {
+        guard soundEnabled else { return .silent }
+        if repeats && !pageVisible { return .repeating }
+        return .once
+    }
+
+    /// An already-running repeating alert should silence when either sound
+    /// preference turns off, instead of ringing out its five-minute budget.
+    static func shouldStopActiveAlert(soundEnabled: Bool, repeats: Bool) -> Bool {
+        !soundEnabled || !repeats
+    }
+
+    /// The alert sound the stored preference resolves to. A name from
+    /// another Mac, or one this macOS no longer ships, falls back so the
+    /// toggle cannot stay on while playback is silent.
+    static func resolvedSoundName(in defaults: UserDefaults = .standard) -> String {
+        TextSnippetSupport.resolvedSoundName(
+            stored: defaults.string(forKey: DefaultsKey.notchWatchSoundName),
+            fallback: Defaults.defaultNotchWatchSoundName)
+            ?? Defaults.defaultNotchWatchSoundName
+    }
+
     /// For comparing and finding words: no case, accents or extra spaces.
     static func normalized(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
