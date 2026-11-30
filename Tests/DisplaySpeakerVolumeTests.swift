@@ -1071,6 +1071,44 @@ enum DisplaySpeakerVolumeTests {
                      && BrightnessSupport.systemRouteRecheckDelay(attempt: 0) == nil
                      && BrightnessSupport.systemRouteRecheckDelay(attempt: 4) == nil,
                      "a display the system stopped answering for is asked about again three times, then left to its own control")
+        // What the service carries from one scan to the next. A scan that goes
+        // quiet for a display records its attempt after the counters were
+        // reset for a changed display set, not before: resetting afterwards
+        // erased the attempt the same scan had just recorded.
+        var carried: [UInt32: Int] = [:]
+        func quietScan(_ display: UInt32, topologyChanged: Bool,
+                       publishedAsSystem: Bool) -> TimeInterval? {
+            var scan = BrightnessSupport.SystemRouteRechecks(carrying: carried,
+                                                             topologyChanged: topologyChanged)
+            let delay = scan.silent(display, answeredBefore: publishedAsSystem)
+            carried = scan.attempts
+            return delay
+        }
+        // The wake that brings the monitor back also changes the display set.
+        // The scan that sees both asks again after 2 seconds and publishes the
+        // monitor's own control, so the scans after it can no longer tell that
+        // the system once answered for this display.
+        let wakeScans = [
+            quietScan(7, topologyChanged: true, publishedAsSystem: true),
+            quietScan(7, topologyChanged: false, publishedAsSystem: false),
+            quietScan(7, topologyChanged: false, publishedAsSystem: false),
+            quietScan(7, topologyChanged: false, publishedAsSystem: false),
+        ]
+        suite.expect(wakeScans == [2, 5, 15, nil],
+                     "a wake that also changes the display set still asks the system again after 2, 5 and 15 seconds")
+        carried = [7: 2]
+        suite.expect(quietScan(7, topologyChanged: true, publishedAsSystem: true) == 2
+                     && carried == [7: 1],
+                     "a changed display set restarts the count instead of carrying an old one")
+        carried = [:]
+        suite.expect(quietScan(9, topologyChanged: true, publishedAsSystem: false) == nil
+                     && carried.isEmpty,
+                     "a display the system never answered for is not asked about again")
+        var answered = BrightnessSupport.SystemRouteRechecks(carrying: [7: 2], topologyChanged: false)
+        answered.answered(7)
+        suite.expect(answered.attempts.isEmpty
+                     && answered.silent(7, answeredBefore: false) == nil,
+                     "once the system answers again the count is cleared and the display is left alone")
         suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, probesAudio: true, repliedThisSession: true) == 2
                      && BrightnessSupport.ddcRetryDelay(attempt: 2, probesAudio: true, repliedThisSession: true) == 5
                      && BrightnessSupport.ddcRetryDelay(attempt: 3, probesAudio: true, repliedThisSession: true) == 15,

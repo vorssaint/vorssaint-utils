@@ -2247,6 +2247,10 @@ final class BrightnessService: ObservableObject {
         var externalNames: [(id: UInt32, name: String)] = []
         var virtualIDs = Set<CGDirectDisplayID>()
         var systemRecheckDelay: TimeInterval?
+        // What the system did for each display, folded into the recheck
+        // counters after the loop, once a changed display set has reset them.
+        var systemAnswered: [CGDirectDisplayID] = []
+        var systemSilent: [(id: CGDirectDisplayID, answeredBefore: Bool)] = []
 
         for id in onlineIDs {
             let info = Self.displayInfoDictionary(id)
@@ -2305,7 +2309,7 @@ final class BrightnessService: ObservableObject {
                                                brightness: trusted, readable: !asleep))
                 newRoutes[id] = Route(method: .system, service: nil, maximum: 100,
                                       chipAddress: BrightnessSupport.chipAddress)
-                systemRouteRechecks[id] = nil
+                systemAnswered.append(id)
                 if !asleep {
                     stateLock.lock()
                     levelKnownAt[id] = Date()
@@ -2315,16 +2319,11 @@ final class BrightnessService: ObservableObject {
             }
             guard let externalIdentity else { continue }
             // A display the system answered for and now does not: ask again a
-            // few times before settling for the monitor's own control.
-            if previousDisplays.contains(where: { $0.id == id && $0.method == .system })
-                || systemRouteRechecks[id] != nil {
-                let attempt = (systemRouteRechecks[id] ?? 0) + 1
-                if let delay = BrightnessSupport.systemRouteRecheckDelay(attempt: attempt) {
-                    systemRouteRechecks[id] = attempt
-                    systemRecheckDelay = min(systemRecheckDelay ?? delay, delay)
-                    Self.log.log("system brightness silent for display \(id); asking again in \(delay)s")
-                }
-            }
+            // few times before settling for the monitor's own control. Counted
+            // after the loop.
+            systemSilent.append((id, previousDisplays.contains(where: {
+                $0.id == id && $0.method == .system
+            })))
             ddcCandidates.append((built.count, externalIdentity))
             // Placeholder; the DDC pass below fills brightness and route.
             built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: false,
@@ -2352,7 +2351,6 @@ final class BrightnessService: ObservableObject {
                 recheckedWriteOnlyPaths = []
                 ddcRetryAttempts = [:]
                 serviceDiscoveryRetries = .init()
-                systemRouteRechecks = [:]
             }
             // The power control only becomes safe when it sees the new active
             // set. Brightness routes remain untouched until probing finishes.
@@ -2361,6 +2359,19 @@ final class BrightnessService: ObservableObject {
                                      fingerprints: fingerprints)
         }
         stateLock.unlock()
+
+        // Reset first, record second: a wake that also changes the display set
+        // used to erase the attempt this same scan had just recorded, so only
+        // the first of the three asks ever happened.
+        var rechecks = BrightnessSupport.SystemRouteRechecks(
+            carrying: systemRouteRechecks, topologyChanged: discoveryIsCurrent && topologyChanged)
+        for id in systemAnswered { rechecks.answered(id) }
+        for quiet in systemSilent {
+            guard let delay = rechecks.silent(quiet.id, answeredBefore: quiet.answeredBefore) else { continue }
+            systemRecheckDelay = min(systemRecheckDelay ?? delay, delay)
+            Self.log.log("system brightness silent for display \(quiet.id); asking again in \(delay)s")
+        }
+        systemRouteRechecks = rechecks.attempts
         for (id, display) in disabledSnapshots where !seenTopology.contains(id) {
             built.append(display)
         }

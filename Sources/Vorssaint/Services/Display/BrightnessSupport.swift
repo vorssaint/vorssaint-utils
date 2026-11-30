@@ -320,6 +320,36 @@ enum BrightnessSupport {
         return ddcRetryDelays[attempt - 1]
     }
 
+    /// The times the system was asked again for each display it stopped
+    /// answering for. A scan starts from the counters of the one before it, or
+    /// from nothing when the display set changed (a wake can do both), and
+    /// only then records its own attempts: resetting afterwards erased the
+    /// attempt the same scan had just recorded. Once a scan falls back, the
+    /// display is published as the monitor's own control, so from then on the
+    /// counter is all that marks it as a display the system answered for.
+    struct SystemRouteRechecks {
+        private(set) var attempts: [UInt32: Int]
+
+        init(carrying previous: [UInt32: Int], topologyChanged: Bool) {
+            attempts = topologyChanged ? [:] : previous
+        }
+
+        /// The system answers for the display again: nothing is left to ask.
+        mutating func answered(_ display: UInt32) { attempts[display] = nil }
+
+        /// The system did not answer. `answeredBefore` is whether the display
+        /// was published as the system's own route going into this scan.
+        /// Returns how long to wait before asking again, or nil once the three
+        /// attempts are spent and for a display the system never answered for.
+        mutating func silent(_ display: UInt32, answeredBefore: Bool) -> TimeInterval? {
+            guard answeredBefore || attempts[display] != nil else { return nil }
+            let attempt = (attempts[display] ?? 0) + 1
+            guard let delay = systemRouteRecheckDelay(attempt: attempt) else { return nil }
+            attempts[display] = attempt
+            return delay
+        }
+    }
+
     static let volumeKeyRescanInterval: TimeInterval = 10
 
     /// Whether a volume key that no monitor claimed rescans the displays: only
