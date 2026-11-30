@@ -126,6 +126,11 @@ struct NotchNotificationSettings: View {
                             .buttonStyle(.borderedProminent)
                             Text(focus.note).font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Label {
+                                Text(focus.peopleNote).font(.caption).fixedSize(horizontal: false, vertical: true)
+                            } icon: {
+                                Image(systemName: "person.2.slash").foregroundStyle(.orange)
+                            }
                         }
                     }
                 }

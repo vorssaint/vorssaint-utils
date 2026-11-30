@@ -59,6 +59,7 @@ final class NotchNotificationCardPresenter {
 
     func dismiss() {
         dismissWork?.cancel(); dismissWork = nil
+        placeWork?.cancel(); placeWork = nil
         guard let panel, panel.isVisible else { return }
         model.presented = false
         let shown = model.item?.id
@@ -76,24 +77,22 @@ final class NotchNotificationCardPresenter {
                                           openIsland: NotchService.shared.openIslandFrame).integral
     }
 
+    /// The island grows and shrinks with a spring, and a card chasing it
+    /// read as a jump. It fades out at once instead and comes back in its
+    /// new place once the island has settled.
     private func placeAfterIslandMoves() {
         placeWork?.cancel()
+        guard let panel, panel.isVisible, !model.hovering, model.item != nil else { return }
+        model.presented = false
         let work = DispatchWorkItem { [weak self] in
-            // A card under the pointer stays put: moving it would take the
-            // pointer off the island, close it, and move the card back.
-            guard let self, let panel = self.panel, panel.isVisible, !self.model.hovering,
-                  let screen = self.screen else { return }
-            let target = self.frame(size: panel.frame.size, style: self.model.style, on: screen)
-            guard target != panel.frame else { return }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().setFrame(target, display: true)
-            }
+            guard let self, let panel = self.panel, panel.isVisible, let screen = self.screen,
+                  self.model.item != nil else { return }
+            panel.setFrame(self.frame(size: panel.frame.size, style: self.model.style, on: screen), display: true)
+            self.model.presented = true
         }
         placeWork = work
         // Long enough for the island's open spring to reach its size.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.42, execute: work)
     }
 
     private func schedule(after delay: TimeInterval) {
