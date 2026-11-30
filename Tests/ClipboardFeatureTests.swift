@@ -662,6 +662,35 @@ enum ClipboardFeatureTests {
                 && previewQueue.finish(previewLinks[0]) == [previewLinks[4]]
                 && previewQueue.finish(previewLinks[2]).isEmpty && previewQueue.waiting.isEmpty,
                "each finished fetch starts the next waiting link")
+        // Turning previews off resets the queue: answers to fetches from
+        // before count for nothing, and links can be asked for afresh.
+        var resetQueue = ClipboardLinkPreviewQueue(capacity: 1)
+        _ = resetQueue.admit(previewLinks[0])
+        _ = resetQueue.admit(previewLinks[1])
+        let before = resetQueue.generation
+        suite.expect(resetQueue.accepts(previewLinks[0], from: before)
+                && !resetQueue.accepts(previewLinks[1], from: before),
+               "only a running fetch's answer counts")
+        resetQueue.reset()
+        suite.expect(!resetQueue.accepts(previewLinks[0], from: before)
+                && resetQueue.running.isEmpty && resetQueue.waiting.isEmpty,
+               "an answer to a fetch from before previews were turned off is late and dropped")
+        suite.expect(resetQueue.admit(previewLinks[0]) && resetQueue.accepts(previewLinks[0], from: resetQueue.generation)
+                && !resetQueue.accepts(previewLinks[0], from: before),
+               "a link asked for again after a reset starts a new fetch, which a late answer cannot finish")
+        // A preview's files go once no entry in the history holds its link.
+        let keptLink = previewLinks[0], goneLink = previewLinks[1]
+        let previewFiles = [keptLink, goneLink].flatMap { link in
+            ["txt", "png"].map {
+                URL(fileURLWithPath: "/previews").appendingPathComponent(ClipboardLinkPreviewFiles.key(for: link))
+                    .appendingPathExtension($0)
+            }
+        }
+        suite.expect(ClipboardLinkPreviewFiles.stale(previewFiles, keeping: [keptLink])
+                        == Array(previewFiles.suffix(2))
+                && ClipboardLinkPreviewFiles.stale(previewFiles, keeping: []) == previewFiles
+                && !ClipboardLinkPreviewFiles.key(for: keptLink).contains("example"),
+               "the title and picture of a link no entry holds are swept, and file names never show the address")
         // The header takes an icon's vivid color, never its gray or white,
         // and stays dark enough for white text.
         func pixels(_ rgba: [(UInt8, UInt8, UInt8, UInt8)]) -> [UInt8] {
@@ -1994,6 +2023,14 @@ enum ClipboardFeatureTests {
         let historySource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
             encoding: .utf8)) ?? ""
+        let previewStoreSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/Clipboard/ClipboardLinkPreviewStore.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(historySource.contains("ClipboardLinkPreviewStore.cleanup(keepingLinksOf: self.entries)")
+                     && historySource.contains("ClipboardLinkPreviewStore.cleanup(keepingLinksOf: entries)")
+                     && previewStoreSource.contains("guard queue.accepts(url, from: generation) else { return }")
+                     && previewStoreSource.contains("providers.values.forEach { $0.cancel() }"),
+               "previews are swept after every save and at launch, and turning them off cancels the fetches")
         let hideBody = historySource.components(separatedBy: "    func hideHistoryWindow() {").dropFirst().first?
             .components(separatedBy: "\n    }\n").first ?? ""
         suite.expect(hideBody.contains("panel.endSheet(sheet)")

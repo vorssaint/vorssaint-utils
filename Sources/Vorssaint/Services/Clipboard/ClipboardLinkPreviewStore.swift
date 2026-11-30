@@ -2,13 +2,13 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
-import CryptoKit
 import LinkPresentation
 
 /// The title and picture of a copied web page, for its card on the shelf.
 /// Off unless the user turns it on: the page is
 /// fetched from the web when a card that shows it is on screen. A result is
-/// kept on disk, so a link is fetched once.
+/// kept on disk while a history entry still holds the link, so a link is
+/// fetched once.
 @MainActor
 final class ClipboardLinkPreviewStore: ObservableObject {
     static let shared = ClipboardLinkPreviewStore()
@@ -20,6 +20,8 @@ final class ClipboardLinkPreviewStore: ObservableObject {
 
     @Published private(set) var previews: [URL: Preview] = [:]
     private var queue = ClipboardLinkPreviewQueue(capacity: ClipboardLinkPreviewStore.concurrentFetches)
+    /// The fetches under way, kept so turning previews off can cancel them.
+    private var providers: [URL: LPMetadataProvider] = [:]
     /// A page that gave nothing is not asked again until the next launch.
     private var failed: Set<URL> = []
     private static let concurrentFetches = 3
@@ -45,23 +47,39 @@ final class ClipboardLinkPreviewStore: ObservableObject {
     private func fetch(_ url: URL) {
         let provider = LPMetadataProvider()
         provider.timeout = 12
+        providers[url] = provider
+        let generation = queue.generation
         // The store lives as long as the app, so the answer goes to it by name.
         provider.startFetchingMetadata(for: url) { metadata, _ in
             let title = metadata?.title
             guard let imageProvider = metadata?.imageProvider ?? metadata?.iconProvider else {
-                Task { @MainActor in ClipboardLinkPreviewStore.shared.finish(url, title: title, image: nil) }
+                Task { @MainActor in
+                    ClipboardLinkPreviewStore.shared.finish(url, title: title, image: nil, generation: generation)
+                }
                 return
             }
             imageProvider.loadObject(ofClass: NSImage.self) { object, _ in
                 let image = (object as? NSImage).flatMap(Self.downscaled)
-                Task { @MainActor in ClipboardLinkPreviewStore.shared.finish(url, title: title, image: image) }
+                Task { @MainActor in
+                    ClipboardLinkPreviewStore.shared.finish(url, title: title, image: image, generation: generation)
+                }
             }
         }
     }
 
-    private func finish(_ url: URL, title: String?, image: NSImage?) {
+    private func finish(_ url: URL, title: String?, image: NSImage?, generation: Int) {
+        // An answer to a fetch from before previews were turned off is late:
+        // it keeps nothing, in memory or on disk.
+        guard queue.accepts(url, from: generation) else { return }
+        providers[url] = nil
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.clipboardLinkPreviews) else {
+            removeAll()
+            return
+        }
         // The next waiting link takes the place whatever this one gave.
         defer { queue.finish(url).forEach(fetch) }
+        // A link whose last entry left the history meanwhile keeps nothing.
+        guard ClipboardHistoryService.shared.entries.contains(where: { $0.linkURL == url }) else { return }
         let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (cleanTitle?.isEmpty == false) || image != nil else {
             failed.insert(url)
@@ -74,12 +92,34 @@ final class ClipboardLinkPreviewStore: ObservableObject {
 
     // MARK: - Disk
 
-    private static var directory: URL? {
+    nonisolated private static var directory: URL? {
         PrivateFileStore.containerURL?.appendingPathComponent("ClipboardLinkPreviews", isDirectory: true)
     }
 
-    private static func key(for url: URL) -> String {
-        SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+    nonisolated private static func key(for url: URL) -> String {
+        ClipboardLinkPreviewFiles.key(for: url)
+    }
+
+    /// Removes the titles and pictures no history entry links to any more,
+    /// once the last entry with the link is deleted, expires or is cleared,
+    /// so a page's content never outlives the copy it came with. Runs after
+    /// every save of the history and at launch.
+    nonisolated static func cleanup(keepingLinksOf entries: [ClipboardHistoryEntry]) {
+        guard let directory, FileManager.default.fileExists(atPath: directory.path) else { return }
+        let links = Set(entries.compactMap(\.linkURL))
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory,
+                                                                  includingPropertiesForKeys: nil)) ?? []
+        for file in ClipboardLinkPreviewFiles.stale(files, keeping: links) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        Task { @MainActor in shared.forget(keeping: links) }
+    }
+
+    private func forget(keeping links: Set<URL>) {
+        if previews.keys.contains(where: { !links.contains($0) }) {
+            previews = previews.filter { links.contains($0.key) }
+        }
+        failed.formIntersection(links)
     }
 
     private static func readStored(_ url: URL) -> Preview? {
@@ -113,11 +153,14 @@ final class ClipboardLinkPreviewStore: ObservableObject {
         return scaled
     }
 
-    /// Turning the setting off forgets what was fetched.
+    /// Turning the setting off forgets what was fetched and cancels what is
+    /// still loading; an answer that comes anyway is late and dropped.
     func removeAll() {
+        providers.values.forEach { $0.cancel() }
+        providers = [:]
+        queue.reset()
         previews = [:]
         failed = []
-        queue.dropWaiting()
         if let directory = Self.directory { try? FileManager.default.removeItem(at: directory) }
     }
 }
