@@ -1569,7 +1569,9 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            guard !app.isTerminated else {
+            guard !app.isTerminated,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+            else {
                 NSSound.beep()
                 return
             }
