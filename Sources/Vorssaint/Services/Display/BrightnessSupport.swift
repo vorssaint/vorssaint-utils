@@ -594,11 +594,58 @@ enum BrightnessSupport {
         return BrightnessKeyEvent(delta: delta, isKeyDown: state == 10, isRepeat: (raw & 0x1) != 0)
     }
 
-    static func isKeyboardLightPress(subtype: Int, data1: Int) -> Bool {
-        guard subtype == 8 else { return false }
+    /// A native keyboard light key, its press or its release.
+    struct KeyboardLightKey: Equatable {
+        /// The system's illumination up, down and on/off key codes.
+        enum Action: Int { case up = 21, down = 22, toggle = 23 }
+        let action: Action
+        let isKeyDown: Bool
+        var isRepeat = false
+    }
+
+    static func keyboardLightKey(subtype: Int, data1: Int) -> KeyboardLightKey? {
+        guard subtype == 8 else { return nil }
         let raw = UInt32(truncatingIfNeeded: data1)
-        // Native illumination up, down and toggle. Key-up is always left alone.
-        return (21...23).contains((raw >> 16) & 0xFFFF) && ((raw >> 8) & 0xFF) == 10
+        let state = (raw >> 8) & 0xFF
+        guard state == 10 || state == 11,
+              let action = KeyboardLightKey.Action(rawValue: Int((raw >> 16) & 0xFFFF)) else { return nil }
+        return KeyboardLightKey(action: action, isKeyDown: state == 10, isRepeat: raw & 0x1 != 0)
+    }
+
+    /// Who answers a keyboard light key: decided at its first press and kept
+    /// through its repeats and its release, so a held key never changes hands
+    /// when the modifiers or the island change meanwhile.
+    struct KeyboardLightKeyOwnership {
+        private var answered = Set<KeyboardLightKey.Action>()
+
+        /// True when this app answers the key. `firstPress` decides, and is
+        /// asked only for a key's first press.
+        mutating func answers(_ key: KeyboardLightKey, firstPress: () -> Bool) -> Bool {
+            guard key.isKeyDown else { return answered.remove(key.action) != nil }
+            if key.isRepeat { return answered.contains(key.action) }
+            answered.remove(key.action)
+            guard firstPress() else { return false }
+            answered.insert(key.action)
+            return true
+        }
+    }
+
+    /// The island stands in for the system's keyboard light overlay, as it
+    /// does for brightness, while it shows that notice. Only a plain press:
+    /// a modified one (Option-Shift's finer steps, the shortcut to the
+    /// keyboard settings) stays with the system.
+    static func islandAnswersKeyboardLightKey(islandRoutes: Bool, islandShowsNotices: Bool, plain: Bool) -> Bool {
+        islandRoutes && islandShowsNotices && plain
+    }
+
+    /// The level a key leaves the light at: a step, or the on/off key
+    /// bringing back the last level the light had.
+    static func keyboardLightLevel(after action: KeyboardLightKey.Action, current: Float, lastNonzero: Float?) -> Float {
+        switch action {
+        case .up: return steppedKeyboardLightLevel(current: current, direction: 1)
+        case .down: return steppedKeyboardLightLevel(current: current, direction: -1)
+        case .toggle: return current > 0 ? 0 : keyboardLightOnLevel(lastNonzero: lastNonzero)
+        }
     }
 
     /// Keyboards other than the built-in one do not send brightness as a

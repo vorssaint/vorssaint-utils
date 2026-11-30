@@ -181,6 +181,10 @@ final class BrightnessService: ObservableObject {
     /// Directions whose media-key down was actually consumed. Modifier
     /// eligibility alone cannot pair events across route or visibility changes.
     private var swallowedMediaKeys = Set<Bool>()
+    private var keyboardLightKeyOwnership = BrightnessSupport.KeyboardLightKeyOwnership()
+    /// Set when a key press the island took could not be written: later presses go back to the
+    /// system until any keyboard light write succeeds again.
+    private var keyboardLightKeysFailed = false
     /// Second tap for keyboards that send brightness as an ordinary key
     /// press instead of a media key. Every keystroke in the session passes
     /// through it, so it runs on its own thread: the window server waits for
@@ -428,6 +432,7 @@ final class BrightnessService: ObservableObject {
             refreshKeyboardLight()
             return
         }
+        keyboardLightKeysFailed = false
         keyboardLightLevel = target
         keyboardLightEnabled = target > 0
         showKeyboardLightNotice(target)
@@ -464,6 +469,7 @@ final class BrightnessService: ObservableObject {
             refreshKeyboardLight()
             return
         }
+        keyboardLightKeysFailed = false
         showKeyboardLightNotice(target)
     }
 
@@ -511,21 +517,65 @@ final class BrightnessService: ObservableObject {
     func stepKeyboardLight(direction: Int) {
         guard AppFeature.brightness.isAvailable,
               UserDefaults.standard.bool(forKey: DefaultsKey.keyboardBrightnessShortcutsEnabled),
-              direction != 0,
-              let keyboardLightBridge,
-              let current = keyboardLightLevel(using: keyboardLightBridge)
+              direction != 0
         else { return }
+        applyKeyboardLightKey(direction < 0 ? .down : .up)
+    }
+
+    /// One step or the on/off key, read at the press. False when the light
+    /// cannot be read or set, so a key press goes on to the system.
+    /// `readsBack` shows the level the light reports a moment later instead
+    /// of the one asked for, as for a press left to the system: a setter can
+    /// answer yes and leave the light where it was.
+    @discardableResult
+    private func applyKeyboardLightKey(_ action: BrightnessSupport.KeyboardLightKey.Action, readsBack: Bool = false) -> Bool {
+        guard let keyboardLightBridge, let current = keyboardLightLevel(using: keyboardLightBridge) else { return false }
         finishKeyboardLightDrag()
-        let target = BrightnessSupport.steppedKeyboardLightLevel(
-            current: current, direction: direction)
+        if current > 0 { lastKeyboardLightLevel = current }
+        let target = BrightnessSupport.keyboardLightLevel(after: action, current: current, lastNonzero: lastKeyboardLightLevel)
         guard keyboardLightBridge.setBrightness(target) else {
+            if readsBack { keyboardLightKeysFailed = true }
             refreshKeyboardLight()
-            return
+            return false
         }
+        keyboardLightKeysFailed = false
         keyboardLightLevel = target
-        if target > 0 { lastKeyboardLightLevel = target }
         keyboardLightEnabled = target > 0
+        // A level read back settles the remembered one itself.
+        if readsBack { scheduleKeyboardLightNotice(); return true }
+        if target > 0 { lastKeyboardLightLevel = target }
         showKeyboardLightNotice(target)
+        return true
+    }
+
+    /// While the island shows keyboard light notices, a plain key press is
+    /// answered here through the same setter as the sliders, so the system
+    /// draws no overlay of its own beside the island's. Any other press
+    /// stays with the system, and the island follows the level it sets.
+    private func answersKeyboardLightKey(_ key: BrightnessSupport.KeyboardLightKey,
+                                         modifiers: NSEvent.ModifierFlags) -> Bool {
+        let answered = keyboardLightKeyOwnership.answers(key) {
+            let island = NotchService.shared
+            let plain = modifiers.isDisjoint(with: [.command, .control, .option, .shift])
+            // The command bar, capture controls and a file drag's hint draw no level notice.
+            let showsNotice = island.showsSystemFeedback && !island.showingCommandBar && island.captureControls == nil
+                && !island.dragPlaceholder
+            // Only a light this app has read before: the tap makes no hardware call.
+            return keyboardLightBridge != nil && keyboardLightEnabled != nil && !keyboardLightKeysFailed
+                && SessionActivity.shared.isActive
+                && BrightnessSupport.islandAnswersKeyboardLightKey(islandRoutes: NotchSupport.routes(.keyboardLight),
+                                                                   islandShowsNotices: showsNotice, plain: plain)
+        }
+        // The tap only decides; the light is read and set after it has
+        // answered, so a slow keyboard never holds up the shared key tap.
+        if answered, key.isKeyDown {
+            DispatchQueue.main.async { [weak self] in self?.applyKeyboardLightKey(key.action, readsBack: true) }
+        }
+        guard !answered, key.isKeyDown else { return answered }
+        if modifiers.isDisjoint(with: [.command, .control]), !modifiers.contains(.option) || modifiers.contains(.shift) {
+            scheduleKeyboardLightNotice()
+        }
+        return false
     }
 
     private func showKeyboardLightNotice(_ level: Float) {
@@ -534,8 +584,9 @@ final class BrightnessService: ObservableObject {
         NotchService.shared.showKeyboardLight(Double(level))
     }
 
-    /// Observe native keys without consuming them. A bounded, coalesced read
-    /// follows the system's own adjustment and never predicts a percentage.
+    /// A press left to the system is observed without consuming it. A
+    /// bounded, coalesced read follows the system's own adjustment and never
+    /// predicts a percentage.
     private func scheduleKeyboardLightNotice() {
         guard keyboardNoticeWork == nil, NotchSupport.routes(.keyboardLight),
               SessionActivity.shared.isActive, keyboardLightBridge != nil else { return }
@@ -1398,6 +1449,8 @@ final class BrightnessService: ObservableObject {
         keyTapSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        // The tap answers keyboard light keys only for a light already read.
+        refreshKeyboardLight()
     }
 
     private func removeKeyTap() {
@@ -1411,6 +1464,7 @@ final class BrightnessService: ObservableObject {
         keyTap = nil
         keyOwnership = BrightnessSupport.BrightnessKeyOwnership()
         swallowedMediaKeys.removeAll()
+        keyboardLightKeyOwnership = BrightnessSupport.KeyboardLightKeyOwnership()
     }
 
     // MARK: - Brightness keys on other keyboards
@@ -1807,13 +1861,8 @@ final class BrightnessService: ObservableObject {
         }
         guard type.rawValue == CleaningSystemKeyEvent.systemDefinedEventTypeRawValue,
               let nsEvent = NSEvent(cgEvent: event) else { return Unmanaged.passUnretained(event) }
-        if BrightnessSupport.isKeyboardLightPress(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1) {
-            let modifiers = nsEvent.modifierFlags
-            if modifiers.intersection([.command, .control]).isEmpty,
-               !modifiers.contains(.option) || modifiers.contains(.shift) {
-                scheduleKeyboardLightNotice()
-            }
-            return Unmanaged.passUnretained(event)
+        if let key = BrightnessSupport.keyboardLightKey(subtype: Int(nsEvent.subtype.rawValue), data1: nsEvent.data1) {
+            return answersKeyboardLightKey(key, modifiers: nsEvent.modifierFlags) ? nil : Unmanaged.passUnretained(event)
         }
         // The quarter steps this app sends on below belong to the system.
         guard event.getIntegerValueField(.eventSourceUserData) != BrightnessSupport.systemQuarterStepMarker else {
