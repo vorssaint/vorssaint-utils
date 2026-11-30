@@ -57,7 +57,12 @@ enum ClaudeHookSetup {
     }
 
     static func command(script: URL, action: String) -> String {
-        "'\(script.path.replacingOccurrences(of: "'", with: "'\\''"))' \(action) \(marker)"
+        "\(quoted(script)) \(action) \(marker)"
+    }
+
+    /// The script's path as a single-quoted shell word.
+    static func quoted(_ script: URL) -> String {
+        "'\(script.path.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 
     // MARK: Settings, as JSON objects
@@ -181,6 +186,44 @@ enum ClaudeHookSetup {
         }
     }
 
+    /// Brings an installed script up to date after Vorssaint updates, so a
+    /// hook set up by an older version keeps working without pressing Set up
+    /// again. Only the script is rewritten, and only when the profile's
+    /// settings still run it; settings.json is never touched. True when it
+    /// rewrote the script.
+    @discardableResult
+    static func refreshScript(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                              profile: ClaudeAccountProfile = .selected()) -> Bool {
+        let script = scriptURL(home: home, profile: profile)
+        guard let values = try? script.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              (try? String(contentsOf: script, encoding: .utf8)) != scriptSource,
+              profile.isAvailable(home: home),
+              let settings = readSettings(at: settingsURL(home: home, profile: profile)),
+              runs(settings, script: script) else { return false }
+        do {
+            try scriptSource.write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Whether any of Vorssaint's entries in the settings runs this script.
+    static func runs(_ settings: [String: Any], script: URL) -> Bool {
+        let prefix = quoted(script) + " "
+        let hooks = settings["hooks"] as? [String: Any] ?? [:]
+        return hooks.values.contains { value in
+            (value as? [Any] ?? []).contains { group in
+                ((group as? [String: Any])?["hooks"] as? [Any] ?? []).contains { hook in
+                    guard isOurs(hook), let text = (hook as? [String: Any])?["command"] as? String else { return false }
+                    return text.hasPrefix(prefix)
+                }
+            }
+        }
+    }
+
     static func disconnect(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                            profile: ClaudeAccountProfile = .selected()) throws {
         let url = settingsURL(home: home, profile: profile)
@@ -247,6 +290,9 @@ enum ClaudeHookSetup {
         rm -f "$DIR/$SESSION".*.json
         ;;
       done)
+        # Most tools finish with nothing waiting: stop before any other work.
+        for waiting in "$DIR/$SESSION".*.json; do [ -e "$waiting" ] && break; done
+        [ -e "$waiting" ] || exit 0
         # A tool finishing ends only its own wait: others may run alongside.
         ID=$(field tool_use_id)
         [ -n "$ID" ] && rm -f "$DIR/$SESSION.$(by_id "$ID").json"
