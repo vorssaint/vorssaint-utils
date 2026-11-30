@@ -7,6 +7,7 @@ enum AgentInputContract {
     static func run(_ suite: TestSuite) {
         let session = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0"
         let since = 1_794_612_600.0
+        let call = "0123456789abcdef0123456789abcdef"
         func file(_ json: [String: Any]) -> Data {
             (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
         }
@@ -15,23 +16,30 @@ enum AgentInputContract {
                              "since": since])
 
         // Reading what the hook writes
-        let parsed = AgentInputSupport.parse(question, fileName: "\(session).json")
+        let parsed = AgentInputSupport.parse(question, fileName: "\(session).\(call).json")
         suite.expect(parsed?.session == session && parsed?.reason == .question
                         && parsed?.project == "Vorssaint" && parsed?.app == "com.anthropic.claudefordesktop"
                         && parsed?.since == Date(timeIntervalSince1970: since),
                      "a hook file becomes a waiting session with its reason, project, app and start")
         let permission = file(["reason": "permission", "tool": "Bash", "cwd": "", "app": "", "since": since])
-        let permissionRequest = AgentInputSupport.parse(permission, fileName: "\(session).json")
+        let permissionRequest = AgentInputSupport.parse(permission, fileName: "\(session).\(call).json")
         suite.expect(permissionRequest?.reason == .permission && permissionRequest?.app == nil
                         && permissionRequest?.project == "",
                      "a permission wait reads as one, and an empty app or folder is left out")
         suite.expect(AgentInputSupport.parse(question, fileName: "not-a-session.json") == nil
                         && AgentInputSupport.parse(question, fileName: "\(session).tmp") == nil
-                        && AgentInputSupport.parse(Data("{".utf8), fileName: "\(session).json") == nil
+                        && AgentInputSupport.parse(Data("{".utf8), fileName: "\(session).\(call).json") == nil
                         && AgentInputSupport.parse(file(["reason": "lunch", "since": since]),
-                                                   fileName: "\(session).json") == nil
-                        && AgentInputSupport.parse(file(["reason": "question"]), fileName: "\(session).json") == nil,
+                                                   fileName: "\(session).\(call).json") == nil
+                        && AgentInputSupport.parse(file(["reason": "question"]), fileName: "\(session).\(call).json") == nil,
                      "names that are not session ids, half-written files and unknown reasons are ignored")
+        suite.expect(AgentInputSupport.session(ofFile: "\(session).\(call).json") == session
+                        && AgentInputSupport.session(ofFile: "\(session).notice.json") == session
+                        && AgentInputSupport.session(ofFile: "\(session).json") == nil
+                        && AgentInputSupport.session(ofFile: "\(session).../x.json") == nil
+                        && AgentInputSupport.session(ofFile: "\(session).ABC.json") == nil
+                        && AgentInputSupport.session(ofFile: ".\(session).\(call).tmp") == nil,
+                     "a wait file is named after its session and one call")
 
         // Matching a live turn, ageing out and announcing
         suite.expect(AgentInputSupport.sessionID(forLog: "/Users/me/.claude/projects/x/\(session).jsonl") == session,
@@ -53,25 +61,40 @@ enum AgentInputContract {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let old = "11111111-2222-3333-4444-555555555555"
-        try? question.write(to: folder.appending(path: "\(session).json"))
-        try? file(["reason": "question", "since": since - 8 * 3600]).write(to: folder.appending(path: "\(old).json"))
+        try? question.write(to: folder.appending(path: "\(session).\(call).json"))
+        try? file(["reason": "question", "since": since - 8 * 3600]).write(to: folder.appending(path: "\(old).\(call).json"))
         try? Data("{}".utf8).write(to: folder.appending(path: ".\(session).tmp"))
         let read = AgentInputSupport.read(folder: folder, now: Date(timeIntervalSince1970: since + 60))
         suite.expect(read.requests.map(\.session) == [session]
-                        && read.stale.map(\.lastPathComponent) == ["\(old).json"],
+                        && read.stale.map(\.lastPathComponent) == ["\(old).\(call).json"],
                      "a folder read keeps current waits and hands back stale files to remove")
         let big = "22222222-3333-4444-5555-666666666666"
         let linked = "33333333-4444-5555-6666-777777777777"
         var oversized = question
         oversized.append(Data(repeating: 0x20, count: AgentInputSupport.maxFileSize))
-        try? oversized.write(to: folder.appending(path: "\(big).json"))
-        try? FileManager.default.createSymbolicLink(at: folder.appending(path: "\(linked).json"),
-                                                    withDestinationURL: folder.appending(path: "\(session).json"))
+        try? oversized.write(to: folder.appending(path: "\(big).\(call).json"))
+        try? FileManager.default.createSymbolicLink(at: folder.appending(path: "\(linked).\(call).json"),
+                                                    withDestinationURL: folder.appending(path: "\(session).\(call).json"))
         let guarded = AgentInputSupport.read(folder: folder, now: Date(timeIntervalSince1970: since + 60))
         suite.expect(guarded.requests.map(\.session) == [session]
-                        && AgentInputSupport.boundedContents(of: folder.appending(path: "\(big).json")) == nil
-                        && AgentInputSupport.boundedContents(of: folder.appending(path: "\(linked).json")) == nil,
+                        && AgentInputSupport.boundedContents(of: folder.appending(path: "\(big).\(call).json")) == nil
+                        && AgentInputSupport.boundedContents(of: folder.appending(path: "\(linked).\(call).json")) == nil,
                      "an oversized file or a link is never read as a wait")
+        let otherCall = "fedcba9876543210fedcba9876543210"
+        try? file(["reason": "permission", "tool": "Bash", "since": since + 30])
+            .write(to: folder.appending(path: "\(session).\(otherCall).json"))
+        try? file(["reason": "permission", "since": since + 40])
+            .write(to: folder.appending(path: "\(session).notice.json"))
+        let several = AgentInputSupport.read(folder: folder, now: Date(timeIntervalSince1970: since + 60)).requests
+        suite.expect(several.count == 1 && several.first?.reason == .question
+                        && several.first?.since == Date(timeIntervalSince1970: since),
+                     "a session with several calls waiting reads as one wait, its oldest")
+        try? FileManager.default.removeItem(at: folder.appending(path: "\(session).\(call).json"))
+        let rest = AgentInputSupport.read(folder: folder, now: Date(timeIntervalSince1970: since + 60)).requests
+        suite.expect(rest.count == 1 && rest.first?.reason == .permission,
+                     "the session keeps waiting while another of its calls is left")
+        try? FileManager.default.removeItem(at: folder.appending(path: "\(session).\(otherCall).json"))
+        try? FileManager.default.removeItem(at: folder.appending(path: "\(session).notice.json"))
 
         // Watching follows the folder of the selected profile
         let otherFolder = folder.deletingLastPathComponent()
@@ -81,7 +104,7 @@ enum AgentInputContract {
         let monitor = AgentInputMonitor(folder: { watched })
         func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.4)) }
         let fresh = file(["session_id": session, "reason": "question", "since": Date().timeIntervalSince1970])
-        try? fresh.write(to: folder.appending(path: "\(session).json"))
+        try? fresh.write(to: folder.appending(path: "\(session).\(call).json"))
         monitor.start()
         settle()
         let beforeSwitch = monitor.requests.map(\.session)
@@ -228,6 +251,35 @@ enum ClaudeHookSetupContract {
         hook("set", #"{"session_id":"\#(session)","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}"#)
         suite.expect(AgentInputSupport.read(folder: folder, now: Date()).requests.first?.reason == .permission,
                      "a permission notification alone still records a wait")
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Read","tool_use_id":"toolu_read","tool_input":{"file_path":"/tmp/a"}}"#)
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{}}"#)
+        suite.expect(waiting(), "a wait with no call to match survives tools finishing")
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#)
+        let notice = folder.appending(path: "\(session).notice.json")
+        let replaced = !FileManager.default.fileExists(atPath: notice.path) && waiting()
+        hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"toolu_ls","tool_input":{"command":"ls"}}"#)
+        suite.expect(replaced && !waiting(),
+                     "the call a notice stood for takes its place, and finishing that call ends the wait")
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}"#)
+        hook("clear", #"{"session_id":"\#(session)","hook_event_name":"UserPromptSubmit"}"#)
+        suite.expect(!waiting(), "a new prompt ends a wait no call matched")
+
+        // Two calls waiting at once stay apart, finished in either order
+        let ask = #"{"session_id":"\#(session)","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_use_id":"toolu_ask2","tool_input":{"questions":[]}}"#
+        let askDone = ask.replacingOccurrences(of: "PreToolUse", with: "PostToolUse")
+        let make = #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
+        let makeDone = #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"toolu_make","tool_input":{"command":"make"}}"#
+        for (first, second) in [(makeDone, askDone), (askDone, makeDone)] {
+            hook("set", ask)
+            hook("set", make)
+            let both = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+                .filter { $0.hasSuffix(".json") }.count == 2
+            hook("done", first)
+            let afterFirst = waiting()
+            hook("done", second)
+            suite.expect(both && afterFirst && !waiting(),
+                         "two waiting calls keep their own files and the session waits until both finish")
+        }
 
         let disconnected = (try? ClaudeHookSetup.disconnect(home: home, profile: standard)) != nil
         let after = ClaudeHookSetup.readSettings(at: settingsURL) ?? [:]
