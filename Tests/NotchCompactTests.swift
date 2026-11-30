@@ -230,6 +230,7 @@ enum NotchCompactTests {
         scratchpad(suite)
         readingLayout(suite)
         readingLevels(suite)
+        readingCompletedBranches(suite)
         focus(suite)
         sizing(suite)
         musicVolumeSizing(suite)
@@ -683,6 +684,65 @@ enum NotchCompactTests {
                                                       length: 1)) == "▏"
                      && storage.attribute(.foregroundColor, at: bring, effectiveRange: nil) as? NSColor == .secondaryLabelColor,
                      "a task in a quote keeps the quote's bar and colour, with its circle where the quote's text starts and a nested one under its parent's text")
+    }
+    /// The reading sets a done task aside with what is nested under it, and
+    /// keeps a done task that still has an open task under it in view with its
+    /// whole branch. The boxes it draws, closed or opened, keep pointing at
+    /// their own lines of the text.
+    private static func readingCompletedBranches(_ suite: TestSuite) {
+        let note = "- [x] release\n  - [ ] tag the build\n  - note for later\n- [x] changelog\n  - [x] draft\n"
+            + "  - a remark\n- [ ] announce"
+        let strings = FeatureStrings.scratchpad(L10n.shared.language)
+        let coordinator = MarkdownPreview.Coordinator()
+        let view = TaskPreviewTextView(frame: NSRect(x: 0, y: 0, width: 240, height: 300))
+        coordinator.textView = view
+        coordinator.show(ScratchpadSupport.markdownPreview(note), base: 13,
+                         taskStates: (done: strings.taskDone, notDone: strings.taskNotDone),
+                         label: strings.completedTasks, in: view)
+        guard let storage = view.textStorage else {
+            suite.expect(false, "the reading has its text storage")
+            return
+        }
+        /// The source lines the drawn boxes point at, top to bottom, without their indent.
+        func drawnBoxLines() -> [String] {
+            var lines: [String] = []
+            let source = note as NSString
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                guard value is TaskBoxAttachment,
+                      let url = storage.attribute(.link, at: range.location, effectiveRange: nil) as? URL,
+                      let box = url.host.flatMap(Int.init), box < source.length else { return }
+                lines.append(source.substring(with: source.lineRange(for: NSRange(location: box, length: 0)))
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            return lines
+        }
+        /// Whether `words` all show, in this order.
+        func shows(_ words: [String]) -> Bool {
+            let shown = storage.string as NSString
+            let places = words.map { shown.range(of: $0).location }
+            return !places.contains(NSNotFound) && places == places.sorted()
+        }
+        let heading = "\(strings.completedTasks) (2)"
+        suite.expect(shows(["release", "tag the build", "note for later", "announce", heading])
+                     && ["changelog", "draft", "a remark"].allSatisfy { !storage.string.contains($0) }
+                     && drawnBoxLines() == ["- [x] release", "- [ ] tag the build", "- [ ] announce"],
+                     "a done task with an open task under it stays in view with its branch, and a done branch with no open task is set aside, got \(storage.string)")
+        coordinator.toggleCompleted()
+        suite.expect(shows(["release", "tag the build", "note for later", "announce", heading,
+                            "changelog", "draft", "a remark"])
+                     && drawnBoxLines() == ["- [x] release", "- [ ] tag the build", "- [ ] announce",
+                                            "- [x] changelog", "- [x] draft"],
+                     "opening the Completed line shows the done branch whole, its boxes still on their own lines, got \(storage.string)")
+        var pressed: [Int] = []
+        coordinator.onToggleTask = { pressed.append($0) }
+        var last: URL?
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            if value is TaskBoxAttachment { last = storage.attribute(.link, at: range.location, effectiveRange: nil) as? URL }
+        }
+        if let last { _ = coordinator.textView(view, clickedOnLink: last, at: 0) }
+        suite.expect(pressed.count == 1 && pressed[0] < (note as NSString).length
+                     && (note as NSString).substring(from: pressed[0]).hasPrefix("[x] draft"),
+                     "a click on a box inside the opened Completed line reaches that task's own box")
     }
     /// A list that opens below depth 1 lines its items up by their own
     /// depth, whatever list came before, and a task quoted inside a bullet

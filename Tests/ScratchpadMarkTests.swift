@@ -305,6 +305,41 @@ enum ScratchpadMarkTests {
                    if case .taskListItem(_, true, _) = $0.kind { return true } else { return false } }
                && split.open.count == ScratchpadSupport.markdownPreview(source).count - 1,
                "the completed tasks are set aside and everything else keeps its order")
+        // A done task is set aside with what is nested under it, so a subtask
+        // or a note never stays behind under the item above. One with a task
+        // still open under it stays in view with its whole branch, and
+        // nothing open ever lands behind the Completed line.
+        func texts(_ blocks: [ScratchpadMarkdownBlock]) -> [String] { blocks.map { String($0.text.characters) } }
+        let branches = "- [x] release\n  - [ ] tag the build\n  - note for later\n- [x] changelog\n  - [x] draft\n"
+            + "  - a remark\n- [ ] announce\n- [x] cleanup"
+        let grouped = ScratchpadSupport.splitCompleted(ScratchpadSupport.markdownPreview(branches))
+        expect(texts(grouped.open) == ["release", "tag the build", "note for later", "announce"]
+               && texts(grouped.done) == ["changelog", "draft", "a remark", "cleanup"],
+               "a done task goes behind the Completed line with what is nested under it, and one with an open task under it stays with its branch, got \(texts(grouped.open)) and \(texts(grouped.done))")
+        let withNotes = ScratchpadSupport.splitCompleted(ScratchpadSupport.markdownPreview(
+            "- [ ] first\n- [x] call Ann\n\n  She said Tuesday.\n\n  ```\n  dial 1\n  ```\n\n- [ ] last"))
+        expect(texts(withNotes.open) == ["first", "last"]
+               && texts(withNotes.done) == ["call Ann", "She said Tuesday.", "dial 1"],
+               "a paragraph or a code block inside a done task goes with it, got \(texts(withNotes.open)) and \(texts(withNotes.done))")
+        let underOpen = ScratchpadSupport.splitCompleted(ScratchpadSupport.markdownPreview(
+            "- [ ] plan\n  - [x] outline\n  - [ ] draft\n- Shopping\n  - [x] milk"))
+        expect(texts(underOpen.open) == ["plan", "draft", "Shopping"] && texts(underOpen.done) == ["outline", "milk"],
+               "a done task under an open item or a plain bullet is still set aside on its own, got \(texts(underOpen.open)) and \(texts(underOpen.done))")
+        // Regrouping moves rows, not boxes: every task in either part still
+        // points at its own line of the text.
+        func lineToggled(by block: ScratchpadMarkdownBlock, in text: String) -> String? {
+            guard case .taskListItem(_, _, let box) = block.kind,
+                  let edit = ScratchpadSupport.taskToggleEdit(box: box, in: text) else { return nil }
+            let toggled = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
+            let changed = zip(text.components(separatedBy: "\n"), toggled.components(separatedBy: "\n"))
+                .filter { $0 != $1 }.map(\.0)
+            return changed.count == 1 ? changed[0] : nil
+        }
+        let grouping = grouped.open + grouped.done
+        let groupedTasks = grouping.filter { if case .taskListItem = $0.kind { return true } else { return false } }
+        expect(grouping.count == ScratchpadSupport.markdownPreview(branches).count && groupedTasks.count == 6
+               && groupedTasks.allSatisfy { lineToggled(by: $0, in: branches)?.hasSuffix(String($0.text.characters)) == true },
+               "each task keeps the box of its own line whether it stays in view or is set aside, and no row is lost or repeated")
         expect(ScratchpadSupport.markdownPreview(source).contains {
                    $0.kind == .unorderedListItem(depth: 1) && String($0.text.characters) == "plain" },
                "a list item without a checkbox stays a bullet")

@@ -52,6 +52,21 @@ struct ScratchpadMarkdownBlock: Equatable {
     /// The quotes around a list item, which its reading keeps ahead of its
     /// marker; a quote's own paragraphs carry their depth in `kind`.
     var quoteDepth = 0
+    /// The list items around the block, innermost first, as the parser
+    /// numbered them. A block sits under a task when the task's own item is
+    /// among them, whatever the block is: a nested task, a bullet, a
+    /// paragraph or a code block.
+    var items: [Int] = []
+
+    var isCompletedTask: Bool {
+        if case .taskListItem(_, true, _) = kind { return true }
+        return false
+    }
+
+    var isOpenTask: Bool {
+        if case .taskListItem(_, false, _) = kind { return true }
+        return false
+    }
 }
 
 struct ScratchpadPad: Codable, Equatable, Identifiable {
@@ -255,6 +270,7 @@ enum ScratchpadSupport {
         var currentKind = ScratchpadMarkdownBlock.Kind.paragraph
         var currentContainerID: Int?
         var currentQuoteDepth = 0
+        var currentItems: [Int] = []
         var currentText = AttributedString()
 
         func finishBlock() {
@@ -267,7 +283,8 @@ enum ScratchpadSupport {
             blocks.append(ScratchpadMarkdownBlock(kind: currentKind,
                                                   containerID: currentContainerID,
                                                   text: currentText,
-                                                  quoteDepth: currentQuoteDepth))
+                                                  quoteDepth: currentQuoteDepth,
+                                                  items: currentItems))
             currentText = AttributedString()
         }
 
@@ -281,6 +298,10 @@ enum ScratchpadSupport {
                 currentKind = presentation.kind
                 currentContainerID = presentation.containerID
                 currentQuoteDepth = presentation.quoteDepth
+                currentItems = components.compactMap {
+                    if case .listItem = $0.kind { return $0.identity }
+                    return nil
+                }
             }
             currentText.append(AttributedString(parsed[run.range]))
         }
@@ -319,7 +340,7 @@ enum ScratchpadSupport {
         let first = text.runs.first
         text.markdownSourcePosition = nil
         let plain = ScratchpadMarkdownBlock(kind: block.kind, containerID: block.containerID, text: text,
-                                            quoteDepth: block.quoteDepth)
+                                            quoteDepth: block.quoteDepth, items: block.items)
         // The box has to open the item as plain text: `[ ]` in code or
         // emphasis is only text, and so is an escaped or encoded bracket,
         // which reads the same but leaves no box where its run starts.
@@ -353,7 +374,8 @@ enum ScratchpadSupport {
         }
         text.removeSubrange(opening..<end)
         return ScratchpadMarkdownBlock(kind: .taskListItem(depth: depth, checked: marker.checked, box: box),
-                                       containerID: block.containerID, text: text, quoteDepth: block.quoteDepth)
+                                       containerID: block.containerID, text: text, quoteDepth: block.quoteDepth,
+                                       items: block.items)
     }
 
     /// Where each line of `text` starts, ending lines at \n, \r\n and a lone
@@ -392,13 +414,34 @@ enum ScratchpadSupport {
     static let completedScheme = "vorssaint-completed"
 
     /// The tasks already done, which the formatted reading sets aside, and the
-    /// rest of the document, which keeps its order.
+    /// rest of the document, which keeps its order. A done task goes with
+    /// everything nested under it, so a subtask or a note never stays behind
+    /// under the item above. One with a task still open under it stays where
+    /// it is with its whole branch: nothing open is ever tucked away.
     static func splitCompleted(_ blocks: [ScratchpadMarkdownBlock])
         -> (open: [ScratchpadMarkdownBlock], done: [ScratchpadMarkdownBlock]) {
         var open: [ScratchpadMarkdownBlock] = []
         var done: [ScratchpadMarkdownBlock] = []
-        for block in blocks {
-            if case .taskListItem(_, true, _) = block.kind { done.append(block) } else { open.append(block) }
+        var index = 0
+        while index < blocks.count {
+            let block = blocks[index]
+            guard block.isCompletedTask else {
+                open.append(block)
+                index += 1
+                continue
+            }
+            // The blocks after the task that sit inside its own list item.
+            var end = index + 1
+            if let item = block.items.first {
+                while end < blocks.count, blocks[end].items.contains(item) { end += 1 }
+            }
+            let branch = blocks[index..<end]
+            if branch.contains(where: \.isOpenTask) {
+                open.append(contentsOf: branch)
+            } else {
+                done.append(contentsOf: branch)
+            }
+            index = end
         }
         return (open, done)
     }

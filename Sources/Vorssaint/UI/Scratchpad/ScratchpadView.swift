@@ -650,7 +650,9 @@ struct MarkdownPreview: NSViewRepresentable {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = 2
         result.append(NSAttributedString(
-            string: "\(completedOpen ? "\u{25BE}" : "\u{25B8}") \(label) (\(done.count))",
+            // Tasks, not rows: the notes and subtasks set aside with a task
+            // are not counted again.
+            string: "\(completedOpen ? "\u{25BE}" : "\u{25B8}") \(label) (\(done.filter(\.isCompletedTask).count))",
             attributes: [
                 .font: NSFont.systemFont(ofSize: base - 1, weight: .medium),
                 .foregroundColor: NSColor.secondaryLabelColor,
