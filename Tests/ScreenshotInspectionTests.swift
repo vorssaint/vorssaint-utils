@@ -555,6 +555,35 @@ enum ScreenshotInspectionTests {
         suite.expect(Output.proportionalSide(400, of: 1000, other: 500) == 200
                      && Output.proportionalSide(3, of: 1000, other: 500) == 2,
                      "the other field follows in proportion")
+
+        // A tall capture, where a rounded width no longer gives back the
+        // height that was typed.
+        var portrait = Output.ResizeFields(original: CGSize(width: 100, height: 1000))
+        suite.expect(portrait.width == "100" && portrait.height == "1000" && portrait.target == nil,
+                     "the fields open on the capture's size, which resizes nothing")
+        portrait.typeHeight("145")
+        suite.expect(portrait.width == "15" && portrait.target == CGSize(width: 15, height: 145),
+                     "a typed height applies as typed, with the width its field shows")
+        portrait.typeHeight("")
+        suite.expect(portrait.width == "15" && portrait.target == nil,
+                     "clearing the height leaves nothing to apply, whatever the width still shows")
+        portrait.typeWidth("30")
+        suite.expect(portrait.height == "300" && portrait.target == CGSize(width: 30, height: 300),
+                     "a typed width decides again once it is the field typed last")
+        portrait.typeWidth("3x")
+        suite.expect(portrait.width == "3" && portrait.target == nil,
+                     "only digits stay, and a side below the limit resizes nothing")
+        portrait.typeWidth("")
+        suite.expect(portrait.target == nil, "clearing the width leaves nothing to apply")
+        // 7.5 rounds up to 8, and 8 wide would mean 1,600 high.
+        var odd = Output.ResizeFields(original: CGSize(width: 5, height: 1000))
+        odd.choosePercent(150)
+        suite.expect(odd.width == "8" && odd.height == "1500" && odd.target == CGSize(width: 8, height: 1500),
+                     "a percentage applies the sizes it fills in")
+        var wide = Output.ResizeFields(original: CGSize(width: 1000, height: 100))
+        wide.typeWidth("145")
+        suite.expect(wide.height == "15" && wide.target == CGSize(width: 145, height: 15),
+                     "a typed width on a wide capture applies as typed too")
         let base = image(width: 40, height: 20) { x, _ in x < 20 ? black : white }
         let smaller = ScreenshotRenderer.resized(base, to: CGSize(width: 20, height: 10))
         suite.expect(smaller?.width == 20 && smaller?.height == 10
