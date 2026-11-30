@@ -30,11 +30,19 @@ enum ClipboardCaptureRestoreTests {
             static let shared = Lane()
             var defersDelivery = false
             var pending: (() -> Void)?
+            /// Runs once inside the next read, right after it noted the
+            /// change count, as another app replacing the clipboard would.
+            var duringRead: (() -> Void)?
             func async<T>(timeout: TimeInterval,
                           _ work: @escaping (_ isExpired: () -> Bool) -> T?,
                           then completion: @escaping (T?) -> Void,
                           didFinish: @escaping (T?) -> Void) {
-                let value = work { false }
+                let value = work { [self] in
+                    let change = duringRead
+                    duringRead = nil
+                    change?()
+                    return false
+                }
                 let deliver = { didFinish(value); completion(value) }
                 if defersDelivery { pending = deliver } else { deliver() }
             }
@@ -75,6 +83,7 @@ enum ClipboardCaptureRestoreTests {
             Fixture.UserDefaults.standard.skipSensitive = false
             Fixture.Lane.shared.pending = nil
             Fixture.Lane.shared.defersDelivery = false
+            Fixture.Lane.shared.duringRead = nil
         }
         func start() -> Service {
             board.clearContents()
@@ -91,6 +100,24 @@ enum ClipboardCaptureRestoreTests {
             if let mark { board.setString("1", forType: AppKit.NSPasteboard.PasteboardType(mark)) }
             service.captureIfChanged()
         }
+        // A copy replaced while its representations are read is dropped
+        // whole; the next check reads the newer copy from the start.
+        let racing = start()
+        copy("Settled copy", to: racing)
+        board.clearContents()
+        board.setString("Replaced copy", forType: .string)
+        Fixture.Lane.shared.duringRead = {
+            board.clearContents()
+            board.setString("Newer copy", forType: .string)
+        }
+        racing.captureIfChanged()
+        suite.expect(racing.entries.map(\.text) == ["Settled copy"],
+                     "a clipboard replaced during the read records nothing from it, found \(racing.entries.map(\.text))")
+        racing.captureIfChanged()
+        suite.expect(racing.entries.map(\.text) == ["Newer copy", "Settled copy"]
+                     && racing.latestPasteboardEntry?.text == "Newer copy",
+                     "the next check records the copy that replaced it, found \(racing.entries.map(\.text))")
+
         let ordinary = start()
         var ordinaryNotices: [String] = []
         let ordinarySubscription = ordinary.capturedEntry.sink { ordinaryNotices.append($0.text) }

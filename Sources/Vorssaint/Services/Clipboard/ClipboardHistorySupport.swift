@@ -1384,9 +1384,11 @@ enum ClipboardRichTextStore {
     }()
 
     /// Writes the RTF for an entry and returns its file name, or nil when it
-    /// is too big, unreadable as RTF, or cannot be written.
-    static func store(_ data: Data, for id: UUID) -> String? {
-        guard data.count <= maxBytes, NSAttributedString(rtf: data, documentAttributes: nil) != nil,
+    /// is too big, unreadable as RTF, reads as other text than the entry's,
+    /// or cannot be written.
+    static func store(_ data: Data, for id: UUID, plainText: String) -> String? {
+        guard data.count <= maxBytes, let rich = NSAttributedString(rtf: data, documentAttributes: nil),
+              reads(rich, as: plainText),
               let directory, PrivateFileStore.createDirectory(at: directory) else { return nil }
         let name = "\(id.uuidString).rtf"
         do {
@@ -1397,6 +1399,20 @@ enum ClipboardRichTextStore {
         cache.removeObject(forKey: name as NSString)
         displayCache.removeObject(forKey: name as NSString)
         return name
+    }
+
+    /// The formatting is kept only when it carries the very text the entry
+    /// saved, which is the text that passed the sensitive-text filter, so a
+    /// formatted paste never brings back text the card does not show. Line
+    /// endings and the space around the text may differ; any other
+    /// difference keeps the entry plain.
+    static func reads(_ rich: NSAttributedString, as plainText: String) -> Bool {
+        func normalized(_ text: String) -> String {
+            text.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return normalized(rich.string) == normalized(plainText)
     }
 
     static func attributedString(named name: String) -> NSAttributedString? {

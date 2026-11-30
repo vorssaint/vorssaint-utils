@@ -652,6 +652,23 @@ enum ClipboardFeatureTests {
                 && (shownFont?.pointSize ?? 0) <= 17
                 && shownFont?.fontDescriptor.symbolicTraits.contains(.bold) == true,
                "formatted text keeps its weight and vivid colors at a card's size, with black made adaptive")
+        // The formatting is kept only when it reads as the plain text the
+        // history saved, the text that passed the sensitive-text filter.
+        func rtf(_ text: String) -> NSAttributedString {
+            let source = NSAttributedString(string: text, attributes: [.font: NSFont.boldSystemFont(ofSize: 14)])
+            let data = source.rtf(from: NSRange(location: 0, length: source.length),
+                                  documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+            return data.flatMap { NSAttributedString(rtf: $0, documentAttributes: nil) } ?? NSAttributedString()
+        }
+        suite.expect(ClipboardRichTextStore.reads(rtf("Quarterly notes\nSecond line"),
+                                                  as: "Quarterly notes\nSecond line")
+                && ClipboardRichTextStore.reads(rtf("Quarterly notes\n"), as: "Quarterly notes")
+                && ClipboardRichTextStore.reads(rtf("Line one\r\nLine two"), as: "Line one\nLine two"),
+               "formatting whose text matches the saved text, up to line endings and outer space, is kept")
+        suite.expect(!ClipboardRichTextStore.reads(rtf("password: hunter2"), as: "Quarterly notes")
+                && !ClipboardRichTextStore.reads(rtf("Quarterly notes and more"), as: "Quarterly notes")
+                && !ClipboardRichTextStore.reads(rtf("A\nB"), as: "A\tB"),
+               "formatting that reads as other text keeps the entry plain")
         // A card shows a link only for an entry that is one web address.
         suite.expect(ClipboardHistoryEntry(text: "  https://example.com/home  ").linkURL?.host == "example.com"
                 && ClipboardHistoryEntry(text: "http://example.com/a?b=c").linkURL != nil,

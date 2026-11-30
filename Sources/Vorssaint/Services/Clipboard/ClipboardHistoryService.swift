@@ -763,7 +763,8 @@ final class ClipboardHistoryService: ObservableObject {
         // that closes it may already have taken them away.
         let historyPanelIsKey = historyPanelClosing || panel?.isKeyWindow == true
         GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { isExpired
-            -> (changeCount: Int, content: CapturedContent?, declaredSource: String?, remote: Bool, rich: Data?)? in
+            -> (changeCount: Int, content: CapturedContent?, declaredSource: String?, remote: Bool, rich: Data?,
+                settled: Bool)? in
             let changeCount = NSPasteboard.general.changeCount
             guard !isExpired() else { return nil }
             // Read during a baseline too, not only on a detected change: a
@@ -781,10 +782,14 @@ final class ClipboardHistoryService: ObservableObject {
                     $0.count <= ClipboardRichTextStore.maxBytes ? $0 : nil
                 }
             }
-            return (changeCount, content,
-                    content == nil ? nil : NSPasteboard.general.string(forType: .source),
-                    content != nil && NSPasteboard.general.types?.contains(.remoteClipboard) == true,
-                    rich)
+            let declaredSource = content == nil ? nil : NSPasteboard.general.string(forType: .source)
+            let remote = content != nil && NSPasteboard.general.types?.contains(.remoteClipboard) == true
+            // Each representation is a separate read, and another app may
+            // replace the clipboard between them. Only reads that all saw the
+            // same copy count; otherwise the formatting could come from one
+            // copy and the text from the next.
+            let settled = NSPasteboard.general.changeCount == changeCount
+            return (changeCount, content, declaredSource, remote, rich, settled)
         }, then: { [weak self] result in
             guard let self else { return }
             guard let result else {
@@ -794,6 +799,10 @@ final class ClipboardHistoryService: ObservableObject {
                 return
             }
             guard self.isRunning, self.captureState.accepts(generation) else { return }
+            // A copy replaced while it was read is dropped whole. The change
+            // count stays where it was, so the next check reads the newer
+            // copy from the start.
+            guard result.settled else { return }
             let content: CapturedContent? = result.content.flatMap { content in
                 if case .image(_, true) = content,
                    UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFilterSensitiveText) {
@@ -1059,11 +1068,11 @@ final class ClipboardHistoryService: ObservableObject {
         if let existing {
             var recopied = ClipboardHistoryEntry(id: existing.id, text: text, copiedAt: Date(),
                                                  pinnedAt: existing.pinnedAt)
-            recopied.richTextFile = rich.flatMap { ClipboardRichTextStore.store($0, for: existing.id) }
+            recopied.richTextFile = rich.flatMap { ClipboardRichTextStore.store($0, for: existing.id, plainText: text) }
             insertPromoted(recopied, source: keepsSource ? existing.sourceBundleID : source)
         } else {
             var entry = ClipboardHistoryEntry(text: text)
-            entry.richTextFile = rich.flatMap { ClipboardRichTextStore.store($0, for: entry.id) }
+            entry.richTextFile = rich.flatMap { ClipboardRichTextStore.store($0, for: entry.id, plainText: text) }
             insertPromoted(entry, source: source)
         }
         normalizeEntryOrder()
