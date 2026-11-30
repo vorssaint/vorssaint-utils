@@ -95,6 +95,9 @@ struct ScreenshotEditorView: View {
         .onChange(of: model.zoomRequest) { _, request in
             if let request { zoom(to: request.rect) }
         }
+        .onChange(of: model.zoomOverride) { _, zoom in
+            model.inspector.dropPendingCenter(unlessZoom: zoom)
+        }
         .sheet(item: $sharedRecord) { record in
             ScreenshotEditorSharedLinkView(record: record,
                                            strings: strings,
@@ -156,7 +159,10 @@ struct ScreenshotEditorView: View {
             .scrollIndicators(.never)
             .frame(width: available.width, height: available.height, alignment: .topLeading)
             .onAppear { canvasViewport = available }
-            .onChange(of: available) { _, size in canvasViewport = size }
+            .onChange(of: available) { _, size in
+                canvasViewport = size
+                model.inspector.dropPendingCenter()
+            }
             .overlay(alignment: .top) {
                 ScreenshotMeasureHint(inspector: model.inspector, rulerActive: model.tool == .ruler,
                                       strings: inspectorStrings)
@@ -520,20 +526,22 @@ struct ScreenshotEditorView: View {
     }
 
     /// Fits an area of the capture in the canvas and brings it to the middle
-    /// once the canvas has laid out at the new zoom.
+    /// once the canvas has laid out at the new zoom. Another zoom or a resize
+    /// before then drops the centering, which no longer fits.
     private func zoom(to rect: CGRect) {
         let viewport = canvasViewport
         guard let zoom = ScreenshotOutputSupport.zoomToFit(
             rect, viewport: viewport, margin: 40, range: ScreenshotEditorModel.zoomRange) else { return }
+        let pad = model.backdropPaddingPixels
+        let canvas = CGSize(width: contentPixelSize.width * zoom, height: contentPixelSize.height * zoom)
+        let insets = canvasInsets(available: viewport, canvas: canvas)
         model.zoomOverride = zoom
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            let pad = model.backdropPaddingPixels
-            let canvas = CGSize(width: contentPixelSize.width * zoom, height: contentPixelSize.height * zoom)
-            let insets = canvasInsets(available: viewport, canvas: canvas)
-            model.inspector.center(on: CGRect(x: insets.leading + (rect.minX + pad) * zoom,
-                                              y: insets.top + (rect.minY + pad) * zoom,
-                                              width: rect.width * zoom, height: rect.height * zoom))
-        }
+        model.inspector.center(on: CGRect(x: insets.leading + (rect.minX + pad) * zoom,
+                                          y: insets.top + (rect.minY + pad) * zoom,
+                                          width: rect.width * zoom, height: rect.height * zoom),
+                               zoom: zoom,
+                               once: CGSize(width: canvas.width + insets.leading + insets.trailing,
+                                            height: canvas.height + insets.top + insets.bottom))
     }
 
     private func updateHoverCursor(at point: CGPoint) {

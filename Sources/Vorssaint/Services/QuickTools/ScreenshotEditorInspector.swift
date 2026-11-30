@@ -185,7 +185,26 @@ final class ScreenshotEditorInspector: ObservableObject {
     // MARK: Scrolling
 
     /// The scroll view the canvas sits in, found by the canvas itself.
-    weak var scrollView: NSScrollView?
+    weak var scrollView: NSScrollView? {
+        didSet {
+            guard scrollView !== oldValue else { return }
+            observeCanvasLayout()
+        }
+    }
+    /// Where Command-2 centers once the canvas is laid out at its zoom.
+    private var pendingCenter: ScreenshotOutputSupport.PendingCenter?
+    private var layoutObserver: NSObjectProtocol?
+
+    deinit {
+        if let layoutObserver { NotificationCenter.default.removeObserver(layoutObserver) }
+    }
+
+    /// Whether a press that lands on `hit` is a press on the canvas: inside
+    /// the canvas's scroll view and not on a field or control laid over it.
+    static func isCanvas(_ hit: NSView?, in scrollView: NSScrollView?) -> Bool {
+        guard let hit, let scrollView, hit.isDescendant(of: scrollView) else { return false }
+        return !(hit is NSText) && !(hit is NSControl)
+    }
 
     /// Moves the canvas with the pointer, the way a hand tool does.
     func pan(by delta: CGSize) {
@@ -195,6 +214,45 @@ final class ScreenshotEditorInspector: ObservableObject {
         origin.x -= delta.width
         origin.y += document.isFlipped ? -delta.height : delta.height
         scroll(scrollView, to: origin)
+    }
+
+    /// Brings `target` to the middle once the canvas has laid out at the
+    /// zoom it was worked out for, which gives the canvas `size`. A newer
+    /// request replaces one still waiting.
+    func center(on target: CGRect, zoom: CGFloat, once size: CGSize) {
+        pendingCenter = ScreenshotOutputSupport.PendingCenter(target: target, zoom: zoom, canvasSize: size)
+        centerIfLaidOut()
+    }
+
+    /// Drops a centering still waiting when the zoom it was worked out for
+    /// is no longer the one asked for, or when the canvas region changed.
+    func dropPendingCenter(unlessZoom zoom: CGFloat? = nil) {
+        guard let pendingCenter else { return }
+        if let zoom, zoom == pendingCenter.zoom { return }
+        self.pendingCenter = nil
+    }
+
+    var hasPendingCenter: Bool { pendingCenter != nil }
+
+    private func observeCanvasLayout() {
+        if let layoutObserver { NotificationCenter.default.removeObserver(layoutObserver) }
+        layoutObserver = nil
+        guard let document = scrollView?.documentView else { return }
+        document.postsFrameChangedNotifications = true
+        layoutObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: document, queue: nil) { [weak self] _ in
+            // After the layout that resized the canvas has finished.
+            DispatchQueue.main.async { self?.centerIfLaidOut() }
+        }
+        centerIfLaidOut()
+    }
+
+    private func centerIfLaidOut() {
+        guard let pending = pendingCenter, let document = scrollView?.documentView,
+              pending.matches(document.frame.size)
+        else { return }
+        pendingCenter = nil
+        center(on: pending.target)
     }
 
     /// Brings `target`, in canvas points from the top left, to the middle.

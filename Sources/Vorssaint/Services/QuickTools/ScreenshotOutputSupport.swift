@@ -138,6 +138,51 @@ enum ScreenshotOutputSupport {
         return min(max(zoom, range.lowerBound), range.upperBound)
     }
 
+    /// A centering that waits for the canvas to lay out at the zoom it was
+    /// worked out for. Until then the canvas still has its old size, and
+    /// centering on it would land the area somewhere else.
+    struct PendingCenter: Equatable {
+        /// In canvas points from the top left, at `zoom`.
+        let target: CGRect
+        let zoom: CGFloat
+        /// The size the scrolled canvas takes at `zoom`.
+        let canvasSize: CGSize
+
+        func matches(_ size: CGSize) -> Bool {
+            abs(size.width - canvasSize.width) < 1 && abs(size.height - canvasSize.height) < 1
+        }
+    }
+
+    /// A drag that moves the canvas: the right button, or the left one with
+    /// Space held, pressed on the canvas. It belongs to that press until its
+    /// release, so a drag that starts on a field, the inspector or the
+    /// toolbar stays theirs, and one that leaves the canvas keeps panning.
+    struct CanvasPan: Equatable {
+        enum Button: Equatable {
+            case left, right
+        }
+
+        private(set) var button: Button?
+
+        /// Whether this press starts a pan. A press of the other button
+        /// during a pan leaves that pan alone.
+        @discardableResult
+        mutating func press(_ button: Button, onCanvas: Bool, spaceHeld: Bool) -> Bool {
+            if let current = self.button, current != button { return false }
+            self.button = onCanvas && (button == .right || spaceHeld) ? button : nil
+            return self.button != nil
+        }
+
+        /// Whether a drag of `button` moves the canvas.
+        func pans(_ button: Button) -> Bool {
+            self.button == button
+        }
+
+        mutating func release(_ button: Button) {
+            if self.button == button { self.button = nil }
+        }
+    }
+
     /// Where a scroll view's visible area starts so `target` (content points)
     /// sits in its middle, kept within the scrollable range.
     static func scrollOrigin(centering target: CGRect, viewport: CGSize, content: CGSize) -> CGPoint {

@@ -615,6 +615,89 @@ enum ScreenshotInspectionTests {
         suite.expect(ScreenshotSupport.Tool.isReservedEditorKey(GlobalShortcut(keyCode: Int64(kVK_ANSI_2),
                                                                                 modifiers: .command)),
                      "Command-2 belongs to zoom to selection")
+        panning(suite)
+        centering(suite)
+    }
+
+    static func panning(_ suite: TestSuite) {
+        var pan = Output.CanvasPan()
+        suite.expect(!pan.press(.right, onCanvas: false, spaceHeld: false) && !pan.pans(.right),
+                     "a right drag that starts on a field, the inspector or the toolbar stays theirs")
+        suite.expect(pan.press(.right, onCanvas: true, spaceHeld: false) && pan.pans(.right) && !pan.pans(.left),
+                     "a right drag that starts on the canvas pans")
+        suite.expect(!pan.press(.left, onCanvas: true, spaceHeld: true) && pan.pans(.right),
+                     "a left press during a right pan leaves that pan alone")
+        pan.release(.left)
+        suite.expect(pan.pans(.right), "the pan follows its own button, wherever the pointer goes")
+        pan.release(.right)
+        suite.expect(!pan.pans(.right), "the pan ends when its button goes up")
+        suite.expect(!pan.press(.left, onCanvas: true, spaceHeld: false)
+                     && pan.press(.left, onCanvas: true, spaceHeld: true) && pan.pans(.left),
+                     "a left drag pans only with Space held")
+        suite.expect(!pan.press(.left, onCanvas: false, spaceHeld: true) && !pan.pans(.left),
+                     "a new press off the canvas pans nothing, Space or not")
+
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        scroll.hasVerticalScroller = true
+        let document = NSView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        scroll.documentView = document
+        let overlay = NSView(frame: CGRect(x: 10, y: 10, width: 40, height: 40))
+        let field = NSTextField(frame: CGRect(x: 60, y: 60, width: 40, height: 20))
+        document.addSubview(overlay)
+        document.addSubview(field)
+        let toolbar = NSView(frame: CGRect(x: 0, y: 0, width: 100, height: 30))
+        typealias Inspector = ScreenshotEditorInspector
+        suite.expect(Inspector.isCanvas(document, in: scroll) && Inspector.isCanvas(overlay, in: scroll),
+                     "a press on the canvas or a view drawn over it starts on the canvas")
+        suite.expect(!Inspector.isCanvas(field, in: scroll) && !Inspector.isCanvas(scroll.verticalScroller, in: scroll)
+                     && !Inspector.isCanvas(toolbar, in: scroll) && !Inspector.isCanvas(nil, in: scroll)
+                     && !Inspector.isCanvas(overlay, in: nil),
+                     "a press on a field, a scroller or the toolbar does not")
+    }
+
+    static func centering(_ suite: TestSuite) {
+        let inspector = ScreenshotEditorInspector()
+        let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let document = NSView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        scroll.documentView = document
+        inspector.scrollView = scroll
+        let clip = scroll.contentView
+        // Where the visible area starts, from the top left, as the editor's flipped canvas has it.
+        func topLeftOrigin() -> CGPoint {
+            CGPoint(x: clip.bounds.minX, y: document.frame.height - clip.bounds.height - clip.bounds.minY)
+        }
+
+        inspector.center(on: CGRect(x: 280, y: 280, width: 20, height: 20), zoom: 2,
+                         once: CGSize(width: 400, height: 400))
+        suite.expect(inspector.hasPendingCenter && topLeftOrigin() == .zero,
+                     "centering waits while the canvas still has its old size")
+        document.setFrameSize(CGSize(width: 400, height: 400))
+        wait { !inspector.hasPendingCenter }
+        suite.expect(!inspector.hasPendingCenter && topLeftOrigin() == CGPoint(x: 240, y: 240),
+                     "once laid out at the new zoom the area lands in the middle")
+
+        inspector.center(on: CGRect(x: 0, y: 0, width: 10, height: 10), zoom: 3,
+                         once: CGSize(width: 600, height: 600))
+        inspector.center(on: CGRect(x: 500, y: 100, width: 20, height: 20), zoom: 4,
+                         once: CGSize(width: 800, height: 800))
+        document.setFrameSize(CGSize(width: 600, height: 600))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        suite.expect(inspector.hasPendingCenter && topLeftOrigin().x != 0,
+                     "a newer zoom replaces the one waiting, whose layout then centers nothing")
+        document.setFrameSize(CGSize(width: 800, height: 800))
+        wait { !inspector.hasPendingCenter }
+        suite.expect(topLeftOrigin() == CGPoint(x: 460, y: 60), "the newer zoom centers on its own layout")
+
+        inspector.center(on: CGRect(x: 0, y: 0, width: 10, height: 10), zoom: 5,
+                         once: CGSize(width: 1000, height: 1000))
+        inspector.dropPendingCenter(unlessZoom: 5)
+        suite.expect(inspector.hasPendingCenter, "the zoom a centering asked for keeps it waiting")
+        inspector.dropPendingCenter(unlessZoom: 1.5)
+        document.setFrameSize(CGSize(width: 1000, height: 1000))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        suite.expect(!inspector.hasPendingCenter && topLeftOrigin() != .zero,
+                     "another zoom or a resize drops a centering still waiting")
+        inspector.scrollView = nil
     }
 
     // MARK: - Comparison

@@ -1622,6 +1622,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
     private var panMonitor: Any?
+    private var canvasPan = ScreenshotOutputSupport.CanvasPan()
 
     var protectedWindowIDs: Set<CGWindowID> {
         guard let window, window.isVisible, window.windowNumber > 0 else { return [] }
@@ -1728,14 +1729,14 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             }
             return event
         }
-        // A drag with Space held, or with the right button, moves the canvas.
+        // A drag with Space held, or with the right button, moves the canvas
+        // when it starts on the canvas, until its button goes up.
         panMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDragged, .rightMouseDragged]) { [weak self] event in
-            guard let self, let window = self.window, event.windowNumber == window.windowNumber,
-                  event.type == .rightMouseDragged || self.model.inspector.panning
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp,
+                       .rightMouseDown, .rightMouseDragged, .rightMouseUp]) { [weak self] event in
+            guard let self, let window = self.window, event.windowNumber == window.windowNumber
             else { return event }
-            self.model.inspector.pan(by: CGSize(width: event.deltaX, height: event.deltaY))
-            return event.type == .rightMouseDragged ? nil : event
+            return self.handlePanEvent(event, in: window) ? nil : event
         }
         // Control-scroll adjusts canvas zoom.
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
@@ -2199,11 +2200,40 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         QRResultController.shared.show(reading: reading)
     }
 
+    // MARK: Panning
+
+    /// Follows a pan from its press to its release. True when the event is
+    /// the pan's alone: a right drag moving the canvas. A left drag with
+    /// Space held goes on to the canvas too, which leaves it to the pan.
+    private func handlePanEvent(_ event: NSEvent, in window: NSWindow) -> Bool {
+        typealias Button = ScreenshotOutputSupport.CanvasPan.Button
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown:
+            let frame = window.contentView?.superview ?? window.contentView
+            let hit = frame?.hitTest(event.locationInWindow)
+            canvasPan.press(event.type == .rightMouseDown ? .right : .left,
+                            onCanvas: ScreenshotEditorInspector.isCanvas(hit, in: model.inspector.scrollView),
+                            spaceHeld: model.inspector.panning)
+            return false
+        case .leftMouseDragged, .rightMouseDragged:
+            let button: Button = event.type == .rightMouseDragged ? .right : .left
+            guard canvasPan.pans(button) else { return false }
+            model.inspector.pan(by: CGSize(width: event.deltaX, height: event.deltaY))
+            return button == .right
+        case .leftMouseUp, .rightMouseUp:
+            canvasPan.release(event.type == .rightMouseUp ? .right : .left)
+            return false
+        default:
+            return false
+        }
+    }
+
     // MARK: NSWindowDelegate
 
     /// Space can go up in another window, where this one never hears it.
     func windowDidResignKey(_ notification: Notification) {
         model.inspector.panning = false
+        canvasPan = ScreenshotOutputSupport.CanvasPan()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
