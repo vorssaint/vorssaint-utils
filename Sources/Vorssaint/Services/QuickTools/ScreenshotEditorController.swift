@@ -1553,6 +1553,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             if ShortcutCapture.isCapturing { return event }
             // While a text field edits, every key belongs to it.
             if window.firstResponder is NSText || self.model.editingTextID != nil {
+                if self.model.inspector.keyboardOnCanvas { self.model.inspector.keyboardOnCanvas = false }
                 return event
             }
             return self.handleKey(event) ? nil : event
@@ -1701,8 +1702,9 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     // MARK: Inspection keys
 
     /// The measuring and color keys. Each answers only where it means
-    /// something, so Tab still moves focus when the pointer is off the
-    /// capture and C types nothing while no area is selected.
+    /// something, so Tab still moves focus unless the canvas holds the
+    /// keyboard with the pointer over the capture, and C types nothing while
+    /// no area is selected.
     private func handleInspectionKey(_ key: Int, shift: Bool, isRepeat: Bool) -> Bool {
         let inspector = model.inspector
         switch key {
@@ -1711,12 +1713,18 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         case kVK_UpArrow, kVK_DownArrow:
             return toggleLiveMode(.distance(.vertical), isRepeat: isRepeat)
         case kVK_Tab:
-            guard inspector.pointer != nil else { return false }
+            guard inspector.keyboardOnCanvas, inspector.pointer != nil else {
+                // Tab moves focus on, away from the canvas.
+                inspector.keyboardOnCanvas = false
+                return false
+            }
             copyColor(shift ? inspector.textColorNearPointer() : inspector.pointerColor)
             return true
         case kVK_ANSI_C where !shift:
             guard model.tool == .crop, model.cropDraft != nil else { return false }
-            copyColor(inspector.selection?.average)
+            // Only a reading of the crop as it is now: while it is still
+            // being read, the shown colors belong to an earlier one.
+            copyColor(inspector.currentSelection?.average)
             return true
         case kVK_ANSI_P where !shift:
             guard inspector.liveMode != nil || model.tool == .ruler || model.tool == .crop else { return false }

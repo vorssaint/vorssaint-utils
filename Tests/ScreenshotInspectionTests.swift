@@ -53,6 +53,7 @@ enum ScreenshotInspectionTests {
         measuring(suite)
         keys(suite)
         colors(suite)
+        colorKeys(suite)
         tools(suite)
         rendering(suite)
         preferencesAndStrings(suite)
@@ -247,6 +248,84 @@ enum ScreenshotInspectionTests {
         suite.expect(Inspection.sizeLabel(CGSize(width: 240, height: 96), scale: 2, unit: .points) == "120 × 48 pt"
                      && Inspection.sizeLabel(CGSize(width: 240, height: 96), scale: 2, unit: .pixels) == "240 × 96 px",
                      "a selection's size reads with one unit")
+    }
+
+    /// Spins the main run loop until `condition` holds or a second passes.
+    static func wait(until condition: () -> Bool) {
+        let end = Date().addingTimeInterval(1)
+        while !condition() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+    }
+
+    static func colorKeys(_ suite: TestSuite) {
+        typealias Queue = Inspection.LatestReadQueue<Int>
+        var queue = Queue()
+        var started = [queue.submit(1)]
+        for rect in 2...50 { started.append(queue.submit(rect)) }
+        started.append(queue.finish())
+        started.append(queue.finish())
+        suite.expect(started.compactMap { $0 } == [1, 50],
+                     "a drag through fifty crops reads the first and the last, never those between")
+        var dropped = Queue()
+        _ = dropped.submit(1)
+        _ = dropped.submit(2)
+        dropped.dropWaiting()
+        suite.expect(dropped.finish() == nil && dropped.running == nil,
+                     "a crop that ends drops the read still waiting")
+
+        let keys = Keys()
+        let inspector = keys.model.inspector
+        let left = RGBA(200, 40, 40), right = RGBA(40, 40, 200)
+        inspector.setImage(image(width: 20, height: 10) { x, _ in x < 10 ? left : right }, scale: 1)
+
+        // Tab belongs to keyboard navigation until a press on the capture.
+        inspector.pointer = CGPoint(x: 3, y: 3)
+        suite.expect(!keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false)
+                     && !keys.handleInspectionKey(kVK_Tab, shift: true, isRepeat: false)
+                     && keys.copied.isEmpty,
+                     "Tab and Shift-Tab move focus while the canvas does not hold the keyboard")
+        inspector.keyboardOnCanvas = true
+        suite.expect(keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false)
+                     && keys.copied.last == .some(left),
+                     "Tab copies the color under the pointer once the canvas holds the keyboard")
+        inspector.pointer = nil
+        suite.expect(!keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false)
+                     && !inspector.keyboardOnCanvas,
+                     "Tab off the capture moves focus on and takes the keyboard from the canvas")
+        inspector.pointer = CGPoint(x: 3, y: 3)
+        suite.expect(!keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false) && keys.copied.count == 1,
+                     "after focus moved on, Tab over the capture keeps moving it")
+
+        // C copies only the reading of the crop as it is now.
+        keys.model.tool = .crop
+        let first = CGRect(x: 0, y: 0, width: 10, height: 10)
+        let second = CGRect(x: 10, y: 0, width: 10, height: 10)
+        keys.model.cropDraft = first
+        inspector.readSelection(first)
+        wait { inspector.currentSelection != nil }
+        suite.expect(inspector.currentSelection?.average == left
+                     && keys.handleInspectionKey(kVK_ANSI_C, shift: false, isRepeat: false)
+                     && keys.copied.last == .some(left),
+                     "C copies the average color of the crop once it is read")
+        keys.model.cropDraft = second
+        inspector.readSelection(second)
+        suite.expect(inspector.selection?.rect == first && inspector.currentSelection == nil
+                     && keys.handleInspectionKey(kVK_ANSI_C, shift: false, isRepeat: false)
+                     && keys.copied.last == .some(nil),
+                     "C never copies the reading of an earlier crop while the new one is read")
+        wait { inspector.currentSelection != nil }
+        suite.expect(inspector.currentSelection?.rect == second && inspector.currentSelection?.average == right,
+                     "the new crop's reading lands")
+
+        for x in 0...10 {
+            inspector.readSelection(CGRect(x: CGFloat(x), y: 0, width: 10, height: 10))
+        }
+        wait { inspector.currentSelection != nil }
+        suite.expect(inspector.currentSelection?.rect == CGRect(x: 10, y: 0, width: 10, height: 10)
+                     && inspector.currentSelection?.average == right,
+                     "after a quick drag the reading is of the crop it ended on")
+        inspector.readSelection(nil)
+        suite.expect(inspector.selection == nil && inspector.currentSelection == nil,
+                     "leaving the crop clears its reading")
     }
 
     // MARK: - Tools

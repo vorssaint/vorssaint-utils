@@ -99,7 +99,7 @@ struct ScreenshotMeasureUnitControl: View {
 }
 
 /// The color under the pointer, in the color picker's copy format, with
-/// the keys that copy it.
+/// the key that copies it while the canvas holds the keyboard.
 struct ScreenshotPointerColorChip: View {
     @ObservedObject var inspector: ScreenshotEditorInspector
     let hint: String
@@ -118,9 +118,11 @@ struct ScreenshotPointerColorChip: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
-                Text("⇥")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(.tertiary)
+                if inspector.keyboardOnCanvas {
+                    Text("⇥")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
@@ -151,7 +153,12 @@ struct ScreenshotSelectionReadout: View {
                 if let average = reading.average {
                     Divider().frame(height: 16)
                     Button {
-                        copy(average)
+                        // The crop may have moved since this reading.
+                        if let current = inspector.currentSelection?.average {
+                            copy(current)
+                        } else {
+                            NSSound.beep()
+                        }
                     } label: {
                         HStack(spacing: 5) {
                             swatch(average)
