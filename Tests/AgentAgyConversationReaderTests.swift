@@ -107,6 +107,18 @@ enum AgentAgyConversationReaderTests {
         suite.expect(!AgentAgyConversationReader.parseFields(truncated, out: &fields),
                      "truncated protobuf fails gracefully without crashing")
 
+        // Oversized length-delimited field
+        fields = [:]
+        let oversized: [UInt8] = [0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01]
+        suite.expect(!AgentAgyConversationReader.parseFields(oversized, out: &fields),
+                     "oversized length fails without crashing")
+
+        // Implausible token counts
+        suite.expect(AgentAgyConversationReader.tokenCount(UInt64.max) == nil
+                         && AgentAgyConversationReader.tokenCount(nil) == 0
+                         && AgentAgyConversationReader.tokenCount(42) == 42,
+                     "token counts above the bound are rejected")
+
         // Invalid field number 0
         fields = [:]
         let invalidField: [UInt8] = [0x00, 0x01]

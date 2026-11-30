@@ -186,10 +186,10 @@ final class AgentAgyConversationReader {
             var rowFields: [String: UInt64] = [:]
             guard Self.parseFields(rowData, out: &rowFields) else { continue }
 
-            let fresh = Int(rowFields[".1.4.2"] ?? 0)
-            let cached = Int(rowFields[".1.4.5"] ?? 0)
-            let output = Int(rowFields[".1.4.3"] ?? 0)
-            let thinking = Int(rowFields[".1.4.9"] ?? 0)
+            guard let fresh = Self.tokenCount(rowFields[".1.4.2"]),
+                  let cached = Self.tokenCount(rowFields[".1.4.5"]),
+                  let output = Self.tokenCount(rowFields[".1.4.3"]),
+                  let thinking = Self.tokenCount(rowFields[".1.4.9"]) else { continue }
 
             let modelCode = rowFields[".1.3"]
             let model: String
@@ -276,18 +276,18 @@ final class AgentAgyConversationReader {
                 guard let val = decodeVarint(bytes, at: &i) else { return false }
                 found.append(ParsedField(path: "\(path).\(fieldNum)", wireType: 0, intVal: val, dataVal: nil))
             case 1:
-                if i + 8 > bytes.count { return false }
+                if bytes.count - i < 8 { return false }
                 i += 8
                 found.append(ParsedField(path: "\(path).\(fieldNum)", wireType: 1, intVal: nil, dataVal: nil))
             case 2:
                 guard let len = decodeVarint(bytes, at: &i) else { return false }
+                guard len <= UInt64(bytes.count - i) else { return false }
                 let n = Int(len)
-                if n < 0 || i + n > bytes.count { return false }
                 let sub = Array(bytes[i ..< i + n])
                 i += n
                 found.append(ParsedField(path: "\(path).\(fieldNum)", wireType: 2, intVal: nil, dataVal: sub))
             case 5:
-                if i + 4 > bytes.count { return false }
+                if bytes.count - i < 4 { return false }
                 i += 4
                 found.append(ParsedField(path: "\(path).\(fieldNum)", wireType: 5, intVal: nil, dataVal: nil))
             default:
@@ -306,6 +306,14 @@ final class AgentAgyConversationReader {
         }
         return true
     }
+
+    /// A token count from a local record, or nil when it is implausible.
+    static func tokenCount(_ value: UInt64?) -> Int? {
+        guard let value else { return 0 }
+        guard value <= maxTokenCount else { return nil }
+        return Int(value)
+    }
+    static let maxTokenCount: UInt64 = 1_000_000_000
 
     static func modelName(for code: UInt64) -> String {
         switch code {
