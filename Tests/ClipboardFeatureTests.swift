@@ -18,6 +18,7 @@ enum ClipboardFeatureTests {
     final class PanelPlacementHost {
         struct Screen {
             static let pointerVisibleFrame = CGRect(x: 0, y: 25, width: 1512, height: 920)
+            static let pointerFrame = CGRect(x: 0, y: 0, width: 1512, height: 982)
             static var screens = [Screen(visibleFrame: pointerVisibleFrame)]
             let visibleFrame: CGRect
         }
@@ -52,13 +53,25 @@ enum ClipboardFeatureTests {
         final class App {
             let isTerminated: Bool
             let bundleIdentifier: String?
-            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer") {
+            let processIdentifier: Int32
+            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer",
+                 processIdentifier: Int32 = 501) {
                 self.isTerminated = isTerminated
                 self.bundleIdentifier = bundleIdentifier
+                self.processIdentifier = processIdentifier
             }
-            func activate(options: [Int]) { host?.events.append("activate") }
+            func activate(options: [Int]) {
+                host?.events.append("activate")
+                host?.frontmost = self
+            }
         }
         typealias NSRunningApplication = App
+        final class Workspace {
+            static let shared = Workspace()
+            var frontmostApplication: App? { host?.frontmost }
+        }
+        typealias NSWorkspace = Workspace
+        final class Panel { var isVisible = false }
         enum Sound {
             static func beep() { host?.events.append("beep") }
         }
@@ -70,13 +83,29 @@ enum ClipboardFeatureTests {
         typealias Permissions = Access
         final class Queue {
             static let main = Queue()
-            func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) { work() }
+            func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) {
+                if host?.holdsDelayedWork == true { host?.delayedWork.append(work) } else { work() }
+            }
         }
         typealias DispatchQueue = Queue
         static var host: QuickPasteHost?
         var events: [String] = []
         var trusted = true
         var promptedForAccessibility = false
+        var shelfIsSlidingOut = false
+        var shelfDepartureWork: [() -> Void] = []
+        var quickWindowPresentationID = UUID()
+        var panel: Panel? = Panel()
+        var frontmost: App?
+        /// Holds the 120 ms wait before Command-V, so a test can act inside it.
+        var holdsDelayedWork = false
+        var delayedWork: [() -> Void] = []
+        func runDelayedWork() {
+            let work = delayedWork
+            delayedWork = []
+            work.forEach { $0() }
+        }
+        func paste(_ app: App?) { pasteIntoPreviousApp(app, presentation: quickWindowPresentationID) }
         init() { Self.host = self }
         func AXIsProcessTrusted() -> Bool { trusted }
         static func postPasteShortcut() { host?.events.append("paste") }
@@ -608,6 +637,81 @@ enum ClipboardFeatureTests {
         suite.expect(searchCache.foldCount == initialFoldCount,
                      "keystrokes reuse folded entries without refolding a single one")
 
+        // A card shows a link only for an entry that is one web address.
+        suite.expect(ClipboardHistoryEntry(text: "  https://example.com/home  ").linkURL?.host == "example.com"
+                && ClipboardHistoryEntry(text: "http://example.com/a?b=c").linkURL != nil,
+               "a copied web address reads as a link")
+        suite.expect(ClipboardHistoryEntry(text: "see https://example.com").linkURL == nil
+                && ClipboardHistoryEntry(text: "file:///Users/me/notes.txt").linkURL == nil
+                && ClipboardHistoryEntry(text: "mailto:me@example.com").linkURL == nil
+                && ClipboardHistoryEntry(text: "https://").linkURL == nil
+                && ClipboardHistoryEntry(text: "https://example.com", kind: .files,
+                                         filePaths: ["/tmp/a"]).linkURL == nil,
+               "text around an address, other schemes and non-text entries are not links")
+        // Link previews fetch three at a time; the rest wait their turn, since
+        // a card asks only once, when it comes on screen.
+        var previewQueue = ClipboardLinkPreviewQueue(capacity: 3)
+        let previewLinks = (1...5).compactMap { URL(string: "https://example.com/\($0)") }
+        suite.expect(previewLinks.map { previewQueue.admit($0) } == [true, true, true, false, false]
+                && previewQueue.waiting == Array(previewLinks.suffix(2)),
+               "links past the limit wait in the order they were asked for")
+        suite.expect(!previewQueue.admit(previewLinks[0]) && !previewQueue.admit(previewLinks[4])
+                && previewQueue.waiting.count == 2,
+               "a link already running or waiting is not asked for twice")
+        suite.expect(previewQueue.finish(previewLinks[1]) == [previewLinks[3]]
+                && previewQueue.finish(previewLinks[0]) == [previewLinks[4]]
+                && previewQueue.finish(previewLinks[2]).isEmpty && previewQueue.waiting.isEmpty,
+               "each finished fetch starts the next waiting link")
+        // Turning previews off resets the queue: answers to fetches from
+        // before count for nothing, and links can be asked for afresh.
+        var resetQueue = ClipboardLinkPreviewQueue(capacity: 1)
+        _ = resetQueue.admit(previewLinks[0])
+        _ = resetQueue.admit(previewLinks[1])
+        let before = resetQueue.generation
+        suite.expect(resetQueue.accepts(previewLinks[0], from: before)
+                && !resetQueue.accepts(previewLinks[1], from: before),
+               "only a running fetch's answer counts")
+        resetQueue.reset()
+        suite.expect(!resetQueue.accepts(previewLinks[0], from: before)
+                && resetQueue.running.isEmpty && resetQueue.waiting.isEmpty,
+               "an answer to a fetch from before previews were turned off is late and dropped")
+        suite.expect(resetQueue.admit(previewLinks[0]) && resetQueue.accepts(previewLinks[0], from: resetQueue.generation)
+                && !resetQueue.accepts(previewLinks[0], from: before),
+               "a link asked for again after a reset starts a new fetch, which a late answer cannot finish")
+        // A preview's files go once no entry in the history holds its link.
+        let keptLink = previewLinks[0], goneLink = previewLinks[1]
+        let previewFiles = [keptLink, goneLink].flatMap { link in
+            ["txt", "png"].map {
+                URL(fileURLWithPath: "/previews").appendingPathComponent(ClipboardLinkPreviewFiles.key(for: link))
+                    .appendingPathExtension($0)
+            }
+        }
+        suite.expect(ClipboardLinkPreviewFiles.stale(previewFiles, keeping: [keptLink])
+                        == Array(previewFiles.suffix(2))
+                && ClipboardLinkPreviewFiles.stale(previewFiles, keeping: []) == previewFiles
+                && !ClipboardLinkPreviewFiles.key(for: keptLink).contains("example"),
+               "the title and picture of a link no entry holds are swept, and file names never show the address")
+        // The header takes an icon's vivid color, never its gray or white,
+        // and stays dark enough for white text.
+        func pixels(_ rgba: [(UInt8, UInt8, UInt8, UInt8)]) -> [UInt8] {
+            rgba.flatMap { [$0.0, $0.1, $0.2, $0.3] }
+        }
+        let greenIcon = pixels(Array(repeating: (40, 200, 70, 255), count: 30)
+                               + Array(repeating: (250, 250, 250, 255), count: 30)
+                               + Array(repeating: (0, 0, 0, 0), count: 40))
+        if let tint = ClipboardCardTint.headerColor(rgba: greenIcon) {
+            suite.expect(tint.green > tint.red && tint.green > tint.blue,
+                   "an icon's vivid color wins over its white")
+        } else {
+            suite.expect(false, "an icon with a vivid color yields a header color")
+        }
+        let grayIcon = pixels(Array(repeating: (128, 128, 128, 255), count: 100))
+        suite.expect(ClipboardCardTint.headerColor(rgba: grayIcon) == nil,
+               "a gray icon has no color, so the card falls back to its kind's")
+        let yellow = ClipboardCardTint.readable(ClipboardCardTint.RGB(red: 1, green: 0.85, blue: 0.1))
+        suite.expect(0.2126 * yellow.red + 0.7152 * yellow.green + 0.0722 * yellow.blue <= 0.6201
+                && yellow.red > yellow.green && yellow.green > yellow.blue,
+               "a light color darkens for white text and keeps its hue")
         let newEntry = ClipboardHistoryEntry(text: "Brand new clipboard item")
         testEntries.append(newEntry)
         let updatedCandidates = searchCache.candidates(for: testEntries, stamp: 2, imageLabel: "Image")
@@ -982,10 +1086,14 @@ enum ClipboardFeatureTests {
                                      backing: .buffered, defer: true)
         let placementScreen = PanelPlacementHost.Screen.pointerVisibleFrame
         placement.position(placementPanel)
+        let placementFullScreen = PanelPlacementHost.Screen.pointerFrame
         suite.expect(!placementPanel.styleMask.contains(.resizable)
-                     && placementPanel.frame == NSRect(x: placementScreen.minX + 16, y: placementScreen.minY + 8,
-                                                       width: placementScreen.width - 32, height: 318),
-               "the cards make a shelf along the bottom of the screen that does not resize")
+                     && placementPanel.frame == NSRect(x: placementFullScreen.minX + 8,
+                                                       y: placementFullScreen.minY + 8,
+                                                       width: placementFullScreen.width - 16,
+                                                       height: ClipboardHistoryWindowSizing.shelfHeight)
+                     && placementPanel.level == .mainMenu,
+               "the cards make a shelf along the screen's bottom edge, over the Dock, that does not resize")
         placement.quickLayout = .list
         placement.position(placementPanel)
         suite.expect(placementPanel.styleMask.contains(.resizable)
@@ -1005,8 +1113,8 @@ enum ClipboardFeatureTests {
                "reopening the list reads its saved coordinates and restores its frame")
         placement.quickLayout = .cards
         placement.position(placementPanel)
-        suite.expect(placementPanel.frame.minX == placementScreen.minX + 16
-                     && placementPanel.frame.minY == placementScreen.minY + 8,
+        suite.expect(placementPanel.frame.minX == placementFullScreen.minX + 8
+                     && placementPanel.frame.minY == placementFullScreen.minY + 8,
                "saved list coordinates do not move the card shelf")
         placement.quickLayout = .list
         placementDefaults.removeObject(forKey: DefaultsKey.clipboardHistoryWindowX)
@@ -1237,6 +1345,13 @@ enum ClipboardFeatureTests {
                    && !clipboardStrings.historyLayoutList.isEmpty
                    && clipboardStrings.historyLayoutCards != clipboardStrings.historyLayoutList,
                    "\(language.rawValue) clipboard history layout choice is localized")
+            suite.expect([clipboardStrings.cardKindText, clipboardStrings.cardKindLink,
+                          clipboardStrings.cardKindColor, clipboardStrings.cardKindFile]
+                            .allSatisfy { !$0.isEmpty }
+                   && String(format: clipboardStrings.cardCharacterCountFormat, 42).contains("42"),
+                   "\(language.rawValue) clipboard card kinds and character count are localized")
+            suite.expect(!clipboardStrings.linkPreviewsToggle.isEmpty && !clipboardStrings.linkPreviewsCaption.isEmpty,
+                   "\(language.rawValue) clipboard link previews are localized")
             suite.expect(!clipboardStrings.showSourceAppIconsInList.isEmpty
                          && (language == .enUS || clipboardStrings.showSourceAppIconsInList
                              != FeatureStrings.clipboard(.enUS).showSourceAppIconsInList),
@@ -1908,6 +2023,14 @@ enum ClipboardFeatureTests {
         let historySource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
             encoding: .utf8)) ?? ""
+        let previewStoreSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/Clipboard/ClipboardLinkPreviewStore.swift",
+            encoding: .utf8)) ?? ""
+        suite.expect(historySource.contains("ClipboardLinkPreviewStore.cleanup(keepingLinksOf: self.entries)")
+                     && historySource.contains("ClipboardLinkPreviewStore.cleanup(keepingLinksOf: entries)")
+                     && previewStoreSource.contains("guard queue.accepts(url, from: generation) else { return }")
+                     && previewStoreSource.contains("providers.values.forEach { $0.cancel() }"),
+               "previews are swept after every save and at launch, and turning them off cancels the fetches")
         let hideBody = historySource.components(separatedBy: "    func hideHistoryWindow() {").dropFirst().first?
             .components(separatedBy: "\n    }\n").first ?? ""
         suite.expect(hideBody.contains("panel.endSheet(sheet)")
@@ -1932,25 +2055,90 @@ enum ClipboardFeatureTests {
             let host = QuickPasteHost()
             host.trusted = trusted
             let app = QuickPasteHost.App(isTerminated: terminated)
-            host.pasteIntoPreviousApp(app)
-            if !trusted { host.pasteIntoPreviousApp(app) }
+            host.paste(app)
+            if !trusted { host.paste(app) }
             suite.expect(host.events == expected,
                    "quick paste beeps or asks for Accessibility when it cannot paste, found \(host.events)")
         }
+        // The shelf keeps the keyboard while it slides away, so Command-V
+        // waits for it to leave; a shelf that never leaves pastes nothing.
+        let slidingHost = QuickPasteHost()
+        slidingHost.shelfIsSlidingOut = true
+        slidingHost.paste(QuickPasteHost.App(isTerminated: false))
+        suite.expect(slidingHost.events == ["activate"],
+               "a paste from the shelf waits while it slides away, found \(slidingHost.events)")
+        slidingHost.shelfDidLeave()
+        suite.expect(slidingHost.events == ["activate", "paste"] && !slidingHost.shelfIsSlidingOut,
+               "the paste follows once the shelf has left the screen, found \(slidingHost.events)")
+        slidingHost.shelfDidLeave()
+        suite.expect(slidingHost.events == ["activate", "paste"],
+               "a paste waiting for the shelf runs only once")
+        // Command-V goes out about 120 ms after the shelf has left. Right
+        // before it does, the same presentation must still be the closed one
+        // and the picked app must still own the keyboard.
+        func heldPaste(_ change: (QuickPasteHost) -> Void) -> [String] {
+            let host = QuickPasteHost()
+            host.holdsDelayedWork = true
+            host.panel?.isVisible = true
+            host.shelfIsSlidingOut = true
+            host.paste(QuickPasteHost.App(isTerminated: false))
+            host.panel?.isVisible = false
+            host.shelfDidLeave()
+            change(host)
+            host.runDelayedWork()
+            return host.events
+        }
+        let undisturbed = heldPaste { _ in }
+        suite.expect(undisturbed == ["activate", "paste"],
+               "a paste after the slide goes out when nothing changed, found \(undisturbed)")
+        let reopened = heldPaste { host in
+            host.quickWindowPresentationID = UUID()
+            host.panel?.isVisible = true
+        }
+        suite.expect(reopened == ["activate"],
+               "reopening the shelf after its slide ends drops the waiting paste, found \(reopened)")
+        let reopenedOffscreen = heldPaste { host in host.quickWindowPresentationID = UUID() }
+        suite.expect(reopenedOffscreen == ["activate"],
+               "a newer presentation drops the waiting paste before its window is up, found \(reopenedOffscreen)")
+        let stillUp = heldPaste { host in host.panel?.isVisible = true }
+        suite.expect(stillUp == ["activate"],
+               "a history window still on screen gets no paste, found \(stillUp)")
+        let switched = heldPaste { host in
+            host.frontmost = QuickPasteHost.App(isTerminated: false, bundleIdentifier: "com.example.other",
+                                                processIdentifier: 502)
+        }
+        suite.expect(switched == ["activate"],
+               "switching to another app before the paste goes out sends nothing, found \(switched)")
+        let backToSameApp = heldPaste { host in
+            host.frontmost = QuickPasteHost.App(isTerminated: false, processIdentifier: 501)
+        }
+        suite.expect(backToSameApp == ["activate", "paste"],
+               "the app is matched by its process, not its object, found \(backToSameApp)")
+        let quit = heldPaste { host in host.frontmost = nil }
+        suite.expect(quit == ["activate"],
+               "with no app in front the paste is dropped, found \(quit)")
+        // A pick whose copy is still being written when the shelf reopens
+        // carries the older presentation, so its paste never runs.
+        let latePick = QuickPasteHost()
+        let pickedIn = latePick.quickWindowPresentationID
+        latePick.quickWindowPresentationID = UUID()
+        latePick.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false), presentation: pickedIn)
+        suite.expect(latePick.events == ["activate"],
+               "a copy that lands after the shelf reopened pastes nothing, found \(latePick.events)")
         for bundleID in ["com.microsoft.rdc.macos", "com.microsoft.rdc.mac"] {
             let host = QuickPasteHost()
-            host.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false, bundleIdentifier: bundleID))
+            host.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: bundleID))
             suite.expect(host.events == ["activate"],
                    "quick paste into a remote desktop session leaves the pick on the clipboard, found \(host.events)")
         }
         let unnamed = QuickPasteHost()
-        unnamed.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false, bundleIdentifier: nil))
+        unnamed.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: nil))
         suite.expect(unnamed.events == ["activate", "paste"],
                "quick paste still pastes into an app without a bundle identifier, found \(unnamed.events)")
         for trusted in [true, false] {
             let host = QuickPasteHost()
             host.trusted = trusted
-            host.pasteIntoPreviousApp(nil)
+            host.paste(nil)
             suite.expect(host.events.isEmpty,
                    "quick paste with no target app stays a silent copy, found \(host.events)")
         }
