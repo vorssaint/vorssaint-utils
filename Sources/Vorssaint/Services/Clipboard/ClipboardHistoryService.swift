@@ -631,6 +631,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// nothing at all.
     func copyQuickEntry(_ entry: ClipboardHistoryEntry) {
         let target = pasteTargetApp
+        let presentation = quickWindowPresentationID
         hideHistoryWindow()
         pasteTargetApp = nil
         copy(entry) { [weak self] copied in
@@ -638,12 +639,13 @@ final class ClipboardHistoryService: ObservableObject {
                 NSSound.beep()
                 return
             }
-            self?.pasteIntoPreviousApp(target)
+            self?.pasteIntoPreviousApp(target, presentation: presentation)
         }
     }
 
     func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
         let target = pasteTargetApp
+        let presentation = quickWindowPresentationID
         hideHistoryWindow()
         pasteTargetApp = nil
         copy(selectedEntries) { [weak self] copied in
@@ -651,7 +653,7 @@ final class ClipboardHistoryService: ObservableObject {
                 NSSound.beep()
                 return
             }
-            self?.pasteIntoPreviousApp(target)
+            self?.pasteIntoPreviousApp(target, presentation: presentation)
         }
     }
 
@@ -1458,7 +1460,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// says so the way Paste as Plain Text does (#186) instead of doing nothing.
     /// No target means the window opened over Vorssaint itself or an app
     /// without a Dock icon, where a pick is only a copy and stays silent.
-    private func pasteIntoPreviousApp(_ app: NSRunningApplication?) {
+    private func pasteIntoPreviousApp(_ app: NSRunningApplication?, presentation: UUID) {
         guard let app else { return }
         guard !app.isTerminated else {
             NSSound.beep()
@@ -1475,11 +1477,23 @@ final class ClipboardHistoryService: ObservableObject {
             }
             return
         }
-        afterShelfLeaves {
+        afterShelfLeaves { [weak self] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                guard let self, self.pasteStillLands(in: app, presentation: presentation) else { return }
                 Self.postPasteShortcut()
             }
         }
+    }
+
+    /// Checked right before Command-V goes out, well after the pick: the
+    /// window it came from must still be the last one shown and closed, and
+    /// the app it was meant for must still own the keyboard. A reopened
+    /// window or a switch to another app keeps the entry on the clipboard
+    /// and sends nothing, so the keystroke never lands somewhere else.
+    private func pasteStillLands(in app: NSRunningApplication, presentation: UUID) -> Bool {
+        guard quickWindowPresentationID == presentation, panel?.isVisible != true, !app.isTerminated
+        else { return false }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
     }
 
     private static func postPasteShortcut() {

@@ -53,13 +53,25 @@ enum ClipboardFeatureTests {
         final class App {
             let isTerminated: Bool
             let bundleIdentifier: String?
-            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer") {
+            let processIdentifier: Int32
+            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer",
+                 processIdentifier: Int32 = 501) {
                 self.isTerminated = isTerminated
                 self.bundleIdentifier = bundleIdentifier
+                self.processIdentifier = processIdentifier
             }
-            func activate(options: [Int]) { host?.events.append("activate") }
+            func activate(options: [Int]) {
+                host?.events.append("activate")
+                host?.frontmost = self
+            }
         }
         typealias NSRunningApplication = App
+        final class Workspace {
+            static let shared = Workspace()
+            var frontmostApplication: App? { host?.frontmost }
+        }
+        typealias NSWorkspace = Workspace
+        final class Panel { var isVisible = false }
         enum Sound {
             static func beep() { host?.events.append("beep") }
         }
@@ -71,7 +83,9 @@ enum ClipboardFeatureTests {
         typealias Permissions = Access
         final class Queue {
             static let main = Queue()
-            func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) { work() }
+            func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) {
+                if host?.holdsDelayedWork == true { host?.delayedWork.append(work) } else { work() }
+            }
         }
         typealias DispatchQueue = Queue
         static var host: QuickPasteHost?
@@ -80,6 +94,18 @@ enum ClipboardFeatureTests {
         var promptedForAccessibility = false
         var shelfIsSlidingOut = false
         var shelfDepartureWork: [() -> Void] = []
+        var quickWindowPresentationID = UUID()
+        var panel: Panel? = Panel()
+        var frontmost: App?
+        /// Holds the 120 ms wait before Command-V, so a test can act inside it.
+        var holdsDelayedWork = false
+        var delayedWork: [() -> Void] = []
+        func runDelayedWork() {
+            let work = delayedWork
+            delayedWork = []
+            work.forEach { $0() }
+        }
+        func paste(_ app: App?) { pasteIntoPreviousApp(app, presentation: quickWindowPresentationID) }
         init() { Self.host = self }
         func AXIsProcessTrusted() -> Bool { trusted }
         static func postPasteShortcut() { host?.events.append("paste") }
@@ -1976,8 +2002,8 @@ enum ClipboardFeatureTests {
             let host = QuickPasteHost()
             host.trusted = trusted
             let app = QuickPasteHost.App(isTerminated: terminated)
-            host.pasteIntoPreviousApp(app)
-            if !trusted { host.pasteIntoPreviousApp(app) }
+            host.paste(app)
+            if !trusted { host.paste(app) }
             suite.expect(host.events == expected,
                    "quick paste beeps or asks for Accessibility when it cannot paste, found \(host.events)")
         }
@@ -1985,7 +2011,7 @@ enum ClipboardFeatureTests {
         // waits for it to leave; a shelf that never leaves pastes nothing.
         let slidingHost = QuickPasteHost()
         slidingHost.shelfIsSlidingOut = true
-        slidingHost.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false))
+        slidingHost.paste(QuickPasteHost.App(isTerminated: false))
         suite.expect(slidingHost.events == ["activate"],
                "a paste from the shelf waits while it slides away, found \(slidingHost.events)")
         slidingHost.shelfDidLeave()
@@ -1994,20 +2020,72 @@ enum ClipboardFeatureTests {
         slidingHost.shelfDidLeave()
         suite.expect(slidingHost.events == ["activate", "paste"],
                "a paste waiting for the shelf runs only once")
+        // Command-V goes out about 120 ms after the shelf has left. Right
+        // before it does, the same presentation must still be the closed one
+        // and the picked app must still own the keyboard.
+        func heldPaste(_ change: (QuickPasteHost) -> Void) -> [String] {
+            let host = QuickPasteHost()
+            host.holdsDelayedWork = true
+            host.panel?.isVisible = true
+            host.shelfIsSlidingOut = true
+            host.paste(QuickPasteHost.App(isTerminated: false))
+            host.panel?.isVisible = false
+            host.shelfDidLeave()
+            change(host)
+            host.runDelayedWork()
+            return host.events
+        }
+        let undisturbed = heldPaste { _ in }
+        suite.expect(undisturbed == ["activate", "paste"],
+               "a paste after the slide goes out when nothing changed, found \(undisturbed)")
+        let reopened = heldPaste { host in
+            host.quickWindowPresentationID = UUID()
+            host.panel?.isVisible = true
+        }
+        suite.expect(reopened == ["activate"],
+               "reopening the shelf after its slide ends drops the waiting paste, found \(reopened)")
+        let reopenedOffscreen = heldPaste { host in host.quickWindowPresentationID = UUID() }
+        suite.expect(reopenedOffscreen == ["activate"],
+               "a newer presentation drops the waiting paste before its window is up, found \(reopenedOffscreen)")
+        let stillUp = heldPaste { host in host.panel?.isVisible = true }
+        suite.expect(stillUp == ["activate"],
+               "a history window still on screen gets no paste, found \(stillUp)")
+        let switched = heldPaste { host in
+            host.frontmost = QuickPasteHost.App(isTerminated: false, bundleIdentifier: "com.example.other",
+                                                processIdentifier: 502)
+        }
+        suite.expect(switched == ["activate"],
+               "switching to another app before the paste goes out sends nothing, found \(switched)")
+        let backToSameApp = heldPaste { host in
+            host.frontmost = QuickPasteHost.App(isTerminated: false, processIdentifier: 501)
+        }
+        suite.expect(backToSameApp == ["activate", "paste"],
+               "the app is matched by its process, not its object, found \(backToSameApp)")
+        let quit = heldPaste { host in host.frontmost = nil }
+        suite.expect(quit == ["activate"],
+               "with no app in front the paste is dropped, found \(quit)")
+        // A pick whose copy is still being written when the shelf reopens
+        // carries the older presentation, so its paste never runs.
+        let latePick = QuickPasteHost()
+        let pickedIn = latePick.quickWindowPresentationID
+        latePick.quickWindowPresentationID = UUID()
+        latePick.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false), presentation: pickedIn)
+        suite.expect(latePick.events == ["activate"],
+               "a copy that lands after the shelf reopened pastes nothing, found \(latePick.events)")
         for bundleID in ["com.microsoft.rdc.macos", "com.microsoft.rdc.mac"] {
             let host = QuickPasteHost()
-            host.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false, bundleIdentifier: bundleID))
+            host.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: bundleID))
             suite.expect(host.events == ["activate"],
                    "quick paste into a remote desktop session leaves the pick on the clipboard, found \(host.events)")
         }
         let unnamed = QuickPasteHost()
-        unnamed.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false, bundleIdentifier: nil))
+        unnamed.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: nil))
         suite.expect(unnamed.events == ["activate", "paste"],
                "quick paste still pastes into an app without a bundle identifier, found \(unnamed.events)")
         for trusted in [true, false] {
             let host = QuickPasteHost()
             host.trusted = trusted
-            host.pasteIntoPreviousApp(nil)
+            host.paste(nil)
             suite.expect(host.events.isEmpty,
                    "quick paste with no target app stays a silent copy, found \(host.events)")
         }
