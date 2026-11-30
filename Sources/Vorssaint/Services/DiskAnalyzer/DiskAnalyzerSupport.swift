@@ -66,14 +66,31 @@ enum DiskAnalyzerSupport {
             + islandResultsTreemapHeight + 8 + islandResultsListHeight
     }
 
-    /// Island content height that fits results when the display allows.
-    /// Asks for chrome + section + body, capped to the screen so a short
-    /// display still opens as tall as it can — OverlayScrollView then scrolls.
+    /// Island content height for results: open as tall as the display allows
+    /// so the map can use the extra room. OverlayScrollView still scrolls when
+    /// the minimum body is taller than that budget (very short displays).
     static func islandResultsContentHeight(geometry: NotchGeometry) -> CGFloat {
-        let desired = islandUtilitiesChromeHeight + islandSectionHeaderHeight + islandResultsBodyHeight
         let maxIsland = geometry.screen.height - 48 - geometry.quickAccessBottomInset
         let available = max(0, maxIsland - geometry.headerTopInset - geometry.headerChromeHeight)
-        return max(NotchLayout.pageContentHeight, min(desired, available))
+        return max(NotchLayout.pageContentHeight, available)
+    }
+
+    /// Body height for results inside a Utilities viewport of `viewportHeight`
+    /// (nil outside the island). Grows with the viewport but never below the
+    /// intrinsic map + list layout.
+    static func islandResultsBodyHeight(forViewport viewportHeight: CGFloat?) -> CGFloat {
+        let section = islandSectionHeaderHeight
+        guard let viewportHeight, viewportHeight > section else {
+            return islandResultsBodyHeight
+        }
+        return max(islandResultsBodyHeight, viewportHeight - section)
+    }
+
+    /// Treemap height inside a results body of `bodyHeight`.
+    static func islandResultsTreemapHeight(forBody bodyHeight: CGFloat) -> CGFloat {
+        let fixed = islandToolHeaderHeight + 10 + islandNavBarHeight + 8
+            + 8 + islandResultsListHeight
+        return max(islandResultsTreemapHeight, bodyHeight - fixed)
     }
 
     /// Device + inode so hard links and trash revalidation share one identity.

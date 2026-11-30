@@ -29,11 +29,10 @@ enum DiskAnalyzerTests {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, layout: .compact)
         let asked = DiskAnalyzerSupport.islandResultsContentHeight(geometry: geometry)
-        let desired = DiskAnalyzerSupport.islandUtilitiesChromeHeight
-            + DiskAnalyzerSupport.islandSectionHeaderHeight
-            + DiskAnalyzerSupport.islandResultsBodyHeight
-        suite.expect(asked == desired && asked > NotchLayout.pageContentHeight,
-                     "a tall display grows the island to fit section + map + list")
+        let maxContent = screen.height - 48 - geometry.quickAccessBottomInset
+            - geometry.headerTopInset - geometry.headerChromeHeight
+        suite.expect(asked == maxContent && asked > NotchLayout.pageContentHeight,
+                     "results ask for the full display content budget")
         let normal = geometry.contentSize(for: geometry.expandedSize(module: .tools, panel: true)).height
         let results = geometry.contentSize(for: geometry.expandedSize(
             module: .tools, panel: true,
@@ -46,13 +45,17 @@ enum DiskAnalyzerTests {
                         == geometry.expandedSize(module: .music),
                      "a Disk Analyzer results height does not enlarge unrelated island pages")
 
-        let short = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1280, height: 720),
-                                  safeAreaTop: 32, cameraWidth: 180, layout: .compact)
-        let shortAsk = DiskAnalyzerSupport.islandResultsContentHeight(geometry: short)
-        let shortMax = short.screen.height - 48 - short.quickAccessBottomInset
-            - short.headerTopInset - short.headerChromeHeight
-        suite.expect(shortAsk == shortMax && shortAsk < desired,
-                     "a short display asks for the max island and leaves overflow to scroll")
+        // Custom resting height must not block Disk Analyzer growth.
+        let custom = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180,
+                                   layout: .custom, customHeight: 400)
+        let customRest = custom.expandedSize(module: .tools, panel: true).height
+        let customGrown = custom.expandedSize(module: .tools, panel: true,
+                                              panelContentHeight: asked).height
+        suite.expect(customRest <= 400 && customGrown > customRest && customGrown > 400,
+                     "Disk Analyzer results grow the island past a short custom height")
+        suite.expect(DiskAnalyzerSupport.islandResultsBodyHeight(forViewport: 900)
+                        > DiskAnalyzerSupport.islandResultsBodyHeight,
+                     "a tall viewport grows the results body so the map can expand")
     }
 
     private static func treemapOmitsZeroSize(_ suite: TestSuite) {

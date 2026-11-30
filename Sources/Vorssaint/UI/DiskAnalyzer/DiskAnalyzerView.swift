@@ -80,6 +80,7 @@ struct DiskAnalyzerWorkspaceView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = DiskAnalyzerService.shared
     @Environment(\.notchPresentation) private var inNotch
+    @Environment(\.diskAnalyzerIslandViewportHeight) private var islandViewportHeight
     @State private var pendingTrash = false
     @State private var pendingTrashPath: String?
 
@@ -265,6 +266,10 @@ struct DiskAnalyzerWorkspaceView: View {
 
     private var fillsIslandResults: Bool { inNotch && showsResults }
 
+    private var resultsBodyHeight: CGFloat {
+        DiskAnalyzerSupport.islandResultsBodyHeight(forViewport: islandViewportHeight)
+    }
+
     private var analyzerBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             navigationBar
@@ -303,10 +308,13 @@ struct DiskAnalyzerWorkspaceView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
+        .frame(maxHeight: fillsIslandResults ? .infinity : nil, alignment: .top)
     }
 
     private var treemapHeight: CGFloat {
-        if fillsIslandResults { return DiskAnalyzerSupport.islandResultsTreemapHeight }
+        if fillsIslandResults {
+            return DiskAnalyzerSupport.islandResultsTreemapHeight(forBody: resultsBodyHeight)
+        }
         guard inNotch else { return DiskAnalyzerSupport.panelTreemapHeight }
         return DiskAnalyzerSupport.islandIdleTreemapHeight
     }

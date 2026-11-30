@@ -2799,7 +2799,11 @@ struct NotchGeometry: Equatable {
             }
         }
         var preferredHeight = headerTopInset + headerChromeHeight + contentHeight
-        if layout == .custom { preferredHeight = min(preferredHeight, customHeight) }
+        // Hosted utilities (Disk Analyzer results) may need more than the
+        // user's resting custom height; the display clamp below still applies.
+        if layout == .custom, panelContentHeight == nil {
+            preferredHeight = min(preferredHeight, customHeight)
+        }
         return CGSize(width: expandedWidth,
                       height: min(preferredHeight, screen.height - 48 - quickAccessBottomInset))
     }

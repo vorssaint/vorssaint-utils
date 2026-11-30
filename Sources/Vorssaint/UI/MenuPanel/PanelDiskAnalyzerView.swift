@@ -8,6 +8,7 @@ struct PanelDiskAnalyzerView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = DiskAnalyzerService.shared
     @Environment(\.notchPresentation) private var inNotch
+    @Environment(\.diskAnalyzerIslandViewportHeight) private var islandViewportHeight
 
     var onClose: () -> Void
 
@@ -18,16 +19,19 @@ struct PanelDiskAnalyzerView: View {
         return false
     }
 
+    private var resultsBodyHeight: CGFloat {
+        DiskAnalyzerSupport.islandResultsBodyHeight(forViewport: islandViewportHeight)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             DiskAnalyzerWorkspaceView(compact: true)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        // Intrinsic height so the island can grow to fit; OverlayScrollView
-        // only scrolls when the display cannot open that tall.
-        .frame(height: inNotch && showsResults ? DiskAnalyzerSupport.islandResultsBodyHeight : nil,
-               alignment: .top)
+        // At least the intrinsic map + list; grows when the island opens taller
+        // so the treemap uses the extra space. Scroll only if still too short.
+        .frame(height: inNotch && showsResults ? resultsBodyHeight : nil, alignment: .top)
         .onAppear {
             PanelInteractionState.shared.viewKeepsPopoverOpen = true
             // Scan completion can land before this host exists, and island

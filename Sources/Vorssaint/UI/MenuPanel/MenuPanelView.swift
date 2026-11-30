@@ -183,7 +183,8 @@ struct MenuPanelView: View {
     /// host already supplies the title and material; one native scroll view
     /// keeps long sections usable without nesting two scroll regions.
     private func embeddedPanel(size: CGSize) -> some View {
-        VStack(spacing: 12) {
+        let viewportHeight = max(0, size.height - DiskAnalyzerSupport.islandUtilitiesChromeHeight)
+        return VStack(spacing: 12) {
             Group {
                 if let selectedMetric { metricNavigationHeader(selectedMetric) }
                 else { sectionNavigation }
@@ -196,9 +197,10 @@ struct MenuPanelView: View {
                 }
                 .frame(width: size.width)
                 .environment(\.notchPresentation, true)
+                .environment(\.diskAnalyzerIslandViewportHeight, viewportHeight)
                 .environment(\.colorScheme, .dark)
             }
-            .frame(width: size.width, height: max(0, size.height - DiskAnalyzerSupport.islandUtilitiesChromeHeight))
+            .frame(width: size.width, height: viewportHeight)
             footer
         }
         .frame(width: size.width, height: size.height, alignment: .top)
