@@ -3154,20 +3154,11 @@ struct NotchGlassFade: Equatable {
     }
 }
 
-/// A closed island on a display without a notch can rest without its black,
-/// leaving only what it shows on the menu bar. A camera housing keeps the
-/// black, which is what blends the island into it. Whatever opens or grows
-/// the island turns it black first, so its pages always read on black, and
-/// Reduce Transparency keeps it black throughout.
+/// A closed island on a display without a notch can drop its black. A
+/// camera housing keeps it, and anything open reads on black.
 enum NotchClearRest {
-    static func isEnabled(in defaults: UserDefaults = .standard,
-                          reduceTransparency: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) -> Bool {
-        !reduceTransparency && defaults.bool(forKey: DefaultsKey.notchClearAtRest)
-    }
-
-    /// Whether an island drawn on `geometry` drops its black.
-    static func applies(enabled: Bool, geometry: NotchGeometry, atRest: Bool) -> Bool {
-        enabled && atRest && !geometry.isNotched
+    static func applies(geometry: NotchGeometry, atRest: Bool, in defaults: UserDefaults = .standard) -> Bool {
+        atRest && !geometry.isNotched && defaults.bool(forKey: DefaultsKey.notchClearAtRest)
     }
 }
 

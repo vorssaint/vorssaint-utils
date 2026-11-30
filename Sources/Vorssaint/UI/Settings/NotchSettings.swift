@@ -259,11 +259,7 @@ struct NotchSettings: View {
                         silhouetteChoice(.capsule, title: text.capsuleShape)
                         silhouetteChoice(.notch, title: text.notchShape)
                     }
-                    // Reduce Transparency keeps the island black, so the switch reads off.
-                    switchRow("square.dashed", text.clearAtRest,
-                              caption: reduceTransparency ? text.clearAtRestReducedHint : text.clearAtRestHint,
-                              isOn: reduceTransparency ? .constant(false) : $clearAtRest)
-                        .disabled(reduceTransparency)
+                    switchRow("square.dashed", text.clearAtRest, caption: text.clearAtRestHint, isOn: $clearAtRest)
                     // An island kept on a camera, or away with the lid closed,
                     // shows neither shape, so the card says where to change that.
                     if enabled, !NotchService.reachesDisplayWithoutNotch(NotchDisplay(rawValue: display) ?? .automatic) {

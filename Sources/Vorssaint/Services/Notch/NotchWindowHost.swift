@@ -32,8 +32,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var isAnimating = false
     private var hidesWhenSettled = false
     private var targetUsesGlass = false
-    /// Whether the island rests without its black once it stands still.
-    private var targetClearAtRest = false
     private var mouseEventsBeforeHide: Bool?
     private var frameProbe: NotchFrameProbe?
     private var missionControlTimer: Timer?
@@ -139,16 +137,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         canvas.setOutline(enabled: enabled, color: color)
     }
 
-    /// Asked ahead of `present`, and true when it changes what was asked.
-    /// The black comes back at once, before an opening moves the island, and
-    /// leaves only once the island stands still, so a closing shrinks in
-    /// black. An island already clear stays so through a resize at rest.
-    @discardableResult
-    func setClearAtRest(_ clear: Bool) -> Bool {
-        guard targetClearAtRest != clear else { return false }
-        targetClearAtRest = clear
-        if !clear { canvas.setClearAtRest(false) }
-        return true
+    func setClearAtRest(_ clear: Bool) {
+        canvas.setClearAtRest(clear)
     }
 
     /// The companion stands in the window's own layer while it steps into a
@@ -273,9 +263,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition = .none,
                  quickAccess: NotchQuickAccessConfiguration? = nil, revealFromHidden: Bool = false,
                  hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false) {
-        // A resize starting here takes the island's black along; settling
-        // lets it go. With nothing to move, the island rests as asked now.
-        defer { if !isAnimating { canvas.setClearAtRest(targetClearAtRest) } }
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setFloatingGap(geometry.floatingGap)
@@ -487,7 +474,6 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         isAnimating = false
         canvas.stopMotion()
         canvas.setUsesGlass(targetUsesGlass)
-        canvas.setClearAtRest(targetClearAtRest)
         // Settled glass is fully open, whatever a cut-short transition planned.
         if targetUsesGlass { canvas.backdropPresentation.openFully() }
         canvas.updateCanvasBlack()
@@ -1534,13 +1520,9 @@ private final class NotchCanvas: NSView {
         updateCanvasBlack()
     }
 
-    /// A clear island at rest drops the backdrop's black and the fill below
-    /// it together. Only the host's settled state turns it on.
     func setClearAtRest(_ clear: Bool) {
         guard backdropPresentation.clearAtRest != clear else { return }
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { backdropPresentation.clearAtRest = clear }
+        backdropPresentation.clearAtRest = clear
         updateCanvasBlack()
     }
 
@@ -1548,10 +1530,11 @@ private final class NotchCanvas: NSView {
     /// SwiftUI backdrop's, which reaches the screen a frame late whenever it
     /// changes: left to the backdrop alone, the island could vanish for a
     /// frame as it began to open or settled after closing. Under glass the
-    /// fill gives way as the backdrop's resting black does, and a clear
-    /// island at rest has none.
+    /// fill gives way as the backdrop's resting black does. A clear island
+    /// at rest has none.
     func updateCanvasBlack() {
-        let alpha = backdropPresentation.clearAtRest ? 0 : usesGlass ? CGFloat(backdropPresentation.restingBlack) : 1
+        let black = usesGlass ? CGFloat(backdropPresentation.restingBlack) : 1
+        let alpha = backdropPresentation.clearAtRest ? 0 : black
         let color = NSColor.black.withAlphaComponent(alpha).cgColor
         guard layer?.backgroundColor != color else { return }
         CATransaction.begin()

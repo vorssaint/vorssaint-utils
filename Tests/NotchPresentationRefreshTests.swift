@@ -139,8 +139,7 @@ enum NotchPresentationRefreshContract {
             outlineEnabled = enabled
             outlineColor = color
         }
-        var clearAtRest: [Bool] = []
-        @discardableResult func setClearAtRest(_ clear: Bool) -> Bool { clearAtRest.append(clear); return false }
+        func setClearAtRest(_ clear: Bool) {}
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
                      revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {

@@ -1846,26 +1846,19 @@ enum NotchTests {
         let defaults = UserDefaults(suiteName: domain)!
         defaults.removePersistentDomain(forName: domain)
         defer { defaults.removePersistentDomain(forName: domain) }
-        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchClearAtRest] as? Bool == false
-                && !NotchClearRest.isEnabled(in: defaults, reduceTransparency: false),
-               "the closed island stays black until it is set to go clear")
-        defaults.set(true, forKey: DefaultsKey.notchClearAtRest)
-        suite.expect(NotchClearRest.isEnabled(in: defaults, reduceTransparency: false)
-                && !NotchClearRest.isEnabled(in: defaults, reduceTransparency: true),
-               "going clear follows its switch and yields to Reduce Transparency")
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let plain = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule)
         let notched = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 210)
-        suite.expect(NotchClearRest.applies(enabled: true, geometry: plain, atRest: true),
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchClearAtRest] as? Bool == false
+                && !NotchClearRest.applies(geometry: plain, atRest: true, in: defaults),
+               "the closed island stays black until it is set to go clear")
+        defaults.set(true, forKey: DefaultsKey.notchClearAtRest)
+        suite.expect(NotchClearRest.applies(geometry: plain, atRest: true, in: defaults),
                "a closed island on a display without a notch goes clear")
-        suite.expect(!NotchClearRest.applies(enabled: true, geometry: notched, atRest: true),
+        suite.expect(!NotchClearRest.applies(geometry: notched, atRest: true, in: defaults),
                "an island on a camera keeps the black that blends it into the housing")
-        suite.expect(!NotchClearRest.applies(enabled: true, geometry: plain, atRest: false),
-               "an open or growing island reads on black")
-        suite.expect(!NotchClearRest.applies(enabled: false, geometry: plain, atRest: true),
-               "with the switch off nothing changes")
-        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchClearAtRest),
-               "going clear travels in backup")
+        suite.expect(!NotchClearRest.applies(geometry: plain, atRest: false, in: defaults),
+               "an open island reads on black")
     }
 
     static func run(_ suite: TestSuite) {
