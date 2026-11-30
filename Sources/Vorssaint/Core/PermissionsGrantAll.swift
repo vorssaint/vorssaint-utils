@@ -28,7 +28,7 @@ extension Permissions {
             DispatchQueue.global(qos: .userInitiated).async {
                 let finder = Self.automationStatus(for: .finder)
                 DispatchQueue.main.async {
-                    var lines = [
+                    let lines = [
                         "accessibility: \(self.accessibility)",
                         "screenRecording: \(self.screenRecording)",
                         "fullDiskAccess: \(self.fullDiskAccess)",
@@ -38,11 +38,6 @@ extension Permissions {
                         "calendar: \(self.calendarAccess == .fullAccess ? "fullAccess" : "\(self.calendarAccess.rawValue)")",
                         "automationFinder: \(finder)",
                     ]
-                    let fm = FileManager.default, home = NSHomeDirectory()
-                    for folder in ["Desktop", "Documents", "Downloads"] {
-                        let ok = (try? fm.contentsOfDirectory(atPath: (home as NSString).appendingPathComponent(folder))) != nil
-                        lines.append("folder \(folder): \(ok)")
-                    }
                     try? lines.joined(separator: "\n").write(toFile: "/tmp/vorssaint-permissions.txt", atomically: true, encoding: .utf8)
                     NSApp.terminate(nil)
                 }
@@ -54,28 +49,63 @@ extension Permissions {
         guard !Self.walkingThroughPermissions else { return }
         Self.walkingThroughPermissions = true
         NSApp.activate(ignoringOtherApps: true)
-        let steps: [() -> Void] = [
-            { self.requestAccessibility() },
-            { self.requestScreenRecording() },
-            { self.requestMicrophone() },
-            { self.requestCamera() },
-            { self.requestCalendar() },
-            { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in } },
-            { Self.touchProtectedFolders() },
-            { Self.askAutomation() },
+        let steps: [(@escaping () -> Void) -> Void] = [
+            { done in
+                self.requestAccessibility()
+                Self.awaitSettingsRoundTrip(until: { AXIsProcessTrusted() }, then: done)
+            },
+            { done in
+                self.requestScreenRecording()
+                Self.awaitSettingsRoundTrip(until: { CGPreflightScreenCaptureAccess() }, then: done)
+            },
+            { done in self.requestMicrophone { _ in done() } },
+            { done in self.requestCamera(completion: done) },
+            { done in self.requestCalendar(completion: done) },
+            { done in
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                    DispatchQueue.main.async(execute: done)
+                }
+            },
+            { done in Self.touchProtectedFolders(then: done) },
+            { done in Self.askAutomation(then: done) },
         ]
-        for (index, step) in steps.enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(index) * 2.5) { step() }
+        runStep(0, of: steps)
+    }
+
+    /// Starts each step only after the previous one reports it is finished, so
+    /// a slow reader never has later prompts queued behind the first.
+    private func runStep(_ index: Int, of steps: [(@escaping () -> Void) -> Void]) {
+        guard index < steps.count else {
+            finishWalk()
+            return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(steps.count) * 2.5 + 1) { [weak self] in
-            self?.finishWalk()
+        let step = steps[index]
+        step { [weak self] in
+            self?.runStep(index + 1, of: steps)
         }
+    }
+
+    /// Accessibility and Screen Recording give no completion: the answer is
+    /// made in System Settings. Continue once access is on, or once the user
+    /// has left this app and come back, or after a minute.
+    private static func awaitSettingsRoundTrip(until granted: @escaping () -> Bool, then done: @escaping () -> Void) {
+        let deadline = Date().addingTimeInterval(60)
+        var leftApp = false
+        func poll() {
+            if !NSApp.isActive { leftApp = true }
+            if granted() || (leftApp && NSApp.isActive) || Date() >= deadline {
+                done()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: poll)
+            }
+        }
+        poll()
     }
 
     private static var walkingThroughPermissions = false
 
     /// Reading these folders makes macOS ask for Files & Folders access.
-    private static func touchProtectedFolders() {
+    private static func touchProtectedFolders(then done: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let home = NSHomeDirectory()
             for folder in ["Desktop", "Documents", "Downloads", "Library/Mobile Documents"] {
@@ -84,17 +114,19 @@ extension Permissions {
             for volume in (try? FileManager.default.contentsOfDirectory(atPath: "/Volumes")) ?? [] {
                 _ = try? FileManager.default.contentsOfDirectory(atPath: "/Volumes/" + volume)
             }
+            DispatchQueue.main.async(execute: done)
         }
     }
 
     /// Finder and System Events are always running, so they can be asked now.
     /// Music and Spotify are asked only if already open.
-    private static func askAutomation() {
+    private static func askAutomation(then done: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var targets = ["com.apple.finder", "com.apple.systemevents"]
             let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
             targets += ["com.apple.Music", "com.spotify.client"].filter(running.contains)
             for target in targets { AppleScriptRunner.consentToAutomate(bundleID: target) }
+            DispatchQueue.main.async(execute: done)
         }
     }
 

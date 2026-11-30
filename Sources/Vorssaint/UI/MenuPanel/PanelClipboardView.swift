@@ -143,10 +143,12 @@ struct PanelClipboardView: View {
                         ForEach(filteredEntries) { entry in
                             entryRow(entry)
                                 .id(entry.id)
+                                .onDrag { history.dragProvider(for: entry) }
                         }
                     }
                 }
                 .frame(maxHeight: 260)
+                .onDrop(of: [.fileURL, .image, .plainText], isTargeted: nil) { history.acceptDrop($0) }
                 // A copied recent entry moves to the top, so the list follows
                 // it and the tick stays in view.
                 .onChange(of: copyCount) { _, _ in
@@ -309,6 +311,16 @@ struct PanelClipboardView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.mini)
+                Button {
+                    history.cut(entry)
+                } label: {
+                    Image(systemName: "scissors")
+                        .font(.system(size: 10, weight: .bold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Cut")
+                .accessibilityLabel("Cut")
                 Button {
                     history.remove(entry)
                 } label: {

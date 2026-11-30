@@ -91,6 +91,9 @@ struct NotchNotificationInbox {
     /// cannot evict saved messages or publish its list in the island.
     private(set) var pendingItems: [NotchSystemNotification] = []
     private var seen = Set<UUID>()
+    /// Notices that came from the database. Banners no longer show them, so
+    /// the banner reader must not mark them expired.
+    private var databaseIDs = Set<UUID>()
     private var primed = false
     private var opening: ArrivalCheck?
 
@@ -103,6 +106,7 @@ struct NotchNotificationInbox {
     mutating func update(_ live: [NotchSystemNotification]) -> [NotchSystemNotification] {
         let byID = Dictionary(live.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         func refreshed(_ item: NotchSystemNotification) -> NotchSystemNotification {
+            if databaseIDs.contains(item.id) { return item }
             if let current = byID[item.id] { return current }
             var expired = item; expired.canOpen = false
             return expired
@@ -112,6 +116,8 @@ struct NotchNotificationInbox {
         var arrivals: [NotchSystemNotification] = []
         for item in live where seen.insert(item.id).inserted {
             guard primed else { continue }
+            // The database already gave this notice, before or as its banner showed.
+            guard !hasDatabaseTwin(of: item) else { continue }
             if opening != nil {
                 pendingItems.append(item)
                 if pendingItems.count > NotchNotificationSupport.maximumItems { pendingItems.removeFirst() }
@@ -140,6 +146,35 @@ struct NotchNotificationInbox {
             if items.count > NotchNotificationSupport.maximumItems { items.removeLast() }
         }
         return arrivals
+    }
+
+    /// Adds a notice read from the database. Returns false when its banner
+    /// already put the same notice in the inbox a moment ago.
+    mutating func receiveFromDatabase(_ item: NotchSystemNotification) -> Bool {
+        let banners = (items + pendingItems).filter { !databaseIDs.contains($0.id) }
+        guard !banners.contains(where: { Self.sameNotice($0, item) }) else { return false }
+        databaseIDs.insert(item.id)
+        items.insert(item, at: 0)
+        if items.count > NotchNotificationSupport.maximumItems { items.removeLast() }
+        return true
+    }
+
+    private func hasDatabaseTwin(of item: NotchSystemNotification) -> Bool {
+        (items + pendingItems).contains { databaseIDs.contains($0.id) && Self.sameNotice($0, item) }
+    }
+
+    private static func plain(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            ![0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069]
+                .contains($0.value)
+        })).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The same words from the same app within a minute.
+    private static func sameNotice(_ a: NotchSystemNotification, _ b: NotchSystemNotification) -> Bool {
+        a.content.app.caseInsensitiveCompare(b.content.app) == .orderedSame
+            && plain(a.content.title) == plain(b.content.title) && plain(a.content.body) == plain(b.content.body)
+            && abs(a.received.timeIntervalSince(b.received)) < 60
     }
 
     mutating func dismiss(_ id: UUID) {
@@ -243,6 +278,12 @@ enum NotchNotificationSupport {
         guard !title.isEmpty else { return nil }
         let matches = actions.filter { $0.components(separatedBy: "\n").first == "Name:" + title }
         return matches.count == 1 ? matches.first : nil
+    }
+
+    /// Mail and chat notices also come from the system's notification
+    /// database, banner or not. Off until the person turns it on.
+    static func readsDatabase(in defaults: UserDefaults = .standard) -> Bool {
+        isEnabled(in: defaults) && defaults.bool(forKey: DefaultsKey.notchNotificationsFromDatabase)
     }
 
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
