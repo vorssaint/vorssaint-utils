@@ -26,6 +26,11 @@ final class TestSuite {
                "\(label): got \(actual), expected \(expected) within \(tol)", file: file, line: line)
     }
 
+    /// Unbuffered, so a crash names the group it happened in.
+    func mark(_ name: String) {
+        FileHandle.standardError.write(Data("  · \(name)\n".utf8))
+    }
+
     func run(_ name: String, _ body: () -> Void) {
         let before = checks
         let previousFailures = failures.count
