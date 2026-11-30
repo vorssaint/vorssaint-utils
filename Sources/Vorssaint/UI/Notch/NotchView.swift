@@ -11,6 +11,7 @@ struct NotchView: View {
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var updates = UpdateService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -296,7 +297,7 @@ struct NotchView: View {
             .overlayPreferenceValue(NotchBandKey.self, alignment: .top) { items in
                 if geometry.headerRowHeight > 0 {
                     bandRow(items, band: band, wraps: wraps)
-                } else if let feedback = headerFeedback {
+                } else if let feedback = topFeedback {
                     // With no row, the reading covers the page's top corner on
                     // the side a row would give it, for the moment it shows.
                     NotchExpandedLevelView(notice: feedback)
@@ -311,6 +312,17 @@ struct NotchView: View {
             .padding(.top, geometry.headerTopInset)
             .padding(.bottom, NotchLayout.bottomInset)
             .frame(width: service.expandedSize.width, height: service.expandedSize.height, alignment: .top)
+            // The island grows by the row while the reading shows there.
+            .overlay(alignment: .bottom) {
+                if let feedback = bottomFeedback {
+                    NotchExpandedLevelView(notice: feedback)
+                        .padding(.horizontal, 10)
+                        .frame(width: 170, height: 28)
+                        .background(.black, in: Capsule())
+                        .padding(.bottom, NotchLayout.bottomInset)
+                }
+            }
+            .onChange(of: bottomFeedback != nil, initial: true) { _, shows in service.setLevelRowVisible(shows) }
             .contentShape(Rectangle())
             .contextMenu { islandMenu }
             // Opening the island makes its panel key, so Keyboard navigation would ring
@@ -347,7 +359,7 @@ struct NotchView: View {
     /// update or the pin ends it, around what the page puts there. A page
     /// that wraps the camera lays out the leading side itself.
     private func bandRow(_ items: NotchBandItems, band: NotchBand, wraps: Bool) -> some View {
-        let feedback = headerFeedback
+        let feedback = topFeedback
         // Across a full row the home page's levels fill the leading side, so
         // a reading takes the trailing end and they make room for it.
         let homeRow = !band.besideCamera && service.selected == .controls && !showsDetail
@@ -507,6 +519,15 @@ struct NotchView: View {
             || (service.selected == .captures && service.captureContent != nil)
             || (service.selected == .tools && launcher.isEditing && launcher.activeUtility == nil)
     }
+
+    /// A level reading goes below the page when chosen there and the island
+    /// has room to grow by its row. A file drag keeps the page's own drop
+    /// targets, so the reading stays at the top meanwhile.
+    private var readsBelow: Bool { levelBelow && !service.choosingFileDropDestination && service.levelRowFits }
+
+    private var topFeedback: NotchNotice? { readsBelow ? nil : headerFeedback }
+
+    private var bottomFeedback: NotchNotice? { readsBelow ? headerFeedback : nil }
 
     private var headerFeedback: NotchNotice? {
         guard let notice = service.notice, notice.level != nil,

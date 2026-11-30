@@ -420,9 +420,62 @@ enum NotchPresentationRefreshContract {
                      "a held song standing in for a reading without a name leaves as the strip showed it, named")
     }
 
+    /// Level readings below the page: off until chosen, and while one shows
+    /// there the island grows by its row and the page keeps its height.
+    private static func levelBelowChecks(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-level-below"
+        let defaults = Foundation.UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchLevelBelow] as? Bool == false
+                     && !NotchSupport.levelReadingBelow(in: defaults),
+                     "level readings keep the top row until the user moves them below")
+        defaults.set(true, forKey: DefaultsKey.notchLevelBelow)
+        suite.expect(NotchSupport.levelReadingBelow(in: defaults), "the switch moves level readings below the page")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLevelBelow),
+                     "the level placement travels in backup")
+        let row = NotchLayout.levelBelowRowHeight
+        suite.expect(row == 28 + NotchLayout.spacing, "the row below holds the reading's capsule and the gap above it")
+        func grows(shown: Bool = true, event: NotchEvent? = .volume, level: Bool = true,
+                   page: CGFloat = 300, limit: CGFloat = 600) -> CGFloat {
+            NotchLayout.levelRowHeight(shown: shown, event: event, hasLevel: level, pageHeight: page, limit: limit)
+        }
+        suite.expect(grows() == row && grows(event: .brightness) == row && grows(event: .keyboardLight) == row,
+                     "a volume, brightness or keyboard light reading below grows the island by its row")
+        suite.expect(grows(shown: false) == 0, "without a reading below, the island keeps its size")
+        suite.expect(grows(event: nil) == 0 && grows(level: false) == 0 && grows(event: .accessory) == 0,
+                     "a reading that ended or a notice of another kind leaves no row")
+        suite.expect(grows(page: 600 - row) == row && grows(page: 600 - row + 1) == 0,
+                     "the row fits up to the limit and never pushes the island past it")
+        suite.expect(NotchLayout.levelRowFits(pageHeight: 560, limit: 600) && !NotchLayout.levelRowFits(pageHeight: 561, limit: 600),
+                     "where the row does not fit, the reading keeps the top row")
+        // The service is a singleton driven by live key events, so its
+        // wiring is checked in the source.
+        let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
+                                    encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(service.contains("varsize=pageExpandedSizesize.height+=levelRowHeightreturnsize")
+                     && service.contains("varcontentSize:CGSize{expandedGeometry.contentSize(for:pageExpandedSize)}")
+                     && service.contains("NotchLayout.levelRowHeight(shown:levelRowVisible,event:notice?.event,hasLevel:notice?.level!=nil,pageHeight:pageExpandedSize.height,limit:levelRowLimit)"),
+                     "the island applies the row rule to the page it shows now and leaves the page its size")
+        suite.expect(service.contains("returngeometry.layout==.custom?min(limit,geometry.customHeight):limit"),
+                     "a custom height bounds the row as it bounds the page")
+        suite.expect(service.contains("musicDetailVisible=falselevelRowVisible=false"),
+                     "stopping the island forgets the row")
+        let view = ((try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchView.swift",
+                                 encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(view.contains("privatevarreadsBelow:Bool{levelBelow&&!service.choosingFileDropDestination&&service.levelRowFits}")
+                     && view.contains("privatevartopFeedback:NotchNotice?{readsBelow?nil:headerFeedback}")
+                     && view.contains("privatevarbottomFeedback:NotchNotice?{readsBelow?headerFeedback:nil}")
+                     && !view.contains("elseifletfeedback=headerFeedback") && view.contains("letfeedback=topFeedback"),
+                     "a reading shows either over the top row or below the page, never both")
+        suite.expect(view.contains(".onChange(of:bottomFeedback!=nil,initial:true){_,showsinservice.setLevelRowVisible(shows)}"),
+                     "the island grows exactly while the reading shows below")
+    }
+
     static func run(_ suite: TestSuite) {
         compactMusicDepartureChecks(suite)
         mascotYieldChecks(suite)
+        levelBelowChecks(suite)
         UserDefaults.standard.hides = false
         UserDefaults.standard.outline = false
         defer {

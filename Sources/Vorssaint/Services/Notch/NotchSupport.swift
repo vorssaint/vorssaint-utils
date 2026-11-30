@@ -266,6 +266,25 @@ enum NotchLayout {
     static let navigationHeight: CGFloat = 36
     static let spacing: CGFloat = 12
     static let bottomInset: CGFloat = 16
+    /// A level reading shown below the page: its capsule and the gap above it.
+    static let levelBelowRowHeight: CGFloat = 28 + spacing
+
+    /// Whether the open island can grow by a level row within its limit, the
+    /// display or a custom height, as the page itself does.
+    static func levelRowFits(pageHeight: CGFloat, limit: CGFloat) -> Bool {
+        pageHeight + levelBelowRowHeight <= limit
+    }
+
+    /// How much the open island grows for a level reading below its page:
+    /// the row while the island shows one there for volume, brightness or
+    /// keyboard light and the row fits, else nothing. A reading that ended,
+    /// or was replaced, while the island was closed leaves no row.
+    static func levelRowHeight(shown: Bool, event: NotchEvent?, hasLevel: Bool,
+                               pageHeight: CGFloat, limit: CGFloat) -> CGFloat {
+        guard shown, hasLevel, let event, [.volume, .brightness, .keyboardLight].contains(event),
+              levelRowFits(pageHeight: pageHeight, limit: limit) else { return 0 }
+        return levelBelowRowHeight
+    }
     static var chromeHeight: CGFloat { headerHeight + spacing + bottomInset }
     /// The island stays a wide strip: pages scroll within the preset's budget.
     static let compactContentHeight: CGFloat = 180
@@ -1975,6 +1994,12 @@ enum NotchSupport {
         case .music: return modules(in: defaults).contains(.music)
         case .agents: return NotchAgentSupport.sectionShows(in: defaults)
         }
+    }
+
+    /// The open island shows level readings in a row along its bottom instead
+    /// of over its top row.
+    static func levelReadingBelow(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchLevelBelow)
     }
 
     static func visibleIdleContent(isPlaying: Bool, in defaults: UserDefaults = .standard) -> NotchIdleContent {
