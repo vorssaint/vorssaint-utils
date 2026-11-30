@@ -98,6 +98,21 @@ final class NotchSpotifyPlayback {
         playback = nil
     }
 
+    private var consecutiveMisses = 0
+
+    /// How long to wait before the backstop read. Every read is an Apple event
+    /// to Spotify, so a failing read backs off (0.25, 1, 2, then 4 seconds)
+    /// instead of asking four times a second for good, and a pause waits
+    /// longer than a song that is playing. A notification still reads at once.
+    private func nextReadDelay(after state: State?) -> TimeInterval {
+        guard let state else {
+            consecutiveMisses = min(consecutiveMisses + 1, 4)
+            return [0.25, 1, 2, 4][consecutiveMisses - 1]
+        }
+        consecutiveMisses = 0
+        return state.playing ? 2 : 4
+    }
+
     /// A notification or successful command requests an immediate read. The
     /// one-second backstop also catches seeks and missed Spotify notifications.
     func refresh() {
@@ -118,7 +133,7 @@ final class NotchSpotifyPlayback {
                 } else {
                     let work = DispatchWorkItem { [weak self] in self?.refresh() }
                     self.work = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + (next == nil ? 0.25 : 1), execute: work)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + self.nextReadDelay(after: next), execute: work)
                 }
             }
         }

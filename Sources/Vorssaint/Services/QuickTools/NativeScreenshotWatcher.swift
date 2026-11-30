@@ -15,6 +15,9 @@ final class NativeScreenshotWatcher {
     private var timer: Timer?
     private var seen = Set<String>()
     private var folder: URL?
+    /// When the folder last changed, so an unchanged folder is not listed again.
+    private var listedModification: Date?
+    private var waitingForWrite = false
     private let queue = DispatchQueue(label: "com.vorssaint.native-screenshots", qos: .utility)
     private static let marker = "com.apple.metadata:kMDItemIsScreenCapture"
     private static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "heic", "tiff", "tif", "gif", "pdf"]
@@ -61,13 +64,19 @@ final class NativeScreenshotWatcher {
         guard defaults.bool(forKey: DefaultsKey.screenshotAddToClipboardHistory) else { return }
         queue.async { [weak self] in
             guard let self else { return }
-            let new = Self.files(in: Self.screenshotFolder()).filter { !self.seen.contains($0.lastPathComponent) }
+            let directory = Self.screenshotFolder()
+            let modified = (try? directory.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            // A new file changes the folder's date. A file still being written is looked at again.
+            if let modified, modified == self.listedModification, !self.waitingForWrite { return }
+            self.listedModification = modified
+            self.waitingForWrite = false
+            let new = Self.files(in: directory).filter { !self.seen.contains($0.lastPathComponent) }
             for url in new {
                 let ext = url.pathExtension.lowercased()
                 guard Self.imageTypes.contains(ext) else { self.seen.insert(url.lastPathComponent); continue }
                 // Still being written: look again next time.
                 let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-                if let modified, Date().timeIntervalSince(modified) < 0.8 { continue }
+                if let modified, Date().timeIntervalSince(modified) < 0.8 { self.waitingForWrite = true; continue }
                 self.seen.insert(url.lastPathComponent)
                 guard getxattr(url.path, Self.marker, nil, 0, 0, 0) >= 0,
                       let data = try? Data(contentsOf: url), data.count <= 64 * 1024 * 1024,

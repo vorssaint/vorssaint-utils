@@ -2729,7 +2729,8 @@ def main():
           + "var stopped = false\nvar work: DispatchWorkItem?\nvar reading = false\nvar refreshWanted = false\n"
           + "var observer: NSObjectProtocol?\nvar state: State?\nvar sampledAt = Date()\nvar revision = UUID()\n"
           + "var artwork: Data?\nvar artworkURL: URL?\nvar coverRequest: UUID?\nvar session: URLSession?\n"
-          + "var nextCoverAttemptAt: TimeInterval = 0\n"
+          + "var nextCoverAttemptAt: TimeInterval = 0\nvar consecutiveMisses = 0\n"
+          + declaration(spotify, "    private func nextReadDelay(").replace("private func", "func", 1)
           + "static var next: State?\nstatic func read(_ target: NotchMusicAutomation.Target) -> State? { next }\n"
           + "static func currentIdentifier(_ target: NotchMusicAutomation.Target) -> String? { next?.identifier }\n"
           + declaration(spotify, "    init(target:")
