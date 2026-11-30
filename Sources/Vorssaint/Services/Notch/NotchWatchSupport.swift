@@ -174,6 +174,27 @@ enum NotchWatchSupport {
         defaults.bool(forKey: DefaultsKey.notchWatchSoundRepeat)
     }
 
+    /// How completion should speak up. Decide before playback starts: an
+    /// open Watch page still gets one ding, but must not start a repeating
+    /// loop that would then be stopped mid-tone.
+    enum CompletionAlert: Equatable {
+        case silent
+        case once
+        case repeating
+    }
+
+    static func completionAlert(soundEnabled: Bool, repeats: Bool, pageVisible: Bool) -> CompletionAlert {
+        guard soundEnabled else { return .silent }
+        if repeats && !pageVisible { return .repeating }
+        return .once
+    }
+
+    /// An already-running repeating alert should silence when either sound
+    /// preference turns off, instead of ringing out its five-minute budget.
+    static func shouldStopActiveAlert(soundEnabled: Bool, repeats: Bool) -> Bool {
+        !soundEnabled || !repeats
+    }
+
     /// The alert sound the stored preference resolves to. A name from
     /// another Mac, or one this macOS no longer ships, falls back so the
     /// toggle cannot stay on while playback is silent.

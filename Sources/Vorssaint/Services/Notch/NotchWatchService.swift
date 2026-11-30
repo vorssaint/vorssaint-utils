@@ -94,6 +94,12 @@ final class NotchWatchService: ObservableObject {
     func syncWithPreferences() {
         guard NotchWatchSupport.isEnabled() else { stop(); return }
         if isActive, loop == nil { restartLoop() }
+        // Turning off Play a sound or Keep repeating must silence a live alert.
+        if NotchWatchSupport.shouldStopActiveAlert(
+            soundEnabled: NotchWatchSupport.isSoundEnabled(),
+            repeats: NotchWatchSupport.repeatsSound()) {
+            alert.stop()
+        }
     }
 
     // MARK: Choosing
@@ -378,9 +384,11 @@ final class NotchWatchService: ObservableObject {
         state = .finished(outcome)
         let strings = FeatureStrings.notchWatch(L10n.shared.language)
         let title = strings.outcome(outcome)
-        speakUp()
         let notch = NotchService.shared
-        let onPage = notch.expanded && notch.selected == .watch
+        // Choose one-shot vs repeating before any tone starts. Stopping after
+        // playTone would cut off even the default ding when the page is open.
+        let onPage = pageVisible || (notch.expanded && notch.selected == .watch)
+        speakUp(pageVisible: onPage)
         let shown = onPage || notch.show(NotchNotice(event: .watch, title: title, detail: target.appName,
                                                      symbol: NotchModule.watch.symbol, mascot: outcome.mascotReaction))
         // The companion takes the news in the notice, or beside the camera
@@ -389,17 +397,20 @@ final class NotchWatchService: ObservableObject {
         // Hidden in a full-screen app or while the Mac is locked, the island
         // cannot speak up, and the person is counting on hearing about it.
         if !shown { Notifier.post(title: title, body: target.windowTitle ?? target.appName) }
-        // Already looking at the page: a repeating alert would only nag.
-        if onPage { alert.stop() }
     }
 
-    private func speakUp() {
-        guard NotchWatchSupport.isSoundEnabled() else { return }
-        if NotchWatchSupport.repeatsSound() {
-            alert.start(enabled: true)
-        } else {
+    private func speakUp(pageVisible: Bool) {
+        switch NotchWatchSupport.completionAlert(
+            soundEnabled: NotchWatchSupport.isSoundEnabled(),
+            repeats: NotchWatchSupport.repeatsSound(),
+            pageVisible: pageVisible) {
+        case .silent:
+            return
+        case .once:
             alert.stop()
             playTone()
+        case .repeating:
+            alert.start(enabled: true)
         }
     }
 

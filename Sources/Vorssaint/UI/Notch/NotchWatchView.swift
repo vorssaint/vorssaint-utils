@@ -42,6 +42,8 @@ struct NotchWatchSettingsControls: View {
             }
         }
         .onChange(of: enabled) { NotchService.shared.syncWithPreferences() }
+        .onChange(of: sound) { _, _ in NotchWatchService.shared.syncWithPreferences() }
+        .onChange(of: soundRepeat) { _, _ in NotchWatchService.shared.syncWithPreferences() }
     }
 }
 

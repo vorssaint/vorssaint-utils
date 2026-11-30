@@ -15,6 +15,7 @@ enum NotchWatchTests {
         geometryContracts(suite)
         fingerprintContracts(suite)
         gateContracts(suite)
+        alertContracts(suite)
         readingLoopContracts(suite)
         companionContracts(suite)
     }
@@ -325,6 +326,37 @@ enum NotchWatchTests {
                      "a watch follows the timer in the closed island's automatic order")
         suite.expect(AppFeature.notchWatch.permissions == [.screenRecording, .notifications],
                      "Watch reads the area, and notifies where the island cannot show itself")
+    }
+
+    private static func alertContracts(_ suite: TestSuite) {
+        suite.expect(NotchWatchSupport.completionAlert(soundEnabled: false, repeats: true, pageVisible: false)
+                        == .silent
+                     && NotchWatchSupport.completionAlert(soundEnabled: true, repeats: false, pageVisible: false)
+                        == .once
+                     && NotchWatchSupport.completionAlert(soundEnabled: true, repeats: true, pageVisible: false)
+                        == .repeating
+                     && NotchWatchSupport.completionAlert(soundEnabled: true, repeats: true, pageVisible: true)
+                        == .once,
+                     "completion picks silent, one-shot or repeating before playback starts")
+        suite.expect(NotchWatchSupport.shouldStopActiveAlert(soundEnabled: false, repeats: true)
+                     && NotchWatchSupport.shouldStopActiveAlert(soundEnabled: true, repeats: false)
+                     && !NotchWatchSupport.shouldStopActiveAlert(soundEnabled: true, repeats: true),
+                     "an active repeating alert stops when sound or keep-repeating turns off")
+        let source = (try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchWatchService.swift",
+                                  encoding: .utf8)) ?? ""
+        suite.expect(source.contains("speakUp(pageVisible: onPage)")
+                     && source.contains("completionAlert(")
+                     && !source.contains("if onPage { alert.stop() }"),
+                     "an open Watch page chooses one-shot before play instead of stopping mid-ding")
+        suite.expect(source.contains("shouldStopActiveAlert(")
+                     && source.contains("alert.stop()"),
+                     "preference sync silences a live alert when sound prefs turn off")
+        let settings = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchWatchView.swift",
+                                    encoding: .utf8)) ?? ""
+        suite.expect(settings.contains("onChange(of: sound)")
+                     && settings.contains("onChange(of: soundRepeat)")
+                     && settings.contains("NotchWatchService.shared.syncWithPreferences()"),
+                     "Watch sound toggles ask the service to stop a live alert")
     }
 
     /// The service is not part of this test binary, so the reading loop's
