@@ -25,7 +25,7 @@ struct SettingsSearchState: Equatable {
             ?? WindowSwitchMinimizedPlacement.normal.rawValue) != WindowSwitchMinimizedPlacement.normal.rawValue
         switches = Set([
             DefaultsKey.clamshellPreferred, DefaultsKey.keepAwakeMouseJiggleEnabled, DefaultsKey.brightnessControlEnabled,
-            DefaultsKey.displayVolumeEnabled,
+            DefaultsKey.displayVolumeEnabled, DefaultsKey.displayVolumeKeysEnabled,
             DefaultsKey.bluetoothSleepEnabled, DefaultsKey.dockPreviewEnabled, DefaultsKey.switcherSimpleMode,
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
@@ -284,7 +284,7 @@ enum SettingsDirectory {
             .init([FeatureStrings.notchClipboardSize(language).entrySize], feature: .clipboardHistory,
                   notch: .module(.clipboard), when: state.on(DefaultsKey.notchClipboardWindow)),
             .init(["camera"], feature: .cameraPreview, notch: .module(.camera)),
-            .init([notchAgents.title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "AI", "tokens", notchAgents.resetsCard,
+            .init([notchAgents.title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "Cursor", "AI", "tokens", notchAgents.resetsCard,
                    notchAgents.limitsAs, notchAgents.limitFocus, notchAgents.liveActivity, notchAgents.finishAlert,
                    notchAgents.limitAlert, notchAgents.budget, notchAgents.priceUpdates], feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
@@ -365,6 +365,9 @@ enum SettingsDirectory {
                                               feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([brightness.volumeKeysToggle], feature: .brightness,
                                               when: state.on(DefaultsKey.brightnessControlEnabled) && state.on(DefaultsKey.displayVolumeEnabled)),
+                                        .init([brightness.speakersStep, brightness.speakersMinimum, brightness.speakersMaximum],
+                                              feature: .brightness, when: state.on(DefaultsKey.brightnessControlEnabled)
+                                                && state.on(DefaultsKey.displayVolumeEnabled) && state.on(DefaultsKey.displayVolumeKeysEnabled)),
                                         .init([brightness.osdToggle], feature: .brightness,
                                               when: state.hardware.brightnessOSD && state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([bluetooth.enable], feature: .bluetoothSleep, when: state.hardware.bluetoothSleep),
@@ -401,6 +404,7 @@ enum SettingsDirectory {
                                                               s.focusFollowsMouseWaitForStop]),
                                         (.smoothScroll, [s.smoothScrollName]),
                                         (.linearScroll, [s.linearScrollName, s.linearScrollLinesLabel]),
+                                        (.scrollSpeed, [s.scrollSpeedName, s.scrollSpeedMultiplierLabel]),
                                         (.mouseAcceleration, [s.mouseAccelerationName]),
                                         (.mouseNavigation, [s.mouseNavigationEnable, s.mouseNavigationSection]),
                                         (.mouseButtonShortcuts,
@@ -535,7 +539,8 @@ enum SettingsDirectory {
                                                  FeatureStrings.whatsAppDownloads(language).automatic,
                                                  FeatureStrings.whatsAppDownloads(language).fileTypes]),
                 SettingsDirectoryItem(page: .homebrew, title: s.homebrewName, icon: "shippingbox"),
-                SettingsDirectoryItem(page: .uninstaller, title: s.uninstallerName, icon: "trash"),
+                SettingsDirectoryItem(page: .uninstaller, title: s.uninstallerName, icon: "trash",
+                                      keywords: [s.uninstallerCommandBarToggle, s.uninstallerWatchTrashToggle]),
                 SettingsDirectoryItem(page: .killProcess,
                                       title: FeatureStrings.killProcess(language).pageTitle,
                                       icon: "xmark.octagon",
@@ -568,7 +573,7 @@ enum SettingsDirectory {
                 SettingsDirectoryItem(page: .quickTools, title: s.quickToolsTab, icon: "wand.and.rays",
                                        featureKeywords: [
                                         (.quickLauncher, [s.launcherName]),
-                                        (.micMute, [s.micMuteName, s.micMuteMenuBarToggle]),
+                                        (.micMute, [s.micMuteName, s.micMuteFollowCallAppsToggle, s.micMuteMenuBarToggle]),
                                         (.quickToggles, [FeatureStrings.quickToggles(language).pageTitle,
                                                          FeatureStrings.quickToggles(language)
                                                             .darkModeToDark,

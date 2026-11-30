@@ -21,7 +21,7 @@ enum NotchKaraokeRenderingTests {
         ])
         let track = RadialNowPlayingSnapshot(title: "Native karaoke test", artist: nil, album: nil,
                                              artworkData: nil, appBundleIdentifier: nil, appPID: nil)
-        func capture(_ elapsed: Double, width: Double = 230, sample: NotchLyricLine? = nil, active: Bool = true) -> (brightness: Double, height: Double, center: Double)? {
+        func capture(_ elapsed: Double, width: Double = 230, sample: NotchLyricLine? = nil, active: Bool = true) -> (brightness: Double, height: CGFloat, center: Double)? {
             let playback = NotchPlayback(track: track, isPlaying: false, elapsed: elapsed, duration: 10,
                                          rate: 1, sampledAt: .now, canSeek: false)
             let host = NSHostingView(rootView: NotchKaraokeLine(line: sample ?? line, playback: playback, offset: 0, active: active)

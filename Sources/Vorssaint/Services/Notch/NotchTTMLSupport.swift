@@ -4,64 +4,10 @@
 import Foundation
 import os
 
-enum NotchLyricsProvider: String, CaseIterable {
-    case lrclib, appleMusic
-
-    static func selected(in defaults: UserDefaults = .standard) -> Self {
-        Self(rawValue: defaults.string(forKey: DefaultsKey.notchLyricsProvider) ?? "") ?? .lrclib
-    }
-}
-
-enum NotchAppleMusicLyricsSupport {
-    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "AppleMusicLyrics")
-    static func isSelected(in defaults: UserDefaults = .standard) -> Bool {
-        NotchLyricsSupport.isEnabled(in: defaults) && NotchLyricsProvider.selected(in: defaults) == .appleMusic
-    }
-
-    static func canLoad(_ track: NotchMusicIdentity?, in defaults: UserDefaults = .standard) -> Bool {
-        track?.bundle == "com.apple.Music" && isSelected(in: defaults) && NotchLyricsSupport.onlineEnabled(in: defaults)
-    }
-
-    static func validCatalogID(_ value: String?) -> String? {
-        guard let value, !value.isEmpty, value.utf8.count <= 20,
-              value.utf8.allSatisfy({ (48...57).contains($0) }), value.contains(where: { $0 != "0" }) else { return nil }
-        return value
-    }
-
-    static func matches(_ song: [String: Any], track: NotchMusicIdentity, searching: Bool) -> Bool {
-        guard validCatalogID(song["id"] as? String) != nil, let attributes = song["attributes"] as? [String: Any],
-              normalized(attributes["name"] as? String) == normalized(track.title),
-              let duration = (attributes["durationInMillis"] as? NSNumber)?.doubleValue, duration.isFinite,
-              abs(duration / 1000 - track.duration) <= 2 else { return false }
-        if searching {
-            guard normalized(attributes["artistName"] as? String) == normalized(track.artist),
-                  track.album.isEmpty || normalized(NotchLyricsSupport.catalogAlbum(attributes["albumName"] as? String ?? ""))
-                    == normalized(NotchLyricsSupport.catalogAlbum(track.album)) else { return false }
-        }
-        return true
-    }
-
-    private static func normalized(_ value: String?) -> String {
-        (value ?? "").precomposedStringWithCompatibilityMapping.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    /// Filter only Apple's public web developer token, never a subscriber token.
-    /// The Apple server verifies its signature when handling the request.
-    static func publicTokenExpiration(_ source: String, now: Date = .now) -> Date? {
-        guard source.utf8.count <= 4096 else { return nil }
-        let parts = source.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 3 else { return nil }
-        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        payload += String(repeating: "=", count: (4 - payload.count % 4) % 4)
-        guard let data = Data(base64Encoded: payload),
-              let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              claims["iss"] as? String == "AMPWebPlay", let expiration = claims["exp"] as? Double,
-              expiration.isFinite, expiration > now.timeIntervalSince1970 + 60 else { return nil }
-        return Date(timeIntervalSince1970: expiration)
-    }
-
-    /// Apple delivers TTML, including songs with no timing. LRC is accepted
-    /// only if the Apple response supplies it; no second provider is queried.
+enum NotchTTMLSupport {
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint", category: "TTMLImport")
+    /// Local TTML can contain word, line or no timing. Ordinary LRC imports
+    /// continue through the existing parser without inventing word timestamps.
     static func decode(_ source: String, duration: Double) -> NotchLyrics? {
         decode(Data(source.utf8), duration: duration)
     }
@@ -79,7 +25,7 @@ enum NotchAppleMusicLyricsSupport {
             let lines = NotchLyricsSupport.parse(source, duration: duration)
             return lines.isEmpty ? nil : NotchLyrics(lines: lines, plain: "", instrumental: false)
         }
-        let reader = AppleMusicTTMLReader(duration: duration)
+        let reader = TTMLReader(duration: duration)
         let parser = XMLParser(data: data)
         parser.shouldProcessNamespaces = true
         parser.shouldResolveExternalEntities = false
@@ -119,7 +65,7 @@ enum NotchAppleMusicLyricsSupport {
     }
 }
 
-private final class AppleMusicTTMLReader: NSObject, XMLParserDelegate {
+private final class TTMLReader: NSObject, XMLParserDelegate {
     struct Line { let begin: Double?; let end: Double?; let text: String; let syllables: [NotchLyricSyllable]; let voices: [NotchLyricVoice] }
     struct Timing: Equatable { let begin: Double; let end: Double; let background: Bool }
     struct Piece { let text: String; let timing: Timing?; let agent: String?; let background: Bool; var lineBreak = false }
@@ -226,8 +172,8 @@ private final class AppleMusicTTMLReader: NSObject, XMLParserDelegate {
             spans = []
             spanStack = []
             pieces = []
-            begin = NotchAppleMusicLyricsSupport.time(attributes["begin"])
-            end = NotchAppleMusicLyricsSupport.time(attributes["end"])
+            begin = NotchTTMLSupport.time(attributes["begin"])
+            end = NotchTTMLSupport.time(attributes["end"])
             if attributes["begin"] != nil || attributes["end"] != nil {
                 guard let begin, let end else { failure = "paragraph-time-format"; parser.abortParsing(); return }
                 guard begin < end, end <= duration + 2 else { failure = "paragraph-time-bounds"; parser.abortParsing(); return }
@@ -236,8 +182,8 @@ private final class AppleMusicTTMLReader: NSObject, XMLParserDelegate {
             let background = backgroundPath.last == true
             var timing = spanStack.last?.timing
             if attributes["begin"] != nil || attributes["end"] != nil {
-                guard let start = NotchAppleMusicLyricsSupport.time(attributes["begin"]),
-                      let finish = NotchAppleMusicLyricsSupport.time(attributes["end"]),
+                guard let start = NotchTTMLSupport.time(attributes["begin"]),
+                      let finish = NotchTTMLSupport.time(attributes["end"]),
                       start < finish, finish <= duration + 2,
                       begin.map({ start >= $0 }) ?? true, end.map({ finish <= $0 }) ?? true else {
                     failure = "syllable-time-bounds"; parser.abortParsing(); return

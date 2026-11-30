@@ -447,25 +447,20 @@ struct NotchSettings: View {
             }
             SettingsFeatureSwitchRow(symbol: "text.quote", title: music.enableLyrics, isOn: $lyricsEnabled, feature: .notchLyrics)
             if lyricsEnabled, AppFeature.notchLyrics.isAvailable {
-                let apple = FeatureStrings.notchAppleMusicLyrics(l10n.language)
+                let sources = FeatureStrings.notchLyricsProviders(l10n.language)
+                let selected = NotchLyricsProvider(rawValue: lyricsProvider) ?? .lrclib
                 switchRow("globe", music.online,
-                          caption: lyricsProvider == NotchLyricsProvider.appleMusic.rawValue ? apple.hint : music.onlineHint,
+                          caption: selected == .betterLyrics ? sources.betterLyricsHint : selected == .unison ? sources.unisonHint : music.onlineHint,
                           isOn: $lyricsOnline)
                     .padding(.leading, settingsRowTextInset)
                     .onChange(of: lyricsOnline) { NotchLyricsService.shared.providerPreferenceChanged() }
-                Picker(apple.provider, selection: $lyricsProvider) {
-                    Text("LRCLIB").tag(NotchLyricsProvider.lrclib.rawValue)
-                    Text(apple.appleMusic).tag(NotchLyricsProvider.appleMusic.rawValue)
-                }
-                .pickerStyle(.menu)
-                .padding(.leading, settingsRowTextInset)
-                .onChange(of: lyricsProvider) { NotchLyricsService.shared.providerPreferenceChanged() }
-                if lyricsProvider == NotchLyricsProvider.appleMusic.rawValue {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if lyricsOnline { AppleMusicLyricsAccessSettings(strings: apple, music: music) }
-                        Text(apple.experimentalHint).font(.caption).foregroundStyle(.secondary)
-                    }.padding(.leading, settingsRowTextInset)
-                }
+                Picker(sources.provider, selection: $lyricsProvider) {
+                    ForEach(NotchLyricsProvider.allCases, id: \.rawValue) { provider in
+                        Text(provider.name).tag(provider.rawValue)
+                    }
+                }.pickerStyle(.menu)
+                    .padding(.leading, settingsRowTextInset)
+                    .onChange(of: lyricsProvider) { NotchLyricsService.shared.providerPreferenceChanged() }
             }
             switchRow("photo", music.browserCovers, caption: music.browserCoversHint, isOn: $browserCovers)
             SettingsFeatureSwitchRow(symbol: "list.bullet", title: music.enableQueue, caption: music.queueDescription,

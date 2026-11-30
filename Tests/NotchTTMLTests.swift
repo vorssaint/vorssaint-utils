@@ -2,21 +2,13 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
-import os
 
-enum NotchAppleMusicLyricsTests {
-    @MainActor class TokenCacheFixture {
-        static let log = Logger(subsystem: "vorssaint.tests", category: "AppleMusicTokenCache")
-        var subscriberToken: String?
-        var subscriberDeveloperToken: String?
-        var requestSubscriberToken: @MainActor (String) async throws -> String = { "mock-\($0)" }
-    }
-
+enum NotchTTMLTests {
     static func run(_ suite: TestSuite) {
         func ttml(_ body: String, timing: String = "Line") -> String {
             "<tt xmlns=\"http://www.w3.org/ns/ttml\" xmlns:itunes=\"http://itunes.apple.com/lyric-ttml-extensions\" xmlns:ttm=\"http://www.w3.org/ns/ttml#metadata\" itunes:timing=\"\(timing)\"><head><metadata><title>Not lyrics</title></metadata></head><body><div>\(body)</div></body></tt>"
         }
-        func decode(_ source: String) -> NotchLyrics? { NotchAppleMusicLyricsSupport.decode(source, duration: 30) }
+        func decode(_ source: String) -> NotchLyrics? { NotchTTMLSupport.decode(source, duration: 30) }
         let lyrics = decode(ttml("""
         <p begin="00:02.125" end="00:04.750"><span begin="00:02.125" end="00:03.000">Star</span><span begin="00:03.000" end="00:04.750">light</span> &amp; sky</p>
         <p begin="00:06.000" end="00:08.000">Second line</p>
@@ -46,7 +38,7 @@ enum NotchAppleMusicLyricsTests {
                      "native karaoke progress clamps before and after the sung syllable")
         let plain = decode(ttml("<p>First plain verse</p><p>Another verse</p>", timing: "None"))
         suite.expect(plain?.lines.isEmpty == true && plain?.plain == "First plain verse\nAnother verse",
-                     "untimed Apple lyrics stay readable without fabricated timestamps or metadata text")
+                     "untimed imported lyrics stay readable without fabricated timestamps or metadata text")
         suite.expect(decode(ttml("<p begin=\"1s\" end=\"2s\">Timed</p><p>Untimed</p>"))?.lines.isEmpty == true,
                      "partially timed documents fall back to complete plain lyrics")
         suite.expect(decode(ttml("<p><span begin=\"2000ms\" end=\"3s\">Span timing</span></p>"))?.lines.first?.time == 2,
@@ -64,122 +56,22 @@ enum NotchAppleMusicLyricsTests {
             ttml(String(repeating: "<p>many</p>", count: NotchLyricsSupport.maximumLines + 1))] {
             suite.expect(decode(invalid) == nil, "invalid, oversized or entity-bearing TTML is rejected")
         }
-        suite.expect(decode("[00:01.50]Apple LRC")?.lines.first?.time == 1.5,
-                     "LRC supplied by Apple retains its existing timing semantics")
-        suite.expect(NotchAppleMusicLyricsSupport.time("01:02:03.456") == 3723.456
-            && NotchAppleMusicLyricsSupport.time("1e9s") == nil,
-                     "Apple clock times support hours and reject nonliteral numeric forms")
+        suite.expect(decode("[00:01.50]Local LRC")?.lines.first?.time == 1.5,
+                     "Imported LRC retains its existing timing semantics")
+        suite.expect(NotchTTMLSupport.time("01:02:03.456") == 3723.456
+            && NotchTTMLSupport.time("1e9s") == nil,
+                     "TTML clock times support hours and reject nonliteral numeric forms")
         let webLyrics = decode(ttml("<p begin=\"2.125\" end=\"4.750\"><span begin=\"2.125\" end=\"3.000\">Web</span> <span begin=\"3.000\" end=\"4.750\">timing</span></p>", timing: "Word"))
         suite.expect(webLyrics?.lines.first?.time == 2.125 && webLyrics?.lines.first?.text == "Web timing"
             && webLyrics?.lines.last?.time == 4.75,
-                     "bare decimal seconds from the live Apple web service decode at paragraph and syllable level")
-        suite.expect(NotchAppleMusicLyricsSupport.time("0") == 0
-            && NotchAppleMusicLyricsSupport.time("1e9") == nil
-            && NotchAppleMusicLyricsSupport.time("Infinity") == nil
-            && NotchAppleMusicLyricsSupport.time("-0.5") == nil,
-                     "bare Apple times accept zero and reject scientific notation, infinity and negatives")
-        for value in ["", "0", "000", "-1", "abc", "123/lyrics", String(repeating: "1", count: 21)] {
-            suite.expect(NotchAppleMusicLyricsSupport.validCatalogID(value) == nil, "only bounded positive decimal catalog IDs enter Apple URLs")
-        }
-        let data = Data("{\"catalogIdentifier\":\"1851140680\",\"itemIdentifier\":\"library-item\"}".utf8)
-        suite.expect(RadialNowPlayingSupport.adapterReply(from: data)?.info["catalogIdentifier"] as? String == "1851140680",
-                     "catalog IDs survive the adapter without replacing the player's queue identifier")
-        let domain = "com.vorssaint.tests.apple-music-lyrics"
-        let defaults = UserDefaults(suiteName: domain)!
-        defaults.removePersistentDomain(forName: domain)
-        defer { defaults.removePersistentDomain(forName: domain) }
-        suite.expect(NotchLyricsProvider.selected(in: defaults) == .lrclib, "existing installations retain LRCLIB")
-        for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
-        for (key, value) in AppFeature.availabilityDefaults { defaults.set(value, forKey: key) }
-        defaults.set("unknown-provider", forKey: DefaultsKey.notchLyricsProvider)
-        suite.expect(NotchLyricsProvider.selected(in: defaults) == .lrclib, "an unknown restored provider falls back to LRCLIB")
-        defaults.set(NotchLyricsProvider.appleMusic.rawValue, forKey: DefaultsKey.notchLyricsProvider)
-        defaults.set(true, forKey: DefaultsKey.notchEnabled)
-        defaults.set(true, forKey: DefaultsKey.notchLyricsEnabled)
-        defaults.set("", forKey: DefaultsKey.notchHiddenModules)
-        let track = RadialNowPlayingSnapshot(title: "Song", artist: "Artist", album: nil, artworkData: nil,
-                                            appBundleIdentifier: "com.apple.Music", appPID: 42)
-        let playback = NotchPlayback(track: track, isPlaying: true, elapsed: 0, duration: 30,
-                                     rate: 1, sampledAt: .now, canSeek: false)
-        suite.expect(!NotchAppleMusicLyricsSupport.canLoad(NotchMusicIdentity(playback), in: defaults),
-                     "choosing Apple Music alone does not authorize online requests")
-        defaults.set(true, forKey: DefaultsKey.notchLyricsOnline)
-        suite.expect(NotchAppleMusicLyricsSupport.canLoad(NotchMusicIdentity(playback), in: defaults),
-                     "Apple lyrics require both online consent and playback from Music.app")
-        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLyricsProvider),
-                     "the provider preference participates in settings backup")
-        suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLyricsAppleMusicConnected),
-                     "native account connection is machine state and never restored as an authorization grant")
-        var song: [String: Any] = ["id": "123", "attributes": ["name": "Song", "artistName": "Artist", "albumName": "Release", "durationInMillis": 30000]]
-        suite.expect(NotchAppleMusicLyricsSupport.matches(song, track: NotchMusicIdentity(playback), searching: true),
-                     "native catalog matching accepts the exact recording")
-        song["attributes"] = ["name": "Song", "artistName": "Other", "durationInMillis": 30000]
-        suite.expect(!NotchAppleMusicLyricsSupport.matches(song, track: NotchMusicIdentity(playback), searching: true),
-                     "native catalog search rejects a different artist")
-        func jwt(_ issuer: String, expires: Double) -> String {
-            let data = try! JSONSerialization.data(withJSONObject: ["iss": issuer, "exp": expires])
-            return "eyJfake." + data.base64EncodedString().replacingOccurrences(of: "=", with: "").replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_") + ".signature"
-        }
-        let now = Date(timeIntervalSince1970: 1_000_000)
-        suite.expect(NotchAppleMusicLyricsSupport.publicTokenExpiration(jwt("AMPWebPlay", expires: 1_010_000), now: now) != nil
-            && NotchAppleMusicLyricsSupport.publicTokenExpiration(jwt("OtherIssuer", expires: 1_010_000), now: now) == nil
-            && NotchAppleMusicLyricsSupport.publicTokenExpiration(jwt("AMPWebPlay", expires: 999_999), now: now) == nil,
-                     "native bootstrap selects only the unexpired public Apple developer token")
-        for language in AppLanguage.allCases {
-            let strings = FeatureStrings.notchAppleMusicLyrics(language)
-            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
-            suite.expect(values.count == 18 && values.allSatisfy { !$0.isEmpty },
-                         "every supported language supplies Apple Music lyrics controls and explanations")
-        }
-        lifecycle(suite)
+                     "bare decimal seconds in imported TTML decode at paragraph and syllable level")
+        suite.expect(NotchTTMLSupport.time("0") == 0
+            && NotchTTMLSupport.time("1e9") == nil
+            && NotchTTMLSupport.time("Infinity") == nil
+            && NotchTTMLSupport.time("-0.5") == nil,
+                     "bare TTML times accept zero and reject scientific notation, infinity and negatives")
         duetAndMotion(suite)
         fileEncodingAndGaps(suite)
-        tokenCache(suite)
-    }
-
-    private static func tokenCache(_ suite: TestSuite) {
-        var finished = false
-        Task { @MainActor in await tokenCacheChecks(suite); finished = true }
-        let deadline = Date().addingTimeInterval(5)
-        while !finished && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
-        suite.expect(finished, "native subscriber-token lifecycle checks finish")
-    }
-
-    @MainActor private static func tokenCacheChecks(_ suite: TestSuite) async {
-        let cache = TokenCache()
-        var reply: CheckedContinuation<String, Error>?
-        cache.requestSubscriberToken = { _ in
-            try await withCheckedThrowingContinuation { reply = $0 }
-        }
-        let pending = Task { @MainActor in try await cache.loadSubscriberToken(for: "developer-a") }
-        for _ in 0..<500 {
-            if reply != nil { break }
-            await Task.yield()
-        }
-        guard let reply else { pending.cancel(); suite.expect(false, "subscriber request reaches its pending reply"); return }
-        // Disconnect clears the cache while MusicKit's request is still pending.
-        pending.cancel()
-        cache.subscriberToken = nil
-        cache.subscriberDeveloperToken = nil
-        reply.resume(returning: "late-mock-subscriber")
-        do {
-            _ = try await pending.value
-            suite.expect(false, "a late subscriber reply fails after cancellation")
-        } catch {
-            suite.expect(error is CancellationError && cache.subscriberToken == nil && cache.subscriberDeveloperToken == nil,
-                         "a cancelled native subscriber request cannot refill the disconnected token cache")
-        }
-        var requests = 0
-        cache.requestSubscriberToken = { developer in requests += 1; return "mock-\(developer)" }
-        do {
-            let first = try await cache.loadSubscriberToken(for: "developer-a")
-            let repeated = try await cache.loadSubscriberToken(for: "developer-a")
-            suite.expect(first == repeated && cache.subscriberToken == first && requests == 1,
-                         "an active native subscriber request caches and reuses its token")
-            let renewed = try await cache.loadSubscriberToken(for: "developer-b")
-            suite.expect(renewed != first && requests == 2 && cache.subscriberDeveloperToken == "developer-b",
-                         "a changed developer token requests a matching new subscriber token")
-        } catch { suite.expect(false, "uncancelled subscriber requests remain available") }
     }
 
     private static func fileEncodingAndGaps(_ suite: TestSuite) {
@@ -188,13 +80,13 @@ enum NotchAppleMusicLyricsTests {
         <p begin="12" end="14"><span begin="12" end="13">Local</span> <span begin="13" end="14">file</span></p>
         <p begin="26" end="28">Next</p></div></body></tt>
         """
-        let original = NotchAppleMusicLyricsSupport.decode(xml, duration: 40)
+        let original = NotchTTMLSupport.decode(xml, duration: 40)
         let utf8 = Data([0xEF, 0xBB, 0xBF]) + Data(xml.utf8)
         let utf16 = ("<?xml version=\"1.0\" encoding=\"UTF-16\"?>" + xml).data(using: .utf16)!
-        suite.expect(NotchAppleMusicLyricsSupport.decode(utf8, duration: 40) == original
-            && NotchAppleMusicLyricsSupport.decode(utf16, duration: 40) == original,
+        suite.expect(NotchTTMLSupport.decode(utf8, duration: 40) == original
+            && NotchTTMLSupport.decode(utf16, duration: 40) == original,
                      "local TTML byte decoding respects UTF-8 and UTF-16 BOMs and declarations")
-        suite.expect(NotchAppleMusicLyricsSupport.decode(Data("[00:01]LRC file".utf8), duration: 40)?.lines.first?.text == "LRC file",
+        suite.expect(NotchTTMLSupport.decode(Data("[00:01]LRC file".utf8), duration: 40)?.lines.first?.text == "LRC file",
                      "the unified file decoder preserves ordinary LRC imports")
         guard let lyrics = original else { suite.expect(false, "TTML gap fixture decoded"); return }
         suite.expect(lyrics.instrumentalGap(at: 2, duration: 40)?.begin == 0
@@ -230,7 +122,7 @@ enum NotchAppleMusicLyricsTests {
         </itunes:songwriters></itunes:iTunesMetadata></metadata></head>
         <body><div><p begin="1" end="2">Words</p></div></body></tt>
         """
-        suite.expect(NotchAppleMusicLyricsSupport.decode(credits, duration: 10)?.writers == ["Writer One", "Writer Two"],
+        suite.expect(NotchTTMLSupport.decode(credits, duration: 10)?.writers == ["Writer One", "Writer Two"],
                      "Written By credits preserve source names and remove duplicate metadata entries")
         suite.expect(lyrics.instrumentalGaps(duration: 40).map(\.begin) == [0, 14, 28],
                      "waiting rows have stable identities independent of current playback")
@@ -256,7 +148,7 @@ enum NotchAppleMusicLyricsTests {
         <p begin="10" end="11" ttm:agent="other">Another voice</p>
         </div></body></tt>
         """
-        guard let lyrics = NotchAppleMusicLyricsSupport.decode(source, duration: 12) else {
+        guard let lyrics = NotchTTMLSupport.decode(source, duration: 12) else {
             suite.expect(false, "duet TTML decodes"); return
         }
         let visible = lyrics.lines.filter { !$0.text.isEmpty }
@@ -312,50 +204,4 @@ enum NotchAppleMusicLyricsTests {
                      "invalid clock samples cannot deform the waiting indicator")
     }
 
-    private static func lifecycle(_ suite: TestSuite) {
-        typealias Context = NotchLyricsContract
-        Context.Preferences.enabled = true
-        Context.Preferences.online = true
-        Context.Preferences.appleMusic = false
-        let provider = Context.NotchAppleMusicLyricsProvider.shared
-        provider.replies = []
-        defer { Context.Preferences.online = false; Context.Preferences.appleMusic = false; provider.replies = [] }
-        func playback(_ name: String, bundle: String = "com.apple.Music") -> NotchPlayback {
-            let track = RadialNowPlayingSnapshot(title: name, artist: "Artist", album: nil, artworkData: nil,
-                                                appBundleIdentifier: bundle, appPID: 42)
-            return NotchPlayback(track: track, isPlaying: true, elapsed: 0, duration: 30, rate: 1,
-                                 sampledAt: .now, canSeek: false)
-        }
-        let song = playback("First"), next = playback("Next")
-        let service = Context.Service()
-        service.update(playback: song, visible: true)
-        let lyrics = NotchLyrics(lines: [.init(time: 1, text: "LRCLIB")], plain: "", instrumental: false)
-        service.memory.replace(lyrics, for: NotchMusicIdentity(song))
-        Context.Preferences.appleMusic = true
-        service.update(playback: song, visible: true)
-        suite.expect(service.lyrics == nil && service.usesAppleMusic && service.loads.count == 1 && provider.replies.count == 1,
-                     "switching to Apple clears LRCLIB lyrics and issues only an Apple request")
-        let old = provider.replies[0]
-        service.playbackChanged(next)
-        old(.ready(lyrics))
-        suite.expect(service.lyrics == nil && service.track == NotchMusicIdentity(next), "late Apple replies cannot replace the next song")
-        provider.replies.last?(.unavailable)
-        suite.expect(service.state == .unavailable && service.loads.count == 1, "missing Apple lyrics do not fall back to LRCLIB")
-        service.update(playback: playback("Other", bundle: "com.spotify.client"), visible: true)
-        suite.expect(service.state == .appleMusicOnly && provider.replies.count == 2 && service.loads.count == 1,
-                     "Apple provider does not query Apple or LRCLIB for another player's song")
-        service.playbackChanged(song)
-        let hidden = provider.replies.last!
-        service.hide()
-        hidden(.ready(lyrics))
-        suite.expect(service.lyrics == nil, "hiding invalidates Apple replies still in flight")
-        service.disconnectAppleMusic()
-        suite.expect(service.state == .appleMusicSignIn, "disabling access marks a hidden Lyrics view as requiring access")
-        service.connectAppleMusic()
-        suite.expect(service.state == .idle && service.lyrics == nil && provider.replies.count == 3,
-                     "enabling access from Settings clears a stale access error without pretending lyrics were fetched")
-        Context.Preferences.online = false
-        service.update(playback: next, visible: true)
-        suite.expect(service.state == .consent && provider.replies.count == 3, "disabling online lookup prevents further Apple requests")
-    }
 }

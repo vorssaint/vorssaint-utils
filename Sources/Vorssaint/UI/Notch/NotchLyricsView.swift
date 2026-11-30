@@ -9,9 +9,9 @@ struct NotchLyricsView: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchLyricsOnline) private var online = false
     @AppStorage(DefaultsKey.notchLyricsProvider) private var provider = NotchLyricsProvider.lrclib.rawValue
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchMusicExtrasStrings { FeatureStrings.notchMusicExtras(l10n.language) }
-    private var apple: NotchAppleMusicLyricsStrings { FeatureStrings.notchAppleMusicLyrics(l10n.language) }
+
+    private var sources: NotchLyricsProviderStrings { FeatureStrings.notchLyricsProviders(l10n.language) }
 
     // The verses sit on the island itself, as a player's own lyrics do, and
     // a song without them says so like the island's other empty pages.
@@ -63,6 +63,7 @@ struct NotchLyricsView: View {
                                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                                     .textSelection(.enabled)
                             }
+                            NotchLyricsCreditsView(credits: lyrics.credits, sourceLabel: sources.source, submittedLabel: sources.submittedBy)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .notchScrollEdgeFade()
@@ -105,26 +106,16 @@ struct NotchLyricsView: View {
     /// An import that read no timed lines fails even with online lookup off,
     /// so the failure stays above the disclosure the next step needs.
     private var emptyMessage: String {
-        if service.usesAppleMusic {
-            if !online { return apple.hint }
-            switch service.state {
-            case .appleMusicSignIn: return apple.signIn
-            case .appleMusicSubscription: return apple.subscription
-            case .appleMusicDenied: return apple.denied
-            case .appleMusicOnly: return apple.only
-            case .failed: return text.failed
-            default: return text.unavailable
-            }
-        }
+        if service.state == .accessRequired { return sources.accessRequired }
+        let selected = NotchLyricsProvider(rawValue: provider) ?? .lrclib
+        if !online, selected == .betterLyrics { return sources.betterLyricsHint }
+        if !online, selected == .unison { return sources.unisonHint }
         let reason: String? = service.state == .failed ? text.failed : online ? text.unavailable : nil
         return [reason, online ? nil : text.onlineHint].compactMap { $0 }.joined(separator: "\n")
     }
 
     @ViewBuilder private var nextStep: some View {
-        if online, service.usesAppleMusic,
-           [.appleMusicSignIn, .appleMusicSubscription, .appleMusicDenied].contains(service.state) {
-            NotchPillButton(title: apple.connect, prominent: true, action: service.connectAppleMusic)
-        } else if online {
+        if online {
             NotchPillButton(title: text.retry, prominent: true, action: service.retry)
         } else {
             NotchPillButton(title: text.online, prominent: true) { online = true }
@@ -141,7 +132,7 @@ struct NotchLyricsView: View {
 
     private func synced(_ lyrics: NotchLyrics) -> some View {
         NotchSyncedLyricsView(lyrics: lyrics, playback: playback, offset: service.offset,
-                             waiting: text.waiting, instrumental: text.instrumental, writtenBy: text.writtenBy)
+                             waiting: text.waiting, instrumental: text.instrumental, writtenBy: text.writtenBy, sourceLabel: sources.source, submittedLabel: sources.submittedBy)
             .notchScrollEdgeFade(length: 24)
     }
 }

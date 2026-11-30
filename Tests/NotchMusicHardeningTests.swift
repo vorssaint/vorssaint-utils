@@ -4,17 +4,19 @@
 import Foundation
 import UniformTypeIdentifiers
 
+typealias ProductionLyricsProvider = NotchLyricsProvider
+
 typealias ProductionLyricsParser = NotchLyricsSupport
-private typealias ProductionTTMLParser = NotchAppleMusicLyricsSupport
+private typealias ProductionTTMLParser = NotchTTMLSupport
 
 /// Production lifecycle bodies are extracted by generate_sources.py. Only the
 /// session, chooser, preference source and network entry point are test doubles.
 enum NotchLyricsContract {
-    enum State { case idle, consent, loading, unavailable, failed, ready, appleMusicSignIn, appleMusicSubscription, appleMusicDenied, appleMusicOnly }
+    enum State { case idle, consent, loading, unavailable, failed, ready, accessRequired }
     enum Preferences {
         static var enabled = true
         static var online = false
-        static var appleMusic = false
+        static var provider = ProductionLyricsProvider.lrclib
         static func isEnabled() -> Bool { enabled }
         static func onlineEnabled() -> Bool { enabled && online }
         static let maximumBytes = ProductionLyricsParser.maximumBytes
@@ -43,27 +45,16 @@ enum NotchLyricsContract {
             ProductionLyricsParser.parse(source, duration: duration)
         }
     }
-    typealias NotchLyricsSupport = Preferences
-    enum NotchAppleMusicLyricsSupport {
+    enum NotchTTMLSupport {
         static func decode(_ data: Data, duration: Double) -> NotchLyrics? {
             ProductionTTMLParser.decode(data, duration: duration)
         }
-        static func isSelected() -> Bool { Preferences.enabled && Preferences.appleMusic }
-        static func canLoad(_ track: NotchMusicIdentity) -> Bool {
-            isSelected() && Preferences.online && track.bundle == "com.apple.Music"
-        }
     }
-    final class NotchAppleMusicLyricsProvider {
-        static let shared = NotchAppleMusicLyricsProvider()
-        enum Result { case ready(NotchLyrics), signIn, subscription, denied, unavailable, failed }
-        var replies: [(Result) -> Void] = []
-        func load(_ track: NotchMusicIdentity, completion: @escaping (Result) -> Void) { replies.append(completion) }
-        func cancel() {}
-        func suspend() {}
-        func close() {}
-        func connect(onClose: @escaping () -> Void) { onClose() }
-        func disconnect(onComplete: @escaping () -> Void) { onComplete() }
+    enum NotchLyricsProvider {
+        static func selected() -> ProductionLyricsProvider { Preferences.provider }
+        static let lrclib = ProductionLyricsProvider.lrclib
     }
+    typealias NotchLyricsSupport = Preferences
     enum NotchLyricsDownload {
         struct Request {
             let url: URL
@@ -782,8 +773,6 @@ enum NotchMusicHardeningTests {
         Context.Preferences.online = true
         defer {
             Context.Preferences.online = false
-            Context.Preferences.appleMusic = false
-            Context.NotchAppleMusicLyricsProvider.shared.replies = []
             Context.NotchLyricsDownload.requests = []
             Context.resetPresentation()
         }
@@ -989,30 +978,7 @@ enum NotchMusicHardeningTests {
                          "late identity replies cannot launch catalog queries after hiding, track changes or lost consent")
             Context.Preferences.online = true
         }
-        let applePlayback = NotchPlayback(
-            track: RadialNowPlayingSnapshot(title: playback.track.title, artist: playback.track.artist,
-                                           album: playback.track.album, artworkData: nil,
-                                           appBundleIdentifier: "com.apple.Music", appPID: 42),
-            isPlaying: true, elapsed: 0, duration: 219, rate: 1, sampledAt: .now, canSeek: false)
-        let switching = start(applePlayback)
-        let pendingLRCLIB = reachMetadata(switching)
-        let priorRequests = Context.NotchLyricsDownload.requests.count
-        let appleProvider = Context.NotchAppleMusicLyricsProvider.shared
-        appleProvider.replies = []
-        Context.Preferences.appleMusic = true
-        switching.update(playback: applePlayback, visible: true)
-        pendingLRCLIB?.completion(.payload(artistReply))
-        Context.DispatchQueue.main.drain()
-        suite.expect(pendingLRCLIB?.session.cancelled == true && appleProvider.replies.count == 1
-                     && Context.NotchLyricsDownload.requests.count == priorRequests && switching.lyrics == nil,
-                     "switching to Apple Music cancels an in-flight LRCLIB metadata fallback and ignores its late reply")
-        Context.Preferences.appleMusic = false
-        switching.update(playback: applePlayback, visible: true)
-        appleProvider.replies.first?(.ready(NotchLyrics(lines: [], plain: "Old Apple reply", instrumental: false)))
-        suite.expect(Context.NotchLyricsDownload.requests.count == priorRequests + 1
-                     && Context.NotchLyricsDownload.requests.last?.url.path == "/api/get"
-                     && switching.state == .loading && switching.lyrics == nil,
-                     "switching back resumes the exact LRCLIB lookup and ignores the old Apple reply")
+
     }
 
     private static func lyricPicker(_ suite: TestSuite) {
@@ -1020,7 +986,7 @@ enum NotchMusicHardeningTests {
         Context.Preferences.enabled = true
         Context.Preferences.online = false
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notch-lyrics-picker-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder); Context.resetPresentation(); Context.Preferences.appleMusic = false }
+        defer { try? FileManager.default.removeItem(at: folder); Context.resetPresentation() }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appendingPathComponent("selected.lrc")
@@ -1059,13 +1025,12 @@ enum NotchMusicHardeningTests {
             <p begin="2" end="4" ttm:agent="b">Duet</p></div></body></tt>
             """
             try document.data(using: .utf16)!.write(to: ttml)
-            for appleMusic in [false, true] {
+            do {
                 Context.resetPresentation()
-                Context.Preferences.appleMusic = appleMusic
                 let service = Context.Service()
                 service.update(playback: playback("same-song"), visible: true)
                 service.importLyrics()
-                guard let panel = service.importPanel else { suite.expect(false, "TTML imports are reachable with either provider"); continue }
+                guard let panel = service.importPanel else { suite.expect(false, "TTML imports are reachable without online access"); return }
                 panel.url = ttml
                 panel.finish(.OK)
                 Context.DispatchQueue.main.drain()
@@ -1079,7 +1044,6 @@ enum NotchMusicHardeningTests {
                 suite.expect(service.memory.importedName == nil && service.lyrics == nil,
                              "a track change clears the imported file's data and source label")
             }
-            Context.Preferences.appleMusic = false
             for interruption in 0..<6 {
                 Context.resetPresentation()
                 let service = Context.Service()
