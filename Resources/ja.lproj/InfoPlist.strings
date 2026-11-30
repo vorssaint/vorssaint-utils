@@ -24,4 +24,4 @@
 "NSCalendarsFullAccessUsageDescription" = "画面上部に今後の予定を表示します。カレンダーの予定がこのMacの外に送信されることはありません。";
 
 /* macOS Location permission prompt. */
-"NSLocationUsageDescription" = "Vorssaintは、「現在地」を選んだときにいる場所の天気を表示するために位置情報を使用します。地点は場所の特定のためにAppleへ、また有効にした気象サービスへ送信され、Macの外に保存されることはありません。";
+"NSLocationUsageDescription" = "Vorssaintは、「現在地」を選んだときにいる場所の天気を表示するために位置情報を使用します。地点は場所の特定のためにAppleへ、また有効にした気象サービスへ送信し、特定した場所をこのMacに保存します。";
