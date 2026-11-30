@@ -228,6 +228,15 @@ enum BrightnessSupport {
         return writeAccepted ? .writeOnly : .dead
     }
 
+    /// A port-independent label needs a real serial and a unique connected monitor.
+    static func renameableDisplays(_ fingerprints: [UInt32: String]) -> [UInt32: String] {
+        let groups = Dictionary(grouping: fingerprints.values, by: { $0 })
+        return fingerprints.filter { _, key in
+            guard let serial = key.split(separator: ":").last.flatMap({ UInt32($0) }) else { return false }
+            return serial != 0 && serial != UInt32.max && groups[key]?.count == 1
+        }
+    }
+
     /// Identifies one physical monitor on one connection path. A monitor may
     /// answer DDC directly but become write-only behind a particular hub, so
     /// neither the display fingerprint nor the port is sufficient alone.

@@ -28,6 +28,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
 
     let id: CGDirectDisplayID
     let name: String
+    var nameKey: String?
+    var customName: String?
+    var label: String { customName ?? name }
     let isBuiltIn: Bool
     /// Nil while the display is off, or when it can be switched but does not
     /// expose a brightness route of its own.
@@ -740,6 +743,27 @@ final class BrightnessService: ObservableObject {
                 }
             }
         }
+    }
+
+    private func publishDisplayNames(_ rows: [BrightnessDisplay], keys: [UInt32: String]) {
+        let names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        let updated = rows.map { row in
+            var row = row
+            row.nameKey = row.isBuiltIn ? nil : keys[row.id]
+            row.customName = row.nameKey.flatMap { names[$0] }
+            return row
+        }
+        if displays != updated { displays = updated }
+    }
+
+    func renameDisplay(_ display: BrightnessDisplay, to input: String) {
+        guard let key = display.nameKey,
+              let index = displays.firstIndex(where: { $0.id == display.id && $0.nameKey == key }) else { return }
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        names[key] = name.isEmpty ? nil : name
+        UserDefaults.standard.set(names, forKey: DefaultsKey.brightnessDisplayNames)
+        displays[index].customName = names[key]
     }
 
     /// Re-reads every display. Called when the panel section or the Settings
@@ -2230,6 +2254,7 @@ final class BrightnessService: ObservableObject {
             Self.restorationDisplayFingerprint(id).map { (id, $0) }
         })
 
+        let nameKeys = BrightnessSupport.renameableDisplays(fingerprints)
         let seenTopology = Set(onlineIDs)
         let topology = Self.topology(online: seenTopology)
         let activeTopology = topology.active
@@ -2364,7 +2389,7 @@ final class BrightnessService: ObservableObject {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
-                if self.displays != discovered { self.displays = discovered }
+                self.publishDisplayNames(discovered, keys: nameKeys)
                 if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
             }
         }
@@ -2689,7 +2714,7 @@ final class BrightnessService: ObservableObject {
             if !self.wantsMonitorVolume {
                 for index in resolved.indices { resolved[index].audio = nil }
             }
-            if self.displays != resolved { self.displays = resolved }
+            self.publishDisplayNames(resolved, keys: nameKeys)
             if self.softwareDimmingPreferred != forcedSoftwareIDs {
                 self.softwareDimmingPreferred = forcedSoftwareIDs
             }

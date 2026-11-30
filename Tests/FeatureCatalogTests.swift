@@ -2801,6 +2801,11 @@ enum FeatureCatalogTests {
                 && BrightnessSupport.ddcProbeWriteCycles(classifyingChannel: false)
                 == BrightnessSupport.writeCycles,
                "answering channels retain their field-proven read and write retries")
+        let hardware: [UInt32: String] = [1: "7:8:10", 2: "7:8:11", 3: "7:9:0",
+                                          4: "7:9:12", 5: "7:9:12"]
+        suite.expect(BrightnessSupport.renameableDisplays(hardware) == [1: "7:8:10", 2: "7:8:11"],
+                     "monitor aliases distinguish serials and skip missing or duplicated identities")
+
         let ddcPath = BrightnessSupport.ddcPathKey(
             displayFingerprint: "1507:9218:245",
             ioDisplayLocation: "IOService:/port/1")
