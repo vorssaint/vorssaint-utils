@@ -569,8 +569,9 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarSource.allCases.map(\.rawValue) == [
             "actions", "apps", "menus", "windows", "quitApps", "uninstallApps", "settingsPages",
             "macSettings", "snippets", "clipboard", "emoji", "folders", "answers", "calculator",
-            "selection", "links", "files", "killProcess",
+            "selection", "links", "files", "killProcess", "passwords",
         ], "source ids are stable (they persist inside the disabled list)")
+        passwordGeneratorContracts(suite)
         // The four rows that open another category are built as the app's
         // own actions, but they carry that category's prefix, so a filter on
         // the prefix alone drops them: the same rows turn up in the empty bar
@@ -3616,5 +3617,87 @@ enum CommandBarDropletContract {
         let fade = reveal.range(of: "self.fadeOut(current)")
         suite.expect(shown != nil && fade != nil && shown!.lowerBound < fade!.lowerBound,
                      "a landed drop hands over to the bar as is, then fades off it")
+    }
+}
+
+extension CommandBarFeatureTests {
+    fileprivate struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    static func passwordGeneratorContracts(_ suite: TestSuite) {
+        typealias Passwords = CommandBarPasswords
+        let english = FeatureStrings.commandBarPasswords(.enUS).keywords
+        let ukrainian = FeatureStrings.commandBarPasswords(.uk).keywords
+        suite.expect(Passwords.requestedLength(in: "password", keywords: english) == 0
+                && Passwords.requestedLength(in: " Password 32 ", keywords: english) == 32
+                && Passwords.requestedLength(in: "pass", keywords: english) == 0
+                && Passwords.requestedLength(in: "pwd 12", keywords: english) == 12
+                && Passwords.requestedLength(in: "пароль 16", keywords: ukrainian) == 16
+                && Passwords.requestedLength(in: "password 16", keywords: ukrainian) == 16,
+               "a password is asked for by its word, a word cut short at four letters, or the bar's own language")
+        suite.expect(["pas", "passport", "password abc", "password 3 4", "password 0", "2+2", "", "pwdx"]
+                    .allSatisfy { Passwords.requestedLength(in: $0, keywords: english) == nil },
+               "other text, a short start, a bad length or extra words never turn into a password")
+        suite.expect(Passwords.clampedLength(4) == 8 && Passwords.clampedLength(500) == 128
+                && Passwords.clampedLength(24) == 24,
+               "a password stays between 8 and 128 characters")
+        var generator = SeededGenerator(state: 42)
+        let all = Passwords.Options(length: 12, uppercase: true, digits: true, symbols: true)
+        let lettersOnly = Passwords.Options(length: 40, uppercase: false, digits: false, symbols: false)
+        let samples = (0..<200).map { _ in Passwords.generate(all, using: &generator) }
+        suite.expect(samples.allSatisfy { password in
+                    password.count == 12
+                        && password.contains(where: Passwords.lowercase.contains)
+                        && password.contains(where: Passwords.uppercaseLetters.contains)
+                        && password.contains(where: Passwords.digitCharacters.contains)
+                        && password.contains(where: Passwords.symbolCharacters.contains)
+                } && Set(samples).count == samples.count,
+               "every password has its length and one character of each kind that is on, and none repeats")
+        let plain = (0..<50).map { _ in Passwords.generate(lettersOnly, using: &generator) }
+        suite.expect(plain.allSatisfy { $0.count == 40 && $0.allSatisfy(Passwords.lowercase.contains) },
+               "kinds of character that are off never appear")
+        suite.expect(!Passwords.symbolCharacters.contains(where: { "\"'`\\ ".contains($0) }),
+               "no quote, backslash or space that would break pasting into a shell")
+        let first = Passwords.password(for: "password 30", options: all)
+        let again = Passwords.password(for: "password 30", options: all)
+        Passwords.forgetShown()
+        let fresh = Passwords.password(for: "password 30", options: all)
+        Passwords.forgetShown()
+        suite.expect(first == again && first != fresh,
+               "the row keeps its password while the list redraws and makes a new one after a copy")
+        let domain = "com.vorssaint.tests.command-bar-passwords"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for key in [DefaultsKey.commandBarPasswordLength, DefaultsKey.commandBarPasswordUppercase,
+                    DefaultsKey.commandBarPasswordDigits, DefaultsKey.commandBarPasswordSymbols] {
+            defaults.set(Defaults.registeredDefaults[key], forKey: key)
+        }
+        suite.expect(Passwords.options(in: defaults) == Passwords.Options(),
+               "a new install makes 20 characters of every kind")
+        defaults.set(1_000, forKey: DefaultsKey.commandBarPasswordLength)
+        suite.expect(Passwords.options(in: defaults).length == 128,
+               "a stored length out of range is read within it")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [
+                    DefaultsKey.commandBarPasswordLength, DefaultsKey.commandBarPasswordUppercase,
+                    DefaultsKey.commandBarPasswordDigits, DefaultsKey.commandBarPasswordSymbols]),
+               "the password choices travel with the settings backup")
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.commandBarPasswords(language)
+            let values = Mirror(reflecting: text).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 9
+                    && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && text.subtitle(length: 24).contains("24") && !text.subtitle(length: 24).contains("{n}")
+                    && Passwords.requestedLength(in: text.keyword + " 24", keywords: text.keywords) == 24,
+                   "the password generator speaks \(language.rawValue) and answers to its word")
+        }
     }
 }
