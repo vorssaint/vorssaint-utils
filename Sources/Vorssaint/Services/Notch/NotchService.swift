@@ -4333,6 +4333,14 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.systemNotification) {
             NotchNotificationService.shared.received.sink { [weak self] item in
                 guard let self else { return }
+                // A card below the island or in the corner stands in for the
+                // island's own banner; its original leaves the same way.
+                let style = NotchNotificationStyle.current()
+                if style.showsCard, NotchNotificationCardPresenter.shared.show(
+                    item, style: style, on: self.geometry.screen, menuBarHeight: self.geometry.menuBarHeight) {
+                    NotchNotificationService.shared.hideNative(item.id)
+                    return
+                }
                 let shown = self.show(NotchNotice(event: .systemNotification, title: item.content.title,
                                                  detail: item.content.body, symbol: "bell.fill", notification: item.content, notificationID: item.id))
                 if shown, !self.expanded, self.captureControls == nil, !self.dragPlaceholder {

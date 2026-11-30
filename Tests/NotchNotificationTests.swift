@@ -22,6 +22,7 @@ enum NotchNotificationTests {
                && NotchSupport.shouldReplace(.systemNotification, with: .battery),
                "a preview held open yields only to the next message or to what the user just did")
         previewLayoutContracts(expect: expect)
+        styleContracts(suite)
         expect(NotchNotificationSupport.closeAction(in: ["Name:Close\nTarget:0x0\nSelector:(null)"], title: "Close") != nil
                && NotchNotificationSupport.closeAction(in: ["Name:Close All\nTarget:0x0"], title: "Close") == nil,
                "native closing uses the exact system action label and cannot match a group action")
@@ -179,6 +180,54 @@ enum NotchNotificationTests {
                "notification preferences are included in settings backup")
         suite.expect(AppFeature.notchNotifications.permissions == [.accessibility],
                "banner mirroring needs Accessibility rather than access to private notification databases")
+    }
+
+    private static func styleContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-notification-style"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(NotchNotificationStyle.current(in: defaults) == .island
+                && Defaults.registeredDefaults[DefaultsKey.notchNotificationStyle] as? String == NotchNotificationStyle.island.rawValue,
+               "notifications stay in the island unless another style is chosen")
+        defaults.set("hologram", forKey: DefaultsKey.notchNotificationStyle)
+        suite.expect(NotchNotificationStyle.current(in: defaults) == .island,
+               "a style from a newer build falls back to the island")
+        defaults.set(NotchNotificationStyle.corner.rawValue, forKey: DefaultsKey.notchNotificationStyle)
+        suite.expect(NotchNotificationStyle.current(in: defaults) == .corner && NotchNotificationStyle.corner.showsCard
+                && NotchNotificationStyle.card.showsCard && !NotchNotificationStyle.island.showsCard,
+               "only the card styles take a window of their own")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchNotificationStyle),
+               "the notification style travels with the settings backup")
+        typealias Layout = NotchNotificationCardLayout
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let visible = CGRect(x: 0, y: 70, width: 1512, height: 875)
+        let size = CGSize(width: Layout.cardWidth, height: 96)
+        let card = Layout.frame(for: .card, size: size, screen: screen, visible: visible, menuBarHeight: 37)
+        suite.expect(abs(card.midX - screen.midX) < 0.5 && card.maxY == visible.maxY - Layout.islandGap
+                && card.size == size,
+               "the card hangs centred under the camera, just below the menu bar")
+        let corner = Layout.frame(for: .corner, size: CGSize(width: Layout.cornerWidth, height: 96), screen: screen,
+                                  visible: visible, menuBarHeight: 37)
+        suite.expect(corner.maxX == visible.maxX - Layout.cornerInset && corner.maxY == visible.maxY - Layout.cornerInset
+                && visible.contains(corner),
+               "the corner card sits inside the visible area at its top trailing corner")
+        let second = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        let onSecond = Layout.frame(for: .card, size: size, screen: second,
+                                    visible: CGRect(x: 1512, y: 0, width: 1920, height: 1055), menuBarHeight: 25)
+        suite.expect(second.contains(onSecond) && abs(onSecond.midX - second.midX) < 0.5,
+               "a card follows the island to a second display")
+        let hidden = Layout.frame(for: .corner, size: size, screen: screen, visible: CGRect(x: 0, y: 0, width: 1512, height: 0),
+                                  menuBarHeight: 37)
+        suite.expect(hidden.maxY == screen.maxY - 37 - Layout.cornerInset,
+               "without a usable visible area the menu bar height places the card")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.notchNotificationStyle(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 6 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && Set(NotchNotificationStyle.allCases.map(strings.name)).count == NotchNotificationStyle.allCases.count,
+                   "each notification style has its own name in \(language.rawValue)")
+        }
     }
 
     private static func previewLayoutContracts(expect: (Bool, String) -> Void) {
