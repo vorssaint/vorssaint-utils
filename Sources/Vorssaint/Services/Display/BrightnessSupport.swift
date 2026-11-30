@@ -998,6 +998,45 @@ enum BrightnessSupport {
         }
     }
 
+    // MARK: - Monitors that never answer a reading
+
+    /// A monitor that takes volume writes and never answers a reading cannot
+    /// say where its volume is. The level this app last wrote stands in for
+    /// it and is never taken for a reading: it is a plain number here, not a
+    /// `SpeakerLevel`, and nothing that needs a reading accepts it. The first
+    /// change starts low, never loud, on the 0...100 range the MCCS volume
+    /// control uses.
+    static let blindSpeakerStart: UInt16 = 10
+    static let blindSpeakerMaximum: UInt16 = 100
+
+    /// The level a change leaves a monitor that is never read at, from the
+    /// level this app last wrote to it. It equals that level when the change
+    /// moves nothing, and is nil when there is nothing to write: mute has no
+    /// control to go through, and a request that asks for nothing, or for a
+    /// number that is not one, is left alone. Never zero: with no reading and
+    /// no mute control, zero could latch the speakers silent with nothing to
+    /// show it or to release it.
+    static func blindSpeakerTarget(for change: SpeakerChange, from remembered: UInt16?,
+                                   keySettings: MonitorVolumeKeySettings) -> UInt16? {
+        var target = min(remembered ?? blindSpeakerStart, blindSpeakerMaximum)
+        switch change {
+        case let .set(volume, muted):
+            guard let volume, muted == nil, volume.isFinite else { return nil }
+            target = deviceValue(for: volume, maximum: blindSpeakerMaximum)
+        case let .step(levels, _):
+            for step in levels {
+                let next = step(Double(target) / Double(blindSpeakerMaximum))
+                guard next.isFinite else { return nil }
+                if let bounded = keySettings.boundedStep(from: target, maximum: blindSpeakerMaximum, to: next) {
+                    target = bounded
+                }
+            }
+        case .toggleMute:
+            return nil
+        }
+        return max(target, 1)
+    }
+
     /// Runs on the DDC queue. Every successful result describes a level the
     /// monitor reported. The transport checks the target before each write.
     static func applySpeakerChange(

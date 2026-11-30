@@ -63,6 +63,11 @@ enum DisplaySpeakerVolumeTests {
             if key == DefaultsKey.brightnessControlEnabled { return Service.shared.brightnessControlsEnabled }
             return key == DefaultsKey.displayVolumeKeysEnabled && Service.shared.wantsMonitorVolumeKeys
         }
+        static func dictionary(forKey key: String) -> [String: Any]? { Service.shared.blindLevels }
+        static func set(_ value: Any?, forKey key: String) {
+            Service.shared.blindLevels = value as? [String: Any] ?? [:]
+            Service.shared.onBlindLevelStored?()
+        }
     }
     static func CGDisplayIsActive(_ id: UInt32) -> UInt32 { 1 }
     static func CGDisplayIsAsleep(_ id: UInt32) -> UInt32 { Service.shared.displayIsAsleep ? 1 : 0 }
@@ -164,6 +169,11 @@ enum DisplaySpeakerVolumeTests {
         var refreshes = 0
         var silentPaths: Set<String> = []
         var chips: [UInt32] = []
+        /// The monitor takes writes and sends no reply to any read.
+        var unreadable = false
+        var blindLevels: [String: Any] = [:]
+        var onBlindLevelStored: (() -> Void)?
+        var ddcRepliedPaths = Set<String>()
 
         static func defaultOutputDevice() -> (id: AudioObjectID, monitorName: String?)? {
             let device = Service.shared.actualDevice
@@ -200,6 +210,7 @@ enum DisplaySpeakerVolumeTests {
             guard whileCurrent() else { return .dead }
             chips.append(chip)
             onRead?(code)
+            if unreadable { return .writeOnly }
             if code == BrightnessSupport.audioVolumeCode {
                 return rejectVolumeRead ? .dead : .replied(current: raw, maximum: maximum)
             }
@@ -253,9 +264,11 @@ enum DisplaySpeakerVolumeTests {
                         unmutedReads: UInt16 = 2, muteImageByte: UInt8 = 0, muteMaximum: UInt16 = 2,
                         mccsVersion: UInt16? = nil,
                         chip: UInt32 = BrightnessSupport.chipAddress,
-                        registryEntryID: UInt64? = 1) -> Service {
+                        registryEntryID: UInt64? = 1,
+                        unreadable: Bool = false) -> Service {
         let service = Service()
         Service.shared = service
+        service.unreadable = unreadable
         service.raw = raw
         service.maximum = maximum
         service.nativeMuted = muted
@@ -272,14 +285,180 @@ enum DisplaySpeakerVolumeTests {
     private static func discover(_ service: Service, chip: UInt32, registryEntryID: UInt64?, path: String = "port-a") {
         let endpoint = NSObject()
         if let probed = service.probeAudio(for: 7, service: endpoint, chip: chip, path: path,
-                                          registryEntryID: registryEntryID) {
+                                          registryEntryID: registryEntryID, names: [(id: 7, name: "Monitor A")]) {
             service.audioRoutes[7] = AudioRoute(path: path, fingerprint: service.displayFingerprint,
                                                 service: endpoint, registryEntryID: registryEntryID,
                                                 chipAddress: chip, hasNativeMute: probed.hasNativeMute,
-                                                unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion)
+                                                unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion,
+                                                blind: probed.blind)
             service.scannedAudio = true
             service.displays = [BrightnessDisplay(id: 7, name: "Monitor A", audio: probed.state)]
         }
+    }
+
+    /// A monitor that takes volume writes and never answers a reading. What it is believed to be at was never read, so
+    /// nothing about it is reported as confirmed: no mute, no readback, no click.
+    private static func checkBlindMonitor(_ suite: TestSuite) {
+        let mixer = MixerOutputAdjustmentContract.Mixer()
+        let volume = BrightnessSupport.audioVolumeCode
+        let panel = BrightnessSupport.SpeakerTarget(displayID: 7, path: "port-a")
+        let up = BrightnessSupport.SpeakerChange.step(levels: [{ $0 + 0.0625 }], raises: true)
+        let down = BrightnessSupport.SpeakerChange.step(levels: [{ $0 - 0.0625 }], raises: false)
+
+        // The rule: where a change takes a monitor that is never read.
+        func target(_ change: BrightnessSupport.SpeakerChange, from remembered: UInt16? = nil,
+                    settings: MonitorVolumeKeySettings = MonitorVolumeKeySettings()) -> UInt16? {
+            BrightnessSupport.blindSpeakerTarget(for: change, from: remembered, keySettings: settings)
+        }
+        suite.expect(target(up) == 16 && target(up, from: 37) == 43 && target(down, from: 37) == 31,
+                     "a blind monitor steps from the level last written, or from a low start before anything was")
+        suite.expect(target(up, from: 100) == 100 && target(up, from: 900) == 100
+                     && target(up, from: 50, settings: .init(maximumPercent: 50)) == 50,
+                     "a blind monitor stays inside its range and the configured ceiling")
+        suite.expect(target(down, from: 3) == 1 && target(down, from: 1) == 1 && target(.set(volume: 0, muted: nil)) == 1,
+                     "a blind monitor is never taken to zero, which could latch it silent with nothing to show or release it")
+        suite.expect(target(.set(volume: 0.8, muted: nil)) == 80 && target(.set(volume: 0.8, muted: nil), from: 12) == 80,
+                     "an absolute level is written as asked, whatever was remembered")
+        suite.expect(target(.toggleMute) == nil && target(.set(volume: nil, muted: true)) == nil
+                     && target(.set(volume: 0.5, muted: false)) == nil && target(.set(volume: nil, muted: nil)) == nil
+                     && target(.set(volume: .nan, muted: nil)) == nil
+                     && target(.step(levels: [{ _ in .infinity }], raises: true)) == nil,
+                     "mute, an empty request and a number that is not one have nothing to write to a blind monitor")
+
+        // Discovery: macOS plays through this monitor, cannot set its volume, and the monitor never answers.
+        var service = connect(mixer, unreadable: true)
+        suite.expect(service.audioRoutes[7]?.blind == true && mixer.monitorOutput?.volume == 0.1
+                     && mixer.monitorOutput?.muted == nil && mixer.monitorOutput?.canToggleMute == false,
+                     "an unreadable monitor carrying the Mac's sound is driven from a low start, with no mute offered")
+        func probe(_ service: Service) -> (blind: Bool, volume: Double)? {
+            service.probeAudio(for: 7, service: NSObject(), chip: BrightnessSupport.chipAddress, path: "port-a",
+                               registryEntryID: 1, names: [(id: 7, name: "Monitor A")])
+                .map { ($0.blind, $0.state.volume) }
+        }
+        suite.expect(probe(service)?.blind == true && probe(service)?.volume == 0.1,
+                     "the same probe, with nothing changed, finds that monitor blind: each check below changes one thing")
+        service.monitorOutputNames = [:]
+        suite.expect(probe(service) == nil, "an unreadable monitor the Mac is not playing through gets no speaker control")
+        service.monitorOutputNames = [31: "Monitor B"]
+        suite.expect(probe(service) == nil, "an unreadable monitor other than the one playing gets no speaker control")
+        service.monitorOutputNames = [31: "Monitor A"]
+        service.wantsMonitorVolume = false
+        suite.expect(probe(service) == nil, "an unreadable monitor gets no speaker control while the setting is off")
+        service.wantsMonitorVolume = true
+        service.onRead = { [weak service] _ in service?.wantsMonitorVolume = false }
+        suite.expect(probe(service) == nil, "turning the speakers off while an unreadable monitor is probed publishes no route")
+        service.onRead = nil
+        service.wantsMonitorVolume = true
+        service.ddcRepliedPaths.insert("audio:port-a")
+        suite.expect(probe(service) == nil,
+                     "a monitor that answered before this session is quiet for the moment, not blind: it is left to the retry")
+        service.ddcRepliedPaths = []
+        service.unreadable = false
+        service.rejectVolumeRead = true
+        suite.expect(probe(service) == nil, "a monitor that could not even be reached is not taken for one that takes writes")
+        service.rejectVolumeRead = false
+        suite.expect(probe(service)?.blind == false && probe(service)?.volume == 0.4,
+                     "a monitor that answers again is driven from its real level, not from the remembered one")
+
+        // A key: one write, the level remembered, nothing read, and an accepted write is not a confirmed one.
+        service = connect(mixer, unreadable: true)
+        var reads = 0
+        service.onRead = { _ in reads += 1 }
+        var completed: [Bool] = []
+        service.requestSpeakers(up, target: panel, requiresKeys: true) { completed.append($0) }
+        service.finish()
+        suite.expect(service.writes == [Write(volume, 16)] && reads == 0 && completed == [true]
+                     && service.blindLevels["port-a"] as? Int == 16 && mixer.monitorOutput?.volume == 0.16
+                     && mixer.monitorOutput?.muted == nil && mixer.monitorOutput?.canToggleMute == false,
+                     "a volume key on a blind monitor writes the stepped level and remembers it, reading nothing")
+        service.requestSpeakers(up, target: panel, requiresKeys: true)
+        service.finish()
+        suite.expect(service.writes == [Write(volume, 16), Write(volume, 22)] && mixer.monitorOutput?.volume == 0.22,
+                     "the next key steps from the level written before it")
+        service.blindLevels = ["port-a": 100]
+        service.requestSpeakers(up, target: panel, requiresKeys: true) { completed.append($0) }
+        service.finish()
+        suite.expect(service.writes.count == 2 && completed.last == true,
+                     "a key at the ceiling writes nothing and still finishes")
+        service.blindLevels = ["port-a": 4]
+        service.requestSpeakers(down, target: panel, requiresKeys: true)
+        service.requestSpeakers(down, target: panel, requiresKeys: true)
+        service.finish()
+        suite.expect(service.writes.suffix(1) == [Write(volume, 1)] && service.blindLevels["port-a"] as? Int == 1
+                     && service.writes.allSatisfy { $0.code == volume },
+                     "lowering a blind monitor stops at the lowest step and only ever writes the volume control")
+
+        // The level survives a restart or a reconnection, and a new reading wins over it.
+        let remembered = service.blindLevels
+        let reconnected = connect(mixer, unreadable: true)
+        reconnected.blindLevels = remembered
+        suite.expect(probe(reconnected)?.volume == 0.01 && probe(reconnected)?.blind == true,
+                     "a blind monitor comes back at the level last written to it")
+        reconnected.blindLevels = ["port-a": 900]
+        suite.expect(probe(reconnected)?.volume == 1, "a remembered level outside the range is brought back inside it")
+
+        // Nothing was written yet, so the low start is a guess at the level, not a level the monitor was left at:
+        // a change that lands on it is still written, or the monitor would stay where it was under a level shown for it.
+        service = connect(mixer, unreadable: true)
+        service.requestSpeakers(.set(volume: 0.1, muted: nil), target: panel)
+        service.finish()
+        suite.expect(service.writes == [Write(volume, 10)] && service.blindLevels["port-a"] as? Int == 10,
+                     "a change that lands on the low start of a monitor never written to is still written")
+
+        // Mute is not offered: nothing could say whether it took, or give the old level back.
+        service = connect(mixer, unreadable: true)
+        completed = []
+        service.requestSpeakers(.toggleMute, target: panel, requiresKeys: true) { completed.append($0) }
+        service.requestSpeakers(.set(volume: nil, muted: true), target: panel) { completed.append($0) }
+        service.finish()
+        var muteResult: MixerOutputAdjustmentContract.Mixer.OutputKeyResult?
+        mixer.requestOutputMuteToggle { muteResult = $0 }
+        service.finish()
+        suite.expect(service.writes.isEmpty && completed == [false, false] && muteResult == .fallback
+                     && service.blindLevels.isEmpty,
+                     "mute on a blind monitor is left to macOS and writes nothing")
+
+        // The Displays panel slider writes, but its click waits for a readback that this monitor cannot give.
+        service = connect(mixer, unreadable: true)
+        let feedback = SpeakerSliderFeedback { Service.shared.sliderFeedbackOutput }
+        feedback.editingChanged(true)
+        service.requestSpeakers(.set(volume: 0.8, muted: nil), target: panel, sliderFeedback: feedback.request())
+        feedback.editingChanged(false)
+        service.finish()
+        suite.expect(service.writes == [Write(volume, 80)] && service.clicks == 0 && mixer.monitorOutput?.volume == 0.8,
+                     "the panel slider sets a blind monitor and never clicks: nothing confirmed the level")
+
+        // A write the bus refused changes nothing and asks for a fresh look.
+        service = connect(mixer, unreadable: true)
+        service.rejectVolume = true
+        var refused: Bool?
+        service.requestSpeakers(up, target: panel, requiresKeys: true) { refused = $0 }
+        service.finish()
+        suite.expect(refused == false && service.blindLevels.isEmpty && service.refreshes > 0,
+                     "a write the bus refused leaves the remembered level alone and asks for a fresh look")
+
+        // A write cancelled by a route lost while the bus paces it is neither remembered nor published.
+        service = connect(mixer, unreadable: true)
+        service.onSend = { [weak service] in service?.audioLifetime &+= 1 }
+        refused = nil
+        service.requestSpeakers(up, target: panel, requiresKeys: true) { refused = $0 }
+        service.finish()
+        suite.expect(refused == false && service.blindLevels.isEmpty,
+                     "a blind write whose route was lost while the bus paced it is cancelled")
+
+        // The write went out and the monitor was lost right after: what it took is remembered, nothing is published.
+        service = connect(mixer, unreadable: true)
+        service.onBlindLevelStored = { [weak service] in service?.displayIsAsleep = true }
+        refused = nil
+        service.requestSpeakers(up, target: panel, requiresKeys: true) { refused = $0 }
+        service.finish()
+        suite.expect(refused == false && service.writes == [Write(volume, 16)]
+                     && service.blindLevels["port-a"] as? Int == 16 && service.displays[0].audio?.volume != 0.16,
+                     "a blind write whose monitor was lost once it went out is remembered but not published")
+
+        suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.displayAudioBlindLevels)
+                     && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.displayAudioBlindLevels),
+                     "the levels remembered for unreadable monitors stay on this Mac")
     }
 
     private static func checkInterruptedDDCWrites(_ suite: TestSuite) {
@@ -874,6 +1053,7 @@ enum DisplaySpeakerVolumeTests {
     }
 
     static func run(_ suite: TestSuite) {
+        checkBlindMonitor(suite)
         checkMuteDiscovery(suite)
         checkInterruptedDDCWrites(suite)
         checkSliderFeedback(suite)
