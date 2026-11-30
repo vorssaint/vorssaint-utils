@@ -26,7 +26,7 @@ final class AudioInputDeviceManager: ObservableObject {
     @Published private(set) var currentInputDeviceUID: String?
     /// Fires when the user picks a microphone through
     /// `setCurrentInputDeviceUID`, as opposed to priority applying its list.
-    let manualInputSelections = PassthroughSubject<Void, Never>()
+    let manualInputSelections = PassthroughSubject<String, Never>()
     @Published private(set) var effectiveInputDeviceUID: String?
     @Published private(set) var inputVolume: Double?
     @Published private(set) var preferredUnavailable = false
@@ -158,7 +158,7 @@ final class AudioInputDeviceManager: ObservableObject {
     /// CoreAudio may block. `byPriority` marks priority applying its list;
     /// anything else is the user's pick.
     func setCurrentInputDeviceUID(_ uid: String, byPriority: Bool = false) {
-        if !byPriority { manualInputSelections.send() }
+        if !byPriority { manualInputSelections.send(uid) }
         volumeWriteLock.withLock { volumeWriteLifetime = UUID() }
         guard listenerInstalled,
               uid != currentInputDeviceUID,

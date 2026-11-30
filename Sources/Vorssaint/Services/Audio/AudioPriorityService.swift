@@ -47,6 +47,15 @@ final class AudioPriorityService: ObservableObject {
     private var inputJoinWindow = MixerRoutingSupport.PriorityJoinWindow()
     private var pendingOutputJoinSwitch = false
     private var pendingInputJoinSwitch = false
+    /// Keep enforcing (#2985): any change of the default, not just a change of
+    /// connected devices, goes back to the list's choice. Opt-in per direction.
+    @Published private(set) var outputPriorityStrict = false
+    @Published private(set) var inputPriorityStrict = false
+    private var pendingOutputStrictSwitch = false
+    private var pendingInputStrictSwitch = false
+    private var outputStrictBudget = MixerRoutingSupport.PriorityEnforcementBudget()
+    private var inputStrictBudget = MixerRoutingSupport.PriorityEnforcementBudget()
+    private var strictRecheck: DispatchWorkItem?
     private var started = false
 
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
@@ -92,15 +101,15 @@ final class AudioPriorityService: ObservableObject {
             .store(in: &cancellables)
 
         // A pick made in Vorssaint is the user's, even of a device that just
-        // connected.
+        // connected. With keep enforcing on, it becomes the first device.
         AppVolumeMixer.shared.manualOutputSelections
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.outputJoinWindow.close() }
+            .sink { [weak self] uid in self?.observeManualOutputSelection(uid) }
             .store(in: &cancellables)
 
         AudioInputDeviceManager.shared.manualInputSelections
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.inputJoinWindow.close() }
+            .sink { [weak self] uid in self?.observeManualInputSelection(uid) }
             .store(in: &cancellables)
 
         mergeAvailableDevicesIntoPriorityLists()
@@ -126,6 +135,12 @@ final class AudioPriorityService: ObservableObject {
         inputJoinWindow = MixerRoutingSupport.PriorityJoinWindow()
         pendingOutputJoinSwitch = false
         pendingInputJoinSwitch = false
+        pendingOutputStrictSwitch = false
+        pendingInputStrictSwitch = false
+        outputStrictBudget = MixerRoutingSupport.PriorityEnforcementBudget()
+        inputStrictBudget = MixerRoutingSupport.PriorityEnforcementBudget()
+        strictRecheck?.cancel()
+        strictRecheck = nil
         if outputPriorityEnabled { outputPriorityEnabled = false }
         if inputPriorityEnabled { inputPriorityEnabled = false }
         AudioInputDeviceManager.shared.setInputPriorityActive(false)
@@ -143,6 +158,20 @@ final class AudioPriorityService: ObservableObject {
             defaults.array(forKey: DefaultsKey.audioPriorityInputUIDs) ?? [])
         deviceNames = Defaults.sanitizedAudioPriorityDeviceNames(
             defaults.dictionary(forKey: DefaultsKey.audioPriorityDeviceNames) ?? [:])
+        outputPriorityStrict = defaults.bool(forKey: DefaultsKey.audioPriorityOutputStrict)
+        inputPriorityStrict = defaults.bool(forKey: DefaultsKey.audioPriorityInputStrict)
+    }
+
+    private func observeManualOutputSelection(_ uid: String) {
+        outputJoinWindow.close()
+        guard outputPriorityEnabled, outputPriorityStrict else { return }
+        setOutputPriorityUIDs(MixerRoutingSupport.promotingPriorityDevice(uid, in: outputPriorityUIDs))
+    }
+
+    private func observeManualInputSelection(_ uid: String) {
+        inputJoinWindow.close()
+        guard inputPriorityEnabled, inputPriorityStrict else { return }
+        setInputPriorityUIDs(MixerRoutingSupport.promotingPriorityDevice(uid, in: inputPriorityUIDs))
     }
 
     // MARK: - Public API (UI)
@@ -172,6 +201,22 @@ final class AudioPriorityService: ObservableObject {
             pendingInputPreferenceChange = true
             scheduleEnforcement()
         }
+    }
+
+    func setOutputPriorityStrict(_ strict: Bool) {
+        UserDefaults.standard.set(strict, forKey: DefaultsKey.audioPriorityOutputStrict)
+        outputPriorityStrict = strict
+        guard strict, outputNeedsStrictReapply() else { return }
+        pendingOutputStrictSwitch = true
+        scheduleEnforcement()
+    }
+
+    func setInputPriorityStrict(_ strict: Bool) {
+        UserDefaults.standard.set(strict, forKey: DefaultsKey.audioPriorityInputStrict)
+        inputPriorityStrict = strict
+        guard strict, inputNeedsStrictReapply() else { return }
+        pendingInputStrictSwitch = true
+        scheduleEnforcement()
     }
 
     func setOutputPriorityUIDs(_ uids: [String]) {
@@ -298,7 +343,9 @@ final class AudioPriorityService: ObservableObject {
     }
 
     /// Gives each newly seen device that is still connected its place: first
-    /// when it is the device in use, otherwise below the other hardware.
+    /// when it is the device in use, otherwise below the other hardware. With
+    /// keep enforcing on, a new device never jumps the order: it joins below
+    /// the hardware, and keep enforcing then moves the default back.
     private func placeNewDevices() {
         placementWork = nil
         guard started else { return }
@@ -307,7 +354,9 @@ final class AudioPriorityService: ObservableObject {
         var outputList = outputPriorityUIDs
         for uid in unplacedOutputUIDs.sorted() where outputs.contains(uid) {
             outputList = MixerRoutingSupport.placingNewPriorityDevice(
-                uid, in: outputList, isCurrent: uid == mixer.currentOutputDeviceUID, tier: outputTier)
+                uid, in: outputList,
+                isCurrent: uid == mixer.currentOutputDeviceUID && !(outputPriorityEnabled && outputPriorityStrict),
+                tier: outputTier)
         }
         unplacedOutputUIDs.removeAll()
         storeOutputPriorityUIDs(outputList)
@@ -317,11 +366,16 @@ final class AudioPriorityService: ObservableObject {
         var inputList = inputPriorityUIDs
         for uid in unplacedInputUIDs.sorted() where inputs.contains(uid) {
             inputList = MixerRoutingSupport.placingNewPriorityDevice(
-                uid, in: inputList, isCurrent: uid == inputManager.currentInputDeviceUID, tier: inputTier)
+                uid, in: inputList,
+                isCurrent: uid == inputManager.currentInputDeviceUID && !(inputPriorityEnabled && inputPriorityStrict),
+                tier: inputTier)
         }
         unplacedInputUIDs.removeAll()
         storeInputPriorityUIDs(inputList)
         updateDeviceNames()
+        if outputNeedsStrictReapply() { pendingOutputStrictSwitch = true }
+        if inputNeedsStrictReapply() { pendingInputStrictSwitch = true }
+        if pendingOutputStrictSwitch || pendingInputStrictSwitch { scheduleEnforcement() }
     }
 
     private func storeOutputPriorityUIDs(_ uids: [String]) {
@@ -394,9 +448,16 @@ final class AudioPriorityService: ObservableObject {
             settledOutputUIDs = availableUIDs
             mergeAvailableDevicesIntoPriorityLists()
             updateDeviceNames()
+            // Keep enforcing also corrects the device found at launch.
+            if outputNeedsStrictReapply() {
+                pendingOutputStrictSwitch = true
+                scheduleEnforcement()
+            }
             return
         }
         pendingOutputUIDs = availableUIDs
+        mergeAvailableDevicesIntoPriorityLists()
+        if outputNeedsStrictReapply() { pendingOutputStrictSwitch = true }
         if outputPriorityEnabled {
             let claim = outputJoinWindow.claimSwitch(
                 to: devices.first(where: \.isDefault)?.uid,
@@ -420,9 +481,15 @@ final class AudioPriorityService: ObservableObject {
             settledInputUIDs = availableUIDs
             mergeAvailableDevicesIntoPriorityLists()
             updateDeviceNames()
+            if inputNeedsStrictReapply() {
+                pendingInputStrictSwitch = true
+                scheduleEnforcement()
+            }
             return
         }
         pendingInputUIDs = availableUIDs
+        mergeAvailableDevicesIntoPriorityLists()
+        if inputNeedsStrictReapply() { pendingInputStrictSwitch = true }
         if inputPriorityEnabled {
             let claim = inputJoinWindow.claimSwitch(
                 to: devices.first(where: \.isDefault)?.uid,
@@ -463,16 +530,26 @@ final class AudioPriorityService: ObservableObject {
                 previousUIDs: settledInputUIDs, currentUIDs: pendingInputUIDs),
                 newlySeenUIDs: unplacedInputUIDs, at: now)
         }
-        let enforceOutput = pendingOutputPreferenceChange || pendingOutputJoinSwitch || (pendingOutputUIDs.map {
+        // Checked again now the burst has settled: the default may already be
+        // back on the list's choice.
+        let strictOutput = pendingOutputStrictSwitch && outputNeedsStrictReapply()
+            && Self.spend(&outputStrictBudget, direction: "output", at: now)
+        let strictInput = pendingInputStrictSwitch && inputNeedsStrictReapply()
+            && Self.spend(&inputStrictBudget, direction: "input", at: now)
+        let enforceOutput = pendingOutputPreferenceChange || pendingOutputJoinSwitch || strictOutput || (pendingOutputUIDs.map {
             MixerRoutingSupport.deviceAvailabilityChanged(
                 previousUIDs: settledOutputUIDs,
                 currentUIDs: $0)
         } ?? false)
-        let enforceInput = pendingInputPreferenceChange || pendingInputJoinSwitch || (pendingInputUIDs.map {
+        let enforceInput = pendingInputPreferenceChange || pendingInputJoinSwitch || strictInput || (pendingInputUIDs.map {
             MixerRoutingSupport.deviceAvailabilityChanged(
                 previousUIDs: settledInputUIDs,
                 currentUIDs: $0)
         } ?? false)
+        if (pendingOutputStrictSwitch && !strictOutput && outputNeedsStrictReapply())
+            || (pendingInputStrictSwitch && !strictInput && inputNeedsStrictReapply()) {
+            scheduleStrictRecheck()
+        }
         if let pendingOutputUIDs { settledOutputUIDs = pendingOutputUIDs }
         if let pendingInputUIDs { settledInputUIDs = pendingInputUIDs }
         pendingOutputUIDs = nil
@@ -481,6 +558,8 @@ final class AudioPriorityService: ObservableObject {
         pendingInputPreferenceChange = false
         pendingOutputJoinSwitch = false
         pendingInputJoinSwitch = false
+        pendingOutputStrictSwitch = false
+        pendingInputStrictSwitch = false
         mergeAvailableDevicesIntoPriorityLists()
         updateDeviceNames()
 
@@ -490,6 +569,57 @@ final class AudioPriorityService: ObservableObject {
         if enforceInput, inputPriorityEnabled {
             enforceInputPriority()
         }
+    }
+
+    /// After backing off, look again once the budget frees up, so the order
+    /// still returns when nothing else changes in the meantime.
+    private func scheduleStrictRecheck() {
+        strictRecheck?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.started else { return }
+            self.strictRecheck = nil
+            self.pendingOutputStrictSwitch = self.outputNeedsStrictReapply()
+            self.pendingInputStrictSwitch = self.inputNeedsStrictReapply()
+            if self.pendingOutputStrictSwitch || self.pendingInputStrictSwitch { self.scheduleEnforcement() }
+        }
+        strictRecheck = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + MixerRoutingSupport.PriorityEnforcementBudget.period, execute: work)
+    }
+
+    private func outputNeedsStrictReapply() -> Bool {
+        guard outputPriorityEnabled, outputPriorityStrict else { return false }
+        let mixer = AppVolumeMixer.shared
+        let currentUID = mixer.currentOutputDeviceUID
+        return MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: currentUID,
+            listChoiceUID: MixerRoutingSupport.firstAvailablePriorityDeviceUID(
+                orderedUIDs: outputPriorityUIDs,
+                availableUIDs: Set(mixer.outputDevices.filter(\.canBeDefaultOutput).map(\.uid))),
+            currentIsUnplaced: currentUID.map(unplacedOutputUIDs.contains) ?? false)
+    }
+
+    private func inputNeedsStrictReapply() -> Bool {
+        guard inputPriorityEnabled, inputPriorityStrict else { return false }
+        let inputManager = AudioInputDeviceManager.shared
+        let currentUID = inputManager.currentInputDeviceUID
+        return MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: currentUID,
+            listChoiceUID: MixerRoutingSupport.firstAvailablePriorityDeviceUID(
+                orderedUIDs: inputPriorityUIDs,
+                availableUIDs: Set(inputManager.inputDevices.map(\.uid))),
+            currentIsUnplaced: currentUID.map(unplacedInputUIDs.contains) ?? false)
+    }
+
+    private static func spend(_ budget: inout MixerRoutingSupport.PriorityEnforcementBudget,
+                              direction: String,
+                              at now: TimeInterval) -> Bool {
+        if budget.spend(at: now) {
+            log.info("the \(direction, privacy: .public) moved off the list's choice; keep enforcing takes it back")
+            return true
+        }
+        log.info("the \(direction, privacy: .public) keeps moving off the list's choice; keep enforcing backs off for now")
+        return false
     }
 
     private static func logJoinSwitch(_ claim: MixerRoutingSupport.PriorityJoinWindow.Claim,

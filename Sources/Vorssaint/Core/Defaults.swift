@@ -182,6 +182,9 @@ enum DefaultsKey {
     static let audioPriorityOutputUIDs = "audioPriorityOutputUIDs"    // [String] ordered device UIDs
     static let audioPriorityInputUIDs = "audioPriorityInputUIDs"     // [String] ordered device UIDs
     static let audioPriorityDeviceNames = "audioPriorityDeviceNames" // [uid: name] last-known names
+    /// Keep enforcing: any change of the default goes back to the list's choice.
+    static let audioPriorityOutputStrict = "audioPriorityOutputStrict"
+    static let audioPriorityInputStrict = "audioPriorityInputStrict"
     static let preferredInputDevice = "preferredInputDevice" // audio input device UID
     static let finderCutPasteEnabled = "finderCutPasteEnabled"
     static let finderCutPasteShowHUD = "finderCutPasteShowHUD"
@@ -1389,6 +1392,10 @@ enum Defaults {
         DefaultsKey.audioPriorityOutputUIDs: [String](),
         DefaultsKey.audioPriorityInputUIDs: [String](),
         DefaultsKey.audioPriorityDeviceNames: [String: String](),
+        // Off by default: a choice made anywhere stays until the next
+        // inventory change (#1253). Opt-in strict mode is #2985.
+        DefaultsKey.audioPriorityOutputStrict: false,
+        DefaultsKey.audioPriorityInputStrict: false,
         // Finder never benefits from being "quit" (it just relaunches), so
         // it's excepted out of the box.
         DefaultsKey.autoQuitExceptions: mandatoryAutoQuitExceptionBundleIDs,

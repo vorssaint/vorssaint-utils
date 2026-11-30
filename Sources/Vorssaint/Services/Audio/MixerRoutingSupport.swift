@@ -1003,6 +1003,38 @@ enum MixerRoutingSupport {
         return currentUIDs.subtracting(previousUIDs)
     }
 
+    /// Whether keep-enforcing priority takes the default back: the list's
+    /// choice is connected and the default is somewhere else. A device the list
+    /// has not placed yet keeps macOS's pick until it has its place.
+    static func strictPriorityShouldReapply(currentUID: String?,
+                                            listChoiceUID: String?,
+                                            currentIsUnplaced: Bool) -> Bool {
+        guard let listChoiceUID, !currentIsUnplaced else { return false }
+        return currentUID != listChoiceUID
+    }
+
+    /// Keep-enforcing priority makes a pick made in Vorssaint the new first
+    /// device, so there is still a deliberate way to change the device.
+    static func promotingPriorityDevice(_ uid: String, in list: [String]) -> [String] {
+        [uid] + list.filter { $0 != uid }
+    }
+
+    /// Caps how often keep-enforcing priority takes the default back, so it
+    /// backs off instead of fighting an app or macOS that keeps moving it.
+    struct PriorityEnforcementBudget: Equatable {
+        static let limit = 5
+        static let period: TimeInterval = 30
+        private(set) var spentAt: [TimeInterval] = []
+
+        /// Records a re-apply at `now` when the budget allows one.
+        mutating func spend(at now: TimeInterval) -> Bool {
+            spentAt.removeAll { now - $0 >= Self.period }
+            guard spentAt.count < Self.limit else { return false }
+            spentAt.append(now)
+            return true
+        }
+    }
+
     /// The devices that just connected, for a short time after they did.
     ///
     /// macOS can switch to a device it just connected (AirPods, for one) a

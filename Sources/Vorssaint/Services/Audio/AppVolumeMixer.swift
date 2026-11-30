@@ -94,7 +94,7 @@ final class AppVolumeMixer: ObservableObject {
     /// Fires when the user picks the system output in Vorssaint: a menu, the
     /// output switcher shortcut or the Command Bar. Priority's own writes go
     /// through `setPriorityOutputDeviceUID` and do not fire it.
-    let manualOutputSelections = PassthroughSubject<Void, Never>()
+    let manualOutputSelections = PassthroughSubject<String, Never>()
     @Published private(set) var currentSystemSoundOutputDeviceUID: String?
     @Published private(set) var systemOutputVolume: Double?
     @Published private(set) var systemOutputMuted: Bool?
@@ -1254,7 +1254,7 @@ final class AppVolumeMixer: ObservableObject {
 
     @discardableResult
     func setUniversalOutputDeviceUID(_ uid: String) -> Bool {
-        manualOutputSelections.send()
+        manualOutputSelections.send(uid)
         return setDefaultOutputDeviceUID(uid)
     }
 
