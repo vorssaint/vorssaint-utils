@@ -139,6 +139,8 @@ enum AudioPriorityTests {
             DefaultsKey.audioPriorityOutputUIDs,
             DefaultsKey.audioPriorityInputUIDs,
             DefaultsKey.audioPriorityDeviceNames,
+            DefaultsKey.audioPriorityOutputStrict,
+            DefaultsKey.audioPriorityInputStrict,
         ]
         suite.expect(storedKeys.isDisjoint(with: SettingsBackupSupport.unregisteredPreferenceKeys)
             && SettingsBackupSupport.exportKeys().isSuperset(of: storedKeys),
@@ -146,6 +148,42 @@ enum AudioPriorityTests {
         suite.expect(Defaults.sanitizedAudioPriorityUIDs(["a", "b", "a", "\n"]) == ["a", "b"],
             "saved lists keep valid devices once and preserve their order")
         joinWindow(suite)
+        keepEnforcing(suite)
+    }
+
+    /// Issue #2985: with keep enforcing on, the order holds through any change
+    /// of the default, not only through connects and disconnects.
+    private static func keepEnforcing(_ suite: TestSuite) {
+        suite.expect((Defaults.registeredDefaults[DefaultsKey.audioPriorityOutputStrict] as? Bool) == false
+            && (Defaults.registeredDefaults[DefaultsKey.audioPriorityInputStrict] as? Bool) == false,
+            "keep enforcing is opt-in, so a choice made anywhere still stays by default")
+        suite.expect(MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: "airpods", listChoiceUID: "lark", currentIsUnplaced: false),
+            "keep enforcing takes the default back from any device that is not the list's choice")
+        suite.expect(!MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: "lark", listChoiceUID: "lark", currentIsUnplaced: false),
+            "landing on the list's choice, including priority's own write, needs nothing")
+        suite.expect(!MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: "airpods", listChoiceUID: nil, currentIsUnplaced: false),
+            "with no ranked device connected the current device stays")
+        suite.expect(!MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: "headphones", listChoiceUID: "lark", currentIsUnplaced: true),
+            "a device the list has not placed yet keeps macOS's pick until it has its place")
+        suite.expect(MixerRoutingSupport.strictPriorityShouldReapply(
+            currentUID: nil, listChoiceUID: "lark", currentIsUnplaced: false),
+            "no current device is answered with the list's choice")
+        suite.expect(MixerRoutingSupport.promotingPriorityDevice("airpods", in: ["lark", "airpods", "builtin"])
+                == ["airpods", "lark", "builtin"]
+            && MixerRoutingSupport.promotingPriorityDevice("usb", in: ["lark"]) == ["usb", "lark"],
+            "a pick made in Vorssaint becomes the first device and keeps the rest in order")
+
+        typealias Budget = MixerRoutingSupport.PriorityEnforcementBudget
+        var budget = Budget()
+        let allowed = (0..<Budget.limit).allSatisfy { budget.spend(at: 100 + Double($0)) }
+        suite.expect(allowed && !budget.spend(at: 100 + Double(Budget.limit)),
+            "keep enforcing backs off after repeated take-backs, so it cannot fight another app forever")
+        suite.expect(budget.spend(at: 100 + Budget.period),
+            "keep enforcing resumes once the earlier take-backs age out")
     }
 
     /// Issue #2985: reconnecting AirPods while a higher-ranked microphone stays

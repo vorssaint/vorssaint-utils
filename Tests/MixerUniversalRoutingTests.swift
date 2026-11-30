@@ -53,7 +53,7 @@ enum MixerUniversalRoutingContract {
         static var reads: [(AudioObjectID, AudioObjectPropertySelector, AudioObjectPropertyScope)] = []
         static var writes: [(AudioObjectID, AudioObjectPropertySelector)] = []
         static var writeStatus: OSStatus = noErr
-        let manualOutputSelections = PassthroughSubject<Void, Never>()
+        let manualOutputSelections = PassthroughSubject<String, Never>()
         static func objectList(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
                                scope: AudioObjectPropertyScope) -> [AudioObjectID] {
             reads.append((object, selector, scope))
@@ -353,7 +353,7 @@ enum MixerUniversalRoutingContract {
         Mixer.writeStatus = noErr
         let rapid = Mixer()
         var announcedPicks = 0
-        let pickWatch = rapid.manualOutputSelections.sink { announcedPicks += 1 }
+        let pickWatch = rapid.manualOutputSelections.sink { _ in announcedPicks += 1 }
         suite.expect(rapid.switchToNextSoundOutput(in: ["speakers", "airpods"])
                      && rapid.switchToNextSoundOutput(in: ["speakers", "airpods"])
                      && rapid.currentOutputDeviceUID == "speakers"

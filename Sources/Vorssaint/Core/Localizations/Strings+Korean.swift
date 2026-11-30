@@ -661,6 +661,8 @@ extension Strings {
         audioPriorityRemove: "제거",
         audioPriorityCurrent: "사용 중",
         audioPriorityCaption: "장치는 우선순위에 따라 선택됩니다. 더 높은 순위의 장치가 연결되면 해당 장치로 전환됩니다. 사용 중인 장치의 연결이 끊기면 다음으로 사용 가능한 장치로 전환됩니다.",
+        audioPriorityEnforceOrder: "이 순서 강제 적용",
+        audioPriorityEnforceOrderHelp: "기기가 연결될 때뿐 아니라 기기가 바뀔 때마다 우선순위가 가장 높은 사용 가능한 기기로 되돌립니다. Vorssaint에서 선택한 기기는 맨 위로 이동합니다.",
 
         updatesSection: "업데이트",
         autoCheckToggle: "업데이트 자동 확인",

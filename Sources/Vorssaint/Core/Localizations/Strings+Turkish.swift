@@ -660,6 +660,8 @@ extension Strings {
         audioPriorityRemove: "Kaldır",
         audioPriorityCurrent: "Etkin",
         audioPriorityCaption: "Cihazlar öncelik sırasına göre seçilir. Daha yüksek öncelikli bir cihaz bağlandığında o cihaza geçilir. Etkin cihazın bağlantısı kesildiğinde sıradaki kullanılabilir cihaza geçilir.",
+        audioPriorityEnforceOrder: "Bu sırayı zorunlu kıl",
+        audioPriorityEnforceOrderHelp: "Aygıt her değiştiğinde, yalnızca bir aygıt bağlandığında değil, en yüksek öncelikli kullanılabilir aygıta geri döner. Vorssaint’te seçtiğiniz aygıt en üste taşınır.",
 
         updatesSection: "Güncellemeler",
         autoCheckToggle: "Güncellemeleri otomatik denetle",

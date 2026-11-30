@@ -660,6 +660,8 @@ extension Strings {
         audioPriorityRemove: "Odstrániť",
         audioPriorityCurrent: "Používa sa",
         audioPriorityCaption: "Zariadenia sa vyberajú podľa poradia priority. Keď sa pripojí zariadenie s vyššou prioritou, začne sa používať. Keď sa aktívne zariadenie odpojí, nahradí ho ďalšie dostupné.",
+        audioPriorityEnforceOrder: "Vynútiť toto poradie",
+        audioPriorityEnforceOrderHelp: "Pri každej zmene zariadenia, nielen pri pripojení, sa vráti na dostupné zariadenie s najvyššou prioritou. Zariadenie vybraté vo Vorssaint sa presunie na začiatok.",
 
         updatesSection: "Aktualizácie",
         autoCheckToggle: "Automaticky kontrolovať aktualizácie",
