@@ -237,9 +237,12 @@ enum NotchNotificationTests {
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.notchNotificationStyle(language)
             let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
-            suite.expect(values.count == 6 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+            suite.expect(values.count == 8 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
                     && Set(NotchNotificationStyle.allCases.map(strings.name)).count == NotchNotificationStyle.allCases.count,
                    "each notification style has its own name in \(language.rawValue)")
+        }
+    }
+
     private static func senderFilterContracts(_ suite: TestSuite) {
         typealias Filter = NotchNotificationSenderFilter
         suite.expect(Filter.names(from: " Family \n\nwork chat\nWORK CHAT\n\u{200e}Alex\u{200f}\r\nDad") == ["Family", "work chat", "Alex", "Dad"],

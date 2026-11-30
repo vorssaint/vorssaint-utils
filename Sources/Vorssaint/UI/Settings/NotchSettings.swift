@@ -14,8 +14,6 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
     @AppStorage(DefaultsKey.notchNotificationsEnabled) private var notificationsEnabled = true
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNativeNotifications = false
-    @AppStorage(DefaultsKey.notchNotificationStyle) private var notificationStyle = NotchNotificationStyle.island.rawValue
-    @AppStorage(DefaultsKey.notchNotificationHideOtherSenders) private var hideOtherSenders = false
     @AppStorage(DefaultsKey.notchTimerEnabled) private var timerEnabled = true
     @AppStorage(DefaultsKey.notchTimerSoundEnabled) private var timerSoundEnabled = true
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
@@ -120,7 +118,7 @@ struct NotchSettings: View {
     private var configuration: [String] {
         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
          String(calendarTimeLeft),
-         String(notificationsEnabled), String(dismissNativeNotifications), notificationStyle, String(hideOtherSenders), String(gesturesEnabled),
+         String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
          String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
@@ -458,24 +456,12 @@ struct NotchSettings: View {
                                      caption: NotchAudioLevelSupport.isSupported ? music.liveEqualizerHint : music.liveEqualizerUnavailable,
                                      isOn: $liveEqualizer, feature: .notchLiveEqualizer, enabled: NotchAudioLevelSupport.isSupported)
         case .notifications:
-            let notifications = FeatureStrings.notchNotifications(l10n.language)
-            let styles = FeatureStrings.notchNotificationStyle(l10n.language)
-            // A value from a newer build reads as the island's own banner.
-            SettingsMenuRow(symbol: "rectangle.topthird.inset.filled", title: styles.title, selection: Binding(
-                get: { NotchNotificationStyle(rawValue: notificationStyle) ?? .island },
-                set: { notificationStyle = $0.rawValue })) {
-                ForEach(NotchNotificationStyle.allCases) { style in Text(styles.name(style)).tag(style) }
+            // Everything about notifications lives on their own page.
+            Button {
+                SettingsRouter.shared.request(FeatureSettingsDestination(.notchNotifications))
+            } label: {
+                Label(FeatureStrings.notchNotificationStyle(l10n.language).openPage, systemImage: "bell.badge")
             }
-            Text(styles.hint).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, settingsRowTextInset)
-            switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
-                      isOn: $dismissNativeNotifications)
-            let senders = FeatureStrings.notchNotificationSenders(l10n.language)
-            NotchNotificationSendersList()
-            switchRow("person.crop.circle.badge.xmark", senders.hideOthers, caption: senders.hideOthersHint,
-                      isOn: $hideOtherSenders)
-                .disabled(!dismissNativeNotifications)
             if notificationsEnabled, !permissions.accessibility { PermissionRow(kind: .accessibility) }
         case .downloads:
             NotchDownloadsSettingsControls()
