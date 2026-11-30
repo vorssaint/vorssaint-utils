@@ -1412,32 +1412,52 @@ enum NotchScoresSupport {
     /// last, each with its division, fighters, records and result.
     private static func fightCard(_ event: ESPNEvent, request: NotchScoreRequest) -> NotchScoreGame? {
         guard let eventID = event.id?.text, let start = date(event.date) else { return nil }
-        let bouts = (event.competitions?.elements ?? []).compactMap { competition -> NotchScoreBout? in
+        // Each step is typed on its own: Swift 6.0 gives up inferring the
+        // chain as one expression.
+        let competitions = event.competitions?.elements ?? []
+        let bouts: [NotchScoreBout] = competitions.compactMap { competition -> NotchScoreBout? in
             guard let id = competition.id?.text else { return nil }
-            let fighters = (competition.competitors?.elements ?? [])
-                .sorted { ($0.order?.integer ?? 0) < ($1.order?.integer ?? 0) }
-                .compactMap { competitor -> NotchScoreSide? in
-                    guard let fighter = competitor.id?.text, let athlete = competitor.athlete else { return nil }
-                    return NotchScoreSide(id: fighter, name: athlete.displayName ?? fighter, abbreviation: surname(athlete),
-                                          winner: competitor.winner ?? false, logo: image(athlete.flag?.href),
-                                          record: competitor.records?.elements.first?.summary)
-                }
+            let competitors = competition.competitors?.elements ?? []
+            let ordered = competitors.sorted { first, second -> Bool in
+                let a: Int = first.order?.integer ?? 0
+                let b: Int = second.order?.integer ?? 0
+                return a < b
+            }
+            let fighters: [NotchScoreSide] = ordered.compactMap { competitor -> NotchScoreSide? in
+                guard let fighter = competitor.id?.text, let athlete = competitor.athlete else { return nil }
+                let name: String = athlete.displayName ?? fighter
+                let record: String? = competitor.records?.elements.first?.summary
+                return NotchScoreSide(id: fighter, name: name, abbreviation: surname(athlete),
+                                      winner: competitor.winner ?? false, logo: image(athlete.flag?.href),
+                                      record: record)
+            }
             guard fighters.count == 2 else { return nil }
             let status = competition.status
+            let boutState: NotchScoreState = Self.state(status)
+            let round: Int = status?.period?.integer ?? 0
+            let rounds: Int = competition.format?.regulation?.periods?.integer ?? 3
             return NotchScoreBout(id: id, division: competition.type?.abbreviation ?? "", sides: fighters,
-                                  state: state(status), round: status?.period?.integer ?? 0,
-                                  clock: status?.displayClock ?? "",
-                                  rounds: competition.format?.regulation?.periods?.integer ?? 3)
+                                  state: boutState, round: round, clock: status?.displayClock ?? "",
+                                  rounds: rounds)
         }
         guard let main = bouts.last else { return nil }
         // The card is on from its first bout to its last decision.
-        let state: NotchScoreState = bouts.contains { $0.state == .live }
-            || (bouts.contains { $0.state == .finished } && bouts.contains { $0.state == .scheduled })
-            ? .live : bouts.allSatisfy { $0.state == .finished || $0.state == .called } ? .finished : .scheduled
-        let last = (event.competitions?.elements ?? []).compactMap { date($0.date) }.max() ?? start
+        let anyLive = bouts.contains { $0.state == .live }
+        let anyFinished = bouts.contains { $0.state == .finished }
+        let anyScheduled = bouts.contains { $0.state == .scheduled }
+        let allDecided = bouts.allSatisfy { $0.state == .finished || $0.state == .called }
+        let cardState: NotchScoreState
+        if anyLive || (anyFinished && anyScheduled) {
+            cardState = .live
+        } else if allDecided {
+            cardState = .finished
+        } else {
+            cardState = .scheduled
+        }
+        let last = competitions.compactMap { date($0.date) }.max() ?? start
         return NotchScoreGame(
             id: "mma/\(request.league)#\(eventID)", sport: .mma, league: request.league,
-            title: event.name ?? event.shortName ?? "", start: start, state: state,
+            title: event.name ?? event.shortName ?? "", start: start, state: cardState,
             sides: main.sides, followed: [], link: link(event), end: last.addingTimeInterval(2 * 3600), bouts: bouts)
     }
 
@@ -1647,7 +1667,8 @@ enum NotchScoresSupport {
             // A conference split in divisions, as the Sun Belt is, ranks each division.
             let below = (group.children?.elements ?? []).flatMap(tables)
             guard !entries.isEmpty, let name = group.name else { return below }
-            let lines = entries.compactMap { entry -> (row: NotchScoreStandingRow, order: Double)? in
+            // Typed step by step for Swift 6.0, as in fightCard.
+            let lines: [(row: NotchScoreStandingRow, order: Double)] = entries.compactMap { entry -> (row: NotchScoreStandingRow, order: Double)? in
                 guard let team = entry.team, let id = team.id?.text, let teamName = team.displayName else { return nil }
                 var stats: [String: ESPNStandingsRoot.Stat] = [:]
                 for stat in entry.stats?.elements ?? [] {
@@ -1656,14 +1677,20 @@ enum NotchScoresSupport {
                 }
                 // Soccer ranks; the American leagues seed, or only seed the
                 // teams headed for the playoffs, so the rest go by winning share.
-                let rank = stats["rank"]?.value?.number ?? stats["playoffseed"]?.value?.number
-                let order = rank.flatMap { $0 > 0 ? $0 : nil }
-                    ?? 1000 - (stats["winpercent"]?.value?.number ?? stats["leaguewinpercent"]?.value?.number ?? 0) * 100
-                let row = NotchScoreStandingRow(
-                    id: id, name: teamName, abbreviation: team.abbreviation ?? String(teamName.prefix(3)).uppercased(),
-                    logo: image(team.logo ?? team.logos?.elements.first?.href), place: 0,
-                    values: columns.map { stats[$0]?.displayValue ?? "–" })
-                return (row, order)
+                let rank: Double? = stats["rank"]?.value?.number ?? stats["playoffseed"]?.value?.number
+                let share: Double = stats["winpercent"]?.value?.number ?? stats["leaguewinpercent"]?.value?.number ?? 0
+                let order: Double
+                if let rank, rank > 0 {
+                    order = rank
+                } else {
+                    order = 1000 - share * 100
+                }
+                let abbreviation: String = team.abbreviation ?? String(teamName.prefix(3)).uppercased()
+                let logo: URL? = image(team.logo ?? team.logos?.elements.first?.href)
+                let values: [String] = columns.map { column -> String in stats[column]?.displayValue ?? "–" }
+                let row = NotchScoreStandingRow(id: id, name: teamName, abbreviation: abbreviation, logo: logo,
+                                                place: 0, values: values)
+                return (row: row, order: order)
             }
             let ranked = lines.enumerated().sorted { ($0.element.order, $0.offset) < ($1.element.order, $1.offset) }
                 .enumerated().map { place, line in
