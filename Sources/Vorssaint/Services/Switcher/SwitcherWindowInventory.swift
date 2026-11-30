@@ -102,7 +102,7 @@ final class SwitcherWindowInventory {
     func start() {
         guard lifetime == nil else { return }
         lifetimeLock.withLock { lifetime = UUID() }
-        titles.onChange = { [weak self] pid in self?.invalidate(pid: pid) }
+        titles.onChange = { [weak self] pid in self?.titleChanged(pid) }
         observesWindowEvents = SwitcherWindowEvents.shared.start { [weak self] event in self?.receive(event) }
         setFallbackPolling(!observesWindowEvents)
         _ = spaces.changed(to: SpaceWindowBridge.topology()?.visibleSpaces, notified: false)
@@ -166,6 +166,9 @@ final class SwitcherWindowInventory {
         spaces = SwitcherInventorySpaces()
         pendingRefresh?.cancel()
         pendingRefresh = nil
+        titleTrailing?.cancel()
+        titleTrailing = nil
+        titlePIDs = []
         refreshInFlight = false
         needsFullRefresh = false
         emptySelectionRefresh = nil
@@ -314,6 +317,34 @@ final class SwitcherWindowInventory {
         pendingRefresh?.cancel()
         pendingRefresh = nil
         refresh()
+    }
+
+    private var lastTitleRefresh = Date.distantPast
+    private var titleTrailing: DispatchWorkItem?
+    private var titlePIDs = Set<pid_t>()
+
+    /// A title that keeps changing (a terminal's spinner, a page's tab title)
+    /// would rescan that app's windows several times a second. One rescan per
+    /// two seconds is enough for a list that is only read when it is opened.
+    private func titleChanged(_ pid: pid_t) {
+        let wait = 2 - Date().timeIntervalSince(lastTitleRefresh)
+        if wait <= 0, titleTrailing == nil {
+            lastTitleRefresh = Date()
+            invalidate(pid: pid)
+            return
+        }
+        titlePIDs.insert(pid)
+        guard titleTrailing == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.titleTrailing = nil
+            self.lastTitleRefresh = Date()
+            let pids = self.titlePIDs
+            self.titlePIDs = []
+            for pid in pids { self.invalidate(pid: pid) }
+        }
+        titleTrailing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(wait, 0.2), execute: work)
     }
 
     func invalidate(pid: pid_t? = nil) {
