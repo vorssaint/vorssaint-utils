@@ -48,6 +48,7 @@ enum MixerUniversalRoutingContract {
         typealias L10n = MixerUniversalRoutingContract.L10n
         typealias AirPlayRouteManager = AirPlay
         typealias UserDefaults = Preferences
+        static var silentObjects: Set<AudioObjectID> = []
         static var deviceLists: [AudioObjectID: [AudioObjectID]] = [:]
         static var reads: [(AudioObjectID, AudioObjectPropertySelector, AudioObjectPropertyScope)] = []
         static var writes: [(AudioObjectID, AudioObjectPropertySelector)] = []
@@ -240,11 +241,66 @@ enum MixerUniversalRoutingContract {
                      "hiding the row removes it like any other app's")
     }
 
+    // A simulator's sounds can end before a tap built once they are heard
+    // starts. A saved mute or route therefore keeps the row, and every client
+    // in it, through silence, so the tap is already running at the next sound.
+    private static func unownedAudioBetweenSounds(_ suite: TestSuite) {
+        let id = MixerRoutingSupport.otherAudioPersistenceID
+        defer { Mixer.silentObjects = [] }
+        func other(_ objects: [AudioObjectID], silent: Set<AudioObjectID>, volume: Double? = nil,
+                   output: String? = nil, hidden: Bool = false) -> MixerApp? {
+            Mixer.silentObjects = silent
+            let request = Mixer.RefreshRequest(savedVolumes: volume.map { [id: $0] } ?? [:],
+                                               hiddenRowIDs: hidden ? [id] : [],
+                                               savedOutputs: output.map { [id: $0] } ?? [:])
+            return Mixer.processRows(for: objects, request: request,
+                                     availableUIDs: ["speakers", "airpods"], defaultUID: "speakers")
+                .first { $0.id == id }
+        }
+        func needsEngine(_ app: MixerApp?) -> Bool {
+            guard let app else { return false }
+            return MixerRoutingSupport.requiresEngine(
+                hasAudioObjects: !app.audioObjects.isEmpty, volume: app.volume,
+                selectedOutputDeviceUID: app.selectedOutputDeviceUID,
+                targetOutputDeviceUID: app.effectiveOutputDeviceUID,
+                defaultOutputDeviceUID: app.effectiveOutputDeviceUID)
+        }
+
+        let muted = [other([101, 105], silent: [], volume: 0),
+                     other([101, 105], silent: [105], volume: 0),
+                     other([101, 105], silent: [], volume: 0)]
+        suite.expect(muted.allSatisfy { needsEngine($0) && $0?.audioObjects == [105] && $0?.volume == 0 },
+                     "a saved mute keeps its tap on the same clients from one short sound through silence to the next")
+        suite.expect(muted.map { $0?.isPlaying } == [true, false, true],
+                     "a row kept through silence does not claim to be playing")
+
+        let routed = other([101, 105], silent: [105], output: "airpods")
+        suite.expect(needsEngine(routed) && routed?.audioObjects == [105]
+                     && routed?.effectiveOutputDeviceUID == "airpods",
+                     "a saved output route is kept through silence too")
+
+        let before = other([101, 105, 106], silent: [106], volume: 0)
+        let during = other([101, 105, 106], silent: [], volume: 0)
+        suite.expect(needsEngine(before) && before?.audioObjects == [105, 106] && before == during,
+                     "a short sound changes nothing for the tap while a different unowned client already plays")
+        suite.expect(other([101, 105, 106], silent: [106])?.audioObjects == [105, 106],
+                     "muting the row while one client plays covers the silent ones at once")
+
+        suite.expect(other([101, 105, 106], silent: [105, 106]) == nil
+                     && other([101, 105, 106], silent: [105, 106], volume: 1) == nil,
+                     "silent clients with nothing saved add no row")
+        suite.expect(other([101, 105], silent: [105], volume: 0, hidden: true) == nil,
+                     "hiding a muted row still removes it and its tap")
+        suite.expect(other([101], silent: [], volume: 0) == nil,
+                     "a saved mute adds no row when there is no unowned client to tap")
+    }
+
     static func run(_ suite: TestSuite) {
         Preferences.standard.values = [:]
         Preferences.standard.arrays = [:]
         distinctProcessVolumes(suite)
         unownedAudioRow(suite)
+        unownedAudioBetweenSounds(suite)
         callAudioCompatibility(suite)
         Mixer.deviceLists = [100: [10], 200: [20]]
         Mixer.reads = []; Mixer.writes = []; Mixer.writeStatus = noErr
@@ -422,7 +478,7 @@ extension MixerUniversalRoutingContract.Mixer {
         let callAppVolumeEnabled = Set<String>()
         var hiddenRowIDs = Set<String>()
         var otherAudioName = "Other / System audio"
-        let savedOutputs: [String: String] = [:]
+        var savedOutputs: [String: String] = [:]
         let sessionRoutes: [String: String] = [:]
         let sessionVolumes: [String: Double] = [:]
     }
@@ -443,7 +499,7 @@ extension MixerUniversalRoutingContract.Mixer {
 
     enum ResponsibleProcess {
         static func regularAppOwnerPid(of pid: pid_t) -> pid_t? {
-            MixerRoutingSupport.regularAppOwnerPid(of: pid, responsiblePid: pid == 2836 || pid == 30000 ? pid : 14271,
+            MixerRoutingSupport.regularAppOwnerPid(of: pid, responsiblePid: [2836, 30000, 30001].contains(pid) ? pid : 14271,
                 isRegularApp: { NSRunningApplication(processIdentifier: $0) != nil }, parentPid: { _ in 0 })
         }
         static func displayName(pid: pid_t, fallback: String) -> String {
@@ -452,14 +508,15 @@ extension MixerUniversalRoutingContract.Mixer {
     }
 
     static func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ pid: inout pid_t) -> Bool {
-        let owners: [AudioObjectID: pid_t] = [101: 14271, 102: 2836, 103: 44794, 104: 20000, 105: 30000]
+        let owners: [AudioObjectID: pid_t] = [101: 14271, 102: 2836, 103: 44794, 104: 20000, 105: 30000,
+                                               106: 30001]
         guard selector == kAudioProcessPropertyPID, let value = owners[object] else { return false }
         pid = value
         return true
     }
     static func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ running: inout UInt32) -> Bool {
         guard selector == kAudioProcessPropertyIsRunningOutput else { return false }
-        running = 1
+        running = silentObjects.contains(object) ? 0 : 1
         return true
     }
     static func processBundleIdentifier(of object: AudioObjectID) -> String? { nil }

@@ -1934,6 +1934,7 @@ final class AppVolumeMixer: ObservableObject {
         var bypassed: Set<pid_t> = []
         var bundleHints: [pid_t: String] = [:]
         var unownedAudioObjects: [AudioObjectID] = []
+        var unownedIsPlaying = false
         for object in processObjects {
             var pid: pid_t = -1
             guard Self.read(object, kAudioProcessPropertyPID, &pid), pid > 0, pid != request.ownPid else { continue }
@@ -1948,9 +1949,8 @@ final class AppVolumeMixer: ObservableObject {
             // is -1 for some apps and would merge them (issue #3929).
             guard let owner = ResponsibleProcess.regularAppOwnerPid(of: pid),
                   let app = NSRunningApplication(processIdentifier: owner) else {
-                if running != 0 {
-                    unownedAudioObjects.append(object)
-                }
+                unownedAudioObjects.append(object)
+                if running != 0 { unownedIsPlaying = true }
                 continue
             }
             let name = ResponsibleProcess.displayName(pid: owner, fallback: app.localizedName ?? "pid \(owner)")
@@ -2016,33 +2016,37 @@ final class AppVolumeMixer: ObservableObject {
                                                                        saved: request.savedVolumes,
                                                                        session: request.sessionVolumes) ?? 1)))
         }
-        if !unownedAudioObjects.isEmpty {
-            let identity = MixerRoutingSupport.otherAudioRowIdentity
-            if !MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
-                                                      hiddenIDs: request.hiddenRowIDs) {
-                let route = storedRoute(for: identity,
-                                        saved: request.savedOutputs,
-                                        session: request.sessionRoutes)
-                next.append(MixerApp(id: identity.rowID,
-                                     persistenceID: identity.persistenceID,
-                                     ownerPid: 0,
-                                     name: request.otherAudioName,
-                                     audioObjects: Array(Set(unownedAudioObjects)).sorted(),
-                                     isPlaying: true,
-                                     isBypassed: false,
-                                     supportsVolumeOverride: false,
-                                     selectedOutputDeviceUID: route,
-                                     effectiveOutputDeviceUID: MixerRoutingSupport.effectiveDeviceUID(
-                                        selectedUID: route,
-                                        availableUIDs: availableUIDs,
-                                        defaultUID: defaultUID),
-                                     outputDeviceUnavailable: MixerRoutingSupport.selectedDeviceUnavailable(
-                                        selectedUID: route,
-                                        availableUIDs: availableUIDs),
-                                     volume: storedVolume(for: identity,
-                                                          saved: request.savedVolumes,
-                                                          session: request.sessionVolumes) ?? 1))
-            }
+        // System services hold silent connections all the time, so with nothing
+        // saved this row is listed only while one of them plays. A saved volume
+        // or route keeps it, and the tap behind it, through silence: a short
+        // sound can end before a tap built once it is heard starts. The silent
+        // clients are in the row for the same reason, so one that starts next
+        // to another is covered already.
+        let identity = MixerRoutingSupport.otherAudioRowIdentity
+        let route = storedRoute(for: identity, saved: request.savedOutputs, session: request.sessionRoutes)
+        let volume = storedVolume(for: identity, saved: request.savedVolumes, session: request.sessionVolumes)
+        let isAdjusted = MixerRoutingSupport.rowMayBeTapped(savedVolume: volume, savedRouteUID: route,
+                                                            defaultOutputDeviceUID: defaultUID)
+        if !unownedAudioObjects.isEmpty, unownedIsPlaying || isAdjusted,
+           !MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
+                                                  hiddenIDs: request.hiddenRowIDs) {
+            next.append(MixerApp(id: identity.rowID,
+                                 persistenceID: identity.persistenceID,
+                                 ownerPid: 0,
+                                 name: request.otherAudioName,
+                                 audioObjects: Array(Set(unownedAudioObjects)).sorted(),
+                                 isPlaying: unownedIsPlaying,
+                                 isBypassed: false,
+                                 supportsVolumeOverride: false,
+                                 selectedOutputDeviceUID: route,
+                                 effectiveOutputDeviceUID: MixerRoutingSupport.effectiveDeviceUID(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs,
+                                    defaultUID: defaultUID),
+                                 outputDeviceUnavailable: MixerRoutingSupport.selectedDeviceUnavailable(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs),
+                                 volume: volume ?? 1))
         }
         return next
     }
