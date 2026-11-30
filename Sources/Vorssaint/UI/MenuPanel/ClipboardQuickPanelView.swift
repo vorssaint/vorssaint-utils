@@ -119,53 +119,15 @@ struct ClipboardQuickPanelView: View {
     /// the right.
     private var shelfToolbar: some View {
         // The tabs sit in the exact middle whatever the menu at the right
-        // measures.
+        // measures; as much room stays free at the left, so a long row of
+        // tabs never runs under the menu.
         ZStack {
             HStack(spacing: 4) {
                 shelfSearch
-                pinboardTab(nil)
-                ForEach(history.pinboards) { board in
-                    pinboardTab(board)
-                }
-                Button {
-                    creatingPinboard = true
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .disabled(history.pinboards.count >= ClipboardPinboard.limit)
-                .help(text.pinboardNew)
-                .accessibilityLabel(text.pinboardNew)
-                .background(Circle().fill(dropHighlight(Self.newGroupDropKey)))
-                .onDrop(of: [ClipboardEntryDrag.entryType],
-                        isTargeted: dropTargeting(Self.newGroupDropKey)) { providers in
-                    guard history.pinboards.count < ClipboardPinboard.limit else { return false }
-                    // A card dropped on + starts a group of its own, named in
-                    // turn and opened for renaming at once.
-                    return ClipboardEntryDrag.loadEntryID(from: providers) { id in
-                        let name = String(format: text.pinboardDefaultNameFormat, history.pinboards.count + 1)
-                        guard let board = history.createPinboard(named: name) else { return }
-                        history.fileDraggedEntry(id, in: board.id)
-                        history.quickPinboardID = board.id
-                        DispatchQueue.main.async { editingPinboardID = board.id }
-                    }
-                }
-                .popover(isPresented: $creatingPinboard, arrowEdge: .top) {
-                    PinboardEditor(text: text, name: "",
-                                   tint: ClipboardPinboard.nextTint(after: history.pinboards),
-                                   actionTitle: text.pinboardCreate) { name, tint in
-                        if let board = history.createPinboard(named: name, tint: tint) {
-                            history.quickPinboardID = board.id
-                        }
-                        creatingPinboard = false
-                    }
-                }
+                pinboardTabs
+                newPinboardButton
             }
-            .fixedSize()
+            .padding(.horizontal, 40)
             HStack {
                 Spacer(minLength: 0)
                 shelfMenu
@@ -177,12 +139,116 @@ struct ClipboardQuickPanelView: View {
         .modifier(ClipboardClearRecentConfirmation(entryIDs: $clearingIDs))
     }
 
+    /// The tabs in one row while they fit. Past that the row scrolls
+    /// sideways and keeps the chosen tab, or the one being renamed, in view;
+    /// every group also stays one click away in the menu at the right.
+    private var pinboardTabs: some View {
+        ViewThatFits(in: .horizontal) {
+            pinboardTabRow
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    pinboardTabRow
+                }
+                .frame(height: 26)
+                .onAppear { revealPinboardTab(proxy, animated: false) }
+                .onChange(of: history.quickPinboardID) { _, _ in revealPinboardTab(proxy) }
+                .onChange(of: editingPinboardID) { _, _ in revealPinboardTab(proxy) }
+            }
+        }
+    }
+
+    private var pinboardTabRow: some View {
+        HStack(spacing: 4) {
+            pinboardTab(nil)
+            ForEach(history.pinboards) { board in
+                pinboardTab(board)
+            }
+        }
+    }
+
+    private static func pinboardTabID(_ id: UUID?) -> String { id?.uuidString ?? "all" }
+
+    private func revealPinboardTab(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        let id = Self.pinboardTabID(editingPinboardID ?? history.quickPinboardID)
+        if animated {
+            withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id, anchor: .center) }
+        } else {
+            proxy.scrollTo(id, anchor: .center)
+        }
+    }
+
+    private var newPinboardButton: some View {
+        Button {
+            creatingPinboard = true
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .disabled(history.pinboards.count >= ClipboardPinboard.limit)
+        .help(text.pinboardNew)
+        .accessibilityLabel(text.pinboardNew)
+        .background(Circle().fill(dropHighlight(Self.newGroupDropKey)))
+        .onDrop(of: [ClipboardEntryDrag.entryType],
+                isTargeted: dropTargeting(Self.newGroupDropKey)) { providers in
+            guard history.pinboards.count < ClipboardPinboard.limit else { return false }
+            // A card dropped on + starts a group of its own, named in
+            // turn and opened for renaming at once.
+            return ClipboardEntryDrag.loadEntryID(from: providers) { id in
+                let name = String(format: text.pinboardDefaultNameFormat, history.pinboards.count + 1)
+                guard let board = history.createPinboard(named: name) else { return }
+                history.fileDraggedEntry(id, in: board.id)
+                history.quickPinboardID = board.id
+                DispatchQueue.main.async { editingPinboardID = board.id }
+            }
+        }
+        .popover(isPresented: $creatingPinboard, arrowEdge: .top) {
+            PinboardEditor(text: text, name: "",
+                           tint: ClipboardPinboard.nextTint(after: history.pinboards),
+                           actionTitle: text.pinboardCreate) { name, tint in
+                if let board = history.createPinboard(named: name, tint: tint) {
+                    history.quickPinboardID = board.id
+                }
+                creatingPinboard = false
+            }
+        }
+    }
+
+    /// Every group, and renaming or deleting the chosen one, whatever part
+    /// of the tab row is in view.
+    private var pinboardMenu: some View {
+        Menu(text.pinboardMenu) {
+            Picker(text.pinboardMenu, selection: $history.quickPinboardID) {
+                Text(text.pinboardAll).tag(UUID?.none)
+                ForEach(history.pinboards) { board in
+                    Text(board.name).tag(UUID?.some(board.id))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            Divider()
+            Button(text.pinboardNew) { creatingPinboard = true }
+                .disabled(history.pinboards.count >= ClipboardPinboard.limit)
+            if let id = history.quickPinboardID {
+                Button(text.rename) { editingPinboardID = id }
+                Button(text.pinboardDelete, role: .destructive) { history.deletePinboard(id) }
+            }
+        }
+    }
+
     /// The window's own controls wait behind one menu at the right.
     private var shelfMenu: some View {
         Menu {
             Toggle(text.previewLabel, isOn: Binding(get: { history.quickPreviewPresented },
                                                     set: { history.setQuickPreviewPresented($0) }))
             Divider()
+            if !history.pinboards.isEmpty {
+                pinboardMenu
+                Divider()
+            }
             Button(text.clearRecent, role: .destructive) {
                 clearingIDs = history.recentEntriesSnapshot
             }
@@ -275,6 +341,7 @@ struct ClipboardQuickPanelView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(selected ? Color.primary : Color.secondary)
+        .id(Self.pinboardTabID(board?.id))
         .onDrop(of: [ClipboardEntryDrag.entryType],
                 isTargeted: dropTargeting(board?.id.uuidString)) { providers in
             guard let board else { return false }

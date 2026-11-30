@@ -697,19 +697,26 @@ enum ClipboardFeatureTests {
                "a dragged file card carries the file")
         suite.expect(!ClipboardEntryDrag.loadEntryID(from: [NSItemProvider(object: "plain" as NSString)]) { _ in },
                "a drop that did not start as a card is not taken for one")
-        // The shelf's tabs turn with Tab and Shift-Tab, and with Command and a
-        // side arrow while nothing is typed; the list has no tabs.
+        // The shelf's group tabs turn with Control-Tab and Control-Shift-Tab,
+        // and with Command and a side arrow while nothing is typed; the list
+        // has no tabs.
         func tabStep(_ key: Int, _ modifiers: NSEvent.ModifierFlags, layout: ClipboardHistoryLayout = .cards,
-                     query: Bool = false) -> Int? {
+                     query: Bool = false, groups: Bool = true) -> Int? {
             ClipboardHistoryNavigation.pinboardStep(keyCode: UInt16(key), modifiers: modifiers,
-                                                    layout: layout, queryIsEmpty: !query)
+                                                    layout: layout, queryIsEmpty: !query, hasPinboards: groups)
         }
-        suite.expect(tabStep(kVK_Tab, []) == 1 && tabStep(kVK_Tab, [.shift]) == -1
+        suite.expect(tabStep(kVK_Tab, [.control]) == 1 && tabStep(kVK_Tab, [.control, .shift]) == -1
                 && tabStep(kVK_RightArrow, [.command]) == 1 && tabStep(kVK_LeftArrow, [.command]) == -1,
-               "Tab, Shift-Tab and Command-arrows turn the shelf's tabs")
+               "Control-Tab, Control-Shift-Tab and Command-arrows turn the shelf's group tabs")
+        suite.expect(tabStep(kVK_Tab, []) == nil && tabStep(kVK_Tab, [.shift]) == nil,
+               "plain Tab and Shift-Tab are left to the window's focus traversal")
+        let groupKeys: [(Int, NSEvent.ModifierFlags)] = [(kVK_Tab, [.control]), (kVK_Tab, [.control, .shift]),
+                                                         (kVK_RightArrow, [.command]), (kVK_LeftArrow, [.command])]
+        suite.expect(groupKeys.allSatisfy { tabStep($0.0, $0.1, groups: false) == nil },
+               "with no groups the shelf takes no tab key at all")
         suite.expect(tabStep(kVK_LeftArrow, [.command], query: true) == nil
                 && tabStep(kVK_RightArrow, []) == nil
-                && tabStep(kVK_Tab, [], layout: .list) == nil,
+                && tabStep(kVK_Tab, [.control], layout: .list) == nil,
                "a typed search keeps Command-arrows for its caret, plain arrows walk cards, the list has no tabs")
         // A card dropped on another lands in front of it, among its own kind.
         let pinnedA = ClipboardHistoryEntry(text: "A", pinnedAt: Date())
@@ -1415,7 +1422,8 @@ enum ClipboardFeatureTests {
                           clipboardStrings.pinboardNameLabel, clipboardStrings.pinboardCreate,
                           clipboardStrings.rename, clipboardStrings.pinboardDelete,
                           clipboardStrings.pinboardColor, clipboardStrings.pinboardAddTo,
-                          clipboardStrings.pinboardRemoveFrom, clipboardStrings.pinboardEmpty]
+                          clipboardStrings.pinboardRemoveFrom, clipboardStrings.pinboardEmpty,
+                          clipboardStrings.pinboardMenu]
                             .allSatisfy { !$0.isEmpty }
                    && String(format: clipboardStrings.pinboardDefaultNameFormat, 3).contains("3"),
                    "\(language.rawValue) clipboard groups are localized")
