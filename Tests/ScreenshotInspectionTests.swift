@@ -93,6 +93,24 @@ enum ScreenshotInspectionTests {
                      && inspector.liveMode == nil && inspector.liveSpan == nil,
                      "the same arrow ends a measurement even with the pointer off the capture")
 
+        suite.expect(!keys.toggleLiveMode(.guide(.vertical), isRepeat: false)
+                     && !keys.toggleLiveMode(.guide(.horizontal), isRepeat: false)
+                     && inspector.liveMode == nil,
+                     "a guide key pressed with the pointer off the capture keeps its usual meaning")
+        suite.expect(!keys.handleInspectionKey(kVK_Escape, shift: false, isRepeat: false),
+                     "escape without a measurement is left to the editor")
+        inspector.pointer = CGPoint(x: 6.3, y: 1.2)
+        suite.expect(keys.toggleLiveMode(.guide(.vertical), isRepeat: false)
+                     && inspector.liveMode == .guide(.vertical) && inspector.liveSpan != nil,
+                     "a guide key over the capture lays a guide through the pointer")
+        inspector.pointer = nil
+        suite.expect(keys.handleInspectionKey(kVK_Escape, shift: false, isRepeat: false)
+                     && inspector.liveMode == nil && inspector.liveSpan == nil,
+                     "escape cancels a running measurement with the pointer off the capture")
+        inspector.pointer = CGPoint(x: 6.3, y: 1.2)
+        suite.expect(inspector.liveMode == nil && inspector.liveSpan == nil,
+                     "a canceled measurement does not come back when the pointer returns")
+
         typealias Tool = ScreenshotSupport.Tool
         func reserved(_ key: Int, _ modifiers: GlobalShortcutModifiers) -> Bool {
             Tool.isReservedEditorKey(GlobalShortcut(keyCode: Int64(key), modifiers: modifiers))

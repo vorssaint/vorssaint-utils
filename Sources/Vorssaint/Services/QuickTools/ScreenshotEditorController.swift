@@ -1677,9 +1677,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             }
             return true
         case kVK_Escape:
-            if model.inspector.liveMode != nil {
-                model.inspector.liveMode = nil
-            } else if model.tool == .expandCanvas {
+            if model.tool == .expandCanvas {
                 model.leaveCanvasExpansion()
             } else if model.tool == .crop, model.cropDraft != nil {
                 model.tool = .select
@@ -1709,6 +1707,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         case kVK_ANSI_P where !shift:
             guard inspector.liveMode != nil || model.tool == .ruler else { return false }
             inspector.unit = inspector.unit.toggled
+            return true
+        case kVK_Escape:
+            // Escape ends a running measurement before anything else it does.
+            guard inspector.liveMode != nil else { return false }
+            inspector.liveMode = nil
             return true
         default:
             return false
