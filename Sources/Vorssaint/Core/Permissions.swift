@@ -7,6 +7,7 @@ import AVFoundation
 import Combine
 import CoreGraphics
 import EventKit
+import ScreenCaptureKit
 import UserNotifications
 
 /// Central place to check, request and watch the TCC permissions the app uses.
@@ -264,6 +265,9 @@ final class Permissions: ObservableObject {
     /// floats the guide card, like the Accessibility path.
     func requestScreenRecording() {
         CGRequestScreenCaptureAccess()
+        // macOS 27 may not list the app after the call above. Asking for the
+        // shareable content is what the system lists an app for and prompts on.
+        Task { _ = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) }
         refreshActivePermissions()
         if !screenRecording {
             PermissionGuideOverlay.shared.show(for: .screenRecording)
@@ -345,8 +349,11 @@ final class Permissions: ObservableObject {
     }
 
     /// Reading calendar events requires full access even though the app never writes them.
-    func requestCalendar() {
-        guard !requestingCalendar else { return }
+    func requestCalendar(completion: (() -> Void)? = nil) {
+        guard !requestingCalendar else {
+            completion?()
+            return
+        }
         requestingCalendar = true
         calendarRequestFailed = false
         let store = EKEventStore()
@@ -358,6 +365,7 @@ final class Permissions: ObservableObject {
                 let status = EKEventStore.authorizationStatus(for: .event)
                 self?.calendarRequestFailed = NotchCalendarSupport.requestFailed(status: status, hasError: error != nil)
                 self?.calendarAccess = status
+                completion?()
             }
         }
     }
@@ -366,9 +374,12 @@ final class Permissions: ObservableObject {
         open(pane: "Privacy_Calendars")
     }
 
-    func requestCamera() {
+    func requestCamera(completion: (() -> Void)? = nil) {
         AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in
-            DispatchQueue.main.async { self?.refresh() }
+            DispatchQueue.main.async {
+                self?.refresh()
+                completion?()
+            }
         }
     }
 
