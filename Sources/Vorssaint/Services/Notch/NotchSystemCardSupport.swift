@@ -13,7 +13,7 @@ struct NotchTemperatureReading: Equatable {
     let celsius: Double
     let cpu: Double?
     let gpu: Double?
-    /// 0...1 up the card, the hotter chip at each sample, newest last.
+    /// 0...1 up the card, the hotter chip at each recorded sample, newest last.
     let graph: [Double]
     /// At or above the CPU-temperature alert threshold.
     let wantsAttention: Bool
@@ -36,8 +36,10 @@ enum NotchSystemCardSupport {
     }
 
     /// The hotter chip leads; nil until either chip has a reading, while the
-    /// card waits. The threshold is in °C whatever unit the card displays.
-    static func temperature(cpu: Double?, gpu: Double?, cpuHistory: [Double], gpuHistory: [Double],
+    /// card waits. `history` is the monitor's record of the hotter chip, in
+    /// °C, taken from reads of both chips on the same tick. The threshold is
+    /// in °C whatever unit the card displays.
+    static func temperature(cpu: Double?, gpu: Double?, history: [Double],
                             threshold: Int) -> NotchTemperatureReading? {
         let lead: (chip: NotchTemperatureReading.Chip, celsius: Double)
         switch (cpu, gpu) {
@@ -46,20 +48,8 @@ enum NotchSystemCardSupport {
         case let (nil, gpu?): lead = (.gpu, gpu)
         case (nil, nil): return nil
         }
-        // Both rings end at the same newest sample; a ring that started later
-        // is simply shorter at the old end.
-        let count = max(cpuHistory.count, gpuHistory.count)
-        let graph = (0..<count).map { index -> Double in
-            let fromNewest = count - 1 - index
-            let hotter = [sample(cpuHistory, fromNewest), sample(gpuHistory, fromNewest)].compactMap { $0 }.max()
-                ?? temperatureGraphFloor
-            return min(1, max(0, (hotter - temperatureGraphFloor) / temperatureGraphSpan))
-        }
+        let graph = history.map { min(1, max(0, ($0 - temperatureGraphFloor) / temperatureGraphSpan)) }
         return NotchTemperatureReading(chip: lead.chip, celsius: lead.celsius, cpu: cpu, gpu: gpu,
                                        graph: graph, wantsAttention: lead.celsius >= Double(threshold))
-    }
-
-    private static func sample(_ history: [Double], _ fromNewest: Int) -> Double? {
-        fromNewest < history.count ? history[history.count - 1 - fromNewest] : nil
     }
 }

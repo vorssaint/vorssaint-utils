@@ -120,8 +120,7 @@ struct NotchSystemView: View {
             UserDefaults.standard.integer(forKey: DefaultsKey.monitorAlertCPUTemperatureThreshold),
             fallback: 90, range: 70...105)
         let reading = NotchSystemCardSupport.temperature(cpu: snapshot.cpuTemperature, gpu: snapshot.gpuTemperature,
-                                                         cpuHistory: snapshot.cpuTemperatureHistory,
-                                                         gpuHistory: snapshot.gpuTemperatureHistory,
+                                                         history: snapshot.chipTemperatureHistory,
                                                          threshold: threshold)
         let unit = TemperatureUnit(rawValue: temperatureUnit) ?? .celsius
         let chips = [(l10n.s.cpuLabel, reading?.cpu), (l10n.s.gpuLabel, reading?.gpu)].compactMap { label, celsius in

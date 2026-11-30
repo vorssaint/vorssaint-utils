@@ -145,20 +145,40 @@ enum SystemMonitorPlanTests {
         var temps = monitor.currentPlan(defaults: defaults)
         suite.expect(temps.needCPUTemperature && temps.needGPUTemperature,
                      "the open System page reads chip temperatures for its Temperatures card")
+        suite.expect(temps.needTemperatureGraph,
+                     "the open System page records the Temperatures graph from both chips' reads")
         defaults.set(false, forKey: DefaultsKey.monitorSysTemps)
         temps = monitor.currentPlan(defaults: defaults)
-        suite.expect(!temps.needCPUTemperature && !temps.needGPUTemperature,
+        suite.expect(!temps.needCPUTemperature && !temps.needGPUTemperature && !temps.needTemperatureGraph,
                      "with Temperatures hidden the System page reads none")
         defaults.set(true, forKey: DefaultsKey.monitorSysTemps)
         monitor.notchVisible = false
         temps = monitor.currentPlan(defaults: defaults)
         suite.expect(!temps.needCPUTemperature && !temps.needGPUTemperature,
                      "a closed System page reads no temperatures")
+        // A CPU-only read for the alert or a pinned value must stay out of the
+        // graph, where it would pair with a GPU reading from another time.
+        defaults.set(true, forKey: DefaultsKey.monitorAlertCPUTemperature)
+        temps = monitor.currentPlan(defaults: defaults)
+        suite.expect(temps.needCPUTemperature && !temps.needTemperatureGraph,
+                     "the CPU-temperature alert reads the CPU without recording the Temperatures graph")
+        defaults.set(false, forKey: DefaultsKey.monitorAlertCPUTemperature)
+        defaults.set(true, forKey: DefaultsKey.menuBarCPUTemperature)
+        temps = monitor.currentPlan(defaults: defaults)
+        suite.expect(temps.needCPUTemperature && !temps.needTemperatureGraph,
+                     "a CPU temperature pinned to the menu bar records no Temperatures graph")
+        defaults.set(false, forKey: DefaultsKey.menuBarCPUTemperature)
         monitor.notchVisible = true
         defaults.set(false, forKey: AppFeature.monitorCPU.availabilityKey)
         temps = monitor.currentPlan(defaults: defaults)
         suite.expect(!temps.needCPUTemperature && temps.needGPUTemperature,
                      "an uninstalled CPU monitor reads no CPU temperature on the System page")
+        suite.expect(temps.needTemperatureGraph, "the GPU alone still records the Temperatures graph")
+        defaults.set(false, forKey: AppFeature.monitorGPU.availabilityKey)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needTemperatureGraph,
+                     "without a chip monitor there is no Temperatures graph to record")
+        defaults.set(true, forKey: AppFeature.monitorCPU.availabilityKey)
+        defaults.set(true, forKey: AppFeature.monitorGPU.availabilityKey)
         monitor.notchVisible = false
     }
 }
