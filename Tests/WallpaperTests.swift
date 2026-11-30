@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 enum WallpaperContract {
     static func run(_ suite: TestSuite) {
         WallpaperPickerContract.run(suite)
+        checkApplyOrdering(suite)
         let gallery = WallpaperGalleryLifecycle()
         let firstViewer = UUID()
         let secondViewer = UUID()
@@ -49,6 +50,17 @@ enum WallpaperContract {
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         )!
         try? png.write(to: still)
+
+        let badImage = appleRoot.appendingPathComponent("Broken.png")
+        try? Data("not an image".utf8).write(to: badImage)
+        let broken = WallpaperSupport.ownEntries(from: [badImage])
+        let valid = WallpaperSupport.ownEntries(from: [still])
+        suite.expect(FileManager.default.isReadableFile(atPath: badImage.path)
+            && WallpaperShuffle.firstDecodableCandidate(in: broken) == nil,
+                     "a readable file with an image extension must also decode before shuffle")
+        suite.expect(WallpaperShuffle.firstDecodableCandidate(in: broken + valid)?.id == valid.first?.id,
+                     "shuffle skips a broken candidate and can still apply a valid one")
+        try? FileManager.default.removeItem(at: badImage)
 
         let thumbs = appleRoot.appendingPathComponent(".thumbnails", isDirectory: true)
         try? FileManager.default.createDirectory(at: thumbs, withIntermediateDirectories: true)
@@ -301,6 +313,35 @@ enum WallpaperContract {
         ]
         suite.expect(!WallpaperSupport.patchStoreRoot(&badDisplays, imageURL: imageURL),
                      "store with a non-dict Displays value is rejected")
+    }
+
+    private static func checkApplyOrdering(_ suite: TestSuite) {
+        var finished = false
+        let check = Task { @MainActor in
+            var queue = WallpaperApplyQueue()
+            var finishWrite: CheckedContinuation<Void, Never>?
+            var applied: [String] = []
+            let shuffle = queue.enqueue {
+                await withCheckedContinuation { finishWrite = $0 }
+                applied.append("shuffle")
+            }
+            while finishWrite == nil, !Task.isCancelled { await Task.yield() }
+            guard let finishWrite else { return }
+            shuffle.cancel()
+            let manual = queue.enqueue { applied.append("manual") }
+            try? await Task.sleep(for: .milliseconds(20))
+            suite.expect(applied.isEmpty, "a new wallpaper waits for a cancelled write to finish")
+            finishWrite.resume()
+            await manual.value
+            suite.expect(applied == ["shuffle", "manual"], "the newer wallpaper choice is applied last")
+            finished = true
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while !finished && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        if !finished { check.cancel() }
+        suite.expect(finished, "wallpaper apply ordering completes")
     }
 }
 

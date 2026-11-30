@@ -44,6 +44,7 @@ final class WallpaperService: ObservableObject {
     private var cachedApple: [WallpaperSupport.Entry]?
     private let galleryLifecycle = WallpaperGalleryLifecycle()
     private var shuffleTask: Task<Void, Never>?
+    private var applyQueue = WallpaperApplyQueue()
     private var isApplyingShuffle = false
     private var applyToken = UUID()
     // lock-backed copy so detached apply-all can bail if a newer apply won
@@ -164,6 +165,13 @@ final class WallpaperService: ObservableObject {
     @MainActor
     private func shuffleWallpaper() async {
         guard isAvailable, shuffleEnabled, !isApplying, !Task.isCancelled else { return }
+        // Scheduled changes cover the visible Space on every display. The
+        // existing toggle also applies the image to the remaining Spaces.
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        let currentPaths = Set(screens.compactMap {
+            NSWorkspace.shared.desktopImageURL(for: $0)?.standardizedFileURL.path
+        })
         let selection = filter
         let bookmarks = ownBookmarks
         let exclusions = excludedOwnPaths
@@ -180,9 +188,11 @@ final class WallpaperService: ObservableObject {
             let usable = WallpaperSupport.merge(apple: apple, own: own).filter {
                 !Task.isCancelled && Self.canShuffle($0.imageURL)
             }
-            return (apple, usable)
+            let candidates = WallpaperShuffle.candidates(in: usable, filter: selection, currentPaths: currentPaths)
+            let entry = WallpaperShuffle.firstDecodableCandidate(in: candidates.shuffled())
+            return (apple, entry)
         }
-        let (apple, usable) = await withTaskCancellationHandler {
+        let (apple, entry) = await withTaskCancellationHandler {
             await scan.value
         } onCancel: {
             scan.cancel()
@@ -192,14 +202,8 @@ final class WallpaperService: ObservableObject {
         else { return }
         if cachedApple == nil { cachedApple = apple }
 
-        let screens = NSScreen.screens
-        guard !screens.isEmpty else { return }
-        let currentPaths = Set(screens.compactMap {
-            NSWorkspace.shared.desktopImageURL(for: $0)?.standardizedFileURL.path
-        })
-        let candidates = WallpaperShuffle.candidates(in: usable, filter: selection, currentPaths: currentPaths)
-        guard let entry = candidates.randomElement() else { return }
-        await apply(entry, on: screens, isShuffle: true)?.value
+        guard let entry else { return }
+        await apply(entry, on: NSScreen.screens, isShuffle: true)?.value
     }
 
     func prefetchNearbyPages(for filter: WallpaperSupport.Filter, around page: Int) {
@@ -274,6 +278,7 @@ final class WallpaperService: ObservableObject {
         }
     }
 
+    @MainActor
     func apply(_ entry: WallpaperSupport.Entry) {
         guard isAvailable else { return }
         if let applying = apply(entry, on: targetScreens(), isShuffle: false) {
@@ -290,6 +295,7 @@ final class WallpaperService: ObservableObject {
         isDownloading = false
     }
 
+    @MainActor
     private func apply(_ entry: WallpaperSupport.Entry, on chosen: [NSScreen],
                        isShuffle: Bool) -> Task<Void, Never>? {
         lastError = nil
@@ -305,7 +311,7 @@ final class WallpaperService: ObservableObject {
         let applyAll = applyAllDisplays
         isApplying = true
         isApplyingShuffle = isShuffle
-        return Task { @MainActor [weak self] in
+        return applyQueue.enqueue { [weak self] in
             guard let self, self.isAvailable, self.applyToken == token else { return }
             defer {
                 if self.applyToken == token {
@@ -328,7 +334,9 @@ final class WallpaperService: ObservableObject {
                                                        refreshSameImage: !isShuffle)
             guard self.isAvailable, self.applyToken == token else { return }
 
-            if applyAll {
+            // For shuffle, AppKit must accept the image on the visible Spaces
+            // before it can be persisted for the other Spaces.
+            if applyAll && (!isShuffle || currentOK) {
                 // plist + killall off main; bail if a newer apply superseded us
                 let expected = token
                 let allOK = await Task.detached(priority: .userInitiated) { [weak self] in

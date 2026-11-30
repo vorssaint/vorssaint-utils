@@ -2,6 +2,24 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
+import ImageIO
+
+/// An apply that has started writing the system store must finish before the
+/// next choice touches AppKit or the store, even if the first was cancelled.
+struct WallpaperApplyQueue {
+    private var lastApply: Task<Void, Never>?
+
+    @MainActor
+    mutating func enqueue(_ apply: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = lastApply
+        let next = Task { @MainActor in
+            await previous?.value
+            await apply()
+        }
+        lastApply = next
+        return next
+    }
+}
 
 enum WallpaperShuffle {
     static let defaultMinutes = 30
@@ -19,6 +37,22 @@ enum WallpaperShuffle {
         // When displays have different wallpapers, using one of those images
         // can still change the other displays.
         return alternatives.isEmpty && currentPaths.count > 1 ? selected : alternatives
+    }
+
+    static func firstDecodableCandidate(in orderedEntries: [WallpaperSupport.Entry]) -> WallpaperSupport.Entry? {
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 32,
+        ] as CFDictionary
+        return orderedEntries.first { entry in
+            guard !Task.isCancelled,
+                  let source = CGImageSourceCreateWithURL(entry.imageURL as CFURL, nil)
+            else { return false }
+            let index = CGImageSourceGetPrimaryImageIndex(source)
+            return CGImageSourceCreateThumbnailAtIndex(source, index, options) != nil
+                && CGImageSourceGetStatusAtIndex(source, index) == .statusComplete
+        }
     }
 
     @MainActor
