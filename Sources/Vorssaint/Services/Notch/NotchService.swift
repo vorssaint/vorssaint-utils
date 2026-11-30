@@ -489,6 +489,11 @@ final class NotchService: ObservableObject {
             : UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
     }
 
+    private var closesAfterClick: Bool {
+        !UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
+            && UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)
+    }
+
     /// Out of sight at rest, the island has no window for the pointer to
     /// enter, so hover follows the pointer over its place instead.
     private var watchesHiddenHover: Bool {
@@ -1670,7 +1675,7 @@ final class NotchService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         } else if holdsNotification
                     || NotchSupport.closesOnPointerExit(expanded: expanded, peeking: peeking, openedByHover: openedByHover,
-                        closeAfterClick: wasInside && UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)) {
+                        closeAfterClick: wasInside && closesAfterClick) {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.hoverWork = nil
@@ -1681,7 +1686,7 @@ final class NotchService: ObservableObject {
                 guard !self.pinned, !self.heldDrag, !self.keepsWorkingSurface, self.captureControls == nil,
                       !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation),
                       NotchSupport.closesOnPointerExit(expanded: self.expanded, peeking: self.peeking, openedByHover: self.openedByHover,
-                          closeAfterClick: UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)) else { return }
+                          closeAfterClick: self.closesAfterClick) else { return }
                 self.collapse()
             }
             hoverWork = work
@@ -1713,7 +1718,7 @@ final class NotchService: ObservableObject {
         let keepsMusicStrip = musicStripNamed || musicStripHeldSong != nil
         let watching = ((hoverEmphasized || followsClosedHover || keepsMusicStrip) && captureHover == nil
                 || !entered && NotchSupport.closesOnPointerExit(expanded: expanded, peeking: peeking, openedByHover: openedByHover,
-                    closeAfterClick: UserDefaults.standard.bool(forKey: DefaultsKey.notchCloseOnPointerExit)))
+                    closeAfterClick: closesAfterClick))
             && captureControls == nil && !pinned && !heldDrag && !hiddenUntilHover && !keepsWorkingSurface
             // Once watching, a pointer that leaves and slips back unreported is still seen.
             && (!hoverExitMonitors.isEmpty || windowHost?.containsHover(point) == true)

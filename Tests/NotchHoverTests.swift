@@ -1021,6 +1021,33 @@ enum NotchHoverTests {
             suite.expect(clicked.closures == 0, "click closing rechecks protections and the preference at its deadline")
         }
 
+        let switchedMode = fixture()
+        UserDefaults.standard.enabled = false
+        UserDefaults.standard.closeAfterClick = true
+        switchedMode.open(takeFocus: true)
+        switchedMode.hover(true)
+        leave(switchedMode)
+        suite.expect(switchedMode.hoverWork != nil, "leaving in click mode schedules a close")
+        UserDefaults.standard.enabled = true
+        DispatchQueue.main.advance(1)
+        suite.expect(switchedMode.hoverWork == nil && switchedMode.closures == 0,
+                     "switching to hover mode lets a pending click close finish without collapsing")
+
+        func enterAgain() {
+            NSEvent.mouseLocation = CGPoint(x: switchedMode.geometry.screen.midX, y: switchedMode.geometry.screen.maxY)
+            switchedMode.hover(true)
+        }
+
+        enterAgain()
+        leave(switchedMode)
+        suite.expect(switchedMode.hoverWork == nil, "a direct opening in hover mode does not schedule a click close")
+
+        UserDefaults.standard.enabled = false
+        enterAgain()
+        leave(switchedMode)
+        DispatchQueue.main.advance(1)
+        suite.expect(switchedMode.closures == 1, "returning to click mode restores the saved close preference")
+
         let changedClosing = fixture()
         changedClosing.hover(true)
         DispatchQueue.main.advance(0.26)
