@@ -120,15 +120,99 @@ enum NotchSpotifyTests {
         suite.expect(Like.state(in: "true\n") == true && Like.state(in: " false ") == false
                      && Like.state(in: "unavailable") == nil && Like.state(in: "") == nil && Like.state(in: "missing value") == nil,
                      "only a plain true or false is an Apple Music favorite state")
-        suite.expect(Like.readScript.contains("is running") && Like.writeScript(true).contains("is running")
-                     && Like.writeScript(false).contains("favorited of current track to false")
-                     && Like.writeScript(true).contains(Like.bundleIdentifier),
+        let someTrack = "0A1B2C3D4E5F6071"
+        suite.expect(Like.readScript.contains("is running") && Like.writeScript(true, track: someTrack)?.contains("is running") == true
+                     && Like.writeScript(false, track: someTrack)?.contains("favorited of theTrack to false") == true
+                     && Like.writeScript(true, track: someTrack)?.contains(Like.bundleIdentifier) == true,
                      "the favorite scripts never open a closed Music and address it by bundle")
     }
 
-    /// The page opening asks Music nothing unless the heart is there to show it, and never through a
-    /// consent that has not been given.
+    /// What the heart on the island shows and changes is one named track's favorite, and the page opening
+    /// asks Music nothing unless the heart is there to show it.
     private static func appleMusicFavorite(_ suite: TestSuite) {
+        typealias Like = NotchAppleMusicLikeSupport
+        func song(_ title: String, pid: pid_t = 42) -> NotchMusicIdentity {
+            NotchMusicIdentity(NotchPlayback(
+                track: RadialNowPlayingSnapshot(title: title, artist: "Artist", album: "Album", artworkData: nil,
+                                               appBundleIdentifier: Like.bundleIdentifier, appPID: pid),
+                isPlaying: true, elapsed: 0, duration: 180, rate: 1, sampledAt: .now, canSeek: false))
+        }
+        let first = "0A1B2C3D4E5F6071", second = "FFEEDDCCBBAA9988"
+        let one = song("First"), two = song("Second")
+
+        // The read names the track it is about.
+        suite.expect(Like.reading(in: "\(first) true\n") == Like.Reading(track: first, liked: true)
+                     && Like.reading(in: " 0a1b2c3d false ") == Like.Reading(track: "0a1b2c3d", liked: false),
+                     "the read names the track it is about, by the hexadecimal persistent ID Music gives it, and says whether it is a favorite")
+        suite.expect(Like.reading(in: "true") == nil && Like.reading(in: "false") == nil && Like.reading(in: "") == nil
+                     && Like.reading(in: "unavailable") == nil && Like.reading(in: "missing value") == nil
+                     && Like.reading(in: first) == nil && Like.reading(in: "\(first) maybe") == nil
+                     && Like.reading(in: "\(first) true extra") == nil && Like.reading(in: "not-hex true") == nil
+                     && Like.reading(in: String(repeating: "A", count: 33) + " true") == nil,
+                     "an answer that does not name a track and say true or false leaves the favorite unknown")
+
+        suite.expect(Like.readScript.contains("(persistent ID of theTrack) & \" \" & ((favorited of theTrack) as text)")
+                     && Like.readScript.components(separatedBy: "set theTrack to current track").count == 2,
+                     "the read takes the track once and answers with its id and its state together")
+
+        // The write is bound to that track inside the script, before anything is set.
+        let script = Like.writeScript(true, track: first)
+        suite.expect(script?.contains("(persistent ID of theTrack) is \"\(first)\"") == true
+                     && script?.components(separatedBy: "set theTrack to current track").count == 2
+                     && script?.contains("set favorited of theTrack to true") == true
+                     && script?.contains("favorited of current track") == false
+                     && script?.contains("return \"changed\"") == true,
+                     "the write takes the track once, writes only if it is the one the state was read for, and says when it was not")
+        suite.expect(Like.writeScript(true, track: "") == nil && Like.writeScript(false, track: String(repeating: "A", count: 33)) == nil
+                     && Like.writeScript(true, track: "x\" & (do shell script \"id\") & \"") == nil
+                     && Like.writeScript(true, track: "0A 1B") == nil,
+                     "only a hexadecimal id is put into a script")
+        suite.expect(Like.write(in: "true\n") == .liked(true) && Like.write(in: "false") == .liked(false)
+                     && Like.write(in: " changed ") == .changed && Like.write(in: "unavailable") == .failed
+                     && Like.write(in: "") == .failed && Like.write(in: "missing value") == .failed,
+                     "a write ends as a new state, a track that was no longer the current one, or a failure")
+
+        // What a press may do.
+        var favorite = Like.Favorite()
+        suite.expect(favorite.press(on: one) == .ask, "with nothing known the press asks for consent")
+        favorite.begin(one)
+        suite.expect(favorite.press(on: one) == .ask, "a read that has not answered is not a state to change")
+        favorite.read(Like.Reading(track: first, liked: true))
+        suite.expect(favorite.liked == true && favorite.press(on: one) == .write(track: first, liked: false),
+                     "the press turns a favorite off for the track the state was read for")
+        favorite.read(Like.Reading(track: first, liked: false))
+        suite.expect(favorite.press(on: one) == .write(track: first, liked: true),
+                     "and a song that is not a favorite on")
+        suite.expect(favorite.press(on: two) == .reread && favorite.press(on: nil) == .reread,
+                     "a press on a song other than the one the state was read for writes nothing: it is read again")
+        favorite.begin(two)
+        suite.expect(favorite.liked == nil && favorite.press(on: two) == .ask,
+                     "the state read for the song before is dropped as soon as the next song's read begins, so it is neither shown nor changed")
+        favorite.read(Like.Reading(track: second, liked: true))
+        favorite.begin(two)
+        suite.expect(favorite.liked == true && favorite.press(on: two) == .write(track: second, liked: false),
+                     "a read again for the same song keeps what is shown while it runs")
+        favorite.read(nil)
+        suite.expect(favorite.liked == nil && favorite.press(on: two) == .ask, "a read that comes back empty leaves it unknown")
+        favorite.begin(one)
+        favorite.read(Like.Reading(track: first, liked: true))
+        favorite.begin(nil)
+        suite.expect(favorite.liked == nil && favorite.press(on: one) == .ask, "no song, no state")
+        favorite.read(Like.Reading(track: first, liked: true))
+        suite.expect(favorite.press(on: nil) == .reread, "a state that belongs to no song on the island is never written to")
+
+        // What a write leaves.
+        favorite.begin(one)
+        favorite.read(Like.Reading(track: first, liked: true))
+        favorite.wrote(.failed)
+        suite.expect(favorite.liked == true, "a write that failed leaves the state as it was")
+        favorite.wrote(.liked(false))
+        suite.expect(favorite.liked == false && favorite.press(on: one) == .write(track: first, liked: true),
+                     "a write that went through shows the new state")
+        favorite.wrote(.changed)
+        suite.expect(favorite.liked == nil && favorite.press(on: one) == .ask,
+                     "a write that found another track playing leaves nothing to show for this one")
+
         // The heart is on the page only where it can be seen.
         suite.expect(NotchMusicSidePlace.like.showsHeart(offered: true, preview: false)
                      && !NotchMusicSidePlace.output.showsHeart(offered: true, preview: false)
@@ -158,6 +242,15 @@ enum NotchSpotifyTests {
                      && service.components(separatedBy: "consentToAutomate").count == 2
                      && method("private func requestAccess(").contains("consentToAutomate"),
                      "the one call that can raise the system's prompt is the one a press on the heart makes")
+        suite.expect(refresh.contains("favorite.begin(NotchMusicIdentity(playback))") && refresh.contains("favorite.begin(nil)")
+                     && refresh.contains("favorite.read(reading)") && method("func stop()").contains("favorite.begin(nil)"),
+                     "a read starts for the song on the island, drops the state of the one before, and ends with what Music said")
+        let toggle = method("func toggle(for playback: NotchPlayback?)")
+        suite.expect(toggle.contains("favorite.press(on:") && toggle.contains("NotchAppleMusicLikeSupport.writeScript(liked, track: track)")
+                     && toggle.contains("favorite.wrote(result)")
+                     && toggle.contains("case .changed: self.refresh(for: NotchMusicService.shared.playback)")
+                     && toggle.contains("case .failed: self.failed = true"),
+                     "a press writes to the track the state was read for, and a write that found another track playing reads again instead of failing")
         let view = text("Sources/Vorssaint/UI/Notch/NotchMusicView.swift")
         suite.expect(view.contains(".showsHeart(offered: showsHeart, preview: preview)")
                      && view.contains(".onChange(of: sideButtonChoice)"),
