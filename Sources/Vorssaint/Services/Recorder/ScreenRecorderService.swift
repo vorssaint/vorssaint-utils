@@ -462,10 +462,16 @@ final class ScreenRecorderService: ObservableObject {
         guard pendingStartIsAuthorized(generation) else { return }
         guard countdownRemaining > 0 else {
             countdown = nil
+            QuickToolHUD.endCountdown()
             beginRecording(region: region, generation: generation)
             return
         }
-        QuickToolHUD.showCountdown(countdownRemaining)
+        QuickToolHUD.showCountdown(countdownRemaining) { [weak self] in
+            // Only this start's countdown: a late click must never stop the
+            // recording it was counting down to.
+            guard let self, self.countdown != nil, self.pendingStartIsAuthorized(generation) else { return }
+            self.invalidatePendingStart()
+        }
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.pendingStartIsAuthorized(generation) else { return }
             self.countdownRemaining -= 1
@@ -592,7 +598,10 @@ final class ScreenRecorderService: ObservableObject {
         pendingStartGeneration &+= 1
         isAwaitingMicrophone = false
         isPreparingRecording = false
-        countdown?.cancel()
+        if let countdown {
+            countdown.cancel()
+            QuickToolHUD.endCountdown()
+        }
         countdown = nil
         indicator?.hide()
         indicator = nil

@@ -6,11 +6,15 @@ import SwiftUI
 
 /// Small floating confirmation used by the quick tools (color picked, text
 /// copied, mic muted): a non-activating panel near the top of the screen with
-/// the mouse, fading out on its own. Purely visual; never takes focus.
+/// the mouse, fading out on its own. Confirmations are purely visual and never
+/// take focus; the capture countdown and the scrolling capture controls take
+/// key focus without activating the app, so Escape reaches them.
 enum QuickToolHUD {
     private static var panel: NSPanel?
-    private static var scrollingPanel: ScrollingCapturePanel?
+    private static var scrollingPanel: KeyCapturePanel?
     private static var scrollingModel: ScrollingCaptureHUDModel?
+    private static var countdownPanel: KeyCapturePanel?
+    private static var countdownModel: CountdownHUDModel?
     private static var dismissWork: DispatchWorkItem?
     /// Confirmations size to their text up to this width. Persistent capture
     /// instructions wrap at this width and grow vertically to remain readable.
@@ -79,22 +83,57 @@ enum QuickToolHUD {
         present(AnyView(content), dismissAfter: showsFullMessage ? 4 : 1.5)
     }
 
-    static func showCountdown(_ value: Int) {
+    /// One second of a capture countdown. Its non-activating panel takes key
+    /// focus, as the scrolling capture's does, so Escape cancels without
+    /// leaking into the app in front; a click on the circle cancels too, and
+    /// the number turns into a cross under the pointer to say so. Later
+    /// seconds update the view already on screen, so the hover holds.
+    static func showCountdown(_ value: Int, onCancel: @escaping () -> Void) {
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { showCountdown(value) }
+            DispatchQueue.main.async { showCountdown(value, onCancel: onCancel) }
             return
         }
-        let startedAt = Date()
-        let content = TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
-            let progress = ScreenshotSupport.countdownRingProgress(
-                elapsed: context.date.timeIntervalSince(startedAt))
-            QuickToolCountdownView(value: value, progress: progress)
+        if let countdownModel, countdownPanel?.isVisible == true {
+            countdownModel.onCancel = onCancel
+            countdownModel.startedAt = Date()
+            countdownModel.value = value
+            return
         }
-        .frame(width: 82, height: 82)
-        .background(.regularMaterial, in: Circle())
-        .padding(12)
+        let model = CountdownHUDModel(value: value, onCancel: onCancel)
+        countdownModel = model
+        let content = CountdownHUDView(model: model,
+                                       cancelTitle: FeatureStrings.screenshot(L10n.shared.language).cancel)
+        let host = FirstMouseHostingView(rootView: AnyView(content))
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        let panel = ensureCountdownPanel()
+        panel.contentView = host
+        let frame = NSScreen.pointerVisibleFrame
+        panel.setFrame(NSRect(x: frame.midX - size.width / 2,
+                              y: frame.maxY - size.height - 24,
+                              width: size.width,
+                              height: size.height),
+                       display: true)
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            panel.animator().alphaValue = 1
+        }
+    }
 
-        present(AnyView(content), dismissAfter: 0.92, windowShadow: false)
+    /// Takes the countdown off screen at once, when it runs out or is
+    /// cancelled, so it never lingers into the capture it was counting down to
+    /// and key focus returns to the app in front.
+    static func endCountdown() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { endCountdown() }
+            return
+        }
+        countdownPanel?.orderOut(nil)
+        countdownPanel?.contentView = nil
+        countdownModel = nil
     }
 
     /// The scrolling capture stays visible while the person moves the target.
@@ -128,7 +167,7 @@ enum QuickToolHUD {
                                                   onFinish()
                                               },
                                               onCancel: onCancel)
-        let host = ScrollingCaptureHostingView(rootView: AnyView(content))
+        let host = FirstMouseHostingView(rootView: AnyView(content))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         let panel = ensureScrollingPanel()
@@ -161,15 +200,12 @@ enum QuickToolHUD {
         scrollingModel = nil
     }
 
-    private static func present(_ content: AnyView,
-                                dismissAfter: Double,
-                                windowShadow: Bool = true) {
+    private static func present(_ content: AnyView, dismissAfter: Double) {
         let host = NSHostingController(rootView: content)
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
 
         let panel = ensurePanel()
-        panel.hasShadow = windowShadow
         panel.contentViewController = host
 
         let frame = NSScreen.pointerVisibleFrame
@@ -213,15 +249,28 @@ enum QuickToolHUD {
         return panel
     }
 
-    private static func ensureScrollingPanel() -> ScrollingCapturePanel {
+    private static func ensureScrollingPanel() -> KeyCapturePanel {
         if let scrollingPanel { return scrollingPanel }
-        let panel = ScrollingCapturePanel(contentRect: .zero,
+        let panel = KeyCapturePanel(contentRect: .zero,
                                           styleMask: [.borderless, .nonactivatingPanel],
                                           backing: .buffered,
                                           defer: false)
         configure(panel)
         panel.ignoresMouseEvents = false
         scrollingPanel = panel
+        return panel
+    }
+
+    private static func ensureCountdownPanel() -> KeyCapturePanel {
+        if let countdownPanel { return countdownPanel }
+        let panel = KeyCapturePanel(contentRect: .zero,
+                                    styleMask: [.borderless, .nonactivatingPanel],
+                                    backing: .buffered,
+                                    defer: false)
+        configure(panel)
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = false
+        countdownPanel = panel
         return panel
     }
 
@@ -246,34 +295,79 @@ enum QuickToolHUD {
     }
 }
 
+/// The second on screen and what cancelling it does, replaced each tick.
+private final class CountdownHUDModel: ObservableObject {
+    @Published var value: Int
+    @Published var startedAt = Date()
+    var onCancel: () -> Void
+
+    init(value: Int, onCancel: @escaping () -> Void) {
+        self.value = value
+        self.onCancel = onCancel
+    }
+}
+
+private struct CountdownHUDView: View {
+    @ObservedObject var model: CountdownHUDModel
+    let cancelTitle: String
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: { model.onCancel() }) {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let progress = ScreenshotSupport.countdownRingProgress(
+                    elapsed: context.date.timeIntervalSince(model.startedAt))
+                QuickToolCountdownView(value: model.value, progress: progress, showsCancel: isHovered)
+            }
+            .frame(width: 82, height: 82)
+            .background(.regularMaterial, in: Circle())
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.cancelAction)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(cancelTitle)
+        .accessibilityValue("\(model.value)")
+        .padding(12)
+    }
+}
+
 private struct QuickToolCountdownView: View {
     let value: Int
     let progress: CGFloat
+    let showsCancel: Bool
 
     var body: some View {
         ZStack {
             Circle()
-                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                .fill(Color.white.opacity(showsCancel ? 0.08 : 0))
+            Circle()
+                .strokeBorder(Color.white.opacity(showsCancel ? 0.22 : 0.12), lineWidth: 1)
             Circle()
                 .trim(from: 0.04, to: 0.04 + progress * 0.92)
                 .stroke(Color.accentColor,
                         style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .padding(6)
-            Text("\(value)")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .monospacedDigit()
+            if showsCancel {
+                Image(systemName: "xmark")
+                    .font(.system(size: 24, weight: .bold))
+            } else {
+                Text("\(value)")
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
         }
     }
 }
 
 /// A non-activating panel that can still own Return and Escape while the
 /// underlying window continues receiving pointer and scrolling events.
-private final class ScrollingCapturePanel: OverlayPanel {
+private final class KeyCapturePanel: OverlayPanel {
     override var canBecomeKey: Bool { true }
 }
 
-private final class ScrollingCaptureHostingView: NSHostingView<AnyView> {
+private final class FirstMouseHostingView: NSHostingView<AnyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 

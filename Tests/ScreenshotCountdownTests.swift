@@ -19,7 +19,11 @@ enum ScreenshotCountdownTests {
         var directCaptureTask: Bool?
         var hasActiveCapture: Bool { directCaptureTask != nil }
         var captures = 0
-        func beginFullScreenCapture() { captures += 1 }
+        var countdownEndsAtCapture: [Int] = []
+        func beginFullScreenCapture() {
+            captures += 1
+            countdownEndsAtCapture.append(QuickToolHUD.ends)
+        }
         func finishScrollingCaptureIfActive() -> Bool { false }
     }
     enum ScreenshotSelectionController { static let isSessionOnScreen = false }
@@ -40,7 +44,14 @@ enum ScreenshotCountdownTests {
     }
     enum QuickToolHUD {
         static var ticks: [Int] = []
-        static func showCountdown(_ remaining: Int) { ticks.append(remaining) }
+        static var ends = 0
+        /// What Escape or a click on the countdown circle runs.
+        static var cancel: (() -> Void)?
+        static func showCountdown(_ remaining: Int, onCancel: @escaping () -> Void) {
+            ticks.append(remaining)
+            cancel = onCancel
+        }
+        static func endCountdown() { ends += 1 }
     }
     final class Clock {
         static let main = Clock()
@@ -80,5 +91,20 @@ enum ScreenshotCountdownTests {
         suite.expect(chooser.selections == [.scrolling] && screenshot.captures == 1
                      && chooser.countdown == nil && Clock.main.pending.isEmpty,
                      "each completed countdown runs exactly the requested capture and releases the next one")
+
+        screenshot.captures = 0
+        screenshot.countdownEndsAtCapture = []
+        QuickToolHUD.ends = 0
+        screenshot.captureFullScreen()
+        QuickToolHUD.cancel?()
+        for _ in 0..<3 { Clock.main.advance() }
+        suite.expect(screenshot.captures == 0 && chooser.countdown == nil && Clock.main.pending.isEmpty
+                     && QuickToolHUD.ends == 1,
+                     "Escape or a click on the countdown cancels the capture and takes the countdown off screen")
+        screenshot.captureFullScreen()
+        for _ in 0..<3 { Clock.main.advance() }
+        QuickToolHUD.cancel?()
+        suite.expect(screenshot.captures == 1 && screenshot.countdownEndsAtCapture == [2] && QuickToolHUD.ends == 2,
+                     "a countdown that runs out leaves the screen before its capture, and a late cancel does nothing")
     }
 }

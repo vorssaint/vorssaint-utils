@@ -177,10 +177,13 @@ final class ScreenCaptureService: ObservableObject {
         guard countdownRemaining > 0 else {
             countdown = nil
             countdownTools = nil
+            QuickToolHUD.endCountdown()
             action()
             return
         }
-        QuickToolHUD.showCountdown(countdownRemaining)
+        QuickToolHUD.showCountdown(countdownRemaining) { [weak self] in
+            self?.cancelCountdownIfActive()
+        }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.countdownRemaining -= 1
@@ -325,6 +328,7 @@ final class ScreenCaptureService: ObservableObject {
         countdown = nil
         countdownTools = nil
         countdownRemaining = 0
+        QuickToolHUD.endCountdown()
         return true
     }
 

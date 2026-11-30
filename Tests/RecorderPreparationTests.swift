@@ -27,7 +27,9 @@ enum RecorderPreparationTests {
     }
     enum QuickToolHUD {
         static var messages = 0
+        static var countdownEnds = 0
         static func show(icon: String, message: String) { messages += 1 }
+        static func endCountdown() { countdownEnds += 1 }
     }
     final class Indicator {
         var hidden = false
@@ -97,6 +99,7 @@ enum RecorderPreparationTests {
             RecorderTakeStore.shared.made = []
             RecorderTakeStore.shared.deleted = []
             QuickToolHUD.messages = 0
+            QuickToolHUD.countdownEnds = 0
         }
         defer { reset() }
 
@@ -155,5 +158,21 @@ enum RecorderPreparationTests {
         suite.expect(!failed.hasActiveCapture && failed.starts == 0 && failed.indicator == nil
                      && RecorderTakeStore.shared.deleted.count == 1 && QuickToolHUD.messages == 1,
                      "failed preparation releases its take and UI and reports failure once")
+
+        reset()
+        let counting = Service()
+        let countdownGuide = counting.indicator!
+        counting.countdown = DispatchWorkItem {}
+        suite.expect(counting.stopOrCancelActiveCapture() && counting.countdown == nil
+                     && countdownGuide.hidden && QuickToolHUD.countdownEnds == 1 && counting.prepareForSelection(),
+                     "cancelling a start during its countdown takes the countdown off screen with its guide")
+
+        reset()
+        let preparing = Service()
+        preparing.beginRecording(region: region, generation: 1)
+        preparing.invalidatePendingStart()
+        suite.expect(QuickToolHUD.countdownEnds == 0,
+                     "cancelling a start that has no countdown leaves the countdown panel alone")
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
     }
 }
