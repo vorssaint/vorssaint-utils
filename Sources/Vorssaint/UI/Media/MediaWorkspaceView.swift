@@ -175,17 +175,9 @@ struct MediaWorkspaceView: View {
     private var selectedTool: MediaTool {
         get { workspace.tool ?? MediaSupport.sanitizedTool(toolRaw) }
         nonmutating set {
-            workspace.pendingDrop = nil
-            cancelVideoImport()
-            if preservesServiceState { workspace.tool = newValue }
-            else { toolRaw = newValue.rawValue }
-            inputImageSize = newValue == .imageCompressor
-                ? inputURL.flatMap { MediaSupport.imageDisplaySize(at: $0) }
-                : nil
-            outputURL = defaultOutputURL(for: inputURLs, tool: newValue)
-            outputWasChosenManually = false
+            if !preservesServiceState { toolRaw = newValue.rawValue }
+            changeTool(to: newValue)
             applyMediaDefaults(for: inputURL, tool: newValue)
-            localMessage = nil
             media.reset()
         }
     }
@@ -213,6 +205,9 @@ struct MediaWorkspaceView: View {
             }
             if !workspace.loadedInitialInputs {
                 workspace.loadedInitialInputs = true
+                // The saved preference seeds a panel only once. Its selection
+                // and tool must continue to agree when another panel switches.
+                if workspace.tool == nil { workspace.tool = selectedTool }
                 if let initialTool {
                     if preservesServiceState { workspace.tool = initialTool }
                     else { selectedTool = initialTool }
@@ -1293,10 +1288,11 @@ struct MediaWorkspaceView: View {
     private func chooseInput() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = selectedTool == .imageCompressor
-        panel.allowedContentTypes = inputTypes
+        let tool = selectedTool
+        panel.allowsMultipleSelection = tool == .imageCompressor
+        panel.allowedContentTypes = tool.inputTypes
         Self.runPanelModal(panel) { response in
-            if response == .OK {
+            if response == .OK, selectedTool == tool {
                 setInputs(panel.urls)
             }
         }
@@ -1304,14 +1300,17 @@ struct MediaWorkspaceView: View {
 
     private func chooseOutput() {
         guard let inputURL else { return }
-        if selectedTool == .imageCompressor, inputURLs.count > 1 {
+        let tool = selectedTool
+        let inputs = inputURLs
+        let type = outputType
+        if tool == .imageCompressor, inputs.count > 1 {
             let panel = NSOpenPanel()
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
             panel.allowsMultipleSelection = false
             panel.directoryURL = outputURL ?? inputURL.deletingLastPathComponent()
             Self.runPanelModal(panel) { response in
-                if response == .OK, let url = panel.url {
+                if response == .OK, selectedTool == tool, inputURLs == inputs, let url = panel.url {
                     outputURL = url
                     outputWasChosenManually = true
                 }
@@ -1319,12 +1318,12 @@ struct MediaWorkspaceView: View {
             return
         }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [outputType]
+        panel.allowedContentTypes = [type]
         let fallback = defaultOutputURL(for: inputURLs, tool: selectedTool)
         panel.directoryURL = (outputURL ?? fallback)?.deletingLastPathComponent()
         panel.nameFieldStringValue = (outputURL ?? fallback)?.lastPathComponent ?? ""
         Self.runPanelModal(panel) { response in
-            if response == .OK, let url = panel.url {
+            if response == .OK, selectedTool == tool, inputURLs == inputs, outputType == type, let url = panel.url {
                 outputURL = url
                 outputWasChosenManually = true
             }
@@ -1409,13 +1408,7 @@ struct MediaWorkspaceView: View {
             workspace.pendingDrop = nil
             guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
             let urls = MediaSupport.urlsInProviderOrder(indexedURLs)
-            guard urls.count == providers.count, (tool == .imageCompressor || urls.count == 1),
-                  urls.allSatisfy({ url in
-                      guard url.isFileURL,
-                            let values = try? url.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey]),
-                            values.isRegularFile == true else { return false }
-                      return MediaSupport.inputMatchesTool(contentType: values.contentType, inputTypes: inputTypes)
-                  }) else {
+            guard urls.count == providers.count else {
                 media.rejectUnsupportedInput()
                 return
             }
@@ -1424,30 +1417,38 @@ struct MediaWorkspaceView: View {
         return true
     }
 
+    private func changeTool(to tool: MediaTool) {
+        applyInputs(tool.acceptsInputs(inputURLs) ? inputURLs : [], for: tool)
+    }
+
     private func setInputs(_ urls: [URL], resetsMedia: Bool = true) {
-        workspace.pendingDrop = nil
-        cancelVideoImport()
-        inputURLs = selectedTool == .imageCompressor ? urls : Array(urls.prefix(1))
-        inputImageSize = selectedTool == .imageCompressor
-            ? inputURL.flatMap { MediaSupport.imageDisplaySize(at: $0) }
-            : nil
-        outputURL = defaultOutputURL(for: inputURLs, tool: selectedTool)
-        outputWasChosenManually = false
-        applyMediaDefaults(for: inputURL, tool: selectedTool)
-        localMessage = nil
+        let tool = selectedTool
+        guard tool.acceptsInputs(urls) else {
+            if !isRunning { media.rejectUnsupportedInput() }
+            return
+        }
+        applyInputs(urls, for: tool)
+        applyMediaDefaults(for: inputURL, tool: tool)
         if resetsMedia { media.reset() }
     }
 
-    private func clearInput() {
+    private func applyInputs(_ urls: [URL], for tool: MediaTool) {
         workspace.pendingDrop = nil
-        mediaDefaultsTask?.cancel()
-        workspace.durationLoading.reset()
         cancelVideoImport()
-        inputURLs = []
-        inputImageSize = nil
-        outputURL = nil
+        workspace.tool = tool
+        inputURLs = urls
+        inputImageSize = tool == .imageCompressor
+            ? inputURL.flatMap { MediaSupport.imageDisplaySize(at: $0) }
+            : nil
+        outputURL = defaultOutputURL(for: inputURLs, tool: tool)
         outputWasChosenManually = false
         localMessage = nil
+    }
+
+    private func clearInput() {
+        mediaDefaultsTask?.cancel()
+        workspace.durationLoading.reset()
+        applyInputs([], for: selectedTool)
         media.reset()
     }
 
@@ -1545,6 +1546,11 @@ struct MediaWorkspaceView: View {
             localMessage = l10n.s.mediaErrorNoFile
             return
         }
+        guard selectedTool.acceptsInputs(inputURLs) else {
+            applyInputs([], for: selectedTool)
+            if !isRunning { media.rejectUnsupportedInput() }
+            return
+        }
         let outputURL = outputURL ?? defaultOutputURL(for: inputURLs, tool: selectedTool)
         guard let outputURL else {
             localMessage = l10n.s.mediaErrorNoFile
@@ -1596,15 +1602,6 @@ struct MediaWorkspaceView: View {
                               options: MediaTextOptions(accurate: textAccurate,
                                                         languageCorrection: true,
                                                         recognitionLanguages: MediaSupport.recognitionLanguages(for: l10n.language.rawValue)))
-        }
-    }
-
-    private var inputTypes: [UTType] {
-        switch selectedTool {
-        case .videoCompressor, .gifMaker:
-            return [.movie, .video, .mpeg4Movie, .quickTimeMovie]
-        case .imageCompressor, .textExtractor:
-            return [.image]
         }
     }
 

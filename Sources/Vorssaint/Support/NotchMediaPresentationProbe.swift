@@ -55,7 +55,7 @@ enum NotchMediaPresentationProbe {
         var body: some View {
             // The page below the island's top row, which names it no more.
             MediaWorkspaceView(compact: true, media: model.media, initialTool: .videoCompressor,
-                               preservesServiceState: true, workspace: model.workspace,
+                               workspace: model.workspace,
                                onContentHeightChange: model.measured, onToolChange: model.willChange)
             .padding(.horizontal, NotchLayout.horizontalInset)
             .padding(.top, model.geometry.pageTopInset)
@@ -132,6 +132,20 @@ enum NotchMediaPresentationProbe {
             failures.append("layout resizes concealed the island \(backing.concealedFrameChanges) times outside Mission Control")
         }
         backing.close()
+        // Both ordinary panels share the last-tool preference, but each owns its selection.
+        let input = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        guard let tiff = NSImage(named: NSImage.applicationIconName)?.tiffRepresentation,
+              let jpg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [:]),
+              (try? jpg.write(to: input)) != nil else { print("MEDIA MOTION FAILED: image fixture"); exit(1) }
+        let peer = MediaWorkspaceSelection()
+        let peerView = MediaWorkspaceView(compact: false, media: model.media, initialInputs: [input],
+                                          initialTool: .imageCompressor, workspace: peer)
+            .defaultAppStorage(defaults)
+        let peerWindow = NSWindow(contentViewController: NSHostingController(rootView: peerView))
+        peerWindow.alphaValue = 0
+        peerWindow.ignoresMouseEvents = true
+        peerWindow.orderFrontRegardless()
+        advance(0.1)
         for index in [3, 2, 1, 0, 2, 3] {
             guard let picker = host.panel.contentView.flatMap({ picker(in: $0) }) else {
                 failures.append("media picker was not mounted")
@@ -158,6 +172,24 @@ enum NotchMediaPresentationProbe {
             if abs(host.visibleFrame.height - target) > 1 { failures.append("tool \(index) did not settle") }
             print("MEDIA MOTION tool=\(index) from=\(Int(from)) to=\(Int(target)) intermediate=\(intermediate.count) trace=\(model.trace.joined(separator: ","))")
         }
+        if peer.tool != .imageCompressor || peer.inputURLs != [input] || peer.outputURL == nil {
+            failures.append("the other panel lost its image when the island changed tools")
+        }
+        if let control = peerWindow.contentView.flatMap({ picker(in: $0) }) {
+            for tool in [MediaTool.textExtractor, .videoCompressor] {
+                control.selectedSegment = MediaTool.allCases.firstIndex(of: tool)!
+                _ = control.sendAction(control.action, to: control.target)
+                advance(0.1)
+                let keepsImage = tool == .textExtractor
+                if peer.tool != tool || peer.inputURLs != (keepsImage ? [input] : []) ||
+                    (peer.outputURL != nil) != keepsImage {
+                    failures.append("wrong input or output after switching to \(tool)")
+                }
+            }
+        } else { failures.append("second panel's tool picker unavailable") }
+        if (try? Data(contentsOf: input)) != jpg { failures.append("tool switch changed the source image") }
+        peerWindow.close()
+        try? FileManager.default.removeItem(at: input)
         NotificationCenter.default.removeObserver(observer)
         host.close()
         defaults.removePersistentDomain(forName: domain)

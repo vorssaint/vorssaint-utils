@@ -199,7 +199,7 @@ struct NotchFilesView: View {
             if AppFeature.mediaTools.isAvailable {
                 NotchIconButton(symbol: "wand.and.stars", title: l10n.s.mediaName) {
                     actionInputs = shelf.fileURLsForActions()
-                    supportedTools = MediaTool.allCases.filter { NotchFileToolsSupport.accepts(actionInputs, for: $0) }
+                    supportedTools = MediaTool.allCases.filter { $0.acceptsInputs(actionInputs) }
                     showingActions = !actionInputs.isEmpty
                 }
                 .disabled(!shelf.hasFilesForActions || !archives.canAcceptMediaDrop)
