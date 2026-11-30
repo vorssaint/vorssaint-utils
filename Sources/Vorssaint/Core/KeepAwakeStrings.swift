@@ -47,6 +47,11 @@ struct KeepAwakeDisplaySleepStrings {
     let allowDisplaySleepCaption: String
 }
 
+struct KeepAwakeLidLockStrings {
+    let lockOnLidClose: String
+    let lockOnLidCloseCaption: String
+}
+
 extension FeatureStrings {
     static func keepAwakeAutomation(_ language: AppLanguage) -> KeepAwakeAutomationStrings {
         switch language {
@@ -69,6 +74,26 @@ extension FeatureStrings {
     }
 
     static func keepAwakeDisplaySleep(_ language: AppLanguage) -> KeepAwakeDisplaySleepStrings {
+        switch language {
+        case .enUS: return .enUS
+        case .ptBR: return .ptBR
+        case .tr: return .tr
+        case .ru: return .ru
+        case .es: return .es
+        case .sk: return .sk
+        case .de: return .de
+        case .fr: return .fr
+        case .it: return .it
+        case .ja: return .ja
+        case .ko: return .ko
+        case .zhHans: return .zhHans
+        case .zhTW: return .zhTW
+        case .zhHK: return .zhHK
+        case .uk: return .uk
+        }
+    }
+
+    static func keepAwakeLidLock(_ language: AppLanguage) -> KeepAwakeLidLockStrings {
         switch language {
         case .enUS: return .enUS
         case .ptBR: return .ptBR
@@ -162,6 +187,83 @@ extension KeepAwakeDisplaySleepStrings {
     static let uk = KeepAwakeDisplaySleepStrings(
         allowDisplaySleep: "Дозволити дисплею засинати",
         allowDisplaySleepCaption: "Не дає Mac заснути, поки дисплей слідує своєму звичайному таймеру сну."
+    )
+}
+
+extension KeepAwakeLidLockStrings {
+    static let enUS = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Lock the Mac when the lid closes",
+        lockOnLidCloseCaption: "Locks the screen when the lid is shut with no external display connected. With “Pause while the Mac is locked” on, the Mac then goes to sleep."
+    )
+
+    static let ptBR = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Bloquear o Mac ao fechar a tampa",
+        lockOnLidCloseCaption: "Bloqueia a tela quando a tampa está fechada sem um monitor externo conectado. Com “Pausar enquanto o Mac estiver bloqueado” ativado, o Mac depois entra em repouso."
+    )
+
+    static let tr = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Kapak kapanınca Mac’i kilitle",
+        lockOnLidCloseCaption: "Kapak kapalıyken harici ekran bağlı değilse ekranı kilitler. “Mac kilitliyken duraklat” açıksa Mac ardından uykuya geçer."
+    )
+
+    static let ru = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Блокировать Mac при закрытии крышки",
+        lockOnLidCloseCaption: "Блокирует экран, когда крышка закрыта, а внешний дисплей не подключён. Если включено «Приостанавливать, пока Mac заблокирован», после этого Mac засыпает."
+    )
+
+    static let es = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Bloquear el Mac al cerrar la tapa",
+        lockOnLidCloseCaption: "Bloquea la pantalla cuando la tapa está cerrada sin una pantalla externa conectada. Con “Pausar mientras el Mac esté bloqueado” activado, el Mac entra después en reposo."
+    )
+
+    static let sk = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Uzamknúť Mac pri zatvorení veka",
+        lockOnLidCloseCaption: "Uzamkne obrazovku, keď je veko zatvorené a nie je pripojený žiadny externý displej. Keď je zapnuté „Pozastaviť, keď je Mac uzamknutý“, Mac potom zaspí."
+    )
+
+    static let de = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Mac beim Zuklappen sperren",
+        lockOnLidCloseCaption: "Sperrt den Bildschirm, wenn der Deckel ohne angeschlossenes externes Display geschlossen ist. Ist „Pausieren, solange der Mac gesperrt ist“ aktiv, geht der Mac danach in den Ruhezustand."
+    )
+
+    static let fr = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Verrouiller le Mac à la fermeture du couvercle",
+        lockOnLidCloseCaption: "Verrouille l’écran lorsque le couvercle est fermé sans écran externe connecté. Avec «\u{00A0}Suspendre lorsque le Mac est verrouillé\u{00A0}» activé, le Mac se met ensuite en veille."
+    )
+
+    static let it = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Blocca il Mac alla chiusura del coperchio",
+        lockOnLidCloseCaption: "Blocca lo schermo quando il coperchio è chiuso senza uno schermo esterno collegato. Con “Metti in pausa quando il Mac è bloccato” attivo, il Mac poi va in stop."
+    )
+
+    static let ja = KeepAwakeLidLockStrings(
+        lockOnLidClose: "ふたを閉じたらMacをロック",
+        lockOnLidCloseCaption: "外部ディスプレイが接続されていない状態でふたが閉じていると、画面をロックします。「Macのロック中は一時停止」がオンのときは、その後Macがスリープします。"
+    )
+
+    static let ko = KeepAwakeLidLockStrings(
+        lockOnLidClose: "덮개를 닫으면 Mac 잠그기",
+        lockOnLidCloseCaption: "외부 디스플레이가 연결되지 않은 상태에서 덮개가 닫혀 있으면 화면을 잠급니다. “Mac이 잠겨 있는 동안 일시 정지”가 켜져 있으면 이후 Mac이 잠자기에 들어갑니다."
+    )
+
+    static let zhHans = KeepAwakeLidLockStrings(
+        lockOnLidClose: "合盖时锁定 Mac",
+        lockOnLidCloseCaption: "合盖且未连接外接显示器时锁定屏幕。开启“Mac 锁定时暂停”后，Mac 随后会进入睡眠。"
+    )
+
+    static let zhTW = KeepAwakeLidLockStrings(
+        lockOnLidClose: "闔上螢幕時鎖定 Mac",
+        lockOnLidCloseCaption: "闔上螢幕且未連接外接顯示器時鎖定螢幕。開啟「Mac 鎖定時暫停」後，Mac 隨後會進入睡眠。"
+    )
+
+    static let zhHK = KeepAwakeLidLockStrings(
+        lockOnLidClose: "合上機蓋時鎖定 Mac",
+        lockOnLidCloseCaption: "合上機蓋且未連接外置顯示器時鎖定螢幕。開啟「Mac 鎖定時暫停」後，Mac 隨後會進入睡眠。"
+    )
+
+    static let uk = KeepAwakeLidLockStrings(
+        lockOnLidClose: "Блокувати Mac після закриття кришки",
+        lockOnLidCloseCaption: "Блокує екран, коли кришку закрито, а зовнішній дисплей не підключено. Якщо ввімкнено «Призупиняти, коли Mac заблоковано», Mac потім засинає."
     )
 }
 

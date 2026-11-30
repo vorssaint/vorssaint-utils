@@ -156,6 +156,10 @@ enum PreferencesFeatureTests {
                "pausing Keep Awake on screen lock is opt-in")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.keepAwakePauseWhenLocked),
                "the Keep Awake screen-lock preference follows settings backups")
+        suite.expect(registeredDefaults[DefaultsKey.lockScreenOnLidClose] as? Bool == false,
+               "locking the Mac when the lid closes is opt-in")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.lockScreenOnLidClose),
+               "the closed-lid lock preference follows settings backups")
         suite.expect(registeredDefaults[DefaultsKey.hotkeyEnabled] as? Bool == true,
                "global hotkey is on for clean installs")
         suite.expect(registeredDefaults[DefaultsKey.keepAwakeShortcut] as? String == "control+option+command:40",
