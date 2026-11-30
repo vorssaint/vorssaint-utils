@@ -1677,6 +1677,17 @@ enum CommandBarFeatureTests {
                         && plainRow?.plainAnswer != nil
                         && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.plainAnswer == nil,
                      "a number answer row offers ⌥Return's plain copy and a conversion row does not")
+        suite.expect(plainRow?.subtitle == englishBar.copyHint + " · " + englishBar.copyPlainHint,
+                     "a grouped answer names ⌥Return in its hint")
+        let ungroupedRow = CopyAnswerHost.answerEntry(for: "2+2", bar: englishBar)
+        suite.expect(ungroupedRow?.plainAnswer == nil && ungroupedRow?.subtitle == englishBar.copyHint
+                        && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.subtitle == englishBar.copyHint,
+                     "an answer ⌥Return would copy unchanged keeps the Return-only hint")
+        for language in AppLanguage.allCases {
+            let bar = FeatureStrings.commandBar(language)
+            suite.expect(bar.copyPlainHint.hasPrefix("⌥") && bar.copyPlainHint.count > 8,
+                         "the \(language) answer hint names ⌥Return")
+        }
         suite.expect(CopyAnswerHost.answerEntry(for: "5ft 11in cm", bar: englishBar) == nil
                       && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.id == "math.result",
                      "an attached inch mark cannot replace the connector and standalone inches still convert")

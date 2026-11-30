@@ -1741,14 +1741,16 @@ enum CommandBarCatalog {
             if expression.hasSuffix("=") { expression.removeLast() }
             let completed = result.closingBrackets.isEmpty ? ""
                 : expression.trimmingCharacters(in: .whitespaces) + result.closingBrackets + " · "
+            // ⌥Return is offered, and named in the hint, only when it copies something else.
+            let plain = result.plain == result.formatted ? nil : result.plain
             return CommandBarEntry(
                 id: "math.result",
                 title: result.formatted,
-                subtitle: completed + bar.copyHint,
+                subtitle: completed + bar.copyHint + (plain == nil ? "" : " · " + bar.copyPlainHint),
                 icon: .symbol("equal.square"),
                 isAnswer: true,
                 reusableExpression: result.reusableExpression,
-                plainAnswer: result.plain,
+                plainAnswer: plain,
                 countsUsage: false,
                 run: { _ in copyAnswer(result.formatted) })
         }
