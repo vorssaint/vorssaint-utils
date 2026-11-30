@@ -1305,19 +1305,24 @@ struct NotchMascotActivityVisit: ViewModifier {
         content
             .opacity(stepsAside ? 0 : 1)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: stepsAside)
-            .overlay(alignment: .top) {
+            .mask(alignment: .top) {
                 // Handed back with the strip, halfway home, so what it covered
                 // returns as it goes behind the camera. Laid out on the
                 // companion's own track, which stays on the camera however far
-                // a strip reaches to one side.
-                if ownWing, service.mascotStepsAside, let track, let hidden {
-                    Color.black
-                        .frame(width: rightWing ? track.width - hidden.upperBound : max(0, hidden.lowerBound - clearance),
-                               height: track.height)
-                        .offset(x: rightWing ? hidden.upperBound : clearance)
-                        .frame(width: track.width, alignment: .leading)
-                        .transition(.opacity)
+                // a strip reaches to one side. Cut out rather than painted, so
+                // a clear island shows nothing there either.
+                Rectangle().overlay(alignment: .top) {
+                    if ownWing, service.mascotStepsAside, let track, let hidden {
+                        Color.black
+                            .frame(width: rightWing ? track.width - hidden.upperBound : max(0, hidden.lowerBound - clearance),
+                                   height: track.height)
+                            .offset(x: rightWing ? hidden.upperBound : clearance)
+                            .frame(width: track.width, alignment: .leading)
+                            .blendMode(.destinationOut)
+                            .transition(.opacity)
+                    }
                 }
+                .compositingGroup()
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: ownWing && service.mascotStepsAside)
             .overlay(alignment: .top) {

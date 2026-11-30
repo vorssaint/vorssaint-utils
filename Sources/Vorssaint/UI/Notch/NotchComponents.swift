@@ -59,15 +59,16 @@ struct NotchLiveEqualizerBars: View {
 struct NotchMeter: View {
     let value: Double
     var height: CGFloat = 5
-    var tint: Color = .white
+    var tint: Color?
+    @Environment(\.notchInk) private var ink
 
     var body: some View {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule(style: .continuous).fill(.white.opacity(0.14))
+                Capsule(style: .continuous).fill(ink.opacity(0.14))
                 Capsule(style: .continuous)
-                    .fill(tint.opacity(0.9))
+                    .fill((tint ?? ink).opacity(0.9))
                     .frame(width: max(fraction > 0 ? height : 0, proxy.size.width * fraction))
             }
         }
@@ -991,9 +992,11 @@ struct NotchClearRestLegibility: ViewModifier {
     @ObservedObject private var look = NotchMenuBarLook.shared
 
     func body(content: Content) -> some View {
-        let ink = active && look.isLight(screen) ? Color.black : Color.white
+        let light = active && look.isLight(screen)
+        let ink = light ? Color.black : Color.white
         content
             .environment(\.notchInk, ink)
+            .environment(\.colorScheme, light ? .light : .dark)
             .foregroundStyle(ink)
     }
 }

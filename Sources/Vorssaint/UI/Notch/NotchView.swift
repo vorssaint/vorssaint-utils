@@ -630,14 +630,14 @@ private struct NotchFanControlView: View {
 enum NotchRestingBattery {
     /// Both halves of the charge turn amber, then red, together as it runs low.
     static func tint(for power: PowerReading, tint: Bool, threshold: Int,
-                     early: Bool, earlyThreshold: Int) -> Color {
+                     early: Bool, earlyThreshold: Int, ink: Color) -> Color {
         switch NotchSupport.batteryWarning(percent: power.chargePercent,
                                            externalConnected: power.externalConnected,
                                            tint: tint, threshold: threshold,
                                            early: early, earlyThreshold: earlyThreshold) {
         case .low: return .red
         case .early: return .orange
-        case .none: return .white.opacity(0.9)
+        case .none: return ink.opacity(0.9)
         }
     }
 
@@ -663,12 +663,13 @@ struct NotchRestingStrip: View {
     @AppStorage(DefaultsKey.notchLowBatteryEarly) private var earlyBatteryWarning = false
     @AppStorage(DefaultsKey.notchLowBatteryEarlyThreshold) private var earlyBatteryThreshold = NotchSupport.defaultEarlyBatteryThreshold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchInk) private var ink
 
     private var geometry: NotchGeometry { displayGeometry ?? service.geometry }
 
     private var batteryTint: Color {
         NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint, threshold: lowBatteryThreshold,
-                                 early: earlyBatteryWarning, earlyThreshold: earlyBatteryThreshold)
+                                 early: earlyBatteryWarning, earlyThreshold: earlyBatteryThreshold, ink: ink)
     }
 
     private var batterySymbol: String { NotchRestingBattery.symbol(for: service.power) }
@@ -722,7 +723,7 @@ struct NotchRestingStrip: View {
                         case .music:
                             if music.playback?.isPlaying == true {
                                 NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 11,
-                                                       tint: music.artworkTint?.color ?? .white)
+                                                       tint: music.artworkTint?.color ?? ink)
                             }
                         case .battery:
                             if let percent = service.power.chargePercent {

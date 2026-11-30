@@ -217,7 +217,7 @@ struct NotchCapsuleRestingView: View {
                     let symbol = NotchRestingBattery.symbol(for: service.power)
                     let tint = NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint,
                                                         threshold: lowBatteryThreshold, early: earlyBatteryWarning,
-                                                        earlyThreshold: earlyBatteryThreshold)
+                                                        earlyThreshold: earlyBatteryThreshold, ink: ink)
                     Image(systemName: symbol).font(.system(size: CapsuleLayout.symbolSize))
                         .capsuleCentred(symbol, weight: .regular)
                         .foregroundStyle(tint)

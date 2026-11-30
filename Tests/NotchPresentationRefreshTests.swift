@@ -4,6 +4,7 @@
 import AppKit
 import Foundation
 import Combine
+import SwiftUI
 
 /// The production refresh runs against a window double, without showing UI or
 /// starting the island's hardware consumers. Mode changes model AppStorage:
@@ -140,6 +141,7 @@ enum NotchPresentationRefreshContract {
             outlineColor = color
         }
         func setClearAtRest(_ clear: Bool) {}
+        func whenSettled(_ action: @escaping () -> Void) { action() }
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
                      revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {
@@ -165,6 +167,7 @@ enum NotchPresentationRefreshContract {
         func compactCompanions(of primary: NotchCompactActivity) -> [NotchCompactActivity] { [] }
         var showsCompactActivityPicker = false
         var restsClear = false
+        var wantsClearRest = false
         var hiddenInFullscreen = false
         var revealingFromAppFullscreen = false
         /// Hidden until hover and set to show activity, as Settings has it.

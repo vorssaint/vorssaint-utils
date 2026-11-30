@@ -1523,7 +1523,15 @@ private final class NotchCanvas: NSView {
     func setClearAtRest(_ clear: Bool) {
         guard backdropPresentation.clearAtRest != clear else { return }
         backdropPresentation.clearAtRest = clear
+        let black = layer?.backgroundColor
         updateCanvasBlack()
+        // The closed island's black is this fill, so it fades with the backdrop.
+        guard clear, let black, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CABasicAnimation(keyPath: "backgroundColor")
+        fade.fromValue = black
+        fade.duration = NotchClearRest.fade
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer?.add(fade, forKey: "notch.clearFade")
     }
 
     /// The island's black is also the canvas's own fill, not only the
