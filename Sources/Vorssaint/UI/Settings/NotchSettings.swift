@@ -55,6 +55,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchHiddenModules) private var hidden = ""
     @AppStorage(DefaultsKey.notchModuleOrder) private var order = ""
     @AppStorage(DefaultsKey.notchVolume) private var volume = true
+    @AppStorage(DefaultsKey.notchSoundOutput) private var soundOutput = true
     @AppStorage(DefaultsKey.notchInputSource) private var inputSource = true
     @AppStorage(DefaultsKey.notchMicrophone) private var microphone = true
     @AppStorage(DefaultsKey.notchBrightness) private var brightness = true
@@ -128,8 +129,8 @@ struct NotchSettings: View {
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
          String(hoverInFullscreen), String(coversMenus),
-         display, silhouette, String(hover), hidden, order, String(volume), String(inputSource),
-         String(brightness), String(keyboardLight),
+         display, silhouette, String(hover), hidden, order, String(volume), String(soundOutput),
+         String(inputSource), String(brightness), String(keyboardLight),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
          String(returnHome), homeModule, String(opensActivity), String(scratchpad),
@@ -575,6 +576,7 @@ struct NotchSettings: View {
             }
             SettingsCard(title: editor.feedback) {
                 let volumeAvailable = AppFeature.mixer.isAvailable
+                let soundOutputAvailable = AppFeature.soundOutputSwitcher.isAvailable
                 let brightnessAvailable = AppFeature.brightness.isAvailable && brightnessControlEnabled
                 let keyboardLightAvailable = AppFeature.brightness.isAvailable && BrightnessService.keyboardLightIsSupported
                 let microphoneAvailable = AppFeature.micMute.isAvailable
@@ -587,13 +589,17 @@ struct NotchSettings: View {
                     && NotchSupport.modules().contains(.clipboard)
                 let capturesAvailable = AppFeature.screenshot.isAvailable && NotchSupport.modules().contains(.captures)
                 let musicAvailable = NotchSupport.modules().contains(.music)
-                let reserves = ![volumeAvailable, brightnessAvailable, keyboardLightAvailable, microphoneAvailable,
-                                 batteryAvailable || !hasBattery, accessoriesAvailable, clipboardAvailable, capturesAvailable,
-                                 musicAvailable].allSatisfy { $0 }
+                let reserves = ![volumeAvailable, soundOutputAvailable, brightnessAvailable, keyboardLightAvailable,
+                                 microphoneAvailable, batteryAvailable || !hasBattery, accessoriesAvailable,
+                                 clipboardAvailable, capturesAvailable, musicAvailable].allSatisfy { $0 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 116), spacing: 10)], spacing: 10) {
                     toggleCard(text.volume, symbol: "speaker.wave.2", value: $volume, available: volumeAvailable,
                                reason: AppFeature.mixer.enableReason(l10n), reservesReason: reserves,
                                unavailableAction: { AppFeature.mixer.showInFeatures() })
+                    toggleCard(l10n.s.mixerSystemOutputTitle, symbol: AppFeature.soundOutputSwitcher.symbolName,
+                               value: $soundOutput, available: soundOutputAvailable,
+                               reason: AppFeature.soundOutputSwitcher.enableReason(l10n), reservesReason: reserves,
+                               unavailableAction: { AppFeature.soundOutputSwitcher.showInFeatures() })
                     toggleCard(text.brightness, symbol: "sun.max", value: $brightness, available: brightnessAvailable,
                                reason: AppFeature.brightness.isAvailable ? editor.enableSetting(FeatureStrings.brightness(l10n.language).enable) : AppFeature.brightness.enableReason(l10n),
                                reservesReason: reserves,

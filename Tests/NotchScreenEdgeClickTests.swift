@@ -83,6 +83,8 @@ enum NotchScreenEdgeClickTests {
         var compactActivity: NotchCompactActivity?
         var openings = 0, countdownOpenings = 0
         var opened: NotchModule?
+        var openedSettings: FeatureSettingsDestination?
+        func openSettings(at destination: FeatureSettingsDestination) { openedSettings = destination }
         func openCountdownEvent() { countdownOpenings += 1; expanded = true }
         func settleNotificationHover() {}
         func dismissNotice() { notice = nil; departingNotice = nil; noticeExpanded = false }
@@ -233,6 +235,38 @@ enum NotchScreenEdgeClickTests {
             suite.expect(service.notice == nil, "a \(shown.event) notice that opened its page does not return after closing")
             suite.expect(service.screenEdgeClickMonitors.isEmpty, "opening from a notice removes the edge monitors")
         }
+        let names = ["Speakers", "Wireless Studio Headphones"]
+        let speakers = NotchNotice(event: .soundOutput, title: "Output", detail: names[0],
+                                   symbol: "speaker", outputNames: names)
+        let headphones = NotchNotice(event: .soundOutput, title: "Output", detail: names[1],
+                                     symbol: "headphones", outputNames: names)
+        suite.expect(speakers.preferredWings == headphones.preferredWings,
+                     "different output names use the same notched wings from the first press")
+        let outputCapsule = Service()
+        outputCapsule.geometry = NotchGeometry(screen: outputCapsule.geometry.screen, safeAreaTop: 0, cameraWidth: 0,
+                                               silhouette: .capsule)
+        suite.expect(outputCapsule.capsuleNoticeSurface(speakers) == outputCapsule.capsuleNoticeSurface(headphones),
+                     "different output names keep the capsule the same width")
+        suite.expect(speakers.stripIdentity == headphones.stripIdentity
+                     && speakers.clickTarget != headphones.clickTarget && speakers.stripIdentity != volume.stripIdentity,
+                     "the output strip keeps its view identity while retaining device-specific click targets")
+        let replacedOutput = Service()
+        replacedOutput.notice = headphones
+        replacedOutput.activateNotice(speakers)
+        suite.expect(replacedOutput.notice == headphones && replacedOutput.openings == 0,
+                     "an old output click cannot open or clear the current banner")
+
+        let soundOutputSettings = AppFeature.soundOutputSwitcher.settingsDestination
+        for (title, detail) in [("Output", "Output unavailable"), ("Already selected", "Speakers")] {
+            let service = Service()
+            let notice = NotchNotice(event: .soundOutput, title: title, detail: detail,
+                                     symbol: "speaker", settingsDestination: soundOutputSettings)
+            service.notice = notice
+            service.activateNotice(notice)
+            suite.expect(service.openedSettings == soundOutputSettings && service.notice == nil,
+                         "an audio output banner with setup guidance opens switcher settings and dismisses the notice")
+        }
+
         let native = Service()
         native.notice = track
         native.syncScreenEdgeClicks()

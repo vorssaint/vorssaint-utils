@@ -166,8 +166,9 @@ final class AppVolumeMixer: ObservableObject {
     /// Running-state listeners per live process object, kept so every
     /// registration can be removed when the process disappears.
     private var runningListeners: [AudioObjectID: Set<AudioObjectPropertySelector>] = [:]
-    /// The default in the last accepted snapshot, even when subscriptions failed.
-    private var outputControlDeviceID: AudioObjectID?
+    /// The device supplying the volume and mute readings. Cleared while a
+    /// newly selected default is waiting for its first HAL snapshot.
+    @Published private(set) var outputControlDeviceID: AudioObjectID?
     private var outputControlListenerAddresses: [AudioObjectPropertyAddress] = []
     private var outputControlListenerDevice: AudioObjectID? {
         outputControlListenerAddresses.isEmpty ? nil : outputControlDeviceID
@@ -1372,6 +1373,23 @@ final class AppVolumeMixer: ObservableObject {
             }
         }
         return setUniversalOutputDeviceUID(nextUID)
+    }
+
+    /// The control device comes from an accepted HAL snapshot. The requested
+    /// UID is published earlier so a second shortcut can already advance.
+    func confirmSoundOutput(_ uid: String, within timeout: DispatchQueue.SchedulerTimeType.Stride = .seconds(2))
+        -> AnyPublisher<MixerOutputDevice?, Never> {
+        $outputControlDeviceID
+            .receive(on: DispatchQueue.main)
+            .compactMap { [weak self] deviceID -> MixerOutputDevice? in
+                guard let self, let deviceID, deviceID == self.outputControlDeviceID else { return nil }
+                return self.outputDevices.first { $0.uid == uid && $0.audioObjectID == deviceID }
+            }
+            .first()
+            .timeout(timeout, scheduler: DispatchQueue.main)
+            .map(Optional.some)
+            .replaceEmpty(with: nil)
+            .eraseToAnyPublisher()
     }
 
     func toggleMute(_ app: MixerApp) {

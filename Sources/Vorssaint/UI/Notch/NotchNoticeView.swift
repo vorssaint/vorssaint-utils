@@ -98,6 +98,7 @@ struct NotchNoticeView: View {
                         Image(systemName: notice.symbol)
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(tint)
+                            .modifier(NotchOutputNoticeChange(event: notice.event, value: notice.symbol))
                     }
                 }
                 .frame(width: 18)
@@ -107,7 +108,8 @@ struct NotchNoticeView: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .truncationMode(notice.event == .track ? .tail : .middle)
-                    .contentTransition(.numericText())
+                    .modifier(NotchOutputNoticeChange(event: notice.event, value: notice.title,
+                                                      fallback: .numericText()))
             }
             // A level's mark keeps its place while a shorter reading leaves
             // room it holds for the widest.
@@ -136,7 +138,29 @@ struct NotchNoticeView: View {
                 .foregroundStyle(textTint.opacity(0.8))
                 .lineLimit(1)
                 .truncationMode(notice.event == .accessory ? .middle : .tail)
+                .modifier(NotchOutputNoticeChange(event: notice.event, value: notice.detail))
                 .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
+/// Fade the changed field over the same interval as the volume reading.
+struct NotchOutputNoticeChange: ViewModifier {
+    let event: NotchEvent
+    let value: String
+    var fallback: ContentTransition? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if event == .soundOutput && !reduceMotion {
+            content
+                .contentTransition(.opacity)
+                .animation(.easeOut(duration: 0.14), value: value)
+                .transaction { $0.disablesAnimations = false }
+        } else if let fallback {
+            content.contentTransition(fallback)
+        } else {
+            content
         }
     }
 }

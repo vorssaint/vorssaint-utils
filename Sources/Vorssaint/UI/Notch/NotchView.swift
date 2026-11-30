@@ -163,7 +163,7 @@ struct NotchView: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { service.activateNotice(notice) }
                 .accessibilityHint(text.open)
-                .id(notice.clickTarget)
+                .id(notice.stripIdentity)
                 .transition(.opacity)
             }
         } else if service.peeking {

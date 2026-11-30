@@ -1300,11 +1300,10 @@ def main():
           + declaration("Sources/Vorssaint/Services/Notch/NotchAudioLevelService.swift",
                         "private final class NotchAudioRing {").replace("private final class", "final class", 1)
           + "}\n")
-    write("SoundOutputSwitch.swift", "import Foundation\n"
-          + "extension SoundOutputSwitchContract {\nfinal class Mixer {\n"
-          + "var outputDevices: [Device] = []\nvar currentOutputDeviceUID: String?\nvar switchedTo: [String] = []\n"
-          + "func setUniversalOutputDeviceUID(_ uid: String) -> Bool { switchedTo.append(uid); return true }\n"
-          + declaration(mixer, "    func switchToNextSoundOutput(") + "}\n}\n")
+    write("SoundOutputSwitch.swift", "import Combine\nimport CoreAudio\nimport Foundation\n"
+          + "extension SoundOutputSwitchContract.Mixer {\n"
+          + declaration(mixer, "    func switchToNextSoundOutput(")
+          + declaration(mixer, "    func confirmSoundOutput(") + "}\n")
     write("MixerOutputAdjustment.swift", "import AudioToolbox\nimport Combine\nimport CoreAudio\nimport Foundation\n"
           + "extension MixerOutputAdjustmentContract {\nfinal class Mixer {\n"
           + declaration(mixer, "    enum OutputKeyResult:")
@@ -1690,7 +1689,8 @@ def main():
               "    private func bindVolumeEvents(", "    private func volumeChanged(",
               "    func noteNativeVolumeKey(", "    private func confirmsNativeVolumeKey(",
               "    func noteOwnLevelAdjustment(", "    private func ownsLevelAdjustment(",
-              "    func showBrightness(", "    func showKeyboardLight("])
+              "    func showBrightness(", "    func showKeyboardLight(",
+              "    private func scheduleSoundOutputAnnouncement("])
           + declaration(notch, "    func showVolume(").replace("    func", "    @discardableResult func", 1)
           + declaration(notch, "    func showCurrentVolume(").replace("    func", "    @discardableResult func", 1)
           + "}\n}\n")

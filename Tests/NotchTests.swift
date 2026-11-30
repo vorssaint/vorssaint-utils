@@ -2163,6 +2163,19 @@ enum NotchTests {
                "disabled notch cannot consume any existing presentation")
         defaults.set(true, forKey: DefaultsKey.notchEnabled)
         suite.expect(NotchSupport.isEnabled(in: defaults), "master switch enables notch")
+        defaults.set(true, forKey: AppFeature.soundOutputSwitcher.availabilityKey)
+        defaults.set(false, forKey: DefaultsKey.notchVolume)
+        suite.expect(NotchSupport.routes(.soundOutput, in: defaults) && !NotchSupport.routes(.volume, in: defaults),
+                     "switcher output feedback is enabled by default independently of the volume notice")
+        defaults.set(false, forKey: DefaultsKey.notchSoundOutput)
+        suite.expect(!NotchSupport.routes(.soundOutput, in: defaults),
+                     "sound output switch feedback can be disabled independently")
+        defaults.removeObject(forKey: DefaultsKey.notchSoundOutput)
+        defaults.set(false, forKey: AppFeature.soundOutputSwitcher.availabilityKey)
+        suite.expect(!NotchSupport.routes(.soundOutput, in: defaults),
+                     "sound output switch feedback requires the switcher feature")
+        defaults.removeObject(forKey: AppFeature.soundOutputSwitcher.availabilityKey)
+        defaults.removeObject(forKey: DefaultsKey.notchVolume)
         suite.expect(NotchSupport.usesHapticFeedback(in: defaults), "the enabled island starts with tactile feedback")
         defaults.set(false, forKey: DefaultsKey.notchHapticFeedback)
         suite.expect(!NotchSupport.usesHapticFeedback(in: defaults), "tactile feedback can still be turned off independently")
@@ -2667,7 +2680,7 @@ enum NotchTests {
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
                                 DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
-                                DefaultsKey.notchMicrophone, DefaultsKey.notchBrightness, DefaultsKey.notchBattery,
+                                DefaultsKey.notchSoundOutput, DefaultsKey.notchMicrophone, DefaultsKey.notchBrightness, DefaultsKey.notchBattery,
                                 DefaultsKey.notchClipboard, DefaultsKey.notchClipboardWindow, DefaultsKey.notchCapture,
                                 DefaultsKey.notchTrackChange, DefaultsKey.notchMusicActivity, DefaultsKey.notchHideInCaptures, DefaultsKey.panelControlNotch,
                                 AppFeature.notch.availabilityKey]
