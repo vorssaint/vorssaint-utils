@@ -80,15 +80,15 @@ final class DiskAnalyzerService: ObservableObject {
         appDelegate()?.openUtilitiesPanel()
     }
 
-    /// Open or close Disk Analyzer inside Utilities. Growing the island is
-    /// gated separately on `NotchService.showingAppPanel`.
+    /// Open or close Disk Analyzer inside Utilities. The island applies
+    /// `islandContentHeight` only while its app panel is showing.
     func setPresentedInUtilities(_ presented: Bool) {
         guard isPresentedInUtilities != presented else {
-            publishIslandContentHeight()
+            syncIslandPresentation()
             return
         }
         isPresentedInUtilities = presented
-        publishIslandContentHeight()
+        syncIslandPresentation()
     }
 
     /// Feature Hub uninstall: stop work, drop the tree, and leave Utilities.
@@ -100,18 +100,34 @@ final class DiskAnalyzerService: ObservableObject {
         }
     }
 
+    /// Keep the preferred island height in sync and ask the notch to adopt it.
+    /// Safe to call from the hosted view's appear path after a scan finishes or
+    /// after the island recreates its Utilities hierarchy.
+    func syncIslandPresentation() {
+        let previous = islandContentHeight
+        publishIslandContentHeight()
+        // publish refreshes when the value changes. When it was already the
+        // tall results height (scan finished before the app panel opened, or
+        // the hosted view was recreated), nudge the silhouette again.
+        if islandContentHeight != nil, islandContentHeight == previous {
+            NotchService.shared.refreshPresentation()
+        }
+    }
+
     private func publishIslandContentHeight() {
-        let notch = NotchService.shared
-        let hostedInIsland = isPresentedInUtilities && notch.expanded && notch.showingAppPanel
+        // Store the tall results height whenever the tool is open with a tree.
+        // NotchService only *applies* it while the app panel is showing Disk
+        // Analyzer, so the menu-bar popover stays its usual size and a late
+        // island open still finds the height ready.
         let next: CGFloat?
-        if hostedInIsland, phase == .ready, root != nil {
+        if isPresentedInUtilities, phase == .ready, root != nil {
             next = DiskAnalyzerSupport.islandResultsContentHeight
         } else {
             next = nil
         }
         guard islandContentHeight != next else { return }
         islandContentHeight = next
-        notch.refreshPresentation()
+        NotchService.shared.refreshPresentation()
     }
 
     var selectedNode: DiskAnalyzerSupport.Node? {
@@ -190,7 +206,7 @@ final class DiskAnalyzerService: ObservableObject {
         trashError = nil
         hadInaccessibleContent = false
         progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: standardized.path)
-        publishIslandContentHeight()
+        syncIslandPresentation()
 
         let token = DiskAnalyzerSupport.ScanCancellation()
         cancellation = token
@@ -221,12 +237,12 @@ final class DiskAnalyzerService: ObservableObject {
                 self.cancellation = nil
                 if token.isCancelled {
                     if self.phase == .scanning { self.phase = .idle }
-                    self.publishIslandContentHeight()
+                    self.syncIslandPresentation()
                     return
                 }
                 guard let result else {
                     self.phase = .failed(FeatureStrings.diskAnalyzer(L10n.shared.language).scanFailed)
-                    self.publishIslandContentHeight()
+                    self.syncIslandPresentation()
                     return
                 }
                 self.progress.bytes = result.node.size
@@ -234,7 +250,7 @@ final class DiskAnalyzerService: ObservableObject {
                 self.zoomPath = result.node.path
                 self.hadInaccessibleContent = result.hadInaccessible
                 self.phase = .ready
-                self.publishIslandContentHeight()
+                self.syncIslandPresentation()
             }
         }
     }
@@ -257,7 +273,7 @@ final class DiskAnalyzerService: ObservableObject {
         hadInaccessibleContent = false
         progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: "")
         phase = .idle
-        publishIslandContentHeight()
+        syncIslandPresentation()
     }
 
     func cancel() {
@@ -265,7 +281,7 @@ final class DiskAnalyzerService: ObservableObject {
         cancellation = nil
         if phase == .scanning {
             phase = root == nil ? .idle : .ready
-            publishIslandContentHeight()
+            syncIslandPresentation()
         }
     }
 
@@ -355,7 +371,7 @@ final class DiskAnalyzerService: ObservableObject {
             selectedPath = nil
             phase = .idle
         }
-        publishIslandContentHeight()
+        syncIslandPresentation()
         return true
     }
 
@@ -370,6 +386,6 @@ final class DiskAnalyzerService: ObservableObject {
         hadInaccessibleContent = false
         progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: "")
         phase = .idle
-        publishIslandContentHeight()
+        syncIslandPresentation()
     }
 }

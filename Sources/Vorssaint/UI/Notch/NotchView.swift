@@ -10,6 +10,9 @@ struct NotchView: View {
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var updates = UpdateService.shared
+    /// Island height follows Disk Analyzer results; observing keeps the
+    /// silhouette in sync when the scan finishes without another NotchService publish.
+    @ObservedObject private var diskAnalyzer = DiskAnalyzerService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,6 +52,9 @@ struct NotchView: View {
             // draws nothing, so it does not hold a click in this window at the
             // window server; the fill above does.
             .onTapGesture { }
+            .onChange(of: diskAnalyzer.islandContentHeight) {
+                DispatchQueue.main.async { service.refreshPresentation() }
+            }
             .onChange(of: reduceTransparency) {
                 DispatchQueue.main.async { service.refreshPresentation(animated: false) }
             }

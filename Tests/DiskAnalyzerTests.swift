@@ -46,6 +46,9 @@ enum DiskAnalyzerTests {
                                            panelContentHeight: DiskAnalyzerSupport.islandResultsContentHeight)
                         == geometry.expandedSize(module: .music),
                      "a Disk Analyzer results height does not enlarge unrelated island pages")
+        suite.expect(DiskAnalyzerSupport.islandResultsContentHeight
+                        > NotchLayout.spaciousContentHeight * 2,
+                     "results height is well above the default Utilities page so the map is readable")
     }
 
     private static func treemapOmitsZeroSize(_ suite: TestSuite) {

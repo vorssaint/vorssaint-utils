@@ -31,6 +31,13 @@ struct PanelDiskAnalyzerView: View {
                alignment: .top)
         .onAppear {
             PanelInteractionState.shared.viewKeepsPopoverOpen = true
+            // Scan completion can land before this host exists, and island
+            // growth recreates it — re-assert the tall results silhouette.
+            if inNotch { service.syncIslandPresentation() }
+        }
+        .onChange(of: showsResults) { _, ready in
+            guard inNotch, ready else { return }
+            service.syncIslandPresentation()
         }
         .onDisappear {
             // Island growth recreates this view; only tear down when Utilities

@@ -850,7 +850,9 @@ final class NotchService: ObservableObject {
                             && NotchFileToolsService.shared.mediaPresented ? NotchFileToolsService.shared.mediaContentHeight : nil,
                         toolCount: launcher.isEditing || launcher.activeUtility != nil ? nil : launcher.visibleItems.count,
                         capturePreviewHeight: captureContent == nil ? nil : captureContentHeight,
-                        panelContentHeight: showingAppPanel ? DiskAnalyzerService.shared.islandContentHeight : nil)
+                        panelContentHeight: showingAppPanel
+                            && DiskAnalyzerService.shared.isPresentedInUtilities
+                            ? DiskAnalyzerService.shared.islandContentHeight : nil)
     }
 
     /// The open island as Settings previews a section: at rest, with no
