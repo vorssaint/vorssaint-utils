@@ -39,24 +39,35 @@ enum DragSelectionWheelTests {
         }
     }
 
-    /// Posts one event per tick while a tracking loop runs.
+    /// Posts one event per tick while a tracking loop runs, and notes the
+    /// state the loop reached just before the release goes out.
     private final class Feeder: NSObject {
         var events: [NSEvent]
-        init(events: [NSEvent]) { self.events = events }
+        let beforeRelease: () -> Void
+        init(events: [NSEvent], beforeRelease: @escaping () -> Void) {
+            self.events = events
+            self.beforeRelease = beforeRelease
+        }
         @objc func post(_ timer: Timer) {
             guard !events.isEmpty else { timer.invalidate(); return }
+            if events.count == 1 { beforeRelease() }
             NSApp.postEvent(events.removeFirst(), atStart: false)
         }
     }
 
-    private struct Drag {
+    /// How far a drag scrolled while the button was still down, and what it
+    /// selected once released.
+    private struct Drag: CustomStringConvertible {
         var scrolled: CGFloat = 0
         var selected = 0
         var resizeDrags = 0
         var wheelsDuringPress = 0
+        var description: String {
+            "scrolled \(scrolled) before release, selected \(selected), resize drags \(resizeDrags), wheels \(wheelsDuringPress)"
+        }
     }
 
-    private static let textPress = NSPoint(x: 100, y: 150)
+    private static let textPress = NSPoint(x: 10, y: 200)
     private static let sliderPress = NSPoint(x: 300, y: 280)
     private static let resizePress = NSPoint(x: 200, y: 10)
 
@@ -66,15 +77,21 @@ enum DragSelectionWheelTests {
             let previousPolicy = NSApp.activationPolicy()
             NSApp.setActivationPolicy(.prohibited)
             defer { NSApp.setActivationPolicy(previousPolicy) }
-            let routed = drag(from: textPress, routesWheel: true)
-            let stock = drag(from: textPress, routesWheel: false)
-            suite.expect(routed.scrolled > 0 && routed.selected > stock.selected,
-                         "the wheel scrolls the text while it is being selected, and the selection follows")
-            suite.expect(stock.scrolled == 0,
-                         "without routing, AppKit's selection loop leaves the wheel waiting for the release")
+            // The checks below mean nothing unless this drag selects text here.
+            let plain = drag(from: textPress, routesWheel: true, wheels: 0)
+            let selects = plain.selected > 0 && plain.scrolled == 0
+            suite.expect(selects, "the fixture's drag selects text without scrolling (\(plain))")
+            if selects {
+                let routed = drag(from: textPress, routesWheel: true)
+                suite.expect(routed.scrolled > 0 && routed.selected > plain.selected,
+                             "the wheel scrolls the text while it is being selected, and the selection follows (\(routed))")
+                let stock = drag(from: textPress, routesWheel: false)
+                suite.expect(stock.selected == plain.selected && stock.scrolled == 0,
+                             "without routing, AppKit's selection loop leaves the wheel waiting for the release (\(stock))")
+            }
             let resize = drag(from: resizePress, routesWheel: true)
             suite.expect(resize.resizeDrags > 0 && resize.wheelsDuringPress == 0 && resize.scrolled == 0,
-                         "a resize drag keeps the wheel waiting for the release")
+                         "a resize drag keeps the wheel waiting for the release (\(resize))")
             pressRequests(suite)
             passThrough(suite)
         }
@@ -135,9 +152,9 @@ enum DragSelectionWheelTests {
         return (window, scroll, resize)
     }
 
-    /// Presses at `press`, drags to the text, turns the wheel over it three
-    /// times and releases.
-    @MainActor private static func drag(from press: NSPoint, routesWheel: Bool) -> Drag {
+    /// Presses at `press`, drags to the text, turns the wheel over it
+    /// `wheels` times and releases.
+    @MainActor private static func drag(from press: NSPoint, routesWheel: Bool, wheels: Int = 3) -> Drag {
         let (window, scroll, resize) = makeWindow(routesWheel: routesWheel)
         // Mouse events reach only an ordered-in window; a clear one is never seen.
         window.alphaValue = 0
@@ -149,6 +166,7 @@ enum DragSelectionWheelTests {
         textView.string = (1...300).map { "line \($0)" }.joined(separator: "\n")
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         textView.scroll(.zero)
+        let top = scroll.contentView.bounds.origin.y
 
         let point = NSPoint(x: 150, y: 150)
         func mouse(_ type: NSEvent.EventType, _ location: NSPoint) -> NSEvent? {
@@ -162,17 +180,20 @@ enum DragSelectionWheelTests {
             event.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
             return NSEvent(cgEvent: event)
         }
-        let feeder = Feeder(events: [mouse(.leftMouseDragged, point), wheel(), wheel(), wheel(),
-                                     mouse(.leftMouseUp, point)].compactMap { $0 })
-        guard feeder.events.count == 5, let down = mouse(.leftMouseDown, press) else { return Drag() }
+        var result = Drag()
+        let events = [mouse(.leftMouseDragged, point)] + (0..<wheels).map { _ in wheel() } + [mouse(.leftMouseUp, point)]
+        let feeder = Feeder(events: events.compactMap { $0 }) {
+            result = Drag(scrolled: scroll.contentView.bounds.origin.y - top,
+                          resizeDrags: resize.drags, wheelsDuringPress: window.wheelsDuringPress)
+        }
+        guard feeder.events.count == wheels + 2, let down = mouse(.leftMouseDown, press) else { return Drag() }
         let timer = Timer(timeInterval: 0.02, target: feeder, selector: #selector(Feeder.post(_:)),
                           userInfo: nil, repeats: true)
         RunLoop.current.add(timer, forMode: .common)
         defer { timer.invalidate() }
         // Returns on the release, before any wheel it left waiting is handled.
         window.sendEvent(down)
-        let result = Drag(scrolled: scroll.contentView.bounds.origin.y, selected: textView.selectedRange().length,
-                          resizeDrags: resize.drags, wheelsDuringPress: window.wheelsDuringPress)
+        result.selected = textView.selectedRange().length
         // Drop whatever the loop left in the queue for the next check.
         while NSApp.nextEvent(matching: .any, until: nil, inMode: .default, dequeue: true) != nil {}
         return result
