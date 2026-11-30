@@ -7,6 +7,7 @@ import SwiftUI
 /// camera, one reading the person chose on the other. The wings are as wide
 /// as the reading, and both sit at the ends, where the island shows.
 struct NotchAgentStrip: View {
+    @Environment(\.notchInk) private var ink
     @ObservedObject var service: NotchService
     /// Where the island draws it: its own strip as of the last update, or
     /// another display's when the island shows on every display.
@@ -32,7 +33,7 @@ struct NotchAgentStrip: View {
         // walks the preferences for every font, inset and frame.
         let geometry = displayGeometry ?? service.compactActivityGeometry
         let working = working(live)
-        let tint = working.first?.tint ?? .white
+        let tint = working.first?.tint ?? ink
         let budget = geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2
         let iconSize = min(working.count > 1 ? 11.0 : 14.0, max(8, budget - 4))
         let textSize = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight)

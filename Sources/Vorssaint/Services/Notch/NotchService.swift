@@ -120,6 +120,8 @@ final class NotchService: ObservableObject {
     static let shared = NotchService()
     static let fullscreenVisibilityDidChange = Notification.Name("NotchFullscreenVisibilityDidChange")
 
+    /// The closed island rests without its black, so its content sits on the menu bar.
+    @Published private(set) var restsClear = false
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
     @Published private(set) var expanded = false
@@ -2752,7 +2754,9 @@ final class NotchService: ObservableObject {
         var presented = expanded ? expandedGeometry : geometry
         presented.surfaceShift = surfaceShift
         // Only the closed island may go clear; anything open reads on black.
-        windowHost?.setClearAtRest(NotchClearRest.applies(geometry: presented, atRest: !open))
+        let clear = NotchClearRest.applies(geometry: presented, atRest: !open)
+        if restsClear != clear { restsClear = clear }
+        windowHost?.setClearAtRest(clear)
         windowHost?.present(size: size, geometry: presented, animated: animated,
                             transitionContent: contentTransition,
                             quickAccess: expanded && captureControls == nil && !showingCommandBar && !access.buttons.isEmpty

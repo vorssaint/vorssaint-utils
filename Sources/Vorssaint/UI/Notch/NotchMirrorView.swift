@@ -8,9 +8,11 @@ import SwiftUI
 struct NotchMirrorView: View {
     @ObservedObject var service: NotchService
     @ObservedObject var mirror: NotchMirrorModel
+    @AppStorage(DefaultsKey.notchClearAtRest) private var clearAtRest = false
 
     var body: some View {
         content
+            .modifier(NotchClearRestLegibility(active: clearAtRest && !mirror.geometry.isNotched, screen: mirror.geometry.screen))
             .frame(width: mirror.size.width, height: mirror.size.height, alignment: .top)
             .foregroundStyle(.white)
             .allowsHitTesting(false)

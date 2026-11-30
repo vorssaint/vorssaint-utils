@@ -164,6 +164,7 @@ enum NotchPresentationRefreshContract {
         var compactActivities: [NotchCompactActivity] = []
         func compactCompanions(of primary: NotchCompactActivity) -> [NotchCompactActivity] { [] }
         var showsCompactActivityPicker = false
+        var restsClear = false
         var hiddenInFullscreen = false
         var revealingFromAppFullscreen = false
         /// Hidden until hover and set to show activity, as Settings has it.

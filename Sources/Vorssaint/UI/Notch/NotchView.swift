@@ -18,6 +18,7 @@ struct NotchView: View {
 
     var body: some View {
         surface
+            .modifier(NotchClearRestLegibility(active: service.restsClear, screen: service.geometry.screen))
             // An activity arriving over the resting companion fades in as the
             // companion fades out, and one ending fades back into it, instead
             // of cutting from one to the other in a frame. A song leaving has its

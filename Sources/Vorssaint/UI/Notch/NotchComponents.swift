@@ -364,6 +364,19 @@ struct NotchRail<Item: Identifiable, Content: View>: View {
     }
 }
 
+/// The color the closed island draws its plain text and symbols in: white
+/// on its black, or black where it rests clear on a light menu bar.
+private struct NotchInkKey: EnvironmentKey {
+    static let defaultValue = Color.white
+}
+
+extension EnvironmentValues {
+    var notchInk: Color {
+        get { self[NotchInkKey.self] }
+        set { self[NotchInkKey.self] = newValue }
+    }
+}
+
 private struct NotchGlassSurfaceKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -967,5 +980,20 @@ extension NSSavePanel {
         // A closed island declines key status, so this only returns to an open one.
         if let island, island.isVisible { island.makeKey() }
         return response
+    }
+}
+
+/// Content resting on a clear island takes the light or dark look of the
+/// menu bar beneath it, as the bar's own items do.
+struct NotchClearRestLegibility: ViewModifier {
+    let active: Bool
+    let screen: CGRect
+    @ObservedObject private var look = NotchMenuBarLook.shared
+
+    func body(content: Content) -> some View {
+        let ink = active && look.isLight(screen) ? Color.black : Color.white
+        content
+            .environment(\.notchInk, ink)
+            .foregroundStyle(ink)
     }
 }
