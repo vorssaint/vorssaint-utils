@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
@@ -47,9 +48,39 @@ enum FunctionKeysTests {
         suite.expect(decide(f4, modifiers: true, findOnly) == .passThrough
                      && decide(f4, down: false, modifiers: true, findOnly) == .passThrough,
                      "F4 held with Command, Control, Option or Shift belongs to the system")
-        suite.expect(Support.findKeyCode == 3 && Support.findShortcutFlags == .maskCommand
+        suite.expect(Support.findShortcutFlags == .maskCommand
                      && !Support.findShortcutFlags.contains(.maskSecondaryFn),
-                     "the key it presses is F with Command alone, without the Fn flag F4 arrives with")
+                     "it presses Command alone with the key, without the Fn flag F4 arrives with")
+        // The key is the one that types F under Command on the keyboard in use, not key 3: on Dvorak
+        // that key types U, and Command-U is some other app's action; Colemak puts F where QWERTY has E.
+        let installed = TISCreateInputSourceList(nil, true).takeRetainedValue() as! [TISInputSource]
+        func layoutData(_ id: String) -> Data? {
+            guard let source = installed.first(where: { source in
+                guard let pointer = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return false }
+                return Unmanaged<CFString>.fromOpaque(pointer).takeUnretainedValue() as String == id
+            }), let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+            return Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue() as Data
+        }
+        let findKeys: [(id: String, key: Int)] = [
+            ("com.apple.keylayout.US", kVK_ANSI_F),
+            ("com.apple.keylayout.Dvorak", kVK_ANSI_Y),
+            ("com.apple.keylayout.DVORAK-QWERTYCMD", kVK_ANSI_F),
+            ("com.apple.keylayout.Colemak", kVK_ANSI_E),
+            ("com.apple.keylayout.Russian", kVK_ANSI_F)]
+        for (id, key) in findKeys {
+            guard let layout = layoutData(id) else {
+                suite.expect(false, "the native \(id) keyboard table is available")
+                continue
+            }
+            suite.expect(Support.findKeyCode(layout: layout) == CGKeyCode(key),
+                         "Command-F is typed with key \(key) on \(id), got \(String(describing: Support.findKeyCode(layout: layout)))")
+        }
+        suite.expect(Support.findKeyCode(layout: Data()) == nil,
+                     "a layout with no key that types F under Command gets none, rather than a key of some other shortcut")
+        let service = (try? String(contentsOfFile: "Sources/Vorssaint/Services/FunctionKeys/FunctionKeysService.swift",
+                                   encoding: .utf8)) ?? ""
+        suite.expect(service.contains("FunctionKeysSupport.findKeyCode()") && !service.contains("virtualKey: 3"),
+                     "the service types Command-F with the key of the layout in use, never a fixed key")
 
         suite.expect(decide(f5, both) == .perform(.toggleMicrophone),
                      "F5 toggles the microphone mute when it is switched on")

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import CoreGraphics
+import Foundation
 
 /// Decides what a press of the special keys on the top row of an Apple
 /// keyboard does. Pure, so the choice can be tested without a tap or a
@@ -93,8 +94,26 @@ enum FunctionKeysSupport {
     /// so it does not count.
     static let shortcutModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
 
-    /// The key code of F in an ANSI layout, and the shortcut the Spotlight key
-    /// presses with it: Command-F, the Find of whatever app is in front.
-    static let findKeyCode: CGKeyCode = 3
+    /// The shortcut the Spotlight key presses: Command-F, the Find of whatever
+    /// app is in front.
+    static let findCharacter = "f"
     static let findShortcutFlags: CGEventFlags = .maskCommand
+
+    /// The key that types Command-F on a keyboard layout, read from the table
+    /// the Command key uses, as the mouse navigation keys do. It is not key 3
+    /// everywhere: on Dvorak that key types U, and Command-U belongs to some
+    /// other command, and Colemak puts F where QWERTY has E. `layout` is the
+    /// layout's raw data; without it the layout in use is read, on the main
+    /// thread. Nil when no key types it, and then nothing should be pressed.
+    static func findKeyCode(layout: Data? = nil) -> CGKeyCode? {
+        let stroke: (keyCode: CGKeyCode, needsShift: Bool)?
+        if let layout {
+            stroke = MouseNavigationKeys.keyStroke(for: findCharacter, layout: layout, command: true)
+        } else {
+            stroke = MouseNavigationKeys.keyStroke(for: findCharacter, command: true)
+        }
+        // Only Command is held, so a key that needs Shift is another shortcut.
+        guard let stroke, !stroke.needsShift else { return nil }
+        return stroke.keyCode
+    }
 }
