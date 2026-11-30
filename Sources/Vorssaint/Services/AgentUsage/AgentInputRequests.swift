@@ -69,14 +69,17 @@ enum AgentInputSupport {
     }
 
     /// The session a wait file belongs to, when its name is one the hook
-    /// writes: a session id, then the call (a 32-digit hash, or `notice` for a
-    /// permission notification that names no call), then `.json`.
+    /// writes: a session id, then the call (a 32-digit hash, with `-2` to
+    /// `-99` for another copy of an identical permission request, or `notice`
+    /// for a permission notification that names no call), then `.json`.
     static func session(ofFile name: String) -> String? {
         let parts = name.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[2] == "json", isSessionID(String(parts[0])) else { return nil }
-        let call = parts[1]
-        let isHash = call.count == 32 && call.allSatisfy { $0.isHexDigit }
-        guard isHash || call == "notice" else { return nil }
+        let call = parts[1].split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        let hash = call[0]
+        let isHash = hash.count == 32 && hash.allSatisfy { $0.isHexDigit }
+        let copy = call.count == 2 ? Int(call[1]).flatMap { (2...99).contains($0) && String($0) == call[1] ? $0 : nil } : 1
+        guard (isHash && copy != nil) || parts[1] == "notice" else { return nil }
         return String(parts[0])
     }
 
