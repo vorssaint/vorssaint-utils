@@ -124,15 +124,31 @@ enum AlwaysOnTopSupport {
     /// animation as well.
     static let spaceHandOverTimeout: TimeInterval = 3
     static let coolDown: TimeInterval = 2
-    /// A stream that started but has not delivered a frame by now is stuck
-    /// (measured: the capture service can stop delivering without an error).
+    /// A stream that started but has not delivered its first frame by now
+    /// is stuck (measured: the capture service can fail to start delivering
+    /// without an error). Only startup is checked: a window that does not
+    /// change sends no frames, so silence later cannot be told from a stall.
     static let stallTimeout: TimeInterval = 1.5
     static let framesPerSecond = 30
+    /// The fallback check while a mirror is up: nothing reports the covering
+    /// window moving away, so the mirror would linger without it.
     static let pollInterval: TimeInterval = 0.1
+    /// The fallback check while no mirror is up. What usually covers a window
+    /// (another app coming forward, a Space switch) has its own notification.
+    static let idlePollInterval: TimeInterval = 0.5
     /// A window counts as closed only after it has been missing from the
     /// window list this many checks in a row: the window server can drop a
     /// window for a moment while it is being resized.
     static let missingChecksBeforeClosed = 3
+
+    static func checkInterval(for phases: [AlwaysOnTopPhase]) -> TimeInterval {
+        phases.contains { phase in
+            switch phase {
+            case .mirroring, .waitingForHover, .handingOver: return true
+            case .uncovered, .revealed, .parked: return false
+            }
+        } ? pollInterval : idlePollInterval
+    }
 
     static func reduce(_ phase: AlwaysOnTopPhase, _ event: AlwaysOnTopEvent,
                        reveal: AlwaysOnTopReveal) -> (AlwaysOnTopPhase, [AlwaysOnTopEffect]) {

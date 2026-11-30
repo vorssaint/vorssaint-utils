@@ -11,6 +11,7 @@ enum AlwaysOnTopTests {
         coverageChanges(suite)
         coverage(suite)
         handOver(suite)
+        polling(suite)
         wiring(suite)
     }
 
@@ -52,6 +53,14 @@ enum AlwaysOnTopTests {
         let (uncoveredClick, uncoveredEffects) = Support.reduce(.uncovered, .click, reveal: .click)
         suite.expect(uncoveredClick == .uncovered && uncoveredEffects.isEmpty,
                "with no mirror up there is nothing to reveal")
+    }
+
+    private static func polling(_ suite: TestSuite) {
+        suite.expect(Support.checkInterval(for: [.uncovered, .revealed(peek: false), .parked]) == Support.idlePollInterval,
+                     "pins with no mirror up are checked at the slow fallback rate")
+        suite.expect(Support.checkInterval(for: [.uncovered, .mirroring]) == Support.pollInterval,
+                     "one mirrored pin keeps the fast check, so the mirror leaves when uncovered")
+        suite.expect(Support.idlePollInterval > Support.pollInterval, "the idle check is the slower one")
     }
 
     private static func hover(_ suite: TestSuite) {

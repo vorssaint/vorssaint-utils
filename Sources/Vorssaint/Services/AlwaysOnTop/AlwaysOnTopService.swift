@@ -23,6 +23,9 @@ final class AlwaysOnTopService: ObservableObject {
     private var pins: [CGWindowID: AlwaysOnTopPin] = [:]
     private var checkTimer: Timer?
     private var observers: [NSObjectProtocol] = []
+    private let listQueue = DispatchQueue(label: "com.vorssaint.always-on-top.window-list", qos: .userInteractive)
+    private var checking = false
+    private var checkAgain = false
 
     private init() {
         hotkey.onPress = { [weak self] in self?.togglePinForFrontWindow() }
@@ -98,9 +101,11 @@ final class AlwaysOnTopService: ObservableObject {
                                  appName: name, axWindow: axWindow, frame: frame, service: self)
         pins[windowID] = pin
         pinCount = pins.count
-        startWatching()
         QuickToolHUD.show(icon: "pin.fill", message: String(format: text.pinned, name))
         _ = pin.update(with: list)
+        // After the first update, so a pin that starts covered gets the fast rate.
+        startWatching()
+        scheduleChecks()
     }
 
     func unpin(_ pin: AlwaysOnTopPin) {
@@ -134,24 +139,52 @@ final class AlwaysOnTopService: ObservableObject {
         AlwaysOnTopWindowList.current()
     }
 
-    /// One window list for every pin, on a short timer while anything is
-    /// pinned and right after anything that can change what covers what.
-    /// Nothing reports a window being covered, so the timer is the backstop.
+    /// One window list for every pin, on a timer while anything is pinned
+    /// and right after anything that can change what covers what. Nothing
+    /// reports a window being covered, so the timer is the backstop. The list
+    /// is read off the main thread; requests that arrive while one is being
+    /// read are folded into a single follow-up read.
     func checkPins() {
         guard !pins.isEmpty else { return }
-        let list = windowList()
-        for pin in Array(pins.values) where !pin.update(with: list) {
-            unpin(pin)
+        guard !checking else {
+            checkAgain = true
+            return
+        }
+        checking = true
+        listQueue.async { [weak self] in
+            let list = AlwaysOnTopWindowList.current()
+            DispatchQueue.main.async { self?.apply(list) }
         }
     }
 
-    private func startWatching() {
-        guard checkTimer == nil else { return }
-        let timer = Timer(timeInterval: AlwaysOnTopSupport.pollInterval, repeats: true) { [weak self] _ in
+    private func apply(_ list: AlwaysOnTopWindowList) {
+        checking = false
+        for pin in Array(pins.values) where !pin.update(with: list) {
+            unpin(pin)
+        }
+        scheduleChecks()
+        if checkAgain {
+            checkAgain = false
+            checkPins()
+        }
+    }
+
+    /// Fast while a mirror is up, slow otherwise; the timer is rebuilt only
+    /// when the rate changes.
+    private func scheduleChecks() {
+        guard !pins.isEmpty else { return }
+        let interval = AlwaysOnTopSupport.checkInterval(for: pins.values.map(\.phase))
+        guard checkTimer?.timeInterval != interval else { return }
+        checkTimer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             self?.checkPins()
         }
         RunLoop.main.add(timer, forMode: .common)
         checkTimer = timer
+    }
+
+    private func startWatching() {
+        guard checkTimer == nil else { return }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
                      NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification] {
@@ -173,6 +206,7 @@ final class AlwaysOnTopService: ObservableObject {
     private func stopWatching() {
         checkTimer?.invalidate()
         checkTimer = nil
+        checkAgain = false
         observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         observers.removeAll()
     }

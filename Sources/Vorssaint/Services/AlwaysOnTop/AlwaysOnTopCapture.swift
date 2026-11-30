@@ -10,13 +10,16 @@ import ScreenCaptureKit
 /// it, which is what lets the overlay stand in for it.
 ///
 /// Main thread, except the sample callback, which only hands frames to the
-/// layer and counts them.
+/// layer and counts them. Only the stream this object last started may draw:
+/// stopping is asynchronous, so a stopped stream can still deliver a frame.
 final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let layer = AVSampleBufferDisplayLayer()
 
     /// Main thread, once per start, when the first frame is on screen.
     var onFirstFrame: (() -> Void)?
-    /// Main thread: a started stream delivered nothing in time.
+    /// Main thread: a started stream delivered no first frame in time. A
+    /// stream that goes quiet later is not reported: a window that does not
+    /// change sends no frames either.
     var onStall: (() -> Void)?
 
     /// Whether the layer holds a frame. It keeps the last one after a stop,
@@ -34,6 +37,8 @@ final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     private var awaitingFirstFrame = false
     private var stallCheck: DispatchWorkItem?
     private let frameLock = NSLock()
+    /// Guarded by `frameLock`, as the sample callback reads them.
+    private var liveStream: SCStream?
     private var frameDelivered = false
 
     init(windowID: CGWindowID) {
@@ -45,11 +50,14 @@ final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
     func start(pixelSize: (width: Int, height: Int)) {
         wanted = true
         self.pixelSize = pixelSize
-        guard stream == nil, !starting else { return }
+        guard stream == nil else { return }
+        // A stop and a new start can both land while a start is in flight.
+        if !awaitingFirstFrame {
+            awaitingFirstFrame = true
+            scheduleStallCheck()
+        }
+        guard !starting else { return }
         starting = true
-        awaitingFirstFrame = true
-        frameLock.withLock { frameDelivered = false }
-        scheduleStallCheck()
         Task { @MainActor in
             defer { self.starting = false }
             do {
@@ -61,13 +69,17 @@ final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
                 let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: window),
                                       configuration: self.configuration(), delegate: self)
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: self.sampleQueue)
+                self.frameLock.withLock { self.liveStream = stream }
                 try await stream.startCapture()
                 guard self.wanted else {
                     try? await stream.stopCapture()
                     return
                 }
+                // Set again in case a stop and a start came while it started.
+                self.frameLock.withLock { self.liveStream = stream }
                 self.stream = stream
             } catch {
+                self.frameLock.withLock { self.liveStream = nil }
                 // A window that left the shareable list since it was cached
                 // is looked up again on the next start.
                 self.shareableWindow = nil
@@ -79,6 +91,14 @@ final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         wanted = false
         awaitingFirstFrame = false
         stallCheck?.cancel()
+        frameLock.withLock {
+            liveStream = nil
+            frameDelivered = false
+        }
+        // Behind any frame already being enqueued. The frame on screen stays,
+        // so a pin covered again shows something while the stream restarts.
+        let renderer = layer.sampleBufferRenderer
+        sampleQueue.async { renderer.flush() }
         guard let stream else { return }
         self.stream = nil
         Task { try? await stream.stopCapture() }
@@ -116,17 +136,20 @@ final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, CMSampleBufferIsValid(sampleBuffer), Self.isCompleteFrame(sampleBuffer) else { return }
+        let first = frameLock.withLock { () -> Bool? in
+            guard liveStream === stream else { return nil }
+            defer { frameDelivered = true }
+            return !frameDelivered
+        }
+        guard let first else { return }
         Self.markForImmediateDisplay(sampleBuffer)
         let renderer = layer.sampleBufferRenderer
         if renderer.status == .failed { renderer.flush() }
         renderer.enqueue(sampleBuffer)
-        let first = frameLock.withLock { () -> Bool in
-            defer { frameDelivered = true }
-            return !frameDelivered
-        }
         guard first else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            // The stream may have been stopped, or replaced, on the way here.
+            guard let self, self.frameLock.withLock({ self.liveStream === stream }) else { return }
             self.hasFrame = true
             self.stallCheck?.cancel()
             guard self.awaitingFirstFrame else { return }
@@ -139,6 +162,7 @@ final class AlwaysOnTopCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         DispatchQueue.main.async { [weak self] in
             guard let self, self.stream === stream else { return }
             self.stream = nil
+            self.frameLock.withLock { self.liveStream = nil }
         }
     }
 
