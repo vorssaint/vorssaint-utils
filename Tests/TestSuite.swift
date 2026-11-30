@@ -30,11 +30,14 @@ final class TestSuite {
         let before = checks
         let previousFailures = failures.count
         let started = ProcessInfo.processInfo.systemUptime
+        // Unbuffered, so a crash inside a suite still names the suite.
+        FileHandle.standardError.write(Data("▸ \(name)\n".utf8))
         body()
         if checks == before { expect(false, "\(name) executed no assertions") }
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         let status = failures.count == previousFailures ? "OK" : "FAILED"
         print("\(name): \(status) (\(checks - before) checks, \(String(format: "%.2f", elapsed))s)")
+        fflush(stdout)
     }
 
     func finish() -> Never {

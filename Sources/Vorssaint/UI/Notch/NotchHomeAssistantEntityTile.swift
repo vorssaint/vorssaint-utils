@@ -84,65 +84,110 @@ struct NotchHomeAssistantEntityTile: View, Equatable {
         return HomeAssistantPresentation.reading(entity, text: text, temperatureUnit: temperatureUnit, locale: locale)
     }
 
-    var body: some View {
+    /// Split into small pieces: one long chain of modifiers and closures made
+    /// older compilers give up type-checking this body in reasonable time.
+    private var cardContent: some View {
         VStack(spacing: compact ? 2 : 4) {
             primaryButton
-            if dimmable {
-                VStack(spacing: 1) {
-                    if !compact {
-                        Text(Int(percent.rounded()).formatted(.number.locale(locale)) + "%")
-                            .font(.system(size: dense ? 10 : 11, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(tint)
-                            .contentTransition(.numericText())
-                            .animation(reduceMotion || editing ? nil : .smooth(duration: 0.24), value: percent)
-                    }
-                    brightnessSlider
-                }
-                .frame(height: compact ? 14 : 30)
-            }
+            if dimmable { dimmerControls }
         }
-        .padding(dense || tight ? 3 : 6)
-        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-        .background {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(hovered ? 0.12 : 0.045))
-                    tint.opacity(connected ? 0.22 : 0.1).frame(width: geometry.size.width * fill)
-                }
-                .animation(reduceMotion || editing ? nil : .smooth(duration: 0.24), value: fill)
+    }
+
+    private var dimmerControls: some View {
+        VStack(spacing: 1) {
+            if !compact { percentLabel }
+            brightnessSlider
+        }
+        .frame(height: compact ? 14 : 30)
+    }
+
+    private var percentLabel: some View {
+        let percentText: String = Int(percent.rounded()).formatted(.number.locale(locale)) + "%"
+        return Text(percentText)
+            .font(.system(size: dense ? 10 : 11, weight: .semibold)).monospacedDigit()
+            .foregroundStyle(tint)
+            .contentTransition(.numericText())
+            .animation(reduceMotion || editing ? nil : .smooth(duration: 0.24), value: percent)
+    }
+
+    private var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: 16, style: .continuous) }
+
+    private var cardFill: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                cardShape.fill(.white.opacity(hovered ? 0.12 : 0.045))
+                tint.opacity(connected ? 0.22 : 0.1).frame(width: geometry.size.width * fill)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .animation(reduceMotion || editing ? nil : .smooth(duration: 0.24), value: fill)
+        }
+        .clipShape(cardShape)
+        .allowsHitTesting(false)
+    }
+
+    private var outlineOpacity: Double {
+        if hovered { return 0.55 }
+        if contrast == .increased { return 0.4 }
+        return fill > 0 ? 0.18 : 0.04
+    }
+
+    private var cardOutline: some View {
+        cardShape
+            .strokeBorder(.white.opacity(outlineOpacity), lineWidth: 1)
+            .animation(reduceMotion || editing ? nil : .smooth(duration: 0.24), value: fill)
             .allowsHitTesting(false)
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(hovered ? 0.55 : contrast == .increased ? 0.4 : fill > 0 ? 0.18 : 0.04), lineWidth: 1)
-                .animation(reduceMotion || editing ? nil : .smooth(duration: 0.24), value: fill)
-                .allowsHitTesting(false)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onHover { value in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { hovered = value } }
-        .help(([name, [reading.value, reading.unit].filter { !$0.isEmpty }.joined(separator: " ")] + readings.map(\.description)).joined(separator: " · "))
-        .contextMenu { Button(text[.details], action: details) }
-        .background {
-            if entity?.hasColor == true { HomeAssistantSecondaryClick(enabled: cardVisible, action: { showingColor = true }) }
-        }
-        .popover(isPresented: $showingColor, arrowEdge: .bottom) {
-            HomeAssistantColorSelector(name: name, initial: entity?.rgbColor ?? HomeAssistantRGB(red: 255, green: 255, blue: 255),
-                                       text: text, enabled: interactive, apply: { setColor($0); showingColor = false },
-                                       cancel: { showingColor = false })
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityActions {
-            if entity?.hasColor == true { Button(text[.selectColor]) { showingColor = true } }
-        }
-        .onAppear { draft = entity?.brightnessPercent ?? 0 }
-        .onChange(of: entity) {
-            if !editing && (!pending || requestedBrightness == nil) { draft = entity?.brightnessPercent ?? 0 }
-        }
-        .onChange(of: pending) { if !pending { editing = false; requestedBrightness = nil; draft = entity?.brightnessPercent ?? 0 } }
-        .onChange(of: connected) { if !connected { editing = false; requestedBrightness = nil; draft = entity?.brightnessPercent ?? 0 } }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: entity?.rgbColor)
+    }
+
+    private var framedCard: some View {
+        cardContent
+            .padding(dense || tight ? 3 : 6)
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .background { cardFill }
+            .overlay { cardOutline }
+            .contentShape(cardShape)
+    }
+
+    private var helpText: String {
+        let main: String = [reading.value, reading.unit].filter { !$0.isEmpty }.joined(separator: " ")
+        let all: [String] = [name, main] + readings.map(\.description)
+        return all.joined(separator: " · ")
+    }
+
+    private func resetDraft() { draft = entity?.brightnessPercent ?? 0 }
+
+    private func entityChanged() {
+        if !editing && (!pending || requestedBrightness == nil) { resetDraft() }
+    }
+
+    private func settle() {
+        editing = false
+        requestedBrightness = nil
+        resetDraft()
+    }
+
+    private var colorPopover: some View {
+        HomeAssistantColorSelector(name: name, initial: entity?.rgbColor ?? HomeAssistantRGB(red: 255, green: 255, blue: 255),
+                                   text: text, enabled: interactive, apply: { setColor($0); showingColor = false },
+                                   cancel: { showingColor = false })
+    }
+
+    var body: some View {
+        framedCard
+            .onHover { value in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { hovered = value } }
+            .help(helpText)
+            .contextMenu { Button(text[.details], action: details) }
+            .background {
+                if entity?.hasColor == true { HomeAssistantSecondaryClick(enabled: cardVisible, action: { showingColor = true }) }
+            }
+            .popover(isPresented: $showingColor, arrowEdge: .bottom) { colorPopover }
+            .accessibilityElement(children: .contain)
+            .accessibilityActions {
+                if entity?.hasColor == true { Button(text[.selectColor]) { showingColor = true } }
+            }
+            .onAppear { resetDraft() }
+            .onChange(of: entity) { entityChanged() }
+            .onChange(of: pending) { if !pending { settle() } }
+            .onChange(of: connected) { if !connected { settle() } }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: entity?.rgbColor)
     }
     private var actionHint: String {
         guard let service = entity?.primaryService else { return text[.details] }
