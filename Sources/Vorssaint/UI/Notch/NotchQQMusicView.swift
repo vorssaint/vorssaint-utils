@@ -86,7 +86,7 @@ struct NotchQQMusicView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task(id: Request(identity: NotchMusicIdentity(playback), lyrics: showsLyrics, accessRevision: access.revision)) {
             guard !preview else { return }
-            await service.follow(NotchMusicIdentity(playback), includeLyrics: showsLyrics, folder: access.folder())
+            await service.follow(NotchMusicIdentity(playback), includeLyrics: showsLyrics)
         }
     }
 

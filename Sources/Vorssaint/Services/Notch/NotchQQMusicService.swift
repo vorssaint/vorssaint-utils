@@ -13,11 +13,13 @@ final class NotchQQMusicAccess: ObservableObject {
     private var panel: NSOpenPanel?
     var isChoosingFolder: Bool { panel != nil }
 
-    func folder() -> URL {
-        guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { return NotchQQMusicSupport.defaultFolder }
+    fileprivate func authorizedFolder() -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { return nil }
         var stale = false
-        return (try? URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI],
-                         relativeTo: nil, bookmarkDataIsStale: &stale)) ?? NotchQQMusicSupport.defaultFolder
+        guard let url = try? URL(resolvingBookmarkData: data,
+                                 options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale), !stale else { return nil }
+        return url
     }
 
     func chooseFolder() {
@@ -65,15 +67,25 @@ final class NotchQQMusicAccess: ObservableObject {
 
     /// SwiftUI cancels this task on dismissal, player/track changes and a new
     /// folder grant. No polling continues while either page is hidden.
-    func follow(_ identity: NotchMusicIdentity, includeLyrics: Bool, folder: URL) async {
+    func follow(_ identity: NotchMusicIdentity, includeLyrics: Bool) async {
+        guard !Task.isCancelled else { return }
         self.identity = identity
-        snapshot = nil; lyrics = nil; state = .loading
+        snapshot = nil
+        lyrics = nil
+        guard let folder = NotchQQMusicAccess.shared.authorizedFolder() else {
+            state = .access
+            return
+        }
+        state = .loading
         var previousLyric: String?
         while !Task.isCancelled {
             let result: Result<NotchQQMusicSupport.Snapshot, Error> = await withCheckedContinuation { continuation in
                 work.async { [cache] in
-                    let scoped = folder.startAccessingSecurityScopedResource()
-                    defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
+                    guard folder.startAccessingSecurityScopedResource() else {
+                        continuation.resume(returning: .failure(NotchQQMusicSupport.ReadError.access))
+                        return
+                    }
+                    defer { folder.stopAccessingSecurityScopedResource() }
                     continuation.resume(returning: Result {
                         try NotchQQMusicSupport.read(folder: folder, title: identity.title, artist: identity.artist,
                                                     album: identity.album, duration: identity.duration, includeLyrics: includeLyrics, cache: cache)
@@ -100,7 +112,9 @@ final class NotchQQMusicAccess: ObservableObject {
             case .failure(let error):
                 snapshot = nil; lyrics = nil; previousLyric = nil
                 switch error as? NotchQQMusicSupport.ReadError {
-                case .access: state = .access
+                case .access:
+                    state = .access
+                    return
                 case .unsupported: state = .unsupported
                 default: state = .waiting
                 }

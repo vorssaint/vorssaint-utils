@@ -3,7 +3,7 @@
 When QQ Music is the active player, the existing lyrics and playlist buttons
 read QQ Music's own local data. Other players keep their existing integration.
 
-Open either page and use **Connect QQ Music** if access is requested. Select:
+On first use, open either page and select **Connect QQ Music**. Choose:
 
 ```
 ~/Library/Containers/com.tencent.QQMusicMac/Data/Library/Application Support/QQMusicMac
@@ -11,8 +11,9 @@ Open either page and use **Connect QQ Music** if access is requested. Select:
 
 The folder chooser opens at that location. Select the `QQMusicMac` folder,
 not the app in Applications. The app saves a read-only folder bookmark; this
-machine-specific permission is excluded from settings backups. Giving Codex
-permission during development does not grant the installed Vorssaint app access.
+machine-specific permission is excluded from settings backups. The queue and
+lyrics are read only while the saved bookmark grants access. If the grant
+becomes unavailable, use **Connect QQ Music** again.
 
 The playlist shows the complete saved queue in QQ Music's order, marks the
 current song when its identity can be matched and initially scrolls to it. This integration displays the queue;
