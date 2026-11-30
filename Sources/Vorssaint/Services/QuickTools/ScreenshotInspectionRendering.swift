@@ -119,6 +119,31 @@ extension ScreenshotRenderer {
         context.restoreGState()
     }
 
+    /// What the magnifiers of one drawing pass show. Each lens is composed
+    /// once, over its own area: the capture and the marks below it, enlarged.
+    /// A lens drawn again under a higher one reuses that view instead of
+    /// composing its own lower layers anew, so a pass composes every lens
+    /// once however the lenses overlap, where each lens repeating everything
+    /// below it would double the work with every lens added.
+    final class LensViews {
+        private var views: [UUID: CGImage?] = [:]
+        /// How many lenses this pass composed.
+        private(set) var composedCount = 0
+
+        /// The lens's view, composed on first use.
+        func view(for id: UUID, compose: () -> CGImage?) -> CGImage? {
+            if let view = views[id] { return view }
+            let view = compose()
+            composedCount += 1
+            views[id] = .some(view)
+            return view
+        }
+    }
+
+    /// A lens bigger than this many pixels across is composed at a lower
+    /// resolution and enlarged, so its view stays a small bitmap.
+    static let largestLensViewSide: CGFloat = 2048
+
     /// A round lens over its own area, showing what is below it enlarged:
     /// the capture and every mark under the lens, so a blurred or erased
     /// area stays hidden inside it too. Pixels stay square at any zoom.
@@ -130,16 +155,67 @@ extension ScreenshotRenderer {
                               scale: CGFloat,
                               annotationShadowsEnabled: Bool,
                               skippingText editingID: UUID?,
-                              spotlightDimStrength: CGFloat) {
+                              spotlightDimStrength: CGFloat,
+                              lenses: LensViews) {
         let rect = annotation.rect.standardized
         guard rect.width >= 2, rect.height >= 2 else { return }
-        let magnification = CGFloat(ScreenshotSupport.sanitizedMagnification(annotation.magnification))
-        let lens = CGPath(ellipseIn: rect, transform: nil)
         let width = annotation.stroke.width * scale
+        let view = lenses.view(for: annotation.id) {
+            composeLensView(annotation, rect: rect, below: below, blurSources: blurSources,
+                            imageSize: imageSize, scale: scale,
+                            annotationShadowsEnabled: annotationShadowsEnabled,
+                            skippingText: editingID, spotlightDimStrength: spotlightDimStrength,
+                            lenses: lenses)
+        }
+
+        if let view {
+            context.saveGState()
+            context.addPath(CGPath(ellipseIn: rect, transform: nil))
+            context.clip()
+            context.interpolationQuality = .none
+            // The view is a bitmap, upright; the marks' space runs downward.
+            context.translateBy(x: 0, y: rect.minY + rect.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(view, in: rect)
+            context.restoreGState()
+        }
 
         context.saveGState()
-        context.addPath(lens)
-        context.clip()
+        applyShadow(context, scale: scale, enabled: annotationShadowsEnabled)
+        context.setStrokeColor(color(annotation.color))
+        context.setLineWidth(width)
+        context.addPath(CGPath(ellipseIn: rect.insetBy(dx: width / 2, dy: width / 2), transform: nil))
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    /// The lens's area as it shows it: the capture and the marks below,
+    /// enlarged about the lens's centre, one bitmap pixel per image pixel.
+    /// A lens below it draws from its own view, already composed this pass.
+    private static func composeLensView(_ annotation: ScreenshotSupport.Annotation,
+                                        rect: CGRect,
+                                        below: [ScreenshotSupport.Annotation],
+                                        blurSources: BlurSources,
+                                        imageSize: CGSize,
+                                        scale: CGFloat,
+                                        annotationShadowsEnabled: Bool,
+                                        skippingText editingID: UUID?,
+                                        spotlightDimStrength: CGFloat,
+                                        lenses: LensViews) -> CGImage? {
+        let resolution = min(1, largestLensViewSide / max(rect.width, rect.height))
+        let width = max(1, Int((rect.width * resolution).rounded(.up)))
+        let height = max(1, Int((rect.height * resolution).rounded(.up)))
+        let space = blurSources.image?.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+            ?? CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        // The marks' top-left space over the lens's area, enlarged about its centre.
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: resolution, y: -resolution)
+        context.translateBy(x: -rect.minX, y: -rect.minY)
+        let magnification = CGFloat(ScreenshotSupport.sanitizedMagnification(annotation.magnification))
         context.translateBy(x: rect.midX, y: rect.midY)
         context.scaleBy(x: magnification, y: magnification)
         context.translateBy(x: -rect.midX, y: -rect.midY)
@@ -156,15 +232,8 @@ extension ScreenshotRenderer {
         }
         drawAnnotationLayers(below, in: context, blurSources: blurSources, imageSize: imageSize,
                              scale: scale, annotationShadowsEnabled: annotationShadowsEnabled,
-                             skippingText: editingID, spotlightDimStrength: spotlightDimStrength)
-        context.restoreGState()
-
-        context.saveGState()
-        applyShadow(context, scale: scale, enabled: annotationShadowsEnabled)
-        context.setStrokeColor(color(annotation.color))
-        context.setLineWidth(width)
-        context.addPath(CGPath(ellipseIn: rect.insetBy(dx: width / 2, dy: width / 2), transform: nil))
-        context.strokePath()
-        context.restoreGState()
+                             skippingText: editingID, spotlightDimStrength: spotlightDimStrength,
+                             lenses: lenses)
+        return context.makeImage()
     }
 }
