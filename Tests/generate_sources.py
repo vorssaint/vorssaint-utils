@@ -3132,6 +3132,9 @@ def main():
               "    private func arm(",
               "    private func promote("])
           + "}\n}\n")
+    # The sliced snap code asks for a new desktop; the tests never open Mission Control.
+    write("NewDesktopCreatorStub.swift", "import Foundation\nenum NewDesktopCreator {\n"
+          + "static func create(completion: @escaping (UInt64?) -> Void) { completion(nil) }\n}\n")
     write("WindowGestureTargetRuntime.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\nimport Foundation\n"
           + "extension WindowGestureTargetRuntimeTests {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
