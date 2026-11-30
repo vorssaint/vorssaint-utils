@@ -14,6 +14,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
     @AppStorage(DefaultsKey.notchNotificationsEnabled) private var notificationsEnabled = true
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNativeNotifications = false
+    @AppStorage(DefaultsKey.notchNotificationsFromDatabase) private var notificationsFromDatabase = false
     @AppStorage(DefaultsKey.notchTimerEnabled) private var timerEnabled = true
     @AppStorage(DefaultsKey.notchTimerSoundEnabled) private var timerSoundEnabled = true
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
@@ -126,7 +127,7 @@ struct NotchSettings: View {
     private var configuration: [String] {
         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
          String(calendarTimeLeft), String(calendarJoinButton),
-         String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
+         String(notificationsEnabled), String(dismissNativeNotifications), String(notificationsFromDatabase), String(gesturesEnabled),
          String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
@@ -490,6 +491,15 @@ struct NotchSettings: View {
             let notifications = FeatureStrings.notchNotifications(l10n.language)
             switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
                       isOn: $dismissNativeNotifications)
+            switchRow("tray.full", "Also read the notification database",
+                      caption: "Shows Mail and WhatsApp notices even when their banner is off, hidden by a Focus, or gone. Reads macOS's notification database on this Mac, only for Mail, WhatsApp, Gmail and Mimestream, and needs Full Disk Access. English only for now.",
+                      isOn: $notificationsFromDatabase)
+            if notificationsEnabled, notificationsFromDatabase, !permissions.fullDiskAccess {
+                HStack {
+                    Text("Full Disk Access is off.").font(.callout).foregroundStyle(.secondary)
+                    Button("Open settings") { permissions.openFullDiskAccessSettings() }
+                }
+            }
             if notificationsEnabled, !permissions.accessibility { PermissionRow(kind: .accessibility) }
         case .downloads:
             NotchDownloadsSettingsControls()
