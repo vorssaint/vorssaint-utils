@@ -24,4 +24,4 @@
 "NSCalendarsFullAccessUsageDescription" = "在屏幕顶部显示即将到来的日程。日历事件仅保留在这台 Mac 上。";
 
 /* macOS Location permission prompt. */
-"NSLocationUsageDescription" = "Vorssaint 会在你选择“当前位置”时使用你的位置来显示你所在地的天气。坐标会发送给 Apple 以确定地点名称，并发送给你启用的天气服务，绝不会存储在你的 Mac 之外。";
+"NSLocationUsageDescription" = "Vorssaint 会在你选择“当前位置”时使用你的位置来显示你所在地的天气。它会把坐标发送给 Apple 以确定地点名称，并发送给你启用的天气服务，并将确定的地点保存在这台 Mac 上。";

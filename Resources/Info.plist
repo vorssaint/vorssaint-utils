@@ -78,7 +78,7 @@
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Vorssaint checks local metadata in Downloads to review, organize or trash only confirmed WhatsApp files you choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>Vorssaint uses your location to show the weather where you are when you choose the current-location option. The point goes to Apple to name the place and to the weather services you enable, and is never stored outside your Mac.</string>
+	<string>Vorssaint uses your location to show the weather where you are when you choose the current-location option. It sends the point to Apple to name the place and to the weather services you enable, and keeps the named place on this Mac.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Vorssaint organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSDocumentsFolderUsageDescription</key>

@@ -24,4 +24,4 @@
 "NSCalendarsFullAccessUsageDescription" = "Zeige deine anstehenden Termine im oberen Bildschirmbereich. Kalenderereignisse bleiben auf diesem Mac.";
 
 /* macOS Location permission prompt. */
-"NSLocationUsageDescription" = "Vorssaint verwendet deinen Standort, um das Wetter an deinem Ort zu zeigen, wenn du die Option für den aktuellen Standort wählst. Der Punkt geht an Apple, um den Ort zu benennen, und an die Wetterdienste, die du einschaltest; außerhalb deines Macs wird er nicht gespeichert.";
+"NSLocationUsageDescription" = "Vorssaint verwendet deinen Standort, um das Wetter an deinem Ort zu zeigen, wenn du die Option für den aktuellen Standort wählst. Es sendet den Punkt an Apple, um den Ort zu benennen, und an die Wetterdienste, die du einschaltest, und speichert den benannten Ort auf diesem Mac.";
