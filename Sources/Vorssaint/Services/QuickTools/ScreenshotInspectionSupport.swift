@@ -123,7 +123,9 @@ enum ScreenshotInspectionSupport {
 
     /// Neighbouring pixels closer than this belong to the same surface, so a
     /// soft gradient or a little compression noise does not stop the ruler.
-    static let edgeTolerance = 18
+    /// Dark interfaces set a card apart from its window by about six levels,
+    /// softened over two pixels, so a wider step would measure through it.
+    static let edgeTolerance = 4
 
     /// The stretch of `line` around `index` with no edge in it: it grows
     /// while each next pixel stays within `tolerance` of the one before.
@@ -215,6 +217,38 @@ enum ScreenshotInspectionSupport {
         let bareWidth = String(width.split(separator: " ").first ?? "")
         let bareHeight = String(height.split(separator: " ").first ?? "")
         return "\(bareWidth) × \(bareHeight) \(suffix)"
+    }
+
+    // MARK: - Reading in the background
+
+    /// Background reads that run one at a time and keep only the newest
+    /// request waiting. A request made while one runs replaces the waiting
+    /// one, so a stream of requests ends in a read of the last of them and
+    /// skips the ones it overtook.
+    struct LatestReadQueue<Request: Equatable> {
+        private(set) var running: Request?
+        private(set) var waiting: Request?
+
+        /// The request to start now, or nil when one already runs.
+        mutating func submit(_ request: Request) -> Request? {
+            guard running == nil else {
+                waiting = request
+                return nil
+            }
+            running = request
+            return request
+        }
+
+        /// Ends the running read and hands back the waiting one to start.
+        mutating func finish() -> Request? {
+            running = waiting
+            waiting = nil
+            return running
+        }
+
+        mutating func dropWaiting() {
+            waiting = nil
+        }
     }
 
     // MARK: - Colors
