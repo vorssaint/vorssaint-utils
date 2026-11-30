@@ -268,6 +268,20 @@ struct DiskAnalyzerWorkspaceView: View {
     private var analyzerBody: some View {
         VStack(alignment: .leading, spacing: 8) {
             navigationBar
+            if service.hadInaccessibleContent {
+                Label(strings.partialResultsNote, systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .panelCard()
+            }
+            if let trashError = service.trashError {
+                Label(trashError, systemImage: "trash.slash")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .panelCard()
+            }
             DiskAnalyzerTreemapView(
                 root: service.zoomNode,
                 selectedPath: service.selectedPath,
@@ -364,8 +378,14 @@ struct DiskAnalyzerWorkspaceView: View {
 
     private func itemRow(_ item: DiskAnalyzerSupport.Node) -> some View {
         let selected = service.selectedPath == item.path
+        let icon: String = {
+            if item.isInaccessible { return "lock.fill" }
+            if item.isDirectory { return "folder.fill" }
+            if item.isAggregate { return "square.stack.3d.up" }
+            return "doc"
+        }()
         return HStack(spacing: 8) {
-            Image(systemName: item.isDirectory ? "folder.fill" : (item.isAggregate ? "square.stack.3d.up" : "doc"))
+            Image(systemName: icon)
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .frame(width: 12)
@@ -373,7 +393,7 @@ struct DiskAnalyzerWorkspaceView: View {
                 .font(.system(size: 11))
                 .lineLimit(1)
             Spacer(minLength: 0)
-            Text(DiskAnalyzerSupport.formatBytes(item.size))
+            Text(item.isInaccessible ? "—" : DiskAnalyzerSupport.formatBytes(item.size))
                 .font(.system(size: 10, design: .rounded).monospacedDigit())
                 .foregroundStyle(.secondary)
         }

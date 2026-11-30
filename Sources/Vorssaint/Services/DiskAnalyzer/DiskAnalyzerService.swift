@@ -28,6 +28,8 @@ final class DiskAnalyzerService: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var root: DiskAnalyzerSupport.Node?
     @Published private(set) var progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: "")
+    /// True when the last finished scan skipped at least one unreadable folder.
+    @Published private(set) var hadInaccessibleContent = false
     @Published var selectedPath: String?
     @Published private(set) var zoomPath: String?
     @Published private(set) var trashError: String?
@@ -57,6 +59,7 @@ final class DiskAnalyzerService: ObservableObject {
     private var cancellation: DiskAnalyzerSupport.ScanCancellation?
     private let worker = DispatchQueue(label: "com.vorssaint.utils.disk-analyzer", qos: .userInitiated)
     private var lastRootURL: URL?
+    private var lastAllowedDevices: Set<dev_t>?
     /// True while Utilities is showing Disk Analyzer (island or menu panel).
     /// Lives on the service so island resizes that recreate SwiftUI state
     /// cannot drop the open tool or clear the taller content height.
@@ -86,6 +89,15 @@ final class DiskAnalyzerService: ObservableObject {
         }
         isPresentedInUtilities = presented
         publishIslandContentHeight()
+    }
+
+    /// Feature Hub uninstall: stop work, drop the tree, and leave Utilities.
+    func syncWithPreferences() {
+        guard AppFeature.diskAnalyzer.isAvailable else {
+            reset()
+            setPresentedInUtilities(false)
+            return
+        }
     }
 
     private func publishIslandContentHeight() {
@@ -149,7 +161,8 @@ final class DiskAnalyzerService: ObservableObject {
     }
 
     func scanStartupDisk() {
-        scan(url: URL(fileURLWithPath: "/", isDirectory: true))
+        scan(url: URL(fileURLWithPath: "/", isDirectory: true),
+             allowedDevices: DiskAnalyzerSupport.startupVolumeGroupDevices())
     }
 
     func chooseFolderAndScan() {
@@ -164,36 +177,38 @@ final class DiskAnalyzerService: ObservableObject {
         scan(url: url)
     }
 
-    func scan(url: URL) {
+    func scan(url: URL, allowedDevices: Set<dev_t>? = nil) {
         cancel()
         let standardized = url.standardizedFileURL
         lastRootURL = standardized
+        lastAllowedDevices = allowedDevices
         UserDefaults.standard.set(standardized.path, forKey: DefaultsKey.diskAnalyzerLastRootPath)
         phase = .scanning
         root = nil
         selectedPath = nil
         zoomPath = nil
         trashError = nil
+        hadInaccessibleContent = false
         progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: standardized.path)
         publishIslandContentHeight()
 
         let token = DiskAnalyzerSupport.ScanCancellation()
         cancellation = token
         let includeHidden = self.includeHidden
+        let devices = allowedDevices
 
         let strings = FeatureStrings.diskAnalyzer(L10n.shared.language)
         worker.async {
-            var lastPublish = Date.distantPast
-            let tree = DiskAnalyzerSupport.scan(
+            let result = DiskAnalyzerSupport.scan(
                 root: standardized,
                 includeHidden: includeHidden,
+                allowedDevices: devices,
                 cancellation: token,
                 progress: { snapshot in
-                    let now = Date()
-                    guard now.timeIntervalSince(lastPublish) >= 0.12 else { return }
-                    lastPublish = now
                     DispatchQueue.main.async {
                         guard self.cancellation === token else { return }
+                        // Only advance — never let an older worker total win.
+                        if snapshot.files < self.progress.files { return }
                         self.progress = snapshot
                     }
                 },
@@ -209,14 +224,15 @@ final class DiskAnalyzerService: ObservableObject {
                     self.publishIslandContentHeight()
                     return
                 }
-                guard let tree else {
+                guard let result else {
                     self.phase = .failed(FeatureStrings.diskAnalyzer(L10n.shared.language).scanFailed)
                     self.publishIslandContentHeight()
                     return
                 }
-                self.progress.bytes = tree.size
-                self.root = tree
-                self.zoomPath = tree.path
+                self.progress.bytes = result.node.size
+                self.root = result.node
+                self.zoomPath = result.node.path
+                self.hadInaccessibleContent = result.hadInaccessible
                 self.phase = .ready
                 self.publishIslandContentHeight()
             }
@@ -225,7 +241,7 @@ final class DiskAnalyzerService: ObservableObject {
 
     func rescan() {
         guard let lastRootURL else { return }
-        scan(url: lastRootURL)
+        scan(url: lastRootURL, allowedDevices: lastAllowedDevices)
     }
 
     /// Return to the folder / drive picker without keeping the current tree.
@@ -233,10 +249,12 @@ final class DiskAnalyzerService: ObservableObject {
         cancellation?.cancel()
         cancellation = nil
         lastRootURL = nil
+        lastAllowedDevices = nil
         root = nil
         selectedPath = nil
         zoomPath = nil
         trashError = nil
+        hadInaccessibleContent = false
         progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: "")
         phase = .idle
         publishIslandContentHeight()
@@ -287,15 +305,25 @@ final class DiskAnalyzerService: ObservableObject {
     }
 
     /// Moves the selection to the Trash and prunes it from the in-memory tree.
-    /// Returns false when trash is unavailable or fails.
+    /// Returns false when trash is unavailable, the path no longer matches the
+    /// scanned identity, or the move fails.
     @discardableResult
     func trashSelection() -> Bool {
         trashError = nil
         guard let node = selectedNode, !node.isAggregate, let current = root else { return false }
+        let strings = FeatureStrings.diskAnalyzer(L10n.shared.language)
         guard DiskAnalyzerSupport.canTrash(node.url) else {
-            trashError = FeatureStrings.diskAnalyzer(L10n.shared.language).trashUnavailable
+            trashError = strings.trashUnavailable
             return false
         }
+        // Pathname alone is not enough: a replaced folder would be trashed.
+        guard DiskAnalyzerSupport.matchesScannedIdentity(node) else {
+            trashError = strings.itemChangedRescan
+            return false
+        }
+        let linksBefore = DiskAnalyzerSupport.linkCount(of: node.url)
+        let identity = node.fileIdentity
+        let ownedSize = node.size
         do {
             try FileManager.default.trashItem(at: node.url, resultingItemURL: nil)
         } catch {
@@ -303,15 +331,22 @@ final class DiskAnalyzerService: ObservableObject {
             return false
         }
         let removedPath = node.path
-        if let updated = DiskAnalyzerSupport.removing(path: removedPath, from: current) {
-            root = updated
+        var updated = current
+        // When other hard links remain, keep the allocated size on another
+        // path in the tree so the map does not claim the space was freed.
+        if linksBefore > 1, let identity, ownedSize > 0 {
+            updated = DiskAnalyzerSupport.assigningSize(ownedSize, toIdentity: identity,
+                                                        excluding: removedPath, in: updated)
+        }
+        if let pruned = DiskAnalyzerSupport.removing(path: removedPath, from: updated) {
+            root = pruned
             if let zoomPath,
                zoomPath == removedPath || zoomPath.hasPrefix(removedPath + "/") {
                 // Land on the deepest surviving ancestor instead of jumping
                 // all the way back to the scan root.
-                self.zoomPath = DiskAnalyzerSupport.breadcrumb(to: removedPath, in: updated)
+                self.zoomPath = DiskAnalyzerSupport.breadcrumb(to: removedPath, in: pruned)
                     .last(where: { $0.path != removedPath })?.path
-                    ?? updated.path
+                    ?? pruned.path
             }
             selectedPath = nil
         } else {
@@ -326,10 +361,13 @@ final class DiskAnalyzerService: ObservableObject {
 
     func reset() {
         cancel()
+        lastRootURL = nil
+        lastAllowedDevices = nil
         root = nil
         selectedPath = nil
         zoomPath = nil
         trashError = nil
+        hadInaccessibleContent = false
         progress = DiskAnalyzerSupport.Progress(bytes: 0, files: 0, currentPath: "")
         phase = .idle
         publishIslandContentHeight()

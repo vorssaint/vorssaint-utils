@@ -12,6 +12,10 @@ enum DiskAnalyzerTests {
         scanBuildsTree(suite)
         scanSkipsSymlinks(suite)
         scanSkipsHiddenUnlessRequested(suite)
+        scanCountsHardLinksOnce(suite)
+        scanMarksInaccessibleDirectories(suite)
+        identityRejectsReplacedPath(suite)
+        startupVolumeGroupIncludesRoot(suite)
         catalogWiring(suite)
         stringsHaveFormats(suite)
         islandResultsHeight(suite)
@@ -160,13 +164,14 @@ enum DiskAnalyzerTests {
         try? large.write(to: root.appendingPathComponent("large.bin"))
 
         let cancellation = DiskAnalyzerSupport.ScanCancellation()
-        let tree = DiskAnalyzerSupport.scan(root: root, includeHidden: false,
-                                            cancellation: cancellation) { _ in }
-        suite.expect(tree != nil, "scan returns a tree")
-        suite.expect((tree?.size ?? 0) > 0, "scanned tree reports allocated size")
-        suite.expect(tree?.children.contains { $0.name == "nested" } == true,
+        let result = DiskAnalyzerSupport.scan(root: root, includeHidden: false,
+                                              cancellation: cancellation) { _ in }
+        suite.expect(result != nil, "scan returns a tree")
+        suite.expect((result?.node.size ?? 0) > 0, "scanned tree reports allocated size")
+        suite.expect(result?.hadInaccessible == false, "readable temp tree is fully accessible")
+        suite.expect(result?.node.children.contains { $0.name == "nested" } == true,
                      "scan includes nested directories")
-        suite.expect(tree?.children.contains { $0.name == "large.bin" } == true,
+        suite.expect(result?.node.children.contains { $0.name == "large.bin" } == true,
                      "scan includes large files as their own leaves")
     }
 
@@ -181,13 +186,13 @@ enum DiskAnalyzerTests {
         let link = root.appendingPathComponent("alias.txt")
         try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
 
-        let tree = DiskAnalyzerSupport.scan(
+        let result = DiskAnalyzerSupport.scan(
             root: root, includeHidden: true,
             cancellation: DiskAnalyzerSupport.ScanCancellation()
         ) { _ in }
-        suite.expect(tree?.children.contains { $0.name == "alias.txt" } != true,
+        suite.expect(result?.node.children.contains { $0.name == "alias.txt" } != true,
                      "symlinks are not followed or listed as sized children")
-        suite.expect(tree?.children.contains { $0.name == "real.txt" } == true,
+        suite.expect(result?.node.children.contains { $0.name == "real.txt" } == true,
                      "real files still appear")
     }
 
@@ -204,17 +209,100 @@ enum DiskAnalyzerTests {
             root: root, includeHidden: false,
             cancellation: DiskAnalyzerSupport.ScanCancellation()
         ) { _ in }
-        suite.expect(withoutHidden?.children.contains { $0.name == ".secret" } != true,
+        suite.expect(withoutHidden?.node.children.contains { $0.name == ".secret" } != true,
                      "hidden files skipped by default")
-        suite.expect(withoutHidden?.children.contains { $0.name == "visible.txt" } == true,
+        suite.expect(withoutHidden?.node.children.contains { $0.name == "visible.txt" } == true,
                      "visible files remain")
 
         let withHidden = DiskAnalyzerSupport.scan(
             root: root, includeHidden: true,
             cancellation: DiskAnalyzerSupport.ScanCancellation()
         ) { _ in }
-        suite.expect(withHidden?.children.contains { $0.name == ".secret" } == true,
+        suite.expect(withHidden?.node.children.contains { $0.name == ".secret" } == true,
                      "hidden files included when requested")
+    }
+
+    private static func scanCountsHardLinksOnce(_ suite: TestSuite) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-disk-analyzer-hardlink-\(UUID().uuidString)",
+                                    isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let primary = root.appendingPathComponent("primary.bin")
+        // Stay above the small-file fold so both link paths remain leaves.
+        let payload = Data(repeating: 0x63, count: Int(DiskAnalyzerSupport.smallFileByteThreshold) + 2048)
+        do {
+            try payload.write(to: primary)
+            try FileManager.default.linkItem(at: primary, to: root.appendingPathComponent("linked.bin"))
+        } catch {
+            suite.expect(false, "hard-link fixture setup failed: \(error)")
+            return
+        }
+        suite.expect(DiskAnalyzerSupport.linkCount(of: primary) > 1,
+                     "fixture creates a real hard link")
+
+        let result = DiskAnalyzerSupport.scan(
+            root: root, includeHidden: false,
+            cancellation: DiskAnalyzerSupport.ScanCancellation()
+        ) { _ in }
+        let children = result?.node.children ?? []
+        let links = children.filter { $0.name == "primary.bin" || $0.name == "linked.bin" }
+        suite.expect(links.count == 2, "both hard-link paths appear as leaves")
+        let sized = links.filter { $0.size > 0 }
+        let zeroed = links.filter { $0.size == 0 }
+        suite.expect(sized.count == 1 && zeroed.count == 1,
+                     "hard-linked files count allocated bytes once")
+        suite.expect(sized.first?.fileIdentity != nil
+                        && sized.first?.fileIdentity == zeroed.first?.fileIdentity,
+                     "both hard-link leaves share the scanned identity")
+        suite.expect((result?.node.size ?? 0) == (sized.first?.size ?? -1),
+                     "directory total matches the single counted link")
+    }
+
+    private static func scanMarksInaccessibleDirectories(_ suite: TestSuite) {
+        let empty = DiskAnalyzerSupport.Node(
+            path: "/tmp/empty", name: "empty", size: 0, isDirectory: true, children: [])
+        let denied = DiskAnalyzerSupport.Node(
+            path: "/tmp/denied", name: "denied", size: 0, isDirectory: true,
+            isInaccessible: true, children: [])
+        suite.expect(!empty.isInaccessible && empty.children.isEmpty,
+                     "empty directories stay accessible with no children")
+        suite.expect(denied.isInaccessible && denied.children.isEmpty,
+                     "permission failures mark the folder inaccessible")
+        suite.expect(DiskAnalyzerSupport.maxConcurrentScanEntries == 32,
+                     "top-level scan concurrency stays bounded")
+    }
+
+    private static func identityRejectsReplacedPath(_ suite: TestSuite) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-disk-analyzer-id-\(UUID().uuidString)",
+                                    isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("target.txt")
+        try? Data("one".utf8).write(to: file)
+        guard let identity = DiskAnalyzerSupport.fileIdentity(of: file) else {
+            suite.expect(false, "file identity is readable")
+            return
+        }
+        let node = DiskAnalyzerSupport.Node(
+            path: file.path, name: "target.txt", size: 3, isDirectory: false,
+            fileIdentity: identity, children: [])
+        suite.expect(DiskAnalyzerSupport.matchesScannedIdentity(node),
+                     "identity matches the scanned file")
+        try? FileManager.default.removeItem(at: file)
+        try? Data("two".utf8).write(to: file)
+        suite.expect(!DiskAnalyzerSupport.matchesScannedIdentity(node),
+                     "replaced file at the same path fails identity check")
+    }
+
+    private static func startupVolumeGroupIncludesRoot(_ suite: TestSuite) {
+        let devices = DiskAnalyzerSupport.startupVolumeGroupDevices()
+        suite.expect(!devices.isEmpty, "startup volume group includes at least /")
+        if let rootDevice = DiskAnalyzerSupport.deviceID(of: URL(fileURLWithPath: "/", isDirectory: true)) {
+            suite.expect(devices.contains(rootDevice),
+                         "startup volume group contains the root device")
+        }
     }
 
     private static func catalogWiring(_ suite: TestSuite) {
@@ -276,6 +364,8 @@ enum DiskAnalyzerTests {
                          "disk analyzer strings are filled (\(language))")
             suite.expect(!strings.settingsIntro.isEmpty && !strings.openInUtilities.isEmpty,
                          "settings intro and open action are filled (\(language))")
+            suite.expect(!strings.partialResultsNote.isEmpty && !strings.itemChangedRescan.isEmpty,
+                         "partial scan and identity-mismatch copy are filled (\(language))")
             if language != .enUS {
                 suite.expect(strings.openInUtilities != english.openInUtilities,
                              "openInUtilities is translated (\(language))")

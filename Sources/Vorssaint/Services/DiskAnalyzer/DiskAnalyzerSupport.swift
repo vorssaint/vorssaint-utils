@@ -62,6 +62,12 @@ enum DiskAnalyzerSupport {
     static let panelTreemapHeight: CGFloat = 220
     static let panelListHeight: CGFloat = 180
 
+    /// Device + inode so hard links and trash revalidation share one identity.
+    struct FileIdentity: Hashable, Equatable {
+        let device: UInt64
+        let inode: UInt64
+    }
+
     struct Node: Identifiable, Equatable {
         var id: String { path }
         let path: String
@@ -71,17 +77,25 @@ enum DiskAnalyzerSupport {
         /// Synthetic rolled-up buckets (smaller files / other items) are not
         /// real paths and cannot be trashed or revealed.
         let isAggregate: Bool
+        /// Directory listing failed (permission); not the same as empty.
+        let isInaccessible: Bool
+        /// Snapshot identity at scan time; trash refuses if the path now points
+        /// at a different file or folder.
+        let fileIdentity: FileIdentity?
         var children: [Node]
 
         var url: URL { URL(fileURLWithPath: path, isDirectory: isDirectory) }
 
         init(path: String, name: String, size: Int64, isDirectory: Bool,
-             isAggregate: Bool = false, children: [Node]) {
+             isAggregate: Bool = false, isInaccessible: Bool = false,
+             fileIdentity: FileIdentity? = nil, children: [Node]) {
             self.path = path
             self.name = name
             self.size = size
             self.isDirectory = isDirectory
             self.isAggregate = isAggregate
+            self.isInaccessible = isInaccessible
+            self.fileIdentity = fileIdentity
             self.children = children
         }
     }
@@ -120,6 +134,36 @@ enum DiskAnalyzerSupport {
         return info.st_dev
     }
 
+    static func fileIdentity(of url: URL) -> FileIdentity? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        return FileIdentity(device: UInt64(info.st_dev), inode: UInt64(info.st_ino))
+    }
+
+    static func linkCount(of url: URL) -> Int {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return 0 }
+        return Int(info.st_nlink)
+    }
+
+    /// System + Data members of the startup APFS volume group. Firmlinks such
+    /// as `/Users` live on Data; a scan of `/` must accept both device ids
+    /// once without also walking external mounts.
+    static func startupVolumeGroupDevices() -> Set<dev_t> {
+        var devices = Set<dev_t>()
+        if let root = deviceID(of: URL(fileURLWithPath: "/", isDirectory: true)) {
+            devices.insert(root)
+        }
+        let data = URL(fileURLWithPath: "/System/Volumes/Data", isDirectory: true)
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: data.path, isDirectory: &isDir),
+           isDir.boolValue,
+           let dataDevice = deviceID(of: data) {
+            devices.insert(dataDevice)
+        }
+        return devices
+    }
+
     static func isHiddenName(_ name: String) -> Bool {
         name.hasPrefix(".")
     }
@@ -128,43 +172,60 @@ enum DiskAnalyzerSupport {
         FileManager.default.isDeletableFile(atPath: url.path)
     }
 
+    /// True when the path still names the same file/folder scanned earlier,
+    /// and its containing directory is unchanged.
+    static func matchesScannedIdentity(_ node: Node) -> Bool {
+        guard let expected = node.fileIdentity else { return false }
+        guard let current = fileIdentity(of: node.url), current == expected else { return false }
+        let parent = node.url.deletingLastPathComponent()
+        guard FileManager.default.fileExists(atPath: parent.path) else { return false }
+        return true
+    }
+
     // MARK: - Scan
 
-    /// Builds a size tree under `root`. Symlinks are skipped. Children on a
-    /// different device (another volume) are skipped so a startup-disk scan
-    /// does not walk every mount. Top-level directories are scanned in
-    /// parallel. Returns nil when cancelled.
+    /// Builds a size tree under `root`. Symlinks are skipped. Children outside
+    /// `allowedDevices` (another volume) are skipped so a folder scan does not
+    /// walk every mount; pass the startup volume group for `/`. Top-level
+    /// entries are scanned with a bounded worker pool. Returns nil when
+    /// cancelled. Hard-linked files share one allocated size in the totals.
     static func scan(root: URL,
                      includeHidden: Bool,
+                     allowedDevices: Set<dev_t>? = nil,
                      cancellation: ScanCancellation,
                      progress: @escaping (Progress) -> Void,
                      smallerFilesName: String = "Smaller files",
-                     otherItemsName: String = "Other items") -> Node? {
+                     otherItemsName: String = "Other items") -> (node: Node, hadInaccessible: Bool)? {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: root.path, isDirectory: &isDir) else { return nil }
-        let rootDevice = deviceID(of: root)
+        let devices: Set<dev_t> = {
+            if let allowedDevices { return allowedDevices }
+            if let rootDevice = deviceID(of: root) { return [rootDevice] }
+            return []
+        }()
         var seen = Progress(bytes: 0, files: 0, currentPath: root.path)
         progress(seen)
 
         if !isDir.boolValue {
             if isSymbolicLink(root) { return nil }
+            let identity = fileIdentity(of: root)
             let size = allocatedSize(of: root)
             seen.bytes = size
             seen.files = 1
             progress(seen)
-            return Node(path: root.path, name: root.lastPathComponent, size: size,
-                        isDirectory: false, children: [])
+            return (Node(path: root.path, name: root.lastPathComponent, size: size,
+                         isDirectory: false, fileIdentity: identity, children: []), false)
         }
 
         let labels = AggregateLabels(smallerFiles: smallerFilesName, otherItems: otherItemsName)
         let state = ScanState(report: progress)
-        guard let node = scanDirectory(root, includeHidden: includeHidden, rootDevice: rootDevice,
+        guard let node = scanDirectory(root, includeHidden: includeHidden, allowedDevices: devices,
                                        parallelChildren: true, labels: labels,
                                        cancellation: cancellation, state: state)
         else { return nil }
         progress(state.snapshot(currentPath: root.path))
-        return node
+        return (node, state.hadInaccessible)
     }
 
     private struct AggregateLabels {
@@ -177,21 +238,54 @@ enum DiskAnalyzerSupport {
         private var bytes: Int64 = 0
         private var files = 0
         private var lastReport = Date.distantPast
+        private var seenInodes = Set<FileIdentity>()
+        private var inaccessible = false
         private let report: (Progress) -> Void
+        /// One serial owner for progress delivery so parallel workers cannot
+        /// publish an older total after a newer one.
+        private let delivery = DispatchQueue(label: "com.vorssaint.utils.disk-analyzer.progress")
 
         init(report: @escaping (Progress) -> Void) {
             self.report = report
         }
 
-        func add(fileBytes: Int64, path: String) {
+        var hadInaccessible: Bool {
             lock.lock()
-            bytes += fileBytes
+            defer { lock.unlock() }
+            return inaccessible
+        }
+
+        func markInaccessible() {
+            lock.lock()
+            inaccessible = true
+            lock.unlock()
+        }
+
+        /// Counts allocated bytes once per inode. Later hard links still appear
+        /// in the tree with size 0 so the map does not claim space twice.
+        func addFile(allocatedBytes: Int64, identity: FileIdentity?, path: String) -> Int64 {
+            lock.lock()
+            let counted: Int64
+            if let identity {
+                if seenInodes.contains(identity) {
+                    counted = 0
+                } else {
+                    seenInodes.insert(identity)
+                    counted = allocatedBytes
+                }
+            } else {
+                counted = allocatedBytes
+            }
+            bytes += counted
             files += 1
             let shouldReport = files % 256 == 0 || Date().timeIntervalSince(lastReport) >= 0.2
             let snapshot = Progress(bytes: bytes, files: files, currentPath: path)
             if shouldReport { lastReport = Date() }
             lock.unlock()
-            if shouldReport { report(snapshot) }
+            if shouldReport {
+                delivery.async { [report] in report(snapshot) }
+            }
+            return counted
         }
 
         func snapshot(currentPath: String) -> Progress {
@@ -201,6 +295,11 @@ enum DiskAnalyzerSupport {
         }
     }
 
+    /// How many top-level scan blocks may sit on the concurrent queue at once.
+    /// A flat folder with tens of thousands of entries must not enqueue one
+    /// block per file before any run.
+    static let maxConcurrentScanEntries = 32
+
     private static let resourceKeys: [URLResourceKey] = [
         .isDirectoryKey, .isSymbolicLinkKey, .isVolumeKey,
         .totalFileAllocatedSizeKey, .fileAllocatedSizeKey
@@ -208,7 +307,7 @@ enum DiskAnalyzerSupport {
 
     private static func scanDirectory(_ url: URL,
                                       includeHidden: Bool,
-                                      rootDevice: dev_t?,
+                                      allowedDevices: Set<dev_t>,
                                       parallelChildren: Bool,
                                       labels: AggregateLabels,
                                       cancellation: ScanCancellation,
@@ -218,29 +317,50 @@ enum DiskAnalyzerSupport {
         let fm = FileManager.default
         var options: FileManager.DirectoryEnumerationOptions = []
         if !includeHidden { options.insert(.skipsHiddenFiles) }
-        let childrenURLs = (try? fm.contentsOfDirectory(at: url,
-                                                        includingPropertiesForKeys: resourceKeys,
-                                                        options: options)) ?? []
+        let identity = fileIdentity(of: url)
+        let childrenURLs: [URL]
+        do {
+            childrenURLs = try fm.contentsOfDirectory(at: url,
+                                                      includingPropertiesForKeys: resourceKeys,
+                                                      options: options)
+        } catch {
+            state.markInaccessible()
+            return Node(path: url.path, name: url.lastPathComponent, size: 0,
+                        isDirectory: true, isInaccessible: true,
+                        fileIdentity: identity, children: [])
+        }
         if childrenURLs.isEmpty {
             return Node(path: url.path, name: url.lastPathComponent, size: 0,
-                        isDirectory: true, children: [])
+                        isDirectory: true, fileIdentity: identity, children: [])
         }
 
         var collected: [Node] = []
-        collected.reserveCapacity(childrenURLs.count)
+        collected.reserveCapacity(min(childrenURLs.count, maxChildrenPerDirectory * 2))
 
         if parallelChildren, childrenURLs.count > 1 {
             let lock = NSLock()
             let group = DispatchGroup()
             let queue = DispatchQueue(label: "com.vorssaint.utils.disk-analyzer.scan",
                                       qos: .userInitiated, attributes: .concurrent)
+            // Bound how many blocks sit queued/running so a flat folder with
+            // 100k entries does not schedule 100k blocks up front.
+            let slots = DispatchSemaphore(value: maxConcurrentScanEntries)
             for childURL in childrenURLs {
+                if cancellation.isCancelled { break }
+                slots.wait()
+                if cancellation.isCancelled {
+                    slots.signal()
+                    break
+                }
                 group.enter()
                 queue.async {
-                    defer { group.leave() }
+                    defer {
+                        slots.signal()
+                        group.leave()
+                    }
                     guard !cancellation.isCancelled,
                           let node = scanEntry(childURL, parent: url, includeHidden: includeHidden,
-                                               rootDevice: rootDevice, labels: labels,
+                                               allowedDevices: allowedDevices, labels: labels,
                                                cancellation: cancellation, state: state)
                     else { return }
                     lock.lock()
@@ -248,7 +368,7 @@ enum DiskAnalyzerSupport {
                     lock.unlock()
                 }
             }
-            // Poll so Cancel / window close can return without waiting for
+            // Poll so Cancel / feature close can return without waiting for
             // every top-level folder on a startup-disk scan to finish.
             while group.wait(timeout: .now() + 0.05) == .timedOut {
                 if cancellation.isCancelled { return nil }
@@ -258,7 +378,7 @@ enum DiskAnalyzerSupport {
             for childURL in childrenURLs {
                 if cancellation.isCancelled { return nil }
                 if let node = scanEntry(childURL, parent: url, includeHidden: includeHidden,
-                                        rootDevice: rootDevice, labels: labels,
+                                        allowedDevices: allowedDevices, labels: labels,
                                         cancellation: cancellation, state: state) {
                     collected.append(node)
                 }
@@ -268,13 +388,13 @@ enum DiskAnalyzerSupport {
         let capped = capChildren(collected, parentPath: url.path, labels: labels)
         let total = capped.reduce(Int64(0)) { $0 + $1.size }
         return Node(path: url.path, name: url.lastPathComponent, size: total,
-                    isDirectory: true, children: capped)
+                    isDirectory: true, fileIdentity: identity, children: capped)
     }
 
     private static func scanEntry(_ childURL: URL,
                                   parent: URL,
                                   includeHidden: Bool,
-                                  rootDevice: dev_t?,
+                                  allowedDevices: Set<dev_t>,
                                   labels: AggregateLabels,
                                   cancellation: ScanCancellation,
                                   state: ScanState) -> Node? {
@@ -284,28 +404,38 @@ enum DiskAnalyzerSupport {
 
         let values = try? childURL.resourceValues(forKeys: Set(resourceKeys))
         if values?.isSymbolicLink == true { return nil }
-        // Prefer resource values; fall back to one lstat for device checks.
-        if let rootDevice {
-            let childDevice = deviceID(of: childURL)
-            if let childDevice, childDevice != rootDevice { return nil }
+        if !allowedDevices.isEmpty {
+            if let childDevice = deviceID(of: childURL), !allowedDevices.contains(childDevice) {
+                return nil
+            }
         }
+        // Skip other mount points (external disks, disk images). The Data
+        // member of the startup group is reached through firmlinks under `/`,
+        // not by descending into `/System/Volumes/Data` as a volume root.
         if values?.isVolume == true, childURL.standardizedFileURL != parent.standardizedFileURL {
             return nil
         }
 
         if values?.isDirectory == true {
-            return scanDirectory(childURL, includeHidden: includeHidden, rootDevice: rootDevice,
+            return scanDirectory(childURL, includeHidden: includeHidden, allowedDevices: allowedDevices,
                                  parallelChildren: false, labels: labels,
                                  cancellation: cancellation, state: state)
         }
 
-        let size = Int64(values?.totalFileAllocatedSize
-                         ?? values?.fileAllocatedSize
-                         ?? Int(allocatedSize(of: childURL)))
-        state.add(fileBytes: size, path: childURL.path)
-        guard size > 0 else { return nil }
-        return Node(path: childURL.path, name: name, size: size,
-                    isDirectory: false, children: [])
+        let allocated = Int64(values?.totalFileAllocatedSize
+                              ?? values?.fileAllocatedSize
+                              ?? Int(allocatedSize(of: childURL)))
+        let identity = fileIdentity(of: childURL)
+        let counted = state.addFile(allocatedBytes: allocated, identity: identity, path: childURL.path)
+        // Keep hard-link paths visible with size 0; omit empty regular files.
+        if counted == 0, allocated == 0 { return nil }
+        if counted == 0, allocated > 0 {
+            return Node(path: childURL.path, name: name, size: 0,
+                        isDirectory: false, fileIdentity: identity, children: [])
+        }
+        guard counted > 0 else { return nil }
+        return Node(path: childURL.path, name: name, size: counted,
+                    isDirectory: false, fileIdentity: identity, children: [])
     }
 
     /// Keeps the largest children expandable; folds small files and overflow
@@ -323,10 +453,15 @@ enum DiskAnalyzerSupport {
                                     parentPath: String,
                                     labels: AggregateLabels) -> [Node] {
         var large: [Node] = []
+        var hardLinkPlaceholders: [Node] = []
         var smallFilesSize: Int64 = 0
         var smallFilesCount = 0
         for child in children {
-            if !child.isDirectory, !child.isAggregate, child.size < smallFileByteThreshold {
+            // Extra hard-link paths keep size 0 so totals stay honest; still
+            // surface them so trash can revalidate and reassign bytes.
+            if !child.isDirectory, !child.isAggregate, child.size == 0, child.fileIdentity != nil {
+                hardLinkPlaceholders.append(child)
+            } else if !child.isDirectory, !child.isAggregate, child.size < smallFileByteThreshold {
                 smallFilesSize += child.size
                 smallFilesCount += 1
             } else {
@@ -370,10 +505,47 @@ enum DiskAnalyzerSupport {
                                    children: []))
             }
         }
+        result.append(contentsOf: hardLinkPlaceholders)
         return result.sorted { $0.size > $1.size }
     }
 
     // MARK: - Tree edits
+
+    /// Moves `size` onto another node that shares `identity` (a remaining hard
+    /// link) so trashing one link does not pretend the bytes left the disk.
+    static func assigningSize(_ size: Int64,
+                              toIdentity identity: FileIdentity,
+                              excluding path: String,
+                              in root: Node) -> Node {
+        guard size > 0 else { return root }
+        return assignSize(size, identity: identity, excluding: path, to: root).node
+    }
+
+    private static func assignSize(_ size: Int64,
+                                   identity: FileIdentity,
+                                   excluding path: String,
+                                   to node: Node) -> (node: Node, assigned: Bool) {
+        if node.path != path,
+           !node.isDirectory,
+           !node.isAggregate,
+           node.fileIdentity == identity {
+            var copy = node
+            copy.size += size
+            return (copy, true)
+        }
+        var children = node.children
+        for index in children.indices {
+            let result = assignSize(size, identity: identity, excluding: path, to: children[index])
+            if result.assigned {
+                children[index] = result.node
+                var copy = node
+                copy.children = children
+                copy.size = children.reduce(Int64(0)) { $0 + $1.size }
+                return (copy, true)
+            }
+        }
+        return (node, false)
+    }
 
     /// Removes the node at `path` and subtracts its size from ancestors.
     /// Returns nil when the removed node was the root itself.

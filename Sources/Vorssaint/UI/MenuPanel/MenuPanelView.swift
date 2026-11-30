@@ -679,7 +679,7 @@ struct UtilitiesSection: View {
                     PanelInteractionState.shared.viewKeepsPopoverOpen = false
                     showPortManagerPanel = false
                 }
-            } else if diskAnalyzer.isPresentedInUtilities {
+            } else if diskAnalyzer.isPresentedInUtilities, features.isAvailable(.diskAnalyzer) {
                 PanelDiskAnalyzerView {
                     PanelInteractionState.shared.viewKeepsPopoverOpen = false
                     diskAnalyzer.setPresentedInUtilities(false)
@@ -696,15 +696,24 @@ struct UtilitiesSection: View {
                 }
             }
         }
+        .onAppear {
+            // Command Bar bumps presentation id before Utilities exists; the
+            // change observer would start on the new id and miss it.
+            consumeDiskAnalyzerPresentationRequest()
+        }
         .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
             PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
         }
         .onChange(of: hostedSettingsPage) { _, page in
             PanelInteractionState.shared.hostedSettingsPage = page
         }
-        .onChange(of: diskAnalyzer.panelPresentationID) { _, id in
-            guard id > 0, features.isAvailable(.diskAnalyzer) else { return }
-            diskAnalyzer.setPresentedInUtilities(true)
+        .onChange(of: diskAnalyzer.panelPresentationID) { _, _ in
+            consumeDiskAnalyzerPresentationRequest()
+        }
+        .onChange(of: features.isAvailable(.diskAnalyzer)) { _, available in
+            if !available {
+                diskAnalyzer.setPresentedInUtilities(false)
+            }
         }
         .onDisappear {
             // Another section, or a metric, replacing this one takes the
@@ -731,7 +740,9 @@ struct UtilitiesSection: View {
         if showWindowLayoutPanel { return .windowLayout }
         if showAppUpdatesPanel { return .appUpdates }
         if showPortManagerPanel { return .portManager }
-        if diskAnalyzer.isPresentedInUtilities { return .diskAnalyzer }
+        if diskAnalyzer.isPresentedInUtilities, features.isAvailable(.diskAnalyzer) {
+            return .diskAnalyzer
+        }
         return nil
     }
 
@@ -742,7 +753,13 @@ struct UtilitiesSection: View {
         showUninstaller || showCleanerPanel || showURLCleaner || showHomebrewPanel
             || showMediaPanel || showClipboardPanel || showRecentCapturesPanel
             || showWindowLayoutPanel || showAppUpdatesPanel || showPortManagerPanel
-            || diskAnalyzer.isPresentedInUtilities
+            || (diskAnalyzer.isPresentedInUtilities && features.isAvailable(.diskAnalyzer))
+    }
+
+    private func consumeDiskAnalyzerPresentationRequest() {
+        guard diskAnalyzer.panelPresentationID > 0,
+              features.isAvailable(.diskAnalyzer) else { return }
+        diskAnalyzer.setPresentedInUtilities(true)
     }
 
     /// Homebrew browsing behaves like an ordinary popover. Other hosted tools
