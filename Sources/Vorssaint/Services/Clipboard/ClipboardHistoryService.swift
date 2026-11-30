@@ -670,33 +670,36 @@ final class ClipboardHistoryService: ObservableObject {
         entries.filter { selectedIDs.contains($0.id) }
     }
 
-    /// Callers capture the batch and target before dismissing their own surface.
-    /// This operation deliberately has no window or permission-prompt side effects.
-    func activateBatch(_ selectedEntries: [ClipboardHistoryEntry], paste: Bool,
-                       target: NSRunningApplication?, completion: @escaping (Bool) -> Void) {
+    /// The caller returns true to proceed with the paste after a successful copy.
+    func activateBatch(_ selectedEntries: [ClipboardHistoryEntry], target: NSRunningApplication?,
+                       finishCopy: @escaping (_ copied: Bool, _ canPaste: Bool) -> Bool) {
         guard !selectedEntries.isEmpty else {
             NSSound.beep()
-            completion(false)
+            _ = finishCopy(false, false)
             return
         }
-        copy(selectedEntries) { [weak self] copied in
-            guard copied else {
+        let wasTrusted = AXIsProcessTrusted()
+        let presentation = quickWindowPresentationID
+        copyRecordingChangeCount(selectedEntries) { [weak self] changeCount in
+            guard let changeCount else {
                 NSSound.beep()
-                completion(false)
+                _ = finishCopy(false, false)
                 return
             }
-            if paste, let target {
-                // A revoked grant keeps the completed copy; the island never
-                // turns its copy fallback into an Accessibility prompt.
-                if AXIsProcessTrusted() {
-                    if target.isTerminated {
-                        NSSound.beep()
-                    } else {
-                        self?.pasteIntoPreviousApp(target)
-                    }
-                }
+            guard let self, presentation == self.quickWindowPresentationID,
+                  wasTrusted, AXIsProcessTrusted(), let target else {
+                _ = finishCopy(true, false)
+                return
             }
-            completion(true)
+            if target.isTerminated {
+                NSSound.beep()
+                _ = finishCopy(true, false)
+                return
+            }
+            let canPaste = ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: target.bundleIdentifier)
+            if finishCopy(true, canPaste), canPaste {
+                self.pasteNotchBatch(into: target, presentation: presentation, changeCount: changeCount)
+            }
         }
     }
 
@@ -1544,38 +1547,33 @@ final class ClipboardHistoryService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 guard let self, self.pasteStillLands(in: app, presentation: presentation) else { return }
                 self.readPasteboardChangeCount { count in
-                    guard count == changeCount, self.pasteStillLands(in: app, presentation: presentation) else { return }
+                    guard count == changeCount, AXIsProcessTrusted(),
+                          self.pasteStillLands(in: app, presentation: presentation) else { return }
                     Self.postPasteShortcut(to: app.processIdentifier)
                 }
             }
         }
     }
 
-    private func pasteIntoPreviousApp(_ app: NSRunningApplication?) {
-        guard let app else { return }
+    private func pasteNotchBatch(into app: NSRunningApplication, presentation: UUID, changeCount: Int) {
+        guard quickWindowPresentationID == presentation, app.processIdentifier > 0 else { return }
         guard !app.isTerminated else {
             NSSound.beep()
             return
         }
+        guard AXIsProcessTrusted() else { return }
         app.activate(options: [])
-        guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
-        guard AXIsProcessTrusted() else {
-            if promptedForAccessibility {
-                NSSound.beep()
-            } else {
-                promptedForAccessibility = true
-                Permissions.shared.requestAccessibility()
-            }
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-            guard !app.isTerminated,
-                  NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
-            else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self, self.quickWindowPresentationID == presentation, AXIsProcessTrusted() else { return }
+            guard self.pasteStillLands(in: app, presentation: presentation) else {
                 NSSound.beep()
                 return
             }
-            Self.postPasteShortcut(to: app.processIdentifier)
+            self.readPasteboardChangeCount { count in
+                guard count == changeCount, AXIsProcessTrusted(),
+                      self.pasteStillLands(in: app, presentation: presentation) else { return }
+                Self.postPasteShortcut(to: app.processIdentifier)
+            }
         }
     }
 

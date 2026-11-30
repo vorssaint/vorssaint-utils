@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import ApplicationServices
 import SwiftUI
 
 /// The history as a vertical list of cards, with everything the panel's list
@@ -24,6 +25,7 @@ struct NotchClipboardView: View {
     /// the entry copied last; Return uses it the way a click would.
     @State private var highlightedID: UUID?
     @State private var selectedIDs: Set<UUID> = []
+    @State private var batchActivationID: UUID?
     @State private var keyboardSelection = ClipboardKeyboardSelection()
     @FocusState private var searching: Bool
     /// The search field shows only once it is wanted: the header's magnifier
@@ -227,6 +229,7 @@ struct NotchClipboardView: View {
 
     private func resetSelection() {
         selectedIDs.removeAll()
+        batchActivationID = nil
         keyboardSelection.reset()
     }
 
@@ -269,7 +272,7 @@ struct NotchClipboardView: View {
 
     private var selectionBar: some View {
         HStack(spacing: 8) {
-            Button(String(format: permissions.accessibility ? text.pasteSelectedFormat : text.copySelectedFormat,
+            Button(String(format: AXIsProcessTrusted() ? text.pasteSelectedFormat : text.copySelectedFormat,
                           selectedIDs.count), action: activateSelection)
             Spacer(minLength: 0)
             Button(text.clearSelection, action: resetSelection)
@@ -646,21 +649,21 @@ struct NotchClipboardView: View {
         switch key {
         case .extend(let step):
             guard !ids.isEmpty else { return false }
-            selectedIDs = keyboardSelection.extend(visibleIDs: ids, currentID: keysMoved ? highlightedID : nil,
+            selectedIDs = keyboardSelection.extend(visibleIDs: ids, currentID: highlightedID,
                                                      selectedIDs: selectedIDs, step: step)
             keysMoved = true
             highlightedID = keyboardSelection.focusID
             return true
         case .toggle(let step):
             guard !ids.isEmpty else { return false }
-            selectedIDs = keyboardSelection.toggle(visibleIDs: ids, currentID: keysMoved ? highlightedID : nil,
+            selectedIDs = keyboardSelection.toggle(visibleIDs: ids, currentID: highlightedID,
                                                      selectedIDs: selectedIDs, step: step)
             keysMoved = true
             highlightedID = keyboardSelection.focusID
             return true
         case .skip(let step):
             guard !ids.isEmpty else { return false }
-            highlightedID = keyboardSelection.skip(visibleIDs: ids, currentID: keysMoved ? highlightedID : nil,
+            highlightedID = keyboardSelection.skip(visibleIDs: ids, currentID: highlightedID,
                                                      step: step)
             keysMoved = true
             return true
@@ -670,9 +673,7 @@ struct NotchClipboardView: View {
             return true
         case .move(let backwards):
             guard !ids.isEmpty else { return false }
-            // Control-N/P retain their existing movement from the resting highlight.
-            let currentID = keysMoved || event.modifierFlags.contains(.control) ? highlightedID : nil
-            highlightedID = keyboardSelection.skip(visibleIDs: ids, currentID: currentID,
+            highlightedID = keyboardSelection.skip(visibleIDs: ids, currentID: highlightedID,
                                                      step: backwards ? -1 : 1)
             keysMoved = true
             return true
@@ -699,22 +700,27 @@ struct NotchClipboardView: View {
     }
 
     private func activateSelection() {
-        // Capture both before collapse triggers the page's disappearance.
+        guard batchActivationID == nil else { return }
         let batch = history.batchEntries(selectedIDs: selectedIDs)
         let target = history.batchPasteTarget
-        let paste = permissions.accessibility
         guard !batch.isEmpty else {
             NSSound.beep()
             resetSelection()
             return
         }
-        let canPaste = paste && target?.isTerminated == false
-        if canPaste {
-            resetSelection()
-            service.collapse()
-        }
-        history.activateBatch(batch, paste: paste, target: target) { copied in
-            if copied, !canPaste { self.copiedID = batch.first?.id }
+        let activationID = UUID()
+        batchActivationID = activationID
+        history.activateBatch(batch, target: target) { [self] copied, canPaste in
+            guard batchActivationID == activationID else { return false }
+            batchActivationID = nil
+            guard copied else { return false }
+            if canPaste {
+                resetSelection()
+                service.collapse()
+            } else {
+                copiedID = batch.first?.id
+            }
+            return canPaste
         }
     }
 
