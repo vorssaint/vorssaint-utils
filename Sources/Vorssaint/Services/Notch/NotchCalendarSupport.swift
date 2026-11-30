@@ -394,7 +394,12 @@ enum NotchCalendarSupport {
     }
 
     static func isMeetingURL(_ url: URL) -> Bool {
-        if let scheme = url.scheme?.lowercased(), meetingSchemes.contains(scheme) { return true }
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        // Native Zoom / Teams / Meet app URLs stay joinable without http(s).
+        if meetingSchemes.contains(scheme) { return true }
+        // Provider host and aka.ms checks only apply to web links; ftp/file/
+        // custom schemes with a Zoom host must not become Join.
+        guard scheme == "http" || scheme == "https" else { return false }
         guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
         let path = url.path.lowercased()
         if meetingPathHosts.contains(where: { host == $0.host && path.hasPrefix($0.pathPrefix) }) {
@@ -407,7 +412,8 @@ enum NotchCalendarSupport {
     }
 
     /// Marketing and account pages share the provider host; only these paths
-    /// open a call, so a Zoom pricing URL never wins over a join link in notes.
+    /// open a call, so a Zoom pricing or Meet landing URL never wins over a
+    /// join link in notes.
     private static func isMeetingCallPath(host: String, path: String) -> Bool {
         if host == "zoom.us" || host.hasSuffix(".zoom.us")
             || host == "zoom.com" || host.hasSuffix(".zoom.com")
@@ -421,9 +427,27 @@ enum NotchCalendarSupport {
                 || path.contains("/meetup-join/")
         }
         if host == "meet.google.com" || host.hasSuffix(".meet.google.com") {
-            return !path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
+            return isGoogleMeetCallPath(path)
         }
         return false
+    }
+
+    /// Meet call codes look like `abc-defg-hij`; nicknames use `/lookup/…`.
+    /// `/landing`, `/new`, and other marketing paths stay out.
+    private static func isGoogleMeetCallPath(_ path: String) -> Bool {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.hasPrefix("lookup/") {
+            return trimmed.count > "lookup/".count
+        }
+        // Standard Meet codes: three hyphen-separated alphanumeric groups.
+        let parts = trimmed.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true)
+        guard let code = parts.first, parts.count == 1 else { return false }
+        let groups = code.split(separator: "-", omittingEmptySubsequences: false)
+        guard groups.count == 3,
+              groups.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isLetter || $0.isNumber }) })
+        else { return false }
+        return true
     }
 
     static func firstMeetingURL(in text: String) -> URL? {
