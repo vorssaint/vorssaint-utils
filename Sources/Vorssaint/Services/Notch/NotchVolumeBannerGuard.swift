@@ -87,10 +87,12 @@ final class NotchVolumeBannerGuard {
         restoreHidden()
     }
 
-    /// A banner that could not be put back, because no display could be read
-    /// or the menu bar refused the move while the display list was changing,
-    /// stays held so the next display change or cover tries again.
-    private func restoreHidden() {
+    /// A banner that could not be put back, because it or the displays could
+    /// not be read or the menu bar refused the move while the display list
+    /// was changing, stays held. It is tried again a moment later, a few
+    /// times while the island stays covered, and at the next display change
+    /// or cover after that.
+    private func restoreHidden(attempt: Int = 0) {
         let banners = hidden
         hidden.removeAll()
         guard !banners.isEmpty, let access else { return }
@@ -101,9 +103,18 @@ final class NotchVolumeBannerGuard {
                 guard let self, self.running else { return }
                 let held = waiting.filter { banner in !self.hidden.contains { CFEqual($0.window, banner.window) } }
                 self.hidden = Array((held + self.hidden).suffix(8))
+                guard attempt < Self.retries else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in
+                    guard let self, self.running, NotchService.shared.volumeBanner == .covered else { return }
+                    self.restoreHidden(attempt: attempt + 1)
+                }
             }
         }
     }
+
+    /// A banner lasts about two seconds, so a few quick tries cover it.
+    private static let retries = 4
+    private static let retryDelay: TimeInterval = 0.25
 
     private func attach() {
         guard running else { return }
@@ -203,13 +214,17 @@ final class NotchVolumeBannerGuard {
     /// A banner still on its way out comes back, so a change the island
     /// cannot show is not left without feedback. A banner whose display was
     /// unplugged while it was hidden comes back on the main display. False
-    /// while it is still out of sight: no display could be read to put it
-    /// on, or the move did not take.
+    /// while it may still be out of sight: it could not be read, no display
+    /// could be read to put it on, or the move did not take.
     private static func restore(_ window: AXUIElement, to place: Place, using access: NotchNativeNotificationAccess) -> Bool {
         AXUIElementSetMessagingTimeout(window, 0.1)
         let screens = screens()
         guard !screens.isEmpty else { return false }
-        guard let frame = read(window).frame, NotchVolumeBannerSupport.isOffScreen(frame, screens: screens) else { return true }
+        let banner = read(window)
+        // Only a banner macOS says is gone is let go. One that cannot be read
+        // in time, as while the displays change, is tried again.
+        guard let frame = banner.frame else { return banner.gone }
+        guard NotchVolumeBannerSupport.isOffScreen(frame, screens: screens) else { return true }
         guard let origin = NotchVolumeBannerSupport.restoredOrigin(size: frame.size, origin: place.origin,
                                                                    display: place.display, screens: screens)
         else { return false }
@@ -230,18 +245,31 @@ final class NotchVolumeBannerGuard {
     /// One round trip for everything the guard needs. A value the window
     /// cannot give comes back as an error in its place and reads as nil. The
     /// frame is in global coordinates with the origin at the top left, like
-    /// the display bounds.
-    private static func read(_ element: AXUIElement) -> (identifier: String?, role: String?, frame: CGRect?) {
+    /// the display bounds. `gone` is true only when macOS says the window no
+    /// longer exists; a slow or busy menu bar reads as nil without it.
+    private static func read(_ element: AXUIElement) -> (identifier: String?, role: String?, frame: CGRect?, gone: Bool) {
         let names = [kAXIdentifierAttribute, kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute] as CFArray
         var result: CFArray?
-        guard AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0),
-                                                     &result) == .success,
-              let values = result as? [CFTypeRef], values.count == 4 else { return (nil, nil, nil) }
+        let status = AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0),
+                                                            &result)
+        guard status == .success, let values = result as? [CFTypeRef], values.count == 4 else {
+            return (nil, nil, nil, status == .invalidUIElement)
+        }
         var origin = CGPoint.zero
         var extent = CGSize.zero
         let placed = CFGetTypeID(values[2]) == AXValueGetTypeID() && CFGetTypeID(values[3]) == AXValueGetTypeID()
             && AXValueGetValue(unsafeBitCast(values[2], to: AXValue.self), .cgPoint, &origin)
             && AXValueGetValue(unsafeBitCast(values[3], to: AXValue.self), .cgSize, &extent)
-        return (values[0] as? String, values[1] as? String, placed ? CGRect(origin: origin, size: extent) : nil)
+        return (values[0] as? String, values[1] as? String, placed ? CGRect(origin: origin, size: extent) : nil,
+                !placed && isMissing(values[2]))
+    }
+
+    /// An error returned in a value's place that says the window is gone.
+    private static func isMissing(_ value: CFTypeRef) -> Bool {
+        var error = AXError.success
+        return CFGetTypeID(value) == AXValueGetTypeID()
+            && AXValueGetType(unsafeBitCast(value, to: AXValue.self)) == .axError
+            && AXValueGetValue(unsafeBitCast(value, to: AXValue.self), .axError, &error)
+            && error == .invalidUIElement
     }
 }
