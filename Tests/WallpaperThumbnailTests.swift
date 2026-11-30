@@ -39,7 +39,7 @@ enum WallpaperThumbnailTests {
             var frames: [Int: CGRect] = [:]
             let host = NSHostingView(rootView: Gallery(images: images) { frames[$0] = $1 })
             host.sizingOptions = []
-            host.frame = CGRect(x: 0, y: 0, width: width, height: 116)
+            host.frame = CGRect(x: 0, y: 0, width: width, height: 120)
             host.layoutSubtreeIfNeeded()
             let deadline = Date().addingTimeInterval(2)
             while frames.count < images.count, Date() < deadline {
@@ -52,9 +52,9 @@ enum WallpaperThumbnailTests {
             for index in images.indices {
                 guard let frame = frames[index] else { continue }
                 let expectedX = CGFloat(index % 3) * (cellWidth + 8)
-                let expectedY = CGFloat(index / 3) * 62
-                suite.expect(abs(frame.width - cellWidth) < 1 && abs(frame.height - 54) < 1,
-                             "wallpaper \(index) keeps its column width and 54-point height at \(width)")
+                let expectedY = CGFloat(index / 3) * 64
+                suite.expect(abs(frame.width - cellWidth) < 1 && abs(frame.height - 56) < 1,
+                             "wallpaper \(index) keeps its column width and 56-point height at \(width)")
                 suite.expect(abs(frame.minX - expectedX) < 1 && abs(frame.minY - expectedY) < 1,
                              "wallpaper \(index) stays in its grid slot at \(width)")
             }

@@ -315,7 +315,7 @@ enum WallpaperSupport {
         }
     }
 
-    static let pageSize = 24
+    static let pageSize = 12
 
     static func pageCount(itemCount: Int, pageSize: Int = pageSize) -> Int {
         guard pageSize > 0, itemCount > 0 else { return itemCount == 0 ? 0 : 1 }

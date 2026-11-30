@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
-import ImageIO
 import SwiftUI
 
 /// Wallpaper tab in the menu panel.
@@ -11,282 +10,319 @@ struct WallpaperSection: View {
     @ObservedObject private var service = WallpaperService.shared
     @Environment(\.notchPresentation) private var inNotch
     @State private var page = 1
+    @State private var removalPage = 1
     @State private var isRemovingSources = false
     @State private var viewerID = UUID()
     var collapsible = true
+
+    private typealias Filter = WallpaperSupport.Filter
+
+    private struct GalleryPosition: Equatable {
+        let filter: Filter
+        let page: Int
+    }
+
+    private static let columnCount = 3
+    private static let gridSpacing: CGFloat = 8
 
     private var text: WallpaperFeatureStrings {
         FeatureStrings.wallpaper(l10n.language)
     }
 
-    private var allItems: [WallpaperSupport.Entry] { service.visibleEntries }
+    private var galleryFilter: Filter { isRemovingSources ? .own : service.filter }
+
+    private var allItems: [WallpaperSupport.Entry] {
+        isRemovingSources ? WallpaperSupport.filtered(service.entries, by: .own) : service.visibleEntries
+    }
 
     private var pageCount: Int {
         WallpaperSupport.pageCount(itemCount: allItems.count)
     }
 
     private var currentPage: Int {
-        WallpaperSupport.clampedPage(page, itemCount: allItems.count)
+        WallpaperSupport.clampedPage(isRemovingSources ? removalPage : page, itemCount: allItems.count)
+    }
+
+    private var galleryPosition: GalleryPosition {
+        GalleryPosition(filter: galleryFilter, page: currentPage)
     }
 
     private var pageItems: [WallpaperSupport.Entry] {
         WallpaperSupport.pageSlice(allItems, page: currentPage)
     }
 
-    private var canManageSources: Bool {
-        !service.ownSources.isEmpty
+    private var showsEmptyAddAction: Bool {
+        allItems.isEmpty && !service.isLoading && galleryFilter != .apple
     }
 
     var body: some View {
-        PanelSection(.wallpaper,
-                     title: text.pageTitle,
-                     collapsible: collapsible) {
-            VStack(alignment: .leading, spacing: 10) {
-                controls
-                if isRemovingSources, !service.removableChipSources.isEmpty {
-                    sourceRemoveStrip
+        PanelSection(.wallpaper, title: text.pageTitle, collapsible: collapsible) {
+            VStack(alignment: .leading, spacing: 8) {
+                if isRemovingSources {
+                    removalControls
+                } else {
+                    galleryToolbar
                 }
+
+                status
                 gallery
-                pager
-                if service.isDownloading {
-                    Text(text.downloading)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if let error = service.lastError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.orange)
+
+                if pageCount > 1 {
+                    pager
+                }
+
+                if !isRemovingSources {
+                    Divider()
+                    wallpaperControls
                 }
             }
-            .onAppear {
-                // own folders can change on disk; keep Apple catalog cache
-                service.beginViewing(viewerID)
-            }
+            .controlSize(.small)
+            .onAppear { service.beginViewing(viewerID) }
             .onDisappear {
                 isRemovingSources = false
                 service.endViewing(viewerID)
             }
-            .onChange(of: currentPage) { _, newPage in
-                service.preparePageThumbs(for: service.filter, around: newPage)
+            .onChange(of: galleryPosition) { _, position in
+                service.preparePageThumbs(for: position.filter, around: position.page)
             }
-            .onChange(of: service.filter) { _, _ in
+            .onChange(of: allItems.count) { _, _ in
+                goToPage(currentPage)
+            }
+            .onChange(of: service.ownSources.isEmpty) { _, isEmpty in
+                if isEmpty { isRemovingSources = false }
+            }
+        }
+    }
+
+    private var galleryToolbar: some View {
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                collectionPicker.pickerStyle(.segmented).fixedSize()
+                collectionPicker.pickerStyle(.menu).fixedSize()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !showsEmptyAddAction {
+                addMenu(titled: false)
+            }
+        }
+    }
+
+    private var collectionPicker: some View {
+        Picker(text.collection, selection: Binding(
+            get: { service.filter },
+            set: { filter in
                 page = 1
+                service.setFilter(filter)
             }
-            .onChange(of: service.entries.count) { _, _ in
-                page = WallpaperSupport.clampedPage(page, itemCount: allItems.count)
-            }
-            .onChange(of: service.ownSources.count) { _, count in
-                if count == 0 {
-                    isRemovingSources = false
-                }
-            }
+        )) {
+            Text(text.filterAll).tag(Filter.all)
+            Text(text.filterOwn).tag(Filter.own)
+            Text(text.filterApple).tag(Filter.apple)
         }
+        .labelsHidden()
+        .accessibilityLabel(text.collection)
     }
 
-    private var controls: some View {
+    private func addMenu(titled: Bool) -> some View {
+        Menu {
+            Button {
+                service.addImages(inNotch: inNotch)
+            } label: {
+                Label(text.addImage + "…", systemImage: "photo")
+            }
+            Button {
+                service.addFolder(inNotch: inNotch)
+            } label: {
+                Label(text.addFolder + "…", systemImage: "folder")
+            }
+        } label: {
+            if titled {
+                Label(text.addWallpapers, systemImage: "plus")
+            } else {
+                Label(text.addWallpapers, systemImage: "plus")
+                    .labelStyle(.iconOnly)
+            }
+        }
+        .menuIndicator(titled ? .visible : .hidden)
+        .fixedSize()
+        .help(text.addWallpapers)
+        .accessibilityLabel(text.addWallpapers)
+    }
+
+    private var removalControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("", selection: Binding(
-                get: { service.filter },
-                set: { newValue in
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        service.setFilter(newValue)
-                    }
-                }
-            )) {
-                Text(text.filterAll).tag(WallpaperSupport.Filter.all)
-                Text(text.filterOwn).tag(WallpaperSupport.Filter.own)
-                Text(text.filterApple).tag(WallpaperSupport.Filter.apple)
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-
-            Toggle(text.applyAllDisplays, isOn: Binding(
-                get: { service.applyAllDisplays },
-                set: { service.applyAllDisplays = $0 }
-            ))
-            .toggleStyle(.switch)
-            .controlSize(.small)
-
-            WallpaperShuffleControls(
-                enabled: Binding(get: { service.shuffleEnabled }, set: service.setShuffleEnabled),
-                minutes: Binding(get: { service.shuffleMinutes }, set: service.setShuffleMinutes),
-                text: text,
-                locale: l10n.language.formattingLocale()
-            )
-
             HStack(spacing: 8) {
-                Button(text.addImage) { service.addImages(inNotch: inNotch) }
+                Text(text.managePictures)
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                Button(text.doneRemoving) { isRemovingSources = false }
                     .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isRemovingSources)
-                Button(text.addFolder) { service.addFolder(inNotch: inNotch) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isRemovingSources)
-                if canManageSources || isRemovingSources {
-                    Button(isRemovingSources ? text.doneRemoving : text.removeAdded) {
-                        isRemovingSources.toggle()
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-                Spacer(minLength: 0)
             }
-        }
-    }
 
-    // folders + unreachable + orphan file bookmarks
-    private var sourceRemoveStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(service.removableChipSources) { source in
-                    HStack(spacing: 6) {
-                        Image(systemName: source.isReachable
-                              ? (source.isFolder ? "folder" : "photo")
-                              : "exclamationmark.triangle")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                        Text(source.title)
-                            .font(.caption)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Button {
+            let sources = service.removableChipSources
+            if !sources.isEmpty {
+                Menu {
+                    ForEach(sources) { source in
+                        Button(role: .destructive) {
                             service.removeOwnSource(source)
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .red)
-                                .font(.system(size: 14))
+                            Label(source.title, systemImage: source.isReachable
+                                  ? (source.isFolder ? "folder" : "photo")
+                                  : "exclamationmark.triangle")
                         }
-                        .buttonStyle(.plain)
-                        .help(text.removeAdded)
-                        .accessibilityLabel(text.removeAdded)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.secondary.opacity(0.15))
-                    )
+                } label: {
+                    Label(text.removeSource, systemImage: "folder.badge.minus")
                 }
+                .fixedSize()
             }
         }
     }
 
-    // with several pages every page keeps the full 3x8 height so paging does
-    // not resize the panel; a single page only takes the rows it fills
-    private static let thumbHeight: CGFloat = 54
-    private static let gridSpacing: CGFloat = 8
-    private static let columnCount = 3
-    private static var rowCount: Int {
-        (WallpaperSupport.pageSize + columnCount - 1) / columnCount
-    }
-    private static func galleryHeight(rows: Int) -> CGFloat {
-        CGFloat(rows) * thumbHeight + CGFloat(max(0, rows - 1)) * gridSpacing
-    }
-    private var galleryRows: Int {
-        if pageCount > 1 { return Self.rowCount }
-        if allItems.isEmpty { return 2 }
-        return (allItems.count + Self.columnCount - 1) / Self.columnCount
+    @ViewBuilder
+    private var status: some View {
+        if service.isDownloading {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text(text.downloading)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        } else if let error = service.lastError {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder
     private var gallery: some View {
-        ZStack(alignment: .topLeading) {
-            if allItems.isEmpty {
-                Group {
-                    if service.isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Text(emptyMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        if allItems.isEmpty {
+            VStack(spacing: 8) {
+                if service.isLoading {
+                    ProgressView()
+                        .accessibilityLabel(text.collection)
+                } else {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.title2)
+                        .accessibilityHidden(true)
+                    Text(emptyMessage)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+
+                    if showsEmptyAddAction && !isRemovingSources {
+                        addMenu(titled: true)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            } else {
-                LazyVGrid(columns: [
-                    GridItem(.flexible(), spacing: Self.gridSpacing),
-                    GridItem(.flexible(), spacing: Self.gridSpacing),
-                    GridItem(.flexible(), spacing: Self.gridSpacing),
-                ], spacing: Self.gridSpacing) {
-                    ForEach(pageItems) { entry in
-                        WallpaperThumbButton(
-                            entry: entry,
-                            isApplied: service.appliedPath == entry.imageURL.path,
-                            thumbEpoch: service.thumbEpoch,
-                            height: Self.thumbHeight,
-                            showsRemoveBadge: isRemovingSources && entry.source == .own,
-                            appliesEnabled: !isRemovingSources && !service.isApplying,
-                            removeLabel: text.removeAdded
-                        ) {
-                            service.apply(entry)
-                        } onRemove: {
-                            service.removeOwnEntry(entry)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, minHeight: 112)
+        } else {
+            let itemCount = pageCount > 1 ? WallpaperSupport.pageSize : allItems.count
+            let rows = (itemCount + Self.columnCount - 1) / Self.columnCount
+            let height = CGFloat(rows) * WallpaperThumbnailView.cellHeight + CGFloat(rows - 1) * Self.gridSpacing
+
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: Self.gridSpacing), count: Self.columnCount),
+                spacing: Self.gridSpacing
+            ) {
+                ForEach(pageItems) { entry in
+                    WallpaperThumbButton(
+                        entry: entry,
+                        isApplied: service.appliedPath == entry.imageURL.standardizedFileURL.path,
+                        thumbEpoch: service.thumbEpoch,
+                        isRemoving: isRemovingSources,
+                        appliesEnabled: !service.isApplying,
+                        removeLabel: text.removeAdded,
+                        action: { service.apply(entry) },
+                        onRemove: { service.removeOwnEntry(entry) }
+                    )
+                }
+            }
+            .frame(height: height, alignment: .top)
         }
-        .frame(maxWidth: .infinity,
-               minHeight: Self.galleryHeight(rows: galleryRows),
-               maxHeight: Self.galleryHeight(rows: galleryRows),
-               alignment: .topLeading)
     }
 
     private var pager: some View {
-        HStack(spacing: 12) {
-            if pageCount > 1 {
-                Button {
-                    page = max(1, currentPage - 1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.borderless)
-                .disabled(currentPage <= 1)
-                .help(text.previousPage)
-                .accessibilityLabel(text.previousPage)
-
-                Text("\(currentPage) / \(pageCount)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-
-                Button {
-                    page = min(pageCount, currentPage + 1)
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.borderless)
-                .disabled(currentPage >= pageCount)
-                .help(text.nextPage)
-                .accessibilityLabel(text.nextPage)
-            }
-
-            Spacer(minLength: 8)
-            Button(text.openSystemSettings) {
-                service.openSystemWallpaperSettings()
-            }
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.85)
+        HStack(spacing: 8) {
+            pageButton("chevron.backward", label: text.previousPage, offset: -1)
+            Text("\(currentPage) / \(pageCount)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            pageButton("chevron.forward", label: text.nextPage, offset: 1)
         }
-        .frame(height: 22)
+        .frame(maxWidth: .infinity)
     }
 
+    private func pageButton(_ symbol: String, label: String, offset: Int) -> some View {
+        let target = currentPage + offset
+        return Button {
+            goToPage(target)
+        } label: {
+            Label(label, systemImage: symbol)
+                .labelStyle(.iconOnly)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(target < 1 || target > pageCount)
+        .help(label)
+    }
+
+    private func goToPage(_ target: Int) {
+        if isRemovingSources {
+            removalPage = target
+        } else {
+            page = target
+        }
+    }
+
+    private var wallpaperControls: some View {
+        WallpaperShuffleControls(
+            enabled: Binding(get: { service.shuffleEnabled }, set: service.setShuffleEnabled),
+            minutes: Binding(get: { service.shuffleMinutes }, set: service.setShuffleMinutes),
+            text: text,
+            locale: l10n.language.formattingLocale(),
+            cancelLabel: l10n.s.uninstallerCancel
+        ) {
+            optionsMenu
+        }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            Toggle(text.applyAllDisplays, isOn: Binding(
+                get: { service.applyAllDisplays },
+                set: { service.applyAllDisplays = $0 }
+            ))
+            Button(text.managePictures) {
+                removalPage = 1
+                isRemovingSources = true
+            }
+            .disabled(service.ownSources.isEmpty)
+
+            Divider()
+            Button {
+                service.openSystemWallpaperSettings()
+            } label: {
+                Label(text.openSystemSettings, systemImage: "arrow.up.right")
+            }
+        } label: {
+            Label(text.options, systemImage: "ellipsis.circle")
+                .labelStyle(.iconOnly)
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(text.options)
+        .accessibilityLabel(text.options)
+    }
 
     private var emptyMessage: String {
-        switch service.filter {
+        switch galleryFilter {
         case .all: return text.emptyAll
         case .own: return text.emptyOwn
         case .apple: return text.emptyApple
@@ -294,17 +330,16 @@ struct WallpaperSection: View {
     }
 }
 
-private struct WallpaperShuffleControls: View {
+private struct WallpaperShuffleControls<Options: View>: View {
     @Binding var enabled: Bool
     @Binding var minutes: Int
     let text: WallpaperFeatureStrings
     let locale: Locale
+    let cancelLabel: String
+    @ViewBuilder let options: () -> Options
     @State private var editsCustomInterval = false
     @State private var draft = ""
-
-    private var showsCustomInterval: Bool {
-        editsCustomInterval || !WallpaperShuffle.presets.contains(minutes)
-    }
+    @FocusState private var customFieldFocused: Bool
 
     private var validDraft: Int? {
         guard let value = Int(draft.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -320,51 +355,114 @@ private struct WallpaperShuffleControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                controlsRow(showsInterval: true)
+                VStack(alignment: .trailing, spacing: 8) {
+                    controlsRow(showsInterval: false)
+                    if enabled { intervalMenu }
+                }
+            }
+
+            if enabled && editsCustomInterval {
+                customEditor
+            }
+        }
+        .onChange(of: enabled) { _, isEnabled in
+            if !isEnabled { closeEditor() }
+        }
+    }
+
+    private func controlsRow(showsInterval: Bool) -> some View {
+        HStack(spacing: 8) {
             Toggle(text.shuffle, isOn: $enabled)
                 .toggleStyle(.switch)
+                .font(.subheadline)
+                .fixedSize()
+                .help(text.shuffleHelp)
+                .accessibilityHint(text.shuffleHelp)
 
-            if enabled {
-                Picker(text.shuffleInterval, selection: Binding<Int?>(
-                    get: { showsCustomInterval ? nil : minutes },
-                    set: { preset in
-                        editsCustomInterval = preset == nil
-                        if let preset { minutes = preset }
-                        draft = String(minutes)
-                    }
-                )) {
-                    ForEach(WallpaperShuffle.presets, id: \.self) { preset in
-                        Text(durationLabel(preset)).tag(Optional(preset))
-                    }
-                    Text(text.shuffleCustom).tag(nil as Int?)
-                }
-                .pickerStyle(.menu)
+            Spacer(minLength: 0)
 
-                if showsCustomInterval {
-                    HStack(spacing: 8) {
-                        Text(text.shuffleMinutes)
-                            .accessibilityHidden(true)
-                        TextField(text.shuffleMinutes, text: $draft)
-                            .labelsHidden()
-                            .accessibilityLabel(text.shuffleMinutes)
-                            .accessibilityHint(customRange)
-                            .help(customRange)
-                            .frame(width: 96)
-                            .onSubmit(applyDraft)
-                        Button(text.shuffleApply, action: applyDraft)
-                            .buttonStyle(.bordered)
-                            .disabled(validDraft == nil)
+            if showsInterval && enabled {
+                intervalMenu
+            }
+
+            options()
+        }
+    }
+
+    private var intervalMenu: some View {
+        Menu {
+            ForEach(WallpaperShuffle.presets, id: \.self) { preset in
+                let label = durationLabel(preset)
+                Button {
+                    minutes = preset
+                    closeEditor()
+                } label: {
+                    if minutes == preset {
+                        Label(label, systemImage: "checkmark")
+                    } else {
+                        Text(label)
                     }
                 }
             }
+
+            Divider()
+            Button(text.shuffleCustom) {
+                draft = String(minutes)
+                editsCustomInterval = true
+            }
+        } label: {
+            Text(durationLabel(minutes))
         }
-        .controlSize(.small)
-        .onChange(of: minutes, initial: true) { _, value in draft = String(value) }
+        .fixedSize()
+        .help(text.shuffleInterval)
+        .accessibilityLabel(text.shuffleInterval)
+        .accessibilityValue(durationLabel(minutes))
+    }
+
+    private var customEditor: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(text.shuffleMinutes)
+                    .font(.subheadline)
+                    .accessibilityHidden(true)
+                TextField(text.shuffleMinutes, text: $draft)
+                    .accessibilityHint(customRange)
+                    .focused($customFieldFocused)
+                    .onAppear { customFieldFocused = true }
+                    .onSubmit(applyDraft)
+
+                Button(text.shuffleApply, action: applyDraft)
+                    .buttonStyle(.bordered)
+                    .disabled(validDraft == nil)
+
+                Button(action: closeEditor) {
+                    Label(cancelLabel, systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.bordered)
+                .help(cancelLabel)
+            }
+
+            if validDraft == nil {
+                Text(customRange)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onExitCommand(perform: closeEditor)
     }
 
     private func applyDraft() {
         guard let validDraft else { return }
         minutes = validDraft
-        draft = String(validDraft)
+        closeEditor()
+    }
+
+    private func closeEditor() {
+        editsCustomInterval = false
+        customFieldFocused = false
     }
 
     private func durationLabel(_ minutes: Int) -> String {
@@ -382,63 +480,83 @@ private struct WallpaperThumbButton: View {
     let entry: WallpaperSupport.Entry
     let isApplied: Bool
     let thumbEpoch: Int
-    var height: CGFloat = 54
-    var showsRemoveBadge = false
-    var appliesEnabled = true
-    var removeLabel = ""
+    let isRemoving: Bool
+    let appliesEnabled: Bool
+    let removeLabel: String
     let action: () -> Void
-    var onRemove: () -> Void = {}
+    let onRemove: () -> Void
     @State private var image: NSImage?
+    @State private var isHovered = false
 
-    private var previewPath: String { entry.previewURL.path }
-    // epoch in id so a generation bump restarts load (same path can stay blank otherwise)
-    private var taskID: String { "\(previewPath)#\(thumbEpoch)" }
+    // A generation bump restarts loading even if the thumbnail still has the same path.
+    private var taskID: String { "\(entry.previewURL.path)#\(thumbEpoch)" }
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Button(action: action) {
-                WallpaperThumbnailView(image: image, height: height)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(isApplied ? Color.accentColor : Color.clear, lineWidth: 2)
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(!appliesEnabled)
-            .help(entry.title)
-            .accessibilityLabel(entry.title)
-
-            if showsRemoveBadge {
-                Button(action: onRemove) {
-                    Image(systemName: "xmark.circle.fill")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, .red)
-                        .font(.system(size: 16))
-                        .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+        Group {
+            if isRemoving {
+                Button(role: .destructive, action: onRemove) {
+                    thumbnail
                 }
-                .buttonStyle(.plain)
-                .offset(x: 4, y: -4)
-                .help(removeLabel)
-                .accessibilityLabel(removeLabel)
+                .help(entry.title)
+                .accessibilityLabel(Text("\(entry.title), \(removeLabel)"))
+            } else {
+                Button(action: action) {
+                    thumbnail
+                }
+                .disabled(!appliesEnabled)
+                .help(entry.title)
+                .accessibilityLabel(entry.title)
+                .accessibilityAddTraits(isApplied ? .isSelected : [])
+                .contextMenu {
+                    if entry.source == .own {
+                        Button(removeLabel, role: .destructive, action: onRemove)
+                    }
+                }
             }
         }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .onAppear {
             if image == nil, let cached = WallpaperThumbnailCache.image(for: entry.previewURL) {
                 image = cached
             }
         }
         .task(id: taskID) {
-            let gen = WallpaperThumbnailCache.snapshotGeneration()
-            if let cached = WallpaperThumbnailCache.image(for: entry.previewURL) {
+            let url = entry.previewURL
+            let generation = WallpaperThumbnailCache.snapshotGeneration()
+            if let cached = WallpaperThumbnailCache.image(for: url) {
                 image = cached
                 return
             }
-            let url = entry.previewURL
-            let loaded = await WallpaperThumbnailCache.load(url: url, generation: gen)
-            guard !Task.isCancelled,
-                  WallpaperThumbnailCache.matchesGeneration(gen)
-            else { return }
+            let loaded = await WallpaperThumbnailCache.load(url: url, generation: generation)
+            guard !Task.isCancelled, WallpaperThumbnailCache.matchesGeneration(generation) else { return }
             image = loaded
         }
+    }
+
+    private var thumbnail: some View {
+        WallpaperThumbnailView(image: image)
+            .overlay {
+                RoundedRectangle(cornerRadius: WallpaperThumbnailView.cornerRadius)
+                    .strokeBorder(borderColor, lineWidth: 2)
+            }
+            .overlay(alignment: .topTrailing) {
+                if isRemoving || isApplied {
+                    Image(systemName: isRemoving ? "minus" : "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(isRemoving ? Color.red : Color.black.opacity(0.78), in: Circle())
+                        .padding(4)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: WallpaperThumbnailView.cornerRadius))
+            .accessibilityHidden(true)
+    }
+
+    private var borderColor: Color {
+        if isRemoving { return isHovered ? .red : .clear }
+        if isApplied { return .accentColor }
+        return isHovered && appliesEnabled ? .primary.opacity(0.6) : .clear
     }
 }

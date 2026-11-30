@@ -130,7 +130,6 @@ final class WallpaperService: ObservableObject {
     func setFilter(_ filter: WallpaperSupport.Filter) {
         self.filter = filter
         UserDefaults.standard.set(filter.rawValue, forKey: DefaultsKey.wallpaperFilter)
-        preparePageThumbs(for: filter, around: 1)
     }
 
     func setShuffleEnabled(_ enabled: Bool) {
@@ -221,6 +220,9 @@ final class WallpaperService: ObservableObject {
 
     func beginViewing(_ viewer: UUID) {
         galleryLifecycle.begin(viewer)
+        if !isApplying, let screen = NSScreen.withMouse ?? NSScreen.screens.first {
+            appliedPath = NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL.path
+        }
         refresh(forceAppleRescan: false)
     }
 

@@ -177,19 +177,19 @@ enum WallpaperContract {
         suite.expect(WallpaperSupport.systemWallpaperSettingsURL != nil,
                      "System Settings wallpaper deep-link is present")
 
-        let numbers = Array(1...50)
+        let numbers = Array(1...26)
         suite.expect(WallpaperSupport.pageCount(itemCount: 0) == 0,
                      "an empty gallery has no pages")
-        suite.expect(WallpaperSupport.pageCount(itemCount: 24) == 1
-                        && WallpaperSupport.pageCount(itemCount: 25) == 2
-                        && WallpaperSupport.pageCount(itemCount: 50) == 3,
-                     "pages are 24 items wide")
-        suite.expect(WallpaperSupport.clampedPage(0, itemCount: 50) == 1
-                        && WallpaperSupport.clampedPage(99, itemCount: 50) == 3,
+        suite.expect(WallpaperSupport.pageCount(itemCount: 12) == 1
+                        && WallpaperSupport.pageCount(itemCount: 13) == 2
+                        && WallpaperSupport.pageCount(itemCount: numbers.count) == 3,
+                     "pages contain up to 12 items")
+        suite.expect(WallpaperSupport.clampedPage(0, itemCount: numbers.count) == 1
+                        && WallpaperSupport.clampedPage(99, itemCount: numbers.count) == 3,
                      "page index stays inside the valid range")
-        suite.expect(WallpaperSupport.pageSlice(numbers, page: 1) == Array(1...24)
-                        && WallpaperSupport.pageSlice(numbers, page: 2) == Array(25...48)
-                        && WallpaperSupport.pageSlice(numbers, page: 3) == [49, 50],
+        suite.expect(WallpaperSupport.pageSlice(numbers, page: 1) == Array(1...12)
+                        && WallpaperSupport.pageSlice(numbers, page: 2) == Array(13...24)
+                        && WallpaperSupport.pageSlice(numbers, page: 3) == [25, 26],
                      "page slices cover the list without overlap")
 
         let imageURL = URL(fileURLWithPath: "/tmp/vorssaint-wallpaper-test.png")

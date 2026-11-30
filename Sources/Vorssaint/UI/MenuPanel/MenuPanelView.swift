@@ -303,7 +303,7 @@ struct MenuPanelView: View {
         case .utilities: return 500
         case .controls: return 360
         case .toggles: return 420
-        case .wallpaper: return 480
+        case .wallpaper: return 360
         }
     }
 
