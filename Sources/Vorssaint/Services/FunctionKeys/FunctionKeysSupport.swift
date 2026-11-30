@@ -79,14 +79,42 @@ enum FunctionKeysSupport {
         case perform(Action)
     }
 
-    /// `hasModifiers` is whether Command, Control, Option or Shift is held.
-    /// Those combinations belong to the system (Command-F5 is VoiceOver) and
-    /// to other shortcuts, so they are never taken.
-    static func decision(keyCode: Int64, isKeyDown: Bool, isAutoRepeat: Bool, hasModifiers: Bool,
-                         configuration: Configuration) -> Decision {
+    /// What a key does as it goes down. `hasModifiers` is whether Command,
+    /// Control, Option or Shift is held. Those combinations belong to the
+    /// system (Command-F5 is VoiceOver) and to other shortcuts, so they are
+    /// never taken.
+    static func pressDecision(keyCode: Int64, hasModifiers: Bool, configuration: Configuration) -> Decision {
         guard let key = Key(keyCode: keyCode), !hasModifiers,
               let action = configuration.action(for: key) else { return .passThrough }
-        return isKeyDown && !isAutoRepeat ? .perform(action) : .swallow
+        return .perform(action)
+    }
+
+    /// Which presses were taken. A key goes down once, then repeats and is
+    /// released after the modifiers around it may have changed (Command can be
+    /// let go before F5 in Command-F5, or arrive before the release of a plain
+    /// F5), so the repeats and the release follow what was decided when the key
+    /// went down. The system never sees a release for a press it did not get,
+    /// and never one for a press that was taken.
+    struct Presses {
+        private var taken: Set<Int64> = []
+
+        mutating func decision(keyCode: Int64, isKeyDown: Bool, isAutoRepeat: Bool, hasModifiers: Bool,
+                               configuration: Configuration) -> Decision {
+            guard Key(keyCode: keyCode) != nil else { return .passThrough }
+            if isKeyDown, !isAutoRepeat {
+                let decision = FunctionKeysSupport.pressDecision(keyCode: keyCode, hasModifiers: hasModifiers,
+                                                                 configuration: configuration)
+                if decision == .passThrough { taken.remove(keyCode) } else { taken.insert(keyCode) }
+                return decision
+            }
+            // A repeat or a release with no press seen, as when the tap starts
+            // while the key is held, belongs to a press the system did get.
+            let ours = isKeyDown ? taken.contains(keyCode) : taken.remove(keyCode) != nil
+            return ours ? .swallow : .passThrough
+        }
+
+        /// Forgets every press, when the tap goes away.
+        mutating func reset() { taken.removeAll() }
     }
 
     /// The modifiers that make a press somebody else's shortcut. Fn alone is
