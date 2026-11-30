@@ -109,6 +109,13 @@ struct WallpaperSection: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            WallpaperShuffleControls(
+                enabled: Binding(get: { service.shuffleEnabled }, set: service.setShuffleEnabled),
+                minutes: Binding(get: { service.shuffleMinutes }, set: service.setShuffleMinutes),
+                text: text,
+                locale: l10n.language.formattingLocale()
+            )
+
             HStack(spacing: 8) {
                 Button(text.addImage) { service.addImages(inNotch: inNotch) }
                     .buttonStyle(.bordered)
@@ -284,6 +291,90 @@ struct WallpaperSection: View {
         case .own: return text.emptyOwn
         case .apple: return text.emptyApple
         }
+    }
+}
+
+private struct WallpaperShuffleControls: View {
+    @Binding var enabled: Bool
+    @Binding var minutes: Int
+    let text: WallpaperFeatureStrings
+    let locale: Locale
+    @State private var editsCustomInterval = false
+    @State private var draft = ""
+
+    private var showsCustomInterval: Bool {
+        editsCustomInterval || !WallpaperShuffle.presets.contains(minutes)
+    }
+
+    private var validDraft: Int? {
+        guard let value = Int(draft.trimmingCharacters(in: .whitespacesAndNewlines)),
+              WallpaperShuffle.validMinutes.contains(value) else { return nil }
+        return value
+    }
+
+    private var customRange: String {
+        let bounds = WallpaperShuffle.validMinutes
+        let number = IntegerFormatStyle<Int>.number.locale(locale)
+        return "\(bounds.lowerBound.formatted(number)) - \(bounds.upperBound.formatted(number))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(text.shuffle, isOn: $enabled)
+                .toggleStyle(.switch)
+
+            if enabled {
+                Picker(text.shuffleInterval, selection: Binding<Int?>(
+                    get: { showsCustomInterval ? nil : minutes },
+                    set: { preset in
+                        editsCustomInterval = preset == nil
+                        if let preset { minutes = preset }
+                        draft = String(minutes)
+                    }
+                )) {
+                    ForEach(WallpaperShuffle.presets, id: \.self) { preset in
+                        Text(durationLabel(preset)).tag(Optional(preset))
+                    }
+                    Text(text.shuffleCustom).tag(nil as Int?)
+                }
+                .pickerStyle(.menu)
+
+                if showsCustomInterval {
+                    HStack(spacing: 8) {
+                        Text(text.shuffleMinutes)
+                            .accessibilityHidden(true)
+                        TextField(text.shuffleMinutes, text: $draft)
+                            .labelsHidden()
+                            .accessibilityLabel(text.shuffleMinutes)
+                            .accessibilityHint(customRange)
+                            .help(customRange)
+                            .frame(width: 96)
+                            .onSubmit(applyDraft)
+                        Button(text.shuffleApply, action: applyDraft)
+                            .buttonStyle(.bordered)
+                            .disabled(validDraft == nil)
+                    }
+                }
+            }
+        }
+        .controlSize(.small)
+        .onChange(of: minutes, initial: true) { _, value in draft = String(value) }
+    }
+
+    private func applyDraft() {
+        guard let validDraft else { return }
+        minutes = validDraft
+        draft = String(validDraft)
+    }
+
+    private func durationLabel(_ minutes: Int) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        let formatter = DateComponentsFormatter()
+        formatter.calendar = calendar
+        formatter.allowedUnits = [.day, .hour, .minute]
+        formatter.unitsStyle = .short
+        return formatter.string(from: TimeInterval(minutes * 60)) ?? String(minutes)
     }
 }
 

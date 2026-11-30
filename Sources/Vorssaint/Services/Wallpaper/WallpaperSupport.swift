@@ -3,6 +3,40 @@
 
 import Foundation
 
+enum WallpaperShuffle {
+    static let defaultMinutes = 30
+    static let presets = [5, 15, defaultMinutes, 60, 1_440]
+    static let validMinutes = 1...525_600
+
+    static func validatedMinutes(_ stored: Int) -> Int {
+        validMinutes.contains(stored) ? stored : defaultMinutes
+    }
+
+    static func candidates(in entries: [WallpaperSupport.Entry], filter: WallpaperSupport.Filter,
+                           currentPaths: Set<String>) -> [WallpaperSupport.Entry] {
+        let selected = WallpaperSupport.filtered(entries, by: filter)
+        let alternatives = selected.filter { !currentPaths.contains($0.imageURL.standardizedFileURL.path) }
+        // When displays have different wallpapers, using one of those images
+        // can still change the other displays.
+        return alternatives.isEmpty && currentPaths.count > 1 ? selected : alternatives
+    }
+
+    @MainActor
+    static func run(every interval: Duration, tick: @MainActor () async -> Void) async {
+        // A continuous clock includes system sleep. The next wait starts only
+        // after the tick finishes, so a long sleep can result in one overdue tick.
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: interval, tolerance: .seconds(1), clock: .continuous)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await tick()
+        }
+    }
+}
+
 /// Lets a folder scan publish only while its gallery is open and it is the
 /// latest scan. The scan reads this from a worker queue while the UI changes
 /// visibility on the main thread.
@@ -208,6 +242,24 @@ enum WallpaperSupport {
                                  source: .own))
         }
         return entries
+    }
+
+    static func ownEntries(in roots: [URL], excluding excludedPaths: Set<String>,
+                           shouldContinue: () -> Bool) -> [Entry] {
+        var images: [URL] = []
+        for root in roots {
+            guard shouldContinue() else { return [] }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory)
+            else { continue }
+            if isDirectory.boolValue {
+                images.append(contentsOf: Self.images(inFolder: root, shouldContinue: shouldContinue))
+            } else if isStillImageURL(root) {
+                images.append(root)
+            }
+        }
+        guard shouldContinue() else { return [] }
+        return ownEntries(from: images.filter { !excludedPaths.contains($0.standardizedFileURL.path) })
     }
 
     static func merge(apple: [Entry], own: [Entry]) -> [Entry] {

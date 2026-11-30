@@ -91,6 +91,12 @@ enum WallpaperContract {
         suite.expect(own.count == 1 && own[0].source == .own && own[0].title == "shot",
                      "folder scans produce own entries")
 
+        let ownFromRoots = WallpaperSupport.ownEntries(in: [ownFolder, ownImage], excluding: []) { true }
+        suite.expect(ownFromRoots == own, "shuffle and gallery scans deduplicate overlapping sources")
+        let ownPath = ownImage.standardizedFileURL.path
+        let hidden = WallpaperSupport.ownEntries(in: [ownFolder, ownImage], excluding: [ownPath]) { true }
+        suite.expect(hidden.isEmpty, "a picture hidden from the gallery is excluded from folder and file scans")
+
         // packages (Photos Library style) must not be walked
         let package = ownFolder.appendingPathComponent("Library.photoslibrary", isDirectory: true)
         let nested = package.appendingPathComponent("originals", isDirectory: true)
@@ -121,6 +127,28 @@ enum WallpaperContract {
                      "own filter keeps only own entries")
         suite.expect(WallpaperSupport.filtered(merged, by: .apple).allSatisfy { $0.source == .apple },
                      "apple filter keeps only Apple entries")
+
+        let active = Set([fullStill.standardizedFileURL.path])
+        suite.expect(WallpaperShuffle.candidates(in: merged, filter: .apple, currentPaths: active)
+            .map(\.title) == ["Plain Blue"], "Apple shuffle picks another Apple wallpaper")
+        suite.expect(WallpaperShuffle.candidates(in: merged, filter: .own, currentPaths: active) == own,
+                     "Your pictures shuffle uses the chosen source even if the current wallpaper is Apple")
+        suite.expect(WallpaperShuffle.candidates(in: merged, filter: .all, currentPaths: active).count == merged.count - 1,
+                     "All shuffle uses both sources and skips the current wallpaper")
+        suite.expect(WallpaperShuffle.candidates(in: merged, filter: .own, currentPaths: [ownPath]).isEmpty,
+                     "a source with only the current picture does not change the wallpaper")
+        suite.expect(WallpaperShuffle.candidates(in: merged, filter: .own, currentPaths: active.union([ownPath])) == own,
+                     "a picture already on one display can still change the other displays")
+
+        let manyImages = WallpaperSupport.ownEntries(from: (1...30).map {
+            ownFolder.appendingPathComponent("\($0).png")
+        })
+        suite.expect(WallpaperShuffle.candidates(in: manyImages, filter: .own, currentPaths: []) == manyImages,
+                     "the shuffle pool includes wallpapers beyond the first gallery page")
+        suite.expect(WallpaperShuffle.validatedMinutes(17) == 17
+            && WallpaperShuffle.validatedMinutes(0) == 30
+            && WallpaperShuffle.validatedMinutes(Int.max) == 30,
+                     "custom minute preferences survive a reload and invalid values use the default")
 
         suite.expect(WallpaperSupport.targetScreenIDs(allDisplays: true,
                                                       screenIDs: [1, 2, 3],

@@ -27,6 +27,8 @@ final class WallpaperService: ObservableObject {
     // true while materializing an iCloud still or finishing apply
     @Published private(set) var isApplying = false
     @Published private(set) var isDownloading = false
+    @Published private(set) var shuffleEnabled: Bool
+    @Published private(set) var shuffleMinutes: Int
     // bumps when thumb generation changes so cell .task restarts
     @Published private(set) var thumbEpoch = 0
 
@@ -41,12 +43,19 @@ final class WallpaperService: ObservableObject {
     // Apple catalog barely changes; keep after first scan to avoid tab hitch
     private var cachedApple: [WallpaperSupport.Entry]?
     private let galleryLifecycle = WallpaperGalleryLifecycle()
+    private var shuffleTask: Task<Void, Never>?
+    private var isApplyingShuffle = false
     private var applyToken = UUID()
     // lock-backed copy so detached apply-all can bail if a newer apply won
     private let applyGenerationLock = NSLock()
     private var applyGeneration = UUID()
 
     private init() {
+        let defaults = UserDefaults.standard
+        shuffleEnabled = defaults.bool(forKey: DefaultsKey.wallpaperShuffleEnabled)
+        shuffleMinutes = WallpaperShuffle.validatedMinutes(
+            defaults.integer(forKey: DefaultsKey.wallpaperShuffleMinutes)
+        )
         loadBookmarks()
         loadExclusions()
         loadFilter()
@@ -92,9 +101,9 @@ final class WallpaperService: ObservableObject {
     func syncWithPreferences() {
         if !isAvailable {
             galleryLifecycle.endAll()
-            let cancelled = UUID()
-            applyToken = cancelled
-            setApplyGeneration(cancelled)
+            shuffleTask?.cancel()
+            shuffleTask = nil
+            cancelApply()
             stopAccessing()
             cachedApple = nil
             bumpThumbGeneration()
@@ -105,12 +114,11 @@ final class WallpaperService: ObservableObject {
             lastError = nil
             appliedPath = nil
             isLoading = false
-            isApplying = false
-            isDownloading = false
             WallpaperStore.removeBackup()
             return
         }
         WallpaperStore.migrateLegacyBackupIfNeeded()
+        if shuffleTask == nil { restartShuffleTimer() }
         if galleryLifecycle.isVisible { refresh(forceAppleRescan: false) }
     }
 
@@ -122,6 +130,76 @@ final class WallpaperService: ObservableObject {
         self.filter = filter
         UserDefaults.standard.set(filter.rawValue, forKey: DefaultsKey.wallpaperFilter)
         preparePageThumbs(for: filter, around: 1)
+    }
+
+    func setShuffleEnabled(_ enabled: Bool) {
+        guard isAvailable, shuffleEnabled != enabled else { return }
+        shuffleEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: DefaultsKey.wallpaperShuffleEnabled)
+        if !enabled, isApplyingShuffle { cancelApply() }
+        restartShuffleTimer()
+    }
+
+    func setShuffleMinutes(_ minutes: Int) {
+        guard isAvailable, WallpaperShuffle.validMinutes.contains(minutes), shuffleMinutes != minutes
+        else { return }
+        shuffleMinutes = minutes
+        UserDefaults.standard.set(minutes, forKey: DefaultsKey.wallpaperShuffleMinutes)
+        restartShuffleTimer()
+    }
+
+    private func restartShuffleTimer(after applying: Task<Void, Never>? = nil) {
+        shuffleTask?.cancel()
+        shuffleTask = nil
+        guard isAvailable, shuffleEnabled else { return }
+        let interval = Duration.seconds(shuffleMinutes * 60)
+        shuffleTask = Task { @MainActor [weak self] in
+            await applying?.value
+            await WallpaperShuffle.run(every: interval) { [weak self] in
+                await self?.shuffleWallpaper()
+            }
+        }
+    }
+
+    @MainActor
+    private func shuffleWallpaper() async {
+        guard isAvailable, shuffleEnabled, !isApplying, !Task.isCancelled else { return }
+        let selection = filter
+        let bookmarks = ownBookmarks
+        let exclusions = excludedOwnPaths
+        let roots = selection == .apple ? [] : resolveOwnBookmarks().map(\.url)
+        let scopedRoots = roots.filter { $0.startAccessingSecurityScopedResource() }
+        defer { scopedRoots.forEach { $0.stopAccessingSecurityScopedResource() } }
+
+        // Use the same catalog rules as the gallery without opening a viewer or
+        // starting thumbnail work. Resolve folders again to pick up disk changes.
+        let appleCache = cachedApple
+        let scan = Task.detached(priority: .utility) {
+            let apple = appleCache ?? WallpaperSupport.enumerateAppleEntries()
+            let own = WallpaperSupport.ownEntries(in: roots, excluding: exclusions) { !Task.isCancelled }
+            let usable = WallpaperSupport.merge(apple: apple, own: own).filter {
+                !Task.isCancelled && Self.canShuffle($0.imageURL)
+            }
+            return (apple, usable)
+        }
+        let (apple, usable) = await withTaskCancellationHandler {
+            await scan.value
+        } onCancel: {
+            scan.cancel()
+        }
+        guard !Task.isCancelled, isAvailable, shuffleEnabled, !isApplying, selection == filter,
+              selection == .apple || (bookmarks == ownBookmarks && exclusions == excludedOwnPaths)
+        else { return }
+        if cachedApple == nil { cachedApple = apple }
+
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return }
+        let currentPaths = Set(screens.compactMap {
+            NSWorkspace.shared.desktopImageURL(for: $0)?.standardizedFileURL.path
+        })
+        let candidates = WallpaperShuffle.candidates(in: usable, filter: selection, currentPaths: currentPaths)
+        guard let entry = candidates.randomElement() else { return }
+        await apply(entry, on: screens, isShuffle: true)?.value
     }
 
     func prefetchNearbyPages(for filter: WallpaperSupport.Filter, around page: Int) {
@@ -178,31 +256,11 @@ final class WallpaperService: ObservableObject {
             let apple = appleCache ?? WallpaperSupport.enumerateAppleEntries()
             guard self?.galleryLifecycle.accepts(token) == true else { return }
 
-            var imageURLs: [URL] = []
-            for root in roots {
-                guard self?.galleryLifecycle.accepts(token) == true else { return }
-                var isDir: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDir) else {
-                    continue
-                }
-                if isDir.boolValue {
-                    let found = WallpaperSupport.images(inFolder: root) {
-                        self?.galleryLifecycle.accepts(token) == true
-                    }
-                    guard self?.galleryLifecycle.accepts(token) == true else { return }
-                    for url in found where !excluded.contains(url.standardizedFileURL.path) {
-                        imageURLs.append(url)
-                    }
-                } else if WallpaperSupport.isStillImageURL(root) {
-                    let path = root.standardizedFileURL.path
-                    if !excluded.contains(path) {
-                        imageURLs.append(root)
-                    }
-                }
+            let own = WallpaperSupport.ownEntries(in: roots, excluding: excluded) {
+                self?.galleryLifecycle.accepts(token) == true
             }
             guard self?.galleryLifecycle.accepts(token) == true else { return }
 
-            let own = WallpaperSupport.ownEntries(from: imageURLs)
             let merged = WallpaperSupport.merge(apple: apple, own: own)
             DispatchQueue.main.async {
                 guard let self, self.galleryLifecycle.accepts(token) else { return }
@@ -218,12 +276,27 @@ final class WallpaperService: ObservableObject {
 
     func apply(_ entry: WallpaperSupport.Entry) {
         guard isAvailable else { return }
+        if let applying = apply(entry, on: targetScreens(), isShuffle: false) {
+            restartShuffleTimer(after: applying)
+        }
+    }
+
+    private func cancelApply() {
+        let cancelled = UUID()
+        applyToken = cancelled
+        setApplyGeneration(cancelled)
+        isApplying = false
+        isApplyingShuffle = false
+        isDownloading = false
+    }
+
+    private func apply(_ entry: WallpaperSupport.Entry, on chosen: [NSScreen],
+                       isShuffle: Bool) -> Task<Void, Never>? {
         lastError = nil
         let url = entry.imageURL.standardizedFileURL
-        let chosen = targetScreens()
         guard !chosen.isEmpty else {
             lastError = FeatureStrings.wallpaper(L10n.shared.language).applyFailed
-            return
+            return nil
         }
 
         let token = UUID()
@@ -231,23 +304,28 @@ final class WallpaperService: ObservableObject {
         setApplyGeneration(token)
         let applyAll = applyAllDisplays
         isApplying = true
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        isApplyingShuffle = isShuffle
+        return Task { @MainActor [weak self] in
+            guard let self, self.isAvailable, self.applyToken == token else { return }
             defer {
                 if self.applyToken == token {
                     self.isApplying = false
+                    self.isApplyingShuffle = false
                     self.isDownloading = false
                 }
             }
 
-            let localOK = await self.ensureLocalFile(url, token: token)
-            guard self.isAvailable, self.applyToken == token else { return }
-            if !localOK {
+            if isShuffle {
+                guard Self.canShuffle(url) else { return }
+            } else if !(await self.ensureLocalFile(url, token: token)) {
+                guard self.isAvailable, self.applyToken == token else { return }
                 self.lastError = FeatureStrings.wallpaper(L10n.shared.language).downloadFailed
                 return
             }
+            guard self.isAvailable, self.applyToken == token else { return }
 
-            let currentOK = await self.setDesktopImage(url, on: chosen, token: token)
+            let currentOK = await self.setDesktopImage(url, on: chosen, token: token,
+                                                       refreshSameImage: !isShuffle)
             guard self.isAvailable, self.applyToken == token else { return }
 
             if applyAll {
@@ -276,6 +354,10 @@ final class WallpaperService: ObservableObject {
                 self.lastError = FeatureStrings.wallpaper(L10n.shared.language).applyFailed
             }
         }
+    }
+
+    private static func canShuffle(_ url: URL) -> Bool {
+        FileManager.default.isReadableFile(atPath: url.path) && !needsCloudDownload(url)
     }
 
     // iCloud Drive placeholder — pull the bytes before NSWorkspace / store write
@@ -337,13 +419,14 @@ final class WallpaperService: ObservableObject {
     // fill crop; clear same-URL first (macOS skips refresh otherwise).
     // MainActor so NSWorkspace + applyToken/isAvailable stay on one thread; sleep still yields.
     @MainActor
-    private func setDesktopImage(_ url: URL, on screens: [NSScreen], token: UUID) async -> Bool {
+    private func setDesktopImage(_ url: URL, on screens: [NSScreen], token: UUID,
+                                 refreshSameImage: Bool) async -> Bool {
         let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
             .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue,
             .allowClipping: true,
         ]
         var needsPause = false
-        for screen in screens {
+        for screen in screens where refreshSameImage {
             if NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL == url {
                 do {
                     try NSWorkspace.shared.setDesktopImageURL(
@@ -360,6 +443,9 @@ final class WallpaperService: ObservableObject {
         }
         var ok = true
         for screen in screens {
+            if !refreshSameImage, NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL == url {
+                continue
+            }
             do {
                 try NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: options)
             } catch {

@@ -38,6 +38,12 @@ enum PreferencesFeatureTests {
             && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.wallpaperOwnBookmarks)
             && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.mediaImageWatermarkLogoPath),
                "every chosen folder already excluded from backups stays excluded")
+        suite.expect(registeredDefaults[DefaultsKey.wallpaperShuffleEnabled] as? Bool == false
+            && registeredDefaults[DefaultsKey.wallpaperShuffleMinutes] as? Int == 30,
+               "wallpaper shuffle starts off with a 30-minute interval")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [
+            DefaultsKey.wallpaperShuffleEnabled, DefaultsKey.wallpaperShuffleMinutes,
+        ]), "wallpaper shuffle settings follow settings backups")
         suite.expect(!SettingsBackupSupport.keysToClear(whenImporting: [:]).contains(DefaultsKey.recorderSaveFolder)
             && !SettingsBackupSupport.keysToClear(whenImporting: [:]).contains(DefaultsKey.screenshotSaveFolder)
             && !SettingsBackupSupport.keysToClear(whenImporting: [:]).contains(DefaultsKey.musicBlockReplacementPath),
