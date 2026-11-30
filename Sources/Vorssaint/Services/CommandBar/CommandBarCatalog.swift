@@ -1782,6 +1782,44 @@ enum CommandBarCatalog {
         return nil
     }
 
+    /// A fresh password for "password 24" or the word in the bar's language,
+    /// pinned like a sum's answer. Return copies it marked as a secret, so
+    /// no clipboard history keeps it, and remembers a length that was typed.
+    static func passwordEntry(for query: String, enabled: Bool) -> CommandBarEntry? {
+        guard enabled else { return nil }
+        let text = FeatureStrings.commandBarPasswords(L10n.shared.language)
+        guard let typed = CommandBarPasswords.requestedLength(in: query, keywords: text.keywords) else { return nil }
+        var options = CommandBarPasswords.options()
+        if typed > 0 { options.length = CommandBarPasswords.clampedLength(typed) }
+        let password = CommandBarPasswords.password(for: query, options: options)
+        return CommandBarEntry(
+            id: "password.result",
+            title: password,
+            subtitle: text.subtitle(length: options.length),
+            icon: .symbol("key.horizontal"),
+            isAnswer: true,
+            countsUsage: false,
+            run: { _ in
+                if typed > 0 { UserDefaults.standard.set(options.length, forKey: DefaultsKey.commandBarPasswordLength) }
+                CommandBarPasswords.forgetShown()
+                copySecret(password, confirmation: text.copied)
+            })
+    }
+
+    /// Like an answer, but marked concealed and never shown in the HUD.
+    private static func copySecret(_ value: String, confirmation: String) {
+        GeneralPasteboardAccess.shared.async({
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.declareVorssaintSource()
+            pasteboard.setString("", forType: NSPasteboard.PasteboardType(ClipboardHistorySensitiveText.concealedPasteboardType))
+            return pasteboard.setString(value, forType: .string)
+        }, then: { copied in
+            QuickToolHUD.show(icon: copied ? "key.horizontal" : "exclamationmark.circle",
+                              message: copied ? confirmation : FeatureStrings.commandBar(L10n.shared.language).copyFailed)
+        })
+    }
+
     /// A row that opens what was typed as a web address, offered only when the
     /// text reads like one. It leads the list the way the calculator answer
     /// does, so Return opens it at once.

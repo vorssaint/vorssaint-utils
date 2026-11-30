@@ -392,6 +392,7 @@ if (( TEST )); then
         Sources/FinderNewFileExtension/FinderNewFileExtension.swift
         Sources/Vorssaint/Services/Finder/FinderNewFileCreator.swift
         Sources/Vorssaint/Core/CommandBarStrings.swift
+        Sources/Vorssaint/Core/CommandBarPasswordStrings.swift
         Sources/Vorssaint/Core/FeedbackStrings.swift
         Sources/Vorssaint/Core/RadialMenuStrings.swift
         Sources/Vorssaint/Core/MenuBarAppearanceStrings.swift
@@ -537,6 +538,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/QuickTools/QuickToolsSupport.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarSupport.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarPreferences.swift
+        Sources/Vorssaint/Services/CommandBar/CommandBarPasswords.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarUnitCatalog.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarExpressions.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarCalculator.swift
