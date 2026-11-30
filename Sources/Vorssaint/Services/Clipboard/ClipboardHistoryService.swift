@@ -471,6 +471,22 @@ final class ClipboardHistoryService: ObservableObject {
         return board
     }
 
+    /// A card dropped on + starts a group of its own. The group is made only
+    /// once the card is pinned, so a pin the history refuses (it would not
+    /// fit) leaves no empty group behind and changes nothing at all.
+    @discardableResult
+    func createPinboard(named name: String, filing id: UUID) -> ClipboardPinboard? {
+        guard pinboards.count < ClipboardPinboard.limit, ClipboardPinboard.sanitizedName(name) != nil,
+              let entry = entries.first(where: { $0.id == id }) else { return nil }
+        if !entry.isPinned {
+            togglePin(entry)
+            guard entries.first(where: { $0.id == id })?.isPinned == true else { return nil }
+        }
+        guard let board = createPinboard(named: name) else { return nil }
+        file(entry, in: board.id)
+        return board
+    }
+
     func renamePinboard(_ id: UUID, to name: String) {
         guard let index = pinboards.firstIndex(where: { $0.id == id }),
               let name = ClipboardPinboard.sanitizedName(name) else { return }

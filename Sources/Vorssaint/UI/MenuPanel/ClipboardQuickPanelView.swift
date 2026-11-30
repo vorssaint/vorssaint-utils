@@ -196,11 +196,12 @@ struct ClipboardQuickPanelView: View {
                 isTargeted: dropTargeting(Self.newGroupDropKey)) { providers in
             guard history.pinboards.count < ClipboardPinboard.limit else { return false }
             // A card dropped on + starts a group of its own, named in
-            // turn and opened for renaming at once.
+            // turn and opened for renaming at once. The group and the
+            // filing succeed together; a refused pin leaves the tabs and
+            // the chosen one as they were.
             return ClipboardEntryDrag.loadEntryID(from: providers) { id in
                 let name = String(format: text.pinboardDefaultNameFormat, history.pinboards.count + 1)
-                guard let board = history.createPinboard(named: name) else { return }
-                history.fileDraggedEntry(id, in: board.id)
+                guard let board = history.createPinboard(named: name, filing: id) else { return }
                 history.quickPinboardID = board.id
                 DispatchQueue.main.async { editingPinboardID = board.id }
             }

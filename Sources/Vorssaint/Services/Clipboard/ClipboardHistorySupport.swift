@@ -3,6 +3,7 @@
 
 import AppKit
 import Carbon.HIToolbox
+import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -1342,11 +1343,18 @@ enum ClipboardHistorySensitiveText {
 }
 
 enum ClipboardHistoryImageSupport {
-    static func editorImage(for entry: ClipboardHistoryEntry, directory: URL) -> NSImage? {
+    /// The stored picture of an image entry: a single file name inside the
+    /// image store, never a path that leads out of it. The image editor and
+    /// a dragged card both find the picture through here.
+    static func storedImageURL(for entry: ClipboardHistoryEntry, directory: URL) -> URL? {
         guard entry.kind == .image, let name = entry.imageFile,
               !name.isEmpty, (name as NSString).lastPathComponent == name
         else { return nil }
-        return NSImage(contentsOf: directory.appendingPathComponent(name))
+        return directory.appendingPathComponent(name)
+    }
+
+    static func editorImage(for entry: ClipboardHistoryEntry, directory: URL) -> NSImage? {
+        storedImageURL(for: entry, directory: directory).flatMap { NSImage(contentsOf: $0) }
     }
 
     static let imageExtensions: Set<String> = [
@@ -1518,7 +1526,9 @@ enum ClipboardEntryDrag {
             }
             provider.registerObject(entry.text as NSString, visibility: .all)
         case .image:
-            if let name = entry.imageFile, let source = imageDirectory?.appendingPathComponent(name) {
+            // A stale or damaged entry offers no picture, so other apps
+            // decline the drop; the shelf's own group tabs still take it.
+            if let source = storedImage(for: entry, imageDirectory: imageDirectory) {
                 let fileName = ScreenshotSupport.fileName(
                     prefix: FeatureStrings.clipboard(L10n.shared.language).imageEntryLabel,
                     date: entry.copiedAt)
@@ -1526,8 +1536,12 @@ enum ClipboardEntryDrag {
                 provider.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier,
                                                     fileOptions: [], visibility: .all) { completion in
                     do {
-                        let copy = try ScreenshotSupport.temporaryDragFile(
-                            data: try Data(contentsOf: source), name: fileName)
+                        // Checked again at the drop, which comes later: the
+                        // history may have let the picture go meanwhile.
+                        guard let data = storedPNGData(at: source) else {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        let copy = try ScreenshotSupport.temporaryDragFile(data: data, name: fileName)
                         // The receiver reads the file after the gesture ends.
                         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60 * 60) {
                             try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
@@ -1550,6 +1564,29 @@ enum ClipboardEntryDrag {
             return nil
         }
         return provider
+    }
+
+    /// The picture a dragged image card hands out: the entry's stored file,
+    /// found the way the image editor finds it, while it is still a regular
+    /// file there. Nil for any other entry, or a stale or invalid one.
+    static func storedImage(for entry: ClipboardHistoryEntry, imageDirectory: URL?) -> URL? {
+        guard let imageDirectory,
+              let url = ClipboardHistoryImageSupport.storedImageURL(for: entry, directory: imageDirectory),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+        else { return nil }
+        return url
+    }
+
+    /// The stored file's bytes, only while they still are a PNG picture,
+    /// which is what the drag promised.
+    static func storedPNGData(at url: URL) -> Data? {
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+              let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              CGImageSourceGetType(source) as String? == UTType.png.identifier
+        else { return nil }
+        return data
     }
 
     /// One dragging item per file of a card holding several, which a single

@@ -675,9 +675,21 @@ enum ClipboardFeatureTests {
                "the group list travels with a settings backup")
         // A dragged card carries its content for other apps and its id,
         // seen only by this app, for the shelf's group tabs.
+        let dragStore = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-drag-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dragStore.appendingPathComponent("folder.png"),
+                                                 withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dragStore) }
+        let pixel = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8,
+                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        try? pixel?.representation(using: .png, properties: [:])?.write(to: dragStore.appendingPathComponent("a.png"))
+        try? Data("not a picture".utf8).write(to: dragStore.appendingPathComponent("broken.png"))
         func dragTypes(_ entry: ClipboardHistoryEntry) -> [String] {
-            ClipboardEntryDrag.provider(for: entry, imageDirectory: FileManager.default.temporaryDirectory)
-                .registeredTypeIdentifiers
+            ClipboardEntryDrag.provider(for: entry, imageDirectory: dragStore).registeredTypeIdentifiers
+        }
+        func picture(_ name: String) -> ClipboardHistoryEntry {
+            ClipboardHistoryEntry(text: "", kind: .image, imageFile: name, imageWidth: 2, imageHeight: 2)
         }
         let entryMark = ClipboardEntryDrag.entryType.identifier
         let textTypes = dragTypes(ClipboardHistoryEntry(text: "Hello"))
@@ -688,10 +700,27 @@ enum ClipboardFeatureTests {
         suite.expect(linkTypes.contains { UTType($0)?.conforms(to: .url) == true }
                 && linkTypes.contains { UTType($0)?.conforms(to: .plainText) == true },
                "a dragged link card carries the address and its text")
-        let imageTypes = dragTypes(ClipboardHistoryEntry(text: "", kind: .image, imageFile: "a.png",
-                                                         imageWidth: 10, imageHeight: 10))
+        let imageTypes = dragTypes(picture("a.png"))
         suite.expect(imageTypes.contains(UTType.png.identifier) && imageTypes.contains(entryMark),
                "a dragged picture card carries a PNG")
+        // The drag finds the picture the way the image editor does: one file
+        // name inside the store, still a regular file there.
+        for name in ["gone.png", "../a.png", "\(dragStore.lastPathComponent)/a.png", "folder.png", "", ".."] {
+            let types = dragTypes(picture(name))
+            suite.expect(!types.contains(UTType.png.identifier) && types.contains(entryMark),
+                   "a picture card whose stored file is missing or invalid (\(name)) offers no picture")
+        }
+        suite.expect(ClipboardHistoryImageSupport.storedImageURL(for: picture("a.png"), directory: dragStore)
+                        == dragStore.appendingPathComponent("a.png")
+                && ClipboardHistoryImageSupport.storedImageURL(for: picture("../a.png"), directory: dragStore) == nil
+                && ClipboardHistoryImageSupport.storedImageURL(
+                    for: ClipboardHistoryEntry(text: "a.png"), directory: dragStore) == nil,
+               "the drag and the image editor share one lookup inside the image store")
+        suite.expect(ClipboardEntryDrag.storedPNGData(at: dragStore.appendingPathComponent("a.png")) != nil
+                && ClipboardEntryDrag.storedPNGData(at: dragStore.appendingPathComponent("broken.png")) == nil
+                && ClipboardEntryDrag.storedPNGData(at: dragStore.appendingPathComponent("gone.png")) == nil
+                && ClipboardEntryDrag.storedPNGData(at: dragStore.appendingPathComponent("folder.png")) == nil,
+               "at the drop only a stored PNG picture is handed out")
         let fileTypes = dragTypes(ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/bin/ls"]))
         suite.expect(fileTypes.contains { UTType($0)?.conforms(to: .fileURL) == true },
                "a dragged file card carries the file")
@@ -2260,6 +2289,8 @@ enum ClipboardPreviewContract {
                 var skipSensitive = Defaults.registeredDefaults[
                     DefaultsKey.clipboardHistoryFilterSensitiveText] as? Bool ?? true
                 var includeImages = false
+                var stored: [String: Any] = [:]
+                mutating func set(_ value: Any?, forKey key: String) { stored[key] = value }
                 func bool(forKey key: String) -> Bool {
                     if key == DefaultsKey.clipboardHistoryFilterSensitiveText { return skipSensitive }
                     if key == DefaultsKey.clipboardHistoryIncludeImagesFiles { return includeImages }
@@ -2384,6 +2415,26 @@ enum ClipboardPreviewContract {
                      "an edit that makes the pinned items too large for the saved file is refused")
         suite.expect(service.updateText(heavy[2], to: String(repeating: "\\", count: 1_500)),
                      "an unpinned item can still grow, since saving trims it instead")
+        // A card dropped on + makes a group only when it can be pinned and
+        // filed there; a refused pin leaves no empty group behind.
+        let beforeDrop = service.entries
+        suite.expect(service.createPinboard(named: "Dropped", filing: heavy[2].id) == nil
+                     && service.pinboards.isEmpty && service.entries == beforeDrop,
+                     "a card the pin limit refuses starts no group and changes nothing")
+        let fitting = service.createPinboard(named: "Already pinned", filing: heavy[1].id)
+        suite.expect(fitting != nil && service.pinboards.map(\.id) == [fitting?.id]
+                     && service.entries.first { $0.id == heavy[1].id }?.pinboardID == fitting?.id,
+                     "a card that is already pinned starts its group and is filed in it")
+        service.encodedHistoryByteLimit = ClipboardHistoryEditing.maxEncodedHistoryBytes
+        let pinnedOnDrop = service.createPinboard(named: "Pinned on drop", filing: heavy[2].id)
+        suite.expect(pinnedOnDrop != nil && service.pinboards.count == 2
+                     && service.entries.first { $0.id == heavy[2].id }.map { $0.isPinned && $0.pinboardID == pinnedOnDrop?.id } == true,
+                     "an unpinned card is pinned and filed together with its new group")
+        suite.expect(service.createPinboard(named: "Nobody", filing: UUID()) == nil && service.pinboards.count == 2,
+                     "a card no longer in the history starts no group")
+        service.pinboards = []
+        service.setEntries(heavy)
+        service.encodedHistoryByteLimit = 5_000
         service.togglePin(heavy[0])
         suite.expect(service.entries.first { $0.id == heavy[0].id }?.isPinned == false,
                      "unpinning is never refused by the size of the saved file")
