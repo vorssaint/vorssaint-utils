@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Foundation
 
 /// The rules `ShelfFileResolution` owns: what counts as alive, when a dead
@@ -254,18 +255,22 @@ enum ShelfFileResolutionTests {
         suite.expect(drained == .success && perfResult?.living.count == count,
                "50 files resolve once the slow provider answers")
 
-        // MARK: Menu applications — Launch Services and names off the main thread
+        // MARK: Menu applications — Launch Services, names and icons off main
 
         // Resolving the files is only the first half of a right click: the
         // Open With rows then ask Launch Services about every file, check each
-        // application path and read its display name. Those reads must not
-        // park the main thread either, so a slow provider covers both halves.
+        // application path, read its display name and load its file icon.
+        // Those reads must not park the main thread either, so a slow provider
+        // covers all of them.
         let alpha = URL(fileURLWithPath: "/Applications/Alpha.app")
         let beta = URL(fileURLWithPath: "/Applications/Beta.app")
         let stale = URL(fileURLWithPath: "/Applications/Stale.app")
         let applicationsOnMain = Flag()
         let pathsOnMain = Flag()
         let namesOnMain = Flag()
+        let iconsOnMain = Flag()
+        let iconParked = DispatchSemaphore(value: 0)
+        let iconGate = DispatchSemaphore(value: 0)
         let applicationsFinished = DispatchSemaphore(value: 0)
         var menuApplications: [ShelfMenuApplication] = []
         ShelfMenuSupport.prepare(
@@ -286,25 +291,53 @@ enum ShelfFileResolutionTests {
                 if Thread.isMainThread { namesOnMain.set() }
                 return (path as NSString).lastPathComponent
             },
+            icon: { _ in
+                if Thread.isMainThread { iconsOnMain.set() }
+                // Hold the icon lookup so the main-thread check below runs
+                // while the submenu's last read is still in flight.
+                iconParked.signal()
+                _ = iconGate.wait(timeout: .now() + 3)
+                return NSImage(size: NSSize(width: 64, height: 64))
+            },
             completion: { applications in
                 menuApplications = applications
                 applicationsFinished.signal()
             })
+        let iconPhaseStarted = iconParked.wait(timeout: .now() + 3) == .success
         var mainAnsweredDuringApplications = false
         DispatchQueue.main.async { mainAnsweredDuringApplications = true }
         let applicationsDeadline = Date().addingTimeInterval(1)
         while !mainAnsweredDuringApplications && Date() < applicationsDeadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.005))
         }
+        iconGate.signal()
         let applicationsDrained = applicationsFinished.wait(timeout: .now() + 3)
-        suite.expect(mainAnsweredDuringApplications,
-               "the main thread answers while the menu's applications are looked up")
-        suite.expect(!applicationsOnMain.isSet && !pathsOnMain.isSet && !namesOnMain.isSet,
-               "Launch Services, the application path checks and the display names all stay off the main thread")
+        suite.expect(iconPhaseStarted && mainAnsweredDuringApplications,
+               "the main thread answers while the menu's icon lookup is parked")
+        suite.expect(!applicationsOnMain.isSet && !pathsOnMain.isSet && !namesOnMain.isSet
+                && !iconsOnMain.isSet,
+               "Launch Services, the path checks, the display names and the file icons all stay off the main thread")
         suite.expect(applicationsDrained == .success
                 && menuApplications.map(\.url) == [beta]
                 && menuApplications.map(\.name) == ["Beta.app"],
                "the submenu keeps applications offered for every file and still on disk, named once")
+        suite.expect(menuApplications.first?.icon?.size == ShelfMenuSupport.menuIconSize,
+               "each application row carries its own icon, already sized for the menu")
+
+        var iconLookups = 0
+        let manyApplications = ShelfMenuSupport.commonApplications(
+            for: [plain],
+            applicationsFor: { _ in
+                (0..<50).map { URL(fileURLWithPath: "/Applications/App\($0).app") }
+            },
+            fileExists: { _ in true },
+            displayName: { ($0 as NSString).lastPathComponent },
+            icon: { _ in
+                iconLookups += 1
+                return NSImage(size: NSSize(width: 64, height: 64))
+            })
+        suite.expect(manyApplications.count == 40 && iconLookups == 40,
+               "only the rows the submenu shows pay for an icon")
 
         var lookedUpForEmptyMenu = false
         let emptyMenu = ShelfMenuSupport.commonApplications(for: [], applicationsFor: { _ in

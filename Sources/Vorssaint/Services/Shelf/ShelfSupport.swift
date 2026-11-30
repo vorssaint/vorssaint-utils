@@ -529,19 +529,27 @@ enum ShelfTilePresentation {
 }
 
 /// An application row the tile menu's Open With submenu offers. The display
-/// name is read once while the menu is prepared, so building the menu itself
-/// does not go back to the disk.
+/// name and the sized icon are read once while the menu is prepared, so
+/// building the menu itself does not go back to the disk or Launch Services.
 struct ShelfMenuApplication: Equatable {
     let url: URL
     let name: String
+    /// A copy sized for the submenu and made off the main thread. Presentation
+    /// assigns it as is, so a slow application bundle cannot stall the menu.
+    let icon: NSImage?
 }
 
 /// Builds the application rows of the tile menu. Launch Services answers per
-/// file, and each candidate's path and display name is a system or disk read,
-/// so callers run this off the main thread before the menu appears.
+/// file, and each candidate's path, display name and icon is a system or disk
+/// read, so callers run this off the main thread before the menu appears.
 enum ShelfMenuSupport {
+    /// The size every Open With row shows; the image is copied to it while the
+    /// menu is prepared instead of resizing it during presentation.
+    static let menuIconSize = NSSize(width: 16, height: 16)
+
     /// Only applications offered for every file, still on disk, each named
-    /// once and sorted the way the submenu has always shown them.
+    /// once and sorted the way the submenu has always shown them. Icons are
+    /// read only for the rows the limit keeps.
     static func commonApplications(for urls: [URL],
                                    applicationsFor: (URL) -> [URL] = {
                                        NSWorkspace.shared.urlsForApplications(toOpen: $0)
@@ -552,6 +560,9 @@ enum ShelfMenuSupport {
                                    displayName: (String) -> String = {
                                        FileManager.default.displayName(atPath: $0)
                                    },
+                                   icon: (URL) -> NSImage? = {
+                                       NSWorkspace.shared.icon(forFile: $0.path)
+                                   },
                                    limit: Int = 40) -> [ShelfMenuApplication] {
         guard let first = urls.first else { return [] }
         var common = Set(applicationsFor(first))
@@ -559,9 +570,21 @@ enum ShelfMenuSupport {
             common.formIntersection(applicationsFor(url))
         }
         let rows = common.filter { fileExists($0.path) }
-            .map { ShelfMenuApplication(url: $0, name: displayName($0.path)) }
+            .map { (url: $0, name: displayName($0.path)) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        return Array(rows.prefix(limit))
+        return rows.prefix(limit).map { row in
+            ShelfMenuApplication(url: row.url, name: row.name,
+                                 icon: sizedIcon(icon(row.url)))
+        }
+    }
+
+    /// Launch Services may return a shared image, so resize a copy rather than
+    /// the cached original; the copy is made on the preparation queue.
+    private static func sizedIcon(_ image: NSImage?) -> NSImage? {
+        guard let image else { return nil }
+        let copy = (image.copy() as? NSImage) ?? image
+        copy.size = menuIconSize
+        return copy
     }
 
     /// The same lookup on a background queue; completion runs there too.
@@ -576,6 +599,9 @@ enum ShelfMenuSupport {
                         displayName: @escaping (String) -> String = {
                             FileManager.default.displayName(atPath: $0)
                         },
+                        icon: @escaping (URL) -> NSImage? = {
+                            NSWorkspace.shared.icon(forFile: $0.path)
+                        },
                         limit: Int = 40,
                         completion: @escaping ([ShelfMenuApplication]) -> Void) -> DispatchWorkItem {
         let work = DispatchWorkItem {
@@ -583,6 +609,7 @@ enum ShelfMenuSupport {
                                           applicationsFor: applicationsFor,
                                           fileExists: fileExists,
                                           displayName: displayName,
+                                          icon: icon,
                                           limit: limit))
         }
         queue.async(execute: work)

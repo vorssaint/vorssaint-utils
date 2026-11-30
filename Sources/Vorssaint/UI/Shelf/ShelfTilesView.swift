@@ -660,9 +660,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
                                        keyEquivalent: "")
                 entry.target = self
                 entry.representedObject = application.url
-                let icon = NSWorkspace.shared.icon(forFile: application.url.path)
-                icon.size = NSSize(width: 16, height: 16)
-                entry.image = icon
+                entry.image = application.icon
                 submenu.addItem(entry)
             }
             openWith.submenu = submenu
