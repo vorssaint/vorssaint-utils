@@ -38,6 +38,11 @@ enum AgentInputContract {
                         && AgentInputSupport.session(ofFile: "\(session).json") == nil
                         && AgentInputSupport.session(ofFile: "\(session).../x.json") == nil
                         && AgentInputSupport.session(ofFile: "\(session).ABC.json") == nil
+                        && AgentInputSupport.session(ofFile: "\(session).\(call)-2.json") == session
+                        && AgentInputSupport.session(ofFile: "\(session).\(call)-99.json") == session
+                        && ["-1", "-100", "-02", "-x", "-"].allSatisfy {
+                            AgentInputSupport.session(ofFile: "\(session).\(call)\($0).json") == nil
+                        }
                         && AgentInputSupport.session(ofFile: ".\(session).\(call).tmp") == nil,
                      "a wait file is named after its session and one call")
 
@@ -269,12 +274,10 @@ enum ClaudeHookSetupContract {
         hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{}}"#)
         suite.expect(waiting(), "a wait with no call to match survives tools finishing")
         hook("set", #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#)
-        let notice = folder.appending(path: "\(session).notice.json")
-        let replaced = !FileManager.default.fileExists(atPath: notice.path) && waiting()
         hook("done", #"{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"toolu_ls","tool_input":{"command":"ls"}}"#)
-        suite.expect(replaced && !waiting(),
-                     "the call a notice stood for takes its place, and finishing that call ends the wait")
-        hook("set", #"{"session_id":"\#(session)","hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission"}"#)
+        let notice = folder.appending(path: "\(session).notice.json")
+        suite.expect(FileManager.default.fileExists(atPath: notice.path) && waiting(),
+                     "a wait with no call survives another call waiting and finishing")
         hook("clear", #"{"session_id":"\#(session)","hook_event_name":"UserPromptSubmit"}"#)
         suite.expect(!waiting(), "a new prompt ends a wait no call matched")
 
@@ -294,6 +297,17 @@ enum ClaudeHookSetupContract {
             suite.expect(both && afterFirst && !waiting(),
                          "two waiting calls keep their own files and the session waits until both finish")
         }
+
+        // Identical permission requests each wait until their own call finishes
+        hook("set", make)
+        hook("set", make)
+        let copies = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+            .filter { $0.hasSuffix(".json") }.count == 2
+        hook("done", makeDone)
+        let afterOne = waiting()
+        hook("done", makeDone)
+        suite.expect(copies && afterOne && !waiting(),
+                     "two identical requests keep two copies, and finishing one leaves the other waiting")
 
         let disconnected = (try? ClaudeHookSetup.disconnect(home: home, profile: standard)) != nil
         let after = ClaudeHookSetup.readSettings(at: settingsURL) ?? [:]
