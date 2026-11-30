@@ -22,6 +22,10 @@ final class FunctionKeysService: ObservableObject {
     /// The settings as the last sync read them, so the tap callback decides
     /// from memory and never reads preferences while a key is waiting.
     private var configuration = FunctionKeysSupport.Configuration.off
+    /// Which presses the tap took, so a key's repeats and release follow the
+    /// decision made when it went down. Touched only by the tap callback and
+    /// when the tap stops, both on the main run loop.
+    private var presses = FunctionKeysSupport.Presses()
 
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
@@ -91,6 +95,7 @@ final class FunctionKeysService: ObservableObject {
         }
         tap = nil
         runLoopSource = nil
+        presses.reset()
         isRunning = false
     }
 
@@ -110,7 +115,7 @@ final class FunctionKeysService: ObservableObject {
             }
             return Unmanaged.passUnretained(event)
         }
-        let decision = FunctionKeysSupport.decision(
+        let decision = presses.decision(
             keyCode: event.getIntegerValueField(.keyboardEventKeycode),
             isKeyDown: type == .keyDown,
             isAutoRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,

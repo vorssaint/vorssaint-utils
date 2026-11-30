@@ -6,8 +6,8 @@ import CoreGraphics
 import Foundation
 
 /// The Spotlight (F4), dictation (F5) and Do Not Disturb (F6) keys: which presses are taken,
-/// which pass through, and that a held key or its release never reaches the
-/// system once its press was taken.
+/// which pass through, and that a held key and its release follow what was
+/// decided when it went down, whatever the modifiers do in between.
 enum FunctionKeysTests {
     static func run(_ suite: TestSuite) {
         typealias Support = FunctionKeysSupport
@@ -19,10 +19,29 @@ enum FunctionKeysTests {
                                         findEnabled: true)
         let findOnly = Support.Configuration(micMuteEnabled: false, sleepEnabled: false,
                                              microphoneMuteAvailable: false, findEnabled: true)
-        func decide(_ key: Int64, down: Bool = true, repeating: Bool = false, modifiers: Bool = false,
-                    _ configuration: Support.Configuration) -> Support.Decision {
-            Support.decision(keyCode: key, isKeyDown: down, isAutoRepeat: repeating,
-                             hasModifiers: modifiers, configuration: configuration)
+        /// What a press of `key` does as it goes down.
+        func decide(_ key: Int64, modifiers: Bool = false, _ configuration: Support.Configuration) -> Support.Decision {
+            Support.pressDecision(keyCode: key, hasModifiers: modifiers, configuration: configuration)
+        }
+        enum Event {
+            case down(Int64, mods: Bool = false), again(Int64, mods: Bool = false), up(Int64, mods: Bool = false)
+        }
+        /// What each event of a sequence does, the repeats and the release of a key following its press.
+        func play(_ events: [Event], _ configuration: Support.Configuration) -> [Support.Decision] {
+            var presses = Support.Presses()
+            return events.map { event in
+                switch event {
+                case .down(let key, let mods):
+                    return presses.decision(keyCode: key, isKeyDown: true, isAutoRepeat: false,
+                                            hasModifiers: mods, configuration: configuration)
+                case .again(let key, let mods):
+                    return presses.decision(keyCode: key, isKeyDown: true, isAutoRepeat: true,
+                                            hasModifiers: mods, configuration: configuration)
+                case .up(let key, let mods):
+                    return presses.decision(keyCode: key, isKeyDown: false, isAutoRepeat: false,
+                                            hasModifiers: mods, configuration: configuration)
+                }
+            }
         }
 
         suite.expect(f4 == 177 && f5 == 176 && f6 == 178,
@@ -42,12 +61,13 @@ enum FunctionKeysTests {
         suite.expect(decide(f4, all) != decide(f5, all) && decide(f4, all) != decide(f6, all)
                      && decide(f5, all) == .perform(.toggleMicrophone) && decide(f6, all) == .perform(.sleepSystem),
                      "with all three on, each key keeps its own job")
-        suite.expect(decide(f4, down: true, repeating: true, findOnly) == .swallow
-                     && decide(f4, down: false, findOnly) == .swallow,
+        suite.expect(play([.down(f4), .again(f4), .again(f4), .up(f4)], findOnly)
+                        == [.perform(.findInFrontApp), .swallow, .swallow, .swallow],
                      "a held F4 searches once and neither the repeat nor the release reaches Spotlight")
         suite.expect(decide(f4, modifiers: true, findOnly) == .passThrough
-                     && decide(f4, down: false, modifiers: true, findOnly) == .passThrough,
-                     "F4 held with Command, Control, Option or Shift belongs to the system")
+                     && play([.down(f4, mods: true), .again(f4, mods: true), .up(f4, mods: true)], findOnly)
+                        == [.passThrough, .passThrough, .passThrough],
+                     "F4 held with Command, Control, Option or Shift belongs to the system from press to release")
         suite.expect(Support.findShortcutFlags == .maskCommand
                      && !Support.findShortcutFlags.contains(.maskSecondaryFn),
                      "it presses Command alone with the key, without the Fn flag F4 arrives with")
@@ -81,6 +101,8 @@ enum FunctionKeysTests {
                                    encoding: .utf8)) ?? ""
         suite.expect(service.contains("FunctionKeysSupport.findKeyCode()") && !service.contains("virtualKey: 3"),
                      "the service types Command-F with the key of the layout in use, never a fixed key")
+        suite.expect(service.contains("presses.decision(") && service.contains("presses.reset()"),
+                     "the service decides every key event through the presses it remembers and forgets them when the tap stops")
 
         suite.expect(decide(f5, both) == .perform(.toggleMicrophone),
                      "F5 toggles the microphone mute when it is switched on")
@@ -99,18 +121,60 @@ enum FunctionKeysTests {
                                                          microphoneMuteAvailable: false)) == .perform(.sleepSystem),
                      "F5 is left to dictation when the microphone mute is not installed, and F6 is unaffected")
         suite.expect(decide(96, both) == .passThrough && decide(0, both) == .passThrough
-                     && decide(36, down: false, both) == .passThrough,
+                     && play([.down(96), .again(96), .up(96), .up(36)], both)
+                        == [.passThrough, .passThrough, .passThrough, .passThrough],
                      "every other key passes through untouched")
 
-        suite.expect(decide(f5, down: true, repeating: true, both) == .swallow
-                     && decide(f6, down: true, repeating: true, both) == .swallow,
+        suite.expect(play([.down(f5), .again(f5), .again(f5)], both) == [.perform(.toggleMicrophone), .swallow, .swallow]
+                     && play([.down(f6), .again(f6)], both) == [.perform(.sleepSystem), .swallow],
                      "a held key repeats nothing and is still kept from the system")
-        suite.expect(decide(f5, down: false, both) == .swallow && decide(f6, down: false, both) == .swallow,
+        suite.expect(play([.down(f5), .up(f5)], both) == [.perform(.toggleMicrophone), .swallow]
+                     && play([.down(f6), .up(f6)], both) == [.perform(.sleepSystem), .swallow],
                      "the release of a taken key is kept from the system too")
         suite.expect(decide(f5, modifiers: true, both) == .passThrough
                      && decide(f6, modifiers: true, both) == .passThrough
-                     && decide(f5, down: false, modifiers: true, both) == .passThrough,
+                     && play([.down(f5, mods: true), .up(f5, mods: true)], both) == [.passThrough, .passThrough],
                      "a key held with Command, Control, Option or Shift belongs to the system")
+
+        // The repeats and the release follow the press they belong to, not the modifiers held when
+        // they arrive. Command-F5 is VoiceOver: letting Command go first must not make the release
+        // ours, and a press that was ours must not leak its release if Command arrives before it.
+        suite.expect(play([.down(f5, mods: true), .up(f5)], both) == [.passThrough, .passThrough],
+                     "a key pressed with Command and released after Command let go still sends its release to the system")
+        suite.expect(play([.down(f5), .again(f5, mods: true), .up(f5, mods: true)], both)
+                        == [.perform(.toggleMicrophone), .swallow, .swallow],
+                     "a taken key released with Command held is still kept from the system")
+        suite.expect(play([.down(f5, mods: true), .again(f5), .again(f5), .up(f5)], both)
+                        == [.passThrough, .passThrough, .passThrough, .passThrough],
+                     "the repeats of a key the system saw go down keep reaching it when the modifiers are let go")
+        suite.expect(play([.again(f5), .up(f5)], both) == [.passThrough, .passThrough]
+                     && play([.up(f6)], both) == [.passThrough],
+                     "a repeat or a release with no press seen, as when the tap starts while a key is held, goes to the system")
+        suite.expect(play([.down(f4), .down(f5, mods: true), .up(f4), .up(f5)], all)
+                        == [.perform(.findInFrontApp), .passThrough, .swallow, .passThrough],
+                     "two keys held at once each keep their own decision")
+        suite.expect(play([.down(f5), .up(f5), .up(f5), .again(f5)], both)
+                        == [.perform(.toggleMicrophone), .swallow, .passThrough, .passThrough],
+                     "a taken press is forgotten once it is released")
+        var presses = Support.Presses()
+        func press(_ key: Int64, down: Bool, modifiers: Bool = false, _ configuration: Support.Configuration) -> Support.Decision {
+            presses.decision(keyCode: key, isKeyDown: down, isAutoRepeat: false,
+                             hasModifiers: modifiers, configuration: configuration)
+        }
+        _ = press(f5, down: true, both)
+        suite.expect(press(f5, down: false, .off) == .swallow,
+                     "switching the feature off while a taken key is held still keeps its release from the system")
+        _ = press(f6, down: true, .off)
+        suite.expect(press(f6, down: false, both) == .passThrough,
+                     "switching the feature on while a key the system saw go down is held leaves its release to the system")
+        _ = press(f5, down: true, both)
+        suite.expect(press(f5, down: true, modifiers: true, both) == .passThrough
+                     && press(f5, down: false, both) == .passThrough,
+                     "a press that follows a release that never came is decided afresh")
+        _ = press(f4, down: true, all)
+        presses.reset()
+        suite.expect(press(f4, down: false, all) == .passThrough,
+                     "the presses are forgotten when the tap goes away")
         suite.expect(Support.shortcutModifiers == [.maskCommand, .maskControl, .maskAlternate, .maskShift]
                      && !Support.shortcutModifiers.contains(.maskSecondaryFn),
                      "the Fn modifier alone does not count as a shortcut")
