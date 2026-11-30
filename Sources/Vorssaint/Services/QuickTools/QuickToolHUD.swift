@@ -18,6 +18,9 @@ enum QuickToolHUD {
     /// Bumped by every show(). A dismiss whose fade-out was overtaken by a
     /// newer show() must not order the panel out from its completion handler.
     private static var generation = 0
+    /// Whether the confirmation panel currently holds a countdown, so taking a
+    /// cancelled countdown down never removes a message shown after it.
+    private static var showsCountdown = false
 
     /// The confirmation panel, when one is on screen. A recording in progress
     /// leaves it out of the picture; nothing else needs to know it exists.
@@ -76,6 +79,7 @@ enum QuickToolHUD {
         .padding(.vertical, 9)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
+        showsCountdown = false
         present(AnyView(content), dismissAfter: showsFullMessage ? 4 : 1.5)
     }
 
@@ -95,6 +99,16 @@ enum QuickToolHUD {
         .padding(12)
 
         present(AnyView(content), dismissAfter: 0.92, windowShadow: false)
+        showsCountdown = true
+    }
+
+    /// Takes a cancelled countdown off the screen at once, instead of leaving
+    /// its last number up as if the capture were still coming.
+    static func dismissCountdown() {
+        guard showsCountdown else { return }
+        showsCountdown = false
+        dismissWork?.cancel()
+        dismiss()
     }
 
     /// The scrolling capture stays visible while the person moves the target.

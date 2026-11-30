@@ -283,6 +283,8 @@ final class ScreenRecorderService: ObservableObject {
     private var elapsedTimer: Timer?
     private var countdown: DispatchWorkItem?
     private var countdownRemaining = 0
+    /// Escape watchers, present only while the countdown runs.
+    private var countdownKeyMonitors: [Any] = []
     private var pendingStartGeneration = 0
     private var isAwaitingMicrophone = false
     private var isPreparingRecording = false
@@ -455,6 +457,7 @@ final class ScreenRecorderService: ObservableObject {
             return
         }
         countdownRemaining = delay
+        watchCountdownEscape()
         tickCountdown(region: region, generation: generation)
     }
 
@@ -462,6 +465,7 @@ final class ScreenRecorderService: ObservableObject {
         guard pendingStartIsAuthorized(generation) else { return }
         guard countdownRemaining > 0 else {
             countdown = nil
+            stopWatchingCountdownEscape()
             beginRecording(region: region, generation: generation)
             return
         }
@@ -473,6 +477,34 @@ final class ScreenRecorderService: ObservableObject {
         }
         countdown = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    /// The countdown is there to set the screen up, usually in another app, so
+    /// Escape is watched globally. The global watch cannot keep the key from
+    /// that app; the local one swallows it when this app is in front.
+    private func watchCountdownEscape() {
+        guard countdownKeyMonitors.isEmpty else { return }
+        let cancels: (NSEvent) -> Bool = { [weak self] event in
+            guard let self, self.countdown != nil,
+                  RecorderSupport.cancelsCountdown(
+                      keyCode: event.keyCode,
+                      hasShortcutModifiers: !event.modifierFlags
+                          .intersection([.command, .option, .control]).isEmpty)
+            else { return false }
+            self.invalidatePendingStart()
+            return true
+        }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { _ = cancels($0) }) {
+            countdownKeyMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { cancels($0) ? nil : $0 }) {
+            countdownKeyMonitors.append(local)
+        }
+    }
+
+    private func stopWatchingCountdownEscape() {
+        countdownKeyMonitors.forEach(NSEvent.removeMonitor)
+        countdownKeyMonitors.removeAll()
     }
 
     // MARK: - Recording
@@ -592,8 +624,10 @@ final class ScreenRecorderService: ObservableObject {
         pendingStartGeneration &+= 1
         isAwaitingMicrophone = false
         isPreparingRecording = false
+        if countdown != nil { QuickToolHUD.dismissCountdown() }
         countdown?.cancel()
         countdown = nil
+        stopWatchingCountdownEscape()
         indicator?.hide()
         indicator = nil
     }

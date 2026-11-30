@@ -27,7 +27,9 @@ enum RecorderPreparationTests {
     }
     enum QuickToolHUD {
         static var messages = 0
+        static var countdownsDismissed = 0
         static func show(icon: String, message: String) { messages += 1 }
+        static func dismissCountdown() { countdownsDismissed += 1 }
     }
     final class Indicator {
         var hidden = false
@@ -75,6 +77,7 @@ enum RecorderPreparationTests {
         var isAwaitingMicrophone = false
         var isPreparingRecording = false
         var countdown: DispatchWorkItem?
+        var countdownKeyWatches = 0
         var pendingStartGeneration = 1
         var starts = 0
         struct Strings { let recordFailed = "failed" }
@@ -86,6 +89,7 @@ enum RecorderPreparationTests {
         }
         func stop() {}
         func reportNoSpace() {}
+        func stopWatchingCountdownEscape() { countdownKeyWatches = 0 }
     }
 
     static func run(_ suite: TestSuite) {
@@ -97,6 +101,7 @@ enum RecorderPreparationTests {
             RecorderTakeStore.shared.made = []
             RecorderTakeStore.shared.deleted = []
             QuickToolHUD.messages = 0
+            QuickToolHUD.countdownsDismissed = 0
         }
         defer { reset() }
 
@@ -155,5 +160,24 @@ enum RecorderPreparationTests {
         suite.expect(!failed.hasActiveCapture && failed.starts == 0 && failed.indicator == nil
                      && RecorderTakeStore.shared.deleted.count == 1 && QuickToolHUD.messages == 1,
                      "failed preparation releases its take and UI and reports failure once")
+
+        reset()
+        let counting = Service()
+        let countingGuide = counting.indicator!
+        let pendingTick = DispatchWorkItem {}
+        counting.countdown = pendingTick
+        counting.countdownKeyWatches = 2
+        suite.expect(counting.hasActiveCapture && counting.stopOrCancelActiveCapture()
+                     && pendingTick.isCancelled && !counting.hasActiveCapture
+                     && counting.countdownKeyWatches == 0 && countingGuide.hidden
+                     && QuickToolHUD.countdownsDismissed == 1 && counting.prepareForSelection(),
+                     "cancelling a countdown takes down its number, guide and Escape watch")
+
+        reset()
+        let preparing = Service()
+        preparing.beginRecording(region: region, generation: 1)
+        preparing.invalidatePendingStart()
+        suite.expect(QuickToolHUD.countdownsDismissed == 0,
+                     "cancelling outside a countdown leaves whatever the HUD is showing")
     }
 }

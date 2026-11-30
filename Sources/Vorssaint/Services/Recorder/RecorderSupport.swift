@@ -244,6 +244,13 @@ enum RecorderSupport {
         featureIsAvailable && requestGeneration == currentGeneration
     }
 
+    /// Escape abandons a recording that is still counting down, the way the
+    /// system screenshot timer does. Command, Option and Control variants stay
+    /// with whatever else claims them.
+    static func cancelsCountdown(keyCode: UInt16, hasShortcutModifiers: Bool) -> Bool {
+        keyCode == 53 /* kVK_Escape */ && !hasShortcutModifiers
+    }
+
 
     // MARK: - What is being recorded
 
