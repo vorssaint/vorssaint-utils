@@ -37,15 +37,18 @@ enum WindowSnapLayoutsTests {
         suite.expect(bottomRight.midX > quarters.frame.midX && bottomRight.midY < quarters.frame.midY,
                      "a part sits where it puts the window: bottom right at the card's bottom right")
 
-        suite.expect(WindowSnapLayoutsSupport.spaces(ordered: [1], fullscreen: [], current: 1).isEmpty
-                        && WindowSnapLayoutsSupport.spaces(ordered: [1, 9], fullscreen: [9], current: 1).isEmpty,
-                     "with one desktop, full-screen apps aside, no desktops are offered")
+        suite.expect(WindowSnapLayoutsSupport.spaces(ordered: [], fullscreen: [], current: nil).isEmpty,
+                     "with no desktop known, none are offered")
+        let single = WindowSnapLayoutsSupport.spaces(ordered: [1, 9], fullscreen: [9], current: 1)
+        suite.expect(single.map(\.number) == [1, 2] && single.map(\.isNew) == [false, true],
+                     "with one desktop, full-screen apps aside, the dotted next desktop is offered")
         let spaces = WindowSnapLayoutsSupport.spaces(ordered: [4, 7, 9], fullscreen: [], current: 7)
-        suite.expect(spaces.map(\.number) == [1, 2, 3] && spaces.map(\.current) == [false, true, false],
-                     "desktops are numbered in their order, the one showing marked")
+        suite.expect(spaces.map(\.number) == [1, 2, 3, 4] && spaces.map(\.current) == [false, true, false, false]
+                        && spaces.map(\.isNew) == [false, false, false, true],
+                     "desktops are numbered in their order, the one showing marked, then a dotted next desktop")
         let withSpaces = WindowSnapLayoutsSupport.geometry(screen: screen, topInset: 38, spaces: spaces)
         let chips = withSpaces.chips
-        suite.expect(chips.count == 3 && withSpaces.panel.height > geometry.panel.height
+        suite.expect(chips.count == 4 && withSpaces.panel.height > geometry.panel.height
                         && chips.allSatisfy { chip in withSpaces.cards.allSatisfy { $0.frame.minY > chip.frame.maxY } },
                      "desktops sit in a row of their own under the layouts")
         suite.expect(withSpaces.hit(at: CGPoint(x: chips[0].frame.midX, y: chips[0].frame.midY)) == .space(4)
