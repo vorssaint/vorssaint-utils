@@ -850,6 +850,8 @@ struct MediaWorkspaceView: View {
             case .height:
                 pixelField(imageText.height, value: $imageResizeHeight, range: 1...20_000)
             case .exact:
+                // Separate Width / Height titles so each field stays distinct
+                // under VoiceOver when both are focused in turn.
                 HStack(spacing: 10) {
                     pixelField(l10n.s.mediaWidth, value: $imageResizeWidth, range: 1...20_000)
                     pixelField(imageText.height, value: $imageResizeHeight, range: 1...20_000)
@@ -1051,7 +1053,8 @@ struct MediaWorkspaceView: View {
 
     private func numberField(_ label: String, value: Binding<Double>, suffix: String) -> some View {
         numberField(label, suffix: suffix) {
-            TextField("", value: value, formatter: Self.decimalFormatter)
+            // Title is for VoiceOver; the visible label stays a sibling Text.
+            TextField(label, value: value, formatter: Self.decimalFormatter)
         }
     }
 
@@ -1059,15 +1062,17 @@ struct MediaWorkspaceView: View {
         // Wider than the trim fields: this label is a phrase in most languages,
         // not a single word.
         numberField(label, suffix: suffix, labelWidth: compact ? 74 : 92) {
-            TextField("", value: value, formatter: Self.megabytesFormatter)
+            TextField(label, value: value, formatter: Self.megabytesFormatter)
         }
     }
 
     /// Image resize sizes are typed so any pixel value in range is reachable,
-    /// not only the coarse steps a stepper happens to land on.
+    /// not only the coarse steps a stepper happens to land on. Width and height
+    /// each carry their own localized title so VoiceOver can tell them apart
+    /// when Exact shows both fields side by side.
     private func pixelField(_ label: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
         numberField(label, suffix: "px") {
-            TextField("", value: clampedInt(value, in: range), formatter: Self.pixelFormatter)
+            TextField(label, value: clampedInt(value, in: range), formatter: Self.pixelFormatter)
         }
     }
 
@@ -1093,6 +1098,8 @@ struct MediaWorkspaceView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(width: labelWidth ?? (compact ? 48 : 62), alignment: .leading)
+                // Field title owns the accessible name; keep the visual label silent.
+                .accessibilityHidden(true)
             field()
                 .textFieldStyle(.plain)
                 .font(.system(size: compact ? 13 : 14, weight: .medium, design: .monospaced))
@@ -1109,7 +1116,9 @@ struct MediaWorkspaceView: View {
             Text(suffix)
                 .font(.system(size: compact ? 9.5 : 10.5))
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
         }
+        .accessibilityElement(children: .contain)
     }
 
     private func stepperInt(_ label: String, value: Binding<Int>, range: ClosedRange<Int>,

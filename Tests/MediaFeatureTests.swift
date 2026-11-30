@@ -55,8 +55,18 @@ enum MediaFeatureTests {
             let body = workspace[section.lowerBound..<end.lowerBound]
             suite.expect(body.contains("pixelField(") && !body.contains("stepperInt("),
                          "Image resize sizes are typed so values like 144×144 are reachable")
+            suite.expect(body.contains("l10n.s.mediaWidth") && body.contains("imageText.height"),
+                         "Exact resize keeps separate Width and Height field labels")
         } else {
             suite.expect(false, "Image resize section still exposes typed pixel fields")
+        }
+        if let pixel = workspace.range(of: "private func pixelField("),
+           let number = workspace.range(of: "private func clampedInt(", range: pixel.upperBound..<workspace.endIndex) {
+            let body = workspace[pixel.lowerBound..<number.lowerBound]
+            suite.expect(body.contains("TextField(label,") && !body.contains("TextField(\"\","),
+                         "Pixel fields put the localized label on the TextField for VoiceOver")
+        } else {
+            suite.expect(false, "pixelField still labels its TextField for accessibility")
         }
         let exactFill = MediaImageResizeMode.exact(width: 320, height: 180, mode: .fill)
         suite.expect(exactFill.exactMode == .fill
