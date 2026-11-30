@@ -85,6 +85,13 @@ enum AgentInputContract {
                         && AgentInputSupport.boundedContents(of: folder.appending(path: "\(big).\(call).json")) == nil
                         && AgentInputSupport.boundedContents(of: folder.appending(path: "\(linked).\(call).json")) == nil,
                      "an oversized file or a link is never read as a wait")
+        let pipe = folder.appending(path: "44444444-5555-6666-7777-888888888888.\(call).json")
+        mkfifo(pipe.path, 0o600)
+        let started = Date()
+        let pipeRead = AgentInputSupport.boundedContents(of: pipe)
+        suite.expect(pipeRead == nil && Date().timeIntervalSince(started) < 1,
+                     "a pipe in the folder is never read and never blocks")
+        try? FileManager.default.removeItem(at: pipe)
         let otherCall = "fedcba9876543210fedcba9876543210"
         try? file(["reason": "permission", "tool": "Bash", "since": since + 30])
             .write(to: folder.appending(path: "\(session).\(otherCall).json"))
@@ -309,19 +316,53 @@ enum ClaudeHookSetupContract {
         suite.expect(copies && afterOne && !waiting(),
                      "two identical requests keep two copies, and finishing one leaves the other waiting")
 
+        // A question's own permission prompt is the same wait
+        hook("set", ask)
+        hook("set", #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[]}}"#)
+        let oneFile = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+            .filter { $0.hasSuffix(".json") }.count == 1
+        hook("done", askDone)
+        suite.expect(oneFile && !waiting(), "a question's permission prompt adds no second wait, so answering ends it")
+
+        hook("set", make)
         let disconnected = (try? ClaudeHookSetup.disconnect(home: home, profile: standard)) != nil
         let after = ClaudeHookSetup.readSettings(at: settingsURL) ?? [:]
         suite.expect(disconnected && ClaudeHookSetup.status(home: home, profile: standard) == .notConnected && same(after, theirs)
                         && !FileManager.default.fileExists(atPath: scriptPath)
-                        && !FileManager.default.fileExists(atPath: folder.path),
-                     "Remove restores the settings and removes the script and any waits")
+                        && (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.isEmpty == true,
+                     "Remove restores the settings, removes the script and empties the waits folder it keeps")
         try? FileManager.default.createDirectory(at: URL(fileURLWithPath: scriptPath).deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
         try? "# older\n".write(toFile: scriptPath, atomically: true, encoding: .utf8)
         suite.expect(!ClaudeHookSetup.refreshScript(home: home, profile: standard)
                         && (try? String(contentsOfFile: scriptPath, encoding: .utf8)) == "# older\n",
                      "a script the settings no longer run is never rewritten")
+        var partial = theirs
+        partial["hooks"] = ["PostToolUse": [["hooks": [["type": "command",
+                                                        "command": ClaudeHookSetup.command(script: URL(fileURLWithPath: scriptPath), action: "clear")]]]]]
+        try? JSONSerialization.data(withJSONObject: partial).write(to: settingsURL)
+        suite.expect(!ClaudeHookSetup.refreshScript(home: home, profile: standard)
+                        && (try? String(contentsOfFile: scriptPath, encoding: .utf8)) == "# older\n",
+                     "a script run by an older set of entries waits for Set up instead of being rewritten")
         try? FileManager.default.removeItem(atPath: scriptPath)
+
+        // A settings file linked from a dotfiles folder stays a link
+        let dotfiles = home.appending(path: "dotfiles-settings.json")
+        try? Data(#"{"model":"opus"}"#.utf8).write(to: dotfiles)
+        try? FileManager.default.removeItem(at: settingsURL)
+        try? FileManager.default.removeItem(at: settingsURL.deletingLastPathComponent().appending(path: "settings.json.before-vorssaint"))
+        try? FileManager.default.createSymbolicLink(at: settingsURL, withDestinationURL: dotfiles)
+        let linkedConnected = (try? ClaudeHookSetup.connect(home: home, profile: standard)) != nil
+        let stillLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: settingsURL.path)) == dotfiles.path
+        let backupData = try? Data(contentsOf: settingsURL.deletingLastPathComponent().appending(path: "settings.json.before-vorssaint"))
+        suite.expect(linkedConnected && stillLink
+                        && ClaudeHookSetup.isConnected(ClaudeHookSetup.readSettings(at: dotfiles) ?? [:],
+                                                       script: URL(fileURLWithPath: scriptPath))
+                        && backupData == Data(#"{"model":"opus"}"#.utf8),
+                     "Set up writes a linked settings file where it lives, keeps the link and backs up its contents")
+        try? ClaudeHookSetup.disconnect(home: home, profile: standard)
+        try? FileManager.default.removeItem(at: settingsURL)
+        try? JSONSerialization.data(withJSONObject: theirs).write(to: settingsURL)
 
         try? Data("{ not json".utf8).write(to: settingsURL)
         let refused = (try? ClaudeHookSetup.connect(home: home, profile: standard)) == nil

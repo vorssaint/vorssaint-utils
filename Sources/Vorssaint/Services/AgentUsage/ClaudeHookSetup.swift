@@ -189,7 +189,9 @@ enum ClaudeHookSetup {
     /// Brings an installed script up to date after Vorssaint updates, so a
     /// hook set up by an older version keeps working without pressing Set up
     /// again. Only the script is rewritten, and only when the profile's
-    /// settings still run it; settings.json is never touched. True when it
+    /// settings hold every current entry: an older set of entries would run
+    /// actions this script handles differently, so those wait for Set up.
+    /// settings.json is never touched. True when it
     /// rewrote the script.
     @discardableResult
     static func refreshScript(home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -200,27 +202,13 @@ enum ClaudeHookSetup {
               (try? String(contentsOf: script, encoding: .utf8)) != scriptSource,
               profile.isAvailable(home: home),
               let settings = readSettings(at: settingsURL(home: home, profile: profile)),
-              runs(settings, script: script) else { return false }
+              isConnected(settings, script: script) else { return false }
         do {
             try scriptSource.write(to: script, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
             return true
         } catch {
             return false
-        }
-    }
-
-    /// Whether any of Vorssaint's entries in the settings runs this script.
-    static func runs(_ settings: [String: Any], script: URL) -> Bool {
-        let prefix = quoted(script) + " "
-        let hooks = settings["hooks"] as? [String: Any] ?? [:]
-        return hooks.values.contains { value in
-            (value as? [Any] ?? []).contains { group in
-                ((group as? [String: Any])?["hooks"] as? [Any] ?? []).contains { hook in
-                    guard isOurs(hook), let text = (hook as? [String: Any])?["command"] as? String else { return false }
-                    return text.hasPrefix(prefix)
-                }
-            }
         }
     }
 
@@ -236,7 +224,12 @@ enum ClaudeHookSetup {
             }
             try? FileManager.default.removeItem(at: scriptURL(home: home, profile: profile))
             // Any wait still on disk would otherwise linger for six hours.
-            try? FileManager.default.removeItem(at: AgentInputSupport.folder(home: home, profile: profile))
+            // The folder itself stays, so a running watcher keeps watching
+            // the folder a later Set up writes to.
+            let folder = AgentInputSupport.folder(home: home, profile: profile)
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                try? FileManager.default.removeItem(at: folder.appending(path: name))
+            }
         } catch {
             throw Failure.writeFailed
         }
@@ -248,14 +241,18 @@ enum ClaudeHookSetup {
         let backup = url.deletingLastPathComponent().appending(path: "settings.json.before-vorssaint")
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: url.path), !fileManager.fileExists(atPath: backup.path) else { return }
-        try fileManager.copyItem(at: url, to: backup)
+        // A copy of the contents, not of a link to them.
+        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backup)
     }
 
     private static func write(_ settings: [String: Any], to url: URL) throws {
         let data = try JSONSerialization.data(withJSONObject: settings,
                                               options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try (data + Data("\n".utf8)).write(to: url, options: .atomic)
+        // A settings file linked from elsewhere, as from a dotfiles folder,
+        // is written where it lives, so the link stays.
+        let target = url.resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try (data + Data("\n".utf8)).write(to: target, options: .atomic)
     }
 
     /// The script Claude Code runs. It reads the event from its input,
@@ -321,6 +318,9 @@ enum ClaudeHookSetup {
           FILE="$NOTICE"
           mkdir -p "$DIR"
         else
+          # A question is recorded when it starts; its permission prompt is
+          # the same wait, and a second file would outlast the answer.
+          [ "$EVENT" != "PreToolUse" ] && [ "$TOOL" = "AskUserQuestion" ] && exit 0
           ID=$(field tool_use_id)
           mkdir -p "$DIR"
           if [ "$EVENT" = "PreToolUse" ] && [ -n "$ID" ]; then
@@ -340,7 +340,7 @@ enum ClaudeHookSetup {
         fi
         REASON=permission
         [ "$TOOL" = "AskUserQuestion" ] && REASON=question
-        TMP="$DIR/.$(basename "$FILE" .json).tmp"
+        TMP="$DIR/.$(basename "$FILE" .json).$$.tmp"
         rm -f "$TMP"
         # plutil ships with every Mac; it builds a plist, then writes it as JSON.
         /usr/bin/plutil -create xml1 "$TMP" 2>/dev/null \

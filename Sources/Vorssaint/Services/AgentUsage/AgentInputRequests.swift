@@ -117,16 +117,19 @@ enum AgentInputSupport {
     /// The hook writes a few hundred bytes; anything bigger is not its file.
     static let maxFileSize = 8192
 
-    /// A regular file's contents when it is small enough, checked before
-    /// reading and bounded while reading, so a leftover never loads whole.
-    /// Links are not followed.
+    /// A regular file's contents when it is small enough, checked on the
+    /// file actually opened and bounded while reading, so a leftover never
+    /// loads whole. Links are not followed, and a pipe or device swapped in
+    /// is never read, so nothing can block the reads.
     static func boundedContents(of url: URL) -> Data? {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-              values.isRegularFile == true, values.isSymbolicLink != true,
-              let size = values.fileSize, size <= maxFileSize,
-              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: maxFileSize + 1), data.count <= maxFileSize else { return nil }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size <= maxFileSize,
+              let data = try? handle.read(upToCount: maxFileSize + 1), data.count <= maxFileSize else { return nil }
         return data
     }
 
