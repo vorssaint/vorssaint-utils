@@ -26,15 +26,23 @@ final class TestSuite {
                "\(label): got \(actual), expected \(expected) within \(tol)", file: file, line: line)
     }
 
+    /// Unbuffered, so a crash names the group it happened in.
+    func mark(_ name: String) {
+        FileHandle.standardError.write(Data("  · \(name)\n".utf8))
+    }
+
     func run(_ name: String, _ body: () -> Void) {
         let before = checks
         let previousFailures = failures.count
         let started = ProcessInfo.processInfo.systemUptime
+        // Unbuffered, so a crash inside a suite still names the suite.
+        FileHandle.standardError.write(Data("▸ \(name)\n".utf8))
         body()
         if checks == before { expect(false, "\(name) executed no assertions") }
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         let status = failures.count == previousFailures ? "OK" : "FAILED"
         print("\(name): \(status) (\(checks - before) checks, \(String(format: "%.2f", elapsed))s)")
+        fflush(stdout)
     }
 
     func finish() -> Never {
