@@ -159,16 +159,17 @@ struct NotchAgentWeeklyCard: View {
     }
 
     private func chart(_ cycle: AgentWeeklyUsage.Cycle, plan: AgentWeeklyPlan?) -> some View {
-        let samples = cycle.samples.filter { $0.observedAt <= now }
-        let start = min(cycle.inferredStart ?? samples.first?.observedAt ?? now, samples.first?.observedAt ?? now)
+        let first = min(cycle.samples.first?.observedAt ?? now, now)
+        let start = min(cycle.inferredStart ?? first, first)
         let end = max(cycle.originalReset ?? now, cycle.latest?.resetsAt ?? now, now)
+        let duration = max(1, end.timeIntervalSince(start))
         return HStack(spacing: 4) {
             VStack { Text("100"); Spacer(); Text("50"); Spacer(); Text("0") }
                 .font(.system(size: 8)).foregroundStyle(.secondary).frame(width: 19)
             VStack(spacing: 2) {
                 Canvas { context, size in
                     func position(_ date: Date, _ used: Double) -> CGPoint {
-                        CGPoint(x: size.width * date.timeIntervalSince(start) / max(1, end.timeIntervalSince(start)),
+                        CGPoint(x: size.width * (date.timeIntervalSince(start) / duration),
                                 y: size.height * (1 - used / 100))
                     }
                     for value in [0.0, 50, 100] {
@@ -187,11 +188,14 @@ struct NotchAgentWeeklyCard: View {
                         line(from: inferred, used: 0, to: reset, color: .gray)
                     }
                     if let plan { line(from: plan.start, used: plan.initialPercent, to: plan.reset, color: .green) }
+                    let columns = Int(size.width.rounded(.up))
+                    let samples = cycle.chartSamples(from: start, through: now, duration: duration, columns: columns)
+                    var dots = Path()
                     for sample in samples {
                         let point = position(sample.observedAt, sample.usedPercent)
-                        context.fill(Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)),
-                                     with: .color(provider.tint))
+                        dots.addEllipse(in: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
                     }
+                    context.fill(dots, with: .color(provider.tint))
                 }
                 .accessibilityLabel(strings.real + ": " + percent(cycle.latest?.usedPercent ?? 0))
                 HStack {

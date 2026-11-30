@@ -83,6 +83,8 @@ enum AgentWeeklyUsageTests {
         retention(suite)
         revisedResetBoundaries(suite)
         cycleCapacity(suite)
+        chartSamples(suite)
+        legacyChartCycle(suite)
         checkpoints(suite)
         for language in AppLanguage.allCases {
             let strings = AgentWeeklyStrings.localized(language)
@@ -90,6 +92,50 @@ enum AgentWeeklyUsageTests {
             suite.expect(values.count == 20 && values.allSatisfy { !$0.isEmpty }
                          && strings.title == FeatureStrings.notchAgents(language).card(.weekly),
                          "weekly usage is localized consistently for \(language.rawValue)")
+        }
+    }
+
+    private static func chartSamples(_ suite: TestSuite) {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let samples = (0...4_001).map { index in
+            AgentWeeklyUsage.Sample(observedAt: start.addingTimeInterval(Double(index)),
+                                    usedPercent: Double(index / 50), resetsAt: nil, source: "account")
+        }
+        let cycle = AgentWeeklyUsage.Cycle(provider: "codex", accountScope: "chart-account", samples: samples)
+        let visible = cycle.chartSamples(from: start, through: samples[4_000].observedAt, duration: 4_000, columns: 2)
+        let expected = [0, 1_999, 2_000, 4_000].map { samples[$0] }
+        suite.expect(visible == expected && cycle.samples == samples,
+                     "dense chart columns keep real endpoints and both extrema in time order without trimming history or drawing future points")
+        let plateau = cycle.chartSamples(from: start, through: samples[2].observedAt, duration: 8, columns: 1)
+        suite.expect(plateau == [samples[0], samples[2]], "flat chart columns keep both endpoints without duplicate dots")
+        let sparse = cycle.chartSamples(from: start, through: samples[2].observedAt, duration: 8, columns: 8)
+        suite.expect(sparse == Array(samples.prefix(3)), "chart columns with one observation keep that observation")
+        suite.expect(cycle.chartSamples(from: start, through: start.addingTimeInterval(-1), duration: 8, columns: 8).isEmpty,
+                     "a chart with only future observations has no dots")
+    }
+
+    private static func legacyChartCycle(_ suite: TestSuite) {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let samples = [10.0, 95, 5, 20].enumerated().map { index, used in
+            AgentWeeklyUsage.Sample(observedAt: start.addingTimeInterval(Double(index)),
+                                    usedPercent: used, resetsAt: nil, source: "account")
+        }
+        let cycle = AgentWeeklyUsage.Cycle(provider: "codex", accountScope: "chart-account", samples: samples)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("weekly.json")
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            let legacyCycle = try JSONSerialization.jsonObject(with: JSONEncoder().encode(cycle))
+            let history: [String: Any] = ["cycles": [legacyCycle], "activeScopes": ["codex": cycle.accountScope]]
+            let archive = try JSONSerialization.data(withJSONObject: ["version": 1, "history": history])
+            try archive.write(to: url)
+            let now = samples[3].observedAt
+            let restored = AgentWeeklyUsageFile.load(from: url, now: now)
+            suite.expect(!restored.failed && restored.history.cycles.map(\.samples) == [[samples[0], samples[1]], [samples[2], samples[3]]],
+                         "archive load splits legacy drops before chart extrema are derived from cycle endpoints")
+        } catch {
+            suite.expect(false, "legacy chart archive fixture could not be written: \(error)")
         }
     }
 
@@ -208,6 +254,34 @@ enum AgentWeeklyUsageTests {
         suite.expect(invalid.failed && invalid.history == AgentWeeklyUsage(), "corrupt history is reported instead of treated as an empty valid file")
         suite.expect(!AgentWeeklyUsageFile.save(history, to: url) && (try? Data(contentsOf: url)) == Data("broken history".utf8),
                      "subsequent collection cannot overwrite a damaged history file")
+        do {
+            let limit = 16_000_000
+            var padded = bytes
+            padded.append(Data(repeating: 0x20, count: limit - bytes.count))
+            try padded.write(to: url)
+            let now = history.current(.codex)?.latest?.observedAt ?? Date()
+            let atLimit = AgentWeeklyUsageFile.load(from: url, now: now)
+            suite.expect(!atLimit.failed && atLimit.history == history,
+                         "a valid archive at the byte limit can still be loaded")
+
+            let file = try FileHandle(forUpdating: url)
+            defer { try? file.close() }
+            try file.seek(toOffset: UInt64(limit))
+            let extraByte = Data([0x20])
+            try file.write(contentsOf: extraByte)
+            let oversized = AgentWeeklyUsageFile.load(from: url, now: now)
+            suite.expect(oversized.failed && oversized.history == AgentWeeklyUsage(),
+                         "an otherwise valid archive one byte over the limit is rejected")
+            let refusedSave = !AgentWeeklyUsageFile.save(history, to: url)
+            let size = try file.seekToEnd()
+            try file.seek(toOffset: UInt64(limit))
+            let tail = try file.read(upToCount: 1)
+            let fileSize = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            suite.expect(refusedSave && size == UInt64(limit + 1) && fileSize == limit + 1 && tail == extraByte,
+                         "an oversized archive survives subsequent writes without being replaced or truncated")
+        } catch {
+            suite.expect(false, "archive boundary fixture can be written and inspected: \(error)")
+        }
     }
 
     private static func retention(_ suite: TestSuite) {

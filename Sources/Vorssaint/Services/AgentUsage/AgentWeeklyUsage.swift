@@ -44,6 +44,39 @@ struct AgentWeeklyUsage: Codable, Equatable {
         var inferredStart: Date?
         var samples: [Sample]
         var latest: Sample? { samples.last }
+
+        /// Recording and archive load split cycles at drops in usage, so the
+        /// first and last samples in a column also give its usage extrema.
+        func chartSamples(from start: Date, through now: Date, duration: TimeInterval, columns: Int) -> [Sample] {
+            guard columns > 0 else { return [] }
+
+            func column(for sample: Sample) -> Int {
+                let progress = min(1, max(0, sample.observedAt.timeIntervalSince(start) / duration))
+                return min(columns - 1, Int(progress * Double(columns)))
+            }
+
+            var result: [Sample] = []
+            var first = 0
+            while first < samples.count, samples[first].observedAt <= now {
+                let currentColumn = column(for: samples[first])
+                // Jump to the next occupied column without scanning all its dots.
+                var next = first + 1
+                var end = samples.count
+                while next < end {
+                    let middle = next + (end - next) / 2
+                    let sample = samples[middle]
+                    if sample.observedAt <= now, column(for: sample) == currentColumn {
+                        next = middle + 1
+                    } else {
+                        end = middle
+                    }
+                }
+                result.append(samples[first])
+                if next > first + 1 { result.append(samples[next - 1]) }
+                first = next
+            }
+            return result
+        }
     }
 
     private(set) var cycles: [Cycle] = []
@@ -279,6 +312,7 @@ struct AgentWeeklyPlan {
 
 enum AgentWeeklyUsageFile {
     private struct Archive: Codable { let version: Int; let history: AgentWeeklyUsage }
+    private static let maximumBytes = 16_000_000
     static var url: URL? { PrivateFileStore.containerURL?.appendingPathComponent("AgentUsage/weekly-usage.json") }
 
     static func load(from url: URL?, now: Date = Date()) -> (history: AgentWeeklyUsage, failed: Bool) {
@@ -294,7 +328,12 @@ enum AgentWeeklyUsageFile {
 
     private static func read(from url: URL?) -> (history: AgentWeeklyUsage, failed: Bool) {
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return (AgentWeeklyUsage(), false) }
-        guard let data = try? Data(contentsOf: url), data.count <= 16_000_000,
+        guard let file = try? FileHandle(forReadingFrom: url) else { return (AgentWeeklyUsage(), true) }
+        defer { try? file.close() }
+        // Reject an already oversized file without reading it. The read limit also covers growth after the size check.
+        guard let size = try? file.seekToEnd(), size <= UInt64(maximumBytes),
+              (try? file.seek(toOffset: 0)) != nil,
+              let data = try? file.read(upToCount: maximumBytes + 1), data.count <= maximumBytes,
               let archive = try? JSONDecoder().decode(Archive.self, from: data), archive.version == 1,
               archive.history.valid else { return (AgentWeeklyUsage(), true) }
         return (archive.history, false)
