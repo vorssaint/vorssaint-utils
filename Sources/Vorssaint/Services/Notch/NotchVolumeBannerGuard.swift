@@ -87,8 +87,9 @@ final class NotchVolumeBannerGuard {
         restoreHidden()
     }
 
-    /// A banner that had no display to go back to, as while the display list
-    /// is changing, stays held so the next display change puts it back.
+    /// A banner that could not be put back, because no display could be read
+    /// or the menu bar refused the move while the display list was changing,
+    /// stays held so the next display change or cover tries again.
     private func restoreHidden() {
         let banners = hidden
         hidden.removeAll()
@@ -164,17 +165,25 @@ final class NotchVolumeBannerGuard {
                 // Decided again as it lands: the guard may have stopped, or
                 // the island stopped showing volume, while the move ran.
                 guard let self, self.running, NotchService.shared.volumeBanner == .shown else {
-                    queue.async { _ = Self.restore(element, to: place, using: access) }
+                    queue.async { [weak self] in
+                        guard !Self.restore(element, to: place, using: access) else { return }
+                        DispatchQueue.main.async { self?.hold(element, at: place) }
+                    }
                     return
                 }
-                // Hidden again after a display change, a banner keeps the
-                // place macOS gave it, not the one the guard parked it in.
-                let held = self.hidden.first { CFEqual($0.window, element) }?.place
-                self.hidden.removeAll { CFEqual($0.window, element) }
-                self.hidden.append((element, held ?? place))
-                self.hidden = Array(self.hidden.suffix(8))
+                self.hold(element, at: place)
             }
         }
+    }
+
+    /// Hidden again after a display change, a banner keeps the place macOS
+    /// gave it, not the one the guard parked it in.
+    private func hold(_ element: AXUIElement, at place: Place) {
+        guard running else { return }
+        let held = hidden.first { CFEqual($0.window, element) }?.place
+        hidden.removeAll { CFEqual($0.window, element) }
+        hidden.append((element, held ?? place))
+        hidden = Array(hidden.suffix(8))
     }
 
     /// Where macOS had placed the banner and the display that showed it, once
@@ -194,7 +203,8 @@ final class NotchVolumeBannerGuard {
     /// A banner still on its way out comes back, so a change the island
     /// cannot show is not left without feedback. A banner whose display was
     /// unplugged while it was hidden comes back on the main display. False
-    /// only when no display could be read to put it on.
+    /// while it is still out of sight: no display could be read to put it
+    /// on, or the move did not take.
     private static func restore(_ window: AXUIElement, to place: Place, using access: NotchNativeNotificationAccess) -> Bool {
         AXUIElementSetMessagingTimeout(window, 0.1)
         let screens = screens()
@@ -203,8 +213,7 @@ final class NotchVolumeBannerGuard {
         guard let origin = NotchVolumeBannerSupport.restoredOrigin(size: frame.size, origin: place.origin,
                                                                    display: place.display, screens: screens)
         else { return false }
-        _ = access.move(window, to: origin)
-        return true
+        return access.move(window, to: origin)
     }
 
     /// The bounds of every active display, the main display first.
