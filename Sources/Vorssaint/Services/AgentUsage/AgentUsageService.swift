@@ -292,16 +292,18 @@ final class AgentUsageService: ObservableObject {
 
     /// Asks the account again once the shown session or week renews, and
     /// after a Claude Code turn ends, rather than waiting out the cadence:
-    /// both are when the reading shown stops matching the account. Main thread.
-    private func checkClaudeWhenDue(now: Date) {
-        if let renewal = claudeRenewal, renewal <= now {
+    /// both are when the reading shown stops matching the account. A renewal
+    /// skips only the cadence: after a failure its wait still holds. Main thread.
+    func checkClaudeWhenDue(now: Date) {
+        if let renewal = claudeRenewal, renewal <= now, claudeAccountFailure == nil {
             claudeAccountAttempted = .distantPast
         }
         claudeRenewal = AgentClaudeServer.nextRenewal(snapshot.limits[.claude], after: now)
     }
 
     private func checkClaudeAfterTurn(now: Date = Date()) {
-        guard AgentClaudeServer.checksAfterTurn(lastAttempt: claudeAccountAttempted, now: now) else { return }
+        guard AgentClaudeServer.checksAfterTurn(lastAttempt: claudeAccountAttempted, failure: claudeAccountFailure,
+                                                repeated: claudeAccountUnreachable, now: now) else { return }
         claudeAccountAttempted = .distantPast
         refreshClaudeLimits(now: now)
     }

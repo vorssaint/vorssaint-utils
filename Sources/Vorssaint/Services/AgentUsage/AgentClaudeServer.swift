@@ -46,19 +46,25 @@ enum AgentClaudeServer {
         }
     }
 
-    /// The next time a window in `limits` renews after `now`, exact or
-    /// estimated: past it the reading says nothing about the new window, so
-    /// the account is asked again then instead of at the usual cadence.
+    /// The next time a window in `limits` may renew after `now`: past it the
+    /// reading says nothing about the new window, so the account is asked
+    /// again then instead of at the usual cadence. The Claude app's reading
+    /// can carry both the estimate the card counts down to and the latest
+    /// the session can end; each is a time to ask, the estimate first.
     static func nextRenewal(_ limits: AgentLimits?, after now: Date) -> Date? {
-        (limits?.windows ?? []).compactMap { $0.resetsAt ?? $0.estimatedResetsAt }.filter { $0 > now }.min()
+        (limits?.windows ?? []).flatMap { [$0.estimatedResetsAt, $0.resetsAt].compactMap { $0 } }.filter { $0 > now }.min()
     }
 
     /// Whether a finished Claude Code turn should ask the account now: its use
-    /// moved the limits, so it always does, whatever the last check said, as
-    /// the person may have signed in or updated since; only a check already
-    /// started within Claude Code's own reuse window would read the saved copy back.
-    static func checksAfterTurn(lastAttempt: Date, now: Date) -> Bool {
-        now.timeIntervalSince(lastAttempt) >= reuse
+    /// moved the limits. After an answer only Claude Code's own reuse window
+    /// holds it back, since a check within it would read the saved copy back.
+    /// After a failure the wait for it still holds, growing for one that keeps
+    /// recurring, as a Claude Code too old for the check's options never
+    /// answers: turns ending every minute do not keep starting Claude Code.
+    /// The refresh button asks at once regardless.
+    static func checksAfterTurn(lastAttempt: Date, failure: Failure?, repeated: Int = 1, now: Date) -> Bool {
+        let wait = failure == nil ? reuse : interval(after: failure, repeated: repeated, pageVisible: false)
+        return now.timeIntervalSince(lastAttempt) >= wait
     }
 
     /// Where Claude Code can be: where its installer, Homebrew and npm put

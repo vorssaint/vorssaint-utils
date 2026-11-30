@@ -22,6 +22,8 @@ enum AgentClaudeServerTests {
         var claudeAccountAttempted = Date.distantPast
         var claudeAccountFailure: AgentClaudeServer.Failure?
         var claudeAccountUnreachable = 0
+        var claudeRenewal: Date?
+        var snapshot = AgentUsageSnapshot()
         var home = FileManager.default.temporaryDirectory
         var enabled: Set<AgentProvider> = [.claude]
         var claudeOrganization: String? = "account"
@@ -102,10 +104,30 @@ enum AgentClaudeServerTests {
                         && AgentClaudeServer.nextRenewal(estimated, after: now.addingTimeInterval(86_400)) == nil
                         && AgentClaudeServer.nextRenewal(nil, after: now) == nil,
                      "the account is asked again when the shown session renews, estimated or exact, then at the week's")
-        suite.expect(AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-61), now: now)
-                        && AgentClaudeServer.checksAfterTurn(lastAttempt: .distantPast, now: now)
-                        && !AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-30), now: now),
-                     "a finished Claude Code turn always asks the account again, except within Claude Code's reuse window")
+        let bracketed = AgentLimits(provider: .claude, windows: [
+            AgentLimitWindow(id: "claude.fh", kind: .session, minutes: 300, scope: nil, usedPercent: 40,
+                             resetsAt: now.addingTimeInterval(4 * 3_600), estimatedResetsAt: now.addingTimeInterval(2 * 3_600))],
+                                    observedAt: now, source: .claudeApp)
+        suite.expect(AgentClaudeServer.nextRenewal(bracketed, after: now) == now.addingTimeInterval(2 * 3_600)
+                        && AgentLimitSupport.displayedReset(bracketed.windows[0], now: now) == now.addingTimeInterval(2 * 3_600)
+                        && AgentClaudeServer.nextRenewal(bracketed, after: now.addingTimeInterval(2 * 3_600))
+                            == now.addingTimeInterval(4 * 3_600),
+                     "a session with both dates is asked at the countdown the card shows, then at the latest it can end")
+        suite.expect(AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-61), failure: nil, now: now)
+                        && !AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-30), failure: nil, now: now),
+                     "after an answer, a finished Claude Code turn asks again except within Claude Code's reuse window")
+        suite.expect([1, 2, 3, 4].map { repeated in
+                        [60.0, 299, 300, 599, 600, 1_199, 1_200, 1_799, 1_800].filter {
+                            AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-$0), failure: .unreachable,
+                                                              repeated: repeated, now: now) }.first }
+                        == [300, 600, 1_200, 1_800],
+                     "turns ending every minute keep the growing wait after Claude Code did not answer")
+        for failure in [AgentClaudeServer.Failure.missing, .needsSignIn, .outdated] {
+            suite.expect(!AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-60), failure: failure, now: now)
+                            && !AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-29 * 60), failure: failure, now: now)
+                            && AgentClaudeServer.checksAfterTurn(lastAttempt: now.addingTimeInterval(-30 * 60), failure: failure, now: now),
+                         "turns ending every minute keep the half-hour wait after a failure only the person can fix")
+        }
         suite.expect([0, 1, 2, 3, 4, 9].map { AgentClaudeServer.interval(after: .unreachable, repeated: $0, pageVisible: true) }
                         == [300, 300, 600, 1_200, 1_800, 1_800],
                      "Claude Code that keeps failing to answer is asked half as often each time, down to every half hour")
@@ -344,6 +366,36 @@ enum AgentClaudeServerTests {
         host.pageVisible = true
         suite.expect(unused && shown && host.claudeLimitsDue(at: now + 86_400, pageShows: false),
                      "Claude Code is not asked while nothing shows or alerts on the limits, and the page's Limits card counts")
+        renewals(suite)
+    }
+
+    /// The shown window renewing asks at once after an answer, and only
+    /// within the failure's own wait otherwise.
+    private static func renewals(_ suite: TestSuite) {
+        NotchAgentSupport.used = true
+        let host = Host()
+        let now = Date(timeIntervalSince1970: 3_000_000)
+        host.snapshot.limits[.claude] = AgentLimits(provider: .claude, windows: [
+            AgentLimitWindow(id: "claude.fh", kind: .session, minutes: 300, scope: nil, usedPercent: 40,
+                             resetsAt: now.addingTimeInterval(120))], observedAt: now, source: .account)
+        host.claudeAccountAttempted = now
+        host.checkClaudeWhenDue(now: now)
+        let before = host.claudeLimitsDue(at: now.addingTimeInterval(90), pageShows: false)
+        host.checkClaudeWhenDue(now: now.addingTimeInterval(150))
+        suite.expect(!before && host.claudeLimitsDue(at: now.addingTimeInterval(150), pageShows: false),
+                     "the shown session renewing asks the account at once instead of at the next cadence")
+        for failure in [AgentClaudeServer.Failure.needsSignIn, .unreachable] {
+            let failed = Host()
+            failed.snapshot = host.snapshot
+            failed.claudeAccountAttempted = now
+            failed.noteClaudeCheck(failure)
+            failed.checkClaudeWhenDue(now: now)
+            failed.checkClaudeWhenDue(now: now.addingTimeInterval(150))
+            suite.expect(!failed.claudeLimitsDue(at: now.addingTimeInterval(150), pageShows: false)
+                            && failed.claudeLimitsDue(at: now.addingTimeInterval(AgentClaudeServer.interval(
+                                after: failure, pageVisible: false)), pageShows: false),
+                         "a renewal keeps the wait after a failed check, which still ends as usual")
+        }
     }
 
     /// Where people install Claude Code, each in a home of its own, with

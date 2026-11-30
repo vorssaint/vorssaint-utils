@@ -3170,7 +3170,8 @@ def main():
                     .replace("private func", "func", 1)
                     for prefix in ["    private func readClaudePlan(", "    private func readClaudeApp(", "    private func checkLimits(",
                                    "    private func reportRenewals(", "    private func claudeLimitsDue(",
-                                   "    private func noteClaudeCheck(", "    private func networkChanged("])
+                                   "    private func noteClaudeCheck(", "    private func networkChanged(",
+                                   "    func checkClaudeWhenDue("])
           + "}\n}\n")
 
     write("AgentUsagePolling.swift", "import Foundation\n"
