@@ -64,9 +64,16 @@ enum WindowEdgeSnapRuntimeTests {
     static let windowID: CGWindowID = 7
     static let processID: pid_t = 1001
     static let launch = Date(timeIntervalSince1970: 100)
-    /// The window key's process identity now comes from the kernel, not from
-    /// `NSRunningApplication.launchDate`, so the fixture reads it the same way.
-    static var processStart: TimeInterval { WindowLayoutProcessStartTime(of: processID) ?? 0 }
+    /// The process start time the window key records. It is fixed instead of
+    /// looked up: pid 1001 need not exist on the runner, and substituting zero
+    /// for a missing process never matches the missing start time the drag
+    /// check reads. A test sets it to nil for a key made while the lookup failed.
+    static var processStart: TimeInterval? = 100
+    /// The process start time the extracted drag check reads now. It stands in
+    /// for the kernel lookup so the fixture's identity never depends on which
+    /// processes the runner happens to have.
+    static var readProcessStart: TimeInterval? = 100
+    static func readProcessStartTime(of pid: pid_t) -> TimeInterval? { readProcessStart }
 
     enum SessionActivity {
         final class State { var isActive = true }
@@ -437,6 +444,8 @@ enum WindowEdgeSnapRuntimeTests {
         zoneActions = nil
         appIgnored = false
         windowIDReadable = true
+        processStart = 100
+        readProcessStart = 100
         reserveStageManager = false
         restoreEnabled = false
         edgeSnappingEnabled = true
@@ -630,6 +639,17 @@ enum WindowEdgeSnapRuntimeTests {
                      "a title bar drag restores the saved size once and records the confirmed frame")
         hand(ordinary, .leftMouseDragged, CGPoint(x: ordinaryPoint.x + 20, y: ordinaryPoint.y))
         suite.expect(sizeWrites.count == 1, "later events in the same drag never repeat the resize")
+
+        // A key made while the start time could not be read has no lifetime to
+        // compare. The drag must still restore by the pid and window id the
+        // process lists, rather than wait for two unreadable values to match.
+        reset()
+        processStart = nil
+        let unidentified = Host()
+        prepareRestore(unidentified)
+        pullRestorable(unidentified)
+        suite.expect(sizeWrites == [restoreSize] && unidentified.restoreFrames[restoreKey] == nil,
+                     "a drag restores the saved size when the process start time was unreadable")
 
         reset()
         let widened = Host()
