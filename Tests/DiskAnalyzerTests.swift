@@ -22,33 +22,29 @@ enum DiskAnalyzerTests {
     }
 
     private static func islandResultsHeight(_ suite: TestSuite) {
-        suite.expect(DiskAnalyzerSupport.islandResultsContentHeight
-                        > NotchLayout.pageContentHeight
-                        && DiskAnalyzerSupport.islandResultsBodyHeight
-                        == DiskAnalyzerSupport.islandResultsContentHeight
-                        - DiskAnalyzerSupport.islandUtilitiesChromeHeight
-                        - DiskAnalyzerSupport.islandSectionHeaderHeight
-                        && DiskAnalyzerSupport.islandResultsBodyHeight
-                        > DiskAnalyzerSupport.islandResultsListHeight
-                        + DiskAnalyzerSupport.islandResultsTreemapHeight,
-                     "Disk Analyzer results reserve a tall island page so only the file list scrolls")
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, layout: .compact)
+        let asked = DiskAnalyzerSupport.islandResultsContentHeight(geometry: geometry)
+        suite.expect(asked > NotchLayout.pageContentHeight
+                        && asked >= DiskAnalyzerSupport.islandUtilitiesChromeHeight
+                        + DiskAnalyzerSupport.islandResultsTreemapHeight
+                        + DiskAnalyzerSupport.islandResultsListHeight,
+                     "Disk Analyzer results ask for a page tall enough for map + list without outer scroll")
         let normal = geometry.contentSize(for: geometry.expandedSize(module: .tools, panel: true)).height
         let results = geometry.contentSize(for: geometry.expandedSize(
             module: .tools, panel: true,
-            panelContentHeight: DiskAnalyzerSupport.islandResultsContentHeight)).height
+            panelContentHeight: asked)).height
         suite.expect(normal == geometry.pageBudget
-                        && results == DiskAnalyzerSupport.islandResultsContentHeight
+                        && results == asked
                         && results > normal,
                      "Utilities keeps the usual page until Disk Analyzer results ask for a taller island")
-        suite.expect(geometry.expandedSize(module: .music,
-                                           panelContentHeight: DiskAnalyzerSupport.islandResultsContentHeight)
+        suite.expect(geometry.expandedSize(module: .music, panelContentHeight: asked)
                         == geometry.expandedSize(module: .music),
                      "a Disk Analyzer results height does not enlarge unrelated island pages")
-        suite.expect(DiskAnalyzerSupport.islandResultsContentHeight
-                        > NotchLayout.spaciousContentHeight * 2,
-                     "results height is well above the default Utilities page so the map is readable")
+        let maxIsland = screen.height - 48 - geometry.quickAccessBottomInset
+        let maxContent = maxIsland - geometry.headerTopInset - geometry.headerChromeHeight
+        suite.expect(asked == maxContent && results == maxContent,
+                     "results height uses the full display budget so the map is on screen")
     }
 
     private static func treemapOmitsZeroSize(_ suite: TestSuite) {

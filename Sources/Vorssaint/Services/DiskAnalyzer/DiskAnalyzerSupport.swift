@@ -42,25 +42,27 @@ enum DiskAnalyzerSupport {
     /// Default nest depth when Settings hasn’t overridden it.
     static let defaultTreemapNestingDepth = 3
     /// MenuPanelView reserves this much of the island content for the
-    /// Utilities section chrome above and below its scroll view.
+    /// Utilities section chrome above and below its scroll view (nav + footer).
     static let islandUtilitiesChromeHeight: CGFloat = 96
-    /// PanelSection still draws its Utilities title above the tool.
-    static let islandSectionHeaderHeight: CGFloat = 32
-    /// Island content height once a scan has results: large enough that the
-    /// map and list fit in the scroll viewport, so only the file list scrolls.
-    static let islandResultsContentHeight: CGFloat = 840
-    /// Height pinned on the Disk Analyzer body inside that viewport.
-    static var islandResultsBodyHeight: CGFloat {
-        islandResultsContentHeight - islandUtilitiesChromeHeight - islandSectionHeaderHeight
-    }
-    /// Fixed file-list viewport; rows scroll inside it.
-    static let islandResultsListHeight: CGFloat = 200
-    /// Fallback treemap height when the body is not filling a fixed frame.
+    /// Minimum map height inside the island so the treemap stays the hero.
     static let islandResultsTreemapHeight: CGFloat = 420
+    /// Fixed file-list viewport; rows scroll inside it.
+    static let islandResultsListHeight: CGFloat = 180
     /// Compact start / scanning map placeholder in the island.
     static let islandIdleTreemapHeight: CGFloat = 200
     static let panelTreemapHeight: CGFloat = 220
     static let panelListHeight: CGFloat = 180
+
+    /// Tallest content height the island can show on `geometry`'s display.
+    /// Results ask for this so the map fills the screen without scrolling the
+    /// Utilities page; NotchGeometry still clamps the silhouette to the display.
+    static func islandResultsContentHeight(geometry: NotchGeometry) -> CGFloat {
+        let maxIsland = geometry.screen.height - 48 - geometry.quickAccessBottomInset
+        let available = maxIsland - geometry.headerTopInset - geometry.headerChromeHeight
+        return max(NotchLayout.pageContentHeight,
+                   available,
+                   islandUtilitiesChromeHeight + islandResultsTreemapHeight + islandResultsListHeight)
+    }
 
     /// Device + inode so hard links and trash revalidation share one identity.
     struct FileIdentity: Hashable, Equatable {

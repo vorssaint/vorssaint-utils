@@ -121,7 +121,8 @@ final class DiskAnalyzerService: ObservableObject {
         // island open still finds the height ready.
         let next: CGFloat?
         if isPresentedInUtilities, phase == .ready, root != nil {
-            next = DiskAnalyzerSupport.islandResultsContentHeight
+            next = DiskAnalyzerSupport.islandResultsContentHeight(
+                geometry: NotchService.shared.expandedGeometry)
         } else {
             next = nil
         }

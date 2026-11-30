@@ -25,10 +25,9 @@ struct PanelDiskAnalyzerView: View {
                 .frame(maxHeight: inNotch && showsResults ? .infinity : nil, alignment: .top)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        // Pin to the Utilities scroll viewport so the outer page does not
-        // scroll; the file list keeps its own scroller underneath the map.
-        .frame(height: inNotch && showsResults ? DiskAnalyzerSupport.islandResultsBodyHeight : nil,
-               alignment: .top)
+        // Fill the island viewport so the map is on screen without scrolling
+        // the Utilities page; only the file list scrolls underneath.
+        .frame(maxHeight: inNotch && showsResults ? .infinity : nil, alignment: .top)
         .onAppear {
             PanelInteractionState.shared.viewKeepsPopoverOpen = true
             // Scan completion can land before this host exists, and island

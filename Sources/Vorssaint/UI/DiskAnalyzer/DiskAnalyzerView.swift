@@ -294,6 +294,7 @@ struct DiskAnalyzerWorkspaceView: View {
                 onTrash: requestTrash
             )
             .frame(maxWidth: .infinity)
+            .frame(minHeight: fillsIslandResults ? DiskAnalyzerSupport.islandResultsTreemapHeight : nil)
             .frame(maxHeight: fillsIslandResults ? .infinity : nil)
             .frame(height: fillsIslandResults ? nil : treemapHeight)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
