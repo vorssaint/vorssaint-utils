@@ -1053,9 +1053,13 @@ enum NotchCapsuleLayout {
 
     /// Two working agents share a smaller mark, each in a frame wider than it.
     static func agentMarkSize(working: Int) -> CGFloat { working > 1 ? 10 : 12 }
+    static func agentBadges(working: Int, maximumWidth: CGFloat = .infinity) -> NotchAgentBadgeLayout {
+        NotchAgentBadgeLayout(sessionCount: working, singleSize: agentMarkSize(working: 1),
+                             multipleSize: agentMarkSize(working: 2), maximumWidth: maximumWidth)
+    }
+
     static func agentMarksWidth(working: Int) -> CGFloat {
-        let count = max(1, working)
-        return CGFloat(count) * (agentMarkSize(working: count) * 1.45 + 1) + CGFloat(count - 1)
+        agentBadges(working: working).width
     }
 
     /// A level's reading keeps the room of its widest value, so its meter

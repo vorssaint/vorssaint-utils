@@ -785,10 +785,9 @@ final class NotchService: ObservableObject {
         case .music:
             return provisional.compactMusicArtworkSide + provisional.compactMusicArtworkInset
         case .agents:
-            let working = Set(AgentUsageService.shared.snapshot.live.map(\.provider)).count
-            let side = NotchTimerSupport.stripAgentMarkSize(height: height, working: working)
-            return CGFloat(max(1, working)) * (side * 1.45 + 1) + CGFloat(max(0, working - 1))
-                + provisional.compactActivityEdgeInset(boxHeight: side + 4, radius: (side + 4) / 2)
+            let badges = NotchAgentSupport.stripBadges(sessionCount: NotchAgentSupport.compactSessions(AgentUsageService.shared.snapshot.live).count,
+                                                      geometry: provisional, fitsWing: false)
+            return badges.width + NotchAgentSupport.stripBadgeInset(in: provisional, iconSize: badges.iconSize)
         case .calendar:
             return provisional.compactActivityEdgeInset(boxHeight: 9, radius: 0) + calendarClockWidth
         default:
@@ -824,13 +823,9 @@ final class NotchService: ObservableObject {
             .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
         ]).width
         let reading = width.rounded(.up) + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
-        // The marks on the other side, drawn as the strip draws them: two
-        // working agents share a smaller size, each in a frame wider than it.
-        let working = Set(AgentUsageService.shared.snapshot.live.map(\.provider)).count
-        let mark = CGFloat(working > 1 ? 11 : 14)
-        let frame = mark * 1.45 + 1
-        let marks = CGFloat(max(1, working)) * frame + CGFloat(max(0, working - 1))
-            + provisional.compactActivityEdgeInset(boxHeight: mark + 4, radius: (mark + 4) / 2)
+        let badges = NotchAgentSupport.stripBadges(sessionCount: NotchAgentSupport.compactSessions(AgentUsageService.shared.snapshot.live).count,
+                                                  geometry: provisional, fitsWing: false)
+        let marks = badges.width + NotchAgentSupport.stripBadgeInset(in: provisional, iconSize: badges.iconSize)
         return max(reading, marks) + NotchAgentSupport.stripCameraGap
     }
 
@@ -1079,7 +1074,7 @@ final class NotchService: ObservableObject {
         let layout = NotchCapsuleLayout.self
         let language = L10n.shared.language
         let download = NotchDownloadService.shared.items.first { $0.active && !$0.completed }
-        let working = Set(AgentUsageService.shared.snapshot.live.map(\.provider)).count
+        let working = NotchAgentSupport.compactSessions(AgentUsageService.shared.snapshot.live).count
         switch activity {
         case .music:
             let live = NotchMusicService.shared.playback
@@ -4261,9 +4256,9 @@ final class NotchService: ObservableObject {
         if modules.contains(.agents) {
             // Only what changes the island's size or strip: a turn starting or
             // ending, the first read landing, which agents have cards, and
-            // which are working, since each one's mark widens the strip.
+            // which agents are working, since each one's mark widens the strip.
             AgentUsageService.shared.$snapshot
-                .map { ($0.loaded, $0.live.isEmpty, $0.seen, $0.cursorProjectsFound, Set($0.live.map(\.provider))) }
+                .map { ($0.loaded, Set($0.live.map(\.provider)), $0.seen, $0.cursorProjectsFound) }
                 .removeDuplicates(by: ==)
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
