@@ -3810,12 +3810,30 @@ final class BrightnessService: ObservableObject {
     /// what else it has, and write the next input.
     private func moveToNextInput(pointerDisplay: CGDirectDisplayID?) -> MonitorInputOutcome {
         let targets = monitorInputTargets()
-        guard let id = MonitorInputSupport.targetDisplay(pointerDisplay: pointerDisplay,
-                                                         candidates: targets.map(\.id)),
-              let target = targets.first(where: { $0.id == id }) else {
-            return targets.count > 1 ? .ambiguous : .noMonitor
+        // Each monitor is read at most once: the read that tells which of
+        // several can switch is the one the press then plans from.
+        var reads: [CGDirectDisplayID: (current: UInt16?, supported: [UInt16])] = [:]
+        func read(_ target: MonitorInputTarget) -> (current: UInt16?, supported: [UInt16]) {
+            if let known = reads[target.id] { return known }
+            let fresh = monitorInputState(of: target)
+            reads[target.id] = fresh
+            return fresh
         }
-        let state = monitorInputState(of: target)
+        let picked = MonitorInputSupport.target(pointerDisplay: pointerDisplay, candidates: targets.map(\.id),
+                                                switchable: {
+            Set(targets.filter { target in
+                let state = read(target)
+                return MonitorInputSupport.canSwitch(current: state.current, supported: state.supported)
+            }.map(\.id))
+        })
+        let id: CGDirectDisplayID
+        switch picked {
+        case .monitor(let chosen): id = chosen
+        case .ambiguous: return .ambiguous
+        case .noMonitor: return .noMonitor
+        }
+        guard let target = targets.first(where: { $0.id == id }) else { return .noMonitor }
+        let state = read(target)
         switch MonitorInputSupport.plan(current: state.current, supported: state.supported) {
         case .unreadable: return .unreadable
         case .noOtherInput: return .noOtherInput

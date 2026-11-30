@@ -155,16 +155,32 @@ enum MonitorInputTests {
     }
 
     private static func targetDisplay(_ suite: TestSuite) {
-        suite.expect(MonitorInputSupport.targetDisplay(pointerDisplay: 7, candidates: [3, 7]) == 7,
-               "the monitor under the pointer is the one switched")
-        suite.expect(MonitorInputSupport.targetDisplay(pointerDisplay: 1, candidates: [3]) == 3
-                && MonitorInputSupport.targetDisplay(pointerDisplay: nil, candidates: [3]) == 3,
-               "the only monitor that can switch is the target even with the pointer elsewhere")
-        suite.expect(MonitorInputSupport.targetDisplay(pointerDisplay: 1, candidates: [3, 7]) == nil
-                && MonitorInputSupport.targetDisplay(pointerDisplay: nil, candidates: [3, 7]) == nil,
-               "with several monitors and the pointer on none of them nothing is switched")
-        suite.expect(MonitorInputSupport.targetDisplay(pointerDisplay: 3, candidates: []) == nil,
-               "no monitor, no target")
+        typealias Support = MonitorInputSupport
+        func target(_ pointer: UInt32?, _ candidates: [UInt32], capable: Set<UInt32> = []) -> Support.Target {
+            Support.target(pointerDisplay: pointer, candidates: candidates, switchable: { capable })
+        }
+        var asked = false
+        let underPointer = Support.target(pointerDisplay: 7, candidates: [3, 7],
+                                          switchable: { asked = true; return [3] })
+        suite.expect(underPointer == .monitor(7) && !asked,
+               "the monitor under the pointer is the one switched, without reading any monitor to find out")
+        suite.expect(target(7, [3, 7]) == .monitor(7),
+               "the pointer decides even when its monitor has not been shown to switch: the press says why it cannot")
+        suite.expect(target(1, [3]) == .monitor(3) && target(nil, [3]) == .monitor(3),
+               "the only monitor is the target even with the pointer elsewhere, whether or not it can switch")
+        suite.expect(target(1, [3, 7], capable: [3]) == .monitor(3)
+                && target(nil, [3, 7], capable: [7]) == .monitor(7),
+               "with the pointer on the laptop, the one monitor that can switch is the target even when another only does brightness")
+        suite.expect(target(1, [3, 7], capable: [3, 7]) == .ambiguous
+                && target(nil, [3, 7, 9], capable: [3, 9]) == .ambiguous,
+               "with several monitors that can switch and the pointer on none of them nothing is switched")
+        suite.expect(target(1, [3, 7]) == .noMonitor && target(3, []) == .noMonitor,
+               "no monitor that can switch, no target")
+        suite.expect(Support.canSwitch(current: 0x0F, supported: [0x0F, 0x11])
+                && !Support.canSwitch(current: nil, supported: [0x0F, 0x11])
+                && !Support.canSwitch(current: 0x0F, supported: [0x0F])
+                && !Support.canSwitch(current: 0x0F, supported: []),
+               "a monitor can switch when it said which input it shows and lists a second one")
     }
 
     private static func serviceMatching(_ suite: TestSuite) {
@@ -321,6 +337,12 @@ enum MonitorInputTests {
                 && !targets.contains("assignServices("),
                "a monitor is given a service only on a clear match: the brightness scan's looser assignment is not used")
 
+        let moveStep = method("private func moveToNextInput(")
+        suite.expect(moveStep.contains("MonitorInputSupport.target(") && moveStep.contains("MonitorInputSupport.canSwitch(")
+                && moveStep.components(separatedBy: "monitorInputState(of:").count == 2
+                && moveStep.contains("case .ambiguous: return .ambiguous")
+                && moveStep.contains("case .noMonitor: return .noMonitor"),
+               "the fallback to a single monitor counts the monitors that answered as able to switch, not every one with a service, no monitor is read twice for one press, and the two ways of finding no target are told apart")
         let write = method("private func writeMonitorInput(")
         suite.expect(write.contains("ddcSend(to: target.id") && write.contains("MonitorInputSupport.setInputPacket(value)"),
                "the input is written through the paced DDC write, not a side channel")
