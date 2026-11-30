@@ -1174,7 +1174,7 @@ final class CommandBarService: ObservableObject {
                 CommandBarPreferences.isActionRow($0.id, disabled: disabledCache)
                     && !hidden.contains($0.stableKey)
             }
-        case .settingsPages, .snippets, .folders, .links:
+        case .settingsPages, .snippets, .folders, .links, .vault:
             // Asked once per chip on every pass with an empty field, so it
             // stops at the first row that qualifies instead of copying the
             // catalog once per source.
@@ -1208,7 +1208,7 @@ final class CommandBarService: ObservableObject {
         case .menus: rows = menuEntries
         case .emoji: rows = emojiEntries
         case .uninstallApps: rows = uninstallEntries
-        case .settingsPages, .snippets, .folders, .links:
+        case .settingsPages, .snippets, .folders, .links, .vault:
             rows = catalog.filter { CommandBarPreferences.source(ofRowID: $0.id) == source }
         case .clipboard:
             rows = CommandBarCatalog.clipboardBrowseEntries(limit: limit, bar: bar) { [weak self] entry in
@@ -1253,6 +1253,7 @@ final class CommandBarService: ObservableObject {
         case .links: return bar.linksTitle
         case .killProcess: return FeatureStrings.killProcess(L10n.shared.language).pageTitle
         case .passwords: return FeatureStrings.commandBarPasswords(L10n.shared.language).sourceTitle
+        case .vault: return FeatureStrings.passwordVault(L10n.shared.language).sourceTitle
         }
     }
 
@@ -1852,7 +1853,7 @@ final class CommandBarService: ObservableObject {
         case .snippets: return bar.kindSnippet
         case .folders: return bar.kindFolder
         case .actions, .apps, .menus, .windows, .quitApps, .uninstallApps, .settingsPages,
-             .macSettings, .clipboard, .emoji, .calculator, .selection, .files, .killProcess, .passwords:
+             .macSettings, .clipboard, .emoji, .calculator, .selection, .files, .killProcess, .passwords, .vault:
             return entry.subtitle.isEmpty ? bar.everythingTitle : entry.subtitle
         }
     }

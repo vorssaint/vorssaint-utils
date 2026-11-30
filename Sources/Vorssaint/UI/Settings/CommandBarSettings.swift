@@ -582,6 +582,7 @@ struct CommandBarSettings: View {
         case .files: return text.sourceFiles
         case .killProcess: return FeatureStrings.killProcess(l10n.language).pageTitle
         case .passwords: return FeatureStrings.commandBarPasswords(l10n.language).sourceTitle
+        case .vault: return FeatureStrings.passwordVault(l10n.language).sourceTitle
         }
     }
 

@@ -35,6 +35,7 @@ enum CommandBarFeatureTests {
             CommandBarCatalogSearch.includingEnglishNames(rows, english: english)
         }
         static func snippetEntries(_ bar: CommandBarFeatureStrings) -> [CommandBarEntry] { [] }
+        static func vaultEntries() -> [CommandBarEntry] { [] }
         static func linkEntries(_ links: [Int], bar: CommandBarFeatureStrings) -> [CommandBarEntry] { [] }
     }
 
@@ -569,7 +570,7 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarSource.allCases.map(\.rawValue) == [
             "actions", "apps", "menus", "windows", "quitApps", "uninstallApps", "settingsPages",
             "macSettings", "snippets", "clipboard", "emoji", "folders", "answers", "calculator",
-            "selection", "links", "files", "killProcess", "passwords",
+            "selection", "links", "files", "killProcess", "passwords", "vault",
         ], "source ids are stable (they persist inside the disabled list)")
         passwordGeneratorContracts(suite)
         // The four rows that open another category are built as the app's

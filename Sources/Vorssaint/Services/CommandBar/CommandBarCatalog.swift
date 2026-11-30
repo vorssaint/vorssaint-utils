@@ -207,6 +207,7 @@ enum CommandBarCatalog {
             entries = includingEnglishNames(entries, english: english)
         }
         entries.append(contentsOf: snippetEntries(bar))
+        entries.append(contentsOf: vaultEntries())
         entries.append(contentsOf: linkEntries(
             CommandBarLinks.decode(UserDefaults.standard.data(forKey: DefaultsKey.commandBarLinks)),
             bar: bar))
@@ -1033,6 +1034,25 @@ enum CommandBarCatalog {
                         SnippetLibraryService.shared.insert(snippet)
                     })
             }
+    }
+
+    /// Saved logins by title, user name and website. Return unlocks and
+    /// copies the password; the list is read without any secret in it.
+    private static func vaultEntries() -> [CommandBarEntry] {
+        guard AppFeature.passwordVault.isAvailable else { return [] }
+        let vault = PasswordVault.shared
+        vault.reload()
+        let text = FeatureStrings.passwordVault(L10n.shared.language)
+        return vault.entries.map { entry in
+            CommandBarEntry(
+                id: "vault.\(entry.id.uuidString)",
+                title: entry.title,
+                subtitle: [entry.username, PasswordVaultEntry.host(of: entry.website), text.copyPassword]
+                    .filter { !$0.isEmpty }.joined(separator: " · "),
+                keywords: [entry.username, entry.website, text.title].joined(separator: " "),
+                icon: .symbol("key.horizontal"),
+                run: { _ in PasswordVaultActions.copyPassword(of: entry, text: text) })
+        }
     }
 
     // MARK: - Installed apps

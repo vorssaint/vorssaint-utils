@@ -36,6 +36,8 @@ enum CommandBarSource: String, CaseIterable, Identifiable {
     /// A random password on request (issue #2407). Its row has no prefix,
     /// like the calculator's, so the switch is read where it is built.
     case passwords
+    /// Logins saved in the password manager.
+    case vault
 
     var id: String { rawValue }
 
@@ -64,6 +66,7 @@ enum CommandBarSource: String, CaseIterable, Identifiable {
         case .files: return "doc.text.magnifyingglass"
         case .killProcess: return "xmark.octagon"
         case .passwords: return "key.horizontal"
+        case .vault: return "key.viewfinder"
         }
     }
 
@@ -89,6 +92,7 @@ enum CommandBarSource: String, CaseIterable, Identifiable {
         case .files: return "file."
         case .killProcess: return "kill."
         case .passwords: return nil
+        case .vault: return "vault."
         }
     }
 }
@@ -192,7 +196,7 @@ enum CommandBarPreferences {
         case .files, .settingsPages: return -40
         case .apps: return 80
         case .actions, .windows, .quitApps, .uninstallApps, .macSettings, .snippets,
-             .clipboard, .emoji, .folders, .answers, .calculator, .selection, .links, .killProcess, .passwords:
+             .clipboard, .emoji, .folders, .answers, .calculator, .selection, .links, .killProcess, .passwords, .vault:
             return 0
         }
     }
@@ -221,7 +225,7 @@ enum CommandBarPreferences {
     /// pinned to one would silently point somewhere else tomorrow.
     static func acceptsAlias(rowID: String) -> Bool {
         switch source(ofRowID: rowID) {
-        case .menus, .windows, .clipboard, .selection, .files, .killProcess, .uninstallApps, .passwords: return false
+        case .menus, .windows, .clipboard, .selection, .files, .killProcess, .uninstallApps, .passwords, .vault: return false
         case .actions, .apps, .quitApps, .settingsPages, .macSettings, .snippets, .emoji,
              .folders, .answers, .calculator, .links:
             return true
@@ -299,7 +303,7 @@ enum CommandBarPreferences {
     /// again, which reads as the pin being broken.
     static func acceptsPin(rowID: String) -> Bool {
         switch source(ofRowID: rowID) {
-        case .menus, .quitApps, .uninstallApps, .clipboard, .emoji, .selection, .files, .killProcess, .passwords:
+        case .menus, .quitApps, .uninstallApps, .clipboard, .emoji, .selection, .files, .killProcess, .passwords, .vault:
             return false
         case .actions, .apps, .windows, .settingsPages, .macSettings, .snippets, .folders,
              .links, .answers, .calculator:
@@ -360,7 +364,7 @@ enum CommandBarPreferences {
         switch source(ofRowID: rowID) {
         case .actions, .settingsPages, .snippets: return true
         case .apps, .uninstallApps, .menus, .windows, .quitApps, .macSettings, .clipboard, .emoji,
-             .folders, .answers, .calculator, .selection, .links, .files, .killProcess, .passwords:
+             .folders, .answers, .calculator, .selection, .links, .files, .killProcess, .passwords, .vault:
             return false
         }
     }
