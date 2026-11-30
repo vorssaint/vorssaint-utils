@@ -1070,6 +1070,22 @@ final class ShelfService: ObservableObject {
         override func cancelOperation(_ sender: Any?) {
             ShelfService.shared.clearSelection()
         }
+
+        /// Space previews the shelf with Quick Look. It is caught here, before
+        /// AppKit hands it to the tile or SwiftUI view under focus, which would
+        /// otherwise swallow it; a text field keeps its own Space.
+        override func sendEvent(_ event: NSEvent) {
+            if event.type == .keyDown, !(firstResponder is NSText) {
+                let modifiers = event.modifierFlags.intersection([.command, .option, .shift, .control])
+                if ShelfQuickLookSupport.isToggleShortcut(keyCode: event.keyCode,
+                                                          hasModifiers: !modifiers.isEmpty,
+                                                          isRepeat: event.isARepeat) {
+                    ShelfQuickLookSource.shared.toggle(from: self)
+                    return
+                }
+            }
+            super.sendEvent(event)
+        }
     }
 
     private func ensureDockedPanel() -> NSPanel {
@@ -1350,6 +1366,37 @@ final class ShelfService: ObservableObject {
 
     private var selectionOrEverything: [Item] {
         selection.isEmpty ? items : selectedItems()
+    }
+
+    /// What Space previews: the same files the panel's buttons act on, opened
+    /// on the tile clicked last when it is among them. The files are checked
+    /// on the drag queue, because with nothing selected that is every file on
+    /// the shelf, and a bookmark on a slow volume can take seconds to answer.
+    /// Files that are gone are handled the way the buttons handle them; the
+    /// notice is skipped when the preview was called off meanwhile.
+    func prepareQuickLook(isCurrent: @escaping () -> Bool,
+                          completion: @escaping (_ urls: [URL], _ index: Int) -> Void) -> DispatchWorkItem? {
+        let leaves = dragItems(for: selectionOrEverything)
+        let focusIDs = Set(selectionAnchor.flatMap { item(withID: $0) }.map { dragItems(for: [$0]).map(\.id) } ?? [])
+        return prepareDrag(leaves) { [weak self] prepared in
+            guard let self else { return }
+            let files = prepared.living.compactMap { item -> (id: UUID, url: URL)? in
+                guard case let .file(url) = item.payload else { return nil }
+                return (item.id, url)
+            }
+            if files.isEmpty, leaves.contains(where: \.holdsFile) {
+                if isCurrent() {
+                    QuickToolHUD.show(icon: "tray.full", message: L10n.shared.s.shelfFileMissing)
+                }
+                if !prepared.missingIDs.isEmpty { self.removeItems(prepared.missingIDs) }
+            }
+            for pair in prepared.replacements where self.item(withID: pair.original.id)?.payload == pair.original.payload {
+                self.replaceItem(pair.healed)
+            }
+            let urls = files.map(\.url)
+            let focus = files.first { focusIDs.contains($0.id) }?.url
+            completion(urls, ShelfQuickLookSupport.initialIndex(of: urls, focusing: focus))
+        }
     }
 
     private func fileURLs(in candidates: [Item]) -> [URL] {
