@@ -2175,7 +2175,11 @@ def main():
           + "}\n")
     # The clipboard page's size, keys, pointer and highlight handling, on a page that only keeps their state.
     clipboard_view = "Sources/Vorssaint/UI/Notch/NotchClipboardView.swift"
-    write("NotchClipboardPage.swift", "import SwiftUI\nextension NotchClipboardPageTests {\n"
+    write("NotchClipboardPage.swift", "import Combine\nimport SwiftUI\nextension NotchClipboardPageTests {\n"
+          + "final class ObservedPasteTarget: ObservableObject {\n"
+          + "typealias NSRunningApplication = BatchTarget\nprivate var pasteTargetTermination: AnyCancellable?\n"
+          + declaration(clipboard, "    @Published private var pasteTargetApp:").replace("@Published private var", "@Published var", 1)
+          + "}\n"
           + "@MainActor final class Page {\nstruct ClipboardHistoryEntry {\nlet id: UUID\nvar text = \"\"\nvar isPinned = false\n"
           + "var cardPreview: String { HistoryEntry(text: text).cardPreview }\n}\n"
           + "var preview = false\nvar reduceMotion = true\nvar cardSize = NotchClipboardCardSize.compact.rawValue\n"

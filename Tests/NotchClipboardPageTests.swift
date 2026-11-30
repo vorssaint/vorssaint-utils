@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
 import SwiftUI
 
 /// The island's clipboard page as it reads its entry size, its keys and the
@@ -21,6 +22,7 @@ enum NotchClipboardPageTests {
         keyboardSelectionPage(suite)
         searchSelectionKeepsArrows(suite)
         batchActivation(suite)
+        pasteTargetTermination(suite)
         let first = Page.ClipboardHistoryEntry(id: UUID()), second = Page.ClipboardHistoryEntry(id: UUID())
 
         let page = Page()
@@ -586,9 +588,34 @@ enum NotchClipboardPageTests {
         }
     }
 
-    @MainActor final class BatchTarget {
-        var isTerminated = false
+    final class BatchTarget: NSObject {
+        @objc dynamic var isTerminated = false
         var bundleIdentifier: String?
+    }
+
+    @MainActor private static func pasteTargetTermination(_ suite: TestSuite) {
+        let page = Page()
+        let previous = BatchTarget()
+        let target = BatchTarget()
+        let observed = ObservedPasteTarget()
+        observed.pasteTargetApp = previous
+        observed.pasteTargetApp = target
+        page.history.batchPasteTarget = target
+        suite.expect(page.canPasteSelection, "the live target starts with a paste action")
+
+        var actions: [Bool] = []
+        let subscription = observed.objectWillChange.sink {
+            actions.append(page.canPasteSelection)
+        }
+        previous.isTerminated = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        suite.expect(actions.isEmpty, "an earlier target's exit does not refresh the action")
+        target.isTerminated = true
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        withExtendedLifetime(subscription) {
+            suite.expect(actions == [false] && observed.pasteTargetApp === target,
+                         "only the current target's exit refreshes the action to copy and retains the target")
+        }
     }
 
     @MainActor final class BatchService {
