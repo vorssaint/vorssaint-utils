@@ -605,6 +605,8 @@ enum SettingsFeatureTests {
                 && !backupKeys.contains(DefaultsKey.spacesOrderRestore)
                 && !backupKeys.contains(DefaultsKey.spacesOrderRestartPending),
                "fixed Space order preferences travel with the settings backup, but never the restore state")
+        suite.expect(!backupKeys.contains(DefaultsKey.dockSizeLockRestore),
+               "the Dock size lock to put back never travels with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.linearScrollEnabled)
                 && backupKeys.contains(DefaultsKey.linearScrollLines)
                 && backupKeys.contains(DefaultsKey.panelControlLinearScroll),

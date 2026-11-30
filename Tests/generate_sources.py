@@ -2646,6 +2646,28 @@ def main():
               "    private func saveJournal("])
           + "}\n}\n")
 
+    dock_size_lock = "Sources/Vorssaint/Services/DockSizeLock.swift"
+    write("DockSizeLockRequests.swift", "import Foundation\n\nextension DockSizeLockContract {\nenum Host {\n"
+          + "static let queue = Queue()\n"
+          + "static let requestLock = NSLock()\n"
+          + "static var latestRequest: UInt64 = 0\n"
+          + "static var isLocked: Bool { preference }\n"
+          + "static var isManaged: Bool { managed }\n"
+          + "static var defaults: UserDefaults { store }\n"
+          + "static func write(_ locked: Bool) -> Bool {\n"
+          + "    writes.append(locked)\n"
+          + "    if writeSucceeds { preference = locked }\n"
+          + "    return writeSucceeds\n"
+          + "}\n"
+          + "".join(declaration(dock_size_lock, prefix)
+                    for prefix in ["    static func request(", "    static func syncWithAvailability()",
+                                   "    private static func newRequest()",
+                                   "    private static func currentRequest()",
+                                   "    private static var restoreState:",
+                                   "    private static func setRestoreState(",
+                                   "    @discardableResult"])
+          + "}\n}\n")
+
     self_uninstall = "Sources/Vorssaint/Services/SelfUninstall.swift"
     write("SelfUninstallRemoval.swift", "import Foundation\n\nextension SelfUninstallContract {\nenum Host {\n"
           + "static let bundleID = \"test\"\n"

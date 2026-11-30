@@ -239,18 +239,15 @@ struct DockSettings: View {
         HUDBackdrop.drawsLiquidGlass(enabled: liquidGlassEnabled, reduceTransparency: reduceTransparency)
     }
 
-    /// Applied off the main thread, since the Dock restart blocks. A failed
-    /// write puts the toggle back to what the Dock preference says.
+    /// `DockSizeLock` applies only the latest change, off the main thread
+    /// since the Dock restart blocks. A failed write puts the toggle back to
+    /// what the Dock preference says.
     private var dockSizeLockBinding: Binding<Bool> {
         Binding(
             get: { dockSizeLocked },
             set: { locked in
                 dockSizeLocked = locked
-                DispatchQueue.global(qos: .userInitiated).async {
-                    guard !DockSizeLock.setLocked(locked) else { return }
-                    let current = DockSizeLock.isLocked
-                    DispatchQueue.main.async { dockSizeLocked = current }
-                }
+                DockSizeLock.request(locked) { dockSizeLocked = $0 }
             }
         )
     }
