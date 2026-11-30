@@ -41,6 +41,7 @@ struct ScreenshotCaptureSettings: View {
     @AppStorage(DefaultsKey.screenshotCopyToClipboard) private var copyToClipboard = false
     @AppStorage(DefaultsKey.screenshotCopyImageOnly) private var copyImageOnly = false
     @AppStorage(DefaultsKey.screenshotAddToShelf) private var addToShelf = false
+    @AppStorage(DefaultsKey.screenshotAddToClipboardHistory) private var addToClipboardHistory = true
     @AppStorage(DefaultsKey.shelfEnabled) private var shelfEnabled = false
     @AppStorage(AppFeature.shelf.availabilityKey) private var shelfAvailable = false
     @AppStorage(DefaultsKey.screenshotPreviewPosition) private var previewPositionRaw = ""
@@ -197,6 +198,10 @@ struct ScreenshotCaptureSettings: View {
                 Toggle(strings.addToShelfToggle, isOn: addToShelfBinding)
                     .disabled(!shelfIsOn)
                 Text(strings.addToShelfCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("Save screenshots to clipboard history", isOn: $addToClipboardHistory)
+                Text("Every capture also appears in clipboard history, where it can be dragged out, copied or cut. English only for now.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 folderRow

@@ -107,6 +107,8 @@ struct NotchClipboardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Pictures, files and text dropped here join the history.
+        .onDrop(of: [.fileURL, .image, .plainText], isTargeted: nil) { history.acceptDrop($0) }
         // The magnifier and the history's own actions sit in the island's top
         // row, so the cards start at the top of the page.
         .notchBand(leading: {
@@ -374,6 +376,7 @@ struct NotchClipboardView: View {
             }
             .clipped()
             .contextMenu { actions(entry) }
+            .onDrag { history.dragProvider(for: entry) }
             .accessibilityAction(named: Text(text.moveUp)) { move(entry, .up) }
             .accessibilityAction(named: Text(text.moveDown)) { move(entry, .down) }
     }
@@ -402,6 +405,7 @@ struct NotchClipboardView: View {
                                     title: copiedID == entry.id ? text.copied : text.copy) { copy(entry) }
                     NotchIconButton(symbol: entry.isPinned ? "pin.fill" : "pin",
                                     title: entry.isPinned ? text.unpin : text.pin) { history.togglePin(entry) }
+                    NotchIconButton(symbol: "scissors", title: "Cut") { history.cut(entry) }
                     NotchIconButton(symbol: "trash", title: text.delete) { remove(entry) }
                 }
             } else {
@@ -466,6 +470,7 @@ struct NotchClipboardView: View {
                                 title: entry.isPinned ? text.unpin : text.pin) {
                     history.togglePin(entry)
                 }
+                NotchIconButton(symbol: "scissors", title: "Cut") { history.cut(entry) }
                 NotchIconButton(symbol: "trash", title: text.delete) { remove(entry) }
             }
             .frame(height: 28)
@@ -480,6 +485,7 @@ struct NotchClipboardView: View {
             Button(l10n.s.menuPaste) { paste(entry) }
         }
         Button(text.copy) { copy(entry) }
+        Button("Cut") { history.cut(entry) }
         Divider()
         Button(entry.isPinned ? text.unpin : text.pin) { history.togglePin(entry) }
         Button(text.moveUp) { move(entry, .up) }
