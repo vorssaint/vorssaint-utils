@@ -16,6 +16,8 @@ enum WindowSnapLayoutsHit: Equatable {
     case zone(layout: String, action: WindowLayoutAction)
     /// Another desktop on the same display.
     case space(UInt64)
+    /// The dotted desktop after the last one: a drop there makes it.
+    case newSpace
 }
 
 /// A desktop the picker offers. The one already showing is drawn but takes no drop.
@@ -23,6 +25,8 @@ struct WindowSnapLayoutsSpace: Equatable {
     let id: UInt64
     let number: Int
     let current: Bool
+    /// A desktop that does not exist yet, offered after the last one.
+    var isNew = false
 }
 
 /// The picker that grows out of the island while a window is dragged, laid
@@ -69,7 +73,7 @@ struct WindowSnapLayoutsGeometry: Equatable {
             return nearest.map { .zone(layout: card.layout.id, action: $0.action) }
         }
         if let chip = chips.first(where: { $0.frame.insetBy(dx: -4, dy: -4).contains(point) }), !chip.space.current {
-            return .space(chip.space.id)
+            return chip.space.isNew ? .newSpace : .space(chip.space.id)
         }
         return nil
     }
@@ -111,11 +115,14 @@ enum WindowSnapLayoutsSupport {
                       width: rect.width / screen.width, height: rect.height / screen.height)
     }
 
-    /// Desktops worth offering: none at all while there is only the one.
+    /// The desktops there are, then one dotted desktop for a window to make.
     static func spaces(ordered: [UInt64], fullscreen: Set<UInt64>, current: UInt64?) -> [WindowSnapLayoutsSpace] {
         let desktops = ordered.filter { !fullscreen.contains($0) }
-        guard desktops.count > 1 else { return [] }
-        return desktops.enumerated().map { WindowSnapLayoutsSpace(id: $1, number: $0 + 1, current: $1 == current) }
+        guard !desktops.isEmpty else { return [] }
+        let existing = desktops.enumerated().map {
+            WindowSnapLayoutsSpace(id: $1, number: $0 + 1, current: $1 == current)
+        }
+        return existing + [WindowSnapLayoutsSpace(id: 0, number: desktops.count + 1, current: false, isNew: true)]
     }
 
     /// How many "move a space" presses reach `target` from the desktop

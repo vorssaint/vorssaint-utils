@@ -2131,6 +2131,15 @@ final class WindowLayoutService: ObservableObject {
         guard snapLayoutsRun, AXIsProcessTrusted(), edgeSnapWindowIsEligibleForLayouts(drag),
               AXWindowResolver.windowID(for: drag.window) == drag.key.windowID else { return }
         switch hit {
+        case .newSpace:
+            let windowID = drag.key.windowID
+            NewDesktopCreator.create { space in
+                guard let space, SpaceWindowBridge.move(windowID, toSpace: space) else {
+                    DiagnosticLog.log("snap-layouts: could not make a new desktop for window \(windowID)")
+                    NSSound.beep()
+                    return
+                }
+            }
         case .space(let space):
             if !SpaceWindowBridge.move(drag.key.windowID, toSpace: space) {
                 DiagnosticLog.log("snap-layouts: macOS did not move window \(drag.key.windowID) to space \(space)")

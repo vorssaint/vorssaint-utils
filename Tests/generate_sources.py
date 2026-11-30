@@ -3132,6 +3132,9 @@ def main():
               "    private func arm(",
               "    private func promote("])
           + "}\n}\n")
+    # The sliced snap code asks for a new desktop; the tests never open Mission Control.
+    write("NewDesktopCreatorStub.swift", "import Foundation\nenum NewDesktopCreator {\n"
+          + "static func create(completion: @escaping (UInt64?) -> Void) { completion(nil) }\n}\n")
     # The sliced clipboard history starts and stops this; the tests never touch the screenshot folder.
     write("NativeScreenshotWatcherStub.swift", "import Foundation\nfinal class NativeScreenshotWatcher {\n"
           + "static let shared = NativeScreenshotWatcher()\nfunc start() {}\nfunc stop() {}\n}\n")

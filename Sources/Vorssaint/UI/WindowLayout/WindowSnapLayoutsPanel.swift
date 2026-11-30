@@ -197,15 +197,23 @@ private struct WindowSnapLayoutsView: View {
 
     private func chipView(_ chip: WindowSnapLayoutsGeometry.Chip, origin: CGPoint) -> some View {
         let frame = local(chip.frame, origin: origin)
-        let lit = model.hovered == .space(chip.space.id)
+        let lit = model.hovered == (chip.space.isNew ? .newSpace : .space(chip.space.id))
+        let dotted = chip.space.isNew
         return Text(model.strings.desktop(chip.space.number))
             .font(.system(size: 11, weight: .semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .foregroundStyle(lit ? .black : .white.opacity(chip.space.current ? 0.35 : 0.85))
             .frame(width: frame.width, height: frame.height)
-            .background(Capsule().fill(.white.opacity(lit ? 0.92 : chip.space.current ? 0.04 : 0.1)))
-            .overlay(Capsule().strokeBorder(.white.opacity(chip.space.current ? 0.14 : 0), lineWidth: 0.75))
+            .background(Capsule().fill(.white.opacity(lit ? 0.92 : dotted ? 0 : chip.space.current ? 0.04 : 0.1)))
+            .overlay {
+                if dotted {
+                    Capsule().strokeBorder(.white.opacity(lit ? 0 : 0.6),
+                                           style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                } else {
+                    Capsule().strokeBorder(.white.opacity(chip.space.current ? 0.14 : 0), lineWidth: 0.75)
+                }
+            }
             .animation(.easeOut(duration: 0.12), value: lit)
             .offset(x: frame.minX, y: frame.minY)
     }
