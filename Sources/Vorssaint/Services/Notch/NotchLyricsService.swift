@@ -78,7 +78,6 @@ final class NotchLyricsService: ObservableObject {
     func resetOffset() { memory.resetOffset() }
 
     func hide() {
-        if NotchLyricsSupport.belowIslandEnabled() { return }
         cancel()
         visible = false
         if !NotchLyricsSupport.isEnabled() {

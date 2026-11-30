@@ -12,7 +12,7 @@ struct NotchMusicView: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var shuffle = NotchShuffleService.shared
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
-    @AppStorage(DefaultsKey.notchLyricsBelowIsland) private var lyricsBelowIsland = true
+    @AppStorage(DefaultsKey.notchLyricsBelowIsland) private var lyricsBelowIsland = false
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchMusicShowVolume) private var showVolume = false
     @State private var extra: MusicExtra?
@@ -112,7 +112,11 @@ struct NotchMusicView: View {
             guard !preview else { return }
             NotchService.shared.setMusicDetailsVisible(false)
             NotchService.shared.setPageLayer(.music, close: nil)
-            NotchLyricsService.shared.hide()
+            if NotchLyricsSupport.belowIslandEnabled() {
+                NotchLyricsService.shared.update(playback: service.playback, visible: false)
+            } else {
+                NotchLyricsService.shared.hide()
+            }
             service.setQueueVisible(false)
             shuffle.stop()
         }

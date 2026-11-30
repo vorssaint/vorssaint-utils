@@ -753,6 +753,18 @@ enum NotchMusicHardeningTests {
         NotchLyricsContract.Preferences.enabled = false
         service.hide()
         suite.expect(service.lyrics == nil && service.track == nil, "feature removal clears the cache even when it arrives through the hide path")
+        NotchLyricsContract.Preferences.enabled = true
+        NotchLyricsContract.Preferences.online = true
+        NotchLyricsContract.Preferences.belowIsland = true
+        defer { NotchLyricsContract.Preferences.belowIsland = false }
+        service.update(playback: current, visible: false)
+        let compactDownload = service.session
+        let compactRequested = service.generation
+        _ = service.memory.replace(imported, for: identity)
+        service.stop()
+        suite.expect(compactDownload?.cancelled == true && service.session == nil && service.generation != compactRequested
+               && service.track == nil && service.lyrics == nil && !service.visible && service.state == .idle,
+               "music service disconnect teardown cancels pending lookups and clears the active track even when compact lyrics are enabled")
     }
 
     private static func lyricLookup(_ suite: TestSuite) {
