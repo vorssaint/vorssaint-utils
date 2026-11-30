@@ -109,6 +109,12 @@ struct NotchNotificationSendersList: View {
             ForEach(NotchNotificationSound.available, id: \.self) { name in
                 Button(name) { setSound(name, for: bundleID); NotchNotificationSound.play(name) }
             }
+            Divider()
+            // The app's own sound belongs to macOS; its page there turns it off.
+            Button(FeatureStrings.notchNotificationFocus(l10n.language).muteInMacOS) {
+                let address = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + bundleID
+                if let url = URL(string: address) { NSWorkspace.shared.open(url) }
+            }
         } label: {
             Image(systemName: current == nil ? "speaker.wave.2" : (current == "" ? "speaker.slash" : "speaker.wave.2.fill"))
         }

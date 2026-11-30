@@ -19,6 +19,26 @@ struct NotchNotificationSettings: View {
     private var styles: NotchNotificationStyleStrings { FeatureStrings.notchNotificationStyle(l10n.language) }
     private var senders: NotchNotificationSenderStrings { FeatureStrings.notchNotificationSenders(l10n.language) }
     private var sounds: NotchNotificationSoundStrings { FeatureStrings.notchNotificationSound(l10n.language) }
+    private var focus: NotchNotificationFocusStrings { FeatureStrings.notchNotificationFocus(l10n.language) }
+
+    /// The apps in the sender lists, named the way Finder names them, or a
+    /// plain reminder when there are none yet.
+    private var focusApps: some View {
+        let apps = NotchNotificationSenderFilter.rules().keys.map { InstalledApps.name(for: $0) }.sorted()
+        return Group {
+            if apps.isEmpty {
+                Text(focus.noApps).font(.callout.weight(.semibold))
+            } else {
+                HStack(spacing: 6) {
+                    ForEach(apps, id: \.self) { name in
+                        Text(name).font(.callout.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Color.indigo.opacity(0.25), in: Capsule())
+                    }
+                }
+            }
+        }
+    }
     /// A value from a newer build reads as the island's own banner.
     private var current: NotchNotificationStyle { NotchNotificationStyle(rawValue: style) ?? .island }
 
@@ -69,6 +89,8 @@ struct NotchNotificationSettings: View {
                     }
                     Text(sounds.soundHint).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text(focus.soundSteps).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Button(sounds.appSoundsButton) {
                         Self.openSystemSettings("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
                     }
@@ -79,13 +101,31 @@ struct NotchNotificationSettings: View {
                             .foregroundStyle(.white)
                             .frame(width: 30, height: 30)
                             .background(Color.indigo, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 10) {
                             Text(sounds.focusTitle).font(.body.weight(.semibold))
                             Text(sounds.focusHint).font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(Array(focus.steps.enumerated()), id: \.offset) { index, step in
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text("\(index + 1)")
+                                            .font(.caption.weight(.bold)).monospacedDigit()
+                                            .foregroundStyle(.white)
+                                            .frame(width: 18, height: 18)
+                                            .background(Color.indigo.opacity(0.8), in: Circle())
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Text(step).font(.callout).fixedSize(horizontal: false, vertical: true)
+                                            if index == 3 { focusApps }
+                                        }
+                                    }
+                                }
+                            }
                             Button(sounds.focusButton) {
                                 Self.openSystemSettings("x-apple.systempreferences:com.apple.Focus-Settings.extension")
                             }
+                            .buttonStyle(.borderedProminent)
+                            Text(focus.note).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

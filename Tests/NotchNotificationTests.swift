@@ -231,6 +231,14 @@ enum NotchNotificationTests {
             suite.expect(values.count == 9 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") },
                    "sound and Focus copy is present in \(language.rawValue)")
         }
+        for language in AppLanguage.allCases {
+            let focus = FeatureStrings.notchNotificationFocus(language)
+            let values = Mirror(reflecting: focus).children.compactMap { $0.value as? String }
+            suite.expect(focus.steps.count == 5 && values.count == 9
+                    && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
+                    && focus.muteInMacOS.hasSuffix("…"),
+                   "the Focus walkthrough has five steps and the sound help is present in \(language.rawValue)")
+        }
     }
 
     private static func styleContracts(_ suite: TestSuite) {
