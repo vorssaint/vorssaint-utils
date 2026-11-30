@@ -117,7 +117,7 @@ enum DisplaySpeakerVolumeTests {
         var pendingSpeakerUnmutes: [String: UInt64] = [:]
         var confirmedZeroUnmutes: [String: (entryID: UInt64, chip: UInt32)] = [:]
         var speakerBeliefs: [String: BrightnessSupport.SpeakerBelief] = [:]
-        var speakerTransactions: UInt64 = 0
+        var speakerBeliefRevision: UInt64 = 0
         var audioLifetime: UInt64 = 0
         var disabledSpeakerLifetime: UInt64?
         var scannedAudio = false
@@ -167,6 +167,7 @@ enum DisplaySpeakerVolumeTests {
         var refreshes = 0
         var silentPaths: Set<String> = []
         var chips: [UInt32] = []
+        var readIDs: [UInt32] = []
 
         static func defaultOutputDevice() -> (id: AudioObjectID, monitorName: String?)? {
             let device = Service.shared.actualDevice
@@ -202,6 +203,7 @@ enum DisplaySpeakerVolumeTests {
                       attempts: Int = BrightnessSupport.ddcProbeAttempts(), whileCurrent: () -> Bool = { true }) -> DDCProbe {
             guard whileCurrent() else { return .dead }
             chips.append(chip)
+            readIDs.append(id)
             onRead?(code)
             if code == BrightnessSupport.audioVolumeCode {
                 return rejectVolumeRead ? .dead : .replied(current: raw, maximum: maximum)
@@ -274,6 +276,23 @@ enum DisplaySpeakerVolumeTests {
         service.onDisplayChange = { [weak service, weak mixer] in mixer?.monitorOutput = service?.monitorSpeakerOutput() }
         mixer.monitorOutput = service.monitorSpeakerOutput()
         return service
+    }
+
+    /// A second monitor on the same bus, with its own route and path. The fixture's DDC state is one
+    /// monitor's, so both answer with the same level; what tells them apart is the display id of each exchange.
+    @discardableResult
+    static func addMonitor(to service: Service, id: UInt32, path: String) -> BrightnessSupport.SpeakerTarget {
+        let endpoint = NSObject()
+        guard let probed = service.probeAudio(for: id, service: endpoint, chip: BrightnessSupport.chipAddress,
+                                              path: path, registryEntryID: 1) else {
+            preconditionFailure("the fixture monitor answers its probe")
+        }
+        service.audioRoutes[id] = AudioRoute(path: path, fingerprint: service.displayFingerprint, service: endpoint,
+                                             registryEntryID: 1, chipAddress: BrightnessSupport.chipAddress,
+                                             hasNativeMute: probed.hasNativeMute,
+                                             unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion)
+        service.displays.append(BrightnessDisplay(id: id, name: "Monitor \(id)", audio: probed.state))
+        return probed.state.target
     }
 
     private static func discover(_ service: Service, chip: UInt32, registryEntryID: UInt64?, path: String = "port-a") {

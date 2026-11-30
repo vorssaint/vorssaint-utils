@@ -738,6 +738,34 @@ enum MonitorVolumeKeySettingsTests {
                      && service.raw == 70 && service.displays[0].audio?.volume == 0.7,
                      "a key that lands while the quiet-time read is running is applied after it")
 
+        // Two monitors on one bus. A level written to the first without a reading is owed a confirmation. A
+        // transaction on the second, running when the quiet time is up or finished before it, must neither
+        // cancel that confirmation nor make it give up: it follows once the bus is free.
+        for secondFinishesFirst in [false, true] {
+            service = connect(raw: 40, settings: tenths)
+            let second = DisplaySpeakerVolumeTests.addMonitor(to: service, id: 8, path: "port-b")
+            press(.volumeUp)
+            service.finish()
+            service.ignoreVolume = true
+            press(.volumeUp)
+            runQueues(service, until: { shown().count == 2 })
+            // The first monitor shows 60 and is owed a read; the monitor itself kept 50.
+            service.ignoreVolume = false
+            service.readIDs = []
+            service.requestSpeakers(.set(volume: 0.5, muted: nil), target: second)
+            service.workQueue.runOne()
+            if secondFinishesFirst {
+                let secondDone = Keys.DispatchQueue.main.jobs.removeLast()
+                secondDone()
+            }
+            Keys.DispatchQueue.main.runOne()
+            service.finish()
+            suite.expect(service.readIDs.contains(7) && service.displays[0].audio?.volume == 0.5,
+                         secondFinishesFirst
+                            ? "a write to another monitor that finished before the quiet time does not cancel this one's confirmation"
+                            : "a write to another monitor that holds the bus when the quiet time is up delays this one's confirmation instead of dropping it")
+        }
+
         service = connect(raw: 40, settings: tenths)
         press(.volumeUp)
         service.finish()
@@ -782,6 +810,26 @@ enum MonitorVolumeKeySettingsTests {
         service.finish()
         suite.expect(reads == 0 && service.writes.count == 3,
                      "a quiet-time read that falls due after a newer key finished does nothing")
+
+        // The same, while the newer key is the one still unconfirmed: reading the monitor then would land in the
+        // middle of the burst, and the newer key brings its own read.
+        service = connect(raw: 40, settings: tenths)
+        press(.volumeUp)
+        service.finish()
+        press(.volumeUp)
+        runQueues(service, until: { shown().count == 2 })
+        let older = Keys.DispatchQueue.main.jobs.removeFirst()
+        press(.volumeUp)
+        runQueues(service, until: { shown().count == 3 })
+        reads = 0
+        countReads(service)
+        older()
+        while !service.workQueue.jobs.isEmpty { service.workQueue.runOne() }
+        suite.expect(reads == 0 && service.writes.count == 3,
+                     "a confirmation owed to an older key does nothing while a newer key is still unconfirmed")
+        service.finish()
+        suite.expect(reads == 2 && service.writes.count == 3 && service.displays[0].audio?.volume == 0.7,
+                     "the newest key is confirmed by its own read, once")
 
         // The rule behind it, without the queue: which changes may start from a
         // level that was not just read.

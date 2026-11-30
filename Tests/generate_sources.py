@@ -508,7 +508,7 @@ def main():
               "    private func acceptRebuildForPublication(", "    private func invalidateSpeakerRoutes(",
               "    private func cancelPendingAudio(",
               "    func requestSpeakers(", "    private func acceptsSpeakerTarget(", "    private func drainPendingAudio(",
-              "    private func scheduleSpeakerVerification(",
+              "    private func scheduleSpeakerVerification(", "    private func verifySpeakers(",
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
               "    private func readSelectedAudioOutput(", "    private func invalidateSelectedAudioOutput(",

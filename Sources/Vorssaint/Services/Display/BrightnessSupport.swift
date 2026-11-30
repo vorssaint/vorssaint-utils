@@ -993,6 +993,10 @@ enum BrightnessSupport {
         let readAt: TimeInterval
         /// Whether `level` is what this app wrote since that reading.
         let predicted: Bool
+        /// Which transaction on this monitor made the belief. A confirmation owed by
+        /// a write is dropped once a later transaction on the same monitor has
+        /// replaced it, and by nothing that happens to another monitor.
+        var revision: UInt64 = 0
     }
 
     /// How long a reading of a monitor's speakers is stepped from without

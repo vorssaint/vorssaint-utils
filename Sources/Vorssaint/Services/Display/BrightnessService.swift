@@ -242,9 +242,9 @@ final class BrightnessService: ObservableObject {
     /// The level each monitor's speakers were last known to have, so the next
     /// key does not have to read it first. Under stateLock.
     private var speakerBeliefs: [String: BrightnessSupport.SpeakerBelief] = [:]
-    /// Speaker transactions finished so far. Main thread only. A read waiting
-    /// for the keys to go quiet gives way once another transaction finishes.
-    private var speakerTransactions: UInt64 = 0
+    /// Under stateLock. Counts the beliefs made, so each one can tell whether a
+    /// later transaction on its monitor has taken its place.
+    private var speakerBeliefRevision: UInt64 = 0
     private struct PendingAudio {
         let target: BrightnessSupport.SpeakerTarget
         let change: BrightnessSupport.SpeakerChange
@@ -3285,7 +3285,6 @@ final class BrightnessService: ObservableObject {
                                             confirmation: confirmation)
                 }
                 pending.completion(current && result?.accepted == true)
-                self.speakerTransactions &+= 1
                 if current, result != nil { self.scheduleSpeakerVerification(for: pending.target) }
                 self.audioWriteInFlight = false
                 self.drainPendingAudio()
@@ -3293,22 +3292,28 @@ final class BrightnessService: ObservableObject {
         }
     }
 
-    /// A level written without a reading before it is confirmed once the keys
-    /// go quiet: one read, which publishes what the monitor really took. A key
-    /// pressed meanwhile starts a transaction of its own and takes its place.
+    /// A level written without a reading is owed one read, which publishes what
+    /// the monitor really took. It is owed per monitor: it waits for the keys on
+    /// that monitor to go quiet, and nothing that happens to another one cancels it.
     private func scheduleSpeakerVerification(for target: BrightnessSupport.SpeakerTarget) {
-        guard stateLock.withLock({ speakerBeliefs[target.path]?.predicted == true }) else { return }
-        let transactions = speakerTransactions
+        guard let belief = stateLock.withLock({ speakerBeliefs[target.path] }), belief.predicted else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + BrightnessSupport.speakerVerifyDelay) { [weak self] in
-            guard let self, self.speakerTransactions == transactions,
-                  !self.audioWriteInFlight, self.pendingAudio.isEmpty else { return }
-            let panel = BrightnessSupport.SpeakerTarget(displayID: target.displayID, path: target.path,
-                                                       connectionGeneration: target.connectionGeneration)
-            guard self.acceptsSpeakerTarget(panel, requiresKeys: false) else { return }
-            self.pendingAudio.append(PendingAudio(target: panel, change: .verification, requiresKeys: false,
-                                                  levelRevision: nil, sliderFeedback: nil, completion: { _ in }))
-            self.drainPendingAudio()
+            self?.verifySpeakers(target, owedBy: belief.revision)
         }
+    }
+
+    /// Main thread. The revision names the unconfirmed level this read was owed
+    /// to: a later transaction on the same monitor, which reads it or writes it
+    /// again, takes the confirmation's place. Anything else holding the bus does
+    /// not: the confirmation joins the queue and goes out once it is free.
+    private func verifySpeakers(_ target: BrightnessSupport.SpeakerTarget, owedBy revision: UInt64) {
+        guard stateLock.withLock({ speakerBeliefs[target.path]?.revision }) == revision else { return }
+        let panel = BrightnessSupport.SpeakerTarget(displayID: target.displayID, path: target.path,
+                                                   connectionGeneration: target.connectionGeneration)
+        guard acceptsSpeakerTarget(panel, requiresKeys: false) else { return }
+        pendingAudio.append(PendingAudio(target: panel, change: .verification, requiresKeys: false,
+                                         levelRevision: nil, sliderFeedback: nil, completion: { _ in }))
+        drainPendingAudio()
     }
 
     private func isCurrentSpeakerChange(_ pending: PendingAudio) -> Bool {
@@ -3382,9 +3387,11 @@ final class BrightnessService: ObservableObject {
                 current() && (!pending.requiresKeys || self.monitorVolumeKeySettings == keySettings)
             }
             stateLock.withLock {
+                speakerBeliefRevision &+= 1
                 speakerBeliefs[target.path] = written
                     ? BrightnessSupport.SpeakerBelief(level: known, muted: false, generation: generation,
-                                                      readAt: belief.readAt, predicted: true)
+                                                      readAt: belief.readAt, predicted: true,
+                                                      revision: speakerBeliefRevision)
                     : nil
             }
             guard written, current() else { return nil }
@@ -3458,9 +3465,10 @@ final class BrightnessService: ObservableObject {
         }
         let readAt = ProcessInfo.processInfo.systemUptime
         stateLock.withLock {
+            speakerBeliefRevision &+= 1
             speakerBeliefs[target.path] = result.map {
                 BrightnessSupport.SpeakerBelief(level: $0.level, muted: $0.muted, generation: generation,
-                                                readAt: readAt, predicted: false)
+                                                readAt: readAt, predicted: false, revision: speakerBeliefRevision)
             }
         }
         guard let result, current() else { return nil }
