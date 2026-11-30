@@ -24,19 +24,29 @@ final class ScreenshotEditorInspector: ObservableObject {
     }
     /// True while Space is held, when a drag moves the canvas instead of drawing.
     @Published var panning = false
+    /// Whether keys go to the canvas. A press on the capture gives it the
+    /// keyboard; Tab moving focus on to a control, or typing into a field,
+    /// takes it away. Tab copies colors only while the canvas holds it, so
+    /// keyboard navigation keeps Tab wherever the pointer rests.
+    @Published var keyboardOnCanvas = false
 
     /// The crop selection's size and colors, read in the background.
     struct SelectionReading: Equatable {
+        /// The crop these were read from.
+        let rect: CGRect
         let size: CGSize
         let average: Support.RGBA?
         let pair: Support.ColorPair?
     }
+    /// The latest reading to land, shown while a newer crop is still read.
     @Published private(set) var selection: SelectionReading?
+    /// The crop the editor last asked about.
+    private(set) var selectionRect: CGRect?
 
     private(set) var image: CGImage?
     private(set) var scale: CGFloat = 1
     private var line: (key: LineKey, pixels: [Support.RGBA])?
-    private var selectionGeneration = 0
+    private var selectionReads = Support.LatestReadQueue<CGRect>()
     private static let selectionQueue = DispatchQueue(label: "Vorssaint.ScreenshotSelectionReading",
                                                       qos: .userInitiated)
 
@@ -59,10 +69,16 @@ final class ScreenshotEditorInspector: ObservableObject {
     /// or an undo all change what the pixels are.
     func setImage(_ image: CGImage, scale: CGFloat) {
         guard image !== self.image || scale != self.scale else { return }
+        let pixelsChanged = image !== self.image
         self.image = image
         self.scale = scale
         line = nil
         refreshPointerReadings()
+        // What the crop holds changed with the pixels.
+        if pixelsChanged, let selectionRect {
+            selection = nil
+            submitSelectionRead(selectionRect)
+        }
     }
 
     // MARK: Pointer
@@ -118,37 +134,52 @@ final class ScreenshotEditorInspector: ObservableObject {
 
     // MARK: Selection
 
-    /// Reads the crop selection off the main thread. Only the latest answer
-    /// lands, so dragging a grip never shows a reading for an older rectangle.
+    /// Reads the crop selection off the main thread, one rectangle at a
+    /// time. Dragging a grip asks about every rectangle it passes; while a
+    /// read runs, each newer one replaces the one waiting, so the drag costs
+    /// a read for the rectangle it is on when the last read ends, not one for
+    /// every rectangle in between.
     func readSelection(_ rect: CGRect?) {
-        selectionGeneration += 1
-        let generation = selectionGeneration
-        guard let rect, let image, rect.width >= 1, rect.height >= 1 else {
+        guard let rect, image != nil, rect.width >= 1, rect.height >= 1 else {
+            selectionRect = nil
             selection = nil
+            selectionReads.dropWaiting()
             return
         }
-        let size = rect.integral.size
+        selectionRect = rect
+        submitSelectionRead(rect)
+    }
+
+    /// The reading of the crop as it is now. Nil while that crop is still
+    /// being read, so copying never hands out the colors of an older one.
+    var currentSelection: SelectionReading? {
+        guard let selection, selection.rect == selectionRect else { return nil }
+        return selection
+    }
+
+    private func submitSelectionRead(_ rect: CGRect) {
+        if let next = selectionReads.submit(rect) { startSelectionRead(next) }
+    }
+
+    private func startSelectionRead(_ rect: CGRect) {
+        guard let image else {
+            if let next = selectionReads.finish() { startSelectionRead(next) }
+            return
+        }
         Self.selectionQueue.async { [weak self] in
             let grid = Support.pixelGrid(of: image, region: rect, maximumSide: 640)
-            let reading = SelectionReading(size: size,
+            let reading = SelectionReading(rect: rect, size: rect.integral.size,
                                            average: grid.flatMap(Support.average),
                                            pair: grid.flatMap(Support.dominantPair))
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.selectionGeneration == generation else { return }
-                self.selection = reading
+                guard let self else { return }
+                // A reading of other pixels, or after the crop ended, is none.
+                if self.image === image, self.selectionRect != nil {
+                    self.selection = reading
+                }
+                if let next = self.selectionReads.finish() { self.startSelectionRead(next) }
             }
         }
-    }
-
-    /// The selection trimmed to its content, read at full resolution so the
-    /// new edge lands on the exact pixel.
-    func contentRect(in rect: CGRect) -> CGRect? {
-        guard let image,
-              let grid = Support.pixelGrid(of: image, region: rect),
-              let content = Support.contentRect(in: grid)
-        else { return nil }
-        let origin = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height)).origin
-        return content.offsetBy(dx: origin.x, dy: origin.y)
     }
 
     // MARK: Scrolling
