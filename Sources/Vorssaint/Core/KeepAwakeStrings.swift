@@ -564,7 +564,7 @@ extension KeepAwakeCommandLineStrings {
 
     static let tr = KeepAwakeCommandLineStrings(
         allowCommand: "vors komutuna izin ver",
-        allowCommandCaption: "Terminal'deki vors komutunun Uyanık tut özelliğini kontrol etmesini sağlar. Bu Mac'teki diğer uygulamalar da kullanabilir."
+        allowCommandCaption: "Terminal’deki vors komutunun Uyanık tut özelliğini kontrol etmesini sağlar. Bu Mac’teki diğer uygulamalar da kullanabilir."
     )
 
     static let ru = KeepAwakeCommandLineStrings(

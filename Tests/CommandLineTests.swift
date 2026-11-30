@@ -84,7 +84,7 @@ enum CommandLineContract {
         suite.expect(replies.answer(for: "first") == nil, "the cache stays bounded")
         suite.expect(replies.answer(for: "0") != nil, "the most recent answers stay")
 
-        let suiteName = "CommandLineContract.\(UUID().uuidString)"
+        let suiteName = "com.vorssaint.tests.command-line.\(UUID().uuidString)"
         if let defaults = UserDefaults(suiteName: suiteName) {
             suite.expect(!Support.isEnabled(in: defaults), "the command is off until the user turns it on")
             defaults.set(true, forKey: DefaultsKey.keepAwakeCommandLine)
