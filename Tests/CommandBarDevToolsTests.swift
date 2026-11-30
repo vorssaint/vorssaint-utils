@@ -160,7 +160,7 @@ enum CommandBarDevToolsTests {
             suite.expect(evaluate(input)?.value == expected,
                          "\(input) gives \(expected), got \(String(describing: evaluate(input)?.value))")
         }
-        for input in ["unix time", "unix 99999999999999999", "unix 2022-02-22"] {
+        for input in ["unix time", "unix 99999999999999999", "unix -9223372036854775808", "unix 2022-02-22"] {
             suite.expect(evaluate(input) == nil, "\(input.debugDescription) has no Unix time answer")
         }
 

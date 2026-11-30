@@ -315,7 +315,8 @@ enum CommandBarDevTools {
                           isGenerated: true)
         }
         if let number = Int64(rest) {
-            let seconds = abs(number) >= 100_000_000_000 ? Double(number) / 1000 : Double(number)
+            // magnitude, not abs: abs(Int64.min) traps.
+            let seconds = number.magnitude >= 100_000_000_000 ? Double(number) / 1000 : Double(number)
             // Beyond year 9999 the ISO form stops being one.
             guard abs(seconds) < 253_402_300_800 else { return nil }
             let date = Date(timeIntervalSince1970: seconds)
