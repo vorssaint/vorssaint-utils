@@ -9,6 +9,7 @@ enum MuseAgentTests {
     static func run(_ suite: TestSuite) {
         parsing(suite)
         layout(suite)
+        timestamps(suite)
         turns(suite)
         privacy(suite)
         discovery(suite)
@@ -135,6 +136,42 @@ enum MuseAgentTests {
         let other = line(#"{"stream":{"id":"\#(session)"},"payload":{"kind":"task","record":{"kind":"output"}}}"#)
         suite.expect(reader.parse(other, state: &fresh, now: now).isEmpty && fresh.session.isEmpty,
                      "a record of a kind the reader skips leaves the session untouched")
+    }
+
+    /// Usage and turns are filed under the time Muse recorded. A record whose
+    /// time is missing or unreadable is skipped instead of landing at the
+    /// moment of the read. Session details need no time.
+    private static func timestamps(_ suite: TestSuite) {
+        let reader = AgentProvider.muse.reader
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func stamped(_ time: String?, _ payload: String) -> Data {
+            let field = time.map { #""recorded_at":\#($0),"# } ?? ""
+            return line(#"{"id":"x","stream":{"kind":"session","id":"\#(session)"},\#(field)"payload":\#(payload)}"#)
+        }
+        let call = #"{"kind":"run","run_id":"r","event":{"kind":"model_completed","usage":{"input_tokens":10,"output_tokens":2},"model":"muse-spark-1.3"}}"#
+        let start = #"{"kind":"run","run_id":"r","event":{"kind":"started","prompt":"work"}}"#
+        let end = #"{"kind":"run","run_id":"r","event":{"kind":"terminal","terminal":"completed","turn_duration_ms":1000}}"#
+        let review = #"{"kind":"approval","run_id":"r","event":{"kind":"automated_review_completed","usage":{"input_tokens":8,"output_tokens":1}}}"#
+        let missing: [String?] = [nil, "null", #""1792120049000000""#, "true", "0", "-5"]
+
+        var state = AgentLogState()
+        _ = reader.parse(stamped(nil, #"{"kind":"metadata","record":{"workspace_root":"/Users/me/code/app","model_id":"muse-wonder-full-1.0"}}"#),
+                         state: &state, now: now)
+        suite.expect(state.session == session && state.project == "app" && state.model == "muse-wonder-full-1.0",
+                     "undated Muse metadata still names the session, folder and model")
+        for time in missing {
+            suite.expect(reader.parse(stamped(time, call), state: &state, now: now).isEmpty
+                            && reader.parse(stamped(time, review), state: &state, now: now).isEmpty,
+                         "a Muse call without a readable time is not counted at the moment of the read: \(time ?? "none")")
+            suite.expect(reader.parse(stamped(time, start), state: &state, now: now).isEmpty && !state.turnOpen,
+                         "a Muse run without a readable time does not open a turn: \(time ?? "none")")
+        }
+        _ = reader.parse(stamped("2000000", start), state: &state, now: now)
+        suite.expect(reader.parse(stamped(nil, end), state: &state, now: now).isEmpty && state.turnOpen,
+                     "a Muse run end without a readable time leaves the turn as it was")
+        suite.expect(reader.parse(stamped("3000000", end), state: &state, now: now)
+                        == [.turnEnded(Date(timeIntervalSince1970: 3), completed: true, duration: 1)],
+                     "the dated run end closes it")
     }
 
     private static func turns(_ suite: TestSuite) {
