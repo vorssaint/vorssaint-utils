@@ -100,10 +100,9 @@ struct NotchAgentStrip: View {
         let now = Date()
         return working.map { provider in
             let asks = usage.meterWaiting.contains(provider)
-            let calm = usage.meterSettled.contains(provider)
             let fraction = AgentMeterQuota.headline(usage.snapshot.limits[provider]?.windows ?? [])?.usedFraction ?? 0
             return AgentMeterRing(id: provider.rawValue, provider: provider, fraction: fraction,
-                                  spinning: !asks && !calm, waiting: asks,
+                                  spinning: !asks, waiting: asks,
                                   detail: detail(provider, live: live, now: now))
         }
     }
@@ -161,8 +160,7 @@ struct NotchAgentRestingWing: View {
         let limit = NotchAgentSupport.restingLimit(snapshot, focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed, now: now)
         let used = display == NotchAgentLimitDisplay.used.rawValue
         let rings = AgentMeterRings.models(snapshot: snapshot, waiting: usage.meterWaiting,
-                                           settled: usage.meterSettled, details: usage.meterWaitingDetail,
-                                           signedIn: usage.meterSignedIn, now: now)
+                                           details: usage.meterWaitingDetail, now: now)
         if leading, rings.contains(where: { $0.spinning || $0.waiting }) || rings.count > 1 {
             AgentMeterRingRow(rings: rings)
         } else if let limit {
@@ -181,11 +179,11 @@ struct NotchAgentRestingWing: View {
             if leading {
                 NotchAgentMark(provider: provider, size: 10)
             } else {
-                Text(AgentFormat.cost(snapshot.usage(.today).total.cost))
+                Text(AgentFormat.cost(snapshot, for: .today))
                     .font(.system(size: 9, weight: .medium))
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
             }
         }
     }

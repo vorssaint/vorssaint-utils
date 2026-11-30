@@ -15,22 +15,19 @@ struct AgentMeterRing: Identifiable, Equatable {
 }
 
 enum AgentMeterRings {
-    /// Closed island shows at most six rings, the accounts closest to a full window first.
-    static func models(snapshot: AgentUsageSnapshot, waiting: Set<AgentProvider>, settled: Set<AgentProvider> = [],
-                       details: [AgentProvider: String] = [:], signedIn: Set<AgentProvider> = [],
-                       now: Date) -> [AgentMeterRing] {
+    /// Closed island shows at most three rings, the assistants closest to a full window first.
+    static func models(snapshot: AgentUsageSnapshot, waiting: Set<AgentProvider>,
+                       details: [AgentProvider: String] = [:], now: Date) -> [AgentMeterRing] {
         let providers: [AgentProvider] = [.claude, .codex, .cursor]
         var rings: [AgentMeterRing] = []
         for provider in providers {
             let live = snapshot.live.contains { $0.provider == provider }
             let asks = waiting.contains(provider)
-            let calm = settled.contains(provider)
-            // Resting rings need a session; a live or waiting turn always shows.
-            guard live || asks || calm || (signedIn.contains(provider) && snapshot.seen.contains(provider))
-                    || (signedIn.contains(provider) && snapshot.limits[provider] != nil) else { continue }
+            // A live or waiting turn always shows; resting rings need history or a reading.
+            guard live || asks || snapshot.seen.contains(provider) || snapshot.limits[provider] != nil else { continue }
             let fraction = AgentMeterQuota.headline(snapshot.limits[provider]?.windows ?? [])?.usedFraction ?? 0
             rings.append(AgentMeterRing(id: provider.rawValue, provider: provider, fraction: fraction,
-                                        spinning: live && !asks && !calm, waiting: asks,
+                                        spinning: live && !asks, waiting: asks,
                                         detail: NotchAgentSupport.meterDetail(
                                             provider: provider, live: snapshot.live, waiting: asks,
                                             reason: details[provider], limits: snapshot.limits[provider], now: now)))
@@ -169,9 +166,7 @@ private struct AgentMeterPinView: View {
 
     var body: some View {
         AgentMeterRingRow(rings: AgentMeterRings.models(snapshot: usage.snapshot, waiting: usage.meterWaiting,
-                                                        settled: usage.meterSettled,
-                                                        details: usage.meterWaitingDetail,
-                                                        signedIn: usage.meterSignedIn, now: Date()),
+                                                        details: usage.meterWaitingDetail, now: Date()),
                           size: 14)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)

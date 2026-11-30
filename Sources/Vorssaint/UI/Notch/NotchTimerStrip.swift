@@ -125,7 +125,7 @@ struct NotchCompanionMark: View {
             let working = Self.working
             HStack(spacing: 1) {
                 ForEach(working) { NotchAgentGlyph(provider: $0, size: Self.agentMarkSize(working.count, geometry),
-                                                   working: !usage.meterSettled.contains($0),
+                                                   working: true,
                                                    waiting: usage.meterWaiting.contains($0)) }
             }
         case .calendar:
@@ -137,7 +137,7 @@ struct NotchCompanionMark: View {
             }
         case .music:
             NotchMusicCover(artwork: music.artwork, side: geometry.compactMusicArtworkSide,
-                            radius: geometry.compactMusicArtworkRadius)
+                            radius: geometry.compactMusicArtworkRadius, source: music.playback?.track)
         case .timer, .keepAwake, .watch:
             EmptyView()
         }

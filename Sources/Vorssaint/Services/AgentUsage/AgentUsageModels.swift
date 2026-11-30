@@ -26,12 +26,12 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .codex: return "chevron.left.forwardslash.chevron.right"
         case .opencode: return "terminal"
         case .copilot: return "infinity"
-        case .cursor: return "cursorarrow.rays"
+        case .cursor: return "cursorarrow"
         }
     }
 
-    /// Whether the provider reports a plan allowance — from its logs or the account.
-    var reportsLimits: Bool { self != .copilot }
+    /// Whether the provider records a plan allowance in its local logs.
+    var reportsLimits: Bool { self != .copilot && self != .cursor }
 }
 
 struct AgentAccount: Hashable, Codable, Identifiable {
@@ -84,8 +84,8 @@ struct AgentTokens: Equatable {
 /// One billed model response.
 struct AgentUsageRecord: Equatable {
     let provider: AgentProvider
-    let date: Date
-    let model: String
+    var date: Date
+    var model: String
     let project: String
     let session: String
     /// Model requests represented by this record; checkpoints may hold several.
@@ -128,6 +128,8 @@ struct AgentLimitWindow: Equatable, Identifiable {
     let scope: String?
     let usedPercent: Double
     let resetsAt: Date?
+    /// A presentation estimate, never a deadline for clearing usage or alerts.
+    var estimatedResetsAt: Date? = nil
 
     var usedFraction: Double { min(1, max(0, usedPercent / 100)) }
     var remainingFraction: Double { 1 - usedFraction }
@@ -173,5 +175,12 @@ enum AgentUsageEvent: Equatable {
     case finished(provider: AgentProvider, duration: TimeInterval, cost: Double, tokens: Int, project: String)
     case limitWarning(provider: AgentProvider, window: AgentLimitWindow)
     case limitReset(provider: AgentProvider, window: AgentLimitWindow)
-    case budgetReached(spent: Double, budget: Double)
+    case budgetReached(spent: Double, budget: Double, partial: Bool)
+}
+
+enum AgentMeterQuota {
+    /// The window nearest a full plan, which is the number a ring draws.
+    static func headline(_ windows: [AgentLimitWindow]) -> AgentLimitWindow? {
+        windows.max { $0.usedPercent < $1.usedPercent }
+    }
 }

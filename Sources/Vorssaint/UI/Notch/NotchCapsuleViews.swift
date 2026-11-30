@@ -163,7 +163,8 @@ private struct NotchCapsuleTrackArtwork: View {
     @ObservedObject private var music = NotchMusicService.shared
     let side: CGFloat
 
-    var body: some View { NotchMusicCover(artwork: music.artwork, side: side, radius: side * 0.24) }
+    var body: some View { NotchMusicCover(artwork: music.artwork, side: side, radius: side * 0.24,
+                                          source: music.playback?.track) }
 }
 
 /// The closed capsule at rest: bare, or with the charge or the AI allowance
@@ -283,7 +284,7 @@ struct NotchCapsuleMusicStrip: View {
         NotchCapsuleRow(size: size ?? CapsuleLayout.musicSurface(title: named ? title : nil, geometry: geometry),
                         geometry: geometry, leading: 0, trailing: 0) {
             HStack(spacing: 0) {
-                NotchMusicCover(artwork: artwork, side: side, radius: side / 2)
+                NotchMusicCover(artwork: artwork, side: side, radius: side / 2, source: playback?.track)
                     .padding(.leading, CapsuleLayout.artworkInset(geometry))
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle())
@@ -385,12 +386,11 @@ struct NotchCapsuleTimerStrip: View {
 private struct NotchCapsuleAgentMarks: View {
     let providers: [AgentProvider]
     var waiting: Set<AgentProvider> = []
-    var settled: Set<AgentProvider> = []
 
     var body: some View {
         HStack(spacing: 1) {
             ForEach(providers) { NotchAgentGlyph(provider: $0, size: CapsuleLayout.agentMarkSize(working: providers.count),
-                                                 working: !settled.contains($0), waiting: waiting.contains($0)) }
+                                                 working: true, waiting: waiting.contains($0)) }
         }
     }
 }
@@ -421,10 +421,10 @@ private struct NotchCapsuleCompanionMark: View {
         case .agents:
             NotchCapsuleAgentMarks(providers: AgentProvider.allCases.filter { provider in
                 usage.snapshot.live.contains { $0.provider == provider }
-            }, waiting: usage.meterWaiting, settled: usage.meterSettled)
+            }, waiting: usage.meterWaiting)
         case .music:
             let side = CapsuleLayout.artworkSide(geometry)
-            NotchMusicCover(artwork: music.artwork, side: side, radius: side / 2)
+            NotchMusicCover(artwork: music.artwork, side: side, radius: side / 2, source: music.playback?.track)
         case .calendar:
             if let countdown = calendar.countdown {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -462,7 +462,7 @@ struct NotchCapsuleAgentStrip: View {
         let working = working(live)
         NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
             HStack(spacing: CapsuleLayout.spacing) {
-                NotchCapsuleAgentMarks(providers: working, waiting: usage.meterWaiting, settled: usage.meterSettled)
+                NotchCapsuleAgentMarks(providers: working, waiting: usage.meterWaiting)
                 NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
                     let text = reading(at: date, live: live)
                     Text(text)

@@ -12,7 +12,7 @@ extension AgentProvider {
         case .codex: return Color(red: 0.49, green: 0.60, blue: 1.0)
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
-        case .cursor: return Color(red: 0.55, green: 0.78, blue: 0.95)
+        case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
         }
     }
 }

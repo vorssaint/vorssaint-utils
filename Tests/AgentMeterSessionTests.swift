@@ -5,16 +5,9 @@ import Foundation
 
 enum AgentMeterSessionTests {
     static func run(_ suite: TestSuite) {
-        discovery(suite)
-        phases(suite)
         cursorLog(suite)
-        cursorProject(suite)
         cursorUsage(suite)
         meterDetail(suite)
-        meterSignIn(suite)
-        commands(suite)
-        quota(suite)
-        attention(suite)
     }
 
     private static func meterDetail(_ suite: TestSuite) {
@@ -36,105 +29,47 @@ enum AgentMeterSessionTests {
                      "waiting without a reason still says so")
     }
 
-    private static func meterSignIn(_ suite: TestSuite) {
-        suite.expect(!AgentMeterAccounts.requiresSignIn(.cursor) && AgentMeterAccounts.requiresSignIn(.claude)
-                        && !AgentMeterAccounts.requiresSignIn(.opencode),
-                     "Cursor transcript tracking works without a CLI session")
-        suite.expect(AgentMeterAccounts.showsInUI(.opencode, signedIn: [])
-                        && AgentMeterAccounts.showsInUI(.cursor, signedIn: [])
-                        && !AgentMeterAccounts.showsInUI(.claude, signedIn: []),
-                     "local Cursor activity is visible while Claude waits for sign-in")
-    }
-
-    private static func discovery(_ suite: TestSuite) {
-        let home = FileManager.default.temporaryDirectory
-            .appending(path: "vorss-agent-home-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: home) }
-        let work = home.appending(path: ".claude-work/projects")
-        let empty = home.appending(path: ".codex-empty")
-        let transcript = home.appending(path: ".cursor/projects/demo/agent-transcripts/abc/abc.jsonl")
-        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: transcript.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: transcript.path, contents: Data("{}\n".utf8))
-
-        let roots = AgentLogRoot.all(home: home)
-        let claudeWork = roots.filter { $0.account == AgentAccount(provider: .claude, slug: "work") }
-        suite.expect(claudeWork.count == 1 && claudeWork[0].url.path == work.path,
-                     "a .claude-work folder with projects is its own Claude account")
-        suite.expect(!roots.contains { $0.account.slug == "empty" },
-                     "an extra Codex folder without sessions is not an account")
-        suite.expect(roots.contains { $0.provider == .cursor && $0.account.slug.isEmpty },
-                     "Cursor transcripts are a discovered root")
-        let found = AgentLogReader.discover(roots.filter { $0.provider == .cursor }, since: .distantPast)
-        suite.expect(found.map(\.path) == [transcript.path] && found.first?.provider == .cursor,
-                     "discovery returns the Cursor transcript and not the rest of the project tree")
-    }
-
-    private static func phases(_ suite: TestSuite) {
-        var phase = AgentMeterPhase()
-        phase.apply(.tool("Bash"))
-        suite.expect(phase.phase == .working, "an ordinary tool is working")
-        phase.apply(.tool("AskUserQuestion"))
-        suite.expect(phase.phase == .waiting, "Claude's question waits")
-        phase.apply(.toolResult)
-        suite.expect(phase.phase == .working, "an answer returns to working")
-        phase.apply(.tool("AskQuestion"))
-        suite.expect(phase.phase == .waiting, "Cursor's question waits")
-        phase.apply(.turnEnded(success: true))
-        suite.expect(phase.phase == .idle, "a finished turn is idle")
-        phase.apply(.codexStarted)
-        suite.expect(phase.phase == .working, "Codex works from the start of a task")
-        phase.apply(.codexFinished)
-        suite.expect(phase.phase == .idle, "Codex finishing is idle and never waiting")
-    }
-
     private static func cursorLog(_ suite: TestSuite) {
+        let reader = CursorReader()
         var state = AgentLogState()
-        var waiting = false
-        var settled = false
-        var reason: String?
+        state.session = "chat"
+        state.project = "demo-app"
         let user = Data(#"{"role":"user","message":{"content":[{"type":"text","text":"hi"}]}}"#.utf8)
         let ask = Data(#"{"role":"assistant","message":{"content":[{"type":"tool_use","name":"AskQuestion","input":{"title":"Ship it?"}}]}}"#.utf8)
         let ended = Data(#"{"type":"turn_ended","status":"success"}"#.utf8)
-        let began = AgentLogParser.parseCursor(user, state: &state, waiting: &waiting, settled: &settled,
-                                               reason: &reason, now: Date())
+        let began = reader.parse(user, state: &state, now: Date())
         suite.expect(began.contains { if case .turnBegan = $0 { return true }; return false }
-                        && !waiting && !settled && reason == nil,
+                        && !state.cursorWaiting && state.cursorWaitingReason == nil,
                      "a user line opens a turn and is not waiting")
-        _ = AgentLogParser.parseCursor(ask, state: &state, waiting: &waiting, settled: &settled,
-                                       reason: &reason, now: Date())
-        suite.expect(waiting && state.turnOpen && !settled && reason == "Ship it?",
+        _ = reader.parse(ask, state: &state, now: Date())
+        suite.expect(state.cursorWaiting && state.turnOpen && state.cursorWaitingReason == "Ship it?",
                      "AskQuestion waits while the turn is open and keeps its title")
-        _ = AgentLogParser.parseCursor(ended, state: &state, waiting: &waiting, settled: &settled,
-                                       reason: &reason, now: Date())
-        suite.expect(waiting && state.turnOpen && !settled && reason == "Ship it?",
-                     "a question stays up while it waits for a reply")
+        let paused = reader.parse(ended, state: &state, now: Date())
+        suite.expect(state.cursorWaiting && state.turnOpen
+                        && !paused.contains { if case .turnEnded = $0 { return true }; return false },
+                     "Cursor ending its turn on a question does not end the turn")
         let reply = Data(#"{"role":"user","message":{"content":[{"type":"text","text":"go"}]}}"#.utf8)
-        _ = AgentLogParser.parseCursor(reply, state: &state, waiting: &waiting, settled: &settled,
-                                       reason: &reason, now: Date())
-        suite.expect(!waiting && state.turnOpen && !settled && reason == nil,
-                     "the person's reply is work again")
+        let answered = reader.parse(reply, state: &state, now: Date())
+        suite.expect(!state.cursorWaiting && state.turnOpen && state.cursorWaitingReason == nil
+                        && !answered.contains { if case .turnBegan = $0 { return true }; return false },
+                     "the person's answer carries the same turn on")
 
+        // Waiting detection leaves the existing reader's results alone.
         var done = AgentLogState()
-        var doneWaiting = false
-        var doneSettled = false
-        var doneReason: String?
         let answer = Data(#"{"role":"assistant","message":{"content":[{"type":"text","text":"done"}]}}"#.utf8)
-        _ = AgentLogParser.parseCursor(user, state: &done, waiting: &doneWaiting, settled: &doneSettled,
-                                       reason: &doneReason, now: Date())
-        _ = AgentLogParser.parseCursor(answer, state: &done, waiting: &doneWaiting, settled: &doneSettled,
-                                       reason: &doneReason, now: Date())
-        let finished = AgentLogParser.parseCursor(ended, state: &done, waiting: &doneWaiting, settled: &doneSettled,
-                                                  reason: &doneReason, now: Date())
-        let stopped = finished.contains { if case .turnEnded(_, false, _) = $0 { return true }; return false }
-        suite.expect(!doneWaiting && !done.turnOpen && stopped, "a delivered reply stops the timer")
-    }
+        _ = reader.parse(user, state: &done, now: Date())
+        _ = reader.parse(answer, state: &done, now: Date())
+        let finished = reader.parse(ended, state: &done, now: Date())
+        suite.expect(!done.cursorWaiting && !done.turnOpen
+                        && finished.contains { if case .turnEnded(_, true, _) = $0 { return true }; return false },
+                     "a successful turn still ends as completed")
 
-    private static func cursorProject(_ suite: TestSuite) {
-        let path = "/Users/a/.cursor/projects/demo-app/agent-transcripts/abc/abc.jsonl"
-        suite.expect(AgentCursorPath.project(in: path) == "demo-app",
-                     "the project is the folder above agent-transcripts")
+        var metered = AgentLogState()
+        metered.session = "chat"
+        let usage = Data(#"{"role":"assistant","timestamp":"2026-11-18T00:00:01Z","message":{"model":"fixture-unpriced","content":[{"type":"tool_use","name":"AskQuestion","input":{"title":"Ship it?"}}],"usage":{"message_id":"m1","input_tokens":10,"output_tokens":5}}}"#.utf8)
+        let entries = reader.parse(usage, state: &metered, now: AgentTimestamp.parse("2026-11-18T00:00:02Z")!)
+        suite.expect(metered.cursorWaiting && entries.contains { if case .usage = $0 { return true }; return false },
+                     "a question reply still reports the tokens it used")
     }
 
     private static func cursorUsage(_ suite: TestSuite) {
@@ -197,48 +132,5 @@ enum AgentMeterSessionTests {
                      "Cursor plan lookup is off until the person turns it on")
         defaults.set(true, forKey: DefaultsKey.notchAgentsCursorPlan)
         suite.expect(NotchAgentSupport.cursorPlanEnabled(in: defaults), "the person's yes enables the lookup")
-    }
-
-    private static func commands(_ suite: TestSuite) {
-        let home = URL(fileURLWithPath: "/Users/a")
-        let found: (String) -> String? = { "/bin/\($0)" }
-        let claude = AgentMeterCommands.signIn(AgentAccount(provider: .claude, slug: "work"), home: home, locate: found)
-        suite.expect(claude.arguments == ["auth", "login"]
-                        && claude.environment["CLAUDE_CONFIG_DIR"] == "/Users/a/.claude-work",
-                     "a second Claude login uses its own config directory")
-        let primary = AgentMeterCommands.signIn(AgentAccount(provider: .claude), home: home, locate: found)
-        suite.expect(primary.environment.isEmpty, "the main Claude login sets no extra environment")
-        let cursor = AgentMeterCommands.signIn(AgentAccount(provider: .cursor), home: home, locate: { _ in nil })
-        suite.expect(cursor.missing == "Cursor" && cursor.executable.isEmpty, "a missing tool launches nothing")
-        suite.expect(AgentMeterCommands.signedIn(claudeStatus: #"{"loggedIn":true}"#), "Claude status JSON says logged in")
-        suite.expect(AgentMeterCommands.signedIn(cursorStatus: "Logged in"), "Cursor status text says logged in")
-        suite.expect(AgentMeterCommands.signedIn(cursorStatus: "✓ Login successful!\nLogged in (unable to fetch user details)"),
-                     "cursor-agent's success line counts as signed in")
-        suite.expect(!AgentMeterCommands.signedIn(cursorStatus: "Not logged in"),
-                     "a logged-out Cursor status stays unsigned")
-    }
-
-    private static func quota(_ suite: TestSuite) {
-        let first = AgentMeterReading(usedPercent: 40, resetsAt: nil, observedAt: Date(), stale: false)
-        let failed = AgentMeterQuota.reduce(previous: first, incoming: nil, signedIn: true)
-        suite.expect(failed?.usedPercent == 40 && failed?.stale == true,
-                     "a failed check keeps the last percentage and marks it stale")
-        suite.expect(AgentMeterQuota.reduce(previous: first, incoming: nil, signedIn: false) == nil,
-                     "logout drops the reading")
-        let later = AgentMeterReading(usedPercent: 10, resetsAt: nil, observedAt: Date(), stale: false)
-        suite.expect(AgentMeterQuota.reduce(previous: first, incoming: later, signedIn: false) == nil,
-                     "a response after logout is ignored")
-    }
-
-    private static func attention(_ suite: TestSuite) {
-        let now = Date()
-        let silent = AgentMeterAttention.crossings(previous: [:], current: ["a": 90], resets: [:], fired: [], now: now, announce: false)
-        suite.expect(silent.isEmpty, "the first reading is quiet")
-        let eighty = AgentMeterAttention.crossings(previous: ["a": 70], current: ["a": 85], resets: [:], fired: [], now: now, announce: true)
-        suite.expect(eighty == ["a@80"], "crossing 80 alerts once")
-        let again = AgentMeterAttention.crossings(previous: ["a": 85], current: ["a": 90], resets: [:], fired: eighty, now: now, announce: true)
-        suite.expect(again.isEmpty, "staying above 80 does not alert again")
-        let full = AgentMeterAttention.crossings(previous: ["a": 90], current: ["a": 100], resets: [:], fired: eighty, now: now, announce: true)
-        suite.expect(full == ["a@100"], "crossing 100 alerts separately")
     }
 }

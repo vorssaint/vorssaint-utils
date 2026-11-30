@@ -23,6 +23,10 @@ struct AgentTotals: Equatable {
     var requests = 0
     /// Responses from a model without a known price, left out of `cost`.
     var unpriced = 0
+    /// A Cursor reply in this total's scope had no usable counters.
+    var includesUnmeteredCursorActivity = false
+
+    var hasPartialCost: Bool { unpriced > 0 || includesUnmeteredCursorActivity }
 
     mutating func add(_ record: AgentUsageRecord) {
         tokens += record.tokens
@@ -37,6 +41,7 @@ struct AgentTotals: Equatable {
         lhs.savings += rhs.savings
         lhs.requests += rhs.requests
         lhs.unpriced += rhs.unpriced
+        lhs.includesUnmeteredCursorActivity = lhs.includesUnmeteredCursorActivity || rhs.includesUnmeteredCursorActivity
     }
 
     /// Cost when every response had a price, tokens otherwise, so shares
@@ -58,50 +63,19 @@ struct AgentPeriodUsage: Equatable {
     var models: [AgentShare] = []
     var projects: [AgentShare] = []
 
-    /// Whether every response in the period could be priced.
+    /// Whether every recorded usage entry in the period could be priced.
     var fullyPriced: Bool { total.unpriced == 0 }
-
-    /// Totals, models and projects for the assistants the page is showing.
-    /// Always rebuilt from `byProvider` so a focused tab never keeps another
-    /// assistant's headline cost.
-    func restricted(to providers: [AgentProvider]) -> AgentPeriodUsage {
-        guard !providers.isEmpty else { return AgentPeriodUsage() }
-        let keep = Set(providers)
-        var usage = AgentPeriodUsage()
-        for provider in providers {
-            guard let part = byProvider[provider] else { continue }
-            usage.byProvider[provider] = part
-            usage.total += part
-        }
-        let byCost = usage.fullyPriced
-        usage.models = AgentUsageSummary.sorted(models.filter { share in
-            share.provider.map(keep.contains) ?? false
-        }, byCost: byCost)
-        usage.projects = AgentUsageSummary.sorted(projects.filter { share in
-            share.provider.map(keep.contains) ?? false
-        }, byCost: byCost)
-        return usage
-    }
 }
 
 /// A day or an hour of use.
 struct AgentBucket: Equatable, Identifiable {
     let start: Date
     var byProvider: [AgentProvider: AgentTotals] = [:]
+    var observedCursorActivity = false
     var id: Date { start }
 
     var total: AgentTotals {
-        byProvider.values.reduce(into: AgentTotals()) { $0 += $1 }
-    }
-
-    func total(for providers: [AgentProvider]) -> AgentTotals {
-        providers.reduce(into: AgentTotals()) { $0 += byProvider[$1] ?? AgentTotals() }
-    }
-
-    func restricted(to providers: [AgentProvider]) -> AgentBucket {
-        AgentBucket(start: start, byProvider: Dictionary(uniqueKeysWithValues: providers.compactMap { provider in
-            byProvider[provider].map { (provider, $0) }
-        }))
+        byProvider.values.reduce(into: AgentTotals(includesUnmeteredCursorActivity: observedCursorActivity)) { $0 += $1 }
     }
 }
 
@@ -113,8 +87,17 @@ struct AgentBlock: Equatable {
     var totals: AgentTotals
 }
 
+struct CursorTranscriptActivity {
+    let project: String
+    var minutes = IndexSet()
+    var modelMinutes: [String: Int] = [:]
+    /// An undated replay supplies only an upper bound.
+    var undatedThrough: Date?
+}
+
 struct AgentUsageSnapshot: Equatable {
     static let dayCount = 91
+    static let historyDuration = TimeInterval(dayCount) * 86_400
 
     var loaded = false
     var now = Date.distantPast
@@ -132,9 +115,90 @@ struct AgentUsageSnapshot: Equatable {
     var lastActivity: [AgentProvider: Date] = [:]
     /// Providers with anything on disk: usage, limits or a turn.
     var seen: Set<AgentProvider> = []
+    /// The enabled Cursor transcript root can exist before the first session.
+    var cursorProjectsFound = false
+    private(set) var hasUndatedCursorActivity = false
 
     func usage(_ period: AgentPeriod) -> AgentPeriodUsage { periods[period] ?? AgentPeriodUsage() }
     func working(_ provider: AgentProvider) -> [AgentLiveSession] { live.filter { $0.provider == provider } }
+
+    var historyTotal: AgentTotals {
+        days.reduce(into: AgentTotals(includesUnmeteredCursorActivity: hasUndatedCursorActivity)) { $0 += $1.total }
+    }
+
+    func hasPartialCost(_ period: AgentPeriod) -> Bool {
+        let usage = usage(period)
+        return hasPartialCost(usage.total, byProvider: usage.byProvider)
+    }
+
+    func hasPartialCost(_ total: AgentTotals, byProvider: [AgentProvider: AgentTotals]) -> Bool {
+        total.hasPartialCost || (seen == [.cursor] && byProvider[.cursor] == nil)
+    }
+
+    /// Apply transcript observations to the publication, leaving measured records and their rankings intact.
+    mutating func includeCursorActivity(_ activity: [CursorTranscriptActivity]) {
+        guard !activity.isEmpty else { return }
+        let dayStarts = days.map(\.start)
+        let hourStarts = hours.map(\.start)
+        let lastMinute = Int((now.timeIntervalSince1970 / 60).rounded(.down))
+        // Seek past each visited bucket, even when every minute has an unmetered reply.
+        func mark(_ buckets: inout [AgentBucket], starts: [Date], minutes: IndexSet) -> Int? {
+            func nextMinute(from start: Date) -> Int? {
+                minutes.integerGreaterThanOrEqualTo(max(0, Int((start.timeIntervalSince1970 / 60).rounded(.up))))
+            }
+            var next = starts.first.flatMap(nextMinute)
+            var last: Int?
+            while let minute = next, minute <= lastMinute {
+                let date = Date(timeIntervalSince1970: Double(minute) * 60)
+                guard let index = AgentUsageSummary.index(of: date, in: starts) else { break }
+                buckets[index].observedCursorActivity = true
+                buckets[index].byProvider[.cursor]?.includesUnmeteredCursorActivity = true
+                last = index
+                guard index + 1 < starts.count else { break }
+                next = nextMinute(from: starts[index + 1])
+            }
+            return last
+        }
+        var lastDay = -1
+        var projectDays: [String: Int] = [:]
+        var modelDays: [String: Int] = [:]
+        for source in activity {
+            if let through = source.undatedThrough, through <= now,
+               let day = AgentUsageSummary.index(of: through, in: dayStarts) {
+                hasUndatedCursorActivity = true
+                lastDay = max(lastDay, day)
+            }
+            guard let day = mark(&days, starts: dayStarts, minutes: source.minutes) else { continue }
+            lastDay = max(lastDay, day)
+            if day == days.count - 1 { _ = mark(&hours, starts: hourStarts, minutes: source.minutes) }
+            if !source.project.isEmpty {
+                projectDays[source.project] = max(projectDays[source.project] ?? -1, day)
+            }
+            for (model, minute) in source.modelMinutes where minute <= lastMinute {
+                let date = Date(timeIntervalSince1970: Double(minute) * 60)
+                if let day = AgentUsageSummary.index(of: date, in: dayStarts) {
+                    let name = AgentPricing.displayName(model)
+                    modelDays[name] = max(modelDays[name] ?? -1, day)
+                }
+            }
+        }
+        guard lastDay >= 0 else { return }
+        seen.insert(.cursor)
+        for period in AgentPeriod.allCases {
+            let firstDay = max(0, days.count - period.days)
+            guard lastDay >= firstDay, var usage = periods[period] else { continue }
+            usage.total.includesUnmeteredCursorActivity = true
+            usage.byProvider[.cursor]?.includesUnmeteredCursorActivity = true
+            for index in usage.projects.indices where (projectDays[usage.projects[index].id] ?? -1) >= firstDay {
+                usage.projects[index].totals.includesUnmeteredCursorActivity = true
+            }
+            for index in usage.models.indices where usage.models[index].provider == .cursor
+                && (modelDays[usage.models[index].name] ?? -1) >= firstDay {
+                usage.models[index].totals.includesUnmeteredCursorActivity = true
+            }
+            periods[period] = usage
+        }
+    }
 }
 
 enum AgentUsageSummary {
@@ -202,9 +266,8 @@ enum AgentUsageSummary {
                     id: modelID, name: name.isEmpty ? "?" : name, provider: record.provider, totals: AgentTotals())]
                     .totals.add(record)
                 if !record.project.isEmpty {
-                    let projectID = record.provider.rawValue + ":" + record.project
-                    projects[period, default: [:]][projectID, default: AgentShare(
-                        id: projectID, name: record.project, provider: record.provider, totals: AgentTotals())]
+                    projects[period, default: [:]][record.project, default: AgentShare(
+                        id: record.project, name: record.project, provider: nil, totals: AgentTotals())]
                         .totals.add(record)
                 }
             }
@@ -246,9 +309,7 @@ enum AgentUsageSummary {
     static func sorted(_ shares: [AgentShare], byCost: Bool) -> [AgentShare] {
         shares.sorted {
             let left = $0.totals.weight(byCost: byCost), right = $1.totals.weight(byCost: byCost)
-            if left != right { return left > right }
-            if $0.name != $1.name { return $0.name < $1.name }
-            return $0.id < $1.id
+            return left != right ? left > right : $0.name < $1.name
         }
     }
 
@@ -425,9 +486,8 @@ final class AgentUsageSummaryCache {
             models[period, default: [:]][modelID, default: AgentShare(
                 id: modelID, name: name.isEmpty ? "?" : name, provider: record.provider, totals: AgentTotals())].totals += delta
             if !record.project.isEmpty {
-                let projectID = record.provider.rawValue + ":" + record.project
-                projects[period, default: [:]][projectID, default: AgentShare(
-                    id: projectID, name: record.project, provider: record.provider, totals: AgentTotals())].totals += delta
+                projects[period, default: [:]][record.project, default: AgentShare(
+                    id: record.project, name: record.project, provider: nil, totals: AgentTotals())].totals += delta
             }
         }
     }
@@ -447,8 +507,16 @@ enum AgentLimitSupport {
                                 scope: window.scope, usedPercent: 0, resetsAt: nil)
     }
 
+    /// Once an estimate has passed, the countdown is unknown until another
+    /// reading places it. That does not mean the allowance has renewed.
+    static func displayedReset(_ window: AgentLimitWindow, now: Date) -> Date? {
+        guard let reset = window.estimatedResetsAt ?? window.resetsAt, reset > now else { return nil }
+        return reset
+    }
+
     static func pace(for window: AgentLimitWindow, now: Date) -> AgentPace? {
-        guard let minutes = window.minutes, minutes > 0, let resets = window.resetsAt, resets > now else { return nil }
+        guard let minutes = window.minutes, minutes > 0,
+              let resets = displayedReset(window, now: now) else { return nil }
         let length = TimeInterval(minutes) * 60
         let elapsed = now.timeIntervalSince(resets.addingTimeInterval(-length))
         guard elapsed > 0 else { return nil }
@@ -470,9 +538,28 @@ enum AgentLimitSupport {
         guard threshold > 0 else { return [] }
         return current.windows.filter { window in
             guard window.usedPercent >= threshold else { return false }
-            guard let before = previous?.windows.first(where: { $0.id == window.id }) else { return false }
-            if let was = before.resetsAt, let now = window.resetsAt, now.timeIntervalSince(was) > 60 { return true }
-            return before.usedPercent < threshold
+            guard let previous, let before = previous.windows.first(where: { $0.id == window.id }) else { return false }
+            return before.usedPercent < threshold || renewed(before, to: window, observedAt: current.observedAt)
+                || current.source == .account && began(window, after: previous.observedAt)
         }
+    }
+
+    /// Whether the account's exact renewal places the start of `window`
+    /// after `time`. Read after a gap, a session the reading before never saw
+    /// is a new one, however late that reading placed the old one's end.
+    private static func began(_ window: AgentLimitWindow, after time: Date) -> Bool {
+        guard let minutes = window.minutes, let resets = window.resetsAt else { return false }
+        return resets.addingTimeInterval(-TimeInterval(minutes) * 60) > time
+    }
+
+    /// Whether `window`, read at `observedAt`, comes after the one `before`
+    /// saw: its usage fell, as a renewal or a reset used early leaves it, or
+    /// its renewal moved on once the old one went by. A renewal that only
+    /// moves before then is the same window read another way, as the Claude
+    /// app's latest possible end is the account's exact one minutes later.
+    static func renewed(_ before: AgentLimitWindow, to window: AgentLimitWindow, observedAt: Date) -> Bool {
+        if window.usedPercent + 1 < before.usedPercent { return true }
+        guard let was = before.resetsAt, let resets = window.resetsAt else { return false }
+        return resets.timeIntervalSince(was) > 60 && observedAt >= was
     }
 }
