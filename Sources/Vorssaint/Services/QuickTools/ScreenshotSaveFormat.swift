@@ -36,7 +36,8 @@ enum ScreenshotSaveFormat: String, CaseIterable {
     }
 
     /// What Automatic decides from: how many pixels it read, how many
-    /// different colors they hold, and whether any of them is see-through.
+    /// different colors they hold, and whether any pixel of the whole
+    /// picture is see-through.
     struct Sample: Equatable {
         let pixels: Int
         let distinctColors: Int
@@ -62,14 +63,46 @@ enum ScreenshotSaveFormat: String, CaseIterable {
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         let words = data.bindMemory(to: UInt32.self, capacity: width * height)
         var colors = Set<UInt32>()
-        var opaque = true
+        var sampledOpaque = true
         for index in 0..<(width * height) {
             let word = words[index]
             colors.insert(word)
             // The alpha byte is the last one in memory whatever the order.
-            if withUnsafeBytes(of: word, { $0[3] }) != 255 { opaque = false }
+            if withUnsafeBytes(of: word, { $0[3] }) != 255 { sampledOpaque = false }
         }
-        return Sample(pixels: width * height, distinctColors: colors.count, opaque: opaque)
+        // The sample skips most pixels, so a small see-through area between
+        // them would pass for opaque. Only the whole picture can say so.
+        return Sample(pixels: width * height, distinctColors: colors.count,
+                      opaque: sampledOpaque && isOpaque(image))
+    }
+
+    /// Whether every pixel of the picture is fully opaque, read at full size.
+    /// A picture stored without alpha is opaque without reading it.
+    static func isOpaque(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return true
+        default: break
+        }
+        let width = image.width
+        let height = image.height
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      // Alpha only: the color space is not read.
+                                      space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue),
+              let data = context.data
+        else { return false }
+        // Copy, so every byte is the picture's own alpha whatever was there.
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bytesPerRow = context.bytesPerRow
+        let bytes = data.assumingMemoryBound(to: UInt8.self)
+        for row in 0..<height {
+            let start = bytes + row * bytesPerRow
+            for column in 0..<width where start[column] != 255 { return false }
+        }
+        return true
     }
 
     /// The file type a save gets. A screen of text and controls uses few

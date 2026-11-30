@@ -61,6 +61,31 @@ enum ScreenshotSaveFormatTests {
         let large = image(width: 1000, height: 10) { x, _ in [UInt8(x % 2 * 255), 0, 0, 255] }
         suite.expect(Format.sample(of: large)?.pixels == 128 * 1,
                      "a large capture is sampled down to a small grid")
+
+        // A large photo with a small see-through hole near a corner, which the
+        // sampled grid steps over: the whole picture still decides that it
+        // stays PNG, and the same photo without the hole is saved as JPEG.
+        func largePhoto(hole: Bool) -> CGImage {
+            image(width: 1600, height: 1000) { x, y in
+                if hole, (1...2).contains(x), (1...2).contains(y) { return [0, 0, 0, 0] }
+                return [UInt8((x * 7 + y * 3) % 256), UInt8((x * y + y) % 256), UInt8((x * 5 + y * 11) % 256), 255]
+            }
+        }
+        let holed = largePhoto(hole: true)
+        let holedSample = Format.sample(of: holed)
+        suite.expect(holedSample?.pixels == 128 * 80 && holedSample?.opaque == false
+                     && !Format.isOpaque(holed) && Format.automatic.fileType(for: holedSample) == .png,
+                     "a large picture with sparse transparency between the sampled pixels stays PNG")
+        let whole = largePhoto(hole: false)
+        let wholeSample = Format.sample(of: whole)
+        suite.expect(Format.isOpaque(whole) && Format.automatic.fileType(for: wholeSample) == .jpeg,
+                     "the same picture without the hole is saved as JPEG")
+        suite.expect(holedSample?.distinctColors == wholeSample?.distinctColors,
+                     "the sampled grid does not reach the hole, so only the full check finds it")
+        let noAlpha = CGContext(data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+        suite.expect(noAlpha.map(Format.isOpaque) == true, "a picture stored without alpha is opaque")
         suite.expect(Format.FileType(fileExtension: "JPEG") == .jpeg && Format.FileType(fileExtension: "jpg") == .jpeg
                      && Format.FileType(fileExtension: "png") == .png && Format.FileType.jpeg.fileExtension == "jpg",
                      "the file name and the format follow each other")
