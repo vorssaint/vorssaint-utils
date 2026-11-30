@@ -745,7 +745,7 @@ private struct QuickEntryView: View, Equatable {
         Button(entry.isPinned ? text.unpin : text.pin) {
             history.togglePin(entry)
         }
-        Button(entry.note == nil ? text.addNote : text.editNote) { history.promptNote(for: entry) }
+        Button(entry.note == nil ? text.addNote : text.editNote) { history.promptNote(for: entry) { history.historyWindow } }
         Button(text.moveUp) {
             history.move(entry, .up)
         }

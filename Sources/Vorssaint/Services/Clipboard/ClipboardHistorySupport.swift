@@ -472,11 +472,23 @@ enum ClipboardHistoryEditing {
     /// a pin or an edit that fails this check would lose a pinned entry.
     static func pinnedEntriesFit(_ entries: [ClipboardHistoryEntry],
                                  byteLimit: Int = maxEncodedHistoryBytes) -> Bool {
-        let pinned = entries.filter(\.isPinned)
+        allFit(entries.filter(\.isPinned), byteLimit: byteLimit)
+    }
+
+    /// Whether an unpinned entry survives the encoder below: it and everything
+    /// written ahead of it, pins first, must fit.
+    static func recentEntryFits(_ id: UUID, in entries: [ClipboardHistoryEntry],
+                                byteLimit: Int = maxEncodedHistoryBytes) -> Bool {
+        let ordered = entries.filter(\.isPinned) + entries.filter { !$0.isPinned }
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return false }
+        return allFit(Array(ordered[...index]), byteLimit: byteLimit)
+    }
+
+    private static func allFit(_ entries: [ClipboardHistoryEntry], byteLimit: Int) -> Bool {
         // JSON escaping turns one UTF-8 byte into at most six, and an entry's
-        // other fields stay well under 512 bytes, so a small pinned set is
+        // other fields stay well under 512 bytes, so a small set is
         // never encoded on the main thread just to be measured.
-        let rawBound = pinned.reduce(0) { (total: Int, entry: ClipboardHistoryEntry) -> Int in
+        let rawBound = entries.reduce(0) { (total: Int, entry: ClipboardHistoryEntry) -> Int in
             let paths = entry.filePaths.reduce(0) { $0 + $1.utf8.count + 3 }
             let optional = (entry.imageFile?.utf8.count ?? 0) + (entry.note?.utf8.count ?? 0)
             return total + 512 + entry.text.utf8.count + optional + paths
@@ -484,7 +496,7 @@ enum ClipboardHistoryEditing {
         guard rawBound > (byteLimit - 2) / 6 else { return true }
         let encoder = JSONEncoder()
         var encodedSize = 2 // Opening and closing brackets.
-        for (offset, entry) in pinned.enumerated() {
+        for (offset, entry) in entries.enumerated() {
             guard let encoded = try? encoder.encode(entry) else { return false }
             encodedSize += encoded.count + (offset == 0 ? 0 : 1)
             if encodedSize > byteLimit { return false }

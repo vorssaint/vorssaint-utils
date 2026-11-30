@@ -1413,6 +1413,12 @@ enum ClipboardFeatureTests {
                                                             byteLimit: encodedHistoryLimit)
                 && ClipboardHistoryEditing.pinnedEntriesFit(escapingHistory, byteLimit: encodedHistoryLimit),
                "pinned entries are measured as escaped JSON against the saved file, unpinned ones do not count")
+        let recentFits = { (index: Int) in
+            ClipboardHistoryEditing.recentEntryFits(escapingHistory[index].id, in: escapingHistory,
+                                                    byteLimit: encodedHistoryLimit)
+        }
+        suite.expect(recentFits(0) && recentFits(1) && !recentFits(7),
+               "an edit to a recent entry the saved file would drop is detected")
         let largeClipboardPreview = ClipboardHistoryEntry(text: largeClipboardText).preview
         suite.expect(largeClipboardPreview.hasSuffix("…")
                 && largeClipboardPreview.count <= ClipboardHistoryEditing.previewCharacters + 1,
@@ -2144,6 +2150,9 @@ enum ClipboardPreviewContract {
                      "an edit that makes the pinned items too large for the saved file is refused")
         suite.expect(service.updateText(heavy[2], to: String(repeating: "\\", count: 1_500)),
                      "an unpinned item can still grow, since saving trims it instead")
+        let beforeNote = service.entries
+        suite.expect(!service.setNote(heavy[2], to: "Kept") && service.entries == beforeNote,
+                     "a note on an unpinned item the saved file would drop is refused")
         service.togglePin(heavy[0])
         suite.expect(service.entries.first { $0.id == heavy[0].id }?.isPinned == false,
                      "unpinning is never refused by the size of the saved file")

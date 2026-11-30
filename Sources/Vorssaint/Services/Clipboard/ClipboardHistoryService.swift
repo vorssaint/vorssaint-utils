@@ -95,6 +95,7 @@ final class ClipboardHistoryService: ObservableObject {
     private var copyInFlight = false
     private static let pasteboardTimeout: TimeInterval = 5
     private var panel: NSPanel?
+    var historyWindow: NSWindow? { panel }
     private var panelResizeObserver: NSObjectProtocol?
     private var panelMoveObserver: NSObjectProtocol?
     private var adjustingPanelFrame = false
@@ -379,30 +380,35 @@ final class ClipboardHistoryService: ObservableObject {
         if entries[index].note == note { return true }
         let previousEntries = entries
         entries[index].note = note
-        return keepEdit(of: entry.id, from: previousEntries)
+        return keepEdit(of: entry.id, from: previousEntries, mustStaySaved: true)
     }
 
     /// Asks for the entry's note above whatever is showing it; beeps when the note can't be kept.
-    func promptNote(for entry: ClipboardHistoryEntry) {
+    func promptNote(for entry: ClipboardHistoryEntry, in window: @escaping () -> NSWindow?) {
         let text = FeatureStrings.clipboard(L10n.shared.language)
         // Let the context menu close before the dialog opens.
         DispatchQueue.main.async { [weak self] in
             guard let value = NSAlert.textAboveIsland(text.noteTitle, initial: entry.note ?? "",
                                                       placeholder: text.noteTitle,
-                                                      action: text.save, cancel: text.cancel)
+                                                      action: text.save, cancel: text.cancel,
+                                                      over: window())
             else { return }
             if self?.setNote(entry, to: value) == false { NSSound.beep() }
         }
     }
 
     /// Keeps an in-place edit of one entry and saves it, or puts `previousEntries`
-    /// back when trimming would drop the entry or any pinned entry.
-    private func keepEdit(of id: UUID, from previousEntries: [ClipboardHistoryEntry]) -> Bool {
+    /// back when trimming would drop the entry or any pinned entry. A note also
+    /// needs an unpinned entry to still fit the saved file.
+    private func keepEdit(of id: UUID, from previousEntries: [ClipboardHistoryEntry],
+                          mustStaySaved: Bool = false) -> Bool {
         trimToLimit()
         guard let edited = entries.first(where: { $0.id == id }),
               ClipboardHistoryEditing.preservesPinnedEntries(from: previousEntries, in: entries),
-              !edited.isPinned
-                || ClipboardHistoryEditing.pinnedEntriesFit(entries, byteLimit: encodedHistoryByteLimit)
+              edited.isPinned
+                ? ClipboardHistoryEditing.pinnedEntriesFit(entries, byteLimit: encodedHistoryByteLimit)
+                : !mustStaySaved
+                    || ClipboardHistoryEditing.recentEntryFits(id, in: entries, byteLimit: encodedHistoryByteLimit)
         else {
             entries = previousEntries
             return false
