@@ -188,6 +188,8 @@ enum SettingsBackupSupport {
         DefaultsKey.commandBarFileScopes,
         DefaultsKey.notchDownloadsFolderBookmark,
         DefaultsKey.wallpaperOwnBookmarks,
+        DefaultsKey.wallpaperLightFolderBookmarks,
+        DefaultsKey.wallpaperDarkFolderBookmarks,
         DefaultsKey.wallpaperExcludedOwnPaths,
         DefaultsKey.recorderSaveFolder,
         DefaultsKey.screenshotSaveFolder,

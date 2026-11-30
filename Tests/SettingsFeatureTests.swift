@@ -359,6 +359,10 @@ enum SettingsFeatureTests {
             }, "backup dispatch precedes every startup handler with side effects")
 
         let backupKeys = SettingsBackupSupport.exportKeys()
+        suite.expect(backupKeys.contains(DefaultsKey.wallpaperFollowsSystemAppearance)
+                     && !backupKeys.contains(DefaultsKey.wallpaperLightFolderBookmarks)
+                     && !backupKeys.contains(DefaultsKey.wallpaperDarkFolderBookmarks),
+                     "wallpaper appearance preference travels while folder access stays local to the Mac")
         for reserved in [false, true] {
             let backup = SettingsBackupSupport.payload(appVersion: "test") { key in
                 key == DefaultsKey.windowReserveStageManagerSpace ? reserved : nil

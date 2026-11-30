@@ -7,7 +7,7 @@ import ImageIO
 /// An apply that has started writing the system store must finish before the
 /// next choice touches AppKit or the store, even if the first was cancelled.
 struct WallpaperApplyQueue {
-    private var lastApply: Task<Void, Never>?
+    private(set) var lastApply: Task<Void, Never>?
 
     @MainActor
     mutating func enqueue(_ apply: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
@@ -21,10 +21,35 @@ struct WallpaperApplyQueue {
     }
 }
 
+enum WallpaperAppearance: String, CaseIterable {
+    case light
+    case dark
+}
+
 enum WallpaperShuffle {
     static let defaultMinutes = 30
     static let presets = [5, 15, defaultMinutes, 60, 1_440]
     static let validMinutes = 1...525_600
+
+    enum Source: Equatable {
+        case collection(WallpaperSupport.Filter)
+        case folders(WallpaperAppearance)
+
+        init(appearance: WallpaperAppearance?, folderBookmarks: [WallpaperAppearance: [Data]],
+             collection: WallpaperSupport.Filter) {
+            if let appearance, folderBookmarks[appearance]?.isEmpty == false {
+                self = .folders(appearance)
+            } else {
+                self = .collection(collection)
+            }
+        }
+    }
+
+    enum Selection: Equatable {
+        case keepCurrent
+        case apply(WallpaperSupport.Entry)
+        case unavailable
+    }
 
     static func validatedMinutes(_ stored: Int) -> Int {
         validMinutes.contains(stored) ? stored : defaultMinutes
@@ -37,6 +62,23 @@ enum WallpaperShuffle {
         // When displays have different wallpapers, using one of those images
         // can still change the other displays.
         return alternatives.isEmpty && currentPaths.count > 1 ? selected : alternatives
+    }
+
+    static func select(in entries: [WallpaperSupport.Entry], currentPaths: [String?],
+                       scheduled: Bool, shuffle: Bool) -> Selection {
+        let paths = Set(currentPaths.compactMap { $0 })
+        let availablePaths = Set(entries.map { $0.imageURL.standardizedFileURL.path })
+        let currentIsInSource = !paths.isEmpty && !currentPaths.contains(nil)
+            && paths.isSubset(of: availablePaths)
+        if !scheduled && currentIsInSource { return .keepCurrent }
+
+        // A mode change can reuse a wallpaper across displays. A timer tick
+        // keeps the normal shuffle rule of skipping wallpapers already in use.
+        let choices = scheduled ? candidates(in: entries, filter: .all, currentPaths: paths) : entries
+        if let entry = firstDecodableCandidate(in: shuffle ? choices.shuffled() : choices) {
+            return .apply(entry)
+        }
+        return currentIsInSource ? .keepCurrent : .unavailable
     }
 
     static func firstDecodableCandidate(in orderedEntries: [WallpaperSupport.Entry]) -> WallpaperSupport.Entry? {
@@ -279,6 +321,7 @@ enum WallpaperSupport {
     }
 
     static func ownEntries(in roots: [URL], excluding excludedPaths: Set<String>,
+                           foldersOnly: Bool = false,
                            shouldContinue: () -> Bool) -> [Entry] {
         var images: [URL] = []
         for root in roots {
@@ -288,7 +331,7 @@ enum WallpaperSupport {
             else { continue }
             if isDirectory.boolValue {
                 images.append(contentsOf: Self.images(inFolder: root, shouldContinue: shouldContinue))
-            } else if isStillImageURL(root) {
+            } else if !foldersOnly && isStillImageURL(root) {
                 images.append(root)
             }
         }

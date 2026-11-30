@@ -644,6 +644,9 @@ enum DefaultsKey {
     static let wallpaperFilter = "wallpaperFilter"
     static let wallpaperShuffleEnabled = "wallpaperShuffleEnabled"
     static let wallpaperShuffleMinutes = "wallpaperShuffleMinutes"
+    static let wallpaperFollowsSystemAppearance = "wallpaperFollowsSystemAppearance"
+    static let wallpaperLightFolderBookmarks = "wallpaperLightFolderBookmarks"
+    static let wallpaperDarkFolderBookmarks = "wallpaperDarkFolderBookmarks"
     static let wallpaperOwnBookmarks = "wallpaperOwnBookmarks"
     // paths hidden from folder scans (does not delete files)
     static let wallpaperExcludedOwnPaths = "wallpaperExcludedOwnPaths"
@@ -1905,6 +1908,7 @@ enum Defaults {
         DefaultsKey.wallpaperFilter: "all",
         DefaultsKey.wallpaperShuffleEnabled: false,
         DefaultsKey.wallpaperShuffleMinutes: WallpaperShuffle.defaultMinutes,
+        DefaultsKey.wallpaperFollowsSystemAppearance: false,
         DefaultsKey.scratchpadShortcutEnabled: false,
         DefaultsKey.scratchpadShortcut: GlobalShortcut.scratchpadDefault.storageValue,
         DefaultsKey.commandBarShortcutEnabled: false,

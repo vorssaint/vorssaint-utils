@@ -12,6 +12,7 @@ struct WallpaperSection: View {
     @State private var page = 1
     @State private var removalPage = 1
     @State private var isRemovingSources = false
+    @State private var showsAppearanceFolders = false
     @State private var viewerID = UUID()
     var collapsible = true
 
@@ -74,12 +75,16 @@ struct WallpaperSection: View {
                 if !isRemovingSources {
                     Divider()
                     wallpaperControls
+                    appearanceControls
                 }
             }
             .controlSize(.small)
             // Keep the last control clear of the scroll view's lower edge.
             .padding(.bottom, 8)
             .onAppear { service.beginViewing(viewerID) }
+            .onChange(of: showsAppearanceFolders) { _, isExpanded in
+                if isExpanded { service.refreshAppearanceSources() }
+            }
             .onDisappear {
                 isRemovingSources = false
                 service.endViewing(viewerID)
@@ -288,11 +293,96 @@ struct WallpaperSection: View {
             enabled: Binding(get: { service.shuffleEnabled }, set: service.setShuffleEnabled),
             minutes: Binding(get: { service.shuffleMinutes }, set: service.setShuffleMinutes),
             text: text,
+            shuffleHelp: service.followsSystemAppearance ? text.appearanceShuffleHelp : text.shuffleHelp,
             locale: l10n.language.formattingLocale(),
             cancelLabel: l10n.s.uninstallerCancel
         ) {
             optionsMenu
         }
+    }
+
+    private var appearanceControls: some View {
+        DisclosureGroup(isExpanded: $showsAppearanceFolders) {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(text.followSystemAppearance, isOn: Binding(
+                    get: { service.followsSystemAppearance },
+                    set: service.setFollowsSystemAppearance
+                ))
+                .toggleStyle(.switch)
+
+                ForEach(WallpaperAppearance.allCases, id: \.self) { appearance in
+                    appearanceFolderControls(for: appearance)
+                }
+
+                if service.followsSystemAppearance && service.shuffleEnabled {
+                    Text(text.appearanceShuffleHelp)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            Label(text.lightAndDark, systemImage: "circle.lefthalf.filled")
+                .font(.subheadline)
+        }
+    }
+
+    private func appearanceFolderControls(for appearance: WallpaperAppearance) -> some View {
+        let title = text.appearanceTitle(appearance)
+        let isActive = service.systemAppearance == appearance
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Label(title, systemImage: appearance == .light ? "sun.max" : "moon")
+                    .accessibilityValue(isActive ? text.activeAppearance : "")
+                if isActive {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .help(text.activeAppearance)
+                        .accessibilityHidden(true)
+                }
+                Spacer(minLength: 0)
+                Button(text.addAppearanceFolders) {
+                    service.addFolder(inNotch: inNotch, for: appearance)
+                }
+                .fixedSize()
+                .accessibilityLabel(Text("\(text.addAppearanceFolders) \(title)"))
+            }
+            ForEach(service.appearanceSources[appearance] ?? []) { source in
+                HStack(spacing: 8) {
+                    Label(source.title, systemImage: source.isReachable ? "folder" : "exclamationmark.triangle")
+                        .lineLimit(1)
+                        .help(source.isReachable ? source.title : "\(source.title) (\(text.sourceUnavailable))")
+                        .accessibilityValue(source.isReachable ? "" : text.sourceUnavailable)
+                    Spacer(minLength: 0)
+                    Button(role: .destructive) {
+                        service.removeAppearanceFolder(source, for: appearance)
+                    } label: {
+                        Label(text.removeAdded, systemImage: "minus.circle")
+                            .labelStyle(.iconOnly)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(text.removeSource)
+                    .accessibilityLabel(Text("\(text.removeAdded) \(source.title)"))
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+            if service.appearanceFolderAddFailed == appearance {
+                appearanceFolderMessage(text.couldNotAddFolders)
+            }
+            if service.unavailableAppearance == appearance {
+                appearanceFolderMessage(text.noAppearancePictures)
+            }
+        }
+    }
+
+    private func appearanceFolderMessage(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var optionsMenu: some View {
@@ -336,6 +426,7 @@ private struct WallpaperShuffleControls<Options: View>: View {
     @Binding var enabled: Bool
     @Binding var minutes: Int
     let text: WallpaperFeatureStrings
+    let shuffleHelp: String
     let locale: Locale
     let cancelLabel: String
     @ViewBuilder let options: () -> Options
@@ -379,8 +470,8 @@ private struct WallpaperShuffleControls<Options: View>: View {
                 .toggleStyle(.switch)
                 .font(.subheadline)
                 .fixedSize()
-                .help(text.shuffleHelp)
-                .accessibilityHint(text.shuffleHelp)
+                .help(shuffleHelp)
+                .accessibilityHint(shuffleHelp)
 
             Spacer(minLength: 0)
 

@@ -29,10 +29,16 @@ final class WallpaperService: ObservableObject {
     @Published private(set) var isDownloading = false
     @Published private(set) var shuffleEnabled: Bool
     @Published private(set) var shuffleMinutes: Int
+    @Published private(set) var followsSystemAppearance: Bool
+    @Published private(set) var systemAppearance: WallpaperAppearance?
+    @Published private(set) var unavailableAppearance: WallpaperAppearance?
+    @Published private(set) var appearanceSources: [WallpaperAppearance: [OwnSource]] = [:]
+    @Published private(set) var appearanceFolderAddFailed: WallpaperAppearance?
     // bumps when thumb generation changes so cell .task restarts
     @Published private(set) var thumbEpoch = 0
 
     private var ownBookmarks: [Data] = []
+    private var appearanceBookmarks: [WallpaperAppearance: [Data]] = [:]
     // folder-child paths the user hid from the gallery (files stay on disk)
     private var excludedOwnPaths: Set<String> = []
     // file bookmark path → Data (built in rebuildOwnSources; gallery X match without FS)
@@ -44,8 +50,14 @@ final class WallpaperService: ObservableObject {
     private var cachedApple: [WallpaperSupport.Entry]?
     private let galleryLifecycle = WallpaperGalleryLifecycle()
     private var shuffleTask: Task<Void, Never>?
+    private var appearanceTask: Task<Void, Never>?
+    private var appearanceObserver: AnyCancellable?
     private var applyQueue = WallpaperApplyQueue()
-    private var isApplyingShuffle = false
+    private enum AutomaticChange {
+        case appearance
+        case shuffle
+    }
+    private var automaticApply: AutomaticChange?
     private var applyToken = UUID()
     // lock-backed copy so detached apply-all can bail if a newer apply won
     private let applyGenerationLock = NSLock()
@@ -57,6 +69,11 @@ final class WallpaperService: ObservableObject {
         shuffleMinutes = WallpaperShuffle.validatedMinutes(
             defaults.integer(forKey: DefaultsKey.wallpaperShuffleMinutes)
         )
+        followsSystemAppearance = defaults.bool(forKey: DefaultsKey.wallpaperFollowsSystemAppearance)
+        for appearance in WallpaperAppearance.allCases {
+            appearanceBookmarks[appearance] = defaults.array(forKey: Self.bookmarksKey(for: appearance)) as? [Data]
+                ?? []
+        }
         loadBookmarks()
         loadExclusions()
         loadFilter()
@@ -104,6 +121,7 @@ final class WallpaperService: ObservableObject {
             galleryLifecycle.endAll()
             shuffleTask?.cancel()
             shuffleTask = nil
+            stopFollowingAppearance()
             cancelApply()
             stopAccessing()
             cachedApple = nil
@@ -119,6 +137,7 @@ final class WallpaperService: ObservableObject {
             return
         }
         WallpaperStore.migrateLegacyBackupIfNeeded()
+        startFollowingAppearance()
         if shuffleTask == nil { restartShuffleTimer() }
         if galleryLifecycle.isVisible { refresh(forceAppleRescan: false) }
     }
@@ -136,7 +155,7 @@ final class WallpaperService: ObservableObject {
         guard isAvailable, shuffleEnabled != enabled else { return }
         shuffleEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: DefaultsKey.wallpaperShuffleEnabled)
-        if !enabled, isApplyingShuffle { cancelApply() }
+        if !enabled, automaticApply == .shuffle { cancelApply() }
         restartShuffleTimer()
     }
 
@@ -148,61 +167,167 @@ final class WallpaperService: ObservableObject {
         restartShuffleTimer()
     }
 
-    private func restartShuffleTimer(after applying: Task<Void, Never>? = nil) {
+    func setFollowsSystemAppearance(_ enabled: Bool) {
+        guard isAvailable, followsSystemAppearance != enabled else { return }
+        followsSystemAppearance = enabled
+        UserDefaults.standard.set(enabled, forKey: DefaultsKey.wallpaperFollowsSystemAppearance)
+        if enabled {
+            startFollowingAppearance()
+        } else {
+            stopFollowingAppearance()
+            if automaticApply == .shuffle { cancelApply() }
+            restartShuffleTimer()
+        }
+    }
+
+    private static func currentSystemAppearance() -> WallpaperAppearance {
+        let isDark = QuickTogglesService.readSystemAppearanceIsDark()
+            ?? (UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark")
+        return isDark ? .dark : .light
+    }
+
+    private func startFollowingAppearance() {
+        guard followsSystemAppearance, appearanceObserver == nil else { return }
+        let themeChanges = DistributedNotificationCenter.default().publisher(
+            for: Notification.Name("AppleInterfaceThemeChangedNotification")
+        )
+        let wakes = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+        appearanceObserver = themeChanges.merge(with: wakes)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateSystemAppearance() }
+        updateSystemAppearance()
+    }
+
+    private func stopFollowingAppearance() {
+        appearanceObserver = nil
+        cancelAppearanceMatch()
+        systemAppearance = nil
+        unavailableAppearance = nil
+    }
+
+    private func updateSystemAppearance() {
+        guard isAvailable, followsSystemAppearance else { return }
+        let appearance = Self.currentSystemAppearance()
+        guard appearance != systemAppearance else { return }
+        systemAppearance = appearance
+        matchSystemAppearance()
+    }
+
+    private func cancelAppearanceMatch() {
+        appearanceTask?.cancel()
+        appearanceTask = nil
+        if automaticApply == .appearance { cancelApply() }
+    }
+
+    private func matchSystemAppearance() {
+        cancelAppearanceMatch()
+        if automaticApply == .shuffle { cancelApply() }
+        unavailableAppearance = nil
+        if let systemAppearance, appearanceBookmarks[systemAppearance]?.isEmpty == false {
+            let pending = applyQueue.lastApply
+            appearanceTask = Task { @MainActor [weak self] in
+                await pending?.value
+                await self?.changeWallpaper(.appearance)
+            }
+        }
+        restartShuffleTimer()
+    }
+
+    private func restartShuffleTimer() {
         shuffleTask?.cancel()
         shuffleTask = nil
         guard isAvailable, shuffleEnabled else { return }
         let interval = Duration.seconds(shuffleMinutes * 60)
+        let matching = appearanceTask
+        let applying = applyQueue.lastApply
         shuffleTask = Task { @MainActor [weak self] in
+            await matching?.value
             await applying?.value
             await WallpaperShuffle.run(every: interval) { [weak self] in
-                await self?.shuffleWallpaper()
+                await self?.changeWallpaper(.shuffle)
             }
         }
     }
 
+    private var automaticSource: WallpaperShuffle.Source {
+        WallpaperShuffle.Source(
+            appearance: followsSystemAppearance ? Self.currentSystemAppearance() : nil,
+            folderBookmarks: appearanceBookmarks, collection: filter
+        )
+    }
+
     @MainActor
-    private func shuffleWallpaper() async {
-        guard isAvailable, shuffleEnabled, !isApplying, !Task.isCancelled else { return }
-        // Scheduled changes cover the visible Space on every display. The
+    private func changeWallpaper(_ change: AutomaticChange) async {
+        let scheduled = change == .shuffle
+        guard isAvailable, !isApplying, !Task.isCancelled, !scheduled || shuffleEnabled else { return }
+        // Automatic changes cover the visible Space on every display. The
         // existing toggle also applies the image to the remaining Spaces.
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }
-        let currentPaths = Set(screens.compactMap {
+        let currentPaths = screens.map {
             NSWorkspace.shared.desktopImageURL(for: $0)?.standardizedFileURL.path
-        })
-        let selection = filter
-        let bookmarks = ownBookmarks
-        let exclusions = excludedOwnPaths
-        let roots = selection == .apple ? [] : resolveOwnBookmarks().map(\.url)
-        let scopedRoots = roots.filter { $0.startAccessingSecurityScopedResource() }
-        defer { scopedRoots.forEach { $0.stopAccessingSecurityScopedResource() } }
-
-        // Use the same catalog rules as the gallery without opening a viewer or
-        // starting thumbnail work. Resolve folders again to pick up disk changes.
-        let appleCache = cachedApple
-        let scan = Task.detached(priority: .utility) {
-            let apple = appleCache ?? WallpaperSupport.enumerateAppleEntries()
-            let own = WallpaperSupport.ownEntries(in: roots, excluding: exclusions) { !Task.isCancelled }
-            let usable = WallpaperSupport.merge(apple: apple, own: own).filter {
-                !Task.isCancelled && Self.canShuffle($0.imageURL)
-            }
-            let candidates = WallpaperShuffle.candidates(in: usable, filter: selection, currentPaths: currentPaths)
-            let entry = WallpaperShuffle.firstDecodableCandidate(in: candidates.shuffled())
-            return (apple, entry)
         }
-        let (apple, entry) = await withTaskCancellationHandler {
+        let source = automaticSource
+        let bookmarks: [Data]
+        let exclusions: Set<String>
+        switch source {
+        case .collection(let collection):
+            guard scheduled else { return }
+            bookmarks = collection == .apple ? [] : ownBookmarks
+            exclusions = excludedOwnPaths
+        case .folders(let appearance):
+            bookmarks = appearanceBookmarks[appearance] ?? []
+            exclusions = []
+        }
+
+        // Use the gallery's file rules without opening a viewer or generating
+        // thumbnails. Resolve folders on demand to pick up disk changes.
+        let appleCache = cachedApple
+        let shouldShuffle = shuffleEnabled
+        let scan = Task.detached(priority: .utility) {
+            let roots = Self.resolveBookmarks(bookmarks).map(\.url)
+            let scopedRoots = roots.filter { $0.startAccessingSecurityScopedResource() }
+            let entries: [WallpaperSupport.Entry]
+            var apple: [WallpaperSupport.Entry]?
+            switch source {
+            case .collection(let collection):
+                if !Task.isCancelled {
+                    apple = appleCache ?? WallpaperSupport.enumerateAppleEntries()
+                }
+                let own = WallpaperSupport.ownEntries(in: roots, excluding: exclusions) { !Task.isCancelled }
+                entries = WallpaperSupport.filtered(
+                    WallpaperSupport.merge(apple: apple ?? [], own: own), by: collection
+                )
+            case .folders:
+                entries = WallpaperSupport.ownEntries(in: roots, excluding: [], foldersOnly: true) {
+                    !Task.isCancelled
+                }
+            }
+            let usable = entries.filter { !Task.isCancelled && Self.canShuffle($0.imageURL) }
+            let selection = WallpaperShuffle.select(in: usable, currentPaths: currentPaths,
+                                                    scheduled: scheduled, shuffle: shouldShuffle)
+            return (apple, scopedRoots, selection)
+        }
+        let (apple, scopedRoots, selection) = await withTaskCancellationHandler {
             await scan.value
         } onCancel: {
             scan.cancel()
         }
-        guard !Task.isCancelled, isAvailable, shuffleEnabled, !isApplying, selection == filter,
-              selection == .apple || (bookmarks == ownBookmarks && exclusions == excludedOwnPaths)
-        else { return }
-        if cachedApple == nil { cachedApple = apple }
+        defer { scopedRoots.forEach { $0.stopAccessingSecurityScopedResource() } }
+        guard !Task.isCancelled, isAvailable, !isApplying, source == automaticSource,
+              !scheduled || shuffleEnabled else { return }
+        switch source {
+        case .collection(let collection):
+            guard collection == .apple || (bookmarks == ownBookmarks && exclusions == excludedOwnPaths)
+            else { return }
+            if cachedApple == nil { cachedApple = apple }
+        case .folders(let appearance):
+            guard bookmarks == appearanceBookmarks[appearance] else { return }
+            unavailableAppearance = selection == .unavailable ? appearance : nil
+        }
 
-        guard let entry else { return }
-        await apply(entry, on: NSScreen.screens, isShuffle: true)?.value
+        guard case .apply(let entry) = selection else { return }
+        await apply(entry, on: NSScreen.screens, automaticChange: change)?.value
     }
 
     func prefetchNearbyPages(for filter: WallpaperSupport.Filter, around page: Int) {
@@ -283,8 +408,9 @@ final class WallpaperService: ObservableObject {
     @MainActor
     func apply(_ entry: WallpaperSupport.Entry) {
         guard isAvailable else { return }
-        if let applying = apply(entry, on: targetScreens(), isShuffle: false) {
-            restartShuffleTimer(after: applying)
+        cancelAppearanceMatch()
+        if apply(entry, on: targetScreens(), automaticChange: nil) != nil {
+            restartShuffleTimer()
         }
     }
 
@@ -293,13 +419,13 @@ final class WallpaperService: ObservableObject {
         applyToken = cancelled
         setApplyGeneration(cancelled)
         isApplying = false
-        isApplyingShuffle = false
+        automaticApply = nil
         isDownloading = false
     }
 
     @MainActor
     private func apply(_ entry: WallpaperSupport.Entry, on chosen: [NSScreen],
-                       isShuffle: Bool) -> Task<Void, Never>? {
+                       automaticChange: AutomaticChange?) -> Task<Void, Never>? {
         lastError = nil
         let url = entry.imageURL.standardizedFileURL
         guard !chosen.isEmpty else {
@@ -312,18 +438,18 @@ final class WallpaperService: ObservableObject {
         setApplyGeneration(token)
         let applyAll = applyAllDisplays
         isApplying = true
-        isApplyingShuffle = isShuffle
+        automaticApply = automaticChange
         return applyQueue.enqueue { [weak self] in
             guard let self, self.isAvailable, self.applyToken == token else { return }
             defer {
                 if self.applyToken == token {
                     self.isApplying = false
-                    self.isApplyingShuffle = false
+                    self.automaticApply = nil
                     self.isDownloading = false
                 }
             }
 
-            if isShuffle {
+            if automaticChange != nil {
                 guard Self.canShuffle(url) else { return }
             } else if !(await self.ensureLocalFile(url, token: token)) {
                 guard self.isAvailable, self.applyToken == token else { return }
@@ -333,12 +459,12 @@ final class WallpaperService: ObservableObject {
             guard self.isAvailable, self.applyToken == token else { return }
 
             let currentOK = await self.setDesktopImage(url, on: chosen, token: token,
-                                                       refreshSameImage: !isShuffle)
+                                                       refreshSameImage: automaticChange == nil)
             guard self.isAvailable, self.applyToken == token else { return }
 
-            // For shuffle, AppKit must accept the image on the visible Spaces
+            // For automatic changes, AppKit must accept the image on the visible Spaces
             // before it can be persisted for the other Spaces.
-            if applyAll && (!isShuffle || currentOK) {
+            if applyAll && (automaticChange == nil || currentOK) {
                 // plist + killall off main; bail if a newer apply superseded us
                 let expected = token
                 let allOK = await Task.detached(priority: .userInitiated) { [weak self] in
@@ -482,16 +608,22 @@ final class WallpaperService: ObservableObject {
         }
     }
 
-    func addFolder(inNotch: Bool) {
+    func addFolder(inNotch: Bool, for appearance: WallpaperAppearance? = nil) {
         guard isAvailable else { return }
         if let openPanel { bringForward(openPanel, inNotch: inNotch); return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.message = FeatureStrings.wallpaper(L10n.shared.language).addFolderPrompt
+        panel.allowsMultipleSelection = appearance != nil
+        let text = FeatureStrings.wallpaper(L10n.shared.language)
+        panel.message = appearance.map { text.appearanceTitle($0) } ?? text.addFolderPrompt
         present(panel, inNotch: inNotch) { [weak self] urls in
-            self?.remember(urls: urls)
+            guard let self, self.isAvailable else { return }
+            if let appearance {
+                self.rememberAppearanceFolders(urls, for: appearance)
+            } else {
+                self.remember(urls: urls)
+            }
         }
     }
 
@@ -504,6 +636,67 @@ final class WallpaperService: ObservableObject {
     }
 
     // MARK: - Bookmarks
+
+    private static func bookmarksKey(for appearance: WallpaperAppearance) -> String {
+        switch appearance {
+        case .light: return DefaultsKey.wallpaperLightFolderBookmarks
+        case .dark: return DefaultsKey.wallpaperDarkFolderBookmarks
+        }
+    }
+
+    func refreshAppearanceSources() {
+        let unavailable = FeatureStrings.wallpaper(L10n.shared.language).sourceUnavailable
+        for appearance in WallpaperAppearance.allCases {
+            let sources = (appearanceBookmarks[appearance] ?? []).enumerated().map { index, data in
+                let url = Self.resolveBookmark(data)
+                var isDirectory: ObjCBool = false
+                let isReachable = url.map {
+                    FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDirectory)
+                } == true && isDirectory.boolValue
+                return OwnSource(id: bookmarkIdentity(data, index: index),
+                                 title: url?.lastPathComponent ?? unavailable,
+                                 isFolder: true, isReachable: isReachable, bookmark: data)
+            }
+            if appearanceSources[appearance] != sources {
+                appearanceSources[appearance] = sources
+            }
+        }
+    }
+
+    private func rememberAppearanceFolders(_ urls: [URL], for appearance: WallpaperAppearance) {
+        var bookmarks = appearanceBookmarks[appearance] ?? []
+        var failed = false
+        var paths = Set(Self.resolveBookmarks(bookmarks).map { $0.url.standardizedFileURL.path })
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            guard !paths.contains(path) else { continue }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+                  isDirectory.boolValue,
+                  let data = Self.makeBookmark(for: url) else {
+                failed = true
+                continue
+            }
+            paths.insert(path)
+            bookmarks.append(data)
+        }
+        appearanceFolderAddFailed = failed ? appearance : nil
+        saveAppearanceBookmarks(bookmarks, for: appearance)
+    }
+
+    func removeAppearanceFolder(_ source: OwnSource, for appearance: WallpaperAppearance) {
+        guard isAvailable, var bookmarks = appearanceBookmarks[appearance] else { return }
+        bookmarks.removeAll { $0 == source.bookmark }
+        saveAppearanceBookmarks(bookmarks, for: appearance)
+    }
+
+    private func saveAppearanceBookmarks(_ bookmarks: [Data], for appearance: WallpaperAppearance) {
+        let changed = bookmarks != appearanceBookmarks[appearance]
+        appearanceBookmarks[appearance] = bookmarks
+        UserDefaults.standard.set(bookmarks, forKey: Self.bookmarksKey(for: appearance))
+        refreshAppearanceSources()
+        if changed, followsSystemAppearance, appearance == systemAppearance { matchSystemAppearance() }
+    }
 
     private func present(_ panel: NSOpenPanel, inNotch: Bool, completion: @escaping ([URL]) -> Void) {
         openPanel = panel
@@ -539,14 +732,11 @@ final class WallpaperService: ObservableObject {
             if exists && !isDir.boolValue && !WallpaperSupport.isStillImageURL(url) {
                 continue
             }
-            guard let data = try? url.bookmarkData(options: .withSecurityScope,
-                                                   includingResourceValuesForKeys: nil,
-                                                   relativeTo: nil)
-            else { continue }
+            guard let data = Self.makeBookmark(for: url) else { continue }
             let path = url.standardizedFileURL.path
             // drop older bookmarks that resolve to the same path (Data blobs differ)
             ownBookmarks.removeAll { existing in
-                resolveBookmark(existing)?.standardizedFileURL.path == path
+                Self.resolveBookmark(existing)?.standardizedFileURL.path == path
             }
             ownBookmarks.append(data)
             // re-adding clears a prior hide of this path (and children if folder)
@@ -582,7 +772,7 @@ final class WallpaperService: ObservableObject {
     }
 
     private func removeOwnBookmark(_ data: Data, knownFolder: Bool?) {
-        if let url = resolveBookmark(data) {
+        if let url = Self.resolveBookmark(data) {
             let path = url.standardizedFileURL.path
             var isDir: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
@@ -632,7 +822,7 @@ final class WallpaperService: ObservableObject {
         var pathMap: [Data: String] = [:]
         ownSources = ownBookmarks.enumerated().map { index, data in
             let id = bookmarkIdentity(data, index: index)
-            let url = byData[data] ?? resolveBookmark(data)
+            let url = byData[data] ?? Self.resolveBookmark(data)
             if let url {
                 var isDir: ObjCBool = false
                 let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
@@ -695,9 +885,13 @@ final class WallpaperService: ObservableObject {
 
     // resolve once per pass; withoutMounting so a missing network volume cannot stall
     private func resolveOwnBookmarks() -> [ResolvedBookmark] {
+        Self.resolveBookmarks(ownBookmarks)
+    }
+
+    private static func resolveBookmarks(_ bookmarks: [Data]) -> [ResolvedBookmark] {
         var result: [ResolvedBookmark] = []
         var seen = Set<String>()
-        for data in ownBookmarks {
+        for data in bookmarks {
             guard let url = resolveBookmark(data) else { continue }
             let path = url.standardizedFileURL.path
             guard seen.insert(path).inserted else { continue }
@@ -706,7 +900,12 @@ final class WallpaperService: ObservableObject {
         return result
     }
 
-    private func resolveBookmark(_ data: Data) -> URL? {
+    private static func makeBookmark(for url: URL) -> Data? {
+        try? url.bookmarkData(options: .withSecurityScope,
+                              includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
+
+    private static func resolveBookmark(_ data: Data) -> URL? {
         var stale = false
         return try? URL(resolvingBookmarkData: data,
                         options: [.withSecurityScope, .withoutUI, .withoutMounting],

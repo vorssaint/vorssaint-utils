@@ -161,6 +161,7 @@ enum WallpaperContract {
             && WallpaperShuffle.validatedMinutes(0) == 30
             && WallpaperShuffle.validatedMinutes(Int.max) == 30,
                      "custom minute preferences survive a reload and invalid values use the default")
+        checkAppearanceSelection(suite, root: appleRoot, darkFolder: ownFolder, png: png)
 
         suite.expect(WallpaperSupport.targetScreenIDs(allDisplays: true,
                                                       screenIDs: [1, 2, 3],
@@ -315,6 +316,61 @@ enum WallpaperContract {
                      "store with a non-dict Displays value is rejected")
     }
 
+    private static func checkAppearanceSelection(_ suite: TestSuite, root: URL, darkFolder: URL, png: Data) {
+        let darkBookmark = Data([1])
+        let lightBookmark = Data([2])
+        let configured: [WallpaperAppearance: [Data]] = [.dark: [darkBookmark], .light: [lightBookmark]]
+        suite.expect(WallpaperShuffle.Source(appearance: .dark, folderBookmarks: configured, collection: .apple)
+                        == .folders(.dark)
+                     && WallpaperShuffle.Source(appearance: .light, folderBookmarks: configured, collection: .own)
+                        == .folders(.light),
+                     "the active appearance's folders override the gallery collection")
+        suite.expect(WallpaperShuffle.Source(appearance: .light, folderBookmarks: [.dark: [darkBookmark]],
+                                             collection: .own) == .collection(.own)
+                     && WallpaperShuffle.Source(appearance: nil, folderBookmarks: configured, collection: .apple)
+                        == .collection(.apple),
+                     "the collection remains the shuffle source when following is off or this mode has no folders")
+
+        let anotherDarkFolder = root.appendingPathComponent("More dark", isDirectory: true)
+        let lightFolder = root.appendingPathComponent("Light", isDirectory: true)
+        let preferred = darkFolder.appendingPathComponent("shot.jpg")
+        let next = anotherDarkFolder.appendingPathComponent("night.heic")
+        let light = lightFolder.appendingPathComponent("light.png")
+        for folder in [anotherDarkFolder, lightFolder] {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try? png.write(to: next)
+        try? png.write(to: light)
+        let dark = WallpaperSupport.ownEntries(in: [darkFolder, anotherDarkFolder, light, anotherDarkFolder],
+                                               excluding: [], foldersOnly: true) { true }
+        let lightEntries = WallpaperSupport.ownEntries(in: [lightFolder], excluding: [], foldersOnly: true) { true }
+        let preferredPath = preferred.standardizedFileURL.path
+        let nextPath = next.standardizedFileURL.path
+        suite.expect(Set(dark.map(\.id)) == [preferredPath, nextPath] && dark.count == 2,
+                     "multiple folders supply one mode without extra files or duplicate candidates")
+        guard let first = dark.first(where: { $0.id == preferredPath }),
+              let second = dark.first(where: { $0.id == nextPath }),
+              let lightEntry = lightEntries.first else { return }
+        let current = [preferredPath]
+        suite.expect(WallpaperShuffle.select(in: dark, currentPaths: current, scheduled: true, shuffle: true)
+                        == .apply(second),
+                     "the timer shuffles within the active appearance and skips the picture already shown")
+        suite.expect(WallpaperShuffle.select(in: [second, first], currentPaths: current,
+                                             scheduled: false, shuffle: true) == .keepCurrent,
+                     "an appearance change preserves a shared file already on every display")
+        suite.expect(WallpaperShuffle.select(in: [second, first], currentPaths: [light.path],
+                                             scheduled: false, shuffle: false) == .apply(second),
+                     "an appearance change applies the first available wallpaper even when shuffle is off")
+        suite.expect(WallpaperShuffle.select(in: lightEntries, currentPaths: current,
+                                             scheduled: false, shuffle: true) == .apply(lightEntry),
+                     "switching to light mode immediately selects a light picture")
+        suite.expect(WallpaperShuffle.select(in: [first], currentPaths: current,
+                                             scheduled: true, shuffle: true) == .keepCurrent
+                     && WallpaperShuffle.select(in: [], currentPaths: current, scheduled: false, shuffle: false)
+                        == .unavailable,
+                     "a single current image stays in place and an empty configured folder has no fallback")
+    }
+
     private static func checkApplyOrdering(_ suite: TestSuite) {
         var finished = false
         let check = Task { @MainActor in
@@ -397,7 +453,11 @@ enum WallpaperPickerContract {
         var isAvailable = true
         var openPanel: Panel?
         var remembered: [[URL]] = []
+        var appearanceFolders: [WallpaperAppearance: [URL]] = [:]
         func remember(urls: [URL]) { remembered.append(urls) }
+        func rememberAppearanceFolders(_ urls: [URL], for appearance: WallpaperAppearance) {
+            appearanceFolders[appearance] = urls
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -449,6 +509,20 @@ enum WallpaperPickerContract {
             suite.expect(service.remembered == [picked] && service.openPanel == nil
                             && !Interaction.shared.isPresentingPopoverModal,
                          "cancelling keeps nothing and frees the buttons")
+
+            service.addFolder(inNotch: inNotch, for: .dark)
+            let appearancePicker = Panel.latest
+            suite.expect(appearancePicker?.canChooseFiles == false
+                            && appearancePicker?.canChooseDirectories == true
+                            && appearancePicker?.allowsMultipleSelection == true,
+                         "the dark mode picker accepts multiple folders from the \(host)")
+            let pickedFolders = [URL(fileURLWithPath: "/tmp/first", isDirectory: true),
+                                 URL(fileURLWithPath: "/tmp/second", isDirectory: true)]
+            appearancePicker?.urls = pickedFolders
+            appearancePicker?.finish(.OK)
+            suite.expect(service.appearanceFolders == [.dark: pickedFolders] && service.remembered == [picked]
+                            && service.openPanel == nil && !Interaction.shared.isPresentingPopoverModal,
+                         "mode folders stay in their chosen appearance and out of the global collection")
         }
         let lone = Service()
         Island.shared.presentationWindow = nil
