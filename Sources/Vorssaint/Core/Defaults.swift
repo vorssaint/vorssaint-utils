@@ -812,6 +812,7 @@ enum DefaultsKey {
     static let screenshotCopyToClipboard = "screenshotCopyToClipboard"
     static let screenshotCopyImageOnly = "screenshotCopyImageOnly"
     static let screenshotAddToShelf = "screenshotAddToShelf"
+    static let screenshotAddToClipboardHistory = "screenshotAddToClipboardHistory"
     static let screenshotPreviewPosition = "screenshotPreviewPosition"
     static let screenshotPreviewTakesFocus = "screenshotPreviewTakesFocus"
     static let screenshotUploadShortcutEnabled = "screenshotUploadShortcutEnabled"
@@ -2300,9 +2301,10 @@ enum Defaults {
         DefaultsKey.screenshotWatermarkStyle: "",
         DefaultsKey.screenshotWatermarkPresets: "[]",
         DefaultsKey.screenshotOpenEditorDirectly: false,
-        DefaultsKey.screenshotCopyToClipboard: false,
+        DefaultsKey.screenshotCopyToClipboard: true,
         DefaultsKey.screenshotCopyImageOnly: false,
         DefaultsKey.screenshotAddToShelf: false,
+        DefaultsKey.screenshotAddToClipboardHistory: true,
         DefaultsKey.screenshotPreviewPosition: ScreenshotSupport.QuickPreviewPosition.automatic.rawValue,
         DefaultsKey.screenshotPreviewTakesFocus: true,
         DefaultsKey.screenshotUploadShortcutEnabled: false,
