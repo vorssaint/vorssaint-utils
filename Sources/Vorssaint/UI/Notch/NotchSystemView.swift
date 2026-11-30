@@ -191,7 +191,9 @@ struct NotchSystemView: View {
                     .monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.75)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: card.value)
                 if let detail = card.detail {
+                    // Three-digit °F readings on both chips run past a compact card.
                     Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 } else if card.graph == nil, let level = card.level {
                     NotchMeter(value: level, tint: card.wantsAttention ? .orange : .white)
                 }
