@@ -23,6 +23,23 @@ enum NotchNotificationTests {
                "a preview held open yields only to the next message or to what the user just did")
         previewLayoutContracts(expect: expect)
         styleContracts(suite)
+        let repeated = NotchNotificationContent(app: "", title: "Air Force of Ukraine", subtitle: "Air Force of Ukraine",
+                                                body: "Drones heading north")
+        let cutShort = NotchNotificationContent(app: "", title: "Повітряні Сили ЗС України / Air Force of the Armed Forces",
+                                                subtitle: "Повітряні Сили ЗС України / Air Forc…", body: "Ракета")
+        let group = NotchNotificationContent(app: "", title: "Weekend trip", subtitle: "Alex", body: "Booked")
+        let short = NotchNotificationContent(app: "", title: "Al", subtitle: "Alex", body: "Hi")
+        expect(repeated.shownSubtitle.isEmpty && repeated.compactDetail == "Drones heading north"
+               && cutShort.shownSubtitle.isEmpty && cutShort.compactDetail == "Ракета",
+               "a subtitle that repeats the chat's name, whole or cut short, is shown once")
+        expect(group.shownSubtitle == "Alex" && group.compactDetail == "Alex · Booked" && short.shownSubtitle == "Alex",
+               "a different sender, or a short name that only starts alike, is still shown")
+        let long = NotchNotificationContent(app: "", title: "Chat", subtitle: "",
+                                            body: String(repeating: "A long message about the weekend ", count: 6))
+        let wings = NotchNotificationBannerLayout.wings(for: long)
+        expect(wings.trailing > NotchNotificationBannerLayout.wingRange.upperBound
+               && wings.trailing <= NotchNotificationBannerLayout.messageWingMaximum,
+               "the message side reaches further than the sender's so more of it fits")
         senderFilterContracts(suite)
         expect(NotchNotificationSupport.closeAction(in: ["Name:Close\nTarget:0x0\nSelector:(null)"], title: "Close") != nil
                && NotchNotificationSupport.closeAction(in: ["Name:Close All\nTarget:0x0"], title: "Close") == nil,
