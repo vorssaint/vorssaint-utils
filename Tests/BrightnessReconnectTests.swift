@@ -183,8 +183,10 @@ enum BrightnessReconnectTests {
         var audioScanQueued: Bool?
         static func speakerEndpointIsConnected(_ entryID: UInt64?) -> Bool { false }
         func invalidateSpeakerRoutes() {}
-        func probeAudio(for id: UInt32, service: CFTypeRef, chip: UInt32, path: String, registryEntryID: UInt64?)
-            -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, state: BrightnessDisplay.Audio)? {
+        func probeAudio(for id: UInt32, service: CFTypeRef, chip: UInt32, path: String, registryEntryID: UInt64?,
+                        names: [(id: UInt32, name: String)]? = nil)
+            -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, blind: Bool,
+                state: BrightnessDisplay.Audio)? {
             fatalError("Audio should not be probed")
         }
 
