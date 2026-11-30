@@ -74,8 +74,9 @@ final class PastePlainService: ObservableObject {
     /// What one lane transaction decided and did. `stripped` is nil when the
     /// clipboard was left alone or the transaction expired; `aborted` marks a
     /// copy that could not be read back and must be retried, not consumed.
-    /// A strip whose original did not fit the snapshot budget has no
-    /// `originalItems`: the plain text is written, but nothing is restorable.
+    /// The watcher never rewrites a copy whose original does not fit the
+    /// snapshot budget: without that original the formatting could never be
+    /// pasted again, so the copy stays whole.
     struct StripTransaction {
         let changeCount: Int
         let stripped: (originalItems: [NSPasteboardItem]?, plainText: String)?
@@ -440,7 +441,8 @@ final class PastePlainService: ObservableObject {
     private func runPendingRestripe() {
         guard pendingRestripe, !pollInFlight else { return }
         pendingRestripe = false
-        stripOnce(sinceChangeCount: nil, onlyIfChangeCount: restoredChangeCount) { [weak self] in
+        stripOnce(sinceChangeCount: nil, onlyIfChangeCount: restoredChangeCount,
+                  requiresRestorableOriginal: true) { [weak self] in
             self?.isRichPasteInFlight = false
         }
     }
@@ -461,14 +463,21 @@ final class PastePlainService: ObservableObject {
             }
             return
         }
-        stripOnce(sinceChangeCount: nil)
+        // Clear formatting is the explicit request for exactly that, and it
+        // never promises the original back, so it may drop the formatting of
+        // a copy too large to keep an original for.
+        stripOnce(sinceChangeCount: nil, requiresRestorableOriginal: false)
     }
 
     /// Runs one strip transaction on the lane. `sinceChangeCount` nil makes
     /// the strip run regardless of whether anything changed since the last
     /// look ("Clear formatting now", the re-strip after a rich paste).
+    /// `requiresRestorableOriginal` keeps the copy whole when its original
+    /// would not fit the snapshot budget, which is the watcher's rule: an
+    /// ordinary copy is only rewritten when the shortcut can put it back.
     private func stripOnce(sinceChangeCount: Int?,
                            onlyIfChangeCount: Int? = nil,
+                           requiresRestorableOriginal: Bool,
                            then: (() -> Void)? = nil) {
         guard !pollInFlight else { return }
         pollInFlight = true
@@ -508,6 +517,7 @@ final class PastePlainService: ObservableObject {
                                         failedChangeCount: failedCount,
                                         failedAt: failedAt,
                                         transforms: transforms,
+                                        requiresRestorableOriginal: requiresRestorableOriginal,
                                         isExpired: isExpired)
         }, then: { [weak self] (result: StripTransaction?) in
             guard let self, !token.isCancelled else { return }
@@ -579,6 +589,7 @@ final class PastePlainService: ObservableObject {
                                         failedChangeCount: Int?,
                                         failedAt: Date,
                                         transforms: PastePlainSupport.TransformOptions,
+                                        requiresRestorableOriginal: Bool,
                                         isExpired: () -> Bool) -> StripTransaction? {
         let changeCount = pasteboard.changeCount
         guard !isExpired() else { return nil }
@@ -673,9 +684,17 @@ final class PastePlainService: ObservableObject {
             }
             snapshot.append(copy)
         }
-        // Over the budget the strip still happens — plain text is what the
-        // user asked the feature for — but no original is kept, so the
-        // shortcut forwards instead of restoring.
+        // Over the budget the watcher leaves the copy exactly as it is. The
+        // original it would have set aside is what makes a strip reversible;
+        // without it the formatting is gone for good, even when the shortcut
+        // is pressed right after the copy (a large spreadsheet selection is
+        // the case that matters). The change counts as seen: retrying could
+        // not fit the same copy either.
+        guard snapshotFits || !requiresRestorableOriginal else {
+            return StripTransaction(changeCount: changeCount, stripped: nil, aborted: false)
+        }
+        // "Clear formatting now" asks for the strip itself and never restores,
+        // so there an original over the budget may go unkept.
         let original = snapshotFits ? snapshot : nil
         let transformed = PastePlainSupport.applyTransforms(plain, options: transforms)
         // Another app may have copied since the read. Nothing compares and
@@ -772,7 +791,8 @@ final class PastePlainService: ObservableObject {
                 self.pollToken = nil
                 self.pollInFlight = false
                 guard self.clipboardNeedsStrip(changeCount: changeCount) else { return }
-                self.stripOnce(sinceChangeCount: self.lastChangeCount)
+                self.stripOnce(sinceChangeCount: self.lastChangeCount,
+                               requiresRestorableOriginal: true)
             }
         }
     }

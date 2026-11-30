@@ -458,10 +458,12 @@ enum PastePlainTests {
                    excluded: Set<String> = [],
                    failed: (count: Int, at: Date)? = nil,
                    transforms: PastePlainSupport.TransformOptions = .init(),
+                   keepsOriginal: Bool = true,
                    expires: @escaping () -> Bool = { false }) -> StripTransaction? {
             board.reads = 0
             board.dataReads = 0
             board.writeCount = 0
+            board.clears = 0
             return Service.stripPasteboard(board, sinceChangeCount: since,
                                            onlyIfChangeCount: onlyIf,
                                            ownLastWriteCount: ownWrite,
@@ -471,6 +473,7 @@ enum PastePlainTests {
                                            failedChangeCount: failed?.count,
                                            failedAt: failed?.at ?? .distantPast,
                                            transforms: transforms,
+                                           requiresRestorableOriginal: keepsOriginal,
                                            isExpired: expires)
         }
         // A rich copy: rewritten as exactly one plain-text item, with the
@@ -634,17 +637,42 @@ enum PastePlainTests {
         suite.expect(strip()?.stripped?.plainText == "Caption",
                      "a picture on the text's own item is a preview and strips")
 
-        // The snapshot is bounded: an original over the budget still strips,
-        // because plain text is what the feature is for, but nothing is kept
-        // to restore, so a large preview is never held for the snapshot's
-        // lifetime.
+        // The snapshot is bounded, and the partial read stays free of work:
+        // an original over the budget is left exactly as it is. Rewriting it
+        // would take its formatting away for good — the original it sets
+        // aside is what the shortcut puts back, and an over-budget one keeps
+        // none — so a large spreadsheet selection would paste plain forever,
+        // even when the shortcut is pressed right after the copy.
         let oversized = Data(repeating: 7, count: PastePlainSupport.snapshotByteLimit + 1)
         board.setItems([[.string: Data("Total: 42".utf8), .tiff: oversized]])
+        let keptCount = board.changeCount
         let overBudget = strip()
-        suite.expect(overBudget?.stripped?.plainText == "Total: 42"
-                     && overBudget?.stripped?.originalItems == nil
-                     && board.writeCount == 1 && board.items.count == 1,
-                     "an original over the budget strips without keeping a snapshot")
+        suite.expect(overBudget?.stripped == nil && overBudget?.aborted == false
+                     && overBudget?.changeCount == keptCount,
+                     "an original over the budget leaves the clipboard whole")
+        suite.expect(board.writeCount == 0 && board.clears == 0
+                     && board.items == [[.string: Data("Total: 42".utf8), .tiff: oversized]],
+                     "the formatting of an over-budget copy survives the transaction")
+        // The watcher counts the copy as seen instead of retrying a strip that
+        // could never keep its original.
+        let settled = Service()
+        settled.lastChangeCount = keptCount - 1
+        settled.applyStrip(overBudget)
+        suite.expect(settled.lastChangeCount == keptCount && settled.originalItems == nil
+                     && !settled.clipboardNeedsStrip(changeCount: keptCount),
+                     "an over-budget copy the watcher left whole is not retried")
+        // "Clear formatting now" is the explicit request for the strip and
+        // never promises the original back, so it still strips such a copy.
+        board.setItems([[.string: Data("Total: 42".utf8), .tiff: oversized]])
+        board.writeCount = 0
+        let clearer = Service()
+        clearer.lastChangeCount = board.changeCount
+        clearer.clearFormattingNow()
+        suite.expect(clearer.lastStrippedChangeCount == board.changeCount
+                     && board.writeCount == 1
+                     && board.items.first?[.string] == Data("Total: 42".utf8)
+                     && board.items.first?[.tiff] == nil,
+                     "clear formatting now still strips an over-budget copy")
         board.setItems([[.string: Data("Total: 42".utf8), .tiff: Data([1, 2, 3])]])
         suite.expect(strip()?.stripped?.originalItems?.count == 1,
                      "an original within the budget stays restorable")
@@ -846,6 +874,19 @@ enum PastePlainTests {
                      && host.originalItems?.first?.contents == original,
                      "the original stays restorable for the next press")
         suite.expect(transient.originalPastes == 1, "no second paste is posted")
+
+        // A copy over the snapshot budget was never rewritten, so there is no
+        // plain text and no original to restore: the shortcut forwards the
+        // rich copy itself, formatting intact.
+        let bigContent: [AppKit.NSPasteboard.PasteboardType: Data] = [
+            .string: Data("Total: 42".utf8),
+            .tiff: Data(repeating: 7, count: PastePlainSupport.snapshotByteLimit + 1),
+        ]
+        let big = service(bigContent)
+        big.performPastePlain()
+        suite.expect(transient.originalPastes == 1 && transient.pastedText == nil
+                     && board.writeCount == 0 && board.items == [bigContent],
+                     "an over-budget copy the watcher left whole is forwarded with its formatting")
 
         // A stale snapshot (the user copied since the strip) only forwards.
         board.setItems([original])

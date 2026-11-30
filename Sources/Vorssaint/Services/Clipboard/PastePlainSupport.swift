@@ -25,9 +25,8 @@ enum PastePlainSupport {
     /// The most bytes all the representations of one original may take. A
     /// spreadsheet selection carries a full-size preview of itself beside its
     /// text, and keeping every representation of it is what this caps: a copy
-    /// over the budget still strips to its text, it just keeps no original to
-    /// restore instead of holding megabytes of previews for the whole
-    /// snapshot lifetime.
+    /// over the budget is left as it is, because rewriting it without an
+    /// original to put back would take its formatting away for good.
     static let snapshotByteLimit = 4 * 1024 * 1024
 
     /// Whether rich copies are rewritten as they arrive. This is a second,
