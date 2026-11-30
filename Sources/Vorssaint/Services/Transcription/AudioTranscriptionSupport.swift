@@ -509,19 +509,24 @@ enum AudioTranscriptionSupport {
         }
     }
 
-    /// Returns true only when Accessibility is granted and the active app and
-    /// focused UI element still match the destination captured when dictation started.
+    /// Returns true only when Accessibility is granted, both the original and
+    /// current focused UI elements were identified, and the active app and
+    /// focused element still match the destination captured when dictation started.
     static func shouldInsertAtFocus(axTrusted: Bool,
                                     capturedAppPID: pid_t?,
                                     currentAppPID: pid_t?,
-                                    elementMatches: Bool) -> Bool {
+                                    hasCapturedElement: Bool,
+                                    hasCurrentElement: Bool,
+                                    elementsEqual: Bool) -> Bool {
         guard axTrusted,
               let capturedAppPID,
               let currentAppPID,
-              capturedAppPID == currentAppPID else {
+              capturedAppPID == currentAppPID,
+              hasCapturedElement,
+              hasCurrentElement else {
             return false
         }
-        return elementMatches
+        return elementsEqual
     }
 
     // MARK: - Summary Support

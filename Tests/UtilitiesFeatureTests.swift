@@ -541,12 +541,16 @@ enum UtilitiesFeatureTests {
                && !gate.shouldBeginCapture(token: toggleToken, featureAvailable: true, dictationEnabled: true, modelReady: false, alreadyDictating: false),
                "pending dictation capture rechecks feature availability, enablement, and installed model before opening mic")
 
-        // Focus-bound dictation delivery: never pastes if focus moved to another app or element.
-        suite.expect(AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, elementMatches: true)
-               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 99, elementMatches: true)
-               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, elementMatches: false)
-               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: false, capturedAppPID: 42, currentAppPID: 42, elementMatches: true),
-               "dictation only pastes when Accessibility is granted and focus still matches the captured destination")
+        // Focus-bound dictation delivery: never pastes if focus moved to another app/field
+        // or if the original or current focused UI element could not be identified.
+        suite.expect(AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: true, hasCurrentElement: true, elementsEqual: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 99, hasCapturedElement: true, hasCurrentElement: true, elementsEqual: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: true, hasCurrentElement: true, elementsEqual: false)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: false, hasCurrentElement: true, elementsEqual: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: false, hasCurrentElement: false, elementsEqual: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: true, hasCurrentElement: false, elementsEqual: true)
+               && !AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: false, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: true, hasCurrentElement: true, elementsEqual: true),
+               "dictation only pastes when Accessibility is granted and both the app and confirmed focused field still match")
 
         // Non-overwriting automatic saves & latest sibling lookup.
         let saveTestDir = FileManager.default.temporaryDirectory

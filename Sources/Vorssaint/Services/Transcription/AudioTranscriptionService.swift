@@ -1194,7 +1194,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             var value: CFTypeRef?
             let systemWide = AXUIElementCreateSystemWide()
             if AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-               let element = value {
+               let element = value,
+               CFGetTypeID(element) == AXUIElementGetTypeID() {
                 focusedElement = (element as! AXUIElement)
             }
         }
@@ -1203,22 +1204,19 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
 
     private func isFocusTargetStillActive(_ captured: DictationFocusTarget?) -> Bool {
         let current = captureCurrentFocusTarget()
-        let elementMatches: Bool
-        switch (captured?.focusedElement, current.focusedElement) {
-        case (let expected?, let actual?):
-            elementMatches = CFEqual(expected, actual)
-        case (nil, _):
-            // When no specific AX element was exposed by the originating app,
-            // fall back to verifying the originating frontmost app PID.
-            elementMatches = true
-        case (_?, nil):
-            elementMatches = false
+        let elementsEqual: Bool
+        if let expected = captured?.focusedElement, let actual = current.focusedElement {
+            elementsEqual = CFEqual(expected, actual)
+        } else {
+            elementsEqual = false
         }
         return AudioTranscriptionSupport.shouldInsertAtFocus(
             axTrusted: AXIsProcessTrusted(),
             capturedAppPID: captured?.appPID,
             currentAppPID: current.appPID,
-            elementMatches: elementMatches
+            hasCapturedElement: captured?.focusedElement != nil,
+            hasCurrentElement: current.focusedElement != nil,
+            elementsEqual: elementsEqual
         )
     }
 
@@ -1350,26 +1348,26 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                         } else if self.isFocusTargetStillActive(capturedFocus) {
                             let started = TransientPaste.shared.paste(
                                 text,
+                                shouldPostShortcut: { [weak self] in
+                                    self?.isFocusTargetStillActive(capturedFocus) ?? false
+                                },
                                 didPostShortcut: {
                                     QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
                                 },
                                 didFail: {
-                                    let pb = NSPasteboard.general
-                                    pb.clearContents()
-                                    pb.setString(text, forType: .string)
-                                    QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                                    // Focus moved during the modifier/pasteboard wait or paste could
+                                    // not be delivered safely: keep the transcript available to copy
+                                    // in Audio Transcription without overwriting the user's clipboard.
+                                    QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
                                 }
                             )
                             if !started {
-                                let pb = NSPasteboard.general
-                                pb.clearContents()
-                                pb.setString(text, forType: .string)
-                                QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                                QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
                             }
                         } else {
-                            // Focus moved to a different app or text field: keep the
-                            // transcript available in Audio Transcription instead of
-                            // pasting it into an unintended destination.
+                            // Focus moved to a different app or field, or the original field
+                            // could not be confirmed: keep the transcript available to copy
+                            // in Audio Transcription instead of pasting elsewhere.
                             QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
                         }
                         if self.summaryEnabled {
