@@ -1934,6 +1934,7 @@ final class NotchService: ObservableObject {
             case .calendar: select(.calendar)
             case .commandBar: perform { CommandBarService.shared.show() }
             case .scratchpad: openScratchpad()
+            case .passwordGenerator: openPasswordGenerator()
             case .volume, .brightness, .keyboardLight: select(.controls)
             }
         }
@@ -1946,6 +1947,16 @@ final class NotchService: ObservableObject {
 
     /// The pad lives in the island when its page is on; otherwise the
     /// shortcut opens the floating pad as it always did.
+    /// The generator as the Tools page shows it; without that page, a fresh
+    /// password goes straight to the clipboard.
+    func openPasswordGenerator() {
+        guard modules.contains(.tools), QuickLauncherService.shared.openUtility(.passwordGenerator) else {
+            PasswordGeneratorAction.generateAndCopy()
+            return
+        }
+        select(.tools)
+    }
+
     func openScratchpad() {
         if !showScratchpad() { perform { ScratchpadService.shared.show() } }
     }
