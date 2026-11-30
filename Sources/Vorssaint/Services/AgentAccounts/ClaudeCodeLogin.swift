@@ -45,9 +45,9 @@ enum ClaudeCodeLogin {
             ? legacy : home.appending(path: ".claude.json", directoryHint: .notDirectory)
     }
 
-    /// Exists only where Claude Code could not write the Keychain; it then
-    /// removes the item, and the file is the login. Rewritten after a swap
-    /// when it is there, never created.
+    /// Claude Code writes it when it cannot write the Keychain, and reads it
+    /// only when there is no item; the file is the login then. A swap
+    /// rewrites it only then and never creates it.
     static func credentialsFileURL(home: URL) -> URL {
         home.appending(path: ".claude/.credentials.json", directoryHint: .notDirectory)
     }
@@ -378,9 +378,10 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
     /// Writes a file of the login; a test makes one fail to see the rest put back.
     var write: (Data, URL) throws -> Void = AgentLoginFiles.write
 
-    /// Signed out is no item and no file, or one `isSignedOut` accepts. Any
-    /// other credential whose tokens or owner cannot be read throws: a swap
-    /// would replace a login it does not understand.
+    /// The item, or the file when there is no item, as Claude Code reads
+    /// them. Signed out is neither, or one `isSignedOut` accepts. Any other
+    /// credential whose tokens or owner cannot be read throws: a swap would
+    /// replace a login it does not understand.
     func readLive() throws -> AgentLiveLogin? {
         guard let credential = try stored().login else { return nil }
         guard let root = ClaudeCodeLogin.object(credential) else {
@@ -427,12 +428,13 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
             try writeLive(next, where: before)
             try write(nextConfig, configURL)
         } catch {
-            // Half a swap is a login whose tokens and name disagree. Each
-            // place is put back, and an item that was not there removed.
-            if let item = before.item { try? writeItem(item) } else {
-                try? secrets.delete(service: ClaudeCodeLogin.service, account: account)
+            // Half a swap is a login whose tokens and name disagree. What
+            // was written is put back, and an item that was not there removed.
+            switch before {
+            case .item(let item): try? writeItem(item)
+            case .file(let file): try? write(file, fileURL)
+            case .nothing: try? secrets.delete(service: ClaudeCodeLogin.service, account: account)
             }
-            if let file = before.file { try? write(file, fileURL) }
             try? write(config, configURL)
             throw error
         }
@@ -456,33 +458,41 @@ struct ClaudeLoginAdapter: AgentLoginAdapter {
 
     // MARK: Live login
 
-    /// Claude Code's login as it keeps it: the Keychain item, and the file
-    /// when there is one. Without an item the file is the login.
-    private struct Stored {
-        let item: Data?
-        let file: Data?
-        var login: Data? { item ?? file }
-        /// Claude Code could not write the Keychain and keeps the file alone.
-        var isFileOnly: Bool { item == nil && file != nil }
+    /// Claude Code's login where it reads it: the Keychain item, or the file
+    /// when there is no item.
+    private enum Stored {
+        case nothing
+        case item(Data)
+        case file(Data)
+
+        var login: Data? {
+            switch self {
+            case .nothing: nil
+            case .item(let login), .file(let login): login
+            }
+        }
     }
 
     private func stored() throws -> Stored {
         let fileURL = ClaudeCodeLogin.credentialsFileURL(home: home)
         do {
-            let item = try secrets.read(service: ClaudeCodeLogin.service, account: account).map { Data($0.utf8) }
-            let file = FileManager.default.fileExists(atPath: fileURL.path) ? try Data(contentsOf: fileURL) : nil
-            return Stored(item: item, file: file)
+            if let item = try secrets.read(service: ClaudeCodeLogin.service, account: account) { return .item(Data(item.utf8)) }
+            return FileManager.default.fileExists(atPath: fileURL.path) ? .file(try Data(contentsOf: fileURL)) : .nothing
         } catch {
             throw AgentLoginError.unreadable("\(error)")
         }
     }
 
-    /// Writes a login where Claude Code keeps its own: the Keychain item
-    /// unless it keeps the file alone, and the file when there is one, which
-    /// running sessions watch to load a login again.
+    /// Writes a login to the one place Claude Code reads it from. While the
+    /// item is there Claude Code neither reads its file nor keeps it current,
+    /// so a file beside the item keeps its bytes, whatever they hold. Only
+    /// its date moves: running sessions watch that date to load the login again.
     private func writeLive(_ credential: Data, where place: Stored) throws {
-        if !place.isFileOnly { try writeItem(credential) }
-        if place.file != nil { try write(credential, ClaudeCodeLogin.credentialsFileURL(home: home)) }
+        let fileURL = ClaudeCodeLogin.credentialsFileURL(home: home)
+        if case .file = place { return try write(credential, fileURL) }
+        try writeItem(credential)
+        // A hint for running sessions only; the swap is done without it.
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: fileURL.path)
     }
 
     private func writeItem(_ credential: Data) throws {

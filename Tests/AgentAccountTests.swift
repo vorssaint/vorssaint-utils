@@ -336,12 +336,17 @@ enum AgentAccountTests {
                         && (try? FileManager.default.contentsOfDirectory(atPath: world.home.path).sorted()) == [".claude", ".claude.json", "store"],
                      "the credentials file is never created, and no lock or temporary file is left behind")
 
-        try? Data("{}".utf8).write(to: credentialsFile)
+        // Beside the item, a file Claude Code does not read, holding what
+        // may be a login in a format not known here.
+        let unfamiliar = Data(#"{"vault":{"token":"at-c"}}"#.utf8)
+        try? unfamiliar.write(to: credentialsFile)
+        let earlier = Date().addingTimeInterval(-60)
+        try? FileManager.default.setAttributes([.modificationDate: earlier], ofItemAtPath: credentialsFile.path)
         let back = world.switcher.switch(to: "acct-b/org-b")
-        suite.expect(back == .success(.switched) && access(world.live) == "at-b2"
-                        && (try? String(contentsOf: credentialsFile, encoding: .utf8)) == world.live && mode(credentialsFile) == 0o600
-                        && (try? world.adapter.readLive())?.id == "acct-b/org-b",
-                     "a credentials file Claude Code keeps is rewritten with the swap, so running sessions load it")
+        let touched = (try? FileManager.default.attributesOfItem(atPath: credentialsFile.path))?[.modificationDate] as? Date
+        suite.expect(back == .success(.switched) && access(world.live) == "at-b2" && (try? world.adapter.readLive())?.id == "acct-b/org-b"
+                        && (try? Data(contentsOf: credentialsFile)) == unfamiliar && touched.map { $0 > earlier } == true,
+                     "a file beside the item keeps its bytes through a swap; only its date moves, so running sessions load the swap")
     }
 
     private static func claudeSwitchFailures(_ suite: TestSuite) {

@@ -187,6 +187,19 @@ enum AgentAccountUsageTests {
                         && !FileManager.default.fileExists(atPath: ClaudeCodeLogin.credentialsFileURL(home: world.home).path),
                      "the live login is refreshed holding Claude Code's refresh lock, written back, and its limits asked after the lock is released")
 
+        // Beside the item, a file Claude Code does not read.
+        let credentialsFile = ClaudeCodeLogin.credentialsFileURL(home: world.home)
+        let unfamiliar = Data(#"{"vault":{"token":"at-c"}}"#.utf8)
+        try? unfamiliar.write(to: credentialsFile)
+        world.live = String(decoding: expired, as: UTF8.self)
+        wire = Wire([tokenAnswer, usageAnswer])
+        world.adapter.transport = wire.send
+        let beside = world.adapter.fetchUsage(account, credential: expired, isActive: true)
+        let fileAfter = try? Data(contentsOf: credentialsFile)
+        try? FileManager.default.removeItem(at: credentialsFile)
+        suite.expect((try? beside.limits.get()) != nil && AgentAccountTests.access(world.live) == "at-new" && fileAfter == unfamiliar,
+                     "a refresh writes the item alone and leaves a file beside it as it was")
+
         // Expired when first looked at; a session refreshes it before the lock is ours.
         world.live = String(decoding: expired, as: UTF8.self)
         wire = Wire([usageAnswer])
