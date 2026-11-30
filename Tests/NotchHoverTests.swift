@@ -1722,6 +1722,23 @@ enum NotchHoverTests {
         DispatchQueue.main.advance(0.2)
         expect(clickOnlyArrival.notice == nil, "then expires under the pointer that never left")
 
+        let suppressedArrival = fixture(false)
+        suppressedArrival.hover(true)
+        // A page closed under the pointer suppresses hover until the pointer leaves.
+        suppressedArrival.hoverState.close(pointerInside: true)
+        expect(suppressedArrival.show(banner("After the page closed")),
+               "a banner arrives after the page closed under the pointer")
+        expect(suppressedArrival.noticeWork != nil && suppressedArrival.hoverWork == nil,
+               "the arrival still gets its timer while the pointer suppresses hover")
+        suppressedArrival.hover(true) // Another tracking entry for the same presence.
+        expect(suppressedArrival.noticeWork != nil,
+               "a repeated tracking entry leaves the scheduled dismissal alone")
+        DispatchQueue.main.advance(2.9)
+        expect(suppressedArrival.notice != nil, "the banner keeps its display time after the repeated entry")
+        DispatchQueue.main.advance(0.2)
+        expect(suppressedArrival.notice == nil,
+               "then expires under the suppressed pointer that never left")
+
         let preview = fixture(false)
         UserDefaults.standard.expands = false
         arrive(preview)
@@ -1735,8 +1752,12 @@ enum NotchHoverTests {
         suppressed.hoverState.close(pointerInside: true)
         suppressed.hover(true)
         DispatchQueue.main.advance(1)
-        expect(!suppressed.noticeExpanded && suppressed.notice != nil && suppressed.noticeWork == nil,
-               "a hover suppressed by a click still holds the banner but does not open it")
+        expect(!suppressed.noticeExpanded && suppressed.notice != nil && suppressed.noticeWork != nil,
+               "a hover suppressed by a click leaves the banner to its own dismissal and does not open it")
+        DispatchQueue.main.advance(1.9)
+        expect(suppressed.notice != nil, "the suppressed banner keeps its display time")
+        DispatchQueue.main.advance(0.2)
+        expect(suppressed.notice == nil, "then expires even though the pointer stayed")
 
         let behind = fixture(false)
         behind.open(nil, takeFocus: true)

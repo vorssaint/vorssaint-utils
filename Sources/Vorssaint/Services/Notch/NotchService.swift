@@ -1626,7 +1626,12 @@ final class NotchService: ObservableObject {
         // activities compete. Clicking the strip still opens its full page.
         if showsCompactActivityPicker { return }
         if inside {
-            if holdsNotification, let id = notice?.notificationID { holdNotification(id); return }
+            if holdsNotification, let id = notice?.notificationID {
+                // A hold that cannot take the banner, as under a suppressed
+                // hover, leaves the dismissal already scheduled untouched.
+                _ = holdNotification(id)
+                return
+            }
             guard !hoverState.suppressed, (notice == nil || hiddenUntilHover), !expanded, !peeking, !dragPlaceholder,
                   hoverOpeningEnabled else { return }
             if !hiddenInFullscreen, compactActivity != nil, compactActivityGeometry.compactActivityWingWidth > 0,
@@ -1732,10 +1737,12 @@ final class NotchService: ObservableObject {
     @discardableResult
     private func holdNotification(_ id: UUID) -> Bool {
         guard UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover) else { return false }
-        noticeWork?.cancel(); noticeWork = nil
         // An opened preview is already held under the pointer.
-        if noticeExpanded { return true }
+        if noticeExpanded { noticeWork?.cancel(); noticeWork = nil; return true }
+        // A suppressed hover leaves the banner to its own dismissal. A repeated
+        // tracking entry must not cancel the timer the arrival already set.
         guard !hoverState.suppressed else { return false }
+        noticeWork?.cancel(); noticeWork = nil
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.hoverWork = nil
@@ -2369,7 +2376,8 @@ final class NotchService: ObservableObject {
         if let mascotFrom { bridgeMascotIntoNotice(incoming, from: mascotFrom) }
         // A banner arriving under the pointer is held at once, whether the
         // pointer was already inside or an opening was pending. A hold that
-        // cannot take it, as with "Open on hover" off, leaves it its timer.
+        // cannot take it, as with "Open on hover" off or a suppressed hover,
+        // leaves it its timer.
         if let id = incoming.notificationID, holdsNotification, windowHost?.containsHover(NSEvent.mouseLocation) == true {
             hoverWork?.cancel(); hoverWork = nil
             inside = true
