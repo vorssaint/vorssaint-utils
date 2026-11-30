@@ -609,7 +609,7 @@ def main():
               "    private func cancelPendingAudio(", "    func isDisplayPending(",
               "    func speakerRowEditing(", "    func hideSpeakerRow(", "    func refreshSpeakerVolume(",
               "    func requestSpeakers(", "    private func acceptsSpeakerTarget(", "    private func drainPendingAudio(",
-              "    private func scheduleSpeakerVerification(",
+              "    private func scheduleSpeakerVerification(", "    private func verifySpeakers(",
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
               "    private func readSelectedAudioOutput(", "    private func invalidateSelectedAudioOutput(",
