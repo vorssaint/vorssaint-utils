@@ -186,7 +186,7 @@ final class StatusItemController {
             .store(in: &cancellables)
 
         let awake = KeepAwakeManager.shared
-        awake.$endDate.combineLatest(awake.$activeAutomationConditions, awake.$waitingForPower)
+        awake.$endDate.combineLatest(awake.$activeAutomationConditions, awake.$waitingForPower, awake.$agentGraceEnd)
             .removeDuplicates { $0 == $1 }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
@@ -570,7 +570,8 @@ final class StatusItemController {
             if manager.sessionTrigger == .automation {
                 toolTip = FeatureStrings.keepAwakeAutomation(L10n.shared.language)
                     .activeStatus(for: manager.activeAutomationConditions,
-                                  waitingForPower: manager.waitingForPower)
+                                  waitingForPower: manager.waitingForPower,
+                                  agentGraceRemaining: manager.agentGraceEnd.map(KeepAwakeCard.remainingText(until:)))
             } else if let end = manager.endDate {
                 toolTip = "\(strings.statusActiveUntil) \(Self.timeFormatter.string(from: end))"
             } else {

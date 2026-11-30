@@ -131,6 +131,10 @@ struct EnergySettings: View {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     sessionRow(status: "\(l10n.s.keepAwakeEndsIn) \(KeepAwakeCard.remainingText(until: end))")
                 }
+            } else if awake.isActive, awake.sessionTrigger == .automation, awake.agentGraceEnd != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    sessionRow(status: sessionStatus)
+                }
             } else {
                 sessionRow(status: sessionStatus)
             }
@@ -172,8 +176,10 @@ struct EnergySettings: View {
     private var sessionStatus: String {
         guard awake.isActive else { return l10n.s.keepAwakeNormalRules }
         if awake.sessionTrigger == .automation {
-            return automationStrings.activeStatus(for: awake.activeAutomationConditions,
-                                                  waitingForPower: awake.waitingForPower)
+            return automationStrings.activeStatus(
+                for: awake.activeAutomationConditions,
+                waitingForPower: awake.waitingForPower,
+                agentGraceRemaining: awake.agentGraceEnd.map(KeepAwakeCard.remainingText(until:)))
         }
         return l10n.s.keepAwakeUntilDisabled
     }

@@ -26,6 +26,9 @@ final class KeepAwakeManager: ObservableObject {
     @Published private(set) var runningAppBundleIDs: [String] = []
     @Published private(set) var activeAutomationConditions = Set<KeepAwakeAutomationCondition>()
     @Published private(set) var waitingForPower = false
+    /// When the grace period after the AI agents stopped ends, while it is
+    /// what keeps the automatic session open. nil otherwise.
+    @Published private(set) var agentGraceEnd: Date?
     @Published private(set) var clamshellActive = false {
         didSet {
             guard clamshellActive != oldValue else { return }
@@ -84,6 +87,12 @@ final class KeepAwakeManager: ObservableObject {
     private var screenLockObservers: [NSObjectProtocol] = []
     private var powerSourceRunLoopSource: CFRunLoopSource?
     private var runningAppsObservation: NSKeyValueObservation?
+    private var agentObservation: AnyCancellable?
+    private var agentGraceWorkItem: DispatchWorkItem?
+    /// When an AI agent last showed as working; nil until one does.
+    private var agentLastWorking: Date?
+    /// When the grace period ends while the agents hold only through it.
+    private var agentGraceDeadline: Date?
     private var automationEvaluationWorkItem: DispatchWorkItem?
     private var powerDisconnectGrace = KeepAwakePowerDisconnectGrace()
     private var powerDisconnectEvaluation: (deadline: ContinuousClock.Instant, task: Task<Void, Never>)?
@@ -370,6 +379,7 @@ final class KeepAwakeManager: ObservableObject {
         endTimer?.invalidate()
         endTimer = nil
         endDate = nil
+        agentGraceEnd = nil
         // Quitting keeps the record so the next launch resumes the session;
         // every other end, the user's own included, is final.
         if reason != .quit {
@@ -414,6 +424,7 @@ final class KeepAwakeManager: ObservableObject {
         setScreenMonitoringEnabled(observeScreens)
         setPowerMonitoringEnabled(observePower)
         setRunningAppsMonitoringEnabled(observeRunningApps)
+        setAgentMonitoringEnabled(available && KeepAwakeAgentWork.isWatched())
         evaluateAutomation()
     }
 
@@ -547,6 +558,75 @@ final class KeepAwakeManager: ObservableObject {
         }
     }
 
+    private func setAgentMonitoringEnabled(_ enabled: Bool) {
+        if enabled {
+            guard agentObservation == nil else { return }
+            // A paused reader would show nothing new until the island is back.
+            AgentUsageService.shared.syncWithPreferences()
+            agentObservation = AgentUsageService.shared.$snapshot
+                .map(KeepAwakeAgentWork.isWorking)
+                .removeDuplicates()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] working in
+                    guard let self else { return }
+                    // The grace period runs from when the work ends. A long
+                    // run is evaluated only when it starts, so the last
+                    // evaluation would date it from the start instead.
+                    if working || self.agentLastWorking != nil { self.agentLastWorking = Date() }
+                    self.scheduleAutomationEvaluation(after: 0.1)
+                }
+        } else {
+            agentObservation = nil
+            agentGraceWorkItem?.cancel()
+            agentGraceWorkItem = nil
+            agentLastWorking = nil
+            agentGraceDeadline = nil
+        }
+    }
+
+    /// Whether the AI agents count as working: one does, or one did within the
+    /// grace period the person chose. Asks again when that period ends.
+    private func agentWorkHolds() -> Bool {
+        agentGraceWorkItem?.cancel()
+        agentGraceWorkItem = nil
+        agentGraceDeadline = nil
+        guard KeepAwakeAgentWork.isWatched() else { return false }
+
+        let now = Date()
+        let working = KeepAwakeAgentWork.isWorking(in: AgentUsageService.shared.snapshot)
+        if working { agentLastWorking = now }
+
+        let grace = TimeInterval(Defaults.sanitizedKeepAwakeAgentsGrace(
+            UserDefaults.standard.integer(forKey: DefaultsKey.keepAwakeAgentsGrace))) * 60
+        let holds = KeepAwakeAutomationSupport.agentWorkHolds(
+            working: working, lastWorking: agentLastWorking, now: now, grace: grace)
+        guard holds, !working, let last = agentLastWorking else { return holds }
+
+        let deadline = last.addingTimeInterval(grace)
+        agentGraceDeadline = deadline
+        let work = DispatchWorkItem { [weak self] in
+            self?.agentGraceWorkItem = nil
+            self?.evaluateAutomation()
+        }
+        agentGraceWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(deadline.timeIntervalSince(now), 0) + 0.5,
+                                      execute: work)
+        return true
+    }
+
+    /// Publishes the end of the grace period while it alone keeps the
+    /// automatic session open, next to a power wait that may hold it too.
+    private func syncAgentGraceEnd(matching matches: Set<KeepAwakeAutomationCondition>,
+                                   enabled: Set<KeepAwakeAutomationCondition>,
+                                   requireAll: Bool) {
+        var end: Date?
+        if isActive, sessionTrigger == .automation, let deadline = agentGraceDeadline,
+           KeepAwakeAutomationSupport.agentGraceHolds(matching: matches, enabled: enabled, requireAll: requireAll) {
+            end = deadline
+        }
+        if agentGraceEnd != end { agentGraceEnd = end }
+    }
+
     private func scheduleAutomationEvaluation(after delay: TimeInterval) {
         automationEvaluationWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -563,6 +643,7 @@ final class KeepAwakeManager: ObservableObject {
         setScreenMonitoringEnabled(false)
         setPowerMonitoringEnabled(false)
         setRunningAppsMonitoringEnabled(false)
+        setAgentMonitoringEnabled(false)
         let center = DistributedNotificationCenter.default()
         for observer in screenLockObservers { center.removeObserver(observer) }
         screenLockObservers.removeAll()
@@ -622,6 +703,7 @@ final class KeepAwakeManager: ObservableObject {
         case .deactivate:
             deactivate(reason: .manual)
         }
+        syncAgentGraceEnd(matching: effectiveMatches, enabled: enabled, requireAll: requireAll)
     }
 
     private var powerDisconnectDelay: Int {
@@ -671,7 +753,9 @@ final class KeepAwakeManager: ObservableObject {
             externalDisplayEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeExternalDisplay),
             powerEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeConnectedToPower),
             runningAppsEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeRunningApps),
-            hasSelectedApps: !runningAppBundleIDs.isEmpty
+            hasSelectedApps: !runningAppBundleIDs.isEmpty,
+            agentWorkEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeAgentsWorking),
+            agentWorkAvailable: KeepAwakeAgentWork.isAvailable()
         )
     }
 
@@ -716,13 +800,18 @@ final class KeepAwakeManager: ObservableObject {
             selectedAppsRunning = false
         }
 
+        let agentWorkEnabled = enabled.contains(.agentsWorking)
+        let agentsWorking = agentWorkEnabled && agentWorkHolds()
+
         return KeepAwakeAutomationSupport.matchingConditions(
             externalDisplayEnabled: externalDisplayEnabled,
             externalDisplayConnected: externalDisplayConnected,
             powerEnabled: powerEnabled,
             connectedToPower: connectedToPower,
             runningAppsEnabled: runningAppsEnabled,
-            selectedAppsRunning: selectedAppsRunning
+            selectedAppsRunning: selectedAppsRunning,
+            agentWorkEnabled: agentWorkEnabled,
+            agentsWorking: agentsWorking
         )
     }
 
