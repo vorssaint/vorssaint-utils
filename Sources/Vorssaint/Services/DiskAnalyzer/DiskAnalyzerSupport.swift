@@ -44,7 +44,13 @@ enum DiskAnalyzerSupport {
     /// MenuPanelView reserves this much of the island content for the
     /// Utilities section chrome above and below its scroll view (nav + footer).
     static let islandUtilitiesChromeHeight: CGFloat = 96
-    /// Minimum map height inside the island so the treemap stays the hero.
+    /// PanelSection Utilities title + spacing above the tool.
+    static let islandSectionHeaderHeight: CGFloat = 40
+    /// Disk Analyzer title row inside the tool.
+    static let islandToolHeaderHeight: CGFloat = 28
+    /// Breadcrumb / rescan bar.
+    static let islandNavBarHeight: CGFloat = 36
+    /// Treemap height when results are showing in the island.
     static let islandResultsTreemapHeight: CGFloat = 420
     /// Fixed file-list viewport; rows scroll inside it.
     static let islandResultsListHeight: CGFloat = 180
@@ -53,15 +59,21 @@ enum DiskAnalyzerSupport {
     static let panelTreemapHeight: CGFloat = 220
     static let panelListHeight: CGFloat = 180
 
-    /// Tallest content height the island can show on `geometry`'s display.
-    /// Results ask for this so the map fills the screen without scrolling the
-    /// Utilities page; NotchGeometry still clamps the silhouette to the display.
+    /// Intrinsic height of PanelDiskAnalyzerView with results (header + map + list).
+    static var islandResultsBodyHeight: CGFloat {
+        // header + spacing + nav + spacing + map + spacing + list
+        islandToolHeaderHeight + 10 + islandNavBarHeight + 8
+            + islandResultsTreemapHeight + 8 + islandResultsListHeight
+    }
+
+    /// Island content height that fits results when the display allows.
+    /// Asks for chrome + section + body, capped to the screen so a short
+    /// display still opens as tall as it can — OverlayScrollView then scrolls.
     static func islandResultsContentHeight(geometry: NotchGeometry) -> CGFloat {
+        let desired = islandUtilitiesChromeHeight + islandSectionHeaderHeight + islandResultsBodyHeight
         let maxIsland = geometry.screen.height - 48 - geometry.quickAccessBottomInset
-        let available = maxIsland - geometry.headerTopInset - geometry.headerChromeHeight
-        return max(NotchLayout.pageContentHeight,
-                   available,
-                   islandUtilitiesChromeHeight + islandResultsTreemapHeight + islandResultsListHeight)
+        let available = max(0, maxIsland - geometry.headerTopInset - geometry.headerChromeHeight)
+        return max(NotchLayout.pageContentHeight, min(desired, available))
     }
 
     /// Device + inode so hard links and trash revalidation share one identity.

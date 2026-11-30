@@ -294,9 +294,7 @@ struct DiskAnalyzerWorkspaceView: View {
                 onTrash: requestTrash
             )
             .frame(maxWidth: .infinity)
-            .frame(minHeight: fillsIslandResults ? DiskAnalyzerSupport.islandResultsTreemapHeight : nil)
-            .frame(maxHeight: fillsIslandResults ? .infinity : nil)
-            .frame(height: fillsIslandResults ? nil : treemapHeight)
+            .frame(height: treemapHeight)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .id("\(service.zoomPath ?? service.root?.path ?? "")-\(service.nestingDepth)")
 
@@ -304,10 +302,11 @@ struct DiskAnalyzerWorkspaceView: View {
                 itemList
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: fillsIslandResults ? .infinity : nil, alignment: .top)
+        .frame(maxWidth: .infinity, alignment: .top)
     }
 
     private var treemapHeight: CGFloat {
+        if fillsIslandResults { return DiskAnalyzerSupport.islandResultsTreemapHeight }
         guard inNotch else { return DiskAnalyzerSupport.panelTreemapHeight }
         return DiskAnalyzerSupport.islandIdleTreemapHeight
     }

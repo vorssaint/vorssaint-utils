@@ -22,14 +22,18 @@ enum DiskAnalyzerTests {
     }
 
     private static func islandResultsHeight(_ suite: TestSuite) {
+        suite.expect(DiskAnalyzerSupport.islandResultsBodyHeight
+                        > DiskAnalyzerSupport.islandResultsTreemapHeight
+                        + DiskAnalyzerSupport.islandResultsListHeight,
+                     "results body includes chrome around the map and list")
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180, layout: .compact)
         let asked = DiskAnalyzerSupport.islandResultsContentHeight(geometry: geometry)
-        suite.expect(asked > NotchLayout.pageContentHeight
-                        && asked >= DiskAnalyzerSupport.islandUtilitiesChromeHeight
-                        + DiskAnalyzerSupport.islandResultsTreemapHeight
-                        + DiskAnalyzerSupport.islandResultsListHeight,
-                     "Disk Analyzer results ask for a page tall enough for map + list without outer scroll")
+        let desired = DiskAnalyzerSupport.islandUtilitiesChromeHeight
+            + DiskAnalyzerSupport.islandSectionHeaderHeight
+            + DiskAnalyzerSupport.islandResultsBodyHeight
+        suite.expect(asked == desired && asked > NotchLayout.pageContentHeight,
+                     "a tall display grows the island to fit section + map + list")
         let normal = geometry.contentSize(for: geometry.expandedSize(module: .tools, panel: true)).height
         let results = geometry.contentSize(for: geometry.expandedSize(
             module: .tools, panel: true,
@@ -41,10 +45,14 @@ enum DiskAnalyzerTests {
         suite.expect(geometry.expandedSize(module: .music, panelContentHeight: asked)
                         == geometry.expandedSize(module: .music),
                      "a Disk Analyzer results height does not enlarge unrelated island pages")
-        let maxIsland = screen.height - 48 - geometry.quickAccessBottomInset
-        let maxContent = maxIsland - geometry.headerTopInset - geometry.headerChromeHeight
-        suite.expect(asked == maxContent && results == maxContent,
-                     "results height uses the full display budget so the map is on screen")
+
+        let short = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1280, height: 720),
+                                  safeAreaTop: 32, cameraWidth: 180, layout: .compact)
+        let shortAsk = DiskAnalyzerSupport.islandResultsContentHeight(geometry: short)
+        let shortMax = short.screen.height - 48 - short.quickAccessBottomInset
+            - short.headerTopInset - short.headerChromeHeight
+        suite.expect(shortAsk == shortMax && shortAsk < desired,
+                     "a short display asks for the max island and leaves overflow to scroll")
     }
 
     private static func treemapOmitsZeroSize(_ suite: TestSuite) {

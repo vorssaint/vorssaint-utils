@@ -22,12 +22,12 @@ struct PanelDiskAnalyzerView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             DiskAnalyzerWorkspaceView(compact: true)
-                .frame(maxHeight: inNotch && showsResults ? .infinity : nil, alignment: .top)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        // Fill the island viewport so the map is on screen without scrolling
-        // the Utilities page; only the file list scrolls underneath.
-        .frame(maxHeight: inNotch && showsResults ? .infinity : nil, alignment: .top)
+        // Intrinsic height so the island can grow to fit; OverlayScrollView
+        // only scrolls when the display cannot open that tall.
+        .frame(height: inNotch && showsResults ? DiskAnalyzerSupport.islandResultsBodyHeight : nil,
+               alignment: .top)
         .onAppear {
             PanelInteractionState.shared.viewKeepsPopoverOpen = true
             // Scan completion can land before this host exists, and island

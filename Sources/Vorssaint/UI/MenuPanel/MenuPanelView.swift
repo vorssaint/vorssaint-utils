@@ -86,23 +86,12 @@ struct MenuPanelView: View {
     @AppStorage(DefaultsKey.panelShowToggles) private var showToggles = true
     @AppStorage(DefaultsKey.panelShowWallpaper) private var showWallpaper = true
     @AppStorage(DefaultsKey.panelSectionOrder) private var sectionOrderRaw = ""
-    @ObservedObject private var diskAnalyzer = DiskAnalyzerService.shared
     @State private var navigableContentHeight: CGFloat = 0
     @State private var metricContentHeight: CGFloat = 0
     @State private var updateBannerHeight: CGFloat = 0
     @State private var selectedSection: PanelSectionID = PanelLayout.order.first ?? .keepAwake
     @State private var selectedMetric: MetricDetailKind?
     @FocusState private var focusedSection: PanelSectionID?
-
-    /// Results fill the island viewport (no outer scroll) so the treemap is
-    /// visible without paging past the Utilities chrome.
-    private var fillsIslandWithDiskAnalyzer: Bool {
-        guard activeSection == .utilities,
-              diskAnalyzer.isPresentedInUtilities,
-              case .ready = diskAnalyzer.phase,
-              diskAnalyzer.root != nil else { return false }
-        return true
-    }
 
     /// Cap the panel to the usable screen height so it never overflows the menu
     /// bar; taller content scrolls inside. Measured against the display the
@@ -194,32 +183,22 @@ struct MenuPanelView: View {
     /// host already supplies the title and material; one native scroll view
     /// keeps long sections usable without nesting two scroll regions.
     private func embeddedPanel(size: CGSize) -> some View {
-        let viewportHeight = max(0, size.height - DiskAnalyzerSupport.islandUtilitiesChromeHeight)
-        return VStack(spacing: 12) {
+        VStack(spacing: 12) {
             Group {
                 if let selectedMetric { metricNavigationHeader(selectedMetric) }
                 else { sectionNavigation }
             }
             .frame(height: 38)
-            if fillsIslandWithDiskAnalyzer, selectedMetric == nil {
-                // Skip the outer scroller: a fixed-height document taller than
-                // this viewport forced users to scroll just to reach the map.
-                section(for: activeSection, collapsible: false)
-                    .frame(width: size.width, height: viewportHeight, alignment: .top)
-                    .environment(\.notchPresentation, true)
-                    .environment(\.colorScheme, .dark)
-            } else {
-                OverlayScrollView(measuredHeight: $navigableContentHeight) {
-                    Group {
-                        if let selectedMetric { MetricDetailView(kind: selectedMetric) }
-                        else { section(for: activeSection, collapsible: false) }
-                    }
-                    .frame(width: size.width)
-                    .environment(\.notchPresentation, true)
-                    .environment(\.colorScheme, .dark)
+            OverlayScrollView(measuredHeight: $navigableContentHeight) {
+                Group {
+                    if let selectedMetric { MetricDetailView(kind: selectedMetric) }
+                    else { section(for: activeSection, collapsible: false) }
                 }
-                .frame(width: size.width, height: viewportHeight)
+                .frame(width: size.width)
+                .environment(\.notchPresentation, true)
+                .environment(\.colorScheme, .dark)
             }
+            .frame(width: size.width, height: max(0, size.height - DiskAnalyzerSupport.islandUtilitiesChromeHeight))
             footer
         }
         .frame(width: size.width, height: size.height, alignment: .top)
@@ -612,7 +591,6 @@ struct UtilitiesSection: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var features = FeatureRuntime.shared
-    @Environment(\.notchPresentation) private var inNotch
     @State private var showUninstaller = false
     @State private var showCleanerPanel = false
     @State private var showURLCleaner = false
@@ -650,55 +628,7 @@ struct UtilitiesSection: View {
     var collapsible = true
     var startCleaning: () -> Void
 
-    /// Island results skip the Utilities title so the map can use the full viewport.
-    private var fillsIslandWithDiskAnalyzerResults: Bool {
-        guard inNotch, diskAnalyzer.isPresentedInUtilities, features.isAvailable(.diskAnalyzer),
-              case .ready = diskAnalyzer.phase, diskAnalyzer.root != nil else { return false }
-        return true
-    }
-
     var body: some View {
-        Group {
-            if fillsIslandWithDiskAnalyzerResults {
-                PanelDiskAnalyzerView {
-                    PanelInteractionState.shared.viewKeepsPopoverOpen = false
-                    diskAnalyzer.setPresentedInUtilities(false)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else {
-                utilitiesSectionBody
-            }
-        }
-        .onAppear {
-            // Command Bar bumps presentation id before Utilities exists; the
-            // change observer would start on the new id and miss it.
-            consumeDiskAnalyzerPresentationRequest()
-        }
-        .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
-            PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
-        }
-        .onChange(of: hostedSettingsPage) { _, page in
-            PanelInteractionState.shared.hostedSettingsPage = page
-        }
-        .onChange(of: diskAnalyzer.panelPresentationID) { _, _ in
-            consumeDiskAnalyzerPresentationRequest()
-        }
-        .onChange(of: features.isAvailable(.diskAnalyzer)) { _, available in
-            if !available {
-                diskAnalyzer.setPresentedInUtilities(false)
-            }
-        }
-        .onDisappear {
-            // Another section, or a metric, replacing this one takes the
-            // tool off screen with it; a closed panel does not, and keeps it.
-            // Do not clear Disk Analyzer presentation here: island resizes
-            // recreate this section and must keep the taller results layout.
-            PanelInteractionState.shared.viewKeepsPopoverOpen = false
-            PanelInteractionState.shared.hostedSettingsPage = nil
-        }
-    }
-
-    private var utilitiesSectionBody: some View {
         PanelSection(.utilities, title: l10n.s.utilitiesSection, collapsible: collapsible,
                      supportsEditing: true,
                      editButtonVisible: !isHostingUtility,
@@ -765,6 +695,33 @@ struct UtilitiesSection: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            // Command Bar bumps presentation id before Utilities exists; the
+            // change observer would start on the new id and miss it.
+            consumeDiskAnalyzerPresentationRequest()
+        }
+        .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
+            PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
+        }
+        .onChange(of: hostedSettingsPage) { _, page in
+            PanelInteractionState.shared.hostedSettingsPage = page
+        }
+        .onChange(of: diskAnalyzer.panelPresentationID) { _, _ in
+            consumeDiskAnalyzerPresentationRequest()
+        }
+        .onChange(of: features.isAvailable(.diskAnalyzer)) { _, available in
+            if !available {
+                diskAnalyzer.setPresentedInUtilities(false)
+            }
+        }
+        .onDisappear {
+            // Another section, or a metric, replacing this one takes the
+            // tool off screen with it; a closed panel does not, and keeps it.
+            // Do not clear Disk Analyzer presentation here: island resizes
+            // recreate this section and must keep the taller results layout.
+            PanelInteractionState.shared.viewKeepsPopoverOpen = false
+            PanelInteractionState.shared.hostedSettingsPage = nil
         }
     }
 
