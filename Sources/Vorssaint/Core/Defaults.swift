@@ -901,6 +901,8 @@ enum DefaultsKey {
     static let notchNotificationsEnabled = "notchNotificationsEnabled"
     static let notchDismissNativeNotifications = "notchDismissNativeNotifications"
     static let notchNotificationStyle = "notchNotificationStyle" // NotchNotificationStyle raw value
+    static let notchNotificationSenders = "notchNotificationSenders" // [bundle id: sender names, one per line]
+    static let notchNotificationHideOtherSenders = "notchNotificationHideOtherSenders"
     static let notchTimerEnabled = "notchTimerEnabled"
     static let notchTimerMode = "notchTimerMode"
     static let notchTimerMinutes = "notchTimerMinutes"
@@ -1528,6 +1530,8 @@ enum Defaults {
         DefaultsKey.notchNotificationsEnabled: true,
         DefaultsKey.notchDismissNativeNotifications: false,
         DefaultsKey.notchNotificationStyle: NotchNotificationStyle.island.rawValue,
+        DefaultsKey.notchNotificationSenders: [String: String](),
+        DefaultsKey.notchNotificationHideOtherSenders: false,
         DefaultsKey.notchTimerEnabled: true,
         DefaultsKey.notchTimerMode: NotchTimerMode.timer.rawValue,
         DefaultsKey.notchTimerMinutes: 15,
