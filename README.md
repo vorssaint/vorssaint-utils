@@ -143,6 +143,12 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Scratchpad.** Keep autosaved notes in tabs, with Markdown preview and export, in a floating window or Dynamic Island.
 - **Cleaning Mode.** Lock keyboard input while cleaning, with a black screen or a small visible indicator.
 
+#### DeepSeek Harness
+
+DeepSeek Harness v4 session logs are read from `~/.dsh/sessions`. Plain `session.v4.jsonl` logs work without any external dependency. Compressed `session.v4.jsonl.zstd` logs require a build that can load Homebrew's `libzstd` (`brew install zstd`); the library is not bundled, and hardened-runtime builds may block it. AI Agents settings report when compressed logs cannot be read, while plain logs remain available. No DeepSeek credentials or configuration are changed. Unsupported log versions are ignored, and inherited fork history is not counted twice. Activity is visible once the harness writes its events. DeepSeek plan limits are not available, and costs remain unknown for models absent from the price list.
+
+The compressed reader bounds both compressed and decoded frames to 32 MiB. An incomplete, invalid or oversized frame is not consumed, so subsequent frames wait rather than producing partial counters. Saved reader offsets include provider-specific state; the usage cache format is versioned so a different build rereads logs instead of misreading that state.
+
 ### Capture and create
 
 - **Screen capture.** Switch between screenshots, recording, text recognition and color picking in one selector with a pixel magnifier.
