@@ -486,6 +486,8 @@ final class NotchBackdropPresentation: ObservableObject {
     @Published var usesGlass = false
     /// The pointer is on the island, which darkens resting glass.
     @Published var pointerOver = false
+    /// Resting glass is drawn now; the Command Bar keeps the island black.
+    @Published var restingGlass = false
     /// The camera strip's height in points, which the translucent background
     /// keeps black at every island height.
     @Published var stripHeight: CGFloat = 0
@@ -558,6 +560,8 @@ struct NotchSurfaceBackground: View {
     @AppStorage(DefaultsKey.notchRestingGlassFrost) private var restingFrost = NotchRestingGlass.defaultFrost
 
     private var showsGlass: Bool { offersGlass && presentation.usesGlass }
+    /// The host turns resting glass off while the Command Bar is open.
+    private var drawsRestingGlass: Bool { restingGlass && presentation.restingGlass && !reduceTransparency }
     private var showsTranslucent: Bool {
         translucent && !offersGlass && presentation.usesGlass && !reduceTransparency
     }
@@ -569,6 +573,17 @@ struct NotchSurfaceBackground: View {
             // black lets it show, so the window's resizes at either end of a
             // transition happen in plain black.
             restingSurface.opacity(showsGlass || showsTranslucent ? presentation.restingBlack : 1)
+            // Without either, an opening island covers resting glass with
+            // the black an open panel stands on, rising as it opens.
+            let openBlack = NotchRestingGlass.openBlack(restingGlass: drawsRestingGlass,
+                                                        opening: presentation.usesGlass,
+                                                        openSurfaceDrawn: showsGlass || showsTranslucent,
+                                                        openness: presentation.openness)
+            if openBlack > 0 {
+                Color.black
+                    .opacity(openBlack)
+                    .mask(NotchBackdropShape(contour: presentation.contour))
+            }
 #if compiler(>=6.2)
             if #available(macOS 26, *), showsGlass, presentation.restingBlack < 1 {
                 let shape = NotchBackdropShape(contour: presentation.contour)
@@ -612,7 +627,7 @@ extension NotchSurfaceBackground {
     /// system's behind-window blur under a black tint, both adjustable.
     @ViewBuilder var restingSurface: some View {
         let box = presentation.contour.boundingRect.integral
-        if restingGlass, !reduceTransparency, !box.isNull, box.width > 0, box.height > 0 {
+        if drawsRestingGlass, !box.isNull, box.width > 0, box.height > 0 {
             let surface = NotchRestingGlass.surface(tint: restingTint, frost: restingFrost,
                                                     pointerOver: presentation.pointerOver)
             ZStack(alignment: .topLeading) {

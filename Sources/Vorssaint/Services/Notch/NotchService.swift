@@ -2741,7 +2741,8 @@ final class NotchService: ObservableObject {
         if let windowHost, windowHost.targetSize != size { objectWillChange.send() }
         windowHost?.setOutline(enabled: !fullscreenCompact && UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled),
                                color: compactActivityIsVisible && compactActivity == .timer ? .systemOrange : .white)
-        windowHost?.setRestingGlass(NotchRestingGlass.isEnabled())
+        windowHost?.setRestingGlass(NotchRestingGlass.drawn(enabled: NotchRestingGlass.isEnabled(),
+                                                            commandBarOpen: expanded && showingCommandBar))
         // Something else took the place the stand-in was headed for, as music
         // arriving while the island closes: it goes now rather than stand
         // over what came instead.

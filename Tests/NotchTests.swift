@@ -1846,7 +1846,11 @@ enum NotchTests {
         let defaults = UserDefaults(suiteName: domain)!
         defaults.removePersistentDomain(forName: domain)
         defer { defaults.removePersistentDomain(forName: domain) }
-        defaults.register(defaults: Defaults.registeredDefaults)
+        // Registering would reach every suite in the process, so the
+        // registered values are copied into this one instead.
+        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost] {
+            if let value = Defaults.registeredDefaults[key] { defaults.set(value, forKey: key) }
+        }
         suite.expect(!NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
                 && NotchRestingGlass.tint(in: defaults) == NotchRestingGlass.defaultTint
                 && NotchRestingGlass.frost(in: defaults) == NotchRestingGlass.defaultFrost,
@@ -1869,6 +1873,20 @@ enum NotchTests {
                 && resting.tint == 0 && resting.frost == 0
                 && NotchRestingGlass.surface(tint: 0.9, frost: 0.2, pointerOver: true).tint == 0.9,
                "hovering darkens light glass to readable frosted glass and never lightens a darker one")
+        suite.expect(NotchRestingGlass.drawn(enabled: true, commandBarOpen: false)
+                && !NotchRestingGlass.drawn(enabled: true, commandBarOpen: true)
+                && !NotchRestingGlass.drawn(enabled: false, commandBarOpen: false),
+               "the Command Bar keeps the open island black under resting glass")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 0) == 0
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 0.5) == 0.5
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 1) == 1,
+               "with Liquid Glass and Translucent background off, opening covers resting glass in black as it opens")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: false, openSurfaceDrawn: false, openness: 1) == 0
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: true, openness: 1) == 0
+                && NotchRestingGlass.openBlack(restingGlass: false, opening: true, openSurfaceDrawn: false, openness: 1) == 0,
+               "the closed island keeps its glass, and an open glass or translucent surface draws itself")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: .nan) == 1,
+               "an opening whose progress is not a number settles on black")
         suite.expect(NotchRestingGlass.level(.nan, fallback: 0.35) == 0.35
                 && NotchRestingGlass.level(.infinity, fallback: 1) == 1,
                "a level that is not a number falls back")

@@ -1031,9 +1031,9 @@ extension NotchStrings {
         restingGlass: "Siyah yerine cam",
         restingGlassHint: "Dynamic Island kapalıyken düz siyah yerine arkasındaki ekranı gösterir.",
         restingGlassTransparency: "Saydamlık",
-        restingGlassTransparencyHint: "%100'de cam karartılmaz.",
+        restingGlassTransparencyHint: "%100’de cam karartılmaz.",
         restingGlassFrost: "Buzlu cam",
-        restingGlassFrostHint: "Camın arkasındakini ne kadar bulanıklaştırdığı. %0'da net kalır."
+        restingGlassFrostHint: "Camın arkasındakini ne kadar bulanıklaştırdığı. %0’da net kalır."
     )
 
     static let ja = NotchStrings(

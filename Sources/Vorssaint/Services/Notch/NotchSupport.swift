@@ -3247,6 +3247,22 @@ enum NotchRestingGlass {
         let tint = level(tint, fallback: defaultTint), frost = level(frost, fallback: defaultFrost)
         return pointerOver ? (max(tint, hoverTint), 1) : (tint, frost)
     }
+
+    /// Whether the island draws resting glass now. The Command Bar keeps the
+    /// island black, as an open panel is, though it opens without the glass
+    /// surface's fade.
+    static func drawn(enabled: Bool, commandBarOpen: Bool) -> Bool {
+        enabled && !commandBarOpen
+    }
+
+    /// How much solid black covers resting glass as the island opens with
+    /// neither Liquid Glass nor Translucent background: it rises with the
+    /// opening, so an open panel stands on the black it always had. With
+    /// either of those on, the glass they draw takes over instead.
+    static func openBlack(restingGlass: Bool, opening: Bool, openSurfaceDrawn: Bool, openness: Double) -> Double {
+        guard restingGlass, opening, !openSurfaceDrawn else { return 0 }
+        return openness.isFinite ? min(max(openness, 0), 1) : 1
+    }
 }
 
 /// The black tint over the open island's translucent background, measured in

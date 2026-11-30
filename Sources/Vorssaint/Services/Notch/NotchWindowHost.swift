@@ -1535,6 +1535,7 @@ private final class NotchCanvas: NSView {
     func setRestingGlass(_ enabled: Bool) {
         guard restingGlass != enabled else { return }
         restingGlass = enabled
+        backdropPresentation.restingGlass = enabled
         updateCanvasBlack()
     }
 
