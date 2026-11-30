@@ -1457,10 +1457,17 @@ extension ScreenshotEditorModel {
     }
 
     /// Narrows the crop selection to what it holds, dropping plain border.
+    /// The marks count as content: the capture is read with them drawn in,
+    /// so a pasted image or a label over a plain margin stays in the crop.
     @discardableResult
     func fitCropToContent() -> Bool {
-        guard tool == .crop, let draft = cropDraft,
-              let content = inspector.contentRect(in: draft),
+        guard tool == .crop, let draft = cropDraft else { return false }
+        ensureBlurSamplesForAnnotations()
+        guard let marked = ScreenshotRenderer.renderMarked(
+                baseImage: baseImage, annotations: annotations, blurSources: blurSources,
+                scale: scale, annotationShadowsEnabled: annotationShadowsEnabled,
+                spotlightDimStrength: spotlightDimStrength),
+              let content = ScreenshotInspectionSupport.contentRect(of: marked, in: draft),
               content != draft.integral
         else { return false }
         cropDraft = ScreenshotSupport.pixelSnappedCropRect(content,

@@ -376,6 +376,17 @@ enum ScreenshotInspectionSupport {
 
     // MARK: - Smart crop
 
+    /// The part of `rect` in `image` that is not plain border, read at full
+    /// resolution so the new edge lands on the exact pixel, in the image's
+    /// pixels. Nil when the area holds nothing but its border color.
+    static func contentRect(of image: CGImage, in rect: CGRect) -> CGRect? {
+        guard let grid = pixelGrid(of: image, region: rect),
+              let content = contentRect(in: grid)
+        else { return nil }
+        let origin = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height)).origin
+        return content.offsetBy(dx: origin.x, dy: origin.y)
+    }
+
     /// The part of the grid that is not plain border: rows and columns along
     /// the edges that hold nothing but the border color are trimmed away.
     /// The border color is the most common one around the edge, so content

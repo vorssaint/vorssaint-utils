@@ -268,16 +268,48 @@ enum ScreenshotInspectionTests {
                                                                     pixels: Array(repeating: white, count: 9))) == nil,
                      "a selection with nothing in it keeps its size")
         var noisy = Array(repeating: white, count: 25)
-        noisy[0] = RGBA(250, 250, 250)
+        noisy[0] = RGBA(252, 252, 252)
         noisy[12] = black
         suite.expect(Inspection.contentRect(in: Inspection.PixelGrid(width: 5, height: 5, pixels: noisy))
                      == CGRect(x: 2, y: 2, width: 1, height: 1),
                      "a near match of the border color is still border")
+        var card = Array(repeating: RGBA(42, 42, 42), count: 25)
+        card[12] = RGBA(48, 48, 48)
+        suite.expect(Inspection.contentRect(in: Inspection.PixelGrid(width: 5, height: 5, pixels: card))
+                     == CGRect(x: 2, y: 2, width: 1, height: 1),
+                     "a dark card six levels off its window is content")
         var framed = Array(repeating: white, count: 36)
         for index in 0..<6 { framed[index] = black }
         suite.expect(Inspection.contentRect(in: Inspection.PixelGrid(width: 6, height: 6, pixels: framed))
                      == CGRect(x: 0, y: 0, width: 6, height: 1),
                      "content reaching a corner is kept, and the border is the color around it")
+
+        // An element on a plain page, with marks left on the margin around it.
+        let element = CGRect(x: 10, y: 10, width: 10, height: 10)
+        let page = image(width: 60, height: 40) { x, y in
+            element.contains(CGPoint(x: x, y: y)) ? black : white
+        }
+        let whole = CGRect(x: 0, y: 0, width: 60, height: 40)
+        func marked(_ annotations: [ScreenshotSupport.Annotation]) -> CGImage {
+            ScreenshotRenderer.renderMarked(baseImage: page, annotations: annotations,
+                                            blurSources: ScreenshotRenderer.BlurSources(image: page),
+                                            scale: 1, annotationShadowsEnabled: false,
+                                            spotlightDimStrength: 0.5)!
+        }
+        suite.expect(Inspection.contentRect(of: marked([]), in: whole) == element,
+                     "with no marks the crop fits the captured element")
+        let sticker = CGRect(x: 44, y: 28, width: 6, height: 5)
+        let pasted = ScreenshotSupport.Annotation(
+            tool: .image, rect: sticker,
+            imageAsset: ScreenshotSupport.ImageAsset(image: image(width: 6, height: 5) { _, _ in RGBA(30, 140, 60) }))
+        let withImage = Inspection.contentRect(of: marked([pasted]), in: whole)
+        suite.expect(withImage.map { $0.contains(element) && $0.contains(sticker) } == true,
+                     "a pasted image on the plain margin stays inside the fitted crop")
+        let label = ScreenshotSupport.Annotation(tool: .text, rect: CGRect(x: 30, y: 2, width: 24, height: 14),
+                                                 text: "Hi", color: .red, textSize: 12)
+        let withLabel = Inspection.contentRect(of: marked([label]), in: whole)
+        suite.expect(withLabel.map { $0.contains(element) && $0.maxX > 30 && $0.minY < 10 } == true,
+                     "a text label on the plain margin stays inside the fitted crop")
     }
 
     /// Spins the main run loop until `condition` holds or a second passes.
