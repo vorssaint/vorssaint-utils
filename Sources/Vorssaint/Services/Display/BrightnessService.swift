@@ -1969,11 +1969,7 @@ final class BrightnessService: ObservableObject {
         if !automaticDisplayPolicyEnabled { cancelWakeDisableChecks() }
         guard running, !displayPowerIsSuspended else { return }
         let topology = Self.currentTopology()
-        let externalIDs = Set(topology.online.filter {
-            CGDisplayIsBuiltin($0) == 0
-                && !(Self.displayInfoDictionary($0)?["kCGDisplayIsVirtualDevice"] as? Bool ?? false)
-                && !(Self.displayInfoDictionary($0)?["kCGDisplayIsAirPlay"] as? Bool ?? false)
-        })
+        let externalIDs = Set(topology.online.filter(Self.isPhysicalExternalDisplay))
         let enabled = automaticDisplayPolicyEnabled
         if !enabled || (externalIDs.isEmpty && Self.lidClosed() == false) {
             builtInDisplayManualOverride = false
@@ -2015,11 +2011,7 @@ final class BrightnessService: ObservableObject {
         let disabledIDs = managedDisabledIDs
         stateLock.unlock()
         let externalReady = topology.online.intersection(topology.active).contains {
-            guard CGDisplayIsBuiltin($0) == 0, CGDisplayIsAsleep($0) == 0,
-                  !disabledIDs.contains($0) else { return false }
-            let info = Self.displayInfoDictionary($0)
-            return !(info?["kCGDisplayIsVirtualDevice"] as? Bool ?? false)
-                && !(info?["kCGDisplayIsAirPlay"] as? Bool ?? false)
+            CGDisplayIsAsleep($0) == 0 && !disabledIDs.contains($0) && Self.isPhysicalExternalDisplay($0)
         }
         guard externalReady else { return nil }
         let display = displays.first(where: { $0.id == id })
@@ -2031,6 +2023,14 @@ final class BrightnessService: ObservableObject {
         let disconnected = commitDisplayToggle(display, enabled: false, automatic: true)
         if !disconnected { automaticallyDisabledDisplayID = previous }
         return disconnected
+    }
+
+    /// Missing metadata cannot rule out a virtual or AirPlay screen, so an
+    /// unidentified display never counts as a physical external one.
+    private static func isPhysicalExternalDisplay(_ id: CGDirectDisplayID) -> Bool {
+        guard CGDisplayIsBuiltin(id) == 0, let info = displayInfoDictionary(id) else { return false }
+        return !(info["kCGDisplayIsVirtualDevice"] as? Bool ?? false)
+            && !(info["kCGDisplayIsAirPlay"] as? Bool ?? false)
     }
 
     private func cancelWakeDisableChecks() {

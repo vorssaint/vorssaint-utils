@@ -254,7 +254,7 @@ enum DisplayRestorationTests {
             UserDefaults.standard = UserDefaults()
             Hardware.topology = BrightnessSupport.DisplayTopology(online: [1, 2], active: [1, 2])
             Hardware.asleep = []
-            Hardware.info = [:]
+            Hardware.info = [1: [:], 2: [:]]
             Hardware.onComplete = nil
             Hardware.virtual = []
             Hardware.lid = true
@@ -901,6 +901,24 @@ enum DisplayRestorationTests {
         service = make()
         service.running = true
         service.automaticDisplayPolicyEnabled = true
+        Hardware.lid = false
+        Hardware.info[2] = nil
+        service.displays = [BrightnessDisplay(id: 1, isActive: true), BrightnessDisplay(id: 2, isActive: true)]
+        service.syncAutomaticBuiltInDisplay()
+        suite.expect(Hardware.transactions == 0,
+                     "an external display without metadata cannot trigger an automatic disconnect")
+        Hardware.info[2] = [:]
+        service.syncAutomaticBuiltInDisplay()
+        Hardware.info[2] = nil
+        Hardware.topology = BrightnessSupport.DisplayTopology(online: [2], active: [2])
+        service.syncAutomaticBuiltInDisplay()
+        suite.expect(Hardware.transactions == 2 && service.managedDisabledIDs.isEmpty
+                     && service.automaticallyDisabledDisplayID == nil,
+                     "the panel comes back when the remaining display loses its metadata")
+
+        service = make()
+        service.running = true
+        service.automaticDisplayPolicyEnabled = true
         service.displays = [BrightnessDisplay(id: 1, isActive: true), BrightnessDisplay(id: 2, isActive: true)]
         service.syncAutomaticBuiltInDisplay()
         suite.expect(Hardware.transactions == 0, "closed lid never triggers an automatic disconnect")
@@ -1037,7 +1055,7 @@ enum DisplayRestorationTests {
                          "successful early disable stops polling and preserves the brightness settle delay")
         }
 
-        for reason in ["sleeping", "inactive", "offline", "virtual", "AirPlay", "disabled", "closed", "unknown", "off", "override", "pending", "locked", "unreadable"] {
+        for reason in ["sleeping", "inactive", "offline", "virtual", "AirPlay", "disabled", "closed", "unknown", "off", "override", "pending", "locked", "unreadable", "unidentified"] {
             service = makeWake()
             switch reason {
             case "sleeping": Hardware.asleep = [2]
@@ -1053,6 +1071,7 @@ enum DisplayRestorationTests {
             case "pending": service.pendingDisplayIDs = [1]
             case "locked": Hardware.session = ["CGSSessionScreenIsLocked": true]
             case "unreadable": Hardware.session = nil
+            case "unidentified": Hardware.info[2] = nil
             default: break
             }
             service.displaysWokeUp()

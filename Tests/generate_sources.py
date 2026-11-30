@@ -416,6 +416,7 @@ def main():
               "    private func displaysWillSleep(", "    private func displaysWokeUp(",
               "    private func reapplyManagedDisplayDisables(", "    private func observeScreenUnlock(",
               "    private func syncAutomaticBuiltInDisplay(", "    private func disableBuiltInDisplayIfReady(",
+              "    private static func isPhysicalExternalDisplay(",
               "    private func cancelWakeDisableChecks(",
               "    private func checkWakeDisable(", "    private func scheduleWakeDisableCheck(",
               "    private func screensChanged("]).replace(
