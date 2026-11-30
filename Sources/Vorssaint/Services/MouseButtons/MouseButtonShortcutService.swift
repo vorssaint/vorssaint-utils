@@ -68,6 +68,9 @@ final class MouseButtonShortcutService: ObservableObject {
     /// True between a consumed gesture-button press and its release, so the
     /// release never reaches the app as half a key.
     private var gestureKeyHeld = false
+    /// A press this tap consumed is still held, so its release is owed to the
+    /// same tap: a button's Up, or the gesture button's Tab key-up.
+    private var hasPendingRelease: Bool { !consumedButtons.isEmpty || gestureKeyHeld }
     private var sideWheelGesture = MouseButtonShortcutSupport.SideWheelGestureGate()
     /// Smooth Scroll checks the exception before passing this exact event to
     /// the session tap. Matching its timestamp avoids doing that lookup twice.
@@ -198,7 +201,7 @@ final class MouseButtonShortcutService: ObservableObject {
 
     private func start() {
         if tap != nil, tapEventMask != wantedEventMask {
-            if !consumedButtons.isEmpty {
+            if hasPendingRelease {
                 Self.hasActiveSideWheelInterest = false
                 MouseAppExceptions.shared.setSourceTracking(false, for: .buttonShortcuts)
                 isDraining = true
@@ -275,8 +278,9 @@ final class MouseButtonShortcutService: ObservableObject {
         // With a claimed button still physically held, the tap stays alive
         // in drain mode until the release arrives (handle() finishes the
         // teardown), instead of dying between the halves. This also covers
-        // ending a capture right after the first press.
-        if !consumedButtons.isEmpty, tap != nil {
+        // ending a capture right after the first press, the gesture button's
+        // included: its Tab key-up must not reach the shortcut recorder.
+        if hasPendingRelease, tap != nil {
             isDraining = true
             isRunning = false
             return
@@ -438,20 +442,24 @@ final class MouseButtonShortcutService: ObservableObject {
         }
         if type == .otherMouseUp {
             consumedButtons.remove(button)
-            // The drain existed only for this release; finishing outside the
-            // callback keeps the mach port teardown off the tap's own stack.
-            if isDraining, consumedButtons.isEmpty {
-                let shouldRestart = restartAfterDrain
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.isDraining, self.consumedButtons.isEmpty else { return }
-                    self.tearDownTap()
-                    if shouldRestart {
-                        self.syncWithPreferences()
-                    }
-                }
-            }
+            finishDrainIfReleased()
         }
         return nil
+    }
+
+    /// The drain existed only for the owed releases; once the last one has
+    /// arrived, finishing outside the callback keeps the mach port teardown
+    /// off the tap's own stack.
+    private func finishDrainIfReleased() {
+        guard isDraining, !hasPendingRelease else { return }
+        let shouldRestart = restartAfterDrain
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isDraining, !self.hasPendingRelease else { return }
+            self.tearDownTap()
+            if shouldRestart {
+                self.syncWithPreferences()
+            }
+        }
     }
 
     // MARK: - Spaces and Mission Control drag
@@ -535,28 +543,34 @@ final class MouseButtonShortcutService: ObservableObject {
     /// The gesture button arrives as a key chord, so it follows the button
     /// path in key clothing: the press is the shortcut's alone, and the
     /// release that closes it stays with it. Autorepeat from a held button
-    /// fires nothing more. The release is not part of the drain: a tap torn
-    /// down mid-press leaks one Tab key-up, which no app reads as anything.
+    /// fires nothing more. A held press keeps the tap draining like a
+    /// consumed button, so the Tab key-up never reaches the app on its own.
     private func handleGestureKey(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let isGestureKey = keyCode == MouseButtonShortcutSupport.gestureButtonKeyCode
         if type == .keyUp {
-            guard gestureKeyHeld, keyCode == MouseButtonShortcutSupport.gestureButtonKeyCode else {
+            guard gestureKeyHeld, isGestureKey else {
                 return Unmanaged.passUnretained(event)
             }
             gestureKeyHeld = false
+            finishDrainIfReleased()
+            return nil
+        }
+        // Checked before the drain: a held button still autorepeats while
+        // the tap only waits for its release.
+        if gestureKeyHeld, isGestureKey, event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
             return nil
         }
         guard !isDraining,
               let input = MouseButtonShortcutSupport.gestureButtonInput(keyCode: keyCode, flags: event.flags)
         else { return Unmanaged.passUnretained(event) }
         if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
-            return gestureKeyHeld ? nil : Unmanaged.passUnretained(event)
+            return Unmanaged.passUnretained(event)
         }
         if isCapturing {
             gestureKeyHeld = true
-            // Report after the tap callback returns: unlike a button, no
-            // consumed press keeps the tap draining, so Settings ending the
-            // capture would otherwise tear it down on its own stack.
+            // Report after the tap callback returns, like the side wheel, so
+            // Settings reacts to the press outside the tap's own stack.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.isCapturing else { return }
                 self.lastInputSeen = input
