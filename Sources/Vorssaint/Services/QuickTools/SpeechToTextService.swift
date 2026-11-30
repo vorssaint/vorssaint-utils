@@ -9,31 +9,28 @@ import Speech
 
 private struct TargetDestination {
     let pid: pid_t
-    let element: AXUIElement?
+    let element: AXUIElement
 
     static func capture() -> TargetDestination? {
+        guard AXIsProcessTrusted() else { return nil }
         guard let frontApp = NSWorkspace.shared.frontmostApplication else { return nil }
         let pid = frontApp.processIdentifier
-        var element: AXUIElement?
-        if AXIsProcessTrusted() {
-            let app = AXUIElementCreateApplication(pid)
-            AXUIElementSetMessagingTimeout(app, 0.2)
-            var focused: CFTypeRef?
-            if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
-                element = (focused as! AXUIElement)
-            }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else {
+            return nil
         }
-        return TargetDestination(pid: pid, element: element)
+        return TargetDestination(pid: pid, element: (focused as! AXUIElement))
     }
 
     func isValidNow() -> Bool {
+        guard AXIsProcessTrusted() else { return false }
         guard let front = NSWorkspace.shared.frontmostApplication,
               front.processIdentifier == pid else {
             return false
         }
-        guard let element else { return true }
-        guard AXIsProcessTrusted() else { return true }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.2)
         var current: CFTypeRef?
