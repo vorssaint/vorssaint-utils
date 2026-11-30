@@ -500,7 +500,7 @@ struct NotchSettings: View {
             if permissions.calendarAccess == .fullAccess {
                 Label(l10n.s.permissionGranted, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else {
-                Button(calendar.allow, action: permissions.requestCalendar).disabled(permissions.requestingCalendar)
+                Button(calendar.allow) { permissions.requestCalendar() }.disabled(permissions.requestingCalendar)
                 Button(calendar.settings, action: permissions.openCalendarSettings)
             }
             Divider()
@@ -532,7 +532,7 @@ struct NotchSettings: View {
             if permissions.camera == .granted {
                 Label(l10n.s.permissionGranted, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else {
-                Button(l10n.s.permissionRequest, action: permissions.requestCamera)
+                Button(l10n.s.permissionRequest) { permissions.requestCamera() }
                 Button(l10n.s.permissionOpenSettings, action: permissions.openCameraSettings)
             }
         case .files:
