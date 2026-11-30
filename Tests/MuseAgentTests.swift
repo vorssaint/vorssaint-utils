@@ -45,7 +45,7 @@ enum MuseAgentTests {
 
     private static func parsing(_ suite: TestSuite) {
         let reader = AgentProvider.muse.reader
-        let now = Date(timeIntervalSince1970: 0)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
         var state = AgentLogState()
         _ = reader.parse(metadata(at: 1_792_119_965_848_659), state: &state, now: now)
         suite.expect(state.session == session && state.project == "app" && state.model == "muse-wonder-full-1.0",
@@ -152,7 +152,9 @@ enum MuseAgentTests {
         let start = #"{"kind":"run","run_id":"r","event":{"kind":"started","prompt":"work"}}"#
         let end = #"{"kind":"run","run_id":"r","event":{"kind":"terminal","terminal":"completed","turn_duration_ms":1000}}"#
         let review = #"{"kind":"approval","run_id":"r","event":{"kind":"automated_review_completed","usage":{"input_tokens":8,"output_tokens":1}}}"#
-        let missing: [String?] = [nil, "null", #""1792120049000000""#, "true", "0", "-5"]
+        // Nanoseconds, and a time a day ahead of the clock, are not times Muse wrote.
+        let missing: [String?] = [nil, "null", #""1792120049000000""#, "true", "0", "-5",
+                                  "1800000000000000000", "1800086400000000"]
 
         var state = AgentLogState()
         _ = reader.parse(stamped(nil, #"{"kind":"metadata","record":{"workspace_root":"/Users/me/code/app","model_id":"muse-wonder-full-1.0"}}"#),
@@ -202,6 +204,23 @@ enum MuseAgentTests {
         suite.expect(reader.parse(terminal("failed", at: 12_000_000, "failed", duration: 1_000), state: &state, now: now)
                         == [.turnEnded(Date(timeIntervalSince1970: 12), completed: false, duration: 1)],
                      "a failed Muse run ends its turn without counting as finished")
+
+        // A run that never wrote its end leaves its turn open. The next run
+        // starts a turn of its own instead of adding to that one.
+        var runs = AgentLogState()
+        func run(_ id: String, _ event: String, at seconds: Int) -> Data {
+            record(id + event, at: seconds * 1_000_000,
+                   #"{"kind":"run","run_id":"\#(id)","event":{"kind":"\#(event)","terminal":"completed","turn_duration_ms":1000}}"#)
+        }
+        _ = reader.parse(run("a", "started", at: 20), state: &runs, now: now)
+        suite.expect(reader.parse(run("b", "started", at: 30), state: &runs, now: now).first
+                        == .turnBegan(Date(timeIntervalSince1970: 30)),
+                     "a Muse run that starts while another is open begins its own turn")
+        suite.expect(reader.parse(run("a", "terminal", at: 31), state: &runs, now: now).isEmpty && runs.turnOpen,
+                     "the end of an earlier Muse run leaves the run that is working open")
+        suite.expect(reader.parse(run("b", "terminal", at: 32), state: &runs, now: now)
+                        == [.turnEnded(Date(timeIntervalSince1970: 32), completed: true, duration: 1)] && !runs.turnOpen,
+                     "the working Muse run's own end closes its turn")
     }
 
     private static func privacy(_ suite: TestSuite) {

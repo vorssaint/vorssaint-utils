@@ -66,6 +66,13 @@ enum AgentUsageArchiveTests {
         }
         suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(sourced, build: build), build: build) == sourced,
                      "limits keep their source and preserve the estimate separately from the expiry deadline")
+        let muse = AgentLogCursor(path: folder.appending(path: "2026/10/15/s/session.jsonl").path, provider: .muse)
+        muse.state.turnOpen = true
+        muse.state.museRunID = "run-1"
+        let withMuse = AgentUsageArchive.Contents(providers: [.codex, .muse], store: first.saved,
+                                                  cursors: [cursor.saved, muse.saved])
+        suite.expect(AgentUsageArchive.decode(AgentUsageArchive.encode(withMuse, build: build), build: build) == withMuse,
+                     "a Muse log keeps the run whose turn is open across a relaunch")
         suite.expect(!first.saved.records.isEmpty && !first.saved.limits.isEmpty && first.saved.codexPlan != nil
                         && !first.saved.turns.isEmpty && cursor.state.serviceTier == .fast && !cursor.state.model.isEmpty,
                      "the fixture saves records, limits, a plan, an open turn and parser context")
@@ -355,7 +362,7 @@ enum AgentUsageArchiveTests {
              ["session", "project", "model", "turnOpen", "sawUsageRecords", "lastTotal", "serviceTier",
               "codexSubagent", "codexHeaderRead", "codexRoot", "codexTotalsSession",
               "copilotTotals", "copilotRequests", "copilotRequestModels", "copilotReportedRequests",
-              "copilotTurnID", "copilotFinalResponse", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
+              "copilotTurnID", "copilotFinalResponse", "museRunID", "cursorPromptCount", "cursorPromptTimestamp", "cursorLastActivity",
               "cursorUnmeteredMinutes", "cursorUnmeteredModelMinutes", "cursorUndatedResponseThrough",
               "cursorUnmeteredResponses", "cursorEarliestUnmeteredResponse",
               "parentSession", "openCodeSessions", "runningCommands"])

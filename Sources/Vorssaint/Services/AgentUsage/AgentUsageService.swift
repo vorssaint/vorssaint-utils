@@ -562,7 +562,13 @@ final class AgentUsageService: ObservableObject {
         let cursor = cursors[path] ?? AgentLogCursor(path: path, provider: provider)
         cursors[path] = cursor
         // A Muse subagent's log seldom names its folder; it works in its
-        // session's, which discovery reads first.
+        // session's. Discovery reads the session first, and a subagent that
+        // turns up before it, as two new logs in one batch can, reads it now.
+        var parentChanged = false
+        if provider == .muse, let parent = cursor.parent, cursors[parent] == nil,
+           FileManager.default.fileExists(atPath: parent) {
+            parentChanged = read(parent, provider: .muse)
+        }
         let inherited = provider == .muse ? cursor.parent.flatMap { cursors[$0]?.state.project } ?? "" : ""
         let now = Date()
         var changed = false
@@ -588,7 +594,7 @@ final class AgentUsageService: ObservableObject {
             AgentLogReader.readAppended(cursor, since: now.addingTimeInterval(-Self.horizon),
                                         shouldContinue: { !cancellation.isCancelled }, line: consume)
         }
-        return changed
+        return changed || parentChanged
     }
 
     private func watch(_ roots: [AgentLogRoot]) {
