@@ -555,6 +555,42 @@ enum FeatureCatalogTests {
                 && MouseAccelerationSupport.speedTarget(original: tracking, speed: 200).rawValue == 193_054
                 && MouseAccelerationSupport.speedTarget(original: tracking, speed: 100) == tracking,
                "speed scales the mouse's own tracking value, and 100% writes it back unchanged")
+        // Switching a shared-property mouse from speed to acceleration: the
+        // speed original must be back on the mouse before acceleration saves
+        // the property's current value as its own original.
+        func handoff(restores: Bool, forgets: Bool) -> (released: Bool, forgot: Bool, accelerationOriginal: Int64?) {
+            var property: Int64 = MouseAccelerationSupport.speedTarget(original: tracking, speed: 50).rawValue
+            var forgot = false
+            let released = MouseAccelerationSupport.releaseOutgoing(
+                [.speed],
+                saved: { $0 == .speed ? mouseSpeedRecovery : nil },
+                restore: { entry in
+                    guard restores else { return false }
+                    property = entry.original.rawValue
+                    return true
+                },
+                forget: { _ in forgot = forgets; return forgets })
+            return (released, forgot, released ? property : nil)
+        }
+        let failedRestore = handoff(restores: false, forgets: true)
+        suite.expect(!failedRestore.released && !failedRestore.forgot && failedRestore.accelerationOriginal == nil,
+               "a failed restore while switching from speed to acceleration stops the handoff and keeps the speed entry")
+        let failedJournal = handoff(restores: true, forgets: false)
+        suite.expect(!failedJournal.released && failedJournal.accelerationOriginal == nil,
+               "a failed journal update while switching from speed to acceleration stops the handoff")
+        let clean = handoff(restores: true, forgets: true)
+        suite.expect(clean.released && clean.forgot && clean.accelerationOriginal == tracking.rawValue,
+               "a clean handoff lets acceleration save the mouse's own tracking value, not the scaled one")
+        suite.expect(MouseAccelerationSupport.releaseOutgoing([.speed], saved: { _ in nil },
+                                                              restore: { _ in false }, forget: { _ in false }),
+               "a setting with nothing saved has nothing to put back and does not block the mouse")
+        let serviceSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/MouseAcceleration/MouseAccelerationService.swift",
+            encoding: .utf8)) ?? ""
+        let gate = serviceSource.range(of: "guard released else { continue }")
+        let incoming = serviceSource.range(of: "for (slot, isWanted) in wanted where isWanted")
+        suite.expect(gate != nil && incoming != nil && gate!.lowerBound < incoming!.lowerBound,
+               "the service applies incoming settings only after the outgoing ones were released")
         suite.expect(MouseAccelerationSupport.sanitizedSpeed(0) == MouseAccelerationSupport.defaultSpeed
                 && MouseAccelerationSupport.sanitizedSpeed(5) == MouseAccelerationSupport.speedRange.lowerBound
                 && MouseAccelerationSupport.sanitizedSpeed(1000) == MouseAccelerationSupport.speedRange.upperBound,

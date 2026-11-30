@@ -142,6 +142,20 @@ enum MouseAccelerationSupport {
         key == linearScalingKey || key == pointerAccelerationKey || key == mouseAccelerationKey
     }
 
+    /// Puts back each outgoing setting that has a saved original, then drops
+    /// it from the journal. False as soon as either step fails, so the mouse
+    /// takes on no incoming setting while it may still hold an outgoing value.
+    static func releaseOutgoing(_ slots: [MouseAccelerationSlot],
+                                saved: (MouseAccelerationSlot) -> MouseAccelerationRecoveryEntry?,
+                                restore: (MouseAccelerationRecoveryEntry) -> Bool,
+                                forget: (MouseAccelerationSlot) -> Bool) -> Bool {
+        for slot in slots {
+            guard let entry = saved(slot) else { continue }
+            guard restore(entry), forget(slot) else { return false }
+        }
+        return true
+    }
+
     /// Clamps the stored percentage (0 or garbage falls back to unchanged).
     static func sanitizedSpeed(_ value: Int) -> Int {
         guard value != 0 else { return defaultSpeed }

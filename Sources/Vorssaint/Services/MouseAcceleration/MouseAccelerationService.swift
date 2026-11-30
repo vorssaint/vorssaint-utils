@@ -115,12 +115,17 @@ final class MouseAccelerationService {
                                                            (.speed, speedApplies)]
             // Put back what is no longer wanted first, so a setting captured
             // next always saves the mouse's own value, never the other's.
-            for (slot, isWanted) in wanted where !isWanted {
-                if let saved = journal.entry(registryID: id, identity: identity, slot: slot),
-                   MouseAccelerationRecovery.restore(saved, on: service) {
-                    _ = MouseAccelerationRecovery.remove(registryID: id, slot: slot, from: &journal)
-                }
-            }
+            let released = MouseAccelerationSupport.releaseOutgoing(
+                wanted.filter { !$0.1 }.map(\.0),
+                saved: { journal.entry(registryID: id, identity: identity, slot: $0) },
+                restore: { MouseAccelerationRecovery.restore($0, on: service) },
+                forget: { MouseAccelerationRecovery.remove(registryID: id, slot: $0, from: &journal) })
+            // A mouse still holding an outgoing value takes on nothing new
+            // this pass: where both settings share one property, the incoming
+            // one would save the scaled value as its original. The outgoing
+            // entry stays in the journal, so quitting still restores it, and
+            // the next pass tries the handoff again.
+            guard released else { continue }
             for (slot, isWanted) in wanted where isWanted {
                 guard apply(slot, to: service, id: id, identity: identity, journal: &journal) else {
                     pauseAndRestore()
