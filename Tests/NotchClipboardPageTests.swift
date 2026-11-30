@@ -145,9 +145,7 @@ enum NotchClipboardPageTests {
                      && keys.activated.isEmpty,
                      "Return while an input method composes in the clipboard search stays the input method's")
         suite.expect(keys.handleKey(key(125, "\u{F701}"), composing: false, editing: true)
-                     && keys.highlightedID == first.id && keys.keysMoved
-                     && keys.handleKey(key(125, "\u{F701}"), composing: false, editing: true)
-                     && keys.highlightedID == second.id
+                     && keys.highlightedID == second.id && keys.keysMoved
                      && keys.handleKey(key(36, "\r"), composing: false, editing: true)
                      && keys.activated == [second.id],
                      "Down and Return in the focused clipboard search move to and paste the next entry")
@@ -352,11 +350,15 @@ enum NotchClipboardPageTests {
         for modifiers: NSEvent.ModifierFlags in [[], .command, .shift, [.command, .shift]] {
             for code: UInt16 in [125, 126] {
                 let first = page()
-                first.highlightedID = c.id // Resting highlights are not explicit keyboard focus.
-                suite.expect(first.handleKey(arrow(code, modifiers), composing: false, editing: true)
-                             && first.highlightedID == a.id && first.keysMoved
-                             && first.selectedIDs == (modifiers.contains(.shift) ? Set([a.id]) : Set<UUID>()),
-                             "the first arrow reveals the first entry and both selection chords include that anchor")
+                first.entries[0].isPinned = true
+                first.entries[1].isPinned = true
+                first.appeared()
+                let destination = code == 125 ? d.id : b.id
+                suite.expect(first.highlightedID == c.id
+                             && first.handleKey(arrow(code, modifiers), composing: false, editing: true)
+                             && first.highlightedID == destination && first.keysMoved
+                             && first.selectedIDs == (modifiers.contains(.shift) ? Set([c.id, destination]) : []),
+                             "the first arrow moves from the resting highlight below pinned entries")
             }
         }
 
@@ -487,7 +489,7 @@ enum NotchClipboardPageTests {
                      "queries retain hidden history selections and restore a visible resting focus")
         suite.expect(!lifecycle.handleKey(arrow(), composing: false, editing: true),
                      "nonempty search keeps Shift arrows until list navigation begins")
-        _ = lifecycle.handleKey(arrow(125, []), composing: false, editing: true)
+        _ = lifecycle.handleKey(arrow(126, []), composing: false, editing: true)
         suite.expect(lifecycle.highlightedID == d.id
                      && lifecycle.handleKey(arrow(), composing: false, editing: true)
                      && lifecycle.selectedIDs == [b.id, c.id, d.id, e.id],
@@ -534,7 +536,6 @@ enum NotchClipboardPageTests {
 
         for enter: UInt16 in [36, 76] {
             let batch = page()
-            _ = batch.handleKey(arrow(), composing: false, editing: true)
             _ = batch.handleKey(arrow(), composing: false, editing: true)
             _ = batch.handleKey(arrow(125, .command), composing: false, editing: true)
             suite.expect(batch.handleKey(arrow(enter, []), composing: false, editing: true)
@@ -587,10 +588,7 @@ enum NotchClipboardPageTests {
 
     @MainActor final class BatchTarget {
         var isTerminated = false
-    }
-
-    @MainActor final class BatchPermissions {
-        var accessibility = true
+        var bundleIdentifier: String?
     }
 
     @MainActor final class BatchService {
@@ -628,8 +626,10 @@ enum NotchClipboardPageTests {
             if deferWrite { writeCompletion = completion } else { completion(writeSucceeds) }
         }
 
-        func pasteIntoPreviousApp(_ target: BatchTarget?) {
-            if let target { pastedTargets.append(target) }
+        func AXIsProcessTrusted() -> Bool { accessibilityTrusted }
+
+        func pasteIntoPreviousApp(_ target: BatchTarget, promptForAccessibility: Bool) {
+            pastedTargets.append(target)
         }
 
         func finishWrite(_ success: Bool) {
@@ -655,30 +655,28 @@ enum NotchClipboardPageTests {
 
         let snapshot = page()
         let originalTarget = snapshot.history.batchPasteTarget
+        snapshot.history.deferWrite = true
         snapshot.service.onCollapse = { [weak snapshot] in
             snapshot?.disappeared()
             snapshot?.history.batchPasteTarget = nil
             snapshot?.history.entries = []
         }
         snapshot.activateSelection()
+        snapshot.activateSelection()
+        suite.expect(snapshot.service.collapseCount == 0 && snapshot.selectedIDs == [a.id, c.id]
+                     && snapshot.history.writtenBatches == [[a.id, c.id]],
+                     "a pending clipboard write keeps its selection and ignores repeated activation")
+        snapshot.history.finishWrite(true)
         suite.expect(snapshot.service.collapseCount == 1 && snapshot.selectedIDs.isEmpty
                      && snapshot.history.batchPasteTarget == nil && snapshot.history.entries.isEmpty,
-                     "clipboard collapse immediately cleans page selection and the live paste target")
+                     "clipboard collapse after a successful write clears selection and the live paste target")
         suite.expect(snapshot.history.writtenBatches == [[a.id, c.id]]
                      && snapshot.history.pastedTargets.count == 1
                      && snapshot.history.pastedTargets.first === originalTarget,
                      "real clipboard activation keeps the history-ordered batch and original target captured before collapse")
 
-        let copy = page()
-        copy.permissions.accessibility = false
-        copy.history.batchPasteTarget = nil
-        copy.activateSelection()
-        suite.expect(copy.service.collapseCount == 0 && copy.history.writtenBatches == [[a.id, c.id]]
-                     && copy.history.pastedTargets.isEmpty && copy.copiedID == a.id,
-                     "clipboard activation without permission copies the entire batch and confirms it without collapse")
-
         let failed = page()
-        failed.permissions.accessibility = false
+        failed.history.accessibilityTrusted = false
         failed.history.writeSucceeds = false
         failed.activateSelection()
         suite.expect(failed.history.writtenBatches == [[a.id, c.id]] && failed.history.pastedTargets.isEmpty
@@ -688,8 +686,9 @@ enum NotchClipboardPageTests {
         failedPaste.history.writeSucceeds = false
         failedPaste.activateSelection()
         suite.expect(failedPaste.history.writtenBatches == [[a.id, c.id]]
-                     && failedPaste.history.pastedTargets.isEmpty && failedPaste.copiedID == nil,
-                     "a failed clipboard batch write cannot paste old clipboard contents")
+                     && failedPaste.history.pastedTargets.isEmpty && failedPaste.copiedID == nil
+                     && failedPaste.service.collapseCount == 0 && failedPaste.selectedIDs == [a.id, c.id],
+                     "a failed clipboard batch write leaves the selection available for retry")
 
         let empty = page()
         empty.history.entries = []
@@ -712,6 +711,12 @@ enum NotchClipboardPageTests {
                      && missing.service.collapseCount == 0 && missing.copiedID == a.id
                      && missing.history.beepCount == 0,
                      "a missing clipboard target keeps the batch copy and confirms without collapsing, beeping or pasting")
+        let remote = page()
+        remote.history.batchPasteTarget?.bundleIdentifier = "com.microsoft.rdc.macos"
+        remote.activateSelection()
+        suite.expect(remote.history.writtenBatches == [[a.id, c.id]] && remote.history.pastedTargets.isEmpty
+                     && remote.service.collapseCount == 0 && remote.copiedID == a.id,
+                     "a remote desktop target keeps the batch copy visible without synthetic paste")
 
         let exitsDuringWrite = page()
         let departing = exitsDuringWrite.history.batchPasteTarget
@@ -720,16 +725,40 @@ enum NotchClipboardPageTests {
         departing?.isTerminated = true
         exitsDuringWrite.history.finishWrite(true)
         suite.expect(exitsDuringWrite.history.writtenBatches == [[a.id, c.id]]
-                     && exitsDuringWrite.history.pastedTargets.isEmpty && exitsDuringWrite.copiedID == nil
-                     && exitsDuringWrite.service.collapseCount == 1 && exitsDuringWrite.history.beepCount == 1,
-                     "a target that exits during a clipboard write keeps the copy, beeps, and never receives a paste")
+                     && exitsDuringWrite.history.pastedTargets.isEmpty && exitsDuringWrite.copiedID == a.id
+                     && exitsDuringWrite.service.collapseCount == 0 && exitsDuringWrite.history.beepCount == 1,
+                     "a target that exits during a clipboard write leaves the copy confirmation visible")
 
         let revoked = page()
         revoked.history.accessibilityTrusted = false
         revoked.activateSelection()
         suite.expect(revoked.history.writtenBatches == [[a.id, c.id]]
-                     && revoked.history.pastedTargets.isEmpty && revoked.history.beepCount == 0,
-                     "a revoked accessibility grant preserves the clipboard copy without pasting")
+                     && revoked.history.pastedTargets.isEmpty && revoked.history.beepCount == 0
+                     && revoked.service.collapseCount == 0 && revoked.selectedIDs == [a.id, c.id]
+                     && revoked.copiedID == a.id,
+                     "untrusted accessibility cannot close the page or suppress the copy confirmation")
+
+        let revokedDuringWrite = page()
+        revokedDuringWrite.history.deferWrite = true
+        revokedDuringWrite.activateSelection()
+        revokedDuringWrite.history.accessibilityTrusted = false
+        revokedDuringWrite.history.finishWrite(true)
+        suite.expect(revokedDuringWrite.history.writtenBatches == [[a.id, c.id]]
+                     && revokedDuringWrite.history.pastedTargets.isEmpty && revokedDuringWrite.history.beepCount == 0
+                     && revokedDuringWrite.service.collapseCount == 0 && revokedDuringWrite.selectedIDs == [a.id, c.id]
+                     && revokedDuringWrite.copiedID == a.id,
+                     "revoking accessibility during a write keeps the selection and confirms the copy")
+
+        let dismissedDuringWrite = page()
+        dismissedDuringWrite.history.deferWrite = true
+        dismissedDuringWrite.activateSelection()
+        dismissedDuringWrite.disappeared()
+        dismissedDuringWrite.appeared()
+        dismissedDuringWrite.history.finishWrite(true)
+        suite.expect(dismissedDuringWrite.history.writtenBatches == [[a.id, c.id]]
+                     && dismissedDuringWrite.history.pastedTargets.isEmpty
+                     && dismissedDuringWrite.service.collapseCount == 0 && dismissedDuringWrite.copiedID == nil,
+                     "an earlier batch cannot paste or close the clipboard page after it reopens")
 
         let revokedTerminated = page()
         revokedTerminated.history.batchPasteTarget?.isTerminated = true

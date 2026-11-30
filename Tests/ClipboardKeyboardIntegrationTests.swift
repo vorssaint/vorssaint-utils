@@ -256,7 +256,7 @@ enum ClipboardKeyboardIntegrationTests {
         suite.expect(host.batchEntries(selectedIDs: host.quickBatchEntryIDs).map(\.text) == ["A", "B", "C", "D"],
                      "search ranking never changes historical batch order")
         let target = Host.App()
-        host.activateBatch(snapshot, paste: true, target: target) { _ in }
+        host.activateBatch(snapshot, target: target) { _, canPaste in canPaste }
         host.entries = []
         host.quickBatchEntryIDs = []
         suite.expect(host.copiedBatches == [snapshot.map(\.id)] && host.events.isEmpty,
@@ -270,7 +270,11 @@ enum ClipboardKeyboardIntegrationTests {
 
         let failed = Host()
         var result: Bool?
-        failed.activateBatch(snapshot, paste: true, target: target) { result = $0 }
+        func recordCopy(_ copied: Bool, _ canPaste: Bool) -> Bool {
+            result = copied
+            return canPaste
+        }
+        failed.activateBatch(snapshot, target: target, finishCopy: recordCopy)
         failed.pendingCopy?(false)
         suite.expect(result == false && failed.events == ["beep"] && failed.pending == nil,
                      "failed batch writes never activate or paste stale clipboard data")
@@ -278,7 +282,7 @@ enum ClipboardKeyboardIntegrationTests {
         let exitsDuringWrite = Host()
         let departingTarget = Host.App()
         result = nil
-        exitsDuringWrite.activateBatch(snapshot, paste: true, target: departingTarget) { result = $0 }
+        exitsDuringWrite.activateBatch(snapshot, target: departingTarget, finishCopy: recordCopy)
         departingTarget.isTerminated = true
         exitsDuringWrite.pendingCopy?(true)
         suite.expect(result == true && exitsDuringWrite.copiedBatches == [snapshot.map(\.id)]
@@ -286,29 +290,31 @@ enum ClipboardKeyboardIntegrationTests {
                      "a target exiting while batch content is written keeps the copy, beeps, and never pastes")
 
         let otherInstance = Host.App(processIdentifier: 456)
-        for (reason, before, after, terminated) in [
-            ("activation fails", otherInstance, otherInstance, false),
-            ("focus switches to another instance of the same app", target, otherInstance, false),
-            ("the target exits after activation", target, target, true),
+        for (reason, before, after, terminated, trusted, expectedEvents) in [
+            ("activation fails", otherInstance, otherInstance, false, true, ["activate", "beep"]),
+            ("focus switches to another instance of the same app", target, otherInstance, false, true, ["activate", "beep"]),
+            ("the target exits after activation", target, target, true, true, ["activate", "beep"]),
+            ("accessibility is revoked after activation", target, target, false, false, ["activate"]),
         ] {
             let delayed = Host()
             result = nil
             target.isTerminated = false
             delayed.frontmostApplication = before
-            delayed.activateBatch(snapshot, paste: true, target: target) { result = $0 }
+            delayed.activateBatch(snapshot, target: target, finishCopy: recordCopy)
             delayed.pendingCopy?(true)
             delayed.frontmostApplication = after
             target.isTerminated = terminated
+            delayed.trusted = trusted
             delayed.pending?()
             suite.expect(result == true && delayed.copiedBatches == [snapshot.map(\.id)]
-                         && delayed.events == ["activate", "beep"],
+                         && delayed.events == expectedEvents,
                          "batch paste keeps the copy and skips the shortcut when \(reason)")
         }
         target.isTerminated = false
 
         let revoked = Host()
         result = nil
-        revoked.activateBatch(snapshot, paste: true, target: target) { result = $0 }
+        revoked.activateBatch(snapshot, target: target, finishCopy: recordCopy)
         revoked.trusted = false
         revoked.pendingCopy?(true)
         suite.expect(result == true && revoked.events.isEmpty && revoked.pending == nil,
@@ -319,7 +325,7 @@ enum ClipboardKeyboardIntegrationTests {
         quitBeforeRevoked.isTerminated = true
         result = nil
         revokedTerminated.trusted = false
-        revokedTerminated.activateBatch(snapshot, paste: true, target: quitBeforeRevoked) { result = $0 }
+        revokedTerminated.activateBatch(snapshot, target: quitBeforeRevoked, finishCopy: recordCopy)
         revokedTerminated.pendingCopy?(true)
         suite.expect(result == true && revokedTerminated.copiedBatches == [snapshot.map(\.id)]
                      && revokedTerminated.events.isEmpty && revokedTerminated.pending == nil,
@@ -327,14 +333,16 @@ enum ClipboardKeyboardIntegrationTests {
 
         let copyOnly = Host()
         result = nil
-        copyOnly.activateBatch(snapshot, paste: false, target: nil) { result = $0 }
+        copyOnly.trusted = false
+        copyOnly.activateBatch(snapshot, target: target, finishCopy: recordCopy)
+        copyOnly.trusted = true
         copyOnly.pendingCopy?(true)
         suite.expect(result == true && copyOnly.events.isEmpty && copyOnly.pending == nil,
-                     "permission fallback copies a complete batch without activating another app")
+                     "granting access after a copy begins does not turn it into a paste")
 
         let missing = Host()
         result = nil
-        missing.activateBatch(snapshot, paste: true, target: nil) { result = $0 }
+        missing.activateBatch(snapshot, target: nil, finishCopy: recordCopy)
         missing.pendingCopy?(true)
         suite.expect(result == true && missing.copiedBatches == [snapshot.map(\.id)]
                      && missing.events.isEmpty && missing.pending == nil,
@@ -343,7 +351,7 @@ enum ClipboardKeyboardIntegrationTests {
         let exited = Host()
         target.isTerminated = true
         result = nil
-        exited.activateBatch(snapshot, paste: true, target: target) { result = $0 }
+        exited.activateBatch(snapshot, target: target, finishCopy: recordCopy)
         exited.pendingCopy?(true)
         suite.expect(result == true && exited.copiedBatches == [snapshot.map(\.id)]
                      && exited.events == ["beep"] && exited.pending == nil,
@@ -351,7 +359,7 @@ enum ClipboardKeyboardIntegrationTests {
 
         let empty = Host()
         result = nil
-        empty.activateBatch([], paste: true, target: target) { result = $0 }
+        empty.activateBatch([], target: target, finishCopy: recordCopy)
         suite.expect(result == false && empty.copiedBatches.isEmpty
                      && empty.events == ["beep"] && empty.pending == nil,
                      "empty results never fall back to an unrelated history entry")

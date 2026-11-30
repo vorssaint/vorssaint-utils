@@ -924,11 +924,12 @@ def main():
           + "extension ClipboardFeatureTests.QuickPasteHost {\n"
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)
+              .replace("AXIsProcessTrusted()", "self.AXIsProcessTrusted()")
           + "}\n")
     write("ClipboardKeyboardIntegration.swift", "import AppKit\nimport Carbon\nimport Foundation\n"
           + "extension ClipboardKeyboardIntegrationTests.Host {\n"
           + "".join(declaration(clipboard, prefix).replace("private func", "func", 1)
-                    .replace("if AXIsProcessTrusted()", "if self?.AXIsProcessTrusted() == true") for prefix in [
+                    .replace("AXIsProcessTrusted()", "self.AXIsProcessTrusted()") for prefix in [
               "    private func pasteIntoPreviousApp(", "    func navigateQuickSelection(",
               "    func batchEntries(", "    func activateBatch(",
               "    private func installKeyMonitor(", "    func quickNavigationAction("])
@@ -2182,7 +2183,7 @@ def main():
           + "var dwell: (id: UUID, task: Task<Void, Never>)?\nvar closing: (id: UUID, task: Task<Void, Never>)?\n"
           + "var entries: [ClipboardHistoryEntry] = []\nvar highlightedID: UUID?\nvar keysMoved = false\n"
           + "var selectedIDs: Set<UUID> = []\nvar keyboardSelection = ClipboardKeyboardSelection()\n"
-          + "let history = BatchHistory()\nlet permissions = BatchPermissions()\nlet service = BatchService()\nvar copiedID: UUID?\n"
+          + "let history = BatchHistory()\nlet service = BatchService()\nvar copiedID: UUID?\nvar batchActivationID: UUID?\n"
           + "var query = \"\"\nvar searchOpen = false\nvar searching = false\nvar activated: [UUID] = []\n"
           + "func activate(_ entry: ClipboardHistoryEntry) { activated.append(entry.id) }\n"
           # The list the page scrolls, which only records where it was asked to go.
@@ -2203,7 +2204,6 @@ def main():
           + "extension NotchClipboardPageTests.BatchHistory {\n"
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", "    func batchEntries(")
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", "    func activateBatch(")
-              .replace("AXIsProcessTrusted()", "self?.accessibilityTrusted == true")
           + "}\n")
     media_workspace = "Sources/Vorssaint/UI/Media/MediaWorkspaceView.swift"
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"

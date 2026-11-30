@@ -673,33 +673,34 @@ final class ClipboardHistoryService: ObservableObject {
         entries.filter { selectedIDs.contains($0.id) }
     }
 
-    /// Callers capture the batch and target before dismissing their own surface.
-    /// This operation deliberately has no window or permission-prompt side effects.
-    func activateBatch(_ selectedEntries: [ClipboardHistoryEntry], paste: Bool,
-                       target: NSRunningApplication?, completion: @escaping (Bool) -> Void) {
+    /// The caller returns true to proceed with the paste after a successful copy.
+    func activateBatch(_ selectedEntries: [ClipboardHistoryEntry], target: NSRunningApplication?,
+                       finishCopy: @escaping (_ copied: Bool, _ canPaste: Bool) -> Bool) {
         guard !selectedEntries.isEmpty else {
             NSSound.beep()
-            completion(false)
+            _ = finishCopy(false, false)
             return
         }
+        let wasTrusted = AXIsProcessTrusted()
         copy(selectedEntries) { [weak self] copied in
             guard copied else {
                 NSSound.beep()
-                completion(false)
+                _ = finishCopy(false, false)
                 return
             }
-            if paste, let target {
-                // A revoked grant keeps the completed copy; the island never
-                // turns its copy fallback into an Accessibility prompt.
-                if AXIsProcessTrusted() {
-                    if target.isTerminated {
-                        NSSound.beep()
-                    } else {
-                        self?.pasteIntoPreviousApp(target)
-                    }
-                }
+            guard let self, wasTrusted, AXIsProcessTrusted(), let target else {
+                _ = finishCopy(true, false)
+                return
             }
-            completion(true)
+            if target.isTerminated {
+                NSSound.beep()
+                _ = finishCopy(true, false)
+                return
+            }
+            let canPaste = ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: target.bundleIdentifier)
+            if finishCopy(true, canPaste), canPaste {
+                self.pasteIntoPreviousApp(target, promptForAccessibility: false)
+            }
         }
     }
 
@@ -1460,7 +1461,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// says so the way Paste as Plain Text does (#186) instead of doing nothing.
     /// No target means the window opened over Vorssaint itself or an app
     /// without a Dock icon, where a pick is only a copy and stays silent.
-    private func pasteIntoPreviousApp(_ app: NSRunningApplication?) {
+    private func pasteIntoPreviousApp(_ app: NSRunningApplication?, promptForAccessibility: Bool = true) {
         guard let app else { return }
         guard !app.isTerminated else {
             NSSound.beep()
@@ -1469,6 +1470,7 @@ final class ClipboardHistoryService: ObservableObject {
         app.activate(options: [])
         guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
         guard AXIsProcessTrusted() else {
+            guard promptForAccessibility else { return }
             if promptedForAccessibility {
                 NSSound.beep()
             } else {
@@ -1478,6 +1480,7 @@ final class ClipboardHistoryService: ObservableObject {
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            guard AXIsProcessTrusted() else { return }
             guard !app.isTerminated,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
             else {
