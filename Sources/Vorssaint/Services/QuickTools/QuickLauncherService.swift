@@ -270,6 +270,14 @@ final class QuickLauncherService: ObservableObject {
         keyboardIndex = nil
     }
 
+    /// Opens a utility the way its tile does, for callers outside the grid.
+    @discardableResult
+    func openUtility(_ item: QuickLauncherItem) -> Bool {
+        guard item.feature.isAvailable else { return false }
+        activeUtility = item
+        return true
+    }
+
     func run(_ item: QuickLauncherItem) {
         guard !isEditing, item.feature.isAvailable else { return }
         switch item {
