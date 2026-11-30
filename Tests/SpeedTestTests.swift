@@ -10,8 +10,8 @@ enum SpeedTestTests {
             ("latency-non-http", ["latency"]),
             ("download-404", Array(repeating: "latency", count: 5) + ["download"]),
             ("download-after-data-503", Array(repeating: "latency", count: 5) + ["download", "download"]),
-            ("upload-503", Array(repeating: "latency", count: 5) + ["download", "upload"]),
-            ("success-204", Array(repeating: "latency", count: 5) + ["download", "upload"]),
+            ("upload-503", Array(repeating: "latency", count: 5) + ["download", "download", "upload"]),
+            ("success-204", Array(repeating: "latency", count: 5) + ["download", "download", "upload"]),
         ]
         for testCase in cases {
             let clock = SpeedTestClock()
@@ -27,9 +27,11 @@ enum SpeedTestTests {
             var firedDownloadTimeBox = false
             repeat {
                 RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+                // A second chunk starts only after the delegate has processed
+                // the first chunk, so its bytes are counted before the timer runs.
                 if !firedDownloadTimeBox,
                    testCase.name == "upload-503" || testCase.name == "success-204",
-                   SpeedTestProtocol.deliveredDownloadData(for: testCase.name) {
+                   SpeedTestProtocol.requests(for: testCase.name).suffix(2).elementsEqual(["download", "download"]) {
                     firedDownloadTimeBox = scheduler.runNext()
                 }
                 switch test.phase {
@@ -175,16 +177,11 @@ private final class SpeedTestTimeBoxScheduler {
 private final class SpeedTestProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var recordedRequests: [String: [String]] = [:]
-    private static var downloadsWithData: Set<String> = []
 
     static func requests(for scenario: String) -> [String] {
         lock.lock()
         defer { lock.unlock() }
         return recordedRequests[scenario] ?? []
-    }
-
-    static func deliveredDownloadData(for scenario: String) -> Bool {
-        lock.withLock { downloadsWithData.contains(scenario) }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -212,13 +209,12 @@ private final class SpeedTestProtocol: URLProtocol {
             : (phase == "download" ? 200 : 204)
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        if rejects || phase == "download" {
+        let firstDownload = phase == "download" && downloadCount == 1
+        if rejects || firstDownload {
             client?.urlProtocol(self, didLoad: Data(repeating: 42, count: 1_024))
-            if phase == "download" {
-                _ = Self.lock.withLock { Self.downloadsWithData.insert(scenario) }
-            }
         }
-        if rejects || phase != "download" || scenario == "download-after-data-503" {
+        // Keep the follow-up successful download open for the time box to cancel.
+        if rejects || phase != "download" || firstDownload {
             client?.urlProtocolDidFinishLoading(self)
         }
     }
