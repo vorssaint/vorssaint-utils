@@ -130,8 +130,14 @@ enum MonitorInputTests {
                 && MonitorInputSupport.result(readings: [nil, 0x11], target: 0x11) == .switched,
                "the switch counts as done as soon as a read shows the wanted input")
         suite.expect(MonitorInputSupport.result(readings: [0x0F, 0x0F, 0x0F, 0x0F], target: 0x11) == .notSwitched
-                && MonitorInputSupport.result(readings: [nil, 0x0F], target: 0x11) == .notSwitched,
-               "a monitor that keeps answering with the old input did not switch")
+                && MonitorInputSupport.result(readings: [nil, 0x0F, 0x0F], target: 0x11) == .notSwitched
+                && MonitorInputSupport.result(readings: [0x0F, nil, 0x0F, 0x0F], target: 0x11) == .notSwitched,
+               "a monitor that is still answering with the old input read after read did not switch")
+        suite.expect(MonitorInputSupport.result(readings: [0x0F, nil, nil, nil], target: 0x11) == .unknown
+                && MonitorInputSupport.result(readings: [0x0F, 0x0F, nil, nil], target: 0x11) == .unknown
+                && MonitorInputSupport.result(readings: [nil, nil, nil, 0x0F], target: 0x11) == .unknown
+                && MonitorInputSupport.result(readings: [nil, 0x0F], target: 0x11) == .unknown,
+               "a monitor that reported the old input early and then went quiet, as one busy changing input does, is not reported as failed: no repeat read confirmed the old input")
         suite.expect(MonitorInputSupport.result(readings: [nil, nil, nil, nil], target: 0x11) == .unknown
                 && MonitorInputSupport.result(readings: [], target: 0x11) == .unknown,
                "a monitor that never answers again is not reported as failed: nobody saw it refuse")
@@ -371,6 +377,15 @@ enum MonitorInputTests {
                    "a monitor that has left is not asked again: the confirmation ends before it reads")
         } else {
             suite.expect(false, "the confirmation checks that the monitor is still there before it reads")
+        }
+        if let branch = confirmStep.range(of: "MonitorInputSupport.result(readings: readings, target: value) == .notSwitched {"),
+           let closing = confirmStep.range(of: "\n            }\n", range: branch.upperBound..<confirmStep.endIndex) {
+            let refused = confirmStep[branch.upperBound..<closing.lowerBound]
+            suite.expect(refused.contains("monitorInputNotSwitched") && refused.contains("refreshMonitorInputs()")
+                    && confirmStep.components(separatedBy: "refreshMonitorInputs()").count == 2,
+                   "the warning and the picker's refresh both belong to a monitor that repeat reads showed still on the old input, and to nothing else")
+        } else {
+            suite.expect(false, "the confirmation warns and refreshes the picker only when the result is not switched")
         }
 
         suite.expect(method("private func monitorInputState(").contains("MonitorInputSupport.inputValue(fromReply: reported)")

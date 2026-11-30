@@ -163,12 +163,15 @@ enum MonitorInputSupport {
     }
 
     /// What the reads taken after a switch say about it. One read of the
-    /// wanted input settles it. A monitor that kept answering with something
-    /// else did not switch. One that never answered again has said nothing
-    /// either way, and a monitor busy changing input is not accused of failing.
+    /// wanted input settles it. A monitor still answering with something else
+    /// at the end, read after read, did not switch. One that answered early and
+    /// then went quiet has said nothing either way: a monitor busy changing
+    /// input goes quiet, and a single reply is as likely to be the one it gave
+    /// before it began. Nobody saw it refuse, so it is not accused of failing.
     static func result(readings: [UInt16?], target: UInt16) -> SwitchResult {
         if readings.contains(where: { $0 == target }) { return .switched }
-        return readings.contains(where: { $0 != nil }) ? .notSwitched : .unknown
+        let answeringAtTheEnd = readings.reversed().prefix { $0 != nil }.count
+        return answeringAtTheEnd >= 2 ? .notSwitched : .unknown
     }
 
     // MARK: - Which monitor
