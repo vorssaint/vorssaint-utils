@@ -1351,6 +1351,7 @@ final class NotchService: ObservableObject {
         gesture = NotchGestureSupport()
         sectionScroll = NotchSectionScroll()
         stopMenuSpaceMonitoring()
+        endPendingStatusItemClick()
         geometry.compactSideRoom = nil
         hoverWork?.cancel(); hoverWork = nil
         noticeWork?.cancel(); noticeWork = nil
@@ -3737,10 +3738,21 @@ final class NotchService: ObservableObject {
     /// own monitor ignores them, so a forwarded click is never taken twice.
     private static let forwardedClickMarker: Int64 = 0x5646_434C
 
+    /// A press the island took for a covered item, waiting for its release.
+    private struct PendingStatusItemClick {
+        let point: CGPoint
+        let owner: Int
+        let flags: CGEventFlags
+        let clickCount: Int64
+    }
+
+    private var pendingStatusItemClick: PendingStatusItemClick?
+    private var pendingClickMonitor: Any?
+
     /// A click the window server gave to the island only because it sits
     /// above the menu bar. The island withdraws from the item's place and
-    /// sends the click back once it is out of the way, so the item's own menu
-    /// opens instead of the island.
+    /// sends the click back when the press is released, so the item's own
+    /// menu opens instead of the island.
     private func statusItemOwnsClick(_ event: NSEvent) -> Bool {
         // A modified or repeated press is the menu bar item's own gesture — a
         // Command-drag to reorder it, for example — and is left alone. So is
@@ -3757,9 +3769,43 @@ final class NotchService: ObservableObject {
         guard let owner = statusItemOwner(at: point) else { return false }
         startStatusItemOverlapMonitoring()
         setStatusItemOverlap(true)
-        forwardClick(at: point, owner: owner, flags: event.cgEvent?.flags ?? [],
-                     clickCount: Int64(event.clickCount))
+        pendingStatusItemClick = PendingStatusItemClick(
+            point: point, owner: owner, flags: event.cgEvent?.flags ?? [],
+            clickCount: Int64(event.clickCount))
+        installPendingClickMonitor()
         return true
+    }
+
+    /// Waits for the release of a press the island took for a covered item, so
+    /// a slow click still reaches it. The release is sent back as a complete
+    /// click only while the same item still owns the press point; a drag, a new
+    /// press, or an item moved elsewhere cancels it instead.
+    private func installPendingClickMonitor() {
+        guard pendingClickMonitor == nil else { return }
+        pendingClickMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseUp, .leftMouseDragged, .leftMouseDown]
+        ) { [weak self] event in
+            guard let self, let pending = self.pendingStatusItemClick else { return event }
+            switch event.type {
+            case .leftMouseUp:
+                self.endPendingStatusItemClick()
+                if self.statusItemOwner(at: pending.point) == pending.owner {
+                    self.postClick(at: pending.point, flags: pending.flags, clickCount: pending.clickCount)
+                }
+                return nil
+            case .leftMouseDragged, .leftMouseDown:
+                self.endPendingStatusItemClick()
+                return event
+            default:
+                return event
+            }
+        }
+    }
+
+    private func endPendingStatusItemClick() {
+        if let monitor = pendingClickMonitor { NSEvent.removeMonitor(monitor) }
+        pendingClickMonitor = nil
+        pendingStatusItemClick = nil
     }
 
     /// The press point in screen coordinates.
@@ -3779,36 +3825,35 @@ final class NotchService: ObservableObject {
             ownWindow: panel?.windowNumber ?? -1)
     }
 
-    /// Sends a click back to the menu bar after the island withdrew from a
-    /// status item's place. It keeps the press's flags and click count, and
-    /// only fires while the button is released and the same item still owns
-    /// the point, so a drag or a manager moving its item is left alone.
-    /// Best effort: HID events need Accessibility, which the island already
-    /// asks for to measure the menus; without it the click is lost and the
-    /// user's next one reaches the item directly.
-    private func forwardClick(at point: CGPoint, owner: Int, flags: CGEventFlags, clickCount: Int64) {
+    /// Sends a released press back to the menu bar after the island withdrew
+    /// from a status item's place. Both events are prepared before either is
+    /// posted, so the item never receives a press with no release. It keeps
+    /// the press's flags and click count. Best effort: HID events need
+    /// Accessibility, which the island already asks for to measure the menus;
+    /// without it the click is lost and the user's next one reaches the item.
+    private func postClick(at point: CGPoint, flags: CGEventFlags, clickCount: Int64) {
         guard let source = CGEventSource(stateID: .hidSystemState) else { return }
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY
         let location = CGPoint(x: point.x, y: primaryTop - point.y)
         // The island must be out of the way first, or the click lands on it
-        // again. Its withdrawal settles within a frame or two; retry briefly.
+        // again. Its withdrawal settles within a frame or two.
         func post(attempt: Int) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0.08 : 0.05)) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.05)) { [weak self] in
                 guard let self else { return }
-                if self.panel?.isVisible == true || NSEvent.pressedMouseButtons != 0 {
+                guard self.panel?.isVisible != true else {
                     if attempt < 3 { post(attempt: attempt + 1) }
                     return
                 }
-                // The manager may have moved its item again while the island
-                // withdrew; the click now belongs to whatever is there.
-                guard self.statusItemOwner(at: point) == owner else { return }
-                for type in [CGEventType.leftMouseDown, .leftMouseUp] {
-                    let click = CGEvent(mouseEventSource: source, mouseType: type,
-                                        mouseCursorPosition: location, mouseButton: .left)
-                    click?.flags = flags
-                    click?.setIntegerValueField(.mouseEventClickState, value: clickCount)
-                    click?.setIntegerValueField(.eventSourceUserData, value: Self.forwardedClickMarker)
-                    click?.post(tap: .cghidEventTap)
+                guard let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown,
+                                         mouseCursorPosition: location, mouseButton: .left),
+                      let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
+                                       mouseCursorPosition: location, mouseButton: .left)
+                else { return }
+                for click in [down, up] {
+                    click.flags = flags
+                    click.setIntegerValueField(.mouseEventClickState, value: clickCount)
+                    click.setIntegerValueField(.eventSourceUserData, value: Self.forwardedClickMarker)
+                    click.post(tap: .cghidEventTap)
                 }
             }
         }
