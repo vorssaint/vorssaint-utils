@@ -54,6 +54,8 @@ struct ClipboardQuickPanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.regularMaterial)
         .ignoresSafeArea(.container, edges: .top)
+        // Pictures, files and text dropped here join the history.
+        .onDrop(of: [.fileURL, .image, .plainText], isTargeted: nil) { history.acceptDrop($0) }
         .onAppear {
             previewSelection.select(history.selectedQuickEntryID)
             DispatchQueue.main.async { searchFocused = true }
@@ -417,6 +419,7 @@ private struct QuickEntryView: View, Equatable {
         }
         .contentShape(Rectangle())
         .contextMenu { entryActions(entry) }
+        .onDrag { history.dragProvider(for: entry) }
         .onHover { hovering in
             // A row arriving under a pointer that has not moved since the
             // arrow keys took over is not a hover.
@@ -684,6 +687,17 @@ private struct QuickEntryView: View, Equatable {
                 }
                 .buttonStyle(.plain)
                 .help(text.copy)
+                Button {
+                    history.cut(entry)
+                } label: {
+                    Image(systemName: "scissors")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .help("Cut")
+                .accessibilityLabel("Cut")
                 Menu {
                     entryActions(entry)
                 } label: {
@@ -723,6 +737,9 @@ private struct QuickEntryView: View, Equatable {
         }
         Button(text.copy) {
             history.copyOnlyQuickEntry(entry)
+        }
+        Button("Cut") {
+            history.cut(entry)
         }
         Divider()
         Button(entry.isPinned ? text.unpin : text.pin) {
