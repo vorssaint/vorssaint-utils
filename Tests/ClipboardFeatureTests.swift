@@ -646,6 +646,69 @@ enum ClipboardFeatureTests {
                 && NotchCompactActivity.pasteStack.module == .clipboard
                 && AppLanguage.allCases.allSatisfy { !NotchCompactActivity.pasteStack.title($0).isEmpty },
                "a paste stack leads the closed island only while it runs and opens the clipboard")
+        // A paste stack takes one turn per card, only while the clipboard
+        // still holds its own write, and nothing of an ended stack reaches
+        // the next one.
+        let (cardA, cardB, cardC) = (UUID(), UUID(), UUID())
+        var stack = ClipboardPasteStack()
+        func turn(_ claim: ClipboardPasteStack.Claim) -> ClipboardPasteStack.Turn? {
+            if case .turn(let turn) = claim { return turn }
+            return nil
+        }
+        stack.start(with: cardA)
+        suite.expect(stack.append(cardB) && stack.append(cardC) && !stack.append(cardB)
+                && stack.ids == [cardA, cardB, cardC] && stack.total == 3,
+               "cards join the stack once each, in order")
+        suite.expect(stack.claimTurn(changeCount: 10) == .ignored,
+               "a Command-V before the first card is on the clipboard is not its turn")
+        stack.didLoad(cardA, session: stack.session, changeCount: 10)
+        let firstTurn = turn(stack.claimTurn(changeCount: 10))
+        suite.expect(firstTurn != nil, "a Command-V with the card on the clipboard takes its turn")
+        suite.expect(stack.claimTurn(changeCount: 10) == .ignored,
+               "a second Command-V within the wait pastes the same card and takes no second turn")
+        suite.expect(firstTurn.map { stack.advance($0, changeCount: 10) } == .next(cardB)
+                && firstTurn.map { stack.advance($0, changeCount: 10) } == .stale
+                && stack.ids == [cardB, cardC],
+               "rapid pastes advance the stack by one card, and a repeated turn is stale")
+        suite.expect(stack.claimTurn(changeCount: 10) == .ignored,
+               "a Command-V before the next card's write lands pastes the old card again and takes no turn")
+        stack.didLoad(cardB, session: stack.session, changeCount: 11)
+        // Copied elsewhere since: the clipboard is left alone and the stack ends.
+        suite.expect(stack.claimTurn(changeCount: 12) == .external && !stack.isActive,
+               "a clipboard copied outside the stack ends it without taking a card")
+        stack.start(with: cardA)
+        stack.append(cardB)
+        stack.didLoad(cardA, session: stack.session, changeCount: 20)
+        let changedTurn = turn(stack.claimTurn(changeCount: 20))
+        suite.expect(changedTurn != nil, "the restarted stack takes its first turn")
+        suite.expect(changedTurn.map { stack.advance($0, changeCount: 21) } == .external && !stack.isActive,
+               "a copy made elsewhere during the wait ends the stack instead of overwriting it")
+        // End, then an immediate restart with the same card.
+        stack.start(with: cardA)
+        let oldSession = stack.session
+        stack.didLoad(cardA, session: oldSession, changeCount: 30)
+        let oldTurn = turn(stack.claimTurn(changeCount: 30))
+        suite.expect(oldTurn != nil, "the first stack takes its turn")
+        stack.end()
+        stack.start(with: cardA)
+        stack.append(cardB)
+        suite.expect(oldTurn.map { stack.advance($0, changeCount: 30) } == .stale && stack.ids == [cardA, cardB],
+               "a turn left from an ended stack never advances the stack that replaced it")
+        stack.didLoad(cardA, session: oldSession, changeCount: 30)
+        suite.expect(stack.claimTurn(changeCount: 30) == .ignored,
+               "a write that landed for an ended stack does not count for the new one")
+        stack.didLoad(cardA, session: stack.session, changeCount: 31)
+        let lastTurns = turn(stack.claimTurn(changeCount: 31))
+        suite.expect(lastTurns != nil, "the new stack takes its own turn")
+        suite.expect(lastTurns.map { stack.advance($0, changeCount: 31) } == .next(cardB),
+               "the new stack advances on its own turn")
+        stack.keepOnly([cardA])
+        suite.expect(stack.ids.isEmpty && !stack.isActive,
+               "cards deleted from the history drop out of the stack")
+        stack.start(with: cardC)
+        stack.end()
+        suite.expect(!stack.isActive && stack.total == 0 && stack.claimTurn(changeCount: 40) == .ignored,
+               "an ended stack takes no turns")
         // A card shows a link only for an entry that is one web address.
         suite.expect(ClipboardHistoryEntry(text: "  https://example.com/home  ").linkURL?.host == "example.com"
                 && ClipboardHistoryEntry(text: "http://example.com/a?b=c").linkURL != nil,

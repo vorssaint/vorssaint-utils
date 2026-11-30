@@ -56,6 +56,8 @@ enum ClipboardCaptureRestoreTests {
         func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?, keepsSource: Bool) {
             capturedImageSizes.append(CGSize(width: image.width, height: image.height))
         }
+        var endedPasteStacks = 0
+        func endPasteStack() { endedPasteStacks += 1 }
     }
 
     private final class PromisedFileName: NSObject, NSPasteboardItemDataProvider {
@@ -91,6 +93,12 @@ enum ClipboardCaptureRestoreTests {
             if let mark { board.setString("1", forType: AppKit.NSPasteboard.PasteboardType(mark)) }
             service.captureIfChanged()
         }
+        // Stopping clipboard history ends a running paste stack with it.
+        let stopping = start()
+        stopping.stop()
+        suite.expect(stopping.endedPasteStacks == 1 && !stopping.isRunning,
+                     "stopping clipboard history ends the paste stack and its pending turns")
+
         let ordinary = start()
         var ordinaryNotices: [String] = []
         let ordinarySubscription = ordinary.capturedEntry.sink { ordinaryNotices.append($0.text) }

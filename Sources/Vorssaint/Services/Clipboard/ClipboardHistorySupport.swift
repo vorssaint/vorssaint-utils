@@ -1360,3 +1360,119 @@ enum ClipboardCardTint {
         return RGB(red: color.red * factor, green: color.green * factor, blue: color.blue * factor)
     }
 }
+
+/// The turn taking of a paste stack, apart from AppKit: which entry is on
+/// the clipboard, which Command-V counts as its turn, and when the next
+/// entry takes its place. A turn names its stack and its entry, so a late
+/// one never advances another stack or a second entry.
+struct ClipboardPasteStack {
+    /// A Command-V taken as the turn of the entry on the clipboard, done
+    /// once the app pasting has read it.
+    struct Turn: Equatable {
+        let session: Int
+        let id: UUID
+        let changeCount: Int
+    }
+
+    enum Claim: Equatable {
+        /// Nothing to take: no entry of the stack is on the clipboard yet,
+        /// or its turn is taken already.
+        case ignored
+        /// The clipboard holds something copied elsewhere since; the stack
+        /// ends and leaves it alone.
+        case external
+        case turn(Turn)
+    }
+
+    enum Advance: Equatable {
+        /// The turn belongs to an ended stack or to an entry already done.
+        case stale
+        /// The clipboard changed elsewhere meanwhile; the stack ended.
+        case external
+        /// The entry to put on the clipboard next.
+        case next(UUID)
+        /// The last entry was pasted; the stack ended.
+        case finished
+    }
+
+    /// What is left, in the order it pastes.
+    private(set) var ids: [UUID] = []
+    /// How many entries the stack has held, for its progress.
+    private(set) var total = 0
+    /// Moves on with every start and end.
+    private(set) var session = 0
+    /// The first entry once its write landed, with the clipboard's change
+    /// count right after: the only clipboard a Command-V takes as a turn.
+    private(set) var loaded: (id: UUID, changeCount: Int)?
+    private(set) var claimed: Turn?
+
+    var isActive: Bool { !ids.isEmpty }
+
+    mutating func start(with id: UUID) {
+        session += 1
+        ids = [id]
+        total = 1
+        loaded = nil
+        claimed = nil
+    }
+
+    /// False when there is no stack or the entry is in it already.
+    @discardableResult
+    mutating func append(_ id: UUID) -> Bool {
+        guard isActive, !ids.contains(id) else { return false }
+        ids.append(id)
+        total += 1
+        return true
+    }
+
+    /// Entries no longer in the history drop out, before the next is written.
+    mutating func keepOnly(_ existing: Set<UUID>) {
+        guard claimed == nil else { return }
+        ids.removeAll { !existing.contains($0) }
+        if loaded.map({ ids.first != $0.id }) == true { loaded = nil }
+    }
+
+    /// The write of `id` for the stack `session` landed.
+    mutating func didLoad(_ id: UUID, session: Int, changeCount: Int) {
+        guard session == self.session, ids.first == id else { return }
+        loaded = (id, changeCount)
+    }
+
+    /// A Command-V in another app, with the clipboard's change count then.
+    mutating func claimTurn(changeCount: Int) -> Claim {
+        guard isActive, claimed == nil, let loaded, loaded.id == ids.first else { return .ignored }
+        guard changeCount == loaded.changeCount else {
+            end()
+            return .external
+        }
+        let turn = Turn(session: session, id: loaded.id, changeCount: changeCount)
+        claimed = turn
+        return .turn(turn)
+    }
+
+    /// Completes a claimed turn, checking the clipboard is still the
+    /// stack's own before the next entry replaces it.
+    mutating func advance(_ turn: Turn, changeCount: Int) -> Advance {
+        guard claimed == turn, turn.session == session, ids.first == turn.id else { return .stale }
+        claimed = nil
+        guard changeCount == turn.changeCount else {
+            end()
+            return .external
+        }
+        ids.removeFirst()
+        loaded = nil
+        guard let next = ids.first else {
+            end()
+            return .finished
+        }
+        return .next(next)
+    }
+
+    mutating func end() {
+        session += 1
+        ids = []
+        total = 0
+        loaded = nil
+        claimed = nil
+    }
+}
