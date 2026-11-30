@@ -3693,7 +3693,7 @@ extension CommandBarFeatureTests {
         for language in AppLanguage.allCases {
             let text = FeatureStrings.commandBarPasswords(language)
             let values = Mirror(reflecting: text).children.compactMap { $0.value as? String }
-            suite.expect(values.count == 9
+            suite.expect(values.count == 11
                     && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") }
                     && text.subtitle(length: 24).contains("24") && !text.subtitle(length: 24).contains("{n}")
                     && Passwords.requestedLength(in: text.keyword + " 24", keywords: text.keywords) == 24,

@@ -15,6 +15,8 @@ struct CommandBarPasswordStrings {
     let digits: String
     let symbols: String
     let caption: String
+    let regenerate: String
+    let copy: String
 
     func subtitle(length: Int) -> String {
         rowSubtitle.replacingOccurrences(of: "{n}", with: String(length))
@@ -55,7 +57,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Uppercase letters",
         digits: "Digits",
         symbols: "Symbols",
-        caption: "Type password in the bar, with a length if you like, such as password 32. Return copies it, and no clipboard history keeps it.")
+        caption: "Type password in the bar, with a length if you like, such as password 32. Return copies it, and no clipboard history keeps it.",
+        regenerate: "Another",
+        copy: "Copy")
 
     static let ptBR = CommandBarPasswordStrings(
         sourceTitle: "Gerador de senhas",
@@ -66,7 +70,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Letras maiúsculas",
         digits: "Números",
         symbols: "Símbolos",
-        caption: "Digite senha na barra, com um tamanho se quiser, como senha 32. Return copia, e nenhum histórico da área de transferência a guarda.")
+        caption: "Digite senha na barra, com um tamanho se quiser, como senha 32. Return copia, e nenhum histórico da área de transferência a guarda.",
+        regenerate: "Outra",
+        copy: "Copiar")
 
     static let tr = CommandBarPasswordStrings(
         sourceTitle: "Parola üretici",
@@ -77,7 +83,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Büyük harfler",
         digits: "Rakamlar",
         symbols: "Simgeler",
-        caption: "Çubuğa parola yazın, isterseniz uzunlukla, örneğin parola 32. Return kopyalar ve hiçbir pano geçmişi onu saklamaz.")
+        caption: "Çubuğa parola yazın, isterseniz uzunlukla, örneğin parola 32. Return kopyalar ve hiçbir pano geçmişi onu saklamaz.",
+        regenerate: "Başka",
+        copy: "Kopyala")
 
     static let ru = CommandBarPasswordStrings(
         sourceTitle: "Генератор паролей",
@@ -88,7 +96,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Заглавные буквы",
         digits: "Цифры",
         symbols: "Символы",
-        caption: "Введите в панели пароль, при желании с длиной, например пароль 32. Return копирует его, и ни одна история буфера обмена его не сохранит.")
+        caption: "Введите в панели пароль, при желании с длиной, например пароль 32. Return копирует его, и ни одна история буфера обмена его не сохранит.",
+        regenerate: "Другой",
+        copy: "Скопировать")
 
     static let es = CommandBarPasswordStrings(
         sourceTitle: "Generador de contraseñas",
@@ -99,7 +109,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Mayúsculas",
         digits: "Números",
         symbols: "Símbolos",
-        caption: "Escribe contraseña en la barra, con una longitud si quieres, como contraseña 32. Return la copia y ningún historial del portapapeles la guarda.")
+        caption: "Escribe contraseña en la barra, con una longitud si quieres, como contraseña 32. Return la copia y ningún historial del portapapeles la guarda.",
+        regenerate: "Otra",
+        copy: "Copiar")
 
     static let sk = CommandBarPasswordStrings(
         sourceTitle: "Generátor hesiel",
@@ -110,7 +122,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Veľké písmená",
         digits: "Číslice",
         symbols: "Symboly",
-        caption: "Napíšte do panela heslo, ak chcete aj s dĺžkou, napríklad heslo 32. Return ho skopíruje a žiadna história schránky si ho neuloží.")
+        caption: "Napíšte do panela heslo, ak chcete aj s dĺžkou, napríklad heslo 32. Return ho skopíruje a žiadna história schránky si ho neuloží.",
+        regenerate: "Iné",
+        copy: "Kopírovať")
 
     static let de = CommandBarPasswordStrings(
         sourceTitle: "Passwortgenerator",
@@ -121,7 +135,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Großbuchstaben",
         digits: "Ziffern",
         symbols: "Sonderzeichen",
-        caption: "Tippe passwort in die Leiste, auf Wunsch mit einer Länge, etwa passwort 32. Return kopiert es, und kein Zwischenablageverlauf behält es.")
+        caption: "Tippe passwort in die Leiste, auf Wunsch mit einer Länge, etwa passwort 32. Return kopiert es, und kein Zwischenablageverlauf behält es.",
+        regenerate: "Neues",
+        copy: "Kopieren")
 
     static let fr = CommandBarPasswordStrings(
         sourceTitle: "Générateur de mots de passe",
@@ -132,7 +148,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Majuscules",
         digits: "Chiffres",
         symbols: "Symboles",
-        caption: "Tapez mdp ou password dans la barre, avec une longueur si vous voulez, comme mdp 32. Retour le copie et aucun historique du presse-papiers ne le garde.")
+        caption: "Tapez mdp ou password dans la barre, avec une longueur si vous voulez, comme mdp 32. Retour le copie et aucun historique du presse-papiers ne le garde.",
+        regenerate: "Un autre",
+        copy: "Copier")
 
     static let it = CommandBarPasswordStrings(
         sourceTitle: "Generatore di password",
@@ -143,7 +161,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Maiuscole",
         digits: "Numeri",
         symbols: "Simboli",
-        caption: "Scrivi password nella barra, con una lunghezza se vuoi, come password 32. Invio la copia e nessuna cronologia degli appunti la conserva.")
+        caption: "Scrivi password nella barra, con una lunghezza se vuoi, come password 32. Invio la copia e nessuna cronologia degli appunti la conserva.",
+        regenerate: "Un’altra",
+        copy: "Copia")
 
     static let ja = CommandBarPasswordStrings(
         sourceTitle: "パスワード生成",
@@ -154,7 +174,9 @@ extension CommandBarPasswordStrings {
         uppercase: "大文字",
         digits: "数字",
         symbols: "記号",
-        caption: "バーにパスワードと入力します。長さも指定できます（例: パスワード 32）。Returnでコピーされ、クリップボード履歴には残りません。")
+        caption: "バーにパスワードと入力します。長さも指定できます（例: パスワード 32）。Returnでコピーされ、クリップボード履歴には残りません。",
+        regenerate: "別のパスワード",
+        copy: "コピー")
 
     static let ko = CommandBarPasswordStrings(
         sourceTitle: "암호 생성기",
@@ -165,7 +187,9 @@ extension CommandBarPasswordStrings {
         uppercase: "대문자",
         digits: "숫자",
         symbols: "기호",
-        caption: "막대에 암호를 입력하고 원하면 길이도 입력하세요(예: 암호 32). Return으로 복사되며 클립보드 기록에는 남지 않습니다.")
+        caption: "막대에 암호를 입력하고 원하면 길이도 입력하세요(예: 암호 32). Return으로 복사되며 클립보드 기록에는 남지 않습니다.",
+        regenerate: "다른 암호",
+        copy: "복사")
 
     static let uk = CommandBarPasswordStrings(
         sourceTitle: "Генератор паролів",
@@ -176,7 +200,9 @@ extension CommandBarPasswordStrings {
         uppercase: "Великі літери",
         digits: "Цифри",
         symbols: "Символи",
-        caption: "Введіть у панелі пароль, за бажання з довжиною, наприклад пароль 32. Return копіює його, і жодна історія буфера обміну його не збереже.")
+        caption: "Введіть у панелі пароль, за бажання з довжиною, наприклад пароль 32. Return копіює його, і жодна історія буфера обміну його не збереже.",
+        regenerate: "Інший",
+        copy: "Скопіювати")
 
     static let zhHans = CommandBarPasswordStrings(
         sourceTitle: "密码生成器",
@@ -187,7 +213,9 @@ extension CommandBarPasswordStrings {
         uppercase: "大写字母",
         digits: "数字",
         symbols: "符号",
-        caption: "在命令栏中输入密码，也可加上长度，例如 密码 32。按 Return 拷贝，任何剪贴板历史都不会保存它。")
+        caption: "在命令栏中输入密码，也可加上长度，例如 密码 32。按 Return 拷贝，任何剪贴板历史都不会保存它。",
+        regenerate: "换一个",
+        copy: "拷贝")
 
     static let zhTW = CommandBarPasswordStrings(
         sourceTitle: "密碼產生器",
@@ -198,7 +226,9 @@ extension CommandBarPasswordStrings {
         uppercase: "大寫字母",
         digits: "數字",
         symbols: "符號",
-        caption: "在指令列中輸入密碼，也可加上長度，例如 密碼 32。按 Return 拷貝，任何剪貼簿記錄都不會保存它。")
+        caption: "在指令列中輸入密碼，也可加上長度，例如 密碼 32。按 Return 拷貝，任何剪貼簿記錄都不會保存它。",
+        regenerate: "換一個",
+        copy: "拷貝")
 
     static let zhHK = CommandBarPasswordStrings(
         sourceTitle: "密碼產生器",
@@ -209,5 +239,7 @@ extension CommandBarPasswordStrings {
         uppercase: "大楷字母",
         digits: "數字",
         symbols: "符號",
-        caption: "在指令列中輸入密碼，亦可加上長度，例如 密碼 32。按 Return 拷貝，任何剪貼簿記錄都不會保存它。")
+        caption: "在指令列中輸入密碼，亦可加上長度，例如 密碼 32。按 Return 拷貝，任何剪貼簿記錄都不會保存它。",
+        regenerate: "換一個",
+        copy: "拷貝")
 }

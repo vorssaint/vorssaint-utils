@@ -118,6 +118,8 @@ struct QuickLauncherView: View {
                     PanelWindowLayoutView { launcher.closeUtility() }
                 case .toggles:
                     PanelQuickTogglesView { launcher.closeUtility() }
+                case .passwordGenerator:
+                    PanelPasswordGeneratorView { launcher.closeUtility() }
                 default:
                     EmptyView()
                 }
