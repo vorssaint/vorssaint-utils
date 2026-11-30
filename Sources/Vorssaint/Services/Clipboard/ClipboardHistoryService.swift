@@ -710,6 +710,7 @@ final class ClipboardHistoryService: ObservableObject {
         RunLoop.main.add(retentionTimer, forMode: .common)
         self.retentionTimer = retentionTimer
         isRunning = true
+        NativeScreenshotWatcher.shared.start()
         ClipboardIgnoredApps.shared.setHistoryRunning(true)
         captureState.restart()
         captureIfChanged()
@@ -721,6 +722,7 @@ final class ClipboardHistoryService: ObservableObject {
         retentionTimer?.invalidate()
         retentionTimer = nil
         isRunning = false
+        NativeScreenshotWatcher.shared.stop()
         ClipboardIgnoredApps.shared.setHistoryRunning(false)
         captureState.invalidate()
         pendingRestore = nil

@@ -2299,7 +2299,7 @@ enum Defaults {
         DefaultsKey.screenshotWatermarkStyle: "",
         DefaultsKey.screenshotWatermarkPresets: "[]",
         DefaultsKey.screenshotOpenEditorDirectly: false,
-        DefaultsKey.screenshotCopyToClipboard: false,
+        DefaultsKey.screenshotCopyToClipboard: true,
         DefaultsKey.screenshotCopyImageOnly: false,
         DefaultsKey.screenshotAddToShelf: false,
         DefaultsKey.screenshotAddToClipboardHistory: true,
