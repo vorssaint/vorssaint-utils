@@ -351,36 +351,36 @@ enum AgentPricing {
         // Activity-only records establish a date, not unpriced token usage.
         if billable.isAggregate && billable.tokens.total == 0 { return (0, 0) }
         let list = self.list
-        let price = provider.map { price(for: model, provider: $0, servingProvider: servingProvider, in: list) }
-            ?? price(for: model, in: list)
-        guard let price else { return (nil, 0) }
+        let rates = provider.map { Self.price(for: model, provider: $0, servingProvider: servingProvider, in: list) }
+            ?? Self.price(for: model, in: list)
+        guard let rates else { return (nil, 0) }
         let tokens = billable.tokens
         let long = min(max(0, billable.longCacheWrite), tokens.cacheWrite)
         var multiplier: Double
         switch billable.serviceTier {
         case .standard: multiplier = 1
         case .fast:
-            guard let fast = price.fastMultiplier else { return (nil, 0) }
+            guard let fast = rates.fastMultiplier else { return (nil, 0) }
             multiplier = fast
         case .ultrafast:
-            guard billable.hasEventTimestamp, let date, let ultrafast = price.ultrafast else { return (nil, 0) }
+            guard billable.hasEventTimestamp, let date, let ultrafast = rates.ultrafast else { return (nil, 0) }
             multiplier = date < ultrafast.listStartsAt ? ultrafast.promotionalMultiplier : ultrafast.listMultiplier
         case .unknown: return (nil, 0)
         }
         if billable.domestic { multiplier *= list.usOnlyMultiplier }
         var inputRate = multiplier
         var outputRate = multiplier
-        if !billable.isAggregate, let long = price.longContext, tokens.prompt > long.above {
+        if !billable.isAggregate, let long = rates.longContext, tokens.prompt > long.above {
             inputRate *= long.input
             outputRate *= long.output
         }
-        let cost = (Double(tokens.input) * price.input * inputRate
-                    + Double(tokens.cacheWrite - long) * price.cacheWrite * inputRate
-                    + Double(long) * price.cacheWriteLong * inputRate
-                    + Double(tokens.cacheRead) * price.cacheRead * inputRate
-                    + Double(tokens.output) * price.output * outputRate) / 1_000_000
+        let cost = (Double(tokens.input) * rates.input * inputRate
+                    + Double(tokens.cacheWrite - long) * rates.cacheWrite * inputRate
+                    + Double(long) * rates.cacheWriteLong * inputRate
+                    + Double(tokens.cacheRead) * rates.cacheRead * inputRate
+                    + Double(tokens.output) * rates.output * outputRate) / 1_000_000
             + Double(max(0, billable.webSearches)) * list.webSearch
-        let savings = Double(tokens.cacheRead) * max(0, price.input - price.cacheRead) * inputRate / 1_000_000
+        let savings = Double(tokens.cacheRead) * max(0, rates.input - rates.cacheRead) * inputRate / 1_000_000
         return (cost, savings)
     }
 
