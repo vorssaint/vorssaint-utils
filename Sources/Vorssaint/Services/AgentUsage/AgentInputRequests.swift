@@ -8,8 +8,9 @@ import Foundation
 /// A Claude Code session waiting for its person: it asked a question or needs
 /// a permission. Claude Code's session logs cannot tell this apart from work
 /// going on, so a hook Claude Code runs on those moments drops one small file
-/// per waiting session in `AgentInputSupport.folder` and removes it when the
-/// person answers or the turn ends.
+/// per waiting call in `AgentInputSupport.folder` and removes it when the call
+/// finishes, the person answers or the turn ends. A session waits while any of
+/// its files is there.
 struct AgentInputRequest: Equatable, Identifiable {
     enum Reason: String, Equatable {
         case question, permission
@@ -47,12 +48,11 @@ enum AgentInputSupport {
 
     /// One file as the hook writes it: JSON with `session_id`, `reason`,
     /// `tool`, `cwd`, `app` and `since` (seconds since 1970). The file is
-    /// named after the session, which wins when the two disagree.
+    /// named `<session>.<call>.json`, and the session in the name wins when
+    /// the two disagree.
     static func parse(_ data: Data, fileName: String) -> AgentInputRequest? {
-        guard fileName.hasSuffix(".json"),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        let session = String(fileName.dropLast(".json".count))
-        guard isSessionID(session),
+        guard let session = session(ofFile: fileName),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let reason = (json["reason"] as? String).flatMap(AgentInputRequest.Reason.init(rawValue:)),
               let seconds = (json["since"] as? NSNumber)?.doubleValue, seconds.isFinite, seconds > 0 else { return nil }
         let tool = (json["tool"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -68,6 +68,18 @@ enum AgentInputSupport {
         UUID(uuidString: text) != nil
     }
 
+    /// The session a wait file belongs to, when its name is one the hook
+    /// writes: a session id, then the call (a 32-digit hash, or `notice` for a
+    /// permission notification that names no call), then `.json`.
+    static func session(ofFile name: String) -> String? {
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[2] == "json", isSessionID(String(parts[0])) else { return nil }
+        let call = parts[1]
+        let isHash = call.count == 32 && call.allSatisfy { $0.isHexDigit }
+        guard isHash || call == "notice" else { return nil }
+        return String(parts[0])
+    }
+
     static func isStale(_ request: AgentInputRequest, now: Date) -> Bool {
         now.timeIntervalSince(request.since) > staleAfter
     }
@@ -77,19 +89,26 @@ enum AgentInputSupport {
         ((path as NSString).lastPathComponent as NSString).deletingPathExtension
     }
 
-    /// The current requests, oldest first, and the files of stale ones to
-    /// remove.
+    /// The waiting sessions, oldest first, and the files of stale waits to
+    /// remove. A session with several calls waiting shows its oldest, so a
+    /// later call neither replaces it nor announces it again.
     static func read(folder: URL, now: Date,
                      fileManager: FileManager = .default) -> (requests: [AgentInputRequest], stale: [URL]) {
         guard let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return ([], []) }
-        var requests: [AgentInputRequest] = []
+        var oldest: [String: AgentInputRequest] = [:]
         var stale: [URL] = []
-        for name in names where name.hasSuffix(".json") && isSessionID(String(name.dropLast(".json".count))) {
+        for name in names.sorted() where session(ofFile: name) != nil {
             let url = folder.appending(path: name)
             guard let data = boundedContents(of: url), let request = parse(data, fileName: name) else { continue }
-            if isStale(request, now: now) { stale.append(url) } else { requests.append(request) }
+            if isStale(request, now: now) {
+                stale.append(url)
+            } else if let known = oldest[request.session], known.since <= request.since {
+                continue
+            } else {
+                oldest[request.session] = request
+            }
         }
-        return (requests.sorted { $0.since < $1.since }, stale)
+        return (oldest.values.sorted { ($0.since, $0.session) < ($1.since, $1.session) }, stale)
     }
 
     /// The hook writes a few hundred bytes; anything bigger is not its file.
