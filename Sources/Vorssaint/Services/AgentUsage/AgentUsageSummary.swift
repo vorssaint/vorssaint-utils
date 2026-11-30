@@ -98,6 +98,9 @@ struct AgentUsageSnapshot: Equatable {
     /// long command that prints nothing, that have not ended: they may still
     /// be working.
     var quiet: [AgentLiveSession] = []
+    /// Turns that went quiet and ran out their wait with nothing ending
+    /// them, as a command silent for hours: nothing proves they stopped.
+    var unproven: Set<String> = []
     /// The providers being read.
     var providers: Set<AgentProvider> = []
     var claudeBlock: AgentBlock?
@@ -120,6 +123,7 @@ enum AgentUsageSummary {
 
     static func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
                          live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
+                         unproven: Set<String> = [],
                          plans: [AgentProvider: AgentPlan],
                          providers: Set<AgentProvider>, now: Date,
                          calendar: Calendar = .autoupdatingCurrent) -> AgentUsageSnapshot {
@@ -128,6 +132,7 @@ enum AgentUsageSummary {
         snapshot.plans = plans.filter { providers.contains($0.key) }
         snapshot.live = live.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
         snapshot.quiet = quiet.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        snapshot.unproven = unproven
         snapshot.providers = providers
         snapshot.seen = Set(snapshot.limits.keys).union(snapshot.live.map(\.provider))
 
@@ -293,7 +298,8 @@ final class AgentUsageSummaryCache {
     }
 
     func snapshot(records: [AgentUsageRecord], limits: [AgentProvider: AgentLimits],
-                  live: [AgentLiveSession], quiet: [AgentLiveSession] = [], plans: [AgentProvider: AgentPlan],
+                  live: [AgentLiveSession], quiet: [AgentLiveSession] = [],
+                  unproven: Set<String> = [], plans: [AgentProvider: AgentPlan],
                   providers: Set<AgentProvider>, now: Date,
                   calendar: Calendar = .current) -> AgentUsageSnapshot {
         accumulatedRecords = 0
@@ -339,6 +345,7 @@ final class AgentUsageSummaryCache {
         result.plans = plans.filter { providers.contains($0.key) }
         result.live = live.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
         result.quiet = quiet.filter { providers.contains($0.provider) }.sorted { $0.started < $1.started }
+        result.unproven = unproven
         result.providers = providers
         result.seen.formUnion(result.limits.keys)
         result.seen.formUnion(result.live.map(\.provider))

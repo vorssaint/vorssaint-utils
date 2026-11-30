@@ -83,6 +83,10 @@ final class KeepAwakeManager: ObservableObject {
     private var mouseJiggleTimer: Timer?
     private var agentTimer: Timer?
     private var agentsQuietSince = Date()
+    /// Turns this agents session saw at work, and those of them that ran
+    /// out their wait with nothing ending them.
+    private var agentsSeen: Set<String> = []
+    private var agentsUnproven: Set<String> = []
     private var pendingMouseReturn: DispatchWorkItem?
     private var defaultsObserver: AnyCancellable?
     private var screenParametersObserver: NSObjectProtocol?
@@ -267,6 +271,8 @@ final class KeepAwakeManager: ObservableObject {
         sessionMinutes = nil
         followedAgent = isActive ? task : nil
         agentsQuietSince = Date()
+        agentsSeen = []
+        agentsUnproven = []
         if isActive, UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeShutDownAfterAgents) {
             Self.askForShutDownPermission()
         }
@@ -780,8 +786,12 @@ final class KeepAwakeManager: ObservableObject {
 
     private func checkAgents() {
         let snapshot = AgentUsageService.shared.snapshot
-        let working = KeepAwakeAutomationSupport.agentsWorking(live: snapshot.live.map(\.id),
-                                                               quiet: snapshot.quiet.map(\.id),
+        let live = snapshot.live.map(\.id), quiet = snapshot.quiet.map(\.id)
+        agentsSeen = KeepAwakeAutomationSupport.agentsSeen(agentsSeen, live: live, quiet: quiet,
+                                                           following: followedAgent?.id)
+        let unproven = KeepAwakeAutomationSupport.agentsUnproven(seen: agentsSeen, unproven: snapshot.unproven)
+        agentsUnproven.formUnion(unproven)
+        let working = KeepAwakeAutomationSupport.agentsWorking(live: live, quiet: quiet + unproven,
                                                                following: followedAgent?.id)
         let monitored = KeepAwakeAutomationSupport.agentsMonitored(snapshot.providers,
                                                                    following: followedAgent?.provider)
@@ -790,8 +800,11 @@ final class KeepAwakeManager: ObservableObject {
                                                         working: working, now: Date())
         agentsQuietSince = wait.quietSince
         guard wait.finished else { return }
+        // Only work seen to end shuts the Mac down: a turn that ran out its
+        // wait without ending may have been a command still running.
         let shutDown = UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeShutDownAfterAgents)
-        Self.log.log("AI agents finished, shut down: \(shutDown)")
+            && agentsUnproven.isEmpty
+        Self.log.log("AI agents finished, shut down: \(shutDown), unproven: \(self.agentsUnproven.count)")
         deactivate(reason: .agentsFinished)
         if shutDown { CommandBarExtras.run(.shutDown) }
     }

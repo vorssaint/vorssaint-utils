@@ -244,6 +244,15 @@ enum PreferencesFeatureTests {
             quietSince: armed, loaded: KeepAwakeAutomationSupport.agentsMonitored([.codex], following: .claude),
             working: false, now: pastGrace)
         suite.expect(!unread.finished, "an agents session never shuts down for a provider that is no longer read")
+        let seenAll = KeepAwakeAutomationSupport.agentsSeen(["a"], live: ["b"], quiet: ["c"], following: nil)
+        suite.expect(seenAll == ["a", "b", "c"]
+                     && KeepAwakeAutomationSupport.agentsSeen([], live: ["b"], quiet: [], following: "a") == ["a"],
+               "an agents session remembers every turn it saw at work, or only the followed task")
+        suite.expect(KeepAwakeAutomationSupport.agentsUnproven(seen: seenAll, unproven: ["c", "z"]) == ["c"],
+               "a turn that ran out its wait unended counts only if the session saw it at work")
+        let expired = KeepAwakeAutomationSupport.agentsUnproven(seen: ["a"], unproven: ["a"])
+        suite.expect(KeepAwakeAutomationSupport.agentsWorking(live: [], quiet: Array(expired), following: "a"),
+               "a followed command silent past the store's wait still keeps the session waiting")
         let combinedKeepAwakeConditions = KeepAwakeAutomationSupport.matchingConditions(
             externalDisplayEnabled: true,
             externalDisplayConnected: true,

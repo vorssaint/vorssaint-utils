@@ -2445,6 +2445,18 @@ enum NotchAgentTests {
         quiet.closeIdleTurns(now: nextStart.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex)),
                              after: NotchAgentSupport.idleTurn)
         suite.expect(quiet.live.isEmpty && quiet.waiting.isEmpty, "a turn quiet for hours is over")
+        let expiredAt = nextStart.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex))
+        suite.expect(quiet.unproven[waitingLog] == expiredAt
+                        && quiet.snapshot(plans: [:], providers: [.codex], now: expiredAt).unproven == [waitingLog],
+                     "a turn that ran out its wait with nothing ending it stays unproven, not finished")
+        quiet.apply([.turnBegan(expiredAt)], file: waitingLog, provider: .codex, tracksTurns: true, modified: expiredAt)
+        suite.expect(quiet.unproven.isEmpty, "work in that log again clears it")
+        quiet.closeIdleTurns(now: expiredAt.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex) + 1),
+                             after: NotchAgentSupport.idleTurn)
+        quiet.closeIdleTurns(now: expiredAt.addingTimeInterval(AgentUsageStore.resumeWindow(for: .codex)
+                                                                + AgentUsageStore.unprovenMemory + 1),
+                             after: NotchAgentSupport.idleTurn)
+        suite.expect(quiet.unproven.isEmpty, "an unproven turn is forgotten after a day")
         let claudeLog = "/logs/c.jsonl"
         quiet.apply([.turnBegan(start)], file: claudeLog, provider: .claude, tracksTurns: true, modified: start, now: start)
         quiet.closeIdleTurns(now: start.addingTimeInterval(1200), after: NotchAgentSupport.idleTurn)
