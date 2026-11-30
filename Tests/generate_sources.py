@@ -2611,7 +2611,7 @@ def main():
     write("NotchLyricsLifecycle.swift", "import Foundation\nimport UniformTypeIdentifiers\n\nextension NotchLyricsContract {\n"
           + "final class Service {\nvar memory = NotchLyricsMemory()\n"
           + "var lyrics: NotchLyrics? { memory.lyrics }\nvar track: NotchMusicIdentity? { memory.track }\n"
-          + "var visible = false\nvar online = false\nvar generation = UUID()\nvar state: State = .idle\nvar provider = ProductionLyricsProvider.lrclib\n"
+          + "var visible = false\nvar online = false\nvar generation = UUID()\nvar state: State = .idle\n"
           + "var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?\n"
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
@@ -2629,7 +2629,7 @@ def main():
     write("NotchLyricsLookup.swift", "import Foundation\n\nextension NotchLyricsContract {\n"
           + "final class LookupService {\nvar memory = NotchLyricsMemory()\n"
           + "var lyrics: NotchLyrics? { memory.lyrics }\nvar track: NotchMusicIdentity? { memory.track }\n"
-          + "var visible = false\nvar online = false\nvar generation = UUID()\nvar state: State = .idle\nvar provider = ProductionLyricsProvider.lrclib\n"
+          + "var visible = false\nvar online = false\nvar generation = UUID()\nvar state: State = .idle\n"
           + "var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?\n"
           + "var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]\n"
           + "var aliasWork: DispatchWorkItem?\nvar lastAliasRequest: TimeInterval = 0\n"
@@ -2641,7 +2641,6 @@ def main():
           + declaration(lyrics, "    func stop()")
           + declaration(lyrics, "    private func cancel()")
           + declaration(lyrics, "    private func load(")
-          + declaration(lyrics, "    private func loadRichLyrics(")
           + declaration(lyrics, "    private func acceptsResult(")
           + declaration(lyrics, "    private func finish(")
           + declaration(lyrics, "    private func search(")

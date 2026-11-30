@@ -28,7 +28,6 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchWatchEnabled) private var watchEnabled = true
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchLyricsOnline) private var lyricsOnline = false
-    @AppStorage(DefaultsKey.notchLyricsProvider) private var lyricsProvider = NotchLyricsProvider.lrclib.rawValue
     @AppStorage(DefaultsKey.notchBrowserCovers) private var browserCovers = false
     @AppStorage(DefaultsKey.notchQueueEnabled) private var queueEnabled = true
     @AppStorage(DefaultsKey.notchLiveEqualizer) private var liveEqualizer = false
@@ -447,20 +446,8 @@ struct NotchSettings: View {
             }
             SettingsFeatureSwitchRow(symbol: "text.quote", title: music.enableLyrics, isOn: $lyricsEnabled, feature: .notchLyrics)
             if lyricsEnabled, AppFeature.notchLyrics.isAvailable {
-                let sources = FeatureStrings.notchLyricsProviders(l10n.language)
-                let selected = NotchLyricsProvider(rawValue: lyricsProvider) ?? .lrclib
-                switchRow("globe", music.online,
-                          caption: selected == .betterLyrics ? sources.betterLyricsHint : selected == .unison ? sources.unisonHint : music.onlineHint,
-                          isOn: $lyricsOnline)
+                switchRow("globe", music.online, caption: music.onlineHint, isOn: $lyricsOnline)
                     .padding(.leading, settingsRowTextInset)
-                    .onChange(of: lyricsOnline) { NotchLyricsService.shared.providerPreferenceChanged() }
-                Picker(sources.provider, selection: $lyricsProvider) {
-                    ForEach(NotchLyricsProvider.allCases, id: \.rawValue) { provider in
-                        Text(provider.name).tag(provider.rawValue)
-                    }
-                }.pickerStyle(.menu)
-                    .padding(.leading, settingsRowTextInset)
-                    .onChange(of: lyricsProvider) { NotchLyricsService.shared.providerPreferenceChanged() }
             }
             switchRow("photo", music.browserCovers, caption: music.browserCoversHint, isOn: $browserCovers)
             SettingsFeatureSwitchRow(symbol: "list.bullet", title: music.enableQueue, caption: music.queueDescription,

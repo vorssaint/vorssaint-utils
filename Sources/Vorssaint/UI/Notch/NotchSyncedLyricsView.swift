@@ -25,8 +25,6 @@ struct NotchSyncedLyricsView: View {
     let waiting: String
     let instrumental: String
     var writtenBy = "Written By"
-    var sourceLabel = "Lyrics from %@"
-    var submittedLabel = "Submitted by %@"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -35,7 +33,7 @@ struct NotchSyncedLyricsView: View {
             NativeLyricsViewport(lyrics: lyrics, playback: playback, offset: offset, position: position,
                 target: lyrics.scrollTarget(at: position, offset: offset, duration: playback.duration),
                 gap: lyrics.presentedGap(at: position, offset: offset, duration: playback.duration),
-                waiting: waiting, instrumental: instrumental, writtenBy: writtenBy, sourceLabel: sourceLabel, submittedLabel: submittedLabel, reduceMotion: reduceMotion)
+                waiting: waiting, instrumental: instrumental, writtenBy: writtenBy, reduceMotion: reduceMotion)
         }
     }
 }
@@ -49,8 +47,6 @@ private struct LyricRows: View {
     let waiting: String
     let instrumental: String
     let writtenBy: String
-    let sourceLabel: String
-    let submittedLabel: String
     let width: Double
     let bottomSpace: Double
     let framesChanged: ([NotchLyricScrollTarget: CGRect]) -> Void
@@ -91,10 +87,6 @@ private struct LyricRows: View {
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.4))
                     .textSelection(.enabled).padding(.top, 18)
             }
-            if !lyrics.credits.isEmpty {
-                NotchLyricsCreditsView(credits: lyrics.credits, sourceLabel: sourceLabel, submittedLabel: submittedLabel)
-                    .padding(.top, 12)
-            }
         }
         .padding(.top, 6).padding(.bottom, bottomSpace)
         .frame(width: width, alignment: .leading)
@@ -128,8 +120,6 @@ private struct NativeLyricsViewport: NSViewRepresentable {
     let waiting: String
     let instrumental: String
     let writtenBy: String
-    let sourceLabel: String
-    let submittedLabel: String
     let reduceMotion: Bool
 
     func makeNSView(context: Context) -> LyricScrollView { LyricScrollView() }
@@ -190,7 +180,7 @@ private final class LyricScrollView: NSScrollView {
         let position = max(input.position, input.playback.position(at: .now))
         host.rootView = AnyView(LyricRows(lyrics: input.lyrics, playback: input.playback, offset: input.offset,
             position: position, gap: input.gap, waiting: input.waiting, instrumental: input.instrumental,
-            writtenBy: input.writtenBy, sourceLabel: input.sourceLabel, submittedLabel: input.submittedLabel, width: lastWidth, bottomSpace: max(30, lastViewportHeight * 0.6),
+            writtenBy: input.writtenBy, width: lastWidth, bottomSpace: max(30, lastViewportHeight * 0.6),
             framesChanged: { [weak self] frames in
                 DispatchQueue.main.async { self?.received(frames) }
             }).environment(\.colorScheme, .dark))

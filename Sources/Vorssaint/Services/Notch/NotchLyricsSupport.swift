@@ -80,7 +80,6 @@ struct NotchLyrics: Equatable {
     let plain: String
     let instrumental: Bool
     var writers: [String] = []
-    var credits: [NotchLyricCredit] = []
 
     /// Highlighting changes only at lyric boundaries. Rebuild this schedule
     /// when playback or the user's offset changes, with no clock while paused.
@@ -233,14 +232,12 @@ struct NotchLyricsMemory {
 /// A server-side lookup failure may still have working search results. Network
 /// failures and client/rate-limit responses must not fan out into more requests.
 enum NotchLyricsDownloadResult {
-    case payload(Data), missing, serviceUnavailable, accessRequired, failed
+    case payload(Data), missing, serviceUnavailable, failed
     var data: Data? { if case let .payload(data) = self { return data }; return nil }
     var failed: Bool {
-        switch self { case .failed, .serviceUnavailable, .accessRequired: return true; default: return false }
+        switch self { case .failed, .serviceUnavailable: return true; default: return false }
     }
-    var canSearch: Bool {
-        switch self { case .failed, .accessRequired: return false; default: return true }
-    }
+    var canSearch: Bool { if case .failed = self { return false }; return true }
 }
 
 enum NotchLyricsSupport {

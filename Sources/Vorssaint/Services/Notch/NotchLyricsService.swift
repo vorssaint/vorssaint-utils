@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 final class NotchLyricsService: ObservableObject {
     static let shared = NotchLyricsService()
-    enum State: Equatable { case idle, consent, loading, unavailable, failed, ready, accessRequired }
+    enum State: Equatable { case idle, consent, loading, unavailable, failed, ready }
     @Published private(set) var state: State = .idle
     @Published private var memory = NotchLyricsMemory()
     var lyrics: NotchLyrics? { memory.lyrics }
@@ -18,7 +18,6 @@ final class NotchLyricsService: ObservableObject {
     private var generation = UUID()
     private var visible = false
     private var online = false
-    private var provider = NotchLyricsProvider.lrclib
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
     private var aliasWork: DispatchWorkItem?
@@ -33,17 +32,10 @@ final class NotchLyricsService: ObservableObject {
         let next = playback.map(NotchMusicIdentity.init)
         let wanted = visible && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
-        let selected = NotchLyricsProvider.selected()
-        let changedProvider = selected != provider
         let changedTrack = next != nil && next != track
-        guard changedTrack || changedProvider || wanted != self.visible || online != self.online else { return }
+        guard changedTrack || wanted != self.visible || online != self.online else { return }
         cancel()
         if changedTrack { memory.select(next); settledAttempt = nil }
-        if changedProvider {
-            if let track { memory.replace(nil, for: track) }
-            settledAttempt = nil
-        }
-        provider = selected
         self.visible = wanted
         self.online = online
         guard wanted, let track else { state = lyrics == nil ? .idle : .ready; return }
@@ -118,7 +110,6 @@ final class NotchLyricsService: ObservableObject {
             return
         }
         settledAttempt = nil
-        if provider != .lrclib { loadRichLyrics(track); return }
         guard let url = NotchLyricsSupport.lookupURL(for: track) else { state = .unavailable; return }
         state = .loading
         let requested = generation
@@ -138,33 +129,8 @@ final class NotchLyricsService: ObservableObject {
         }
     }
 
-    func providerPreferenceChanged() {
-        update(playback: NotchMusicService.shared.playback, visible: visible)
-    }
-
-    private func loadRichLyrics(_ track: NotchMusicIdentity) {
-        guard let url = NotchRichLyricsSupport.lookupURL(for: track, provider: provider) else { state = .unavailable; return }
-        let selected = provider
-        let requested = generation
-        state = .loading
-        session = NotchLyricsDownload.load(url, maximumBytes: NotchRichLyricsSupport.maximumBytes) { [weak self] result in
-            let lyrics = result.data.flatMap { NotchRichLyricsSupport.decode($0, for: track, provider: selected) }
-            DispatchQueue.main.async {
-                guard let self, self.acceptsResult(for: track, generation: requested), self.provider == selected else { return }
-                self.session = nil
-                if case .accessRequired = result {
-                    self.finish(nil, for: track, failed: true)
-                    self.state = selected == .betterLyrics ? .accessRequired : .failed
-                    return
-                }
-                self.finish(lyrics, for: track, failed: result.failed)
-            }
-        }
-    }
-
     private func acceptsResult(for track: NotchMusicIdentity, generation requested: UUID) -> Bool {
         visible && generation == requested && self.track == track && NotchLyricsSupport.onlineEnabled()
-            && provider == NotchLyricsProvider.selected()
     }
 
     private func finish(_ lyrics: NotchLyrics?, for track: NotchMusicIdentity, failed: Bool) {
@@ -439,7 +405,6 @@ private final class NotchLyricsDownload: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if error == nil && accepted { completion(.payload(data)) }
-        else if status == 401 { completion(.accessRequired) }
         else if status == 404 { completion(.missing) }
         else if let status, (500...599).contains(status) { completion(.serviceUnavailable) }
         else { completion(.failed) }

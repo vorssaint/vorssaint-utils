@@ -4,19 +4,16 @@
 import Foundation
 import UniformTypeIdentifiers
 
-typealias ProductionLyricsProvider = NotchLyricsProvider
-
 typealias ProductionLyricsParser = NotchLyricsSupport
 private typealias ProductionTTMLParser = NotchTTMLSupport
 
 /// Production lifecycle bodies are extracted by generate_sources.py. Only the
 /// session, chooser, preference source and network entry point are test doubles.
 enum NotchLyricsContract {
-    enum State { case idle, consent, loading, unavailable, failed, ready, accessRequired }
+    enum State { case idle, consent, loading, unavailable, failed, ready }
     enum Preferences {
         static var enabled = true
         static var online = false
-        static var provider = ProductionLyricsProvider.lrclib
         static func isEnabled() -> Bool { enabled }
         static func onlineEnabled() -> Bool { enabled && online }
         static let maximumBytes = ProductionLyricsParser.maximumBytes
@@ -49,10 +46,6 @@ enum NotchLyricsContract {
         static func decode(_ data: Data, duration: Double) -> NotchLyrics? {
             ProductionTTMLParser.decode(data, duration: duration)
         }
-    }
-    enum NotchLyricsProvider {
-        static func selected() -> ProductionLyricsProvider { Preferences.provider }
-        static let lrclib = ProductionLyricsProvider.lrclib
     }
     typealias NotchLyricsSupport = Preferences
     enum NotchLyricsDownload {

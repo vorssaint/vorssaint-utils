@@ -278,9 +278,6 @@ if (( TEST )); then
         Sources/Vorssaint/Services/QuickTools/CameraPreviewSupport.swift
         Sources/Vorssaint/Core/NotchMusicExtrasStrings.swift
         Sources/Vorssaint/Services/Notch/NotchTTMLSupport.swift
-        Sources/Vorssaint/Services/Notch/NotchRichLyricsSupport.swift
-        Sources/Vorssaint/Core/NotchLyricsProviderStrings.swift
-        Sources/Vorssaint/UI/Notch/NotchLyricsCreditsView.swift
         Sources/Vorssaint/UI/Notch/NotchKaraokeLine.swift
         Sources/Vorssaint/UI/Notch/NotchLyricGapView.swift
         Sources/Vorssaint/UI/Notch/NotchSyncedLyricsView.swift

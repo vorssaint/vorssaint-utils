@@ -600,7 +600,6 @@ enum NotchMusicExtrasTests {
         preferredPlayer(suite)
         preferredPlayerLoading(suite)
         NotchTTMLTests.run(suite)
-        NotchRichLyricsTests.run(suite)
         NotchKaraokeRenderingTests.run(suite)
         lyricScheduleContracts(suite)
         lyricSearchContracts(suite)
