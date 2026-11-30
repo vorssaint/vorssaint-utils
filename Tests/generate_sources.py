@@ -563,6 +563,7 @@ def main():
                     .replace("private static", "static", 1) for prefix in [
                         "    static func frontWindow(", "    static func focusWithoutRaise(",
                         "    private static func makeKeyWithoutRaise(",
+                        "    private static func makeKeyWithPress(",
                         "    private static func postKeyPress("])
           + declaration("Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
                         "    private static func postFocusRecord(")
