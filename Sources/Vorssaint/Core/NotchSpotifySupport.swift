@@ -128,6 +128,42 @@ enum NotchSpotifySupport {
         return Item(uri: uri, name: name, artists: artists, album: album)
     }
 
+    /// The songs Spotify will play next, from `me/player/queue`. Local files
+    /// and unknown kinds are skipped; rows are numbered from 1.
+    static func queueItems(from data: Data, limit: Int) -> [(item: NotchQueueItem, cover: URL?)]? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rows = object["queue"] as? [[String: Any]] else { return nil }
+        var items: [(item: NotchQueueItem, cover: URL?)] = []
+        for row in rows {
+            guard items.count < limit, let uri = row["uri"] as? String, validItemURI(uri),
+                  let name = row["name"] as? String, !name.isEmpty else { continue }
+            let artists = (row["artists"] as? [[String: Any]])?.compactMap { $0["name"] as? String }.joined(separator: ", ")
+                ?? ((row["show"] as? [String: Any])?["name"] as? String) ?? ""
+            let milliseconds = (row["duration_ms"] as? NSNumber)?.doubleValue ?? 0
+            let offset = items.count + 1
+            let item = NotchQueueItem(id: "\(uri)#\(offset)", offset: offset, title: String(name.prefix(1024)),
+                                      artist: String(artists.prefix(1024)),
+                                      duration: milliseconds.isFinite ? min(max(0, milliseconds / 1000), 604_800) : 0)
+            items.append((item, coverURL(in: row)))
+        }
+        return items
+    }
+
+    /// The smallest cover that is still sharp at a list row's size, from
+    /// Spotify's own image host only.
+    static func coverURL(in row: [String: Any]) -> URL? {
+        let images = ((row["album"] as? [String: Any])?["images"] as? [[String: Any]])
+            ?? ((row["images"] as? [[String: Any]]) ?? [])
+        let sized = images.compactMap { image -> (url: String, width: Int)? in
+            guard let url = image["url"] as? String, let width = (image["width"] as? NSNumber)?.intValue else { return nil }
+            return (url, width)
+        }
+        let best = sized.filter { $0.width >= 64 }.min { $0.width < $1.width } ?? sized.max { $0.width < $1.width }
+        guard let text = best?.url, let url = URL(string: text), url.scheme == "https",
+              let host = url.host, host == "scdn.co" || host.hasSuffix(".scdn.co") else { return nil }
+        return url
+    }
+
     /// Only catalog tracks and episodes can be saved; a local file cannot.
     static func validItemURI(_ uri: String) -> Bool {
         let parts = uri.split(separator: ":", omittingEmptySubsequences: false)
