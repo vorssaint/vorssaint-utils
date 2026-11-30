@@ -318,7 +318,8 @@ final class ScreenRecorderService: ObservableObject {
     @Published private(set) var elapsedSeconds = 0
     private var session: RecorderSession?
     private var indicator: RecorderIndicator?
-    private var unsavedAudioTakes: Set<UUID> = []
+    @Published private(set) var recoverableAudio: [RecorderTakeStore.Take] = []
+    private var recoveryRefresh = 0
     private var editors: [RecorderEditorController] = []
     private var mediaOwnedEditorIDs: Set<ObjectIdentifier> = []
     private var elapsedTimer: Timer?
@@ -426,7 +427,8 @@ final class ScreenRecorderService: ObservableObject {
             }
             return
         }
-        guard let take = RecorderTakeStore.shared.makeTake() else {
+        let container = RecorderTakeStore.AudioContainer(systemAudio: systemAudio, microphone: microphone)
+        guard let take = RecorderTakeStore.shared.makeTake(audioContainer: container) else {
             report(.writerFailed)
             return
         }
@@ -777,10 +779,16 @@ final class ScreenRecorderService: ObservableObject {
             if cancelsAudioStartup {
                 RecorderTakeStore.shared.delete(session.take)
             } else if written {
+                if session.isAudioOnly { RecorderTakeStore.shared.finishAudioCapture(session.take, written: true) }
                 let warning = session.finalizationFailure == .noMedia ? self.strings.audioNoMedia : nil
                 self.deliver(session.take, audioOnly: session.isAudioOnly, reason: reason ?? warning)
             } else {
-                RecorderTakeStore.shared.delete(session.take)
+                if session.isAudioOnly {
+                    RecorderTakeStore.shared.finishAudioCapture(session.take, written: false)
+                    self.refreshRecoverableAudio()
+                } else {
+                    RecorderTakeStore.shared.delete(session.take)
+                }
                 self.report(session.finalizationFailure ?? .writerFailed)
             }
             self.sweepTakes()
@@ -804,27 +812,73 @@ final class ScreenRecorderService: ObservableObject {
     /// sound and format are decided, or goes straight to a file for whoever
     /// only wanted the raw recording.
     private func deliver(_ take: RecorderTakeStore.Take, audioOnly: Bool, reason: String?) {
-        if !audioOnly, reason == nil, UserDefaults.standard.bool(forKey: DefaultsKey.recorderOpenEditor) {
+        if audioOnly {
+            saveAudio(take, reason: reason)
+            return
+        }
+        if reason == nil, UserDefaults.standard.bool(forKey: DefaultsKey.recorderOpenEditor) {
             if openEditor(with: take) { return }
         }
-        saveDirect(take, audioOnly: audioOnly, reason: reason)
+        saveDirect(take, reason: reason)
     }
 
-    private func saveDirect(_ take: RecorderTakeStore.Take, audioOnly: Bool, reason: String?) {
+    private func saveDirect(_ take: RecorderTakeStore.Take, reason: String?) {
         let destination = Self.saveDestination(strings: strings, fileExtension: take.videoURL.pathExtension)
         do {
             try RecorderTakeStore.shared.saveDirectly(take, to: destination)
         } catch {
             NSSound.beep()
             QuickToolHUD.show(icon: "record.circle", message: strings.recordFailed)
-            if audioOnly {
-                unsavedAudioTakes.insert(take.id)
-                NSWorkspace.shared.activateFileViewerSelecting([take.videoURL])
-            } else {
-                openEditor(with: take)
-            }
+            openEditor(with: take)
             return
         }
+        reportSavedRecording(at: destination, audioOnly: false, reason: reason)
+    }
+
+    func saveAudio(_ take: RecorderTakeStore.Take, reason: String? = nil) {
+        let destination = Self.saveDestination(strings: strings, fileExtension: take.videoURL.pathExtension)
+        Task { @MainActor [weak self] in
+            do {
+                try await Task.detached(priority: .utility) {
+                    try await RecorderTakeStore.shared.saveAudio(take, to: destination)
+                }.value
+                self?.reportSavedRecording(at: destination, audioOnly: true, reason: reason)
+            } catch {
+                guard let self else { return }
+                NSSound.beep()
+                QuickToolHUD.show(icon: "waveform", message: self.strings.audioSaveFailedHUD,
+                                  showsFullMessage: true)
+            }
+            self?.refreshRecoverableAudio()
+        }
+    }
+
+    func discardAudio(_ take: RecorderTakeStore.Take) {
+        Task { @MainActor [weak self] in
+            do {
+                try await Task.detached(priority: .utility) {
+                    try await RecorderTakeStore.shared.discardAudio(take)
+                }.value
+            } catch {
+                NSSound.beep()
+            }
+            self?.refreshRecoverableAudio()
+        }
+    }
+
+    func refreshRecoverableAudio() {
+        recoveryRefresh &+= 1
+        let refresh = recoveryRefresh
+        Task { @MainActor [weak self] in
+            let takes = await Task.detached(priority: .utility) {
+                await RecorderTakeStore.shared.recoverableAudioTakes()
+            }.value
+            guard let self, refresh == self.recoveryRefresh else { return }
+            self.recoverableAudio = takes
+        }
+    }
+
+    private func reportSavedRecording(at destination: URL, audioOnly: Bool, reason: String?) {
         RecentCaptureService.shared.recordRecording(at: destination, audioOnly: audioOnly)
         let folder = destination.deletingLastPathComponent().lastPathComponent
         QuickToolHUD.show(icon: "record.circle",
@@ -892,10 +946,11 @@ final class ScreenRecorderService: ObservableObject {
     private func sweepTakes() {
         // Read on the main thread, where the editors live, and handed over as
         // a value: a recording with a window on screen is never swept.
-        var owned = Set(editors.map(\.takeID)).union(unsavedAudioTakes)
+        var owned = Set(editors.map(\.takeID))
         if let session { owned.insert(session.take.id) }
-        DispatchQueue.global(qos: .utility).async {
-            RecorderTakeStore.shared.sweep(keeping: owned)
+        let keep = owned
+        Task.detached(priority: .utility) {
+            await RecorderTakeStore.shared.sweep(keeping: keep)
         }
     }
 }

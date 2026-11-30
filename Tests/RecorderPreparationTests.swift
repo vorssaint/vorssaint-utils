@@ -41,14 +41,21 @@ enum RecorderPreparationTests {
         func hide() { hidden = true }
     }
     final class RecorderTakeStore {
+        enum AudioContainer: String {
+            case m4a, mov
+            init(systemAudio: Bool, microphone: Bool) {
+                self = systemAudio && microphone ? .mov : .m4a
+            }
+        }
         struct Take: Equatable {
             let videoURL: URL
         }
         static let shared = RecorderTakeStore()
         var made: [Take] = []
         var deleted: [Take] = []
-        func makeTake() -> Take? {
-            let take = Take(videoURL: URL(fileURLWithPath: "/fixture/\(UUID()).mov"))
+        func makeTake(audioContainer: AudioContainer? = nil) -> Take? {
+            let path = "/fixture/\(UUID())." + (audioContainer?.rawValue ?? "mov")
+            let take = Take(videoURL: URL(fileURLWithPath: path))
             made.append(take)
             return take
         }
