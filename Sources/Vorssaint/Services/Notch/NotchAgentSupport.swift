@@ -141,7 +141,9 @@ enum NotchAgentSupport {
 
     /// Whether the Console is asked for the account's exact Go allowances.
     static func goConsole(in defaults: UserDefaults = .standard) -> Bool {
-        goMode(in: defaults) && (defaults.object(forKey: DefaultsKey.notchAgentsGoConsole) as? Bool ?? false)
+        (defaults.object(forKey: DefaultsKey.notchAgentsOpenCode) as? Bool ?? true)
+            && goMode(in: defaults)
+            && (defaults.object(forKey: DefaultsKey.notchAgentsGoConsole) as? Bool ?? false)
     }
 
     static func goPlan(in defaults: UserDefaults = .standard) -> AgentGoPlan {

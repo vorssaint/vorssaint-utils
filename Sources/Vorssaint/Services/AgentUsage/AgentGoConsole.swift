@@ -170,12 +170,29 @@ enum AgentGoConsole {
         return PrivateFileStore.write(data, to: url)
     }
 
-    static func endpoint(in defaults: UserDefaults = .standard) -> URL? {
-        let raw = (defaults.string(forKey: DefaultsKey.notchAgentsGoEndpoint) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = raw.isEmpty ? defaultEndpoint : raw
-        guard let url = URL(string: text), url.scheme == "https", url.host != nil else { return nil }
-        return url
+    /// The saved Console key is never sent to a user-configured origin.
+    static let endpoint = URL(string: defaultEndpoint)!
+
+    static func permitsRedirect(to url: URL?, from origin: URL = endpoint) -> Bool {
+        guard let url, url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == origin.host?.lowercased() else { return false }
+        return (url.port ?? 443) == (origin.port ?? 443)
     }
+}
+
+/// A response may update the island only while its request identity is current.
+struct AgentGoConsoleRequestGate {
+    private(set) var activeID: UUID?
+
+    mutating func begin() -> UUID {
+        let id = UUID()
+        activeID = id
+        return id
+    }
+
+    mutating func invalidate() { activeID = nil }
+
+    func accepts(_ id: UUID) -> Bool { activeID == id }
 }
 
 /// The Console's Go allowances for the AI page: checked when the page
@@ -189,68 +206,140 @@ final class AgentGoConsoleService: ObservableObject {
     @Published private(set) var failure: AgentGoConsole.Failure?
     @Published private(set) var checking = false
 
-    private let queue = DispatchQueue(label: "com.vorssaint.go-console", qos: .userInitiated)
+    private let readingLock = NSLock()
+    private var cachedLimits: AgentLimits?
+    private var cachedReading: AgentGoConsole.Reading?
     private var attempted = Date.distantPast
+    private var requestGate = AgentGoConsoleRequestGate()
+    private var request: GoConsoleRequest?
 
     private init() {}
 
     /// Fresh enough to show: a reading younger than freshness, or nil.
     func currentLimits(now: Date = Date()) -> AgentLimits? {
-        guard let limits, now.timeIntervalSince(limits.observedAt) < AgentGoConsole.freshness else { return nil }
+        guard NotchAgentSupport.goConsole() else { return nil }
+        let limits = readingLock.withLock { cachedLimits }
+        guard let limits, NotchAgentSupport.goConsole(),
+              now.timeIntervalSince(limits.observedAt) < AgentGoConsole.freshness else { return nil }
         return limits
     }
 
     /// The fresh raw reading behind the limits, with its dollars, or nil.
     func currentReading(now: Date = Date()) -> (reading: AgentGoConsole.Reading, observed: Date)? {
-        guard let limits, let reading,
+        guard NotchAgentSupport.goConsole() else { return nil }
+        let cached = readingLock.withLock { (cachedLimits, cachedReading) }
+        guard let limits = cached.0, let reading = cached.1, NotchAgentSupport.goConsole(),
               now.timeIntervalSince(limits.observedAt) < AgentGoConsole.freshness else { return nil }
         return (reading, limits.observedAt)
     }
 
+    @MainActor
     func refreshIfStale(now: Date = Date()) {
+        guard NotchAgentSupport.goConsole() else {
+            invalidateRequest()
+            return
+        }
         let settled = failure != .checkFailed
         guard now.timeIntervalSince(attempted) >= (settled ? AgentGoConsole.freshness : AgentGoConsole.retryAfter) else { return }
         refresh()
     }
 
     /// The AI page appearing asks once; a preview never touches the network.
+    @MainActor
     func pageDidAppear(preview: Bool = false) {
         if !preview { refreshIfStale() }
     }
 
+    @MainActor
     func refresh() {
+        guard NotchAgentSupport.goConsole() else {
+            invalidateRequest()
+            return
+        }
         guard !checking else { return }
-        guard NotchAgentSupport.goConsole() else { return }
-        guard let endpoint = AgentGoConsole.endpoint() else {
-            set(failure: .missingKey, limits: nil, reading: nil)
-            return
-        }
         guard let key = AgentGoConsole.readKey() else {
-            set(failure: .missingKey, limits: nil, reading: nil)
+            let requestID = requestGate.begin()
+            set(requestID: requestID, failure: .missingKey, limits: nil, reading: nil)
             return
         }
+        let requestID = requestGate.begin()
         checking = true
         attempted = Date()
-        queue.async { [weak self] in
-            GoConsoleDownload.get(endpoint, key: key) { data in
-                guard let self else { return }
-                guard let data, let reading = AgentGoConsole.decode(data),
-                      let limits = AgentGoConsole.limits(reading, observed: Date()) else {
-                    self.set(failure: .checkFailed, limits: nil, reading: nil)
-                    return
+        let activeRequest = GoConsoleDownload.get(AgentGoConsole.endpoint, key: key) { [weak self] data in
+            guard let self else { return }
+            guard let data, let reading = AgentGoConsole.decode(data),
+                  let limits = AgentGoConsole.limits(reading, observed: Date()) else {
+                DispatchQueue.main.async {
+                    self.set(requestID: requestID, failure: .checkFailed, limits: nil, reading: nil)
                 }
-                self.set(failure: nil, limits: limits, reading: reading)
+                return
+            }
+            DispatchQueue.main.async {
+                self.set(requestID: requestID, failure: nil, limits: limits, reading: reading)
             }
         }
+        guard requestGate.accepts(requestID) else {
+            activeRequest.cancel()
+            return
+        }
+        request = activeRequest
     }
 
-    private func set(failure: AgentGoConsole.Failure?, limits: AgentLimits?, reading: AgentGoConsole.Reading? = nil) {
-        DispatchQueue.main.async { [weak self] in
-            self?.failure = failure
-            self?.limits = limits
-            self?.reading = reading
-            self?.checking = false
+    /// Called whenever Go mode, OpenCode, the Console switch or the saved key changes.
+    @MainActor
+    func authorizationDidChange() {
+        invalidateRequest()
+        guard NotchAgentSupport.goConsole() else { return }
+        refresh()
+    }
+
+    @MainActor
+    private func invalidateRequest() {
+        requestGate.invalidate()
+        request?.cancel()
+        request = nil
+        checking = false
+        attempted = .distantPast
+        limits = nil
+        reading = nil
+        readingLock.withLock {
+            cachedLimits = nil
+            cachedReading = nil
         }
+        failure = nil
+    }
+
+    @MainActor
+    private func set(requestID: UUID, failure: AgentGoConsole.Failure?,
+                     limits: AgentLimits?, reading: AgentGoConsole.Reading? = nil) {
+        guard requestGate.accepts(requestID) else { return }
+        request = nil
+        requestGate.invalidate()
+        readingLock.withLock {
+            cachedLimits = limits
+            cachedReading = reading
+        }
+        self.failure = failure
+        self.limits = limits
+        self.reading = reading
+        checking = false
+    }
+}
+
+/// Holds the task and session separately from the delegate to avoid a retain
+/// cycle while keeping cancellation available to the settings owner.
+private final class GoConsoleRequest {
+    private let session: URLSession
+    private let task: URLSessionDataTask
+
+    init(session: URLSession, task: URLSessionDataTask) {
+        self.session = session
+        self.task = task
+    }
+
+    func cancel() {
+        task.cancel()
+        session.invalidateAndCancel()
     }
 }
 
@@ -258,18 +347,18 @@ final class AgentGoConsoleService: ObservableObject {
 /// the price download: the key is the only thing sent.
 private final class GoConsoleDownload: NSObject, URLSessionDataDelegate {
     private let limit: Int
-    private let host: String?
+    private let origin: URL
     private var data = Data()
     private var status = 0
     private let completion: (Data?) -> Void
 
-    private init(limit: Int, host: String?, completion: @escaping (Data?) -> Void) {
+    private init(limit: Int, origin: URL, completion: @escaping (Data?) -> Void) {
         self.limit = limit
-        self.host = host
+        self.origin = origin
         self.completion = completion
     }
 
-    static func get(_ url: URL, key: String, completion: @escaping (Data?) -> Void) {
+    static func get(_ url: URL, key: String, completion: @escaping (Data?) -> Void) -> GoConsoleRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("Vorssaint/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -280,16 +369,18 @@ private final class GoConsoleDownload: NSObject, URLSessionDataDelegate {
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        let delegate = GoConsoleDownload(limit: AgentGoConsole.maximumSize, host: url.host, completion: completion)
+        let delegate = GoConsoleDownload(limit: AgentGoConsole.maximumSize, origin: url, completion: completion)
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        session.dataTask(with: request).resume()
+        let task = session.dataTask(with: request)
+        let handle = GoConsoleRequest(session: session, task: task)
+        task.resume()
         session.finishTasksAndInvalidate()
+        return handle
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        let sameHost = request.url?.scheme == "https" && request.url?.host == host
-        completionHandler(sameHost ? request : nil)
+        completionHandler(AgentGoConsole.permitsRedirect(to: request.url, from: origin) ? request : nil)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,

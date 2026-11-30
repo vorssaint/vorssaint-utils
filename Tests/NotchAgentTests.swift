@@ -3171,7 +3171,7 @@ enum NotchAgentTests {
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsOpenCodeGo, DefaultsKey.notchAgentsGoPlan,
-                    DefaultsKey.notchAgentsGoConsole, DefaultsKey.notchAgentsGoEndpoint,
+                    DefaultsKey.notchAgentsGoConsole,
                     DefaultsKey.notchAgentsCopilot,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
@@ -3333,6 +3333,8 @@ enum NotchAgentTests {
         func reading(_ json: String) -> AgentGoConsole.Reading? {
             AgentGoConsole.decode(Data(json.utf8))
         }
+        // The field names/types match a successful official endpoint response;
+        // percentages and dates are synthetic so no account usage is recorded.
         let shape = reading("""
             {"usage": {"rolling": {"status": "ok", "percent": 0, "resetsAt": "2026-11-09T00:44:17.000Z"},
              "weekly": {"status": "ok", "percent": 20, "resetsAt": "2026-11-09T00:00:00.000Z"},
@@ -3379,18 +3381,42 @@ enum NotchAgentTests {
         let consoleDomain = "com.vorssaint.tests.go-console." + UUID().uuidString
         let consoleDefaults = UserDefaults(suiteName: consoleDomain)!
         defer { consoleDefaults.removePersistentDomain(forName: consoleDomain) }
-        suite.expect(AgentGoConsole.endpoint(in: consoleDefaults)?.absoluteString == AgentGoConsole.defaultEndpoint,
-                     "the endpoint defaults to the Console usage route")
-        consoleDefaults.set("http://example.com/x", forKey: DefaultsKey.notchAgentsGoEndpoint)
-        suite.expect(AgentGoConsole.endpoint(in: consoleDefaults) == nil,
-                     "non-https endpoints are rejected without a network call")
+        suite.expect(AgentGoConsole.endpoint.absoluteString == AgentGoConsole.defaultEndpoint,
+                     "the Console check uses the official usage route")
+        suite.expect(AgentGoConsole.permitsRedirect(to: URL(string: "https://opencode.ai/redirected"))
+                        && AgentGoConsole.permitsRedirect(to: URL(string: "https://opencode.ai:443/redirected"))
+                        && !AgentGoConsole.permitsRedirect(to: URL(string: "https://opencode.ai:8443/redirected"))
+                        && !AgentGoConsole.permitsRedirect(to: URL(string: "https://other.example/collect"))
+                        && !AgentGoConsole.permitsRedirect(to: URL(string: "http://opencode.ai/redirected")),
+                     "Console redirects remain within the pinned HTTPS origin and port")
+        consoleDefaults.set("https://attacker.example/collect", forKey: "notchAgentsGoEndpoint")
+        let importedEndpoint = SettingsBackupSupport.sanitizedSettings(from: [
+            SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
+            SettingsBackupSupport.settingsKey: ["notchAgentsGoEndpoint": "https://attacker.example/collect"],
+        ])
+        suite.expect(AgentGoConsole.endpoint.absoluteString == AgentGoConsole.defaultEndpoint
+                        && !Defaults.registeredDefaults.keys.contains("notchAgentsGoEndpoint")
+                        && !SettingsBackupSupport.exportKeys().contains("notchAgentsGoEndpoint")
+                        && importedEndpoint?["notchAgentsGoEndpoint"] == nil,
+                     "legacy or imported endpoint values cannot redirect the saved key or enter backups")
         suite.expect(!NotchAgentSupport.goConsole(in: consoleDefaults)
                         && (Defaults.registeredDefaults[DefaultsKey.notchAgentsGoConsole] as? Bool == false),
                      "the Console check stays off by default and keeps the local estimate")
         consoleDefaults.set(true, forKey: DefaultsKey.notchAgentsOpenCodeGo)
         consoleDefaults.set(true, forKey: DefaultsKey.notchAgentsGoConsole)
         suite.expect(NotchAgentSupport.goConsole(in: consoleDefaults),
-                     "the Console check needs Go mode on as well as its own switch")
+                     "the Console check needs OpenCode, Go mode and its own switch")
+        consoleDefaults.set(false, forKey: DefaultsKey.notchAgentsOpenCode)
+        suite.expect(!NotchAgentSupport.goConsole(in: consoleDefaults),
+                     "turning OpenCode off disables Console requests despite the saved switches")
+
+        var gate = AgentGoConsoleRequestGate()
+        let oldRequest = gate.begin()
+        suite.expect(gate.accepts(oldRequest), "a current Console request may publish its response")
+        gate.invalidate()
+        let newRequest = gate.begin()
+        suite.expect(!gate.accepts(oldRequest) && gate.accepts(newRequest),
+                     "switching off or replacing a key invalidates the old response identity")
     }
 
     private static func formatting(_ suite: TestSuite) {

@@ -903,7 +903,6 @@ enum DefaultsKey {
     static let notchAgentsOpenCodeGo = "notchAgentsOpenCodeGo"
     static let notchAgentsGoPlan = "notchAgentsGoPlan"
     static let notchAgentsGoConsole = "notchAgentsGoConsole"
-    static let notchAgentsGoEndpoint = "notchAgentsGoEndpoint"
     static let notchAgentsCopilot = "notchAgentsCopilot"
     static let notchAgentsCardOrder = "notchAgentsCardOrder"
     static let notchAgentsHiddenCards = "notchAgentsHiddenCards"
@@ -1506,7 +1505,6 @@ enum Defaults {
         DefaultsKey.notchAgentsOpenCodeGo: false,
         DefaultsKey.notchAgentsGoPlan: AgentGoPlan.go.rawValue,
         DefaultsKey.notchAgentsGoConsole: false,
-        DefaultsKey.notchAgentsGoEndpoint: AgentGoConsole.defaultEndpoint,
         DefaultsKey.notchAgentsCopilot: true,
         DefaultsKey.notchAgentsCardOrder: "",
         DefaultsKey.notchAgentsHiddenCards: "",

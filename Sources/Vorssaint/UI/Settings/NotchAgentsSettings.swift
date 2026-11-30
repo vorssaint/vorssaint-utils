@@ -15,7 +15,6 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCodeGo) private var opencodeGo = false
     @AppStorage(DefaultsKey.notchAgentsGoPlan) private var goPlanRaw = AgentGoPlan.go.rawValue
     @AppStorage(DefaultsKey.notchAgentsGoConsole) private var goConsole = false
-    @AppStorage(DefaultsKey.notchAgentsGoEndpoint) private var goEndpoint = AgentGoConsole.defaultEndpoint
     @ObservedObject private var goConsoleService = AgentGoConsoleService.shared
     @State private var goKeyDraft = ""
     @State private var goKeySaved: Bool?
@@ -78,12 +77,6 @@ struct NotchAgentsSettingsControls: View {
                         Text(text.goConsoleHint).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.leading, settingsRowTextInset)
-                        SettingsRow(symbol: "link", title: text.goEndpoint) {
-                            TextField(text.goEndpoint, text: $goEndpoint)
-                                .textFieldStyle(.roundedBorder)
-                                .labelsHidden()
-                        }
-                        .padding(.leading, settingsRowTextInset)
                         SettingsRow(symbol: "key", title: text.goKey, caption: goKeyCaption) {
                             SecureField(text.goKey, text: $goKeyDraft)
                                 .textFieldStyle(.roundedBorder)
@@ -91,7 +84,9 @@ struct NotchAgentsSettingsControls: View {
                         }
                         .padding(.leading, settingsRowTextInset)
                         HStack(spacing: 8) {
-                            Button(text.goCheck) { saveGoKeyIfNeeded(); goConsoleService.refresh() }
+                            Button(text.goCheck) {
+                                if !saveGoKeyIfNeeded() { goConsoleService.refresh() }
+                            }
                                 .disabled(goKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !(goKeySaved ?? false))
                             if goConsoleService.checking { ProgressView().controlSize(.small) }
                             if let failure = goConsoleService.failure {
@@ -226,12 +221,12 @@ struct NotchAgentsSettingsControls: View {
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(opencodeGo), goPlanRaw,
-                       String(goConsole), goEndpoint, String(copilot),
+                       String(goConsole), String(copilot),
                        String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
-        .onChange(of: goConsole) { _, on in
-            if on { goConsoleService.refreshIfStale() }
+        .onChange(of: [String(opencode), String(opencodeGo), String(goConsole)]) { _, _ in
+            goConsoleService.authorizationDidChange()
         }
     }
 
@@ -241,13 +236,14 @@ struct NotchAgentsSettingsControls: View {
 
     /// Saves a freshly typed key owner-only; an untouched field keeps
     /// what is stored. The field is cleared so the secret never lingers.
-    private func saveGoKeyIfNeeded() {
+    private func saveGoKeyIfNeeded() -> Bool {
         let draft = goKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !draft.isEmpty else { return }
-        if AgentGoConsole.saveKey(draft) {
-            goKeyDraft = ""
-            goKeySaved = true
-        }
+        guard !draft.isEmpty, AgentGoConsole.saveKey(draft) else { return false }
+        goKeyDraft = ""
+        goKeySaved = true
+        goConsoleService.authorizationDidChange()
+        NotchService.shared.syncWithPreferences()
+        return true
     }
 
     private var priceCaption: String {
