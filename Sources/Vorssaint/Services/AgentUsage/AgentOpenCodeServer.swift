@@ -78,7 +78,9 @@ enum AgentOpenCodeServer {
     }
 
     static func reading(_ json: Any, observed: Date) -> Reading {
-        guard let root = json as? [String: Any], let data = root["data"] as? [String: Any] else { return .invalid }
+        guard let root = json as? [String: Any], let data = root["data"] as? [String: Any],
+              let workspace = data["workspace"] as? [String: Any],
+              let id = workspace["id"] as? String, !id.isEmpty else { return .invalid }
         guard let value = data["go"], !(value is NSNull) else { return .noAllowance }
         guard let go = value as? [String: Any], !go.isEmpty else { return .invalid }
         let windows = [("rolling", AgentLimitWindow.Kind.session, 300, "opencode.rolling"),
