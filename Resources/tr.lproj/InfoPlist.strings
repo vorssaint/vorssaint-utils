@@ -24,4 +24,4 @@
 "NSCalendarsFullAccessUsageDescription" = "Yaklaşan randevularınızı ekranın üst kısmında gösterir. Takvim etkinlikleri bu Mac’te kalır.";
 
 /* macOS Location permission prompt. */
-"NSLocationUsageDescription" = "Vorssaint, geçerli konum seçeneğini seçtiğinizde bulunduğunuz yerin hava durumunu göstermek için konumunuzu kullanır. Nokta, yeri adlandırmak için Apple'a ve açtığınız hava durumu servislerine gönderilir; Mac'inizin dışında asla saklanmaz.";
+"NSLocationUsageDescription" = "Vorssaint, geçerli konum seçeneğini seçtiğinizde bulunduğunuz yerin hava durumunu göstermek için konumunuzu kullanır. Noktayı, yeri adlandırması için Apple'a ve açtığınız hava durumu servislerine gönderir; adlandırılan yeri bu Mac'te saklar.";

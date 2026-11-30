@@ -24,4 +24,4 @@
 "NSCalendarsFullAccessUsageDescription" = "Mostra seus próximos compromissos na parte superior da tela. Os eventos do calendário ficam neste Mac.";
 
 /* macOS Location permission prompt. */
-"NSLocationUsageDescription" = "O Vorssaint usa sua localização para mostrar o clima onde você está quando você escolhe a opção de localização atual. O ponto vai para a Apple nomear o lugar e para os serviços de clima que você ativar, e nunca é armazenado fora do seu Mac.";
+"NSLocationUsageDescription" = "O Vorssaint usa sua localização para mostrar o clima onde você está quando você escolhe a opção de localização atual. Ele envia o ponto para a Apple nomear o lugar e para os serviços de clima que você ativar, e guarda o lugar nomeado neste Mac.";

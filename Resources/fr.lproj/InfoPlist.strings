@@ -24,4 +24,4 @@
 "NSCalendarsFullAccessUsageDescription" = "Affiche vos prochains rendez-vous en haut de l’écran. Les événements du calendrier restent sur ce Mac.";
 
 /* macOS Location permission prompt. */
-"NSLocationUsageDescription" = "Vorssaint utilise votre position pour afficher la météo là où vous êtes lorsque vous choisissez l'option de position actuelle. Le point est envoyé à Apple pour nommer le lieu et aux services météo que vous activez, et n'est jamais stocké en dehors de votre Mac.";
+"NSLocationUsageDescription" = "Vorssaint utilise votre position pour afficher la météo là où vous êtes lorsque vous choisissez l'option de position actuelle. Il envoie le point à Apple pour nommer le lieu et aux services météo que vous activez, et conserve le lieu nommé sur ce Mac.";
