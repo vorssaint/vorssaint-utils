@@ -916,6 +916,7 @@ extension BrightnessFeatureStrings {
         volumeLabel: "مستوى الصوت",
         mute: "كتم",
         unmute: "إلغاء الكتم",
+        mutedState: "مكتوم",
         volumeKeysToggle: "مفاتيح الصوت تصل إلى مكبرات الشاشة",
         volumeKeysCaption: "حين يخرج الصوت من شاشة، تحرّك مفاتيح مستوى الصوت في لوحة المفاتيح تلك الشاشة بدلًا من مستوى لا يستطيع macOS تغييره.",
         keyboardBrightnessShortcuts: "استخدام اختصارات إضاءة لوحة المفاتيح",
@@ -929,7 +930,7 @@ extension BrightnessFeatureStrings {
         speakersStep: "خطوة مستوى الصوت",
         speakersStepStandard: "قياسية (6.25%)",
         speakersMinimum: "أدنى مستوى للصوت",
-        speakersMinimumCaption: "يتوقف خفض الصوت هنا. ويظل الكتم يُسكت الشاشة.",
+        speakersMinimumCaption: "يتوقف مفتاح خفض الصوت هنا. ولا يعمل مفتاح الكتم إلا على الشاشات التي فيها عنصر تحكم بالكتم.",
         speakersMaximum: "أقصى مستوى للصوت",
         speakersMaximumCaption: "يتوقف رفع الصوت هنا.")
 
@@ -967,6 +968,7 @@ extension BrightnessFeatureStrings {
         volumeLabel: "صدا",
         mute: "بی‌صدا",
         unmute: "لغو بی‌صدایی",
+        mutedState: "بی‌صدا",
         volumeKeysToggle: "کلیدهای صدا به بلندگوهای نمایشگر می‌رسند",
         volumeKeysCaption: "وقتی صدا از نمایشگر خارج می‌شود، کلیدهای صدای صفحه‌کلید به‌جای سطحی که macOS نمی‌تواند تغییر دهد، همان نمایشگر را حرکت می‌دهند.",
         keyboardBrightnessShortcuts: "استفاده از میان‌بُرهای روشنایی صفحه‌کلید",
@@ -980,7 +982,7 @@ extension BrightnessFeatureStrings {
         speakersStep: "گام صدا",
         speakersStepStandard: "استاندارد (6.25%)",
         speakersMinimum: "حداقل صدا",
-        speakersMinimumCaption: "کم کردن صدا اینجا متوقف می‌شود. بی‌صدایی همچنان نمایشگر را ساکت می‌کند.",
+        speakersMinimumCaption: "کلید کم کردن صدا اینجا متوقف می‌شود. کلید بی‌صدا فقط روی نمایشگرهایی کار می‌کند که کنترل بی‌صدا دارند.",
         speakersMaximum: "حداکثر صدا",
         speakersMaximumCaption: "زیاد کردن صدا اینجا متوقف می‌شود.")
 }

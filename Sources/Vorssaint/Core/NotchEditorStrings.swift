@@ -1186,7 +1186,7 @@ extension FeatureStrings {
             cameraSummary: "مرآة تتفقّد بها مظهرك قبل أي مكالمة.",
             downloadsSummary: "التنزيلات الجارية وتلك التي انتهت للتو.",
             scratchpadSummary: "ملاحظات سريعة تحفظ نفسها.",
-            agentsSummary: "استخدام Claude Code وCodex وOpenCode وGitHub Copilot وحدودها وتكاليفها.",
+            agentsSummary: "استخدام Claude Code وCodex وOpenCode وGitHub Copilot وCursor وحدودها وتكاليفها.",
             watchSummary: "أي جزء من نافذة، يُقرأ مباشرةً، مع تنبيه عند تغيّره.")
         case .fa: return NotchEditorStrings(
             layout: "چیدمان",
@@ -1253,7 +1253,7 @@ extension FeatureStrings {
             cameraSummary: "آینه‌ای برای بررسی خودتان پیش از تماس.",
             downloadsSummary: "دانلودهای در حال انجام و تازه‌تمام‌شده.",
             scratchpadSummary: "یادداشت‌های سریع که خودشان ذخیره می‌شوند.",
-            agentsSummary: "میزان استفاده، محدودیت‌ها و هزینه‌های Claude Code، Codex، OpenCode و GitHub Copilot.",
+            agentsSummary: "میزان استفاده، محدودیت‌ها و هزینه‌های Claude Code، Codex، OpenCode، GitHub Copilot و Cursor.",
             watchSummary: "هر بخش از یک پنجره، به‌صورت زنده خوانده می‌شود، با هشدار هنگام تغییر.")
         }
     }
