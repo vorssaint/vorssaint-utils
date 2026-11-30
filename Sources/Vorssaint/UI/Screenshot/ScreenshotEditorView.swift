@@ -12,7 +12,6 @@ struct ScreenshotEditorView: View {
     @ObservedObject private var l10n = L10n.shared
     @StateObject private var keyboard = ScreenshotShortcutContext()
 
-    @State private var editingText = ""
     @FocusState private var textFieldFocused: Bool
     @State private var expansionDragZoom: CGFloat?
     @State private var dragInFlight = false
@@ -96,6 +95,9 @@ struct ScreenshotEditorView: View {
         .onChange(of: model.zoomRequest) { _, request in
             if let request { zoom(to: request.rect) }
         }
+        .onChange(of: model.zoomOverride) { _, zoom in
+            model.inspector.dropPendingCenter(unlessZoom: zoom)
+        }
         .sheet(item: $sharedRecord) { record in
             ScreenshotEditorSharedLinkView(record: record,
                                            strings: strings,
@@ -157,7 +159,10 @@ struct ScreenshotEditorView: View {
             .scrollIndicators(.never)
             .frame(width: available.width, height: available.height, alignment: .topLeading)
             .onAppear { canvasViewport = available }
-            .onChange(of: available) { _, size in canvasViewport = size }
+            .onChange(of: available) { _, size in
+                canvasViewport = size
+                model.inspector.dropPendingCenter()
+            }
             .overlay(alignment: .top) {
                 ScreenshotMeasureHint(inspector: model.inspector, rulerActive: model.tool == .ruler,
                                       strings: inspectorStrings)
@@ -457,6 +462,8 @@ struct ScreenshotEditorView: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 let point = imagePoint(from: value.location, zoom: zoom)
+                // A press on the capture gives the canvas the keyboard.
+                if !model.inspector.keyboardOnCanvas { model.inspector.keyboardOnCanvas = true }
                 // Space pans and a live measurement waits for its click; the
                 // tool sees neither drag.
                 if !dragInFlight, !inspectionDrag,
@@ -506,7 +513,6 @@ struct ScreenshotEditorView: View {
                 }
                 model.endDrag(at: point, isTap: isTap)
                 if model.editingTextID != nil {
-                    editingText = ""
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                         textFieldFocused = true
                     }
@@ -520,20 +526,22 @@ struct ScreenshotEditorView: View {
     }
 
     /// Fits an area of the capture in the canvas and brings it to the middle
-    /// once the canvas has laid out at the new zoom.
+    /// once the canvas has laid out at the new zoom. Another zoom or a resize
+    /// before then drops the centering, which no longer fits.
     private func zoom(to rect: CGRect) {
         let viewport = canvasViewport
         guard let zoom = ScreenshotOutputSupport.zoomToFit(
             rect, viewport: viewport, margin: 40, range: ScreenshotEditorModel.zoomRange) else { return }
+        let pad = model.backdropPaddingPixels
+        let canvas = CGSize(width: contentPixelSize.width * zoom, height: contentPixelSize.height * zoom)
+        let insets = canvasInsets(available: viewport, canvas: canvas)
         model.zoomOverride = zoom
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            let pad = model.backdropPaddingPixels
-            let canvas = CGSize(width: contentPixelSize.width * zoom, height: contentPixelSize.height * zoom)
-            let insets = canvasInsets(available: viewport, canvas: canvas)
-            model.inspector.center(on: CGRect(x: insets.leading + (rect.minX + pad) * zoom,
-                                              y: insets.top + (rect.minY + pad) * zoom,
-                                              width: rect.width * zoom, height: rect.height * zoom))
-        }
+        model.inspector.center(on: CGRect(x: insets.leading + (rect.minX + pad) * zoom,
+                                          y: insets.top + (rect.minY + pad) * zoom,
+                                          width: rect.width * zoom, height: rect.height * zoom),
+                               zoom: zoom,
+                               once: CGSize(width: canvas.width + insets.leading + insets.trailing,
+                                            height: canvas.height + insets.top + insets.bottom))
     }
 
     private func updateHoverCursor(at point: CGPoint) {
@@ -569,7 +577,7 @@ struct ScreenshotEditorView: View {
     private func cropLoupeOverlay(zoom: CGFloat, canvasSize: CGSize) -> some View {
         if let point = model.cropLoupePoint {
             // A crop edge sits between pixels, not on one, so this loupe wants an
-            // even sample side to put that edge in the middle of the frame, the
+            // even sample side to put that edge in the middle of the frame — the
             // opposite of what the capture loupe's color read needs.
             let sourceRect = ScreenshotSupport.cropLoupeSampleRect(
                 around: point,
@@ -720,7 +728,7 @@ struct ScreenshotEditorView: View {
             let fontSize = max(11, ScreenshotRenderer.fontSize(for: annotation.textSize,
                                                                scale: model.scale) * zoom)
             let pad = model.backdropPaddingPixels
-            TextField(strings.textPlaceholder, text: $editingText)
+            TextField(strings.textPlaceholder, text: $model.editingText)
                 .textFieldStyle(.plain)
                 .font(.system(size: fontSize, weight: .semibold))
                 .foregroundStyle(Color(nsColor: ScreenshotRenderer.nsColor(annotation.color)))
@@ -737,21 +745,20 @@ struct ScreenshotEditorView: View {
                 .offset(x: (annotation.rect.minX + pad) * zoom - 6,
                         y: (annotation.rect.minY + pad) * zoom - 3)
                 .onAppear {
-                    editingText = annotation.text
                     DispatchQueue.main.async { textFieldFocused = true }
                 }
                 .onSubmit {
-                    model.commitText(editingID, text: editingText)
+                    model.commitText(editingID)
                 }
                 .onExitCommand {
-                    model.commitText(editingID, text: editingText)
+                    model.commitText(editingID)
                 }
         }
     }
 
     private func commitEditingTextIfNeeded() {
         if let editingID = model.editingTextID {
-            model.commitText(editingID, text: editingText)
+            model.commitText(editingID)
         }
     }
 
@@ -1939,7 +1946,7 @@ struct ScreenshotEditorView: View {
     }
 
     /// A draggable control that exports the flattened image. Lives in infoChip
-    /// (bottom row), not the top toolbar: that region overlaps the
+    /// (bottom row), not the top toolbar — that region overlaps the
     /// window's real system title bar, where no subview-level override
     /// can reliably stop AppKit from treating a click as "move the
     /// window."

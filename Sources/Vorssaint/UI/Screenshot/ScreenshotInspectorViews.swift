@@ -99,7 +99,7 @@ struct ScreenshotMeasureUnitControl: View {
 }
 
 /// The color under the pointer, in the color picker's copy format, with
-/// the keys that copy it.
+/// the key that copies it while the canvas holds the keyboard.
 struct ScreenshotPointerColorChip: View {
     @ObservedObject var inspector: ScreenshotEditorInspector
     let hint: String
@@ -118,9 +118,11 @@ struct ScreenshotPointerColorChip: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
-                Text("⇥")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(.tertiary)
+                if inspector.keyboardOnCanvas {
+                    Text("⇥")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.tertiary)
+                }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
@@ -151,7 +153,12 @@ struct ScreenshotSelectionReadout: View {
                 if let average = reading.average {
                     Divider().frame(height: 16)
                     Button {
-                        copy(average)
+                        // The crop may have moved since this reading.
+                        if let current = inspector.currentSelection?.average {
+                            copy(current)
+                        } else {
+                            NSSound.beep()
+                        }
                     } label: {
                         HStack(spacing: 5) {
                             swatch(average)
@@ -220,41 +227,39 @@ struct ScreenshotSelectionReadout: View {
 }
 
 /// Width and height in pixels, kept in proportion, or a quick percentage.
+/// The field typed last decides the size, so the other one only follows.
 struct ScreenshotResizePopover: View {
-    let original: CGSize
     let strings: ScreenshotInspectorStrings
     let apply: (CGSize) -> Void
 
-    @State private var width = ""
-    @State private var height = ""
+    @State private var fields: ScreenshotOutputSupport.ResizeFields
 
     private static let percentages = [25, 50, 75, 150, 200]
+
+    init(original: CGSize, strings: ScreenshotInspectorStrings, apply: @escaping (CGSize) -> Void) {
+        self.strings = strings
+        self.apply = apply
+        _fields = State(initialValue: ScreenshotOutputSupport.ResizeFields(original: original))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(strings.resizeTitle)
                 .font(.headline)
             HStack(spacing: 8) {
-                field(strings.resizeWidth, text: $width) { typed in
-                    height = String(ScreenshotOutputSupport.proportionalSide(
-                        typed, of: original.width, other: original.height))
-                }
+                field(strings.resizeWidth, text: Binding(get: { fields.width },
+                                                         set: { fields.typeWidth($0) }))
                 Image(systemName: "link")
                     .foregroundStyle(.secondary)
-                field(strings.resizeHeight, text: $height) { typed in
-                    width = String(ScreenshotOutputSupport.proportionalSide(
-                        typed, of: original.height, other: original.width))
-                }
+                field(strings.resizeHeight, text: Binding(get: { fields.height },
+                                                          set: { fields.typeHeight($0) }))
                 Text("px")
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 4) {
                 ForEach(Self.percentages, id: \.self) { percent in
                     Button("\(percent)%") {
-                        if let size = ScreenshotOutputSupport.resizedSize(original: original, percent: percent) {
-                            width = String(Int(size.width))
-                            height = String(Int(size.height))
-                        }
+                        fields.choosePercent(percent)
                     }
                     .controlSize(.small)
                 }
@@ -266,36 +271,23 @@ struct ScreenshotResizePopover: View {
             HStack {
                 Spacer()
                 Button(strings.resizeApply) {
-                    if let size = target { apply(size) }
+                    if let size = fields.target { apply(size) }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .disabled(target == nil)
+                .disabled(fields.target == nil)
             }
         }
         .padding(14)
         .frame(width: 300)
-        .onAppear {
-            width = String(Int(original.width))
-            height = String(Int(original.height))
-        }
     }
 
-    private var target: CGSize? {
-        ScreenshotOutputSupport.resizedSize(original: original, width: Int(width))
-    }
-
-    private func field(_ label: String, text: Binding<String>,
-                       onType: @escaping (Int) -> Void) -> some View {
-        TextField(label, text: Binding(get: { text.wrappedValue }, set: { value in
-            let digits = String(value.filter(\.isNumber).prefix(5))
-            text.wrappedValue = digits
-            if let typed = Int(digits), typed > 0 { onType(typed) }
-        }))
-        .textFieldStyle(.roundedBorder)
-        .multilineTextAlignment(.trailing)
-        .frame(width: 76)
-        .accessibilityLabel(label)
+    private func field(_ label: String, text: Binding<String>) -> some View {
+        TextField(label, text: text)
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.trailing)
+            .frame(width: 76)
+            .accessibilityLabel(label)
     }
 }
 
