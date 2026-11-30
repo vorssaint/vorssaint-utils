@@ -16,10 +16,10 @@ struct TrueGlass<S: Shape>: ViewModifier {
         if #available(macOS 26.0, *), !reduceTransparency {
             content.glassEffect(.regular.interactive(interactive), in: shape)
         } else {
-            content.trueGlass(in: shape)
+            content.background(.regularMaterial, in: shape)
         }
 #else
-        content.trueGlass(in: shape)
+        content.background(.regularMaterial, in: shape)
 #endif
     }
 }
