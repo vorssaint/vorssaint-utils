@@ -130,5 +130,35 @@ enum SystemMonitorPlanTests {
         suite.expect(monitor.currentPlan(defaults: defaults).needPeripheralBattery,
                      "the island's Battery detail still lists peripherals with the Power row hidden")
         monitor.notchDetailNeeds = .none
+
+        monitor.menuPanelNeeds = .none
+        monitor.notchDetailNeeds = .none
+        monitor.fullMonitorVisible = false
+        for key in [DefaultsKey.menuBarCPUTemperature, DefaultsKey.menuBarGPUTemperature,
+                    DefaultsKey.monitorAlertCPUTemperature] {
+            defaults.set(false, forKey: key)
+        }
+        defaults.set(true, forKey: AppFeature.monitorCPU.availabilityKey)
+        defaults.set(true, forKey: AppFeature.monitorGPU.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.monitorSysTemps)
+        monitor.notchVisible = true
+        var temps = monitor.currentPlan(defaults: defaults)
+        suite.expect(temps.needCPUTemperature && temps.needGPUTemperature,
+                     "the open System page reads chip temperatures for its Temperatures card")
+        defaults.set(false, forKey: DefaultsKey.monitorSysTemps)
+        temps = monitor.currentPlan(defaults: defaults)
+        suite.expect(!temps.needCPUTemperature && !temps.needGPUTemperature,
+                     "with Temperatures hidden the System page reads none")
+        defaults.set(true, forKey: DefaultsKey.monitorSysTemps)
+        monitor.notchVisible = false
+        temps = monitor.currentPlan(defaults: defaults)
+        suite.expect(!temps.needCPUTemperature && !temps.needGPUTemperature,
+                     "a closed System page reads no temperatures")
+        monitor.notchVisible = true
+        defaults.set(false, forKey: AppFeature.monitorCPU.availabilityKey)
+        temps = monitor.currentPlan(defaults: defaults)
+        suite.expect(!temps.needCPUTemperature && temps.needGPUTemperature,
+                     "an uninstalled CPU monitor reads no CPU temperature on the System page")
+        monitor.notchVisible = false
     }
 }
