@@ -79,6 +79,7 @@ enum QuickLauncherContract {
     enum ScratchpadService { static let shared = Spy(name: "scratchpad") }
     enum ClipboardHistoryService { static let shared = Spy(name: "clipboard") }
     enum CleaningModeManager { static let shared = Spy(name: "cleaning") }
+    enum PasswordGeneratorAction { static func generateAndCopy() { events.append("password.generate") } }
 
     static func run(_ suite: TestSuite) {
         let domain = "com.vorssaint.tests.quick-launcher-presentation"
@@ -109,6 +110,7 @@ enum QuickLauncherContract {
             (.uninstaller, .uninstaller, nil, nil),
             (.cleaner, .cleaner, nil, nil),
             (.toggles, .quickToggles, nil, nil),
+            (.passwordGenerator, .commandBar, "password.generate", nil),
         ]
         suite.expect(Set(cases.map { $0.0 }) == Set(QuickLauncherItem.allCases),
                      "every launcher tile has an activation contract")
