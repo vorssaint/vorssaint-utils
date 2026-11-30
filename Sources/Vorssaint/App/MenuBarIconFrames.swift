@@ -59,6 +59,6 @@ extension MenuBarIconAnimation {
         // Every frame redraws the whole menu bar item, title included, so the
         // pace stays low and rises only a little with load: a busy Mac must
         // not be asked to redraw faster.
-        return 1 / (3 + 1.5 * load)
+        return 1 / (2 + load)
     }
 }

@@ -461,7 +461,9 @@ final class StatusItemController {
         let style = KeepAwakeActiveIcon.current
         let tint = KeepAwakeIconTint.current
         let animation = keepAwakeActive ? style.animation : MenuBarIconAnimation.current
+        // Every frame redraws the whole item, so Low Power Mode keeps the icon still too.
         let animates = animation != nil && !screensSleeping && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
 
         // refresh() runs on every monitor tick and lands here; re-rendering
         // the same image every 2 seconds would be wasted composition, so the
