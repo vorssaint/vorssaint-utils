@@ -124,25 +124,42 @@ enum ScreenshotImageFileTests {
             && delegate.filePromiseProvider(provider, fileNameForType: provider.fileType) == name,
                      "the fallback promises a PNG named with the original capture time")
         suite.expect(!manager.fileExists(atPath: source.path), "the source is evicted before promise fulfillment")
-        let destination = folder.appendingPathComponent(name)
-        var completed = false
-        var copiedInBackground = false
-        queue.addOperation {
-            let isBackground = !Thread.isMainThread
-            delegate.filePromiseProvider(provider, writePromiseTo: destination) { error in
-                let succeeded = isBackground && error == nil
-                DispatchQueue.main.async {
-                    copiedInBackground = succeeded
-                    completed = true
+
+        func fulfillPromise(at destination: URL) -> (isBackground: Bool, error: NSError?)? {
+            var result: (isBackground: Bool, error: NSError?)?
+            queue.addOperation {
+                let isBackground = !Thread.isMainThread
+                delegate.filePromiseProvider(provider, writePromiseTo: destination) { error in
+                    DispatchQueue.main.async {
+                        result = (isBackground, error.map { $0 as NSError })
+                    }
                 }
             }
+            let deadline = Date(timeIntervalSinceNow: 2)
+            while result == nil, Date() < deadline {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
+            }
+            return result
         }
-        let deadline = Date(timeIntervalSinceNow: 2)
-        while !completed, Date() < deadline {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
-        }
-        suite.expect(completed && copiedInBackground, "the file promise writes on a background queue")
+
+        let destination = folder.appendingPathComponent(name)
+        let delivery = fulfillPromise(at: destination)
+        suite.expect(delivery?.isBackground == true && delivery?.error == nil,
+                     "the file promise writes on a background queue")
         suite.expect((try? Data(contentsOf: destination)) == png, "the file promise retains the full PNG after cache eviction")
+
+        let collision = folder.appendingPathComponent("occupied-\(name)")
+        let existingContents = Data("a file created by another writer".utf8)
+        try existingContents.write(to: collision, options: .withoutOverwriting)
+        let entriesBeforeDelivery = Set(try manager.contentsOfDirectory(atPath: folder.path))
+        let collisionError = fulfillPromise(at: collision)?.error
+        suite.expect(collisionError?.domain == NSPOSIXErrorDomain && collisionError?.code == Int(EEXIST),
+                     "the file promise reports a destination collision to the receiver")
+        suite.expect((try? Data(contentsOf: collision)) == existingContents,
+                     "the file promise preserves the file at the receiver's destination")
+        let entriesAfterDelivery = Set(try manager.contentsOfDirectory(atPath: folder.path))
+        suite.expect(entriesAfterDelivery == entriesBeforeDelivery,
+                     "the file promise removes its staged file after a destination collision")
     }
 
     private static func checkDrag(_ provider: NSItemProvider?, format: MediaImageFormat, suite: TestSuite) {

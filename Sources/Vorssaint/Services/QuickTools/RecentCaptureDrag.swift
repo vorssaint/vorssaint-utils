@@ -53,7 +53,7 @@ enum RecentCaptureDrag {
             try temporary.withUnsafeFileSystemRepresentation { from in
                 try url.withUnsafeFileSystemRepresentation { to in
                     guard let from, let to else { throw CocoaError(.fileWriteInvalidFileName) }
-                    guard rename(from, to) == 0 else {
+                    guard renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 else {
                         throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
                     }
                 }
