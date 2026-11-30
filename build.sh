@@ -293,6 +293,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/NotchCalendarStrings.swift
         Sources/Vorssaint/Core/NotchNotificationStrings.swift
         Sources/Vorssaint/Core/NotchNotificationStyleStrings.swift
+        Sources/Vorssaint/Core/NotchNotificationSoundStrings.swift
         Sources/Vorssaint/Core/NotchNotificationSenderStrings.swift
         Sources/Vorssaint/Core/NotchGestureStrings.swift
         Sources/Vorssaint/Core/NotchAgentStrings.swift
@@ -328,6 +329,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchSliderEditing.swift
         Sources/Vorssaint/Services/Notch/NotchNotificationSupport.swift
         Sources/Vorssaint/Services/Notch/NotchNotificationStyle.swift
+        Sources/Vorssaint/Services/Notch/NotchNotificationSound.swift
         Sources/Vorssaint/Services/Notch/NotchNotificationSenderFilter.swift
         Sources/Vorssaint/Services/Notch/NotchNotificationReaderCore.swift
         Sources/Vorssaint/Services/Notch/NotchCalendarSupport.swift

@@ -13,10 +13,12 @@ struct NotchNotificationSettings: View {
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNative = false
     @AppStorage(DefaultsKey.notchNotificationStyle) private var style = NotchNotificationStyle.island.rawValue
     @AppStorage(DefaultsKey.notchNotificationHideOtherSenders) private var hideOtherSenders = false
+    @AppStorage(DefaultsKey.notchNotificationSound) private var sound = ""
 
     private var notifications: NotchNotificationStrings { FeatureStrings.notchNotifications(l10n.language) }
     private var styles: NotchNotificationStyleStrings { FeatureStrings.notchNotificationStyle(l10n.language) }
     private var senders: NotchNotificationSenderStrings { FeatureStrings.notchNotificationSenders(l10n.language) }
+    private var sounds: NotchNotificationSoundStrings { FeatureStrings.notchNotificationSound(l10n.language) }
     /// A value from a newer build reads as the island's own banner.
     private var current: NotchNotificationStyle { NotchNotificationStyle(rawValue: style) ?? .island }
 
@@ -50,6 +52,43 @@ struct NotchNotificationSettings: View {
                     }
                     .disabled(!dismissNative)
                 }
+                SettingsCard(title: sounds.soundTitle) {
+                    HStack(spacing: 10) {
+                        Image(systemName: sound.isEmpty ? "speaker.slash" : "speaker.wave.2")
+                            .foregroundStyle(.secondary).frame(width: 20)
+                        Picker(sounds.soundTitle, selection: $sound) {
+                            Text(sounds.soundNone).tag("")
+                            Divider()
+                            ForEach(NotchNotificationSound.available, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 220)
+                        Button { NotchNotificationSound.play(sound) } label: { Label(sounds.preview, systemImage: "play.fill") }
+                            .disabled(sound.isEmpty)
+                        Spacer()
+                    }
+                    Text(sounds.soundHint).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(sounds.appSoundsButton) {
+                        Self.openSystemSettings("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
+                    }
+                }
+                SettingsCard {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "moon.fill")
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(Color.indigo, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(sounds.focusTitle).font(.body.weight(.semibold))
+                            Text(sounds.focusHint).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button(sounds.focusButton) {
+                                Self.openSystemSettings("x-apple.systempreferences:com.apple.Focus-Settings.extension")
+                            }
+                        }
+                    }
+                }
                 Text(notifications.privacy).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -58,6 +97,11 @@ struct NotchNotificationSettings: View {
         .onChange(of: [String(enabled), String(dismissNative), style, String(hideOtherSenders)]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
+    }
+
+    private static func openSystemSettings(_ address: String) {
+        guard let url = URL(string: address) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private var header: some View {

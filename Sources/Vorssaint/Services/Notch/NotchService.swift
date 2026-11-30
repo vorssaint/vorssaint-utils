@@ -4338,6 +4338,7 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.systemNotification) {
             NotchNotificationService.shared.received.sink { [weak self] item in
                 guard let self else { return }
+                NotchNotificationSound.play(for: NotchNotificationService.shared.sourceBundleIdentifier(of: item.id))
                 // A card below the island or in the corner stands in for the
                 // island's own banner; its original leaves the same way.
                 let style = NotchNotificationStyle.current()

@@ -10,6 +10,7 @@ struct NotchNotificationSendersList: View {
     @ObservedObject private var l10n = L10n.shared
     @State private var rules: [String: String] = Self.savedRules
     @State private var editing: String?
+    @State private var sounds: [String: String] = Self.savedSounds
 
     private var text: NotchNotificationSenderStrings {
         FeatureStrings.notchNotificationSenders(l10n.language)
@@ -32,7 +33,9 @@ struct NotchNotificationSendersList: View {
                           var updated = rules
                           updated.removeValue(forKey: bundleID)
                           save(updated)
+                          setSound(nil, for: bundleID)
                       }) { bundleID in
+            soundMenu(for: bundleID)
             Button {
                 editing = bundleID
             } label: {
@@ -53,7 +56,7 @@ struct NotchNotificationSendersList: View {
             }
         }
         // A restored backup changes the list behind this page.
-        .onAppear { rules = Self.savedRules }
+        .onAppear { rules = Self.savedRules; sounds = Self.savedSounds }
     }
 
     private func editor(for bundleID: String) -> some View {
@@ -93,6 +96,38 @@ struct NotchNotificationSendersList: View {
                     updated[bundleID] = String(value.prefix(NotchNotificationSenderFilter.maximumStoredLength))
                     save(updated)
                 })
+    }
+
+    /// Its own sound, silence, or the general one when it has none.
+    private func soundMenu(for bundleID: String) -> some View {
+        let text = FeatureStrings.notchNotificationSound(l10n.language)
+        let current = sounds[bundleID]
+        return Menu {
+            Button(text.soundDefault) { setSound(nil, for: bundleID) }
+            Button(text.soundNone) { setSound("", for: bundleID) }
+            Divider()
+            ForEach(NotchNotificationSound.available, id: \.self) { name in
+                Button(name) { setSound(name, for: bundleID); NotchNotificationSound.play(name) }
+            }
+        } label: {
+            Image(systemName: current == nil ? "speaker.wave.2" : (current == "" ? "speaker.slash" : "speaker.wave.2.fill"))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(current.map { $0.isEmpty ? text.soundNone : $0 } ?? text.soundDefault)
+        .accessibilityLabel(text.soundTitle)
+    }
+
+    private func setSound(_ name: String?, for bundleID: String) {
+        var updated = sounds
+        updated[bundleID] = name
+        UserDefaults.standard.set(updated, forKey: DefaultsKey.notchNotificationAppSounds)
+        sounds = updated
+    }
+
+    private static var savedSounds: [String: String] {
+        (UserDefaults.standard.dictionary(forKey: DefaultsKey.notchNotificationAppSounds) ?? [:]).compactMapValues { $0 as? String }
     }
 
     private static var savedRules: [String: String] {

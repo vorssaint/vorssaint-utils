@@ -166,6 +166,9 @@ final class NotchNotificationService: ObservableObject {
 
     func icon(for app: String) -> NSImage? { appIcons[app] }
 
+    /// The app a mirrored message came from, when it could be told.
+    func sourceBundleIdentifier(of id: UUID) -> String? { sourceApplications[id] }
+
     private func accept(_ live: [NotchSystemNotification]) {
         let sources = Dictionary(uniqueKeysWithValues: Set(live.map { $0.content.app }).map {
             ($0, NotchNotificationSources.source(for: [$0])?.bundleIdentifier)

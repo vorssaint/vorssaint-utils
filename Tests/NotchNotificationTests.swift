@@ -23,6 +23,7 @@ enum NotchNotificationTests {
                "a preview held open yields only to the next message or to what the user just did")
         previewLayoutContracts(expect: expect)
         styleContracts(suite)
+        soundContracts(suite)
         let repeated = NotchNotificationContent(app: "", title: "Air Force of Ukraine", subtitle: "Air Force of Ukraine",
                                                 body: "Drones heading north")
         let cutShort = NotchNotificationContent(app: "", title: "Повітряні Сили ЗС України / Air Force of the Armed Forces",
@@ -198,6 +199,38 @@ enum NotchNotificationTests {
                "notification preferences are included in settings backup")
         suite.expect(AppFeature.notchNotifications.permissions == [.accessibility],
                "banner mirroring needs Accessibility rather than access to private notification databases")
+    }
+
+    private static func soundContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-notification-sound"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let sounds = ["Glass", "Ping", "Pop"]
+        typealias Sound = NotchNotificationSound
+        suite.expect(Sound.name(for: "test.chat", in: defaults, available: sounds).isEmpty
+                && (Defaults.registeredDefaults[DefaultsKey.notchNotificationSound] as? String) == "",
+               "the island stays silent until a sound is chosen")
+        defaults.set("Glass", forKey: DefaultsKey.notchNotificationSound)
+        defaults.set(["test.chat": "Ping", "test.quiet": "", "test.gone": "Hologram"], forKey: DefaultsKey.notchNotificationAppSounds)
+        suite.expect(Sound.name(for: "test.mail", in: defaults, available: sounds) == "Glass"
+                && Sound.name(for: nil, in: defaults, available: sounds) == "Glass"
+                && Sound.name(for: "test.chat", in: defaults, available: sounds) == "Ping"
+                && Sound.name(for: "test.quiet", in: defaults, available: sounds).isEmpty
+                && Sound.name(for: "test.gone", in: defaults, available: sounds).isEmpty,
+               "an app's own sound or silence wins over the general one, and a missing sound is silent")
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: [DefaultsKey.notchNotificationSound,
+                                                                     DefaultsKey.notchNotificationAppSounds]),
+               "sound choices travel with the settings backup")
+        suite.expect(Sound.names(in: URL(fileURLWithPath: "/System/Library/Sounds")).contains("Glass")
+                || Sound.names(in: URL(fileURLWithPath: "/System/Library/Sounds")).isEmpty == false,
+               "the system's alert sounds are offered by name")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.notchNotificationSound(language)
+            let values = Mirror(reflecting: strings).children.compactMap { $0.value as? String }
+            suite.expect(values.count == 9 && values.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !$0.contains("\u{2014}") },
+                   "sound and Focus copy is present in \(language.rawValue)")
+        }
     }
 
     private static func styleContracts(_ suite: TestSuite) {
