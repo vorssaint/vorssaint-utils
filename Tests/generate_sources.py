@@ -2263,6 +2263,7 @@ def main():
           + "var entries: [ClipboardHistoryEntry] = []\nvar highlightedID: UUID?\nvar keysMoved = false\n"
           + "var selectedIDs: Set<UUID> = []\nvar keyboardSelection = ClipboardKeyboardSelection()\n"
           + "let history = BatchHistory()\nlet service = BatchService()\nvar copiedID: UUID?\nvar batchActivationID: UUID?\n"
+          + "func AXIsProcessTrusted() -> Bool { history.AXIsProcessTrusted() }\n"
           + "var query = \"\"\nvar searchOpen = false\nvar searching = false\nvar activated: [UUID] = []\n"
           + "func activate(_ entry: ClipboardHistoryEntry) { activated.append(entry.id) }\n"
           # The list the page scrolls, which only records where it was asked to go.
@@ -2274,7 +2275,7 @@ def main():
               "    private var showsSelection:", "    private func toggleSelection(",
               "    private func resetSelection()", "    private func visibleEntriesChanged()",
               "    private func selectionContextChanged()",
-              "    private func disappeared()", "    private func activateSelection()",
+              "    private func disappeared()", "    private func activateSelection()", "    private var canPasteSelection:",
               "    private var comfortable: Bool {", "    private var rowHeight: CGFloat {", "    private func hover(",
               "    private func openSearch()", "    private func closeSearch()", "    private func handleKey(",
               "    private func openText(", "    private func searchHighlight(", "    private func follow(",
