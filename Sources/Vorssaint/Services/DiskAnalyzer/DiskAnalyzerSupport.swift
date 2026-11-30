@@ -113,13 +113,17 @@ enum DiskAnalyzerSupport {
         /// Snapshot identity at scan time; trash refuses if the path now points
         /// at a different file or folder.
         let fileIdentity: FileIdentity?
+        /// Containing directory identity at scan time; trash refuses when the
+        /// parent was replaced even if a hard link keeps the same file inode.
+        let parentIdentity: FileIdentity?
         var children: [Node]
 
         var url: URL { URL(fileURLWithPath: path, isDirectory: isDirectory) }
 
         init(path: String, name: String, size: Int64, isDirectory: Bool,
              isAggregate: Bool = false, isInaccessible: Bool = false,
-             fileIdentity: FileIdentity? = nil, children: [Node]) {
+             fileIdentity: FileIdentity? = nil, parentIdentity: FileIdentity? = nil,
+             children: [Node]) {
             self.path = path
             self.name = name
             self.size = size
@@ -127,6 +131,7 @@ enum DiskAnalyzerSupport {
             self.isAggregate = isAggregate
             self.isInaccessible = isInaccessible
             self.fileIdentity = fileIdentity
+            self.parentIdentity = parentIdentity
             self.children = children
         }
     }
@@ -204,13 +209,26 @@ enum DiskAnalyzerSupport {
     }
 
     /// True when the path still names the same file/folder scanned earlier,
-    /// and its containing directory is unchanged.
+    /// and its containing directory is the same directory object.
     static func matchesScannedIdentity(_ node: Node) -> Bool {
         guard let expected = node.fileIdentity else { return false }
         guard let current = fileIdentity(of: node.url), current == expected else { return false }
         let parent = node.url.deletingLastPathComponent()
-        guard FileManager.default.fileExists(atPath: parent.path) else { return false }
+        guard let expectedParent = node.parentIdentity else {
+            // Scan root has no parent to revalidate.
+            return FileManager.default.fileExists(atPath: parent.path)
+                || parent.standardizedFileURL == node.url.standardizedFileURL
+        }
+        guard let currentParent = fileIdentity(of: parent),
+              currentParent == expectedParent else { return false }
         return true
+    }
+
+    static func parentIdentity(of url: URL) -> FileIdentity? {
+        let parent = url.deletingLastPathComponent().standardizedFileURL
+        let standardized = url.standardizedFileURL
+        guard parent.path != standardized.path else { return nil }
+        return fileIdentity(of: parent)
     }
 
     // MARK: - Scan
@@ -246,7 +264,8 @@ enum DiskAnalyzerSupport {
             seen.files = 1
             progress(seen)
             return (Node(path: root.path, name: root.lastPathComponent, size: size,
-                         isDirectory: false, fileIdentity: identity, children: []), false)
+                         isDirectory: false, fileIdentity: identity,
+                         parentIdentity: parentIdentity(of: root), children: []), false)
         }
 
         let labels = AggregateLabels(smallerFiles: smallerFilesName, otherItems: otherItemsName)
@@ -349,6 +368,7 @@ enum DiskAnalyzerSupport {
         var options: FileManager.DirectoryEnumerationOptions = []
         if !includeHidden { options.insert(.skipsHiddenFiles) }
         let identity = fileIdentity(of: url)
+        let parentID = parentIdentity(of: url)
         let childrenURLs: [URL]
         do {
             childrenURLs = try fm.contentsOfDirectory(at: url,
@@ -358,11 +378,12 @@ enum DiskAnalyzerSupport {
             state.markInaccessible()
             return Node(path: url.path, name: url.lastPathComponent, size: 0,
                         isDirectory: true, isInaccessible: true,
-                        fileIdentity: identity, children: [])
+                        fileIdentity: identity, parentIdentity: parentID, children: [])
         }
         if childrenURLs.isEmpty {
             return Node(path: url.path, name: url.lastPathComponent, size: 0,
-                        isDirectory: true, fileIdentity: identity, children: [])
+                        isDirectory: true, fileIdentity: identity, parentIdentity: parentID,
+                        children: [])
         }
 
         var collected: [Node] = []
@@ -419,7 +440,8 @@ enum DiskAnalyzerSupport {
         let capped = capChildren(collected, parentPath: url.path, labels: labels)
         let total = capped.reduce(Int64(0)) { $0 + $1.size }
         return Node(path: url.path, name: url.lastPathComponent, size: total,
-                    isDirectory: true, fileIdentity: identity, children: capped)
+                    isDirectory: true, fileIdentity: identity, parentIdentity: parentID,
+                    children: capped)
     }
 
     private static func scanEntry(_ childURL: URL,
@@ -457,16 +479,19 @@ enum DiskAnalyzerSupport {
                               ?? values?.fileAllocatedSize
                               ?? Int(allocatedSize(of: childURL)))
         let identity = fileIdentity(of: childURL)
+        let parentID = fileIdentity(of: parent)
         let counted = state.addFile(allocatedBytes: allocated, identity: identity, path: childURL.path)
         // Keep hard-link paths visible with size 0; omit empty regular files.
         if counted == 0, allocated == 0 { return nil }
         if counted == 0, allocated > 0 {
             return Node(path: childURL.path, name: name, size: 0,
-                        isDirectory: false, fileIdentity: identity, children: [])
+                        isDirectory: false, fileIdentity: identity, parentIdentity: parentID,
+                        children: [])
         }
         guard counted > 0 else { return nil }
         return Node(path: childURL.path, name: name, size: counted,
-                    isDirectory: false, fileIdentity: identity, children: [])
+                    isDirectory: false, fileIdentity: identity, parentIdentity: parentID,
+                    children: [])
     }
 
     /// Keeps the largest children expandable; folds small files and overflow
@@ -544,19 +569,25 @@ enum DiskAnalyzerSupport {
 
     /// Moves `size` onto another node that shares `identity` (a remaining hard
     /// link) so trashing one link does not pretend the bytes left the disk.
+    /// `excludingPathPrefix` skips the removed entry and anything under a
+    /// removed folder so size is not parked on a path that is about to go.
     static func assigningSize(_ size: Int64,
                               toIdentity identity: FileIdentity,
-                              excluding path: String,
+                              excludingPathPrefix prefix: String,
                               in root: Node) -> Node {
         guard size > 0 else { return root }
-        return assignSize(size, identity: identity, excluding: path, to: root).node
+        return assignSize(size, identity: identity, excludingPathPrefix: prefix, to: root).node
+    }
+
+    private static func isUnderExcludedPath(_ path: String, prefix: String) -> Bool {
+        path == prefix || path.hasPrefix(prefix + "/")
     }
 
     private static func assignSize(_ size: Int64,
                                    identity: FileIdentity,
-                                   excluding path: String,
+                                   excludingPathPrefix prefix: String,
                                    to node: Node) -> (node: Node, assigned: Bool) {
-        if node.path != path,
+        if !isUnderExcludedPath(node.path, prefix: prefix),
            !node.isDirectory,
            !node.isAggregate,
            node.fileIdentity == identity {
@@ -566,7 +597,8 @@ enum DiskAnalyzerSupport {
         }
         var children = node.children
         for index in children.indices {
-            let result = assignSize(size, identity: identity, excluding: path, to: children[index])
+            let result = assignSize(size, identity: identity, excludingPathPrefix: prefix,
+                                    to: children[index])
             if result.assigned {
                 children[index] = result.node
                 var copy = node
@@ -576,6 +608,26 @@ enum DiskAnalyzerSupport {
             }
         }
         return (node, false)
+    }
+
+    /// Counted hard-link leaves under `node` whose allocated size should move
+    /// onto a surviving link when `node` is trashed.
+    static func sizedHardLinks(in node: Node) -> [(identity: FileIdentity, size: Int64)] {
+        var result: [(FileIdentity, Int64)] = []
+        collectSizedHardLinks(node, into: &result)
+        return result
+    }
+
+    private static func collectSizedHardLinks(_ node: Node,
+                                              into result: inout [(FileIdentity, Int64)]) {
+        if !node.isDirectory, !node.isAggregate, node.size > 0,
+           let identity = node.fileIdentity,
+           linkCount(of: node.url) > 1 {
+            result.append((identity, node.size))
+        }
+        for child in node.children {
+            collectSizedHardLinks(child, into: &result)
+        }
     }
 
     /// Removes the node at `path` and subtracts its size from ancestors.

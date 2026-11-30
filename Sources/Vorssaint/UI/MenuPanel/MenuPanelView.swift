@@ -759,8 +759,8 @@ struct UtilitiesSection: View {
     }
 
     private func consumeDiskAnalyzerPresentationRequest() {
-        guard diskAnalyzer.panelPresentationID > 0,
-              features.isAvailable(.diskAnalyzer) else { return }
+        guard features.isAvailable(.diskAnalyzer),
+              diskAnalyzer.consumePanelPresentationIfNeeded() else { return }
         diskAnalyzer.setPresentedInUtilities(true)
     }
 

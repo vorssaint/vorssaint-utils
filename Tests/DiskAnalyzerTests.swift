@@ -15,6 +15,8 @@ enum DiskAnalyzerTests {
         scanCountsHardLinksOnce(suite)
         scanMarksInaccessibleDirectories(suite)
         identityRejectsReplacedPath(suite)
+        identityRejectsReplacedParent(suite)
+        assigningSizeSkipsExcludedFolder(suite)
         startupVolumeGroupIncludesRoot(suite)
         catalogWiring(suite)
         stringsHaveFormats(suite)
@@ -291,19 +293,79 @@ enum DiskAnalyzerTests {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let file = root.appendingPathComponent("target.txt")
         try? Data("one".utf8).write(to: file)
-        guard let identity = DiskAnalyzerSupport.fileIdentity(of: file) else {
-            suite.expect(false, "file identity is readable")
+        guard let identity = DiskAnalyzerSupport.fileIdentity(of: file),
+              let parentID = DiskAnalyzerSupport.parentIdentity(of: file) else {
+            suite.expect(false, "file and parent identities are readable")
             return
         }
         let node = DiskAnalyzerSupport.Node(
             path: file.path, name: "target.txt", size: 3, isDirectory: false,
-            fileIdentity: identity, children: [])
+            fileIdentity: identity, parentIdentity: parentID, children: [])
         suite.expect(DiskAnalyzerSupport.matchesScannedIdentity(node),
                      "identity matches the scanned file")
         try? FileManager.default.removeItem(at: file)
         try? Data("two".utf8).write(to: file)
         suite.expect(!DiskAnalyzerSupport.matchesScannedIdentity(node),
                      "replaced file at the same path fails identity check")
+    }
+
+    private static func identityRejectsReplacedParent(_ suite: TestSuite) {
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-disk-analyzer-parent-\(UUID().uuidString)",
+                                    isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let parent = staging.appendingPathComponent("parent", isDirectory: true)
+        try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        let file = parent.appendingPathComponent("keep.txt")
+        try? Data("same".utf8).write(to: file)
+        let alias = staging.appendingPathComponent("alias.txt")
+        do {
+            try FileManager.default.linkItem(at: file, to: alias)
+        } catch {
+            suite.expect(false, "hard link is available")
+            return
+        }
+        guard let identity = DiskAnalyzerSupport.fileIdentity(of: file),
+              let parentID = DiskAnalyzerSupport.parentIdentity(of: file) else {
+            suite.expect(false, "file and parent identities are readable")
+            return
+        }
+        let node = DiskAnalyzerSupport.Node(
+            path: file.path, name: "keep.txt", size: 4, isDirectory: false,
+            fileIdentity: identity, parentIdentity: parentID, children: [])
+        suite.expect(DiskAnalyzerSupport.matchesScannedIdentity(node),
+                     "file matches while parent directory is unchanged")
+        let replaced = staging.appendingPathComponent("parent-replaced", isDirectory: true)
+        try? FileManager.default.createDirectory(at: replaced, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: parent)
+        try? FileManager.default.moveItem(at: replaced, to: parent)
+        try? FileManager.default.linkItem(at: alias, to: file)
+        suite.expect(DiskAnalyzerSupport.fileIdentity(of: file) == identity,
+                     "hard link keeps the same file inode after parent replacement")
+        suite.expect(!DiskAnalyzerSupport.matchesScannedIdentity(node),
+                     "replaced parent directory fails identity check")
+    }
+
+    private static func assigningSizeSkipsExcludedFolder(_ suite: TestSuite) {
+        let identity = DiskAnalyzerSupport.FileIdentity(device: 1, inode: 42)
+        let root = DiskAnalyzerSupport.Node(
+            path: "/root", name: "root", size: 100, isDirectory: true,
+            children: [
+                .init(path: "/root/folder", name: "folder", size: 60, isDirectory: true,
+                      children: [
+                          .init(path: "/root/folder/a", name: "a", size: 60,
+                                isDirectory: false, fileIdentity: identity, children: []),
+                      ]),
+                .init(path: "/root/b", name: "b", size: 40, isDirectory: false,
+                      fileIdentity: identity, children: []),
+            ])
+        let moved = DiskAnalyzerSupport.assigningSize(
+            60, toIdentity: identity, excludingPathPrefix: "/root/folder", in: root)
+        let folderLeaf = moved.children.first { $0.path == "/root/folder" }?
+            .children.first { $0.path == "/root/folder/a" }
+        let survivor = moved.children.first { $0.path == "/root/b" }
+        suite.expect(folderLeaf?.size == 60 && survivor?.size == 100 && moved.size == 160,
+                     "size moves onto a hard link outside the excluded folder prefix")
     }
 
     private static func startupVolumeGroupIncludesRoot(_ suite: TestSuite) {

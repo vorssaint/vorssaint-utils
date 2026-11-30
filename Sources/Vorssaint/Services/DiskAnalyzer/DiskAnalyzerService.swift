@@ -35,6 +35,9 @@ final class DiskAnalyzerService: ObservableObject {
     @Published private(set) var trashError: String?
     /// Bumped when Command Bar (or another launcher) should open the panel host.
     @Published private(set) var panelPresentationID = 0
+    /// Last presentation id Utilities already opened; prevents reopening after
+    /// the user returns to the utility tiles without a new command.
+    private var consumedPanelPresentationID = 0
     /// Non-nil while Utilities hosts Disk Analyzer in the Dynamic Island and
     /// a scan has results, so the island can grow past the usual page budget.
     @Published private(set) var islandContentHeight: CGFloat?
@@ -78,6 +81,14 @@ final class DiskAnalyzerService: ObservableObject {
     func presentInMenuPanel() {
         panelPresentationID &+= 1
         appDelegate()?.openUtilitiesPanel()
+    }
+
+    /// Returns true once per `presentInMenuPanel` bump so Utilities can open
+    /// the tool without reopening it on a later appear of the same request.
+    func consumePanelPresentationIfNeeded() -> Bool {
+        guard panelPresentationID > consumedPanelPresentationID else { return false }
+        consumedPanelPresentationID = panelPresentationID
+        return true
     }
 
     /// Open or close Disk Analyzer inside Utilities. The island applies
@@ -338,9 +349,15 @@ final class DiskAnalyzerService: ObservableObject {
             trashError = strings.itemChangedRescan
             return false
         }
-        let linksBefore = DiskAnalyzerSupport.linkCount(of: node.url)
-        let identity = node.fileIdentity
-        let ownedSize = node.size
+        // Capture hard-link transfers before the trash moves paths away.
+        let hardLinkTransfers: [(DiskAnalyzerSupport.FileIdentity, Int64)] = {
+            if node.isDirectory {
+                return DiskAnalyzerSupport.sizedHardLinks(in: node)
+            }
+            guard let identity = node.fileIdentity, node.size > 0,
+                  DiskAnalyzerSupport.linkCount(of: node.url) > 1 else { return [] }
+            return [(identity, node.size)]
+        }()
         do {
             try FileManager.default.trashItem(at: node.url, resultingItemURL: nil)
         } catch {
@@ -349,11 +366,12 @@ final class DiskAnalyzerService: ObservableObject {
         }
         let removedPath = node.path
         var updated = current
-        // When other hard links remain, keep the allocated size on another
-        // path in the tree so the map does not claim the space was freed.
-        if linksBefore > 1, let identity, ownedSize > 0 {
-            updated = DiskAnalyzerSupport.assigningSize(ownedSize, toIdentity: identity,
-                                                        excluding: removedPath, in: updated)
+        // When other hard links remain (including inside a trashed folder),
+        // keep the allocated size on a surviving path outside the removal.
+        for (identity, size) in hardLinkTransfers {
+            updated = DiskAnalyzerSupport.assigningSize(size, toIdentity: identity,
+                                                        excludingPathPrefix: removedPath,
+                                                        in: updated)
         }
         if let pruned = DiskAnalyzerSupport.removing(path: removedPath, from: updated) {
             root = pruned
