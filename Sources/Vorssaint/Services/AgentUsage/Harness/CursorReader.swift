@@ -125,7 +125,7 @@ struct CursorReader: AgentHarnessReader {
                                  output: output, reasoning: min(reasoning, output))
         guard tokens.total > 0 else { return nil }
         let billable = AgentBillable(tokens: tokens)
-        let priced = AgentPricing.cost(billable, model: model)
+        let priced = AgentPricing.cost(billable, model: model, provider: .cursor)
         let record = AgentUsageRecord(provider: .cursor, date: date, model: model, project: state.project,
                                       session: state.session, tokens: tokens, cost: priced.cost, savings: priced.savings)
         return .usage(key: usageKey(session: state.session, id: id), record: record, billable: billable)

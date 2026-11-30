@@ -19,6 +19,7 @@ enum NotchAgentTests {
         offlineTurns(suite)
         codexParsing(suite)
         openCodeParsing(suite)
+        AgentOpenCodeServerTests.run(suite)
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
         HarnessReaderContractTests.run(suite)
@@ -114,6 +115,48 @@ enum NotchAgentTests {
                         && AgentPricing.price(for: "codex-auto-review") == nil
                         && AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 10)), model: "gpt-reserve").cost == nil,
                      "an unlisted model or sibling has no price rather than a borrowed one")
+        suite.expectClose(AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 1_000_000, cacheRead: 1_000_000, output: 1_000_000)),
+                                            model: "deepseek-v4.1-flash", provider: .opencode,
+                                            servingProvider: "opencode-go").cost ?? -1, 0.753,
+                          "OpenCode Go's models carry the published Console rates", tol: 0.000001)
+        suite.expect(AgentPricing.price(for: "kimi-k3", provider: .opencode, servingProvider: "opencode-go")?.input == 3
+                        && AgentPricing.price(for: "mimo-v2.6-pro", provider: .opencode,
+                                              servingProvider: "opencode-go")?.output == 0.87
+                        && AgentPricing.price(for: "space-bunny", provider: .opencode,
+                                              servingProvider: "opencode-go")?.cacheWrite == 0,
+                     "an OpenCode model with its own cache write rate keeps it")
+        suite.expect(AgentPricing.price(for: "deepseek-v4.1-flash-free", provider: .opencode,
+                                        servingProvider: "opencode-go") == nil
+                        && AgentPricing.price(for: "glm-5.3-flash-free", provider: .opencode,
+                                              servingProvider: "opencode-go") == nil
+                        && AgentPricing.price(for: "muse-spark-1.3-contributor-free", provider: .opencode,
+                                              servingProvider: "opencode-go") == nil
+                        && AgentPricing.price(for: "space-bunny-free", provider: .opencode,
+                                              servingProvider: "opencode-go") == nil
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                              servingProvider: "opencode-go") != nil,
+                     "a free variant never inherits the paid rate of the model it extends")
+        suite.expect(AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                        servingProvider: "opencode-go")?.input == 0.15
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                              servingProvider: "opencode")?.input == 0.15
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                              servingProvider: "relay") == nil
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                              servingProvider: "lmstudio") == nil
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .codex) == nil
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .cursor) == nil
+                        && AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 1_000_000)),
+                                             model: "deepseek-v4.1-flash", provider: .codex).cost == nil
+                        && AgentPricing.cost(AgentBillable(tokens: AgentTokens(input: 1_000_000)),
+                                             model: "deepseek-v4.1-flash", provider: .opencode,
+                                             servingProvider: "relay").cost == nil,
+                     "an OpenCode rate never prices the same model served by another endpoint, provider or the device")
+        suite.expect(AgentPricing.price(for: "claude-haiku-5-5", provider: .opencode,
+                                        servingProvider: "opencode-go")?.input == 0.1
+                        && AgentPricing.price(for: "gpt-6-luna", provider: .opencode,
+                                              servingProvider: "opencode-go") != nil,
+                     "OpenCode still values the Anthropic and OpenAI models it resells at their direct rates")
         // Sonnet 5.5 now has published prices: https://platform.claude.com/docs/en/models/sonnet-5-5/overview
         suite.expect(AgentPricing.price(for: "claude-opus-5-6") == nil && AgentPricing.price(for: "claude-sonnet-5-6") == nil
                         && AgentPricing.price(for: "claude-opus-6") == nil && AgentPricing.price(for: "gpt-7") == nil
@@ -250,10 +293,12 @@ enum NotchAgentTests {
     private static func priceJSON(schema: String = "1", updated: String = "2026-09-22",
                                   claude: String = #"{"id":"claude-opus-5","input":5,"output":25,"cacheRead":0.5,"cacheWrite":6.25,"cacheWriteLong":10}"#,
                                   codex: String = #"{"id":"gpt-6-astra","input":10,"output":50,"cacheRead":1}"#,
+                                  opencode: String? = nil,
                                   tiered: String? = nil,
                                   extra: String = "") -> Data {
         let section = tiered.map { #","tieredModels":\#($0)"# } ?? ""
-        return Data(#"{"schema":\#(schema),"updated":"\#(updated)"\#(extra),"claude":{"webSearch":0.01,"usOnlyMultiplier":1.1,"models":[\#(claude)],"plans":[{"match":"max_20x","name":"Max 20×","monthly":200}]},"codex":{"models":[\#(codex)]\#(section),"plans":[{"match":"plus","name":"Plus","monthly":20}]}}"#.utf8)
+        let scoped = opencode.map { #","opencode":{"models":[\#($0)]}"# } ?? ""
+        return Data(#"{"schema":\#(schema),"updated":"\#(updated)"\#(extra),"claude":{"webSearch":0.01,"usOnlyMultiplier":1.1,"models":[\#(claude)],"plans":[{"match":"max_20x","name":"Max 20×","monthly":200}]},"codex":{"models":[\#(codex)]\#(section),"plans":[{"match":"plus","name":"Plus","monthly":20}]}\#(scoped)}"#.utf8)
     }
 
     private static func priceList(_ suite: TestSuite, shipped: AgentPriceList) {
@@ -261,7 +306,8 @@ enum NotchAgentTests {
         utc.timeZone = TimeZone(identifier: "UTC")!
         let first = utc.date(from: DateComponents(year: 2026, month: 9, day: 22)) ?? .distantFuture
         suite.expect(shipped.updated >= first && shipped.updated <= Date().addingTimeInterval(86_400)
-                        && shipped.claude.count >= 23 && shipped.codex.count >= 69 && shipped.claudePlans.count >= 6,
+                        && shipped.claude.count >= 23 && shipped.codex.count >= 69 && shipped.opencode.count >= 29
+                        && shipped.claudePlans.count >= 6,
                      "the shipped list carries a real day, both agents' models and the plans")
         let minimal = AgentPriceList.decode(priceJSON(extra: #","notes":"a field from a later list""#))
         let long = AgentPriceList.decode(priceJSON(codex: #"{"id":"gpt-6-astra","input":10,"output":50,"cacheRead":1,"longContext":{"above":272000,"inputMultiplier":2,"outputMultiplier":1.5}}"#))
@@ -270,6 +316,15 @@ enum NotchAgentTests {
         suite.expect(minimal?.codex.first?.price == AgentPrice(input: 10, output: 50, cacheRead: 1, cacheWrite: 10, cacheWriteLong: 10)
                         && minimal?.codexPlans == [AgentPriceList.Plan(match: "plus", name: "Plus", monthly: 20)],
                      "unknown fields are ignored and a model without cache writes bills them as input")
+        let scoped = AgentPriceList.decode(priceJSON(
+            opencode: #"{"id":"deepseek-v4.1-flash","input":0.15,"output":0.6,"cacheRead":0.003}"#))
+        suite.expect(scoped?.opencode.count == 1
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                              servingProvider: "opencode-go", in: scoped ?? .empty)?.input == 0.15
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .opencode,
+                                              servingProvider: "relay", in: scoped ?? .empty) == nil
+                        && AgentPricing.price(for: "deepseek-v4.1-flash", provider: .codex, in: scoped ?? .empty) == nil,
+                     "an OpenCode table is read apart from the tables other providers and endpoints use")
         let refused = [
             priceJSON(schema: "2"), priceJSON(updated: "2026-13-40"), priceJSON(schema: "true"),
             priceJSON(claude: #"{"id":"claude-opus-5","input":-5,"output":25,"cacheRead":0.5}"#),
@@ -277,6 +332,7 @@ enum NotchAgentTests {
             priceJSON(claude: #"{"id":"gpt-6","input":5,"output":25,"cacheRead":0.5}"#),
             priceJSON(codex: #"{"id":"claude-opus-5","input":5,"output":25,"cacheRead":0.5}"#),
             priceJSON(codex: #"{"id":"GPT 6","input":5,"output":25,"cacheRead":0.5}"#),
+            priceJSON(opencode: #"{"id":"deepseek-v4.1-flash","input":-5,"output":25,"cacheRead":0.5}"#),
             priceJSON(claude: #"{"id":"claude-opus-5","input":5,"output":25,"cacheRead":0.5},{"id":"claude-opus-5","input":6,"output":30,"cacheRead":0.6}"#),
             priceJSON(claude: #"{"id":"claude-opus-5","input":5,"output":25,"cacheRead":0.5,"fastMultiplier":50}"#),
             priceJSON(codex: #"{"id":"gpt-6-astra","input":10,"output":50,"cacheRead":1,"longContext":{"above":5,"inputMultiplier":2,"outputMultiplier":1.5}}"#),
@@ -296,6 +352,10 @@ enum NotchAgentTests {
         suite.expect(AgentPriceList.newer(early, late) == late && AgentPriceList.newer(late, early) == late
                         && AgentPriceList.newer(nil, early) == early && AgentPriceList.newer(early, nil) == early,
                      "the newer of the shipped and downloaded lists wins")
+        let cachedPrevious = AgentPriceList.decode(priceJSON(updated: "2026-11-24"))
+        suite.expect(cachedPrevious != nil && AgentPriceList.newer(shipped, cachedPrevious) == shipped
+                        && shipped.opencode.count >= 29,
+                     "a cached copy of the previous catalog cannot discard the shipped OpenCode rates")
         let astra = #"{"id":"gpt-6.2-astra","input":8,"output":40,"cacheRead":0.4}"#
         let extended = AgentPriceList.decode(priceJSON(tiered: "[\(astra)]"))
         let corrected = AgentPriceList.decode(priceJSON(codex: #"{"id":"gpt-6-astra","input":7,"output":50,"cacheRead":1}"#))
@@ -336,7 +396,8 @@ enum NotchAgentTests {
                                             input: price.input * 2, output: price.output * 2, cacheRead: price.cacheRead * 2,
                                             cacheWrite: price.cacheWrite * 2, cacheWriteLong: price.cacheWriteLong * 2))
                                      },
-                                     codex: shipped.codex, claudePlans: shipped.claudePlans, codexPlans: shipped.codexPlans,
+                                     codex: shipped.codex, opencode: shipped.opencode,
+                                     claudePlans: shipped.claudePlans, codexPlans: shipped.codexPlans,
                                      webSearch: shipped.webSearch, usOnlyMultiplier: shipped.usOnlyMultiplier)
         AgentPricing.install(doubled)
         store.reprice()
@@ -822,7 +883,32 @@ enum NotchAgentTests {
             suite.expect(false, "a listed model with zero reported cost calculates from price list")
         }
 
-        // 6. Display names
+        let scopedTokens = #""tokens":{"input":1000000,"output":1000000,"cache":{"read":1000000}},"finish":"stop""#
+        func scopedRecord(_ provider: String, id: String) -> AgentUsageRecord? {
+            var scopedState = AgentLogState()
+            let reply = line(#"{"id":"\#(id)","session_id":"s_scope","time_created":1790088050,"directory":"/Users/me/code/web","role":"assistant","model_id":"deepseek-v4.1-flash","provider_id":"\#(provider)","cost":0,\#(scopedTokens)}"#)
+            let entries = AgentLogParser.parseOpenCode(reply, state: &scopedState, now: now)
+            guard case .usage(_, let record, _)? = entries.first(where: {
+                if case .usage = $0 { return true }
+                return false
+            }) else { return nil }
+            return record
+        }
+        let goRecord = scopedRecord("opencode-go", id: "msg_go")
+        let consoleRecord = scopedRecord("opencode", id: "msg_console")
+        let relayRecord = scopedRecord("relay", id: "msg_relay")
+        suite.expectClose(goRecord?.cost ?? -1, 0.753, "OpenCode Go serves the OpenCode table's rate",
+                          tol: 0.000001)
+        suite.expect(goRecord?.servingProvider == "opencode-go"
+                        && consoleRecord?.servingProvider == "opencode"
+                        && relayRecord?.servingProvider == "relay",
+                     "each OpenCode reply keeps the endpoint that served it")
+        suite.expectClose(consoleRecord?.cost ?? -1, 0.753, "OpenCode Console uses the same table",
+                          tol: 0.000001)
+        suite.expect(relayRecord?.cost == 0 && relayRecord?.reportedCost == false,
+                     "an identically named model on another endpoint keeps the zero OpenCode recorded")
+
+        // Display names
         suite.expect(AgentPricing.displayName("relay/vendor/claude-opus-5-5") == "Opus 5.5"
                         && AgentPricing.displayName("relay/claude-opus-5.5") == "Opus 5.5"
                         && AgentPricing.displayName("stealth/ox-alpha") == "ox-alpha",
@@ -1302,8 +1388,9 @@ enum NotchAgentTests {
                                                    price: AgentPrice(input: 4, output: 20, cacheRead: 0.4, cacheWrite: 4, cacheWriteLong: 4)))
 
         let updatedList = AgentPriceList(updated: Date(), claude: newClaudeModels, codex: newCodexModels,
-                                         claudePlans: prevList.claudePlans, codexPlans: prevList.codexPlans,
-                                         webSearch: prevList.webSearch, usOnlyMultiplier: prevList.usOnlyMultiplier)
+                                         opencode: prevList.opencode, claudePlans: prevList.claudePlans,
+                                         codexPlans: prevList.codexPlans, webSearch: prevList.webSearch,
+                                         usOnlyMultiplier: prevList.usOnlyMultiplier)
         AgentPricing.install(updatedList)
         defer { AgentPricing.install(prevList) }
 

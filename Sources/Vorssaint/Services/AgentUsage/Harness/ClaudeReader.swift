@@ -102,7 +102,7 @@ struct ClaudeReader: AgentHarnessReader {
             billable.webSearches = AgentLogParser.int((usage["server_tool_use"] as? [String: Any])?["web_search_requests"])
             let key = id.isEmpty && request.isEmpty
                 ? "claude:\(state.session):\(date.timeIntervalSince1970)" : "claude:\(id):\(request)"
-            let priced = AgentPricing.cost(billable, model: model)
+            let priced = AgentPricing.cost(billable, model: model, provider: .claude)
             entries.append(.usage(key: key, record: AgentUsageRecord(
                 provider: .claude, date: date, model: model, project: state.project, session: state.session,
                 tokens: billable.tokens, cost: priced.cost, savings: priced.savings), billable: billable))
