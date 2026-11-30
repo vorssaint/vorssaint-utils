@@ -1802,22 +1802,8 @@ enum CommandBarCatalog {
             run: { _ in
                 if typed > 0 { UserDefaults.standard.set(options.length, forKey: DefaultsKey.commandBarPasswordLength) }
                 CommandBarPasswords.forgetShown()
-                copySecret(password, confirmation: text.copied)
+                PasswordGeneratorAction.copy(password)
             })
-    }
-
-    /// Like an answer, but marked concealed and never shown in the HUD.
-    private static func copySecret(_ value: String, confirmation: String) {
-        GeneralPasteboardAccess.shared.async({
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.declareVorssaintSource()
-            pasteboard.setString("", forType: NSPasteboard.PasteboardType(ClipboardHistorySensitiveText.concealedPasteboardType))
-            return pasteboard.setString(value, forType: .string)
-        }, then: { copied in
-            QuickToolHUD.show(icon: copied ? "key.horizontal" : "exclamationmark.circle",
-                              message: copied ? confirmation : FeatureStrings.commandBar(L10n.shared.language).copyFailed)
-        })
     }
 
     /// A row that opens what was typed as a web address, offered only when the
