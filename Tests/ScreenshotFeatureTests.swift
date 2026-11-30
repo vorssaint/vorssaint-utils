@@ -1383,8 +1383,9 @@ enum ScreenshotFeatureTests {
                "the capture loupe draws on only the display that owns the current pointer")
         // The uploader tests run what these call. Here the calls themselves
         // are checked with comments removed: a new capture starts the latest
-        // capture first, teardown invalidates pending uploads, and only a
-        // preview made from that new capture can withhold it on discard.
+        // capture first, once it names the app it shows so the kept copy names
+        // it too, teardown invalidates pending uploads, and only a preview made
+        // from that new capture can withhold it on discard.
         let screenshotServiceCode = ((try? String(
             contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
             encoding: .utf8)) ?? "").components(separatedBy: "\n")
@@ -1398,7 +1399,8 @@ enum ScreenshotFeatureTests {
             .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
         suite.expect(serviceBody("    private func teardownSurfaces() {").contains("invalidateLatestCaptureUploads()")
-                && routeStatements.dropFirst().first == "beginLatestCapture(capture)",
+                && Array(routeStatements.dropFirst().prefix(2))
+                    == ["let capture = Self.attributingSource(capture)", "beginLatestCapture(capture)"],
                "turning screenshots off invalidates pending shortcut uploads, and every capture starts as the latest one")
         suite.expect(serviceBody("    func syncWithPreferences() {")
                     .contains("enabled: ScreenshotSharingSupport.uploadShortcutEnabled(in: defaults),"),

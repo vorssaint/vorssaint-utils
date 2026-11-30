@@ -376,8 +376,10 @@ final class ScreenshotService: ObservableObject {
     /// the captures that open straight in the editor, where no preview button
     /// exists to reach for.
     private func route(_ capture: ScreenshotSelectionController.Capture) {
-        beginLatestCapture(capture)
+        // Named first, so the latest capture kept for the shortcuts and the
+        // history entry carry the app too.
         let capture = Self.attributingSource(capture)
+        beginLatestCapture(capture)
         // The island's companion blinks hard, as a flash, if it is there to see.
         NotchService.shared.reactMascot(.flash, patience: 1)
         preview?.close()
@@ -411,13 +413,13 @@ final class ScreenshotService: ObservableObject {
 
     /// Names the app the picture shows, so its copy credits that app: the
     /// topmost window at the middle of the area, read once the surface is
-    /// gone. A window capture already names its own window's app.
+    /// gone. A window capture already names its own window's app, or none.
     private static func attributingSource(
         _ capture: ScreenshotSelectionController.Capture) -> ScreenshotSelectionController.Capture {
-        guard capture.sourceBundleID == nil, capture.anchorRect != .zero else { return capture }
+        guard capture.source == .needsLookup else { return capture }
         var capture = capture
-        capture.sourceBundleID = ScreenshotCaptureEngine.ownerBundleID(
-            at: CGPoint(x: capture.anchorRect.midX, y: capture.anchorRect.midY))
+        capture.source = .known(capture.anchorRect == .zero ? nil : ScreenshotCaptureEngine.ownerBundleID(
+            at: CGPoint(x: capture.anchorRect.midX, y: capture.anchorRect.midY)))
         return capture
     }
 
@@ -1138,6 +1140,12 @@ enum ScreenshotLastCaptureStore {
             .appendingPathComponent("LatestScreenshot.png")
     }
 
+    /// The app the stored picture shows, so a reopened capture's copy still
+    /// names it. Absent when there is none to name.
+    private static var sourceURL: URL? {
+        fileURL?.deletingLastPathComponent().appendingPathComponent("LatestScreenshot.source")
+    }
+
     /// Present while the stored capture was discarded or went through an
     /// editor, so the upload shortcut keeps it back after a relaunch too.
     private static var withheldURL: URL? {
@@ -1178,9 +1186,16 @@ enum ScreenshotLastCaptureStore {
                 try FileManager.default.createDirectory(
                     at: fileURL.deletingLastPathComponent(),
                     withIntermediateDirectories: true)
+                // The old app goes first, so an interrupted write leaves a
+                // picture that names no app rather than another picture's.
+                if let sourceURL { try? FileManager.default.removeItem(at: sourceURL) }
                 try data.write(to: fileURL, options: .atomic)
+                if let sourceURL, let bundleID = capture.sourceBundleID {
+                    try Data(bundleID.utf8).write(to: sourceURL, options: .atomic)
+                }
                 guard isCurrent(operation) else {
                     try? FileManager.default.removeItem(at: fileURL)
+                    if let sourceURL { try? FileManager.default.removeItem(at: sourceURL) }
                     return
                 }
                 finish(operation, fileURL: fileURL, removeFile: false)
@@ -1205,7 +1220,9 @@ enum ScreenshotLastCaptureStore {
         else { return nil }
         let imageOptions = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, imageOptions) else { return nil }
-        return ScreenshotSelectionController.Capture(image: image, scale: scale, anchorRect: .zero)
+        let bundleID = sourceURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        return ScreenshotSelectionController.Capture(image: image, scale: scale, anchorRect: .zero,
+                                                     source: .known(bundleID))
     }
 
     static func clear() {
@@ -1214,6 +1231,7 @@ enum ScreenshotLastCaptureStore {
         pendingCapture = nil
         stateLock.unlock()
         if let withheldURL { try? FileManager.default.removeItem(at: withheldURL) }
+        if let sourceURL { try? FileManager.default.removeItem(at: sourceURL) }
         guard let fileURL else { return }
         try? FileManager.default.removeItem(at: fileURL)
     }
@@ -1228,6 +1246,7 @@ enum ScreenshotLastCaptureStore {
         guard isCurrent(operation) else { return }
         if removeFile {
             try? FileManager.default.removeItem(at: fileURL)
+            if let sourceURL { try? FileManager.default.removeItem(at: sourceURL) }
         }
         stateLock.lock()
         if generation == operation {

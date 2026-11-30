@@ -27,13 +27,23 @@ enum RecentCaptureStoreTests {
                 id: id, kind: .screenshot, createdAt: Date(timeIntervalSince1970: 1),
                 screenshotName: screenshot.lastPathComponent, recordingPath: nil,
                 thumbnailName: thumbnail.lastPathComponent, scale: 2,
-                anchorX: 0, anchorY: 0, anchorWidth: 1, anchorHeight: 1)
+                anchorX: 0, anchorY: 0, anchorWidth: 1, anchorHeight: 1,
+                sourceBundleID: "com.example.browser")
             fresh.entries = [entry]
             suite.expect(fresh.persist(), "a capture is committed before old files can be cleaned")
             let validIndex = try Data(contentsOf: index)
             let healthy = RecentCaptureStore(directoryURL: root)
             suite.expect(healthy.loadIfNeeded() && healthy.entries == [entry] && healthy.persist(),
                    "a readable capture history survives reload unchanged")
+            suite.expect(healthy.entries.first?.sourceBundleID == "com.example.browser",
+                   "a screenshot in the history keeps the app it shows")
+            var legacyEntry = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry)) as? [String: Any]
+            legacyEntry?.removeValue(forKey: "sourceBundleID")
+            let legacy = try legacyEntry.map {
+                try JSONDecoder().decode(RecentCaptureEntry.self, from: JSONSerialization.data(withJSONObject: $0))
+            }
+            suite.expect(legacy?.id == entry.id && legacy?.sourceBundleID == nil,
+                   "an entry saved before screenshots named their app still loads, naming none")
             suite.expect((try? Data(contentsOf: screenshot)) == png && (try? Data(contentsOf: thumbnail)) == png,
                    "a valid index retains the full capture and thumbnail")
             let directoryMode = try manager.attributesOfItem(atPath: root.path)[.posixPermissions] as? Int

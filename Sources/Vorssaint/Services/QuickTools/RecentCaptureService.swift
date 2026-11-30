@@ -233,7 +233,8 @@ final class RecentCaptureService: ObservableObject {
             anchorX: Double(capture.anchorRect.origin.x),
             anchorY: Double(capture.anchorRect.origin.y),
             anchorWidth: Double(capture.anchorRect.width),
-            anchorHeight: Double(capture.anchorRect.height))
+            anchorHeight: Double(capture.anchorRect.height),
+            sourceBundleID: capture.sourceBundleID)
         let image = capture.image
         let scale = capture.scale
 
@@ -405,7 +406,7 @@ final class RecentCaptureService: ObservableObject {
             width: entry.anchorWidth ?? 0,
             height: entry.anchorHeight ?? 0)
         return ScreenshotSelectionController.Capture(
-            image: image, scale: CGFloat(scale), anchorRect: anchor)
+            image: image, scale: CGFloat(scale), anchorRect: anchor, source: .known(entry.sourceBundleID))
     }
 
     private func pruneMissingEntries() {
