@@ -190,12 +190,41 @@ enum MonitorInputSupport {
                        inputs: Array(Set(supported).union([current])).sorted())
     }
 
+    /// Whether a press can move this monitor: it said which input it shows and
+    /// lists a second one.
+    static func canSwitch(current: UInt16?, supported: [UInt16]) -> Bool {
+        if case .switchTo = plan(current: current, supported: supported) { return true }
+        return false
+    }
+
+    enum Target: Equatable {
+        case monitor(UInt32)
+        /// Several monitors can switch and the pointer is on none of them.
+        case ambiguous
+        /// No monitor to switch.
+        case noMonitor
+    }
+
     /// The monitor a press is for: the one under the pointer, or the only one
-    /// that can switch. With several and the pointer on none of them nothing
-    /// is switched, because there is no telling which one was meant.
-    static func targetDisplay(pointerDisplay: UInt32?, candidates: [UInt32]) -> UInt32? {
-        if let pointerDisplay, candidates.contains(pointerDisplay) { return pointerDisplay }
-        return candidates.count == 1 ? candidates[0] : nil
+    /// that can switch. A monitor with a DDC service is not always one that can:
+    /// some only take brightness, and one of those must not make the choice
+    /// ambiguous, so with several candidates and the pointer on none of them
+    /// `switchable` is asked which ones answered as able to switch, and only
+    /// those count. It reads the monitors, so it is not asked when the pointer
+    /// or a lone candidate already decides, and a lone candidate is the target
+    /// either way, so what it cannot do is what the press reports. With
+    /// several that can switch there is no telling which one was meant.
+    static func target(pointerDisplay: UInt32?, candidates: [UInt32],
+                       switchable: () -> Set<UInt32>) -> Target {
+        if let pointerDisplay, candidates.contains(pointerDisplay) { return .monitor(pointerDisplay) }
+        guard candidates.count > 1 else { return candidates.first.map(Target.monitor) ?? .noMonitor }
+        let capable = switchable()
+        let among = candidates.filter { capable.contains($0) }
+        switch among.count {
+        case 0: return .noMonitor
+        case 1: return .monitor(among[0])
+        default: return .ambiguous
+        }
     }
 
     /// The DDC service that belongs to the monitor at `index`. One monitor and
