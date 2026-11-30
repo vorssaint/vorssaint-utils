@@ -1923,7 +1923,8 @@ enum NotchTests {
         defer { defaults.removePersistentDomain(forName: domain) }
         // Registering would reach every suite in the process, so the
         // registered values are copied into this one instead.
-        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost] {
+        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost,
+                    DefaultsKey.notchRestingBrightness] {
             if let value = Defaults.registeredDefaults[key] { defaults.set(value, forKey: key) }
         }
         suite.expect(!NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
@@ -1981,6 +1982,22 @@ enum NotchTests {
                "resting brightness never hides the content and ignores values that are not numbers")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchRestingBrightness),
                "resting brightness travels in backup")
+        suite.expect(NotchRestingBrightness.awake(surfaceOpen: true, pointerOver: false)
+                && NotchRestingBrightness.awake(surfaceOpen: false, pointerOver: true)
+                && !NotchRestingBrightness.awake(surfaceOpen: false, pointerOver: false),
+               "the open island, or the pointer on it, wakes its content")
+        func source(_ path: String) -> String { (try? String(contentsOfFile: path, encoding: .utf8)) ?? "" }
+        let service = source("Sources/Vorssaint/Services/Notch/NotchService.swift")
+        let view = source("Sources/Vorssaint/UI/Notch/NotchView.swift")
+        let mirror = source("Sources/Vorssaint/UI/Notch/NotchMirrorView.swift")
+        suite.expect(view.contains("NotchRestingBrightness.awake(surfaceOpen: service.surfaceOpen")
+                && !view.contains("awake: service.usesGlassSurface")
+                && service.contains("var surfaceOpen: Bool {\n        expanded ||"),
+               "a Command Bar opened by keyboard wakes the content, though it keeps the glass surface off")
+        suite.expect(mirror.contains("NotchRestingBrightness.opacity(level: restingBrightness, awake: awake)")
+                && mirror.contains("awake(surfaceOpen: false, pointerOver: mirror.pointerOver)")
+                && service.contains("if model?.pointerOver != over { model?.pointerOver = over }"),
+               "copies on other displays rest at the same brightness and wake only for the pointer on them")
     }
 
     static func run(_ suite: TestSuite) {

@@ -895,6 +895,9 @@ final class NotchMirrorModel: ObservableObject {
     @Published private(set) var strip: NotchGeometry
     @Published private(set) var size: CGSize
     @Published private(set) var activity: NotchCompactActivity?
+    /// The pointer is on this copy, which wakes its resting brightness on
+    /// this display only.
+    @Published var pointerOver = false
     var shown = false
     /// The outline last drawn around it, and whether a timer's color tinted it.
     var outline: Bool?
@@ -3350,6 +3353,13 @@ enum NotchRestingBrightness {
     /// nothing opens the surface.
     static func opacity(level: Double, awake: Bool) -> Double {
         awake ? full : self.level(level)
+    }
+
+    /// Full brightness while the island is open, by pointer or keyboard, or
+    /// while the pointer is on it. A copy on another display is never open
+    /// and wakes only for the pointer on that copy.
+    static func awake(surfaceOpen: Bool, pointerOver: Bool) -> Bool {
+        surfaceOpen || pointerOver
     }
 }
 

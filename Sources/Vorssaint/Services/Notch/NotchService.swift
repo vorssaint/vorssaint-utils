@@ -1045,6 +1045,13 @@ final class NotchService: ObservableObject {
         return metric == .fan ? FeatureStrings.fanControl(language).title : metric.title(L10n.shared.s)
     }
     var contentSize: CGSize { expandedGeometry.contentSize(for: pageExpandedSize) }
+    /// Whether anything holds the island open: the Command Bar too, which
+    /// the glass surface leaves out. Resting brightness wakes for all of it.
+    var surfaceOpen: Bool {
+        expanded || peeking || dragPlaceholder || noticeExpanded
+            || (captureControls != nil && !captureControlsCollapsed)
+    }
+
     var usesGlassSurface: Bool {
         // The Command Bar keeps the island black, as its drop is: it changes
         // height with every keystroke, and the glass is drawn a frame behind
@@ -3412,15 +3419,19 @@ final class NotchService: ObservableObject {
         init(host: NotchWindowHost, model: NotchMirrorModel) {
             self.host = host
             self.model = model
-            // A copy only changes its own glass. Opening or moving the island
+            // A copy only changes its own glass and resting brightness, never
+            // the island's or another copy's. Opening or moving the island
             // belongs to its activation button.
             host.setHoverHandler { [weak host, weak model] entered in
-                host?.setPointerOver(entered && model?.shown == true)
+                let over = entered && model?.shown == true
+                if model?.pointerOver != over { model?.pointerOver = over }
+                host?.setPointerOver(over)
             }
         }
 
         func markHidden() {
             model.shown = false
+            model.pointerOver = false
             host.setPointerOver(false)
         }
 

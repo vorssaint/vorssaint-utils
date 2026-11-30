@@ -68,7 +68,12 @@ struct NotchView: View {
             .accessibilityIdentifier("notch.surface")
     }
 
-    private var restingContentAwake: Bool { service.usesGlassSurface || service.pointerOver }
+    /// The island's real open state, not the glass surface's, which the
+    /// Command Bar keeps black: opened by keyboard with the pointer elsewhere
+    /// it still shows at full brightness.
+    private var restingContentAwake: Bool {
+        NotchRestingBrightness.awake(surfaceOpen: service.surfaceOpen, pointerOver: service.pointerOver)
+    }
 
     private var usesGlassSurface: Bool {
 #if compiler(>=6.2)
