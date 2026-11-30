@@ -53,17 +53,20 @@ enum ScreenshotRenderer {
                                 scale: CGFloat,
                                 annotationShadowsEnabled: Bool,
                                 skippingText editingID: UUID? = nil,
-                                spotlightDimStrength: CGFloat = 0.5) {
+                                spotlightDimStrength: CGFloat = 0.5,
+                                lenses: LensViews = LensViews()) {
         blurSources.eraseCache?.beginPass(image: blurSources.image, textRuns: blurSources.textRuns)
         blurSources.imageLayerCache?.beginPass(base: blurSources.image)
         drawAnnotationLayers(annotations, in: context, blurSources: blurSources, imageSize: imageSize,
                              scale: scale, annotationShadowsEnabled: annotationShadowsEnabled,
-                             skippingText: editingID, spotlightDimStrength: spotlightDimStrength)
+                             skippingText: editingID, spotlightDimStrength: spotlightDimStrength,
+                             lenses: lenses)
     }
 
     /// One pass over the marks in their drawing order. A magnifier draws
     /// this again for the marks below it, inside the same pass, so it
-    /// enlarges what is really there, blurred areas included.
+    /// enlarges what is really there, blurred areas included; `lenses`
+    /// keeps each lens's view, so that happens once per lens.
     static func drawAnnotationLayers(_ annotations: [ScreenshotSupport.Annotation],
                                      in context: CGContext,
                                      blurSources: BlurSources,
@@ -71,7 +74,8 @@ enum ScreenshotRenderer {
                                      scale: CGFloat,
                                      annotationShadowsEnabled: Bool,
                                      skippingText editingID: UUID?,
-                                     spotlightDimStrength: CGFloat) {
+                                     spotlightDimStrength: CGFloat,
+                                     lenses: LensViews) {
         var precedingImages: [ScreenshotSupport.Annotation] = []
         let bounds = CGRect(origin: .zero, size: imageSize)
         let topSpotlight = annotations.lastIndex { litRegion($0, within: bounds) != nil }
@@ -151,7 +155,8 @@ enum ScreenshotRenderer {
                 drawMagnifier(annotation, below: Array(annotations[..<index]), in: context,
                               blurSources: blurSources, imageSize: imageSize, scale: scale,
                               annotationShadowsEnabled: annotationShadowsEnabled,
-                              skippingText: editingID, spotlightDimStrength: spotlightDimStrength)
+                              skippingText: editingID, spotlightDimStrength: spotlightDimStrength,
+                              lenses: lenses)
             case .select, .crop, .expandCanvas:
                 break
             }

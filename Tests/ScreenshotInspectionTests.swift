@@ -423,6 +423,78 @@ enum ScreenshotInspectionTests {
 
     // MARK: - Rendering
 
+    /// Draws `annotations` over `base` in one pass that keeps its lens views
+    /// in `lenses`, the way the exporter flattens a capture.
+    static func rendered(_ base: CGImage, _ annotations: [ScreenshotSupport.Annotation],
+                         lenses: ScreenshotRenderer.LensViews) -> CGImage {
+        let context = CGContext(data: nil, width: base.width, height: base.height, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(base, in: CGRect(x: 0, y: 0, width: base.width, height: base.height))
+        context.translateBy(x: 0, y: CGFloat(base.height))
+        context.scaleBy(x: 1, y: -1)
+        ScreenshotRenderer.drawAnnotations(annotations, in: context,
+                                           blurSources: ScreenshotRenderer.BlurSources(image: base),
+                                           imageSize: CGSize(width: base.width, height: base.height),
+                                           scale: 1, annotationShadowsEnabled: false, lenses: lenses)
+        return context.makeImage()!
+    }
+
+    static func magnifiers(_ suite: TestSuite) {
+        func lens(_ rect: CGRect) -> ScreenshotSupport.Annotation {
+            var lens = ScreenshotSupport.Annotation(tool: .magnifier, rect: rect, color: .red, stroke: .small)
+            lens.magnification = 2
+            return lens
+        }
+        // Black columns at x = 20 and x = 60 on white.
+        let base = image(width: 80, height: 40) { x, _ in x == 20 || x == 60 ? black : white }
+        let left = lens(CGRect(x: 10, y: 10, width: 20, height: 20))
+        let right = lens(CGRect(x: 50, y: 10, width: 20, height: 20))
+        let disjoint = ScreenshotRenderer.LensViews()
+        let apart = rendered(base, [left, right], lenses: disjoint)
+        suite.expect(pixel(apart, 21, 20) == black && pixel(apart, 61, 20) == black
+                     && pixel(apart, 22, 20) == white && pixel(apart, 62, 20) == white
+                     && disjoint.composedCount == 2,
+                     "two lenses apart each enlarge what is under them, composed once each")
+
+        // A lens over a lens enlarges what the lower one shows.
+        let upper = lens(CGRect(x: 10, y: 10, width: 20, height: 20))
+        let stacked = ScreenshotRenderer.LensViews()
+        let overlapping = rendered(base, [left, upper], lenses: stacked)
+        suite.expect(pixel(overlapping, 23, 20) == black && pixel(overlapping, 24, 20) == white
+                     && pixel(apart, 23, 20) == white && stacked.composedCount == 2,
+                     "a lens over a lens enlarges the lower lens's view, composed once each")
+        // Columns at 40 and 47 under one lens, and at 64 beside it.
+        let wide = image(width: 120, height: 60) { x, _ in [40, 47, 64].contains(x) ? black : white }
+        let under = lens(CGRect(x: 20, y: 10, width: 40, height: 40))
+        let half = lens(CGRect(x: 40, y: 10, width: 40, height: 40))
+        let partly = rendered(wide, [under, half], lenses: ScreenshotRenderer.LensViews())
+        suite.expect(pixel(partly, 49, 30) == black && pixel(partly, 68, 30) == black
+                     && pixel(partly, 46, 30) == white && pixel(partly, 71, 30) == white,
+                     "a lens that half covers another enlarges both the lower lens and the capture beside it")
+
+        let secret = image(width: 80, height: 40) { x, y in
+            (16..<24).contains(x) && (16..<24).contains(y) ? RGBA(250, 30, 30) : white
+        }
+        let redaction = ScreenshotSupport.Annotation(tool: .redact, rect: CGRect(x: 14, y: 14, width: 12, height: 12),
+                                                     color: .blue)
+        let covered = rendered(secret, [redaction, left, upper, right], lenses: ScreenshotRenderer.LensViews())
+        let inside = [pixel(covered, 20, 20), pixel(covered, 23, 17), pixel(covered, 17, 23)]
+        suite.expect(inside.allSatisfy { $0.blue > 200 && $0.red < 60 },
+                     "stacked lenses over a redaction show the cover, never what it hides")
+
+        // Twenty lenses each compose once, whether they overlap or not.
+        let pile = (0..<20).map { _ in lens(CGRect(x: 10, y: 10, width: 20, height: 20)) }
+        let piled = ScreenshotRenderer.LensViews()
+        let deep = rendered(base, pile, lenses: piled)
+        suite.expect(piled.composedCount == 20 && pixel(deep, 26, 20) == black && pixel(deep, 15, 20) == white,
+                     "twenty stacked lenses compose twenty views and still enlarge through every one")
+        let row = (0..<20).map { lens(CGRect(x: CGFloat($0 * 4), y: 0, width: 4, height: 4)) }
+        let spread = ScreenshotRenderer.LensViews()
+        _ = rendered(base, row, lenses: spread)
+        suite.expect(spread.composedCount == 20, "twenty lenses apart compose twenty views")
+    }
+
     static func rendering(_ suite: TestSuite) {
         // One black column at x = 20 on white.
         let base = image(width: 40, height: 40) { x, _ in x == 20 ? black : white }
@@ -442,6 +514,7 @@ enum ScreenshotInspectionTests {
         let above = rendered(base, [lens, redaction])
         suite.expect(pixel(above, 21, 20).blue > 200,
                      "a mark above the magnifier still draws over it")
+        magnifiers(suite)
 
         let ruler = ScreenshotSupport.Annotation(tool: .ruler, points: [CGPoint(x: 2, y: 30), CGPoint(x: 38, y: 30)],
                                                  color: .red, stroke: .large)
