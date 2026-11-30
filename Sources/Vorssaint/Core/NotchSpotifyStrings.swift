@@ -28,6 +28,8 @@ struct NotchSpotifyStrings {
     let likeFailed: String
     /// Shown in the browser tab once sign-in hands control back.
     let signedIn: String
+    /// Shown in the browser tab when sign-in was declined or abandoned.
+    let signInCancelled: String
 }
 
 extension FeatureStrings {
@@ -55,7 +57,8 @@ extension FeatureStrings {
             like: "Add to Liked Songs",
             unlike: "Remove from Liked Songs",
             likeFailed: "Could not update Liked Songs.",
-            signedIn: "Signed in. You can close this tab and return to Vorssaint.")
+            signedIn: "Signed in. You can close this tab and return to Vorssaint.",
+            signInCancelled: "Sign-in cancelled. You can close this tab and return to Vorssaint.")
         case .ptBR: return NotchSpotifyStrings(
             feature: "Curtidas do Spotify",
             account: "Spotify",
@@ -78,7 +81,8 @@ extension FeatureStrings {
             like: "Adicionar às Músicas Curtidas",
             unlike: "Remover das Músicas Curtidas",
             likeFailed: "Não foi possível atualizar as Músicas Curtidas.",
-            signedIn: "Login concluído. Você pode fechar esta aba e voltar ao Vorssaint.")
+            signedIn: "Login concluído. Você pode fechar esta aba e voltar ao Vorssaint.",
+            signInCancelled: "Login cancelado. Você pode fechar esta aba e voltar ao Vorssaint.")
         case .tr: return NotchSpotifyStrings(
             feature: "Spotify beğenileri",
             account: "Spotify",
@@ -101,7 +105,8 @@ extension FeatureStrings {
             like: "Beğenilen Şarkılara ekle",
             unlike: "Beğenilen Şarkılardan kaldır",
             likeFailed: "Beğenilen Şarkılar güncellenemedi.",
-            signedIn: "Giriş yapıldı. Bu sekmeyi kapatıp Vorssaint’e dönebilirsiniz.")
+            signedIn: "Giriş yapıldı. Bu sekmeyi kapatıp Vorssaint’e dönebilirsiniz.",
+            signInCancelled: "Giriş iptal edildi. Bu sekmeyi kapatıp Vorssaint’e dönebilirsiniz.")
         case .ru: return NotchSpotifyStrings(
             feature: "Лайки Spotify",
             account: "Spotify",
@@ -124,7 +129,8 @@ extension FeatureStrings {
             like: "Добавить в «Любимые треки»",
             unlike: "Убрать из «Любимых треков»",
             likeFailed: "Не удалось обновить «Любимые треки».",
-            signedIn: "Вход выполнен. Можно закрыть эту вкладку и вернуться в Vorssaint.")
+            signedIn: "Вход выполнен. Можно закрыть эту вкладку и вернуться в Vorssaint.",
+            signInCancelled: "Вход отменён. Можно закрыть эту вкладку и вернуться в Vorssaint.")
         case .es: return NotchSpotifyStrings(
             feature: "Me gusta de Spotify",
             account: "Spotify",
@@ -147,7 +153,8 @@ extension FeatureStrings {
             like: "Añadir a Canciones que te gustan",
             unlike: "Quitar de Canciones que te gustan",
             likeFailed: "No se pudo actualizar Canciones que te gustan.",
-            signedIn: "Sesión iniciada. Puedes cerrar esta pestaña y volver a Vorssaint.")
+            signedIn: "Sesión iniciada. Puedes cerrar esta pestaña y volver a Vorssaint.",
+            signInCancelled: "Inicio de sesión cancelado. Puedes cerrar esta pestaña y volver a Vorssaint.")
         case .sk: return NotchSpotifyStrings(
             feature: "Obľúbené v Spotify",
             account: "Spotify",
@@ -170,7 +177,8 @@ extension FeatureStrings {
             like: "Pridať do Obľúbených skladieb",
             unlike: "Odstrániť z Obľúbených skladieb",
             likeFailed: "Obľúbené skladby sa nepodarilo aktualizovať.",
-            signedIn: "Prihlásenie prebehlo. Túto kartu môžete zavrieť a vrátiť sa do Vorssaint.")
+            signedIn: "Prihlásenie prebehlo. Túto kartu môžete zavrieť a vrátiť sa do Vorssaint.",
+            signInCancelled: "Prihlásenie bolo zrušené. Túto kartu môžete zavrieť a vrátiť sa do Vorssaint.")
         case .de: return NotchSpotifyStrings(
             feature: "Spotify-Likes",
             account: "Spotify",
@@ -193,7 +201,8 @@ extension FeatureStrings {
             like: "Zu Lieblingssongs hinzufügen",
             unlike: "Aus Lieblingssongs entfernen",
             likeFailed: "Lieblingssongs konnten nicht aktualisiert werden.",
-            signedIn: "Angemeldet. Du kannst diesen Tab schließen und zu Vorssaint zurückkehren.")
+            signedIn: "Angemeldet. Du kannst diesen Tab schließen und zu Vorssaint zurückkehren.",
+            signInCancelled: "Anmeldung abgebrochen. Du kannst diesen Tab schließen und zu Vorssaint zurückkehren.")
         case .fr: return NotchSpotifyStrings(
             feature: "J’aime Spotify",
             account: "Spotify",
@@ -216,7 +225,8 @@ extension FeatureStrings {
             like: "Ajouter aux Titres likés",
             unlike: "Retirer des Titres likés",
             likeFailed: "Impossible de mettre à jour les Titres likés.",
-            signedIn: "Connexion réussie. Vous pouvez fermer cet onglet et revenir à Vorssaint.")
+            signedIn: "Connexion réussie. Vous pouvez fermer cet onglet et revenir à Vorssaint.",
+            signInCancelled: "Connexion annulée. Vous pouvez fermer cet onglet et revenir à Vorssaint.")
         case .it: return NotchSpotifyStrings(
             feature: "Mi piace di Spotify",
             account: "Spotify",
@@ -239,7 +249,8 @@ extension FeatureStrings {
             like: "Aggiungi ai Brani che ti piacciono",
             unlike: "Rimuovi dai Brani che ti piacciono",
             likeFailed: "Impossibile aggiornare i Brani che ti piacciono.",
-            signedIn: "Accesso eseguito. Puoi chiudere questa scheda e tornare a Vorssaint.")
+            signedIn: "Accesso eseguito. Puoi chiudere questa scheda e tornare a Vorssaint.",
+            signInCancelled: "Accesso annullato. Puoi chiudere questa scheda e tornare a Vorssaint.")
         case .ja: return NotchSpotifyStrings(
             feature: "Spotify のお気に入り",
             account: "Spotify",
@@ -262,7 +273,8 @@ extension FeatureStrings {
             like: "お気に入りの曲に追加",
             unlike: "お気に入りの曲から削除",
             likeFailed: "お気に入りの曲を更新できませんでした。",
-            signedIn: "サインインしました。このタブを閉じて Vorssaint に戻ってください。")
+            signedIn: "サインインしました。このタブを閉じて Vorssaint に戻ってください。",
+            signInCancelled: "サインインはキャンセルされました。このタブを閉じて Vorssaint に戻ってください。")
         case .ko: return NotchSpotifyStrings(
             feature: "Spotify 좋아요",
             account: "Spotify",
@@ -285,7 +297,8 @@ extension FeatureStrings {
             like: "좋아요 표시한 곡에 추가",
             unlike: "좋아요 표시한 곡에서 제거",
             likeFailed: "좋아요 표시한 곡을 업데이트할 수 없습니다.",
-            signedIn: "로그인되었습니다. 이 탭을 닫고 Vorssaint로 돌아가세요.")
+            signedIn: "로그인되었습니다. 이 탭을 닫고 Vorssaint로 돌아가세요.",
+            signInCancelled: "로그인이 취소되었습니다. 이 탭을 닫고 Vorssaint로 돌아가세요.")
         case .uk: return NotchSpotifyStrings(
             feature: "Вподобання Spotify",
             account: "Spotify",
@@ -308,7 +321,8 @@ extension FeatureStrings {
             like: "Додати до «Улюблених треків»",
             unlike: "Прибрати з «Улюблених треків»",
             likeFailed: "Не вдалося оновити «Улюблені треки».",
-            signedIn: "Вхід виконано. Можна закрити цю вкладку й повернутися до Vorssaint.")
+            signedIn: "Вхід виконано. Можна закрити цю вкладку й повернутися до Vorssaint.",
+            signInCancelled: "Вхід скасовано. Можна закрити цю вкладку й повернутися до Vorssaint.")
         case .zhHans: return NotchSpotifyStrings(
             feature: "Spotify 点赞",
             account: "Spotify",
@@ -331,7 +345,8 @@ extension FeatureStrings {
             like: "加入已点赞的歌曲",
             unlike: "从已点赞的歌曲中移除",
             likeFailed: "无法更新已点赞的歌曲。",
-            signedIn: "已登录。你可以关闭此标签页并返回 Vorssaint。")
+            signedIn: "已登录。你可以关闭此标签页并返回 Vorssaint。",
+            signInCancelled: "已取消登录。你可以关闭此标签页并返回 Vorssaint。")
         case .zhTW: return NotchSpotifyStrings(
             feature: "Spotify 按讚",
             account: "Spotify",
@@ -354,7 +369,8 @@ extension FeatureStrings {
             like: "加入已按讚的歌曲",
             unlike: "從已按讚的歌曲中移除",
             likeFailed: "無法更新已按讚的歌曲。",
-            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。")
+            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。",
+            signInCancelled: "已取消登入。你可以關閉此分頁並返回 Vorssaint。")
         case .zhHK: return NotchSpotifyStrings(
             feature: "Spotify 讚好",
             account: "Spotify",
@@ -377,7 +393,8 @@ extension FeatureStrings {
             like: "加入已讚好的歌曲",
             unlike: "從已讚好的歌曲中移除",
             likeFailed: "無法更新已讚好的歌曲。",
-            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。")
+            signedIn: "已登入。你可以關閉此分頁並返回 Vorssaint。",
+            signInCancelled: "已取消登入。你可以關閉此分頁並返回 Vorssaint。")
         }
     }
 }

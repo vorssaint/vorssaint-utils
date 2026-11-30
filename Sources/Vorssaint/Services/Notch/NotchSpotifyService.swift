@@ -143,17 +143,29 @@ final class NotchSpotifyService: ObservableObject {
             connection.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, _, _ in
                 let request = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
                 let callback = NotchSpotifySupport.callback(fromRequest: request, expectedState: state)
-                let response = NotchSpotifySupport.callbackResponse(
-                    page: callback == .invalid ? nil : FeatureStrings.notchSpotify(L10n.shared.language).signedIn)
-                connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+                // The tab waits for the outcome, so it never reports a sign-in
+                // that was declined or that failed.
+                func reply(_ page: String?) {
+                    connection.send(content: NotchSpotifySupport.callbackResponse(page: page),
+                                    completion: .contentProcessed { _ in connection.cancel() })
+                }
+                // A favicon or a stray request; keep waiting.
+                guard callback != .invalid else { reply(nil); return }
                 Task { @MainActor [weak self, weak listener] in
-                    guard let self, let listener, self.listener === listener, self.connection == .connecting else { return }
+                    let strings = FeatureStrings.notchSpotify(L10n.shared.language)
+                    guard let self, let listener, self.listener === listener, self.connection == .connecting else {
+                        reply(strings.signInCancelled); return
+                    }
                     switch callback {
-                    case .invalid: return // A favicon or a stray request; keep waiting.
-                    case .denied: self.stopListener(); self.connection = self.tokens == nil ? .failed : .connected
+                    case .invalid: reply(nil)
+                    case .denied:
+                        self.stopListener()
+                        self.connection = self.tokens == nil ? .failed : .connected
+                        reply(strings.signInCancelled)
                     case .code(let code):
                         self.stopListener()
-                        await self.exchange(code: code, clientID: clientID, verifier: verifier)
+                        let signedIn = await self.exchange(code: code, clientID: clientID, verifier: verifier)
+                        reply(signedIn ? strings.signedIn : strings.connectFailed)
                     }
                 }
             }
@@ -177,21 +189,23 @@ final class NotchSpotifyService: ObservableObject {
         listener = nil
     }
 
-    private func exchange(code: String, clientID: String, verifier: String) async {
+    /// Whether the account is now signed in with this code.
+    private func exchange(code: String, clientID: String, verifier: String) async -> Bool {
         let body = NotchSpotifySupport.formBody([("grant_type", "authorization_code"), ("code", code),
                                                  ("redirect_uri", NotchSpotifySupport.redirectURI),
                                                  ("client_id", clientID), ("code_verifier", verifier)])
         let account = accountSession
         let reply = await tokenRequest(body)
-        guard account == accountSession, connection == .connecting else { return }
+        guard account == accountSession, connection == .connecting else { return false }
         guard let (data, status) = reply, status == 200,
               let tokens = NotchSpotifySupport.tokens(from: data) else {
-            connection = .failed; return
+            connection = .failed; return false
         }
         accountSession += 1
         store(tokens)
         connection = .connected
         reload()
+        return true
     }
 
     private func tokenRequest(_ body: Data) async -> (Data, Int)? {
