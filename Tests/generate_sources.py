@@ -2200,6 +2200,7 @@ def main():
           + "var workspace: DropFixture { fixture }\nvar media: DropFixture { fixture }\n"
           + "var selectedTool: MediaTool { fixture.tool }\nvar isRunning: Bool { fixture.running }\n"
           + "func setInputs(_ urls: [URL]) { fixture.inputs = urls }\n"
+          + "func addMergeInputs(_ urls: [URL]) { fixture.inputs = MediaPDFMerger.appending(urls, to: fixture.inputs) }\n"
           + "typealias AppFeature = ShelfDropRoutingContract.AppFeature\n"
           + declaration(media_workspace, "    private var inputTypes:")
           + declaration(media_workspace, "    private func acceptDrop(").replace("private func", "func", 1)
