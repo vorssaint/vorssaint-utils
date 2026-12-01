@@ -145,6 +145,8 @@ enum MenuPanelRecoveryTests {
     final class StatusController {
         var held = false
         let button: NSStatusBarButton? = NSStatusBarButton()
+        var drawnPoint: CGPoint?
+        func localPoint(_ point: CGPoint, on screen: NSScreen, in button: NSStatusBarButton) -> CGPoint? { drawnPoint }
         func setMicBadgeHeld(_ value: Bool) { held = value }
     }
     typealias MetricDetailKind = String
@@ -157,7 +159,7 @@ enum MenuPanelRecoveryTests {
     final class NotchService {
         static let shared = NotchService()
         var acceptsSystemFeedback = false
-        func showMetric(_ metric: String, toggle: Bool) {}
+        func showMetric(_ metric: String, fromMenuBar reading: MenuBarMetric) {}
     }
     final class MenuPanelFocus {
         static var shared = MenuPanelFocus()
@@ -440,6 +442,17 @@ enum MenuPanelRecoveryTests {
             host.positionSettingsWindow(freshSettings, force: false, on: screen)
             expect(NSScreen.screens[0].visibleFrame.contains(freshSettings.frame),
                    "Settings stays reachable if the requested display disconnects before placement")
+        }
+        do {
+            let host = setup(present: false)
+            let button = host.statusController.button!
+            button.bounds.size.width = 120
+            host.statusController.drawnPoint = CGPoint(x: 80, y: 15)
+            host.lastStatusClick = (CGPoint(x: 744, y: 1065), Date())
+            let reading = CGRect(x: 60, y: 0, width: 30, height: 30)
+            host.showPopover(anchor: button, anchorRect: reading, animate: false, activate: false)
+            expect(host.popoverAnchor?.tipX == 739 && host.popoverAnchor?.overridesSoundFrame == true,
+                   "a click overlapping a stale wide window anchors under the drawn reading's center")
         }
         for invalidEvent in [nil, event(.keyDown), event(age: 1), event(age: -1)] {
             let host = setup(present: false)

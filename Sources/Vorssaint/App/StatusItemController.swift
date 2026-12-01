@@ -119,27 +119,16 @@ final class StatusItemController {
         // A hidden item keeps its last frame, which another app's item may
         // occupy by now.
         let buttons = items.filter(\.isVisible).compactMap(\.button)
-        // Bound once for the whole scan: a default argument is evaluated per
-        // call, so leaving it to the default would rebuild this per button.
-        let screenFrames = NSScreen.screens.map(\.frame)
-        // macOS 27 can leave a status item's window at the slot it was born in
-        // while drawing it somewhere else. Accessibility reports the drawn
-        // frame, so a click on the item is still recognised as ours.
-        let mainScreenMaxY = NSScreen.screens.first?.frame.maxY ?? 0
-        return buttons.contains { button in
-            let axFrame = button.accessibilityFrame()
-            if axFrame.width > 0, axFrame.height > 0 {
-                let frame = NSRect(x: axFrame.minX,
-                                   y: mainScreenMaxY - axFrame.maxY,
-                                   width: axFrame.width,
-                                   height: axFrame.height)
-                if frame.insetBy(dx: -4, dy: -8).contains(screenPoint) { return true }
-            }
-            guard let frame = button.window?.frame,
-                  StatusItemAnchorSupport.isTrustworthyStatusFrame(frame, screenFrames: screenFrames)
-            else { return false }
-            return frame.insetBy(dx: -4, dy: -8).contains(screenPoint)
-        }
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) else { return false }
+        return buttons.contains { localPoint(screenPoint, on: screen, in: $0) != nil }
+    }
+
+    func localPoint(_ point: NSPoint, on screen: NSScreen, in button: NSStatusBarButton) -> NSPoint? {
+        let reported = button.window?.convertToScreen(button.convert(button.bounds, to: nil))
+        return StatusItemAnchorSupport.statusItemPoint(point, on: screen.frame,
+                                                      accessibilityFrame: button.accessibilityFrame(),
+                                                      reportedFrame: reported, bounds: button.bounds,
+                                                      flipped: button.isFlipped)
     }
 
     init() {
@@ -471,14 +460,16 @@ final class StatusItemController {
             onRightClick?(statusItem.button)
             return
         }
-        if event?.type == .leftMouseUp,
-           let button = statusItem.button,
-           let window = button.window {
-            // The action can arrive with a current event that is not the click
-            // itself; the pointer is still over the item on mouse-up, so read
-            // its screen position instead of trusting that event's location.
-            let point = button.convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
-            if let hit = combinedMetric(at: point, in: button) {
+        if !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
+            let mouse = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
+            let drawnPoint = screen.flatMap { localPoint(mouse, on: $0, in: button) }
+            // With a replicated menu bar, neither system frame may describe
+            // this display. A mouse-up delivered to this button's own window
+            // still carries a local position even if its screen origin is stale.
+            let eventPoint = event.window != nil && event.window === button.window
+                ? button.convert(event.locationInWindow, from: nil) : nil
+            if let point = drawnPoint ?? eventPoint, let hit = combinedMetric(at: point, in: button) {
                 onMetricClick?(hit.metric, button, hit.rect)
                 return
             }

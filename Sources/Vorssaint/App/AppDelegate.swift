@@ -593,7 +593,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let detailKind = metric.detailKind
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
            NotchSupport.modules().contains(.system) {
-            NotchService.shared.showMetric(detailKind, toggle: true); return
+            NotchService.shared.showMetric(detailKind, fromMenuBar: metric); return
         }
         if popoverIsOpen {
             if activeMetricReading == metric,
@@ -770,9 +770,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// where the icon is actually drawn, so the panel centers there. The
     /// positioning rect cannot express this (AppKit intersects it with the
     /// button's bounds), so the correction moves the popover's window instead.
-    private func correctedPopoverMidX(for button: NSStatusBarButton) -> CGFloat? {
-        guard let click = freshStatusClick,
-              let reportedMidX = statusButtonMidX(button),
+    private func correctedPopoverMidX(for button: NSStatusBarButton, in rect: NSRect?, on screen: NSScreen?) -> CGFloat? {
+        guard let click = freshStatusClick else { return nil }
+        if let rect, let screen, let local = statusController.localPoint(click, on: screen, in: button),
+           let reported = statusButtonMidX(button, in: rect) {
+            // The drawn reading may shift even while the click still lands
+            // inside the old (wide) window. Preserve the center of its span.
+            let drawn = click.x + rect.midX - local.x
+            return abs(drawn - reported) > 1 ? drawn : nil
+        }
+        guard let reportedMidX = statusButtonMidX(button),
               StatusItemAnchorSupport.anchorDriftX(clickX: click.x,
                                                    reportedMidX: reportedMidX,
                                                    buttonWidth: button.bounds.width) != nil
@@ -832,6 +839,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let frameIsSound = statusFrame.map {
             StatusItemAnchorSupport.isTrustworthyStatusFrame($0, screenFrames: screen.map { [$0.frame] } ?? [])
         } ?? false
+        let corrected = correctedPopoverMidX(for: button, in: anchorRect, on: screen)
         if frameIsSound, statusFrame != nil {
             // Where the popover has just been placed is the anchor: with a
             // sound frame the system put it exactly right, including its own
@@ -841,7 +849,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // bar. A fresh physical click that clearly disagrees with the
             // frame is the stranded item instead, and then the click marks
             // where the icon really is and outranks the frame right away.
-            let corrected = correctedPopoverMidX(for: button)
             return PanelAnchor(midX: corrected ?? window.frame.midX,
                                tipX: corrected ?? statusButtonMidX(button, in: anchorRect) ?? window.frame.midX,
                                top: window.frame.maxY,
@@ -855,7 +862,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // the first AppKit placement may have used an entirely different bar.
         if let click = freshStatusClick, let screen,
            NSMouseInRect(click, screen.frame, false) {
-            return PanelAnchor(midX: click.x, tipX: click.x,
+            let midX = corrected ?? click.x
+            return PanelAnchor(midX: midX, tipX: midX,
                                top: screen.visibleFrame.maxY, screen: screen,
                                trusted: true, overridesSoundFrame: true, button: button)
         }
