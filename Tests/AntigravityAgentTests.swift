@@ -141,6 +141,37 @@ enum AntigravityAgentTests {
         } else {
             suite.expect(false, "Antigravity archive round-trip preserves fallback step state")
         }
+
+        // Extreme numeric created_at values outside Int64 millisecond range must not trap.
+        let extremeRows = [
+            #"{"type":"PLANNER_RESPONSE","status":"DONE","created_at":1e20,"model":"gemini-4-neon-medium","input_tokens":11,"output_tokens":1}"#,
+            #"{"type":"PLANNER_RESPONSE","status":"DONE","created_at":1e30,"model":"gemini-4-neon-medium","input_tokens":22,"output_tokens":2}"#,
+            #"{"type":"PLANNER_RESPONSE","status":"DONE","created_at":1e308,"model":"gemini-4-neon-medium","input_tokens":33,"output_tokens":3}"#,
+            #"{"type":"PLANNER_RESPONSE","status":"DONE","created_at":-1e20,"model":"gemini-4-neon-medium","input_tokens":44,"output_tokens":4}"#
+        ]
+        let extremeStore = AgentUsageStore()
+        var extremeState = AgentLogState()
+        extremeState.session = "conv-extreme"
+        var extremeBatch: [AgentLogEntry] = []
+        for raw in extremeRows {
+            extremeBatch += reader.parse(Data(raw.utf8), state: &extremeState, now: now)
+        }
+        extremeStore.apply(extremeBatch, file: transcriptPath, provider: .antigravity, tracksTurns: true, modified: now, now: now)
+        let expectedExtremeTokens = (11 + 1) + (22 + 2) + (33 + 3)
+        suite.expect(extremeStore.records.count == 3
+                        && extremeStore.records.reduce(0) { $0 + $1.tokens.total } == expectedExtremeTokens,
+                     "extreme numeric created_at values outside Int64 ms range produce distinct fallback records without trapping")
+
+        var extremeReplayState = AgentLogState()
+        extremeReplayState.session = "conv-extreme"
+        var extremeReplayBatch: [AgentLogEntry] = []
+        for raw in extremeRows {
+            extremeReplayBatch += reader.parse(Data(raw.utf8), state: &extremeReplayState, now: now)
+        }
+        extremeStore.apply(extremeReplayBatch, file: transcriptPath, provider: .antigravity, tracksTurns: true, modified: now, now: now)
+        suite.expect(extremeStore.records.count == 3
+                        && extremeStore.records.reduce(0) { $0 + $1.tokens.total } == expectedExtremeTokens,
+                     "replaying extreme numeric created_at rows remains idempotent")
     }
 
     private static func runSQLiteErrorHandlingTests(_ suite: TestSuite, root: URL) throws {
