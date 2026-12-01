@@ -204,11 +204,11 @@ enum URLCleaning {
     }
 
     /// A product page reduced to `/dp/ASIN`. The title slug goes with the
-    /// rest of the path. The saved rules come first, as on any other page: a
-    /// name switched off for all sites or for Amazon stays, and a name added
-    /// to clean goes. Only what they don't mention falls back to
-    /// `amazonProductParameters`. With every Amazon name switched off the
-    /// link is left to the ordinary rules.
+    /// rest of the path, apart from a language prefix such as `/-/en/`. The
+    /// saved rules come first, as on any other page: a name switched off for
+    /// all sites or for Amazon stays, and a name added to clean goes. Only
+    /// what they don't mention falls back to `amazonProductParameters`. With
+    /// every Amazon name switched off the link is left to the ordinary rules.
     private static func amazonProduct(_ scalars: String.UnicodeScalarView,
                                       fragmentStart: String.UnicodeScalarView.Index,
                                       components: URLComponents, host: String,
@@ -232,31 +232,53 @@ enum URLCleaning {
         // The `/ref=…` segment is the same field as `ref` in the query, so it
         // stays when that name is switched off.
         let keepsRef = !matcher.matches("ref") && switchedOff.contains("ref")
-        let refSegment = components.percentEncodedPath.split(separator: "/")
-            .first { $0.lowercased().hasPrefix("ref=") }
+        let pathSegments = components.percentEncodedPath.split(separator: "/")
+        let refSegment = pathSegments.first { $0.lowercased().hasPrefix("ref=") }
+        // `/-/en/` picks the page language on a storefront, so it stays.
+        var language = ""
+        if pathSegments.count > 1, pathSegments[0] == "-", isAmazonLanguage(pathSegments[1]) {
+            language = "/-/" + String(pathSegments[1])
+        }
         var removed: [String] = []
         if refSegment != nil, !keepsRef {
             removed.append("ref")
         }
-        let kept = queryStart.map { start in
-            scalars[scalars.index(after: start)..<fragmentStart]
-                .split(separator: "&", omittingEmptySubsequences: true)
-                .filter { pair in
-                    let name = decodedName(ofRawPair: pair).lowercased()
-                    let keeps = !matcher.matches(name)
-                        && (switchedOff.contains(name) || amazonProductParameters.contains(name)
-                            || (name.hasPrefix("utm_") && disabledGlobally.contains(utmWildcard)))
-                    if keeps { return true }
-                    if !removed.contains(name) { removed.append(name) }
-                    return false
+        var kept: [Substring.UnicodeScalarView] = []
+        if let queryStart {
+            let query = scalars[scalars.index(after: queryStart)..<fragmentStart]
+            for pair in query.split(separator: "&") {
+                // Compared in lowercase like the rules, but named as the link
+                // spells it, as on the search page.
+                let name = decodedName(ofRawPair: pair)
+                let lowered = name.lowercased()
+                let keptUTM = lowered.hasPrefix("utm_") && disabledGlobally.contains(utmWildcard)
+                let wanted = switchedOff.contains(lowered) || amazonProductParameters.contains(lowered) || keptUTM
+                if wanted, !matcher.matches(lowered) {
+                    kept.append(pair)
+                } else if !name.isEmpty, !removed.contains(name) {
+                    removed.append(name)
                 }
-        } ?? []
+            }
+        }
 
-        let url = String(scalars[..<pathStart]) + "/dp/" + asin
-            + (keepsRef ? refSegment.map { "/" + $0 } ?? "" : "")
-            + (kept.isEmpty ? "" : "?" + kept.map { String($0) }.joined(separator: "&"))
-            + String(scalars[fragmentStart...])
+        var url = String(scalars[..<pathStart])
+        url += language + "/dp/" + asin
+        if keepsRef, let refSegment {
+            url += "/" + String(refSegment)
+        }
+        if !kept.isEmpty {
+            url += "?" + kept.map { String($0) }.joined(separator: "&")
+        }
+        url += String(scalars[fragmentStart...])
         return Result(url: url, removed: removed)
+    }
+
+    /// The `en` in `/-/en/`, or a regional form such as `zh_TW`.
+    private static func isAmazonLanguage(_ segment: Substring) -> Bool {
+        guard (2...5).contains(segment.count), !["dp", "gp"].contains(segment.lowercased()) else {
+            return false
+        }
+        return segment.allSatisfy { $0.isASCII && ($0.isLetter || $0 == "_") }
     }
 
     private static func isAmazonStorefront(_ host: String) -> Bool {

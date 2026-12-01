@@ -375,8 +375,9 @@ enum RepositoryFeatureTests {
         expectEqual(URLCleaning.clean("https://www.xiaohongshu.com/?shareRedId=a&exSource=b&id=1")?.url ?? "",
                     "https://www.xiaohongshu.com/?id=1",
                     "a built-in name spelled in mixed case by the site is still removed")
-        // Amazon product pages come down to `/dp/ASIN`, keeping only the
-        // variant, condition and seller, on every storefront (#3601).
+        // Amazon product pages come down to `/dp/ASIN` on every storefront,
+        // keeping the variant, condition and seller unless the saved rules
+        // say otherwise (#3601).
         let amazonFromSearch = URLCleaning.clean(
             "https://www.amazon.de/Barkleys-Dog-Treats-tins/dp/B07LCMVJ8L/ref=sr_1_3?crid=2X&dib=eyJ2&dib_tag=se&qid=1761&sprefix=bark%2Caps&sr=8-3&th=1")
         expectEqual(amazonFromSearch?.url ?? "", "https://www.amazon.de/dp/B07LCMVJ8L?th=1",
@@ -386,9 +387,26 @@ enum RepositoryFeatureTests {
         expectEqual(URLCleaning.clean("https://www.amazon.de/Barkleys-Dog-Treats-tins/dp/B07LCMVJ8L/")?.url ?? "",
                     "https://www.amazon.de/dp/B07LCMVJ8L",
                     "an Amazon product link without a query still loses its title slug")
-        expectEqual(URLCleaning.clean("https://www.amazon.co.uk/gp/product/b07lcmvj8l/ref=ppx_yo_dt?ie=UTF8&psc=1&smid=A3P5&tag=aff-21&linkCode=ll1#reviews")?.url ?? "",
-                    "https://www.amazon.co.uk/dp/B07LCMVJ8L?psc=1&smid=A3P5#reviews",
+        let amazonGPProduct = URLCleaning.clean(
+            "https://www.amazon.co.uk/gp/product/b07lcmvj8l/ref=ppx_yo_dt?ie=UTF8&psc=1&smid=A3P5&tag=aff-21&linkCode=ll1#reviews")
+        expectEqual(amazonGPProduct?.url ?? "", "https://www.amazon.co.uk/dp/B07LCMVJ8L?psc=1&smid=A3P5#reviews",
                     "a /gp/product link becomes /dp and drops affiliate fields")
+        suite.expect(amazonGPProduct?.removed == ["ref", "ie", "tag", "linkCode"],
+               "a product link names removed fields as the link spells them: \(amazonGPProduct?.removed ?? [])")
+        expectEqual(URLCleaning.clean("https://amazon.com/gp/aw/d/B07LCMVJ8L/ref=mp_s_a_1_1?qid=1&psc=1")?.url ?? "",
+                    "https://amazon.com/dp/B07LCMVJ8L?psc=1",
+                    "a mobile /gp/aw/d link on the bare host becomes /dp")
+        expectEqual(URLCleaning.clean("https://www.amazon.de/-/en/Barkleys-Dog-Treats-tins/dp/B07LCMVJ8L/ref=sr_1_3?qid=1&th=1")?.url ?? "",
+                    "https://www.amazon.de/-/en/dp/B07LCMVJ8L?th=1",
+                    "a product link keeps the language path the page was read in")
+        let shortLanguageLink = "https://www.amazon.de/-/en/dp/B07LCMVJ8L"
+        expectEqual(URLCleaning.clean(shortLanguageLink)?.url ?? "", shortLanguageLink,
+                    "a short product link with a language path is unchanged")
+        let emptyName = URLCleaning.clean("https://www.amazon.com/dp/B07LCMVJ8L?=x&qid=1&th=1")
+        expectEqual(emptyName?.url ?? "", "https://www.amazon.com/dp/B07LCMVJ8L?th=1",
+                    "a field without a name is dropped from a product link")
+        suite.expect(emptyName?.removed == ["qid"],
+               "a field without a name is not listed as removed: \(emptyName?.removed ?? [])")
         expectEqual(URLCleaning.clean("https://www.amazon.com/s?k=dog+treats&crid=2X&qid=1761&sprefix=dog&ref=nb_sb_noss&rh=n%3A2975")?.url ?? "",
                     "https://www.amazon.com/s?k=dog+treats&rh=n%3A2975",
                     "an Amazon search keeps its terms and filters")
@@ -416,10 +434,11 @@ enum RepositoryFeatureTests {
                         "a product field added to clean goes, for all sites or for Amazon")
             suite.expect(cleaned?.removed == ["smid"], "the added field is named as removed: \(cleaned?.removed ?? [])")
         }
-        let amazonOff = URLCleaning.rules(
-            globalNames: nil, siteNames: nil,
-            disabledNames: URLCleaning.ruleGroups(rules: .none).first { $0.site == URLCleaning.amazonSite }?
-                .entries.map { "\(URLCleaning.amazonSite)|\($0.name)" }.joined(separator: ",") ?? "")
+        let amazonGroup = URLCleaning.ruleGroups(rules: .none).first { $0.site == URLCleaning.amazonSite }
+        let amazonTokens: [String] = (amazonGroup?.entries ?? []).map { URLCleaning.amazonSite + "|" + $0.name }
+        suite.expect(!amazonTokens.isEmpty, "Settings lists an amazon.* row")
+        let amazonOff = URLCleaning.rules(globalNames: nil, siteNames: nil,
+                                          disabledNames: amazonTokens.joined(separator: ","))
         let slugLink = "https://www.amazon.com/Some-Title/dp/B07LCMVJ8L?qid=1"
         expectEqual(URLCleaning.clean(slugLink, rules: amazonOff)?.url ?? "", slugLink,
                     "switching Amazon off leaves its product links alone")
