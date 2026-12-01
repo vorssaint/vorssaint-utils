@@ -174,8 +174,8 @@ enum SelfUninstallContract {
                      "an unregistered bundled daemon reporting notFound detaches cleanly without calling unregister")
 
         reset(status: .notFound, recoveryNeeded: true, unregisterFails: true)
-        suite.expect(FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 0,
-                     "notFound with a stale recovery marker still detaches cleanly when no daemon is registered")
+        suite.expect(!FanControlRemoval.restoreAndUnregisterForRemoval() && appService.unregisterAttempts == 0,
+                     "a missing helper with pending fan recovery stops removal without unregistering")
 
         reset(status: .notRegistered, unregisterFails: true)
         suite.expect(!FanControlRemoval.hasRegisteredHelperForRemoval

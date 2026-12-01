@@ -449,13 +449,14 @@ final class FanControlService: ObservableObject {
         let service = appService
         let status = service.status
         guard status == .enabled else {
-            // A bundled daemon can report notFound before its first registration,
-            // and unregister() then fails with Operation not permitted.
-            guard status != .notRegistered, status != .notFound else { return true }
+            guard status != .notRegistered else { return true }
             // A pending recovery keeps the daemon deliberately: it is the only
             // thing that can put the fans back. Still not a clean detach.
             guard !UserDefaults.standard.bool(forKey: DefaultsKey.fanControlRecoveryNeeded)
             else { return false }
+            // A fresh install can report notFound before its first registration.
+            // Only skip unregistering once pending recovery has been ruled out.
+            if status == .notFound { return true }
             return unregisterForRemoval(service)
         }
         let connection = NSXPCConnection(machServiceName: FanControlIdentifiers.helperID,
