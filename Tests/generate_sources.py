@@ -1262,7 +1262,7 @@ def main():
             "output: UnsafeMutablePointer<AudioBufferList>) {\n" + callback + "}\n}\n")
     write("MixerUniversalRouting.swift", "import CoreAudio\nimport Foundation\n"
           + "extension MixerUniversalRoutingContract {\n"
-          + declaration(mixer, "struct MixerApp:") + "}\n"
+          + declaration(mixer, "struct MixerApp:") + declaration(mixer, "struct MixerHiddenApp:") + "}\n"
           + "extension MixerUniversalRoutingContract.Mixer {\n"
           + "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
               "    private var universalOutputDeviceUID:",

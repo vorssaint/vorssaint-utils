@@ -233,6 +233,11 @@ enum MixerUniversalRoutingContract {
                      "audio no regular app owns gets its own row next to the owned app's")
         suite.expect(other?.name == "Autres / Audio système" && other?.id != other?.name,
                      "the row shows the localized label while its id stays language-independent")
+        let hiddenSystem = MixerHiddenApp(id: MixerRoutingSupport.otherAudioPersistenceID, name: "Other / System audio")
+        let hiddenApp = MixerHiddenApp(id: "org.example.app", name: "Example")
+        suite.expect(hiddenSystem.displayName(otherAudioName: request.otherAudioName) == request.otherAudioName
+                     && hiddenApp.displayName(otherAudioName: request.otherAudioName) == "Example",
+                     "hidden system audio follows the current language while other apps retain their saved names")
         let ownedOnly = Mixer.processRows(for: [101], request: request, availableUIDs: [], defaultUID: nil)
         suite.expect(ownedOnly.count == 1 && ownedOnly[0].ownerPid == 14271,
                      "no extra row appears when every process has an app owner")
@@ -297,6 +302,30 @@ enum MixerUniversalRoutingContract {
                      "a saved mute adds no row when there is no unowned client to tap")
     }
 
+    private static func unownedUniversalRoute(_ suite: TestSuite) {
+        let id = MixerRoutingSupport.otherAudioPersistenceID
+        let request = Mixer.RefreshRequest(savedVolumes: [:], universalOutputDeviceUID: "airpods")
+        let oldDevices = Mixer.deviceLists, oldReads = Mixer.reads
+        defer { Mixer.deviceLists = oldDevices; Mixer.reads = oldReads; Mixer.silentObjects = [] }
+        func routed(_ previous: [String: [AudioObjectID]] = [:]) -> MixerApp? {
+            let rows = Mixer.processRows(for: [105], request: request,
+                                         availableUIDs: ["speakers", "airpods"], defaultUID: "airpods")
+            return Mixer.applyingUniversalOutputRoute(to: rows, requestedUID: "airpods", defaultUID: "airpods",
+                defaultDevices: [20], previouslyRoutedObjects: previous).first { $0.id == id }
+        }
+        Mixer.deviceLists = [105: [10]]
+        let playing = routed()
+        suite.expect(playing?.universalOutputRouteUID == "airpods", "the shared row routes a client using the old output")
+        let previous = [id: playing?.audioObjects ?? []]
+        Mixer.silentObjects = [105]
+        Mixer.deviceLists[105] = []
+        suite.expect(routed(previous)?.universalOutputRouteUID == "airpods" && routed(previous)?.isPlaying == false,
+                     "the universal route stays active between short sounds from the same clients")
+        suite.expect(routed() == nil, "silence on unknown devices does not start a universal tap")
+        Mixer.deviceLists[105] = [20]
+        suite.expect(routed(previous) == nil, "silent clients following the selected output leave the shared row")
+    }
+
     // A helper detached from a call app or pro audio host has no regular-app
     // owner either. It keeps the protection its app has, silent or playing.
     private static func unownedProtectedAudio(_ suite: TestSuite) {
@@ -309,6 +338,8 @@ enum MixerUniversalRoutingContract {
             return Mixer.processRows(for: objects, request: request, availableUIDs: [], defaultUID: nil)
                 .first { $0.id == id }?.audioObjects
         }
+        suite.expect(tapped([105, 107]) == [105] && tapped([107]) == nil,
+                     "the running application protects a detached accessory whose HAL bundle id is missing")
         for bundle in ["com.hnc.Discord.helper", "com.microsoft.teams2.helper", "us.zoom.CptHost",
                        "com.ableton.live.helper"] {
             Mixer.bundleIDs = [106: bundle]
@@ -336,6 +367,7 @@ enum MixerUniversalRoutingContract {
         distinctProcessVolumes(suite)
         unownedAudioRow(suite)
         unownedAudioBetweenSounds(suite)
+        unownedUniversalRoute(suite)
         unownedProtectedAudio(suite)
         callAudioCompatibility(suite)
         Mixer.deviceLists = [100: [10], 200: [20]]
@@ -514,6 +546,7 @@ extension MixerUniversalRoutingContract.Mixer {
         var callAppVolumeEnabled = Set<String>()
         var hiddenRowIDs = Set<String>()
         var otherAudioName = "Other / System audio"
+        var universalOutputDeviceUID: String?
         var savedOutputs: [String: String] = [:]
         let sessionRoutes: [String: String] = [:]
         let sessionVolumes: [String: Double] = [:]
@@ -528,6 +561,7 @@ extension MixerUniversalRoutingContract.Mixer {
             case 14271: (bundleIdentifier, localizedName) = ("com.valvesoftware.steam", "Steam")
             case 2836: (bundleIdentifier, localizedName) = ("org.example.devicehub", "Device Hub")
             case 44794: (bundleIdentifier, localizedName) = ("com.example.gloomhaven", "Gloomhaven")
+            case 30002: (bundleIdentifier, localizedName) = ("com.hnc.Discord.helper", "Discord Helper")
             default: return nil
             }
         }
@@ -535,8 +569,8 @@ extension MixerUniversalRoutingContract.Mixer {
 
     enum ResponsibleProcess {
         static func regularAppOwnerPid(of pid: pid_t) -> pid_t? {
-            MixerRoutingSupport.regularAppOwnerPid(of: pid, responsiblePid: [2836, 30000, 30001].contains(pid) ? pid : 14271,
-                isRegularApp: { NSRunningApplication(processIdentifier: $0) != nil }, parentPid: { _ in 0 })
+            MixerRoutingSupport.regularAppOwnerPid(of: pid, responsiblePid: [2836, 30000, 30001, 30002].contains(pid) ? pid : 14271,
+                isRegularApp: { $0 != 30002 && NSRunningApplication(processIdentifier: $0) != nil }, parentPid: { _ in 0 })
         }
         static func displayName(pid: pid_t, fallback: String) -> String {
             NSRunningApplication(processIdentifier: pid)?.localizedName ?? processNames[pid] ?? fallback
@@ -545,7 +579,7 @@ extension MixerUniversalRoutingContract.Mixer {
 
     static func read(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ pid: inout pid_t) -> Bool {
         let owners: [AudioObjectID: pid_t] = [101: 14271, 102: 2836, 103: 44794, 104: 20000, 105: 30000,
-                                               106: 30001]
+                                               106: 30001, 107: 30002]
         guard selector == kAudioProcessPropertyPID, let value = owners[object] else { return false }
         pid = value
         return true
