@@ -864,6 +864,8 @@ private struct NotchAgentTokenRings: View {
         var label: String? = nil
         var tint: Color = .secondary
         let tokens: AgentTokens
+        /// Extra tooltip lines, such as each agent's share of a combined ring.
+        var detail: [String] = []
     }
 
     struct Part: Identifiable {
@@ -905,7 +907,7 @@ private struct NotchAgentTokenRings: View {
                     .lineLimit(1)
             }
         }
-        .help(help(ring.label, parts))
+        .help(([help(ring.label, parts)] + ring.detail).joined(separator: "\n"))
         .accessibilityElement(children: .combine)
     }
 
@@ -980,11 +982,16 @@ private struct NotchAgentTokensCard: View {
 
     var body: some View {
         let tokens = usage.total.tokens
-        let rings = providers.compactMap { provider -> NotchAgentTokenRings.Ring? in
+        let perAgent = providers.compactMap { provider -> NotchAgentTokenRings.Ring? in
             guard let used = usage.byProvider[provider]?.tokens, used.total > 0 else { return nil }
             return NotchAgentTokenRings.Ring(id: provider.rawValue, label: provider.displayName,
                                              tint: provider.tint, tokens: used)
         }
+        // A half-width card fits two rings beside the legend; past that one
+        // combined ring keeps the legend readable and names each agent's total.
+        let rings = perAgent.count <= 2 ? perAgent : [NotchAgentTokenRings.Ring(
+            id: "all", tokens: tokens,
+            detail: perAgent.map { ($0.label ?? "") + " " + AgentFormat.tokens($0.tokens.total) })]
         NotchAgentCardChrome {
             VStack(alignment: .leading, spacing: 6) {
                 NotchAgentCardHeader(title: text.tokensTitle, symbol: NotchAgentCard.tokens.symbol) {
