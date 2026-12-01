@@ -42,6 +42,11 @@ enum UpdateIntroFlowTests {
         var settingsWindow: NSWindow?
         var settingsKeepsAppRegular = false
         var onboardingWindow: NSWindow?
+        var startupOfPreviousRunDidNotFinish = false
+        func showOnboarding() {
+            if onboardingWindow == nil { onboardingWindow = NSWindow() }
+            shown.append("onboarding")
+        }
         var supportIntroWindow: NSWindow?
         var supportIntroCanClose = false
         var supportIntroIsReview = false
@@ -109,6 +114,16 @@ enum UpdateIntroFlowTests {
             DispatchQueue.main.drain()
             suite.expect(DispatchQueue.main.jobs.isEmpty, "intro transitions settle without a loop")
         }
+        let firstRun = reset("3.4.5")
+        suite.expect(firstRun.presentFirstRunOnboardingIfNeeded(), "reopening after reset should present onboarding")
+        let welcome = firstRun.onboardingWindow
+        suite.expect(welcome != nil && firstRun.presentFirstRunOnboardingIfNeeded()
+                     && firstRun.onboardingWindow === welcome, "a second open returns to the current setup window")
+        firstRun.markOnboardingComplete()
+        suite.expect(!firstRun.presentFirstRunOnboardingIfNeeded(), "completed setup lets Settings and the panel open")
+        let recovery = reset("3.4.5")
+        recovery.startupOfPreviousRunDidNotFinish = true
+        suite.expect(!recovery.presentFirstRunOnboardingIfNeeded(), "startup recovery can still open the app without setup")
         for version in ["3.4.5", "3.4.6"] {
             for previous in [nil, "3.3.2", "3.4.0-beta.1"] as [String?] {
                 let host = reset(version)
