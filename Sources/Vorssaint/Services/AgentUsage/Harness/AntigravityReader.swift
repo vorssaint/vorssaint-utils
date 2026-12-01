@@ -97,8 +97,14 @@ struct AntigravityReader: AgentHarnessReader {
             key = "ag:\(sessionKey):\(prefix)\(stepIndex)"
         } else {
             state.antigravityFallbackStep += 1
-            let millis = Int64((date.timeIntervalSince1970 * 1000).rounded())
-            key = "ag:\(sessionKey):\(prefix)u:\(millis):\(state.antigravityFallbackStep)"
+            let scaledMillis = (date.timeIntervalSince1970 * 1000).rounded()
+            let stamp: String
+            if let millis = Int64(exactly: scaledMillis) {
+                stamp = String(millis)
+            } else {
+                stamp = "raw-\(String(date.timeIntervalSince1970.bitPattern, radix: 16))"
+            }
+            key = "ag:\(sessionKey):\(prefix)u:\(stamp):\(state.antigravityFallbackStep)"
         }
         let record = AgentUsageRecord(
             provider: .antigravity,
