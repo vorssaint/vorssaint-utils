@@ -25,9 +25,10 @@ final class ScreenshotEditorInspector: ObservableObject {
     /// True while Space is held, when a drag moves the canvas instead of drawing.
     @Published var panning = false
     /// Whether keys go to the canvas. A press on the capture gives it the
-    /// keyboard; Tab moving focus on to a control, or typing into a field,
-    /// takes it away. Tab copies colors only while the canvas holds it, so
-    /// keyboard navigation keeps Tab wherever the pointer rests.
+    /// keyboard; a press anywhere else, Tab moving focus on to a control, or
+    /// typing into a field takes it away. Tab copies colors only while the
+    /// canvas holds it, so keyboard navigation keeps Tab wherever the
+    /// pointer rests.
     @Published var keyboardOnCanvas = false
 
     /// The crop selection's size and colors, read in the background.
@@ -79,6 +80,19 @@ final class ScreenshotEditorInspector: ObservableObject {
             selection = nil
             submitSelectionRead(selectionRect)
         }
+    }
+
+    /// Any press in the editor window, before a view sees it. A toolbar
+    /// button or a field it lands on may take the focus, so the canvas
+    /// gives up the keyboard; a press on the capture takes it back right
+    /// after, in `canvasPressed`.
+    func pressBegan() {
+        if keyboardOnCanvas { keyboardOnCanvas = false }
+    }
+
+    /// A press on the capture gives the canvas the keyboard.
+    func canvasPressed() {
+        if !keyboardOnCanvas { keyboardOnCanvas = true }
     }
 
     // MARK: Pointer
