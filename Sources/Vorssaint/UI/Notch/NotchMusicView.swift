@@ -225,7 +225,7 @@ struct NotchMusicView: View {
             extraButton(.lyrics, title: FeatureStrings.notchMusicExtras(l10n.language).lyrics, symbol: "quote.bubble")
             Button {
                 lyricsBelowIsland.toggle()
-                NotchLyricsService.shared.update(playback: service.playback, visible: lyricsBelowIsland)
+                NotchLyricsService.shared.update(playback: service.playback, visible: openExtra == .lyrics)
                 NotchService.shared.objectWillChange.send()
                 NotchService.shared.refreshPresentation(animated: true)
             } label: {

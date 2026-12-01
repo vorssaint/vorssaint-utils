@@ -765,6 +765,16 @@ enum NotchMusicHardeningTests {
         suite.expect(compactDownload?.cancelled == true && service.session == nil && service.generation != compactRequested
                && service.track == nil && service.lyrics == nil && !service.visible && service.state == .idle,
                "music service disconnect teardown cancels pending lookups and clears the active track even when compact lyrics are enabled")
+        service.update(playback: current, visible: false)
+        let toggledDownload = service.session
+        let loadsBeforeToggleOff = service.loads.count
+        NotchLyricsContract.Preferences.belowIsland = false
+        service.syncBelowIsland(playback: current)
+        suite.expect(toggledDownload?.cancelled == true && service.session == nil && !service.visible,
+               "switching compact lyrics off in settings cancels pending background lookups")
+        service.playbackChanged(next)
+        suite.expect(service.loads.count == loadsBeforeToggleOff && !service.visible,
+               "changing songs after switching compact lyrics off does not start background lookups while both surfaces are closed")
     }
 
     private static func lyricLookup(_ suite: TestSuite) {

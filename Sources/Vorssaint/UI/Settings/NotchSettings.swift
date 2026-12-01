@@ -220,7 +220,7 @@ struct NotchSettings: View {
 
     private func sync() {
         NotchService.shared.syncWithPreferences()
-        if !NotchLyricsSupport.isEnabled() { NotchLyricsService.shared.stop() }
+        NotchLyricsService.shared.syncBelowIsland(playback: NotchMusicService.shared.playback)
         NotchMusicService.shared.syncQueuePreference()
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
     }

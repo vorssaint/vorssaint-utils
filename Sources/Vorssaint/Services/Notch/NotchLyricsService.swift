@@ -21,6 +21,7 @@ final class NotchLyricsService: ObservableObject {
     private var session: URLSession?
     private var generation = UUID()
     private var visible = false
+    private var viewVisible = false
     private var online = false
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
@@ -33,6 +34,7 @@ final class NotchLyricsService: ObservableObject {
 
     func update(playback: NotchPlayback?, visible: Bool) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        self.viewVisible = visible
         let next = playback.map(NotchMusicIdentity.init)
         let wanted = (visible || NotchLyricsSupport.belowIslandEnabled()) && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
@@ -54,7 +56,7 @@ final class NotchLyricsService: ObservableObject {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
         guard next != track else { return }
-        let wasVisible = visible || NotchLyricsSupport.belowIslandEnabled()
+        let wasVisible = viewVisible || NotchLyricsSupport.belowIslandEnabled()
         cancel()
         memory.select(next)
         settledAttempt = nil
@@ -79,6 +81,7 @@ final class NotchLyricsService: ObservableObject {
 
     func hide() {
         cancel()
+        viewVisible = false
         visible = false
         if !NotchLyricsSupport.isEnabled() {
             memory.clear()
@@ -88,8 +91,18 @@ final class NotchLyricsService: ObservableObject {
         state = lyrics == nil ? .idle : .ready
     }
 
+    func syncBelowIsland(playback: NotchPlayback?) {
+        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        if NotchLyricsSupport.belowIslandEnabled() {
+            update(playback: playback, visible: viewVisible)
+        } else if !viewVisible {
+            hide()
+        }
+    }
+
     func stop() {
         cancel()
+        viewVisible = false
         visible = false
         online = false
         memory.clear()
