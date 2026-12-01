@@ -7,12 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-The volume mixer can control audio from apps such as the iOS Simulator. This update also improves clipboard and window previews, screenshot copying, file actions in the Shelf, brightness after wake and fan helper removal.
+The volume mixer can control audio from apps such as the iOS Simulator. Clipboard history has larger cards for recognizing and pasting recent copies. This update also improves clipboard and window previews, screenshot copying, file actions in the Shelf, brightness after wake and fan helper removal.
 
 ### Added
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
 
 ### Changed
+- Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
 - Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
 
 ### Fixed
@@ -23,7 +24,7 @@ The volume mixer can control audio from apps such as the iOS Simulator. This upd
 - Uninstalling or clearing permissions on a fresh install no longer fails over a fan helper that was never registered. Removal still waits if automatic fan control needs to be confirmed. Thanks to @reivorien.
 
 ### Contributors
-Thanks to @btopn, @iva-zhu, @kieled, @KushagraIndurkhya, @Narangor and @reivorien.
+Thanks to @btopn, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @Narangor and @reivorien.
 
 ## [3.4.5] - 2026-11-25
 
