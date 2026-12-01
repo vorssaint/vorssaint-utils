@@ -485,7 +485,8 @@ enum CleanerEligibilityTests {
         launchCopyFixture = x.path
         defer { launchCopyFixture = nil; runningExecutables = []; browserLaunches = [:] }
         let original = root.appendingPathComponent("Original.bin")
-        try Data((0..<600_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }).write(to: original)
+        let binaryBytes = 600_000, ownBytes = 204_800
+        try Data((0..<binaryBytes).map { UInt8(truncatingIfNeeded: $0 &* 31) }).write(to: original)
         func copy(_ name: String, created: Date, version: String = "9.1") throws -> URL {
             let url = owner.appendingPathComponent("code_sign_clone." + name, isDirectory: true)
             let contents = url.appendingPathComponent("Browser.app.bundle/Contents", isDirectory: true)
@@ -494,8 +495,12 @@ enum CleanerEligibilityTests {
                                                                   "CFBundleShortVersionString": version],
                                                format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
-            // copyItem clones on APFS, so the copies share their blocks.
+            // copyItem clones on APFS, so the copies share their blocks with
+            // the original, which stays, and with each other.
             try manager.copyItem(at: original, to: contents.appendingPathComponent("MacOS/Browser"))
+            // And one file each holds alone.
+            try Data((0..<ownBytes).map { UInt8(truncatingIfNeeded: $0) })
+                .write(to: contents.appendingPathComponent("Resources.pak"))
             try manager.setAttributes([.creationDate: created], ofItemAtPath: url.path)
             return url
         }
@@ -510,18 +515,15 @@ enum CleanerEligibilityTests {
         suite.expect(found.map(\.url.path) == [older.path, newer.path]
                 && found.allSatisfy { $0.category == .launchCopies && $0.recommended && $0.detail == "Browser 9.1" },
                "leftover launch copies are listed oldest first, without the one a browser runs from")
-        // The two old copies are clones of each other: each holds next to
-        // nothing alone, and the binary they share is freed only with both.
-        let shared = found.first?.shared
-        suite.expect(found.allSatisfy { $0.size < 100_000 } && shared != nil && found.last?.shared == shared
-                && shared?.bytes ?? 0 > 500_000,
-               "each copy counts only its own blocks, the shared ones go to its version: \(found.map(\.size))")
-        let own = found.reduce(0) { $0 + $1.size }
-        suite.expect(size(of: found) { $0.url == older } == found[0].size
-                && size(of: found) { $0.url == newer } == found[1].size,
-               "selecting one of two copies of a version claims only that copy's own blocks")
-        suite.expect(size(of: found) { _ in true } == own + (shared?.bytes ?? 0),
-               "selecting both copies frees their shared blocks once")
+        // The binary is shared with the original and the running copy, which
+        // both stay, so removing the old copies cannot free it.
+        let sizes: [Int64] = found.map(\.size)
+        let fitsOwnFile = sizes.allSatisfy { $0 >= Int64(ownBytes) && $0 < Int64(ownBytes + binaryBytes) }
+        suite.expect(fitsOwnFile,
+               "a copy counts only blocks no other file holds, not the binary the original and the running copy keep: \(sizes)")
+        let everyOldCopy: Int64 = sizes.reduce(0, +)
+        suite.expect(everyOldCopy < Int64(2 * ownBytes + binaryBytes),
+               "selecting every old copy claims only their own blocks while the original and the running copy keep the rest")
         suite.expect(canRemove(Item(url: older, category: .launchCopies, detail: "")),
                "a leftover launch copy can be moved to the Trash")
         suite.expect(!canRemove(Item(url: inUse, category: .launchCopies, detail: "")),
@@ -534,8 +536,6 @@ enum CleanerEligibilityTests {
         runningExecutables = []
         browserLaunches = ["com.example.Browser": [Date(timeIntervalSinceNow: -5_000)]]
         let held = scanLaunchCopies()
-        suite.expect(held.filter { $0.detail == "Browser 9.1" }.allSatisfy { $0.shared == nil },
-               "a copy kept back for the running browser keeps its version's shared blocks, so none are claimed")
         suite.expect(held.map(\.url.path) == [inUse.path, older.path]
                 && canRemove(Item(url: older, category: .launchCopies, detail: ""))
                 && !canRemove(Item(url: newer, category: .launchCopies, detail: "")),
@@ -549,24 +549,6 @@ enum CleanerEligibilityTests {
                 && CleanerSupport.launchCopyMayBelongToRunningBrowser(
                     created: Date(timeIntervalSinceNow: -30), browserLaunches: [Date()]),
                "an unreadable date keeps a copy, a browser not running keeps none, a minute's slack before launch")
-        let a = CleanerSupport.SharedBlocks(group: "a|1", bytes: 100), b = CleanerSupport.SharedBlocks(group: "b|2", bytes: 7)
-        let rows: [(CleanerSupport.SharedBlocks?, Bool)] = [(a, true), (a, false), (b, true), (nil, true)]
-        suite.expect(CleanerSupport.sharedBytesFreed(rows, shared: \.0, removed: \.1) == 7
-                && CleanerSupport.sharedBytesFreed(rows, shared: \.0) { _ in true } == 107
-                && CleanerSupport.sharedBytesFreed(rows, shared: \.0) { _ in false } == 0,
-               "shared blocks count once per group, and only when every row of the group goes")
-        let versions = [CleanerSupport.LaunchCopy(owner: "o", version: "1", allocated: 900, exclusive: 100),
-                        CleanerSupport.LaunchCopy(owner: "o", version: "1", allocated: 900, exclusive: 50),
-                        CleanerSupport.LaunchCopy(owner: "o", version: "2", allocated: 900, exclusive: 40),
-                        CleanerSupport.LaunchCopy(owner: "o", version: nil, allocated: 900, exclusive: 30)]
-        let sized = CleanerSupport.launchCopySizes(versions, installedVersions: ["o": "2"])
-        suite.expect(sized.map(\.size) == [100, 50, 40, 30]
-                && sized[0].shared == CleanerSupport.SharedBlocks(group: "o|1", bytes: 800) && sized[1].shared == sized[0].shared
-                && sized[2].shared == nil && sized[3].shared == nil,
-               "only an old, known version shares its blocks between its copies")
-        suite.expect(CleanerSupport.launchCopySizes(versions, installedVersions: [:], heldVersions: ["o|1"])
-                .prefix(2).allSatisfy { $0.shared == nil },
-               "a version a kept copy still holds shares nothing")
         suite.expect(!canRemove(Item(url: owner, category: .launchCopies, detail: ""))
                 && !canRemove(Item(url: owner.appendingPathComponent("unrelated"), category: .launchCopies, detail: "")),
                "only a copy itself is ever removed, never its browser's folder or anything else in it")
@@ -577,6 +559,18 @@ enum CleanerEligibilityTests {
         try manager.copyItem(at: unique.appendingPathComponent("data"), to: unique.appendingPathComponent("clone"))
         suite.expect(alone >= 600_000 && exclusiveSize(of: unique, fm: manager) < alone,
                "a file's own blocks count until a clone shares them: \(alone)")
+        // Every link of a hard-linked file reports its whole size.
+        let linked = root.appendingPathComponent("Linked", isDirectory: true)
+        try manager.createDirectory(at: linked, withIntermediateDirectories: true)
+        try Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 13) }).write(to: linked.appendingPathComponent("data"))
+        let single = exclusiveSize(of: linked, fm: manager)
+        try manager.linkItem(at: linked.appendingPathComponent("data"), to: linked.appendingPathComponent("again"))
+        let linkedInside = exclusiveSize(of: linked, fm: manager)
+        try manager.linkItem(at: linked.appendingPathComponent("data"), to: root.appendingPathComponent("outside"))
+        let linkedOutside = exclusiveSize(of: linked, fm: manager)
+        let countedOnce: Bool = single >= Int64(300_000) && linkedInside == single
+        suite.expect(countedOnce && linkedOutside == 0,
+               "a hard-linked file counts once, and not at all while a link outside the copy keeps it: \([single, linkedInside, linkedOutside])")
     }
 
     static func run(_ suite: TestSuite) {

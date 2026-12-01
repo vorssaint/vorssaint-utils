@@ -873,7 +873,7 @@ struct CleanerView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Text(Self.byteString(JunkCleaner.size(of: group_items) { _ in true }))
+                Text(Self.byteString(group_items.reduce(0) { $0 + $1.size }))
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).monospacedDigit()
             }
             .padding(.vertical, 3)

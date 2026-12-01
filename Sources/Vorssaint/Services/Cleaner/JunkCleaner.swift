@@ -49,22 +49,18 @@ final class JunkCleaner: ObservableObject {
         /// Recommended items start selected and live in the safe section of
         /// the interface; the rest wait unchecked under optional.
         let recommended: Bool
-        /// Blocks this row holds together with other rows, freed only when
-        /// all of them go. `size` leaves them out.
-        let shared: CleanerSupport.SharedBlocks?
         var include: Bool
 
         var name: String { url.lastPathComponent }
 
         init(url: URL, category: CleanerSupport.Category, size: Int64,
-             detail: String, recommended: Bool, shared: CleanerSupport.SharedBlocks? = nil) {
+             detail: String, recommended: Bool) {
             self.url = url
             self.category = category
             self.size = size
             self.detail = detail
             self.fileIdentity = UninstallerSupport.fileIdentity(at: url)
             self.recommended = recommended
-            self.shared = shared
             self.include = recommended
         }
 
@@ -86,15 +82,8 @@ final class JunkCleaner: ObservableObject {
     /// guards what reaches the main thread.
     private var scanCancellation: CleanerSupport.ScanCancellation?
 
-    var selectedSize: Int64 { Self.size(of: items, removed: \.include) }
-    var totalSize: Int64 { Self.size(of: items) { _ in true } }
-
-    /// What removing `removed` of `rows` frees: each row's own size, and the
-    /// blocks rows share once every row sharing them goes.
-    static func size(of rows: [Item], removed: (Item) -> Bool) -> Int64 {
-        rows.filter(removed).reduce(0) { $0 + $1.size }
-            + CleanerSupport.sharedBytesFreed(rows, shared: \.shared, removed: removed)
-    }
+    var selectedSize: Int64 { items.filter(\.include).reduce(0) { $0 + $1.size } }
+    var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
     var selectedCount: Int { items.filter(\.include).count }
 
     func items(in category: CleanerSupport.Category) -> [Item] {
@@ -207,8 +196,6 @@ final class JunkCleaner: ObservableObject {
     func cleanSelected(escalate: Bool) {
         let chosen = items.filter(\.include)
         guard !chosen.isEmpty else { return }
-        // Shared blocks are freed only if every row sharing them went, chosen or not.
-        let listed = items
         phase = .cleaning
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -216,7 +203,6 @@ final class JunkCleaner: ObservableObject {
             var freed: Int64 = 0
             var failed = 0
             var stubborn: [Item] = []
-            var gone = Set<UUID>()
 
             // Emptying the Trash MUST come first: the row means the Trash as
             // it was scanned. Running it after the moves would silently wipe
@@ -236,7 +222,6 @@ final class JunkCleaner: ObservableObject {
                 do {
                     try fm.trashItem(at: item.url, resultingItemURL: nil)
                     freed += item.size
-                    gone.insert(item.id)
                 } catch {
                     stubborn.append(item)
                 }
@@ -253,13 +238,10 @@ final class JunkCleaner: ObservableObject {
                 }
                 let removed = stillSafe.filter { UninstallerSupport.isConfirmedAbsent(at: $0.url) }
                 freed += removed.reduce(0) { $0 + $1.size }
-                gone.formUnion(removed.map(\.id))
                 failed += stubborn.count - removed.count
             } else {
                 failed += stubborn.count
             }
-
-            freed += CleanerSupport.sharedBytesFreed(listed, shared: \.shared) { gone.contains($0.id) }
 
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.phase == .cleaning else { return }
@@ -705,14 +687,13 @@ final class JunkCleaner: ObservableObject {
     /// Copies Chromium browsers leave in the per-user `X` folder. The copy a
     /// running browser executes from is never listed, and the rest start
     /// checked: they are leftovers by construction, and the browser makes a
-    /// new one on its next launch.
+    /// new one on its next launch. Each counts only what removing it is known
+    /// to free, see `exclusiveSize`.
     private static func scanLaunchCopies() -> [Item] {
         guard let root = launchCopyRoot() else { return [] }
         let fm = FileManager.default
         let running = runningExecutablePaths()
-        var found: [(url: URL, name: String, copy: CleanerSupport.LaunchCopy)] = []
-        // Versions a kept copy still holds, whose shared blocks a clean cannot free.
-        var held = Set<String>()
+        var found: [(order: Date, item: Item)] = []
         for folder in (try? fm.contentsOfDirectory(atPath: root)) ?? []
         where folder.hasSuffix(CleanerSupport.launchCopyFolderSuffix) {
             let folderURL = URL(fileURLWithPath: root).appendingPathComponent(folder)
@@ -724,46 +705,25 @@ final class JunkCleaner: ObservableObject {
                       !UninstallerSupport.isSymbolicLink(url),
                       fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue
                 else { continue }
+                let created = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+                guard !CleanerSupport.launchCopyInUse(url.path, executablePaths: running),
+                      !CleanerSupport.launchCopyMayBelongToRunningBrowser(
+                        created: created, browserLaunches: launchDates(of: CleanerSupport.launchCopyOwner(url.path)))
+                else { continue }
                 let bundle = ((try? fm.contentsOfDirectory(atPath: url.path)) ?? [])
                     .first { $0.contains(".app") }
                     .flatMap { Bundle(url: url.appendingPathComponent($0)) }
-                let version = bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-                guard !CleanerSupport.launchCopyInUse(url.path, executablePaths: running),
-                      !CleanerSupport.launchCopyMayBelongToRunningBrowser(
-                        created: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate,
-                        browserLaunches: launchDates(of: CleanerSupport.launchCopyOwner(url.path)))
-                else {
-                    if let version { held.insert(CleanerSupport.launchCopyOwner(url.path) + "|" + version) }
-                    continue
-                }
-                let name = bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
-                found.append((url, [name, version].compactMap { $0 }.joined(separator: " "),
-                              CleanerSupport.LaunchCopy(owner: CleanerSupport.launchCopyOwner(url.path),
-                                                        version: version,
-                                                        allocated: directorySize(of: url, fm: fm),
-                                                        exclusive: exclusiveSize(of: url, fm: fm))))
+                let info: [String?] = [bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String,
+                                       bundle?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String]
+                let name = info.compactMap { $0 }.joined(separator: " ")
+                let item = Item(url: url, category: .launchCopies, size: exclusiveSize(of: url, fm: fm),
+                                detail: name.isEmpty ? CleanerSupport.launchCopyOwner(url.path) : name,
+                                recommended: true)
+                found.append((created ?? .distantPast, item))
             }
         }
         // Oldest first, the order the list shows.
-        found.sort {
-            let lhs = (try? $0.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            let rhs = (try? $1.url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
-            return lhs < rhs
-        }
-        var installed: [String: String] = [:]
-        for owner in Set(found.map(\.copy.owner)) {
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: owner),
-               let version = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                installed[owner] = version
-            }
-        }
-        let sizes = CleanerSupport.launchCopySizes(found.map(\.copy), installedVersions: installed,
-                                                   heldVersions: held)
-        return zip(found, sizes).map { copy, size in
-            Item(url: copy.url, category: .launchCopies, size: size.size,
-                 detail: copy.name.isEmpty ? copy.copy.owner : copy.name, recommended: true,
-                 shared: size.shared)
-        }
+        return found.sorted { $0.order < $1.order }.map(\.item)
     }
 
     /// `X` beside the per-user temporary folder, where the copies live.
@@ -794,24 +754,36 @@ final class JunkCleaner: ObservableObject {
         }
     }
 
-    /// The blocks under `url` that no other file shares, which is what
-    /// removing an APFS clone actually frees.
+    /// What removing the copy at `url` is known to free: the blocks no other
+    /// file holds. Blocks a clone still shares, with the app in Applications,
+    /// a running copy or another leftover, stay out, since which files hold
+    /// them cannot be told. A hard-linked file counts once, and only when all
+    /// of its links are inside the copy.
     private static func exclusiveSize(of url: URL, fm: FileManager) -> Int64 {
-        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey],
+        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: nil,
                                              options: [], errorHandler: nil) else { return 0 }
-        var total: Int64 = 0
+        var files: [ino_t: (links: Int, seen: Int, size: Int64)] = [:]
         for case let item as URL in enumerator {
-            guard (try? item.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            var info = stat()
+            guard lstat(item.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { continue }
+            if let known = files[info.st_ino] {
+                files[info.st_ino] = (known.links, known.seen + 1, known.size)
+                continue
+            }
             var request = attrlist(bitmapcount: u_short(ATTR_BIT_MAP_COUNT), reserved: 0, commonattr: 0,
                                    volattr: 0, dirattr: 0, fileattr: 0,
                                    forkattr: attrgroup_t(ATTR_CMNEXT_PRIVATESIZE))
             // The reply is packed: a 4-byte length, then the size right after
             // it, not at the 8-byte offset a Swift tuple would read.
             var reply = [UInt8](repeating: 0, count: 16)
-            if getattrlist(item.path, &request, &reply, reply.count,
-                           UInt32(FSOPT_ATTR_CMN_EXTENDED | FSOPT_NOFOLLOW)) == 0 {
-                total += reply.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: Int64.self) }
-            }
+            guard getattrlist(item.path, &request, &reply, reply.count,
+                              UInt32(FSOPT_ATTR_CMN_EXTENDED | FSOPT_NOFOLLOW)) == 0 else { continue }
+            let size = reply.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: Int64.self) }
+            files[info.st_ino] = (Int(info.st_nlink), 1, size)
+        }
+        var total: Int64 = 0
+        for file in files.values where file.seen >= file.links {
+            total += file.size
         }
         return total
     }
