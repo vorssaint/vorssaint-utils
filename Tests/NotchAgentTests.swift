@@ -794,6 +794,23 @@ enum NotchAgentTests {
         }
         suite.expect(spawned.skills == [AgentSkill(name: "grill-me", byPerson: true): 1, AgentSkill(name: "pdf", byPerson: false): 1],
                      "each skill a turn loads counts once, by who started it")
+
+        // A stray name tag, a listing or existence check, and a start from an
+        // aborted turn are not skills this response used.
+        var strict = AgentLogState()
+        let mention = line(#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"see <name>other</name> in /s/other/SKILL.md"}]}}"#)
+        let check = line(#"{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"test -f /s/checked/SKILL.md && ls /s/listed/SKILL.md\"}"}}"#)
+        let aborted = line(#"{"type":"event_msg","payload":{"type":"turn_aborted","duration_ms":10}}"#)
+        var strictEntries: [AgentLogEntry] = []
+        for data in [started, invoked, aborted, started, mention, check, record] {
+            strictEntries += AgentLogParser.parseCodex(data, state: &strict, now: now)
+        }
+        guard case .usage(_, let strictRecord, _)? = strictEntries.last else {
+            suite.expect(false, "the later turn's response is read")
+            return
+        }
+        suite.expect(strictRecord.skills.isEmpty,
+                     "only invocation blocks and file reads count, and an aborted turn's start stays with it")
     }
 
     // MARK: OpenCode logs

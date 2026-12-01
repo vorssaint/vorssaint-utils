@@ -116,6 +116,8 @@ struct CodexReader: AgentHarnessReader {
         case "task_started":
             state.turnOpen = true
             state.turnSkills = []
+            // Starts from a turn aborted before any usage are not the new turn's.
+            state.pendingSkills = [:]
             return [.turnBegan(AgentLogParser.seconds(payload["started_at"]) ?? date)]
         case "task_complete", "turn_aborted":
             let open = state.turnOpen
@@ -147,20 +149,34 @@ struct CodexReader: AgentHarnessReader {
         case "message":
             guard payload["role"] as? String == "user",
                   let content = payload["content"] as? [[String: Any]] else { return [] }
-            return content.compactMap { block in
-                guard let text = block["text"] as? String,
-                      let open = text.range(of: "<name>"),
-                      let close = text.range(of: "</name>", range: open.upperBound..<text.endIndex) else { return nil }
-                return skillName(String(text[open.upperBound..<close.lowerBound])).map {
-                    AgentSkill(name: $0, byPerson: true)
+            // Only the name that opens a <skill> invocation block counts; a
+            // name tag elsewhere in the message is unrelated text.
+            return content.flatMap { block -> [AgentSkill] in
+                guard let text = block["text"] as? String else { return [] }
+                return text.components(separatedBy: "<skill>").dropFirst().compactMap { invocation in
+                    let body = invocation.drop(while: \.isWhitespace)
+                    guard body.hasPrefix("<name>"), let close = body.range(of: "</name>") else { return nil }
+                    return skillName(String(body[body.index(body.startIndex, offsetBy: 6)..<close.lowerBound]))
+                        .map { AgentSkill(name: $0, byPerson: true) }
                 }
             }
         case "function_call", "custom_tool_call":
             guard payload["name"] as? String != "apply_patch" else { return [] }
-            let command = payload["arguments"] as? String ?? payload["input"] as? String ?? ""
-            return command.components(separatedBy: "/SKILL.md").dropLast().compactMap {
-                $0.split(whereSeparator: { "/\"' ".contains($0) }).last.flatMap {
-                    skillName(String($0)).map { AgentSkill(name: $0, byPerson: false) }
+            let raw = payload["arguments"] as? String ?? payload["input"] as? String ?? ""
+            let arguments = AgentLogParser.object(Data(raw.utf8))
+            let command = arguments?["cmd"] as? String ?? arguments?["command"] as? String
+                ?? (arguments?["command"] as? [String])?.joined(separator: " ") ?? raw
+            // A listing or existence check names the file without reading it,
+            // so only a shell step that starts with a reader counts.
+            let readers: Set<String> = ["cat", "sed", "head", "tail", "less", "more", "bat", "nl", "awk"]
+            let steps = command.components(separatedBy: CharacterSet(charactersIn: ";|&\n"))
+            return steps.flatMap { step -> [AgentSkill] in
+                let words = step.split(whereSeparator: { " \t\"'".contains($0) })
+                guard let verb = words.first(where: { !$0.contains("=") }), readers.contains(String(verb)) else { return [] }
+                return step.components(separatedBy: "/SKILL.md").dropLast().compactMap {
+                    $0.split(whereSeparator: { "/\"' ".contains($0) }).last.flatMap {
+                        skillName(String($0)).map { AgentSkill(name: $0, byPerson: false) }
+                    }
                 }
             }
         default:
