@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The color picker can add a palette icon to the menu bar that opens the macOS color panel, with its color wheel and your own color palettes.
+
+## [Unreleased]
+
 ### Summary
 The volume mixer can control audio from apps such as the iOS Simulator. Clipboard history has larger cards for recognizing and pasting recent copies. This update also improves clipboard and window previews, screenshot copying, file actions in the Shelf, brightness after wake and fan helper removal.
 
