@@ -212,6 +212,7 @@ private struct WelcomeStep: View {
 /// Both use the Features hub's own names and descriptions so setup stays
 /// consistent with what the person can change later.
 private struct PurposeStep: View {
+    @State private var importFailed = false
     @ObservedObject private var l10n = L10n.shared
     @Binding var selectedFeatures: Set<AppFeature>
     @Binding var selectedPreset: FeaturePreset?
@@ -223,6 +224,13 @@ private struct PurposeStep: View {
             StepHeader(icon: "sparkles.rectangle.stack",
                        title: l10n.s.obPurposeTitle,
                        subtitle: l10n.s.obPurposeBody)
+
+            SettingsImportButton(importFailed: $importFailed, fromFeaturePicker: true)
+            if importFailed {
+                Text(FeatureStrings.backup(l10n.language).invalidFile)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
 
             VStack(spacing: 8) {
                 ForEach(FeaturePreset.allCases) { preset in
