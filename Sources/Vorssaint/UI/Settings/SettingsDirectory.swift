@@ -6,7 +6,7 @@ import Foundation
 /// Only values that change which controls exist belong in the search cache key.
 struct SettingsSearchState: Equatable {
     struct Hardware: Equatable {
-        let battery, notchedDisplay, plainDisplay, keyboardLight, bluetoothSleep, brightnessOSD: Bool
+        let battery, notchedDisplay, plainDisplay, keyboardLight, bluetoothSleep, brightnessOSD, builtInDisplay: Bool
     }
 
     let hardware: Hardware
@@ -25,7 +25,7 @@ struct SettingsSearchState: Equatable {
             ?? WindowSwitchMinimizedPlacement.normal.rawValue) != WindowSwitchMinimizedPlacement.normal.rawValue
         switches = Set([
             DefaultsKey.clamshellPreferred, DefaultsKey.keepAwakeMouseJiggleEnabled, DefaultsKey.brightnessControlEnabled,
-            DefaultsKey.displayVolumeEnabled, DefaultsKey.displayVolumeKeysEnabled,
+            DefaultsKey.brightnessWarmthEnabled, DefaultsKey.displayVolumeEnabled, DefaultsKey.displayVolumeKeysEnabled,
             DefaultsKey.bluetoothSleepEnabled, DefaultsKey.dockPreviewEnabled, DefaultsKey.switcherSimpleMode,
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
@@ -48,7 +48,8 @@ extension SettingsSearchState {
             plainDisplay: NotchSupport.hasDisplayWithoutNotch, keyboardLight: BrightnessService.keyboardLightIsSupported,
             bluetoothSleep: BluetoothSleepService.isSupported,
             brightnessOSD: AppFeature.brightness.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
-                && BrightnessService.shared.brightnessOSDSupported))
+                && BrightnessService.shared.brightnessOSDSupported,
+            builtInDisplay: AppFeature.brightness.isAvailable && BrightnessService.shared.hasBuiltInDisplay))
     }
 }
 
@@ -370,6 +371,9 @@ enum SettingsDirectory {
                                                 && state.on(DefaultsKey.displayVolumeEnabled) && state.on(DefaultsKey.displayVolumeKeysEnabled)),
                                         .init([brightness.osdToggle], feature: .brightness,
                                               when: state.hardware.brightnessOSD && state.on(DefaultsKey.brightnessControlEnabled)),
+                                        .init([brightness.warmth], feature: .brightness, when: state.hardware.builtInDisplay),
+                                        .init([brightness.warmthFollowNightShift, brightness.warmthIntensity], feature: .brightness,
+                                              when: state.hardware.builtInDisplay && state.on(DefaultsKey.brightnessWarmthEnabled)),
                                         .init([bluetooth.enable], feature: .bluetoothSleep, when: state.hardware.bluetoothSleep),
                                         .init([bluetooth.restoreToggle], feature: .bluetoothSleep,
                                               when: state.hardware.bluetoothSleep && state.on(DefaultsKey.bluetoothSleepEnabled)),

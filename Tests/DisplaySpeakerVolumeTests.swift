@@ -61,6 +61,7 @@ enum DisplaySpeakerVolumeTests {
         static func bool(forKey key: String) -> Bool {
             if key == "com.apple.sound.beep.feedback" { return Service.shared.feedbackEnabled }
             if key == DefaultsKey.brightnessControlEnabled { return Service.shared.brightnessControlsEnabled }
+            if key == DefaultsKey.brightnessWarmthEnabled { return Service.shared.warmthEnabled }
             return key == DefaultsKey.displayVolumeKeysEnabled && Service.shared.wantsMonitorVolumeKeys
         }
     }
@@ -97,6 +98,10 @@ enum DisplaySpeakerVolumeTests {
         let audioOutputQueue = Queue()
         var running = true
         var brightnessControlsEnabled = true
+        var controlsWereEnabled = true
+        var warmthEnabled = false
+        var displayControlEnabled: Bool { brightnessControlsEnabled }
+        var pendingLevels: [UInt32: Double] = [:]
         var rebuildGeneration = 0
         var wantsMonitorVolume = true
         var wantsMonitorVolumeKeys = true
@@ -179,6 +184,9 @@ enum DisplaySpeakerVolumeTests {
             displays = []
         }
         func syncKeyTap() {}
+        func syncNightShift() {}
+        func restoreManagedDisplays() {}
+        func requestWarmthUpdate() {}
         func syncKeyboardBrightnessHotkeys() {}
         func syncDisplayBrightnessHotkeys() {}
         func installAudioOutputObserver() { audioOutputListener = true }
