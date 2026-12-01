@@ -154,6 +154,7 @@ enum ReleaseChangeAliases {
         case .notchAccessories: return ["accessory alerts", "accessory notices", .island("accessory")]
         case .notchLyrics: return ["lyrics", "lyric"]
         case .notchQueue: return ["up next", .island("queue")]
+        case .notchSpotify: return ["liked songs", "spotify likes", "like the playing song"]
         case .notchLiveEqualizer: return ["bars follow the music", "live music bars",
             "music bars that follow playback"]
         case .notchDownloads: return [.island("downloads"), .island("download"), "safari downloads",
