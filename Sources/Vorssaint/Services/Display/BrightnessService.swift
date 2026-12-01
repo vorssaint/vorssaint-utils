@@ -101,7 +101,8 @@ final class BrightnessService: ObservableObject {
     @Published private(set) var softwareDimmingPreferred = Set<CGDirectDisplayID>()
     @Published private(set) var extendedDimmingPreferred = Set<CGDirectDisplayID>()
     /// Input menus of DDC monitors, read once per connection when a menu
-    /// first shows (issue #885).
+    /// first shows (issue #885). The current input is read again when a
+    /// menu opens.
     @Published private(set) var inputStates: [CGDirectDisplayID: DisplayInputState] = [:]
     @Published private(set) var inputSwitchPending = Set<CGDirectDisplayID>()
     @Published private(set) var displayControlFailure: DisplayControlFailure?
@@ -320,6 +321,12 @@ final class BrightnessService: ObservableObject {
     private var ddcCommandEnds: [CGDirectDisplayID: UInt64] = [:]
     /// Displays whose input menu is being read. Main thread only.
     private var inputDetections = Set<CGDirectDisplayID>()
+    /// When an input write was last accepted, per monitor. A monitor can
+    /// answer with the input it is leaving for a few seconds after a switch.
+    private var inputWriteTimes: [CGDirectDisplayID: TimeInterval] = [:]
+    /// Monitors with a menu read waiting for a switch to settle.
+    private var inputRefreshWaiting = Set<CGDirectDisplayID>()
+    private static let inputSettleSeconds: TimeInterval = 5
     /// The unmodified gamma curve of each software-dimmed display, captured
     /// before the first change so restoring is exact. Touched only on the
     /// work queue.
@@ -685,7 +692,52 @@ final class BrightnessService: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.inputSwitchPending.remove(id)
-                if accepted, self.inputStates[id] != nil { self.inputStates[id]?.current = input }
+                guard accepted else { return }
+                self.inputWriteTimes[id] = ProcessInfo.processInfo.systemUptime
+                if var state = self.inputStates[id] {
+                    state.recordSwitch(to: input, from: nil)
+                    self.storeInputState(state, for: id)
+                }
+            }
+        }
+    }
+
+    /// Reads only which input a known monitor shows, when its menu opens: its
+    /// buttons or another computer may have moved it while it stayed
+    /// connected. The input list is not read again. Put off while a switch
+    /// is under way or settling, then read once it has, and kept as it was
+    /// when the monitor does not answer.
+    func refreshCurrentInput(for id: CGDirectDisplayID) {
+        guard running, inputStates[id] != nil, !inputDetections.contains(id),
+              displays.contains(where: { $0.id == id && $0.isActive && $0.canSwitchInput })
+        else { return }
+        let settling = inputWriteTimes[id].map {
+            $0 + Self.inputSettleSeconds - ProcessInfo.processInfo.systemUptime } ?? 0
+        let wait = inputSwitchPending.contains(id) ? Self.inputSettleSeconds : settling
+        if wait > 0 {
+            // One waiting read per monitor; it checks again when it fires,
+            // so a later switch pushes it back once more.
+            guard inputRefreshWaiting.insert(id).inserted else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.inputRefreshWaiting.remove(id) != nil else { return }
+                self.refreshCurrentInput(for: id)
+            }
+            return
+        }
+        inputDetections.insert(id)
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let reply = self.ddcRoute(id).flatMap {
+                self.ddcReadValue(code: DisplayInputSupport.inputCode, for: id,
+                                  service: $0.service, chip: $0.chip)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inputDetections.remove(id)
+                guard let value = reply.flatMap(DisplayInputSupport.inputValue(fromReply:)),
+                      var state = self.inputStates[id] else { return }
+                state.observe(value)
+                self.storeInputState(state, for: id)
             }
         }
     }
@@ -693,7 +745,8 @@ final class BrightnessService: ObservableObject {
     /// The shortcut: moves the DDC monitor under the pointer, or the only one
     /// when the pointer is elsewhere, to its next ticked input. The monitor's
     /// own input is read at each press, so a switch made with its buttons or
-    /// from another computer does not throw the order off.
+    /// from another computer does not throw the order off. A monitor that
+    /// does not answer goes on from the input last switched to.
     private func cycleInputUnderPointer() {
         guard running, AppFeature.brightness.isAvailable, SessionActivity.shared.isActive,
               UserDefaults.standard.bool(forKey: DefaultsKey.displayInputShortcutEnabled)
@@ -709,26 +762,49 @@ final class BrightnessService: ObservableObject {
         let known = inputStates[id]
         let excluded = inputCycleExclusions(for: id)
         let vendorID = Self.vendorID(id)
+        // Read on the work queue, choose on the main thread against the
+        // state as it is then (a menu read may have landed meanwhile), write
+        // on the work queue, record on the main thread.
         workQueue.async { [weak self] in
             guard let self else { return }
-            var state = known ?? self.readInputState(for: id, vendorID: vendorID)
-            var accepted = false
-            var switched: DisplayInput?
-            if let inputs = state?.inputs, let route = self.ddcRoute(id) {
-                let current = self.ddcReadValue(code: DisplayInputSupport.inputCode, for: id,
-                                                service: route.service, chip: route.chip)
-                let cycle = DisplayInputSupport.cycledInputs(inputs, excluded: excluded)
-                if let next = DisplayInputSupport.nextInput(after: current.map { UInt8($0 & 0xFF) }, in: cycle) {
-                    accepted = self.writeInput(next, to: id)
-                    if accepted { state?.current = next; switched = next }
+            let detected = known == nil ? self.readInputState(for: id, vendorID: vendorID) : nil
+            let reported = self.ddcRoute(id).flatMap {
+                self.ddcReadValue(code: DisplayInputSupport.inputCode, for: id,
+                                  service: $0.service, chip: $0.chip)
+            }.flatMap(DisplayInputSupport.inputValue(fromReply:))
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard self.running, var state = self.inputStates[id] ?? detected else {
+                    self.inputSwitchPending.remove(id)
+                    return
                 }
+                state.observe(reported)
+                self.storeInputState(state, for: id)
+                let cycle = DisplayInputSupport.cycledInputs(state.inputs, excluded: excluded)
+                guard let next = state.nextInput(in: cycle) else {
+                    self.inputSwitchPending.remove(id)
+                    return
+                }
+                self.writeNextInput(next, to: id, from: reported)
             }
+        }
+    }
+
+    private func writeNextInput(_ next: DisplayInput, to id: CGDirectDisplayID, from reported: UInt8?) {
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let accepted = self.writeInput(next, to: id)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.inputSwitchPending.remove(id)
-                self.storeInputState(state, for: id)
-                if let switched, self.running {
-                    let name = DisplayInputSupport.label(of: switched)
+                guard accepted else { return }
+                self.inputWriteTimes[id] = ProcessInfo.processInfo.systemUptime
+                if var state = self.inputStates[id] {
+                    state.recordSwitch(to: next, from: reported)
+                    self.storeInputState(state, for: id)
+                }
+                if self.running {
+                    let name = DisplayInputSupport.label(of: next)
                     let monitor = self.displays.first { $0.id == id }?.name ?? ""
                     // The island usually sits on another screen, so it stays
                     // in sight when the monitor leaves this Mac.
@@ -773,7 +849,8 @@ final class BrightnessService: ObservableObject {
 
     private func storeInputState(_ state: DisplayInputState?, for id: CGDirectDisplayID) {
         guard running, let state,
-              displays.contains(where: { $0.id == id && $0.canSwitchInput }) else { return }
+              displays.contains(where: { $0.id == id && $0.canSwitchInput }),
+              inputStates[id] != state else { return }
         inputStates[id] = state
     }
 
@@ -782,6 +859,8 @@ final class BrightnessService: ObservableObject {
         if inputStates.keys.contains(where: { !kept.contains($0) }) {
             inputStates = inputStates.filter { kept.contains($0.key) }
         }
+        inputWriteTimes = inputWriteTimes.filter { kept.contains($0.key) }
+        inputRefreshWaiting = inputRefreshWaiting.filter { kept.contains($0) }
     }
 
     private func syncKeyboardBrightnessHotkeys() {
@@ -843,6 +922,8 @@ final class BrightnessService: ObservableObject {
         inputStates = [:]
         inputDetections = []
         inputSwitchPending = []
+        inputWriteTimes = [:]
+        inputRefreshWaiting = []
         removeFunctionKeyTap()
         removeAudioOutputObserver()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -3112,7 +3193,8 @@ final class BrightnessService: ObservableObject {
         Self.log.log("input sources display \(id) detected \(list.detected) count \(list.inputs.count) current \(current.map { String($0) } ?? "none", privacy: .public)")
         return DisplayInputState(
             inputs: list.inputs,
-            current: current.flatMap { DisplayInputSupport.currentInput(fromReply: $0, among: list.inputs) },
+            current: current.flatMap(DisplayInputSupport.inputValue(fromReply:))
+                .map { DisplayInputSupport.currentInput(value: $0, among: list.inputs) },
             detected: list.detected)
     }
 

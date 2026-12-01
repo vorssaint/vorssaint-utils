@@ -12,14 +12,80 @@ struct DisplayInput: Identifiable, Hashable {
     var id: String { "\(alternate ? "alt" : "std")-\(value)" }
 }
 
-/// What a monitor's input menu offers, and the input showing this Mac when
-/// the monitor reported it.
+/// What a monitor's input menu offers, the input it shows, and the last
+/// switch made to it while it stayed connected.
 struct DisplayInputState: Equatable {
     var inputs: [DisplayInput]
+    /// The entry the menu marks.
     var current: DisplayInput?
     /// True when the inputs came from the monitor's capabilities string
     /// rather than the common fallback list.
     var detected: Bool
+    /// The entry last written, kept until a read shows the monitor on an
+    /// input that neither it nor the one it left explains. The shortcut goes
+    /// on from it, so a monitor that cannot be read, that still answers with
+    /// the input it is leaving, or that ignored a standard write (some LG
+    /// models) does not send the cycle back.
+    var lastSwitch: DisplayInput?
+    /// The standard value the monitor showed when `lastSwitch` was written.
+    var switchedFrom: UInt8?
+    /// What the monitor answered once an LG input with no known standard
+    /// value took, so a later different answer reads as a change elsewhere.
+    var switchedTo: UInt8?
+
+    init(inputs: [DisplayInput], current: DisplayInput?, detected: Bool) {
+        self.inputs = inputs
+        self.current = current
+        self.detected = detected
+    }
+
+    /// Takes in a read of the input control; nil when the monitor did not
+    /// answer or named no input.
+    mutating func observe(_ value: UInt8?) {
+        guard let value else { return }
+        if let written = lastSwitch {
+            let expected = DisplayInputSupport.standardValue(of: written) ?? switchedTo
+            if expected == value || (expected == nil && value != switchedFrom) {
+                // The switch took. A later return to the old input is then
+                // a change made elsewhere.
+                current = written
+                switchedFrom = nil
+                switchedTo = value
+                return
+            }
+            if value == switchedFrom {
+                current = DisplayInputSupport.currentInput(value: value, among: inputs)
+                return
+            }
+            lastSwitch = nil
+            switchedFrom = nil
+            switchedTo = nil
+        }
+        current = DisplayInputSupport.currentInput(value: value, previous: current, among: inputs)
+    }
+
+    /// Records an accepted write. `value` is what the monitor read just
+    /// before it, if it answered.
+    mutating func recordSwitch(to input: DisplayInput, from value: UInt8?) {
+        switchedFrom = value ?? current.flatMap(DisplayInputSupport.standardValue(of:))
+        switchedTo = nil
+        lastSwitch = input
+        current = input
+    }
+
+    /// The entry after the one the monitor is on, wrapping around, moving
+    /// one ticked entry at a time: LG's standard and alternate entries for
+    /// the same input each get their press.
+    func nextInput(in cycle: [DisplayInput]) -> DisplayInput? {
+        guard !cycle.isEmpty else { return nil }
+        var index = lastSwitch.flatMap { cycle.firstIndex(of: $0) }
+            ?? current.flatMap { cycle.firstIndex(of: $0) }
+        if index == nil, let value = current.flatMap(DisplayInputSupport.standardValue(of:)) {
+            index = cycle.firstIndex { DisplayInputSupport.standardValue(of: $0) == value }
+        }
+        guard let index else { return cycle.first }
+        return cycle[(index + 1) % cycle.count]
+    }
 }
 
 /// Input source switching rides the same DDC/CI channel as brightness.
@@ -106,11 +172,19 @@ enum DisplayInputSupport {
         return (inputs, detected)
     }
 
-    /// The input a Get VCP reply names. MCCS keeps the input in the low byte;
-    /// some monitors set flags in the high one.
-    static func currentInput(fromReply current: UInt16, among inputs: [DisplayInput]) -> DisplayInput? {
-        let value = UInt8(current & 0xFF)
-        guard value != 0 else { return nil }
+    /// The input value of a Get VCP reply. MCCS keeps it in the low byte;
+    /// some monitors set flags in the high one. Zero names no input.
+    static func inputValue(fromReply reply: UInt16) -> UInt8? {
+        let value = UInt8(reply & 0xFF)
+        return value == 0 ? nil : value
+    }
+
+    /// The entry a read value marks: the previous one when it leads to that
+    /// input, so an LG alternate entry keeps its checkmark, otherwise the
+    /// standard entry.
+    static func currentInput(value: UInt8, previous: DisplayInput? = nil,
+                             among inputs: [DisplayInput]) -> DisplayInput {
+        if let previous, standardValue(of: previous) == value { return previous }
         return inputs.first { !$0.alternate && $0.value == value } ?? DisplayInput(value: value, alternate: false)
     }
 
@@ -140,16 +214,6 @@ enum DisplayInputSupport {
     /// a person unticked. An input the monitor lists later starts ticked.
     static func cycledInputs(_ inputs: [DisplayInput], excluded: Set<String>) -> [DisplayInput] {
         inputs.filter { !excluded.contains($0.id) }
-    }
-
-    /// The input after the current one, wrapping around. A monitor on an input
-    /// outside the cycle, or one that did not say, starts from the first.
-    static func nextInput(after current: UInt8?, in cycle: [DisplayInput]) -> DisplayInput? {
-        guard !cycle.isEmpty else { return nil }
-        guard let current,
-              let index = cycle.firstIndex(where: { standardValue(of: $0) == current })
-        else { return cycle.first }
-        return cycle[(index + 1) % cycle.count]
     }
 
     // MARK: - Writing

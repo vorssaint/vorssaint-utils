@@ -139,7 +139,7 @@ struct GlobalShortcut: Equatable, Hashable {
         keyCode: Int64(kVK_ANSI_Minus), modifiers: [.shift, .command])
     static let displayBrightnessIncreaseDefault = GlobalShortcut(
         keyCode: Int64(kVK_ANSI_Equal), modifiers: [.shift, .command])
-    static let displayInputNextDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_J),
+    static let displayInputNextDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_X),
                                                         modifiers: [.control, .option, .command])
     static let keyboardBrightnessDecreaseDefault = GlobalShortcut(
         keyCode: Int64(kVK_ANSI_Minus), modifiers: [.option, .command])

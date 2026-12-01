@@ -330,8 +330,9 @@ struct SoftwareDimmingButton: View {
 }
 
 /// Input source menu for a DDC monitor, beside the power button on every
-/// surface that shows the display rows. The monitor is read the first time
-/// the button shows, not on every panel opening (issue #885).
+/// surface that shows the display rows. The monitor's inputs are read the
+/// first time the button shows, not on every panel opening (issue #885);
+/// opening the menu reads only the input it shows now.
 struct DisplayInputButton: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = BrightnessService.shared
@@ -359,6 +360,8 @@ struct DisplayInputButton: View {
                             }
                         }
                     }
+                    // Menu content appears each time the menu opens.
+                    .onAppear { service.refreshCurrentInput(for: display.id) }
                     if !state.detected {
                         Text(strings.commonCaption)
                     }

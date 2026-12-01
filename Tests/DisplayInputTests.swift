@@ -12,6 +12,9 @@ enum DisplayInputTests {
         fragments(suite)
         lists(suite)
         shortcut(suite)
+        writeOnlyPresses(suite)
+        lgCycle(suite)
+        refreshedCurrent(suite)
     }
 
     /// XOR of a packet's bytes, typed so every compiler reads the literals as bytes.
@@ -97,11 +100,11 @@ enum DisplayInputTests {
         let lg = DisplayInputSupport.inputs(capabilities: [0x0F, 0x11], vendorID: DisplayInputSupport.lgVendorID)
         suite.expect(lg.inputs.filter(\.alternate).map(\.value) == DisplayInputSupport.lgAlternateInputs,
                      "LG monitors add the alternate route")
-        suite.expect(DisplayInputSupport.currentInput(fromReply: 0x0111, among: lg.inputs)
+        suite.expect(DisplayInputSupport.inputValue(fromReply: 0x0111) == 0x11
+                        && DisplayInputSupport.currentInput(value: 0x11, among: lg.inputs)
                         == DisplayInput(value: 0x11, alternate: false),
                      "the current input is the reply's low byte")
-        suite.expect(DisplayInputSupport.currentInput(fromReply: 0, among: lg.inputs) == nil,
-                     "zero names no input")
+        suite.expect(DisplayInputSupport.inputValue(fromReply: 0x0100) == nil, "zero names no input")
         suite.expect(DisplayInputSupport.name(of: DisplayInput(value: 0x1B, alternate: false)) == "USB-C"
                         && DisplayInputSupport.name(of: DisplayInput(value: 0x2A, alternate: false)) == "0x2A"
                         && DisplayInputSupport.name(of: DisplayInput(value: 0x0A, alternate: true)) == "0x0A",
@@ -118,17 +121,20 @@ enum DisplayInputTests {
         let all = [dp, hdmi, usbc]
         let cycle = DisplayInputSupport.cycledInputs(all, excluded: [usbc.id])
         suite.expect(cycle == [dp, hdmi], "unticked inputs leave the cycle")
-        suite.expect(DisplayInputSupport.nextInput(after: 0x0F, in: cycle) == hdmi
-                        && DisplayInputSupport.nextInput(after: 0x11, in: cycle) == dp,
+        func next(reported: UInt8?, in cycle: [DisplayInput]) -> DisplayInput? {
+            var state = DisplayInputState(inputs: all, current: nil, detected: true)
+            state.observe(reported)
+            return state.nextInput(in: cycle)
+        }
+        suite.expect(next(reported: 0x0F, in: cycle) == hdmi && next(reported: 0x11, in: cycle) == dp,
                      "two ticked inputs toggle")
-        suite.expect(DisplayInputSupport.nextInput(after: 0x1B, in: all) == dp, "the last input wraps to the first")
-        suite.expect(DisplayInputSupport.nextInput(after: 0x1B, in: cycle) == dp
-                        && DisplayInputSupport.nextInput(after: nil, in: cycle) == dp,
+        suite.expect(next(reported: 0x1B, in: all) == dp, "the last input wraps to the first")
+        suite.expect(next(reported: 0x1B, in: cycle) == dp && next(reported: nil, in: cycle) == dp,
                      "an input outside the cycle, or none read, starts from the first")
-        suite.expect(DisplayInputSupport.nextInput(after: 0x0F, in: []) == nil, "an empty cycle switches nothing")
+        suite.expect(next(reported: 0x0F, in: []) == nil, "an empty cycle switches nothing")
         let lgDP = DisplayInput(value: 0xD0, alternate: true)
         let lgHDMI = DisplayInput(value: 0x90, alternate: true)
-        suite.expect(DisplayInputSupport.nextInput(after: 0x0F, in: [lgDP, lgHDMI]) == lgHDMI,
+        suite.expect(next(reported: 0x0F, in: [lgDP, lgHDMI]) == lgHDMI,
                      "an LG input is found by the standard value it reads back as")
         suite.expect(DisplayInputSupport.shortcutDisplay(pointerDisplay: 3, eligible: [2, 3]) == 3,
                      "the monitor under the pointer")
@@ -136,5 +142,100 @@ enum DisplayInputTests {
                      "the only monitor when the pointer is on the built-in screen")
         suite.expect(DisplayInputSupport.shortcutDisplay(pointerDisplay: 1, eligible: [2, 3]) == nil,
                      "no guess between several monitors")
+    }
+
+    /// A monitor model for the shortcut: `answer` turns the input it shows
+    /// into what it reads back, nil for no answer; `takes` says whether a
+    /// write moves it. Returns the entries the presses wrote.
+    private static func presses(_ count: Int, inputs: [DisplayInput], cycle: [DisplayInput]? = nil,
+                                showing start: DisplayInput, state initial: DisplayInputState? = nil,
+                                answer: (DisplayInput) -> UInt8?,
+                                takes: (DisplayInput) -> Bool = { _ in true }) -> [DisplayInput] {
+        var state = initial ?? DisplayInputState(inputs: inputs, current: nil, detected: true)
+        var showing = start
+        var written: [DisplayInput] = []
+        for _ in 0..<count {
+            let reported = answer(showing)
+            state.observe(reported)
+            guard let next = state.nextInput(in: cycle ?? inputs) else { break }
+            state.recordSwitch(to: next, from: reported)
+            written.append(next)
+            if takes(next) { showing = next }
+        }
+        return written
+    }
+
+    private static func writeOnlyPresses(_ suite: TestSuite) {
+        let dp = DisplayInput(value: 0x0F, alternate: false)
+        let hdmi = DisplayInput(value: 0x11, alternate: false)
+        let usbc = DisplayInput(value: 0x1B, alternate: false)
+        suite.expect(presses(4, inputs: [dp, hdmi, usbc], cycle: [dp, hdmi], showing: dp, answer: { _ in nil })
+                        == [dp, hdmi, dp, hdmi],
+                     "successive presses on a monitor that never answers go on from the last switch")
+        // A reconnect starts a new state: the first press has nothing to go on.
+        suite.expect(presses(2, inputs: [dp, hdmi], showing: hdmi, answer: { _ in nil }) == [dp, hdmi],
+                     "the first press after reconnecting starts from the first input, the next moves on")
+        var state = DisplayInputState(inputs: [dp, hdmi], current: nil, detected: true)
+        state.recordSwitch(to: dp, from: nil)
+        state.observe(nil)
+        suite.expect(state.nextInput(in: [dp, hdmi]) == hdmi, "a zero or missing reply keeps the last switch")
+    }
+
+    /// LG's default list over a full cycle, on a monitor that reads every
+    /// input back as its standard value, whichever route wrote it.
+    private static func lgCycle(_ suite: TestSuite) {
+        let lgID = DisplayInputSupport.lgVendorID
+        // 0xD2 has no known standard value; this monitor answers 0x1B there.
+        func answer(_ input: DisplayInput) -> UInt8? { DisplayInputSupport.standardValue(of: input) ?? 0x1B }
+        let fallback = DisplayInputSupport.inputs(capabilities: nil, vendorID: lgID).inputs
+        suite.expect(presses(fallback.count, inputs: fallback, showing: fallback[0], answer: answer)
+                        == Array(fallback.dropFirst()) + [fallback[0]],
+                     "a full cycle of LG's default list reaches every entry once")
+        let detected = DisplayInputSupport.inputs(capabilities: [0x0F, 0x11], vendorID: lgID).inputs
+        suite.expect(presses(detected.count, inputs: detected, showing: detected[0], answer: answer)
+                        == Array(detected.dropFirst()) + [detected[0]],
+                     "a reported list reaches the alternate entry beside its standard one")
+        // Some LG models accept the standard write and stay where they are.
+        let stays = presses(3, inputs: detected, showing: detected[0], answer: answer, takes: { $0.alternate })
+        suite.expect(stays.map(\.id) == ["std-17", "alt-144", "alt-145"],
+                     "an ignored standard write does not hold the cycle back from the LG route")
+        // 0xD2 is confirmed by the first answer after it, then held to it.
+        var unmapped = DisplayInputState(inputs: fallback, current: fallback[0], detected: false)
+        let lgUSBC = DisplayInput(value: 0xD2, alternate: true)
+        unmapped.recordSwitch(to: lgUSBC, from: 0x0F)
+        unmapped.observe(0x1B)
+        unmapped.observe(0x1B)
+        suite.expect(unmapped.current == lgUSBC && unmapped.lastSwitch == lgUSBC,
+                     "an LG input with no standard value is confirmed by the monitor's answer")
+        unmapped.observe(0x11)
+        suite.expect(unmapped.current == DisplayInput(value: 0x11, alternate: false) && unmapped.lastSwitch == nil,
+                     "a different answer afterwards is a change made with the monitor's buttons")
+        let dp = DisplayInput(value: 0x0F, alternate: false)
+        let dp2 = DisplayInput(value: 0x10, alternate: false)
+        let hdmi = DisplayInput(value: 0x11, alternate: false)
+        // The monitor still answers with the input it is leaving.
+        var state = DisplayInputState(inputs: [dp, dp2, hdmi], current: dp, detected: true)
+        state.recordSwitch(to: dp2, from: 0x0F)
+        state.observe(0x0F)
+        suite.expect(state.nextInput(in: [dp, dp2, hdmi]) == hdmi, "a stale readback right after a switch")
+        suite.expect(state.current == dp, "the menu marks the input the monitor reports")
+    }
+
+    /// The menu's checkmark after a read while the monitor stays attached.
+    private static func refreshedCurrent(_ suite: TestSuite) {
+        let inputs = DisplayInputSupport.inputs(capabilities: [0x0F, 0x11], vendorID: DisplayInputSupport.lgVendorID).inputs
+        let dp = DisplayInput(value: 0x0F, alternate: false)
+        let hdmi = DisplayInput(value: 0x11, alternate: false)
+        let lgHDMI = DisplayInput(value: 0x90, alternate: true)
+        var state = DisplayInputState(inputs: inputs, current: hdmi, detected: true)
+        state.observe(0x0F)
+        suite.expect(state.current == dp, "a source changed with the monitor's buttons moves the checkmark")
+        state.recordSwitch(to: lgHDMI, from: 0x0F)
+        state.observe(0x11)
+        suite.expect(state.current == lgHDMI, "the LG entry written keeps the checkmark once the monitor shows it")
+        state.observe(0x0F)
+        suite.expect(state.current == dp && state.lastSwitch == nil,
+                     "a later change back with the buttons moves the checkmark and drops the last switch")
+        suite.expect(state.nextInput(in: inputs) == hdmi, "and the shortcut goes on from where the monitor is")
     }
 }
