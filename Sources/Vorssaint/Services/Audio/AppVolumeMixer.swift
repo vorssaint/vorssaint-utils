@@ -61,6 +61,10 @@ struct MixerApp: Identifiable, Equatable {
 struct MixerHiddenApp: Identifiable, Equatable {
     let id: String
     let name: String
+
+    func displayName(otherAudioName: String) -> String {
+        id == MixerRoutingSupport.otherAudioPersistenceID ? otherAudioName : name
+    }
 }
 
 /// Per-app volume control, something macOS does not offer natively.
@@ -1656,6 +1660,9 @@ final class AppVolumeMixer: ObservableObject {
         /// Persistence ids the list must leave out: the apps the user hid,
         /// plus the Finder while its toggle is off (issue #300).
         let hiddenRowIDs: Set<String>
+        /// Localized label for the row of audio no regular app owns, read on
+        /// the main thread because the row is built on `halQueue`.
+        let otherAudioName: String
         let ownPid: pid_t
     }
 
@@ -1716,6 +1723,7 @@ final class AppVolumeMixer: ObservableObject {
             hiddenRowIDs: MixerRoutingSupport.hiddenRowIDs(
                 hiddenApps: savedHiddenApps(),
                 showFinder: UserDefaults.standard.bool(forKey: DefaultsKey.mixerShowFinder)),
+            otherAudioName: L10n.shared.s.mixerOtherAudioName,
             ownPid: ProcessInfo.processInfo.processIdentifier)
 
         halQueue.async { [weak self] in
@@ -1929,9 +1937,14 @@ final class AppVolumeMixer: ObservableObject {
         var playing: Set<pid_t> = []
         var bypassed: Set<pid_t> = []
         var bundleHints: [pid_t: String] = [:]
+        var unownedAudioObjects: [AudioObjectID] = []
+        var unownedIsPlaying = false
         for object in processObjects {
             var pid: pid_t = -1
             guard Self.read(object, kAudioProcessPropertyPID, &pid), pid > 0, pid != request.ownPid else { continue }
+
+            var running: UInt32 = 0
+            _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
 
             // Show every regular app that holds an audio connection, not only
             // the ones making sound this instant, so apps are adjustable before
@@ -1939,7 +1952,20 @@ final class AppVolumeMixer: ObservableObject {
             // Keyed by the owner's real pid: the app's own processIdentifier
             // is -1 for some apps and would merge them (issue #3929).
             guard let owner = ResponsibleProcess.regularAppOwnerPid(of: pid),
-                  let app = NSRunningApplication(processIdentifier: owner) else { continue }
+                  let app = NSRunningApplication(processIdentifier: owner) else {
+                // A helper detached from a call app or pro audio host keeps
+                // its app's protection. Opting a call app in covers that
+                // app's own row, never this shared one.
+                if MixerRoutingSupport.bypassesProcessTap(
+                    bundleIdentifier: Self.processBundleIdentifier(of: object),
+                    name: ResponsibleProcess.displayName(pid: pid, fallback: ""))
+                    || MixerRoutingSupport.bypassesProcessTap(
+                        bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+                        name: "") { continue }
+                unownedAudioObjects.append(object)
+                if running != 0 { unownedIsPlaying = true }
+                continue
+            }
             let name = ResponsibleProcess.displayName(pid: owner, fallback: app.localizedName ?? "pid \(owner)")
             // Bypassed apps still get a row — hiding them read
             // as a bug (issue #177) — but they are never tapped: volume
@@ -1952,8 +1978,6 @@ final class AppVolumeMixer: ObservableObject {
                 bypassed.insert(owner)
             }
 
-            var running: UInt32 = 0
-            _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
             if running != 0 { playing.insert(owner) }
 
             groups[owner, default: []].append(object)
@@ -2005,6 +2029,41 @@ final class AppVolumeMixer: ObservableObject {
                                                                        saved: request.savedVolumes,
                                                                        session: request.sessionVolumes) ?? 1)))
         }
+        // System services hold silent connections all the time, so with nothing
+        // saved this row is listed only while one of them plays. A saved volume
+        // or route keeps it, and the tap behind it, through silence: a short
+        // sound can end before a tap built once it is heard starts. The silent
+        // clients are in the row for the same reason, so one that starts next
+        // to another is covered already.
+        let identity = MixerRoutingSupport.otherAudioRowIdentity
+        let route = storedRoute(for: identity, saved: request.savedOutputs, session: request.sessionRoutes)
+        let volume = storedVolume(for: identity, saved: request.savedVolumes, session: request.sessionVolumes)
+        let isAdjusted = MixerRoutingSupport.rowMayBeTapped(savedVolume: volume, savedRouteUID: route,
+                                                            defaultOutputDeviceUID: defaultUID)
+        // Universal routing is resolved after discovery, when the output devices
+        // are known. Give it the silent clients too so an established tap survives.
+        let checksUniversalRoute = request.universalOutputDeviceUID != nil && request.universalOutputDeviceUID == defaultUID
+        if !unownedAudioObjects.isEmpty, unownedIsPlaying || isAdjusted || checksUniversalRoute,
+           !MixerRoutingSupport.isHiddenFromMixer(persistenceID: identity.persistenceID,
+                                                  hiddenIDs: request.hiddenRowIDs) {
+            next.append(MixerApp(id: identity.rowID,
+                                 persistenceID: identity.persistenceID,
+                                 ownerPid: 0,
+                                 name: request.otherAudioName,
+                                 audioObjects: Array(Set(unownedAudioObjects)).sorted(),
+                                 isPlaying: unownedIsPlaying,
+                                 isBypassed: false,
+                                 supportsVolumeOverride: false,
+                                 selectedOutputDeviceUID: route,
+                                 effectiveOutputDeviceUID: MixerRoutingSupport.effectiveDeviceUID(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs,
+                                    defaultUID: defaultUID),
+                                 outputDeviceUnavailable: MixerRoutingSupport.selectedDeviceUnavailable(
+                                    selectedUID: route,
+                                    availableUIDs: availableUIDs),
+                                 volume: volume ?? 1))
+        }
         return next
     }
 
@@ -2015,7 +2074,7 @@ final class AppVolumeMixer: ObservableObject {
                                                       defaultUID: String?,
                                                       defaultDevices: Set<AudioObjectID>,
                                                       previouslyRoutedObjects: [String: [AudioObjectID]]) -> [MixerApp] {
-        apps.map { current in
+        apps.compactMap { current in
             var app = current
             app.universalOutputRouteUID = nil
             guard let requestedUID, requestedUID == defaultUID,
@@ -2033,6 +2092,11 @@ final class AppVolumeMixer: ObservableObject {
                 processDevices: devices,
                 defaultDevices: defaultDevices) {
                 app.universalOutputRouteUID = defaultUID
+            } else if app.id == MixerRoutingSupport.otherAudioPersistenceID, !app.isPlaying,
+                      MixerRoutingSupport.isUnity(app.volume) {
+                // No individual route passed the guard above. Once these clients
+                // follow the default again the idle shared row has no adjustment.
+                return nil
             }
             return app
         }
