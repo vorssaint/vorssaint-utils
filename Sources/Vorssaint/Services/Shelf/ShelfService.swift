@@ -230,7 +230,7 @@ final class ShelfService: ObservableObject {
     /// events still do. A gesture with an unseen start re-baselines on its
     /// first dragged event, so a stale baseline cannot misread a window move
     /// as a content drag (issue #240).
-    private var sawGestureStart = false
+    private var dragGesture = ShelfDragGesture.idle
     private var dragBeganInDock = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
@@ -390,13 +390,14 @@ final class ShelfService: ObservableObject {
         if automaticExclusions != sanitized { automaticExclusions = sanitized }
     }
 
-    /// Re-reads the sub-preferences that need the global drag monitor (shake to
-    /// open and the docked shelf); the monitor lives only while the shelf is on
-    /// and at least one of them wants it.
+    /// Re-reads the sub-preferences that need the global drag monitor (shake or
+    /// Shift to open and the docked shelf); the monitor lives only while the
+    /// shelf is on and at least one of them wants it.
     func syncDragMonitor() {
         let defaults = UserDefaults.standard
         let wanted = defaults.bool(forKey: DefaultsKey.shelfEnabled)
             && (defaults.bool(forKey: DefaultsKey.shelfShakeToOpen)
+                || defaults.bool(forKey: DefaultsKey.shelfShiftToOpen)
                 || defaults.bool(forKey: DefaultsKey.shelfDropZoneEnabled)
                 || defaults.bool(forKey: DefaultsKey.shelfEdgeDragEnabled)
                 || NotchSupport.revealsShelfDrag())
@@ -485,7 +486,7 @@ final class ShelfService: ObservableObject {
                 self.endDockedDrag()
                 self.endEdgePeekDrag()
             default:
-                if !self.sawGestureStart {
+                if self.dragGesture == .idle {
                     self.beginDragGesture(with: event)
                 }
                 self.dragBeganInDock = self.dragBeganInDock || self.eventBelongsToDock(event)
@@ -499,6 +500,9 @@ final class ShelfService: ObservableObject {
                 let defaults = UserDefaults.standard
                 if defaults.bool(forKey: DefaultsKey.shelfShakeToOpen) {
                     self.handleDrag(event)
+                }
+                if defaults.bool(forKey: DefaultsKey.shelfShiftToOpen) {
+                    self.handleShiftDrag(event)
                 }
                 if defaults.bool(forKey: DefaultsKey.shelfDropZoneEnabled) {
                     self.handleDragForDock(event)
@@ -521,6 +525,7 @@ final class ShelfService: ObservableObject {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
         mouseMonitor = nil
         shakeSamples.removeAll()
+        dragGesture = .idle
         dragSourceBundleIdentifier = nil
         dockedWatchdog?.invalidate()
         dockedWatchdog = nil
@@ -565,6 +570,20 @@ final class ShelfService: ObservableObject {
         }
     }
 
+    /// Opens the shelf at the cursor when Shift goes down during a content
+    /// drag, the same summon as the shake without the gesture. Mouse events
+    /// carry the modifier state, so this needs no keyboard monitoring; with
+    /// the pointer perfectly still it waits for the next drag event.
+    private func handleShiftDrag(_ event: NSEvent) {
+        let opens = dragGesture.shouldOpenWithShift(shiftDown: event.modifierFlags.contains(.shift)) {
+            isContentDragActive() && automaticOpenAllowed
+        }
+        guard opens else { return }
+        lastSummon = event.timestamp
+        shakeSamples.removeAll()
+        DispatchQueue.main.async { [weak self] in self?.summon() }
+    }
+
     private func isContentDragActive() -> Bool {
         let pasteboard = NSPasteboard(name: .drag)
         return ShelfInteractionSupport.isContentDrag(
@@ -579,7 +598,7 @@ final class ShelfService: ObservableObject {
     /// reaches the global monitor, or the first dragged event when the window
     /// server consumed the down (window moves on macOS 27).
     private func beginDragGesture(with event: NSEvent) {
-        sawGestureStart = true
+        dragGesture = .tracking
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragBeganInDock = eventBelongsToDock(event)
         dragSourceBundleIdentifier = sourceBundleIdentifier(for: event)
@@ -590,7 +609,7 @@ final class ShelfService: ObservableObject {
     /// mistake it for fresh content.
     private func closeDragGesture() {
         if !isInternalDragActive { NotchService.shared.fileDragChanged(false) }
-        sawGestureStart = false
+        dragGesture = .idle
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragRestingChangeCount = dragBaselineChangeCount
     }
@@ -774,7 +793,7 @@ final class ShelfService: ObservableObject {
             repeats: true
         ) { [weak self] _ in
             guard let self else { return }
-            guard self.dockedDragActive || self.sawGestureStart else {
+            guard self.dockedDragActive || self.dragGesture != .idle else {
                 self.dockedWatchdog?.invalidate()
                 self.dockedWatchdog = nil
                 return
