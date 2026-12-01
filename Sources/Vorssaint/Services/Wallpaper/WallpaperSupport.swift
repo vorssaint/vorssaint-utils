@@ -60,6 +60,20 @@ enum WallpaperSupport {
         var id: String { rawValue }
     }
 
+    /// The appearance a paired wallpaper belongs to.
+    enum AppearanceSlot: String, CaseIterable, Identifiable {
+        case light
+        case dark
+
+        var id: String { rawValue }
+
+        var isDark: Bool { self == .dark }
+
+        static func current(isDark: Bool) -> AppearanceSlot {
+            isDark ? .dark : .light
+        }
+    }
+
     struct Entry: Equatable, Identifiable {
         let id: String
         let imageURL: URL
@@ -260,6 +274,21 @@ enum WallpaperSupport {
             return [pointerScreenID]
         }
         return screenIDs.first.map { [$0] } ?? []
+    }
+
+    /// The wallpaper path a paired setup wants for the current appearance.
+    /// A missing slot means "leave the desktop alone", so an appearance with
+    /// no picture of its own never falls back to the other one.
+    static func pairedPath(light: String?, dark: String?, isDark: Bool) -> String? {
+        let path = isDark ? dark : light
+        guard let path, !path.isEmpty else { return nil }
+        return path
+    }
+
+    /// Whether picking a slot's picture should repaint now: only when that
+    /// slot is the appearance currently on screen.
+    static func shouldApply(_ slot: AppearanceSlot, onCurrentAppearance isDark: Bool) -> Bool {
+        slot.isDark == isDark
     }
 
     static let systemWallpaperSettingsURL = URL(

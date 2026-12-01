@@ -137,6 +137,20 @@ enum WallpaperContract {
         suite.expect(WallpaperSupport.systemWallpaperSettingsURL != nil,
                      "System Settings wallpaper deep-link is present")
 
+        suite.expect(WallpaperSupport.pairedPath(light: "/light.png",
+                                                 dark: "/dark.png",
+                                                 isDark: false) == "/light.png"
+                        && WallpaperSupport.pairedPath(light: "/light.png",
+                                                       dark: "/dark.png",
+                                                       isDark: true) == "/dark.png",
+                     "a paired setup picks the wallpaper of the current appearance")
+        suite.expect(WallpaperSupport.pairedPath(light: "/light.png", dark: nil, isDark: true) == nil,
+                     "an appearance with no picture never borrows the other one")
+        suite.expect(WallpaperSupport.shouldApply(.light, onCurrentAppearance: false)
+                        && WallpaperSupport.shouldApply(.dark, onCurrentAppearance: true)
+                        && !WallpaperSupport.shouldApply(.dark, onCurrentAppearance: false),
+                     "a picked picture repaints only when its appearance is on screen")
+
         let numbers = Array(1...50)
         suite.expect(WallpaperSupport.pageCount(itemCount: 0) == 0,
                      "an empty gallery has no pages")

@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Wallpaper can keep one picture for light mode and another for dark mode. The desktop follows the system appearance, and a global shortcut switches between light and dark from anywhere.
+
 ## [3.4.5] - 2026-11-25
 
 ### Summary
