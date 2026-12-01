@@ -122,7 +122,10 @@ struct NotchAgentsView: View {
                                      display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
                                      account: account(tile, now: now),
                                      accountName: provider == .claude ? claudeAccountName : tile.quotaGroup,
-                                     quotaGroup: tile.quotaGroup)
+                                     quotaGroup: tile.quotaGroup,
+                                     quotaChecking: provider == .antigravity && usage.antigravityChecking,
+                                     quotaFailure: provider == .antigravity
+                                        ? usage.antigravityFailure.map(text.antigravity) : nil)
             }
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: historyProviders, period: shown, text: text)
@@ -262,6 +265,9 @@ private struct NotchAgentLimitsCard: View {
     var account: NotchAgentAccount? = nil
     var accountName: String? = nil
     var quotaGroup: String? = nil
+    /// The Antigravity CLI's check, the only source of its quotas.
+    var quotaChecking = false
+    var quotaFailure: String? = nil
     @Environment(\.locale) private var locale
 
     private var limits: AgentLimits? {
@@ -328,6 +334,18 @@ private struct NotchAgentLimitsCard: View {
                             .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
                             .lineLimit(1)
                     }
+                } else if provider == .antigravity {
+                    // Only its CLI reports quotas, so a card with none says why.
+                    let notes = NotchAgentSupport.accountNotes(
+                        hasWindows: !windows.isEmpty, checking: quotaChecking, failure: quotaFailure,
+                        hint: text.waitingForLimits, loading: text.loading, updated: nil)
+                    if let placeholder = notes.placeholder {
+                        Text(placeholder).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    if !windows.isEmpty { meters(windows) }
+                    if let note = notes.caption {
+                        Text(note).font(.system(size: 8.5)).foregroundStyle(Color.orange).lineLimit(1)
+                    } else if windows.count == 1 { caption }
                 } else if windows.isEmpty {
                     estimate
                 } else {

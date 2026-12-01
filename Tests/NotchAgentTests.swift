@@ -30,6 +30,26 @@ enum NotchAgentTests {
                         .map(\.card) == [.limits], "a quota-only provider waits for limits without reporting activity")
         suite.expect(AntigravityQuota.parse(Data("{}".utf8)) == nil,
                      "an unavailable quota produces no reading")
+        let signedOut = "Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/"
+        let rejected = "flags provided but not defined: -output-format\nUsage of agy:"
+        let unknown = #"{"status":"SUCCESS","command":{"name":"usage","data":{"tiers":[]}}}"#
+        let interrupted = #"{"status":"ERROR","error":"interrupted"}"#
+        suite.expect(AntigravityQuota.failure(in: Data(signedOut.utf8)) == .needsSignIn
+                        && AntigravityQuota.failure(in: Data(rejected.utf8)) == .outdated
+                        && AntigravityQuota.failure(in: Data(unknown.utf8)) == .outdated
+                        && AntigravityQuota.failure(in: Data(interrupted.utf8)) == .unreachable
+                        && AntigravityQuota.failure(in: Data()) == .unreachable,
+                     "a failed quota check tells a signed-out or unsupported CLI from a passing failure")
+        let later = AntigravityQuota.parse(Data(json.utf8), now: Date(timeIntervalSince1970: 60))
+        suite.expect(AntigravityQuota.checkpoint(nil) == 0
+                        && AntigravityQuota.checkpoint(reading) != 0
+                        && AntigravityQuota.checkpoint(reading) == AntigravityQuota.checkpoint(reading)
+                        && AntigravityQuota.checkpoint(later) != AntigravityQuota.checkpoint(reading),
+                     "each new quota reading moves the archive checkpoint without any log activity")
+        let failures: [AntigravityQuota.Failure] = [.missing, .needsSignIn, .outdated, .unreachable]
+        suite.expect(AppLanguage.allCases.allSatisfy { language in
+            Set(failures.map { FeatureStrings.notchAgents(language).antigravity($0) }).count == failures.count
+        }, "every language names each Antigravity quota failure")
     }
 
     static func run(_ suite: TestSuite) {
