@@ -5,6 +5,7 @@ import AppKit
 import Carbon.HIToolbox
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The command bar: one floating field, summoned by a global shortcut, that
 /// finds and runs everything the app can do. The panel never activates, so
@@ -2190,6 +2191,32 @@ final class CommandBarService: ObservableObject {
                 self?.revealInFinder(entry)
             })
         }
+        // Return runs the requested script types itself, so a runnable file
+        // keeps an explicit Run action of its own, and a script keeps the
+        // inspection Return moved away from (issue #576): an editor the bar
+        // picks, not the app that would run the file.
+        if let revealPath = entry.revealPath,
+           CommandBarFileSearchSupport.isExecutableFile(atPath: revealPath) {
+            actions.append(RowAction(id: "runFile",
+                                     title: bar.actionRun,
+                                     symbolName: "play") { [weak self] in
+                self?.hide()
+                CommandBarCatalog.runFile(at: revealPath)
+            })
+        }
+        if let revealPath = entry.revealPath,
+           CommandBarFileSearchSupport.isScriptFile(atPath: revealPath) {
+            actions.append(RowAction(id: "openWithEditor",
+                                     title: bar.actionOpenWithEditor,
+                                     symbolName: "doc.text") { [weak self] in
+                self?.hide()
+                guard FileManager.default.fileExists(atPath: revealPath) else {
+                    QuickToolHUD.show(icon: "doc.questionmark", message: entry.title)
+                    return
+                }
+                Self.openInEditor(revealPath)
+            })
+        }
         if let process = killProcessEntry(for: entry), !process.isProtected {
             let killStrings = FeatureStrings.killProcess(L10n.shared.language)
             actions.append(RowAction(id: "forceKillProcess",
@@ -2304,6 +2331,25 @@ final class CommandBarService: ObservableObject {
         }
         hide()
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    /// Opens a file for inspection rather than for its default action (issue
+    /// #576). The application is named instead of left to Launch Services,
+    /// because a `.command`'s default application is the terminal that runs
+    /// it; the bar asks for the Mac's plain text editor instead.
+    private static func openInEditor(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        guard let editor = CommandBarFileSearchSupport.editorApplication(
+            textHandler: NSWorkspace.shared.urlForApplication(toOpen: UTType.plainText),
+            fileHandler: NSWorkspace.shared.urlForApplication(toOpen: url),
+            systemEditor: NSWorkspace.shared.urlForApplication(
+                withBundleIdentifier: "com.apple.TextEdit"))
+        else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.open([url], withApplicationAt: editor,
+                                configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func installedApp(for entry: CommandBarEntry) -> InstalledApps.InstalledApp? {
