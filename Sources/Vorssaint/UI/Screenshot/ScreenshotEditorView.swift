@@ -446,7 +446,7 @@ struct ScreenshotEditorView: View {
             .onChanged { value in
                 let point = imagePoint(from: value.location, zoom: zoom)
                 // A press on the capture gives the canvas the keyboard.
-                if !model.inspector.keyboardOnCanvas { model.inspector.keyboardOnCanvas = true }
+                model.inspector.canvasPressed()
                 // A live measurement waits for its click; the tool never
                 // sees that drag.
                 if !dragInFlight, !inspectionDrag, model.inspector.liveMode != nil {

@@ -1644,6 +1644,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             if let self, let window = self.window, event.windowNumber == window.windowNumber {
                 self.model.notePointerActivity()
+                // Wherever the press lands may take the focus from the canvas.
+                if event.type == .leftMouseDown { self.model.inspector.pressBegan() }
             }
             return event
         }
