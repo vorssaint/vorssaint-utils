@@ -65,14 +65,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.setActivationPolicy(.accessory)
         #if VORSSAINT_DEVELOPMENT
         if CommandLine.arguments.contains("--demo-agent-cards") {
+            // The argument domain is in memory only, so demo settings never
+            // replace the developer app's saved preferences.
             let defaults = UserDefaults.standard
-            defaults.set(true, forKey: DefaultsKey.notchEnabled)
-            defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
-            defaults.set(true, forKey: DefaultsKey.notchAgentsClaude)
-            defaults.set(true, forKey: DefaultsKey.notchAgentsCodex)
-            defaults.set(true, forKey: DefaultsKey.notchAgentsOpenCode)
-            defaults.set(true, forKey: DefaultsKey.notchAgentsCopilot)
-            defaults.set("", forKey: DefaultsKey.notchAgentsHiddenCards)
+            var overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            for key in [DefaultsKey.notchEnabled, DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude,
+                        DefaultsKey.notchAgentsCodex, DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot] {
+                overrides[key] = true
+            }
+            overrides[DefaultsKey.notchAgentsHiddenCards] = ""
+            defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
             AgentUsageService.shared.syncWithPreferences()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 NotchService.shared.open(.agents, pinned: true)
