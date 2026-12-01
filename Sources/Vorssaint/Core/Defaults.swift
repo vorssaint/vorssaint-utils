@@ -923,6 +923,8 @@ enum DefaultsKey {
     static let notchWatchEnabled = "notchWatchEnabled"
     static let notchWatchSound = "notchWatchSound"
     static let notchWatchCondition = "notchWatchCondition"
+    static let notchRemindersEnabled = "notchRemindersEnabled"
+    static let notchRemindersLists = "notchRemindersLists"
     static let notchCalendarEnabled = "notchCalendarEnabled"
     static let notchCalendarCountdown = "notchCalendarCountdown"
     static let notchCalendarCountdownLead = "notchCalendarCountdownLead" // minutes before a start, chosen events included
@@ -1538,6 +1540,8 @@ enum Defaults {
         DefaultsKey.notchPomodoroTotalSessions: 4,
         DefaultsKey.notchCameraEnabled: true,
         DefaultsKey.notchAccessoriesEnabled: true,
+        DefaultsKey.notchRemindersEnabled: false,
+        DefaultsKey.notchRemindersLists: Data(),
         DefaultsKey.notchCalendarEnabled: true,
         DefaultsKey.notchCalendarCountdown: false,
         DefaultsKey.notchCalendarCountdownLead: NotchCalendarSupport.defaultCountdownLeadMinutes,

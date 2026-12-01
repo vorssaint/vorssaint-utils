@@ -76,7 +76,7 @@ struct NotchEditorStrings {
     func showPage(_ title: String) -> String { String(format: showPageFormat, title) }
 
     /// One line on what a section of the island shows.
-    func summary(_ module: NotchModule) -> String {
+    func summary(_ module: NotchModule, language: AppLanguage) -> String {
         switch module {
         case .controls: return controlsSummary
         case .mixer: return mixerSummary
@@ -87,6 +87,7 @@ struct NotchEditorStrings {
         case .system: return systemSummary
         case .tools: return toolsSummary
         case .calendar: return calendarSummary
+        case .reminders: return FeatureStrings.notchReminders(language).description
         case .notifications: return notificationsSummary
         case .timer: return timerSummary
         case .camera: return cameraSummary

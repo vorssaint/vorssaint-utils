@@ -160,6 +160,7 @@ enum ReleaseChangeAliases {
             "downloads folder", "downloads page", "completed download", "completed downloads"]
         case .notchAgents: return ["ai agents", "ai agent", "claude code", "claude code timer", "codex", "ai usage",
             "opencode", "github copilot", .island("agent"), .island("agents")]
+        case .notchReminders: return [.island("reminders"), "apple reminders"]
         case .notchWatch: return [.exact("Watch")]
         case .notchMascot: return ["companion"]
         case .monitorCPU: return ["cpu temperature", "cpu load", "cpu readings", "per core", "per-core",

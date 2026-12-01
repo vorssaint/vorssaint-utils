@@ -151,6 +151,7 @@ struct NotchSectionsView: View {
         switch module {
         case .music: return .pink
         case .calendar: return .red
+        case .reminders: return .blue
         case .timer: return .orange
         default: return .white.opacity(0.85)
         }
