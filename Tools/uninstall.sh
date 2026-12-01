@@ -185,6 +185,7 @@ echo "▸ Removing app, preferences, saved state and stored data (clipboard hist
 rm -rf "$APP" "$LEGACY_APP"
 defaults delete "$BUNDLE" >/dev/null 2>&1 || true
 rm -f "$HOME/Library/Preferences/$BUNDLE.plist"
+rm -f "$HOME/Library/.$BUNDLE.session-lock" "$HOME/Library/.$BUNDLE.factory-reset"
 rm -rf "$HOME/Library/Saved Application State/$BUNDLE.savedState"
 # Clipboard history, shelf files, captures and the share delete tokens live
 # here; the in-app uninstall takes them, so this path must not keep them.

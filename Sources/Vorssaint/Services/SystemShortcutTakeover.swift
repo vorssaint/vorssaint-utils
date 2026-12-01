@@ -20,6 +20,7 @@ enum SystemShortcutTakeover {
     private static var takeOverKeys: Set<String> = Set(
         UserDefaults.standard.stringArray(forKey: DefaultsKey.systemShortcutTakeOverKeys) ?? [])
     private static var wakeObserver: NSObjectProtocol?
+    private static var preparingForRemoval = false
 
     /// Raw-id callers (the switcher) say what they want under their own name.
     static func setWanted(_ ids: Set<Int32>, for source: String) {
@@ -112,11 +113,30 @@ enum SystemShortcutTakeover {
         applyLocked(desired: [])
     }
 
+    /// Hold native hotkeys enabled during reset, even if a wake or preference
+    /// change arrives while the app waits for a system prompt.
+    static func restoreForRemoval() -> Bool {
+        lock.withLock {
+            preparingForRemoval = true
+            applyLocked(desired: [])
+            return suppressed.isEmpty
+        }
+    }
+
+    static func cancelRemoval() {
+        lock.withLock {
+            guard preparingForRemoval else { return }
+            preparingForRemoval = false
+            applyLocked(desired: SystemShortcutTakeoverSupport.union(of: wanted))
+        }
+    }
+
     /// The transition itself. Callers hold `lock`, so the decision about what
     /// every source wants and the writes that follow are one critical section.
     private static func applyLocked(desired: Set<Int32>) {
         guard let setEnabled = SymbolicHotKeys.setEnabled,
               let isEnabled = SymbolicHotKeys.isEnabled else { return }
+        let desired = preparingForRemoval ? [] : desired
         let candidates = desired.union(suppressed)
         let currentlyEnabled = candidates.filter { isEnabled($0) }
         let transition = SystemShortcutTakeoverSupport.transition(
