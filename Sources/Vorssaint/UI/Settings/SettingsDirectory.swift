@@ -411,6 +411,7 @@ enum SettingsDirectory {
                                          [FeatureStrings.mouseButtons(language).pageTitle,
                                           FeatureStrings.mouseButtons(language).sideWheelLeftName,
                                           FeatureStrings.mouseButtons(language).sideWheelRightName,
+                                          FeatureStrings.mouseButtons(language).gestureButtonName,
                                           FeatureStrings.mouseExceptions(language).listTitle,
                                           FeatureStrings.mouseButtons(language).enableLabel,
                                           FeatureStrings.mouseButtons(language).spacesEnableLabel]),
