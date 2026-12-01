@@ -2439,8 +2439,11 @@ def main():
                                    "    private func copySharedLink()", "    private func scheduleAutoDismiss(",
                                    "    private func copyText()"])
           + "}\nfinal class Editor: EditorState {\n"
-          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift",
-                        "    func share(duration:")
+          + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift", prefix)
+                    for prefix in ["    func share(duration:", "    func upload(completion:"])
+          + "}\nfinal class DirectUploader: DirectUploadState {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
+                        "    private func uploadDirect(").replace("private func", "func", 1)
           + "}\n@MainActor final class CreationGate: CreationState {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotShareService.swift",
                         "    func createLink(pngData:")

@@ -13,8 +13,11 @@ enum ScreenshotShareCompletionTests {
         var uploading = false
         var sharedRecord: ScreenshotShareRecord?
         var exported = false
+        var savedSnapshots: [Int] = []
         func exportImage() -> Export? { Export() }
+        func exportSnapshot() -> Int { 7 }
         func markExported() { exported = true }
+        func markExported(_ snapshot: Int) { savedSnapshots.append(snapshot) }
     }
 
     struct Export {
@@ -28,6 +31,7 @@ enum ScreenshotShareCompletionTests {
             gate?.wait()
             return Data([1])
         }
+        static func compactPNGData(from image: Int, scale: Double) -> Data? { Data([1]) }
     }
 
     final class RenderingGate: @unchecked Sendable {
@@ -77,6 +81,35 @@ enum ScreenshotShareCompletionTests {
         let model = Model()
         let strings = ScreenshotFeatureStrings.enUS
         var window: Int? = 1
+        var uploadTask: Task<Void, Never>?
+    }
+
+    /// Hands each upload to the test, which answers it when it chooses, and
+    /// records what would have reached the clipboard or the screen.
+    final class CaptureUploadService {
+        static let shared = CaptureUploadService()
+        enum Failure: Error, Equatable {
+            case invalidArtifact, invalidDestination, unavailable, rejected(Int)
+        }
+        struct Outcome {
+            let stored: Bool
+        }
+        let destination = "https://example.com/upload"
+        var reply: CheckedContinuation<Outcome, Error>?
+        var announced: [Bool] = []
+        var failures: [Failure] = []
+        @MainActor func upload(pngData: Data, to destination: String) async throws -> Outcome {
+            try await withCheckedThrowingContinuation { reply = $0 }
+        }
+        func announce(_ outcome: Outcome) { announced.append(outcome.stored) }
+        func announce(failure: Failure) { failures.append(failure) }
+    }
+
+    /// Hosts the preview's upload. The downscale preference is read from
+    /// the stub, not from the person's own defaults.
+    class DirectUploadState {
+        typealias UserDefaults = SharingDefaults
+        static func flatten(_ capture: Int, downscaleTo1x: Bool) -> Export? { Export() }
     }
 
     enum ScreenshotShareError: Error {
@@ -253,6 +286,7 @@ enum ScreenshotShareCompletionTests {
         var finished = false
         Task { @MainActor in
             await checks(suite)
+            await uploadChecks(suite)
             finished = true
         }
         let deadline = Date().addingTimeInterval(10)
@@ -683,5 +717,91 @@ enum ScreenshotShareCompletionTests {
         finishCopy?.resume()
         while recognitions == 1 && Date() < copyDeadline { await Task.yield() }
         suite.expect(recognitions == 2, "Copy text starts once the after-capture copy is in")
+    }
+
+    /// Discard and Trash cancel an upload's task, and can do so after the
+    /// server has answered but before the task resumes. Answering the fake
+    /// request and cancelling in the same main-actor turn is that moment.
+    @MainActor static func uploadChecks(_ suite: TestSuite) async {
+        let service = CaptureUploadService.shared
+        func pendingReply() async -> CheckedContinuation<CaptureUploadService.Outcome, Error>? {
+            let deadline = Date().addingTimeInterval(2)
+            while service.reply == nil && Date() < deadline { await Task.yield() }
+            let reply = service.reply
+            service.reply = nil
+            return reply
+        }
+
+        for scenario in ["stored", "accepted", "discarded", "refused, then discarded", "discarded on its way"] {
+            service.announced = []
+            service.failures = []
+            let editor = Editor()
+            var finished = 0
+            editor.upload { finished += 1 }
+            guard let reply = await pendingReply() else {
+                suite.expect(false, "editor starts its controlled upload: \(scenario)")
+                continue
+            }
+            switch scenario {
+            case "stored":
+                reply.resume(returning: .init(stored: true))
+            case "accepted":
+                reply.resume(returning: .init(stored: false))
+            case "discarded":
+                reply.resume(returning: .init(stored: true))
+                editor.uploadTask?.cancel()
+            case "refused, then discarded":
+                reply.resume(throwing: CaptureUploadService.Failure.rejected(500))
+                editor.uploadTask?.cancel()
+            default:
+                editor.uploadTask?.cancel()
+                reply.resume(throwing: CancellationError())
+            }
+            let deadline = Date().addingTimeInterval(2)
+            while finished == 0 && Date() < deadline { await Task.yield() }
+            suite.expect(finished == 1 && editor.uploadTask == nil,
+                         "editor upload always ends its button state and task: \(scenario)")
+            switch scenario {
+            case "stored":
+                suite.expect(editor.model.savedSnapshots == [7] && service.announced == [true]
+                             && service.failures.isEmpty,
+                             "a stored upload marks what was sent as saved and announces it")
+            case "accepted":
+                suite.expect(editor.model.savedSnapshots.isEmpty && service.announced == [false]
+                             && service.failures.isEmpty,
+                             "after 202 the edits still count as unsaved, and the upload is still announced")
+            default:
+                suite.expect(editor.model.savedSnapshots.isEmpty && service.announced.isEmpty
+                             && service.failures.isEmpty,
+                             "a discarded editor upload is not marked saved and announces nothing: \(scenario)")
+            }
+        }
+
+        for scenario in ["kept", "trashed", "refused, then trashed"] {
+            service.announced = []
+            service.failures = []
+            var finished = 0
+            let task = DirectUploader().uploadDirect(1) { finished += 1 }
+            guard let reply = await pendingReply() else {
+                suite.expect(false, "preview starts its controlled upload: \(scenario)")
+                continue
+            }
+            if scenario == "refused, then trashed" {
+                reply.resume(throwing: CaptureUploadService.Failure.rejected(500))
+            } else {
+                reply.resume(returning: .init(stored: true))
+            }
+            if scenario != "kept" { task.cancel() }
+            let deadline = Date().addingTimeInterval(2)
+            while finished == 0 && Date() < deadline { await Task.yield() }
+            suite.expect(finished == 1, "preview upload always reports back to the preview: \(scenario)")
+            if scenario == "kept" {
+                suite.expect(service.announced == [true] && service.failures.isEmpty,
+                             "a preview upload that is not trashed still announces its link")
+            } else {
+                suite.expect(service.announced.isEmpty && service.failures.isEmpty,
+                             "a trashed preview upload announces nothing: \(scenario)")
+            }
+        }
     }
 }

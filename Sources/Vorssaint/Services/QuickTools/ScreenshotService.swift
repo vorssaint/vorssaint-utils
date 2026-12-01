@@ -914,27 +914,33 @@ final class ScreenshotService: ObservableObject {
         let destination = CaptureUploadService.shared.destination
         let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
         return Task { @MainActor in
+            defer { completion() }
             let data = await Task.detached(priority: .userInitiated) {
                 guard let export = Self.flatten(capture, downscaleTo1x: downscale) else {
                     return nil as Data?
                 }
                 return ScreenshotRenderer.compactPNGData(from: export.image, scale: export.scale)
             }.value
+            // Trash cancels this task, and may do so after the render or the
+            // transfer has finished but before the task resumes. So the task
+            // checks before acting on either: a trashed capture leaves no link
+            // and no message behind.
+            guard !Task.isCancelled else { return }
             guard let data else {
                 CaptureUploadService.shared.announce(failure: .invalidArtifact)
-                completion()
                 return
             }
             do {
-                CaptureUploadService.shared.announce(
-                    try await CaptureUploadService.shared.upload(pngData: data, to: destination))
-            } catch is CancellationError {
+                let outcome = try await CaptureUploadService.shared.upload(pngData: data,
+                                                                           to: destination)
+                guard !Task.isCancelled else { return }
+                CaptureUploadService.shared.announce(outcome)
+            } catch where error is CancellationError || Task.isCancelled {
             } catch let failure as CaptureUploadService.Failure {
                 CaptureUploadService.shared.announce(failure: failure)
             } catch {
                 CaptureUploadService.shared.announce(failure: .unavailable)
             }
-            completion()
         }
     }
 

@@ -1761,6 +1761,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             let data = await Task.detached(priority: .userInitiated) {
                 ScreenshotRenderer.compactPNGData(from: export.image, scale: export.scale)
             }.value
+            // Discarding cancels this task, and may do so after the render or
+            // the transfer has finished but before the task resumes. So the
+            // task checks before acting on either: what was discarded is not
+            // marked saved, and no link or message follows it.
+            guard !Task.isCancelled else { return }
             guard let data else {
                 CaptureUploadService.shared.announce(failure: .invalidArtifact)
                 return
@@ -1768,10 +1773,11 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             do {
                 let outcome = try await CaptureUploadService.shared.upload(pngData: data,
                                                                            to: destination)
+                guard !Task.isCancelled else { return }
                 // A 202 only promises to keep it, so closing still asks first.
                 if outcome.stored { self?.model.markExported(snapshot) }
                 CaptureUploadService.shared.announce(outcome)
-            } catch is CancellationError {
+            } catch where error is CancellationError || Task.isCancelled {
             } catch let failure as CaptureUploadService.Failure {
                 CaptureUploadService.shared.announce(failure: failure)
             } catch {

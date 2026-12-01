@@ -1510,9 +1510,13 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             self.exportProgress = 1
             let outcome: UploadOutcome
             do {
-                outcome = .uploaded(
-                    try await CaptureUploadService.shared.upload(recordingAt: artifact.fileURL,
-                                                                to: destination))
+                let uploaded = try await CaptureUploadService.shared.upload(
+                    recordingAt: artifact.fileURL,
+                    to: destination)
+                // The transfer can finish just before a cancel or a discard
+                // reaches it. That upload no longer counts as saved, and its
+                // link stays off the clipboard.
+                outcome = Task.isCancelled ? .cancelled : .uploaded(uploaded)
             } catch let failure as CaptureUploadService.Failure {
                 outcome = Task.isCancelled ? .cancelled : .failed(failure)
             } catch {
