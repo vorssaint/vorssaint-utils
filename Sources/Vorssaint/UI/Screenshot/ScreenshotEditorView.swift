@@ -25,6 +25,8 @@ struct ScreenshotEditorView: View {
     @State private var footerHeight = ScreenshotSupport.editorWrappedFooterHeight
     @State private var toolOptionsShown = false
     @State private var sharing = false
+    /// A drag that marks a live measurement, not one a tool draws.
+    @State private var inspectionDrag = false
     @State private var sharedRecord: ScreenshotShareRecord?
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
@@ -37,6 +39,10 @@ struct ScreenshotEditorView: View {
 
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(l10n.language)
+    }
+
+    private var inspectorStrings: ScreenshotInspectorStrings {
+        FeatureStrings.screenshotInspector(l10n.language)
     }
 
     private var recentCapturesTitle: String {
@@ -142,6 +148,12 @@ struct ScreenshotEditorView: View {
             }
             .scrollIndicators(.never)
             .frame(width: available.width, height: available.height, alignment: .topLeading)
+            .overlay(alignment: .top) {
+                ScreenshotMeasureHint(inspector: model.inspector, rulerActive: model.tool == .ruler,
+                                      strings: inspectorStrings)
+                    .padding(.top, 8)
+                    .padding(.horizontal, 12)
+            }
             // Trackpad pinch, anchored at the zoom the gesture started from.
             .simultaneousGesture(
                 MagnificationGesture()
@@ -252,10 +264,20 @@ struct ScreenshotEditorView: View {
         .onContinuousHover { phase in
             switch phase {
             case .active(let location):
-                updateHoverCursor(at: imagePoint(from: location, zoom: zoom))
+                let point = imagePoint(from: location, zoom: zoom)
+                let onImage = CGRect(origin: .zero, size: model.imageSize).contains(point)
+                model.inspector.pointer = onImage ? point : nil
+                updateHoverCursor(at: point)
             case .ended:
+                model.inspector.pointer = nil
                 NSCursor.arrow.set()
             }
+        }
+        .overlay(alignment: .topLeading) {
+            ScreenshotLiveMeasureOverlay(inspector: model.inspector, color: model.color,
+                                         stroke: model.stroke, zoom: zoom,
+                                         padding: model.backdropPaddingPixels, scale: model.scale)
+                .frame(width: canvasSize.width, height: canvasSize.height)
         }
         .overlay(alignment: .topLeading) {
             textEditorOverlay(zoom: zoom)
@@ -422,6 +444,16 @@ struct ScreenshotEditorView: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 let point = imagePoint(from: value.location, zoom: zoom)
+                // A live measurement waits for its click; the tool never
+                // sees that drag.
+                if !dragInFlight, !inspectionDrag, model.inspector.liveMode != nil {
+                    inspectionDrag = true
+                    drag.begin(at: value.startLocation)
+                }
+                if inspectionDrag {
+                    drag.update(to: value.location)
+                    return
+                }
                 if !dragInFlight {
                     if model.tool == .expandCanvas { expansionDragZoom = zoom }
                     dragInFlight = true
@@ -438,6 +470,15 @@ struct ScreenshotEditorView: View {
                 drag.update(to: value.location)
             }
             .onEnded { value in
+                if inspectionDrag {
+                    inspectionDrag = false
+                    drag.update(to: value.location)
+                    if drag.isTap(for: .select) {
+                        commitEditingTextIfNeeded()
+                        model.imprintLiveMeasurement()
+                    }
+                    return
+                }
                 defer { expansionDragZoom = nil }
                 dragInFlight = false
                 dragCanvasArea = nil
@@ -464,6 +505,10 @@ struct ScreenshotEditorView: View {
     }
 
     private func updateHoverCursor(at point: CGPoint) {
+        if model.inspector.liveMode != nil {
+            NSCursor.crosshair.set()
+            return
+        }
         // The same rule a press follows: a spotlight region offers only its
         // handles and edge while its tool is active, and expanding the canvas
         // never moves a mark.
@@ -990,7 +1035,7 @@ struct ScreenshotEditorView: View {
 
     private var showsColorControls: Bool {
         switch model.tool {
-        case .arrow, .line, .rect, .ellipse, .freehand, .highlight, .text, .counter, .redact:
+        case .arrow, .line, .rect, .ellipse, .freehand, .highlight, .text, .counter, .redact, .ruler:
             return true
         case .select:
             guard let selectedID = model.selectedID,
@@ -1000,7 +1045,7 @@ struct ScreenshotEditorView: View {
                 && selected.tool != .image
                 && selected.tool != .pixelate
                 && selected.tool != .spotlight
-        case .sticker, .pixelate, .crop, .spotlight, .image, .expandCanvas:
+        case .sticker, .pixelate, .crop, .spotlight, .image, .expandCanvas, .guide:
             return false
         }
     }
@@ -1179,6 +1224,11 @@ struct ScreenshotEditorView: View {
             }
             if showsSpotlightControls {
                 spotlightDimControl
+                Divider().frame(height: 16)
+            }
+            if model.tool == .ruler {
+                ScreenshotMeasureUnitControl(inspector: model.inspector,
+                                             label: inspectorStrings.measureUnitLabel)
                 Divider().frame(height: 16)
             }
             if showsColorControls {
@@ -1846,6 +1896,7 @@ extension ScreenshotSupport.Tool {
         case .spotlight: return "viewfinder"
         case .image: return "photo"
         case .expandCanvas: return "arrow.up.left.and.arrow.down.right"
+        case .ruler, .guide: return "ruler"
         }
     }
 
@@ -1867,6 +1918,7 @@ extension ScreenshotSupport.Tool {
         case .spotlight: return strings.toolSpotlight
         case .image: return strings.pastedImage
         case .expandCanvas: return strings.toolExpandCanvas
+        case .ruler, .guide: return FeatureStrings.screenshotInspector(L10n.shared.language).toolRuler
         }
     }
 }
