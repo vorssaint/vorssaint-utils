@@ -299,6 +299,8 @@ enum EmojiGridContract {
                          "Up jumps a whole row, column-true")
             suite.expect(CommandBarEmojiTileSize.gridTarget(from: 7, dx: 0, dy: 1, columns: columns, count: count) == 12,
                          "Down into a short last row lands on its own column")
+            suite.expect(CommandBarEmojiTileSize.gridTarget(from: 9, dx: 0, dy: 1, columns: columns, count: count) == 9,
+                         "Down stays in place when the short last row has no tile in this column")
             suite.expect(CommandBarEmojiTileSize.gridTarget(from: 11, dx: 0, dy: 1, columns: columns, count: count) == 12,
                          "Down from the last row's middle stops at its last tile, column-true")
             suite.expect(CommandBarEmojiTileSize.gridTarget(from: 2, dx: 0, dy: -1, columns: columns, count: count) == 0,
@@ -513,6 +515,16 @@ enum EmojiGridContract {
             // The source's own switch releases the key with the rows it would
             // insert: nothing is asking for a key that can only insert an emoji
             // the person switched off.
+            let key = GlobalShortcut.commandBarEmojiDefault
+            let isOn = { (name: String) in name == DefaultsKey.commandBarEmojiShortcutEnabled }
+            func conflict(disabledSources: String) -> GlobalShortcutRole? {
+                GlobalShortcutRole.conflict(for: key, excluding: nil, isOn: isOn,
+                                           isAvailable: { _ in true }, storedValue: { name in
+                    name == DefaultsKey.commandBarDisabledSources ? disabledSources : nil
+                })
+            }
+            suite.expect(conflict(disabledSources: "emoji") == nil && conflict(disabledSources: "") == .commandBarEmoji,
+                         "only an enabled emoji source reserves the grid shortcut in shared conflict checks")
             var state = CommandBarEmojiShortcutState()
             suite.expect(state.resolve(wanted: true, sourceEnabled: false,
                                        available: true, mayArm: true) == .off

@@ -1078,9 +1078,15 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
                             storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) })
         -> [GlobalShortcutRole] {
         allCases.filter { role in
-            role.isAvailable(using: isAvailable) && role.requiredEnableKeys.allSatisfy(isOn)
-                && role.assignedShortcut(storedValue: storedValue) != nil
+            role.isAvailable(using: isAvailable) && role.isActive(isOn: isOn, storedValue: storedValue)
         }
+    }
+
+    func isActive(isOn: (String) -> Bool = { UserDefaults.standard.bool(forKey: $0) },
+                  storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) }) -> Bool {
+        guard requiredEnableKeys.allSatisfy(isOn), assignedShortcut(storedValue: storedValue) != nil else { return false }
+        guard self == .commandBarEmoji else { return true }
+        return CommandBarPreferences.isEnabled(.emoji, disabledRaw: storedValue(DefaultsKey.commandBarDisabledSources) ?? "")
     }
 
     /// Every shortcut belonging to an installed feature, including choices

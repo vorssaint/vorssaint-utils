@@ -52,7 +52,7 @@ struct CommandBarSettings: View {
                     if SystemShortcutTakeoverSupport.emojiShortcutMayArm(
                         conflictsWithMacOS: SystemShortcutTakeover.conflictsWithMacOS(
                             shortcut, for: .commandBarEmoji),
-                        takenOver: SystemShortcutTakeover.isTakenOver(DefaultsKey.commandBarEmojiShortcut)) {
+                        takenOver: SystemShortcutTakeover.isTakenOver(DefaultsKey.commandBarEmojiShortcut, for: shortcut)) {
                         emojiShortcutEnabled = true
                     } else {
                         pendingEmojiTakeOver = shortcut
@@ -155,10 +155,13 @@ struct CommandBarSettings: View {
                         if let takeOver = pendingEmojiTakeOver {
                             SystemShortcutTakeOverOffer(shortcut: takeOver,
                                                         onAccept: {
-                                                            SystemShortcutTakeover.setTakeOver(
-                                                                DefaultsKey.commandBarEmojiShortcut, true)
-                                                            emojiShortcutEnabled = true
                                                             pendingEmojiTakeOver = nil
+                                                            guard takeOver == GlobalShortcut.saved(
+                                                                for: DefaultsKey.commandBarEmojiShortcut,
+                                                                fallback: .commandBarEmojiDefault) else { return }
+                                                            SystemShortcutTakeover.setTakeOver(
+                                                                DefaultsKey.commandBarEmojiShortcut, true, shortcut: takeOver)
+                                                            emojiShortcutEnabled = true
                                                         },
                                                         onDismiss: {
                                                             // Declining the offer is the

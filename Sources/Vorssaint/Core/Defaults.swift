@@ -667,6 +667,7 @@ enum DefaultsKey {
     static let commandBarEmojiTileSize = "commandBarEmojiTileSize" // small | medium | large tiles in the grid
     static let commandBarEmojiShortcutEnabled = "commandBarEmojiShortcutEnabled" // the emoji grid's own global key
     static let commandBarEmojiShortcut = "commandBarEmojiShortcut" // the combination the grid answers
+    static let commandBarEmojiApprovedShortcut = "commandBarEmojiApprovedShortcut"
     // The folders a file search looks in, one per line, written with a tilde
     // so an exported list still points somewhere on another Mac. Empty means
     // the bar looks for no files at all, which is the setting out of the box.
@@ -1921,6 +1922,7 @@ enum Defaults {
         DefaultsKey.commandBarEmojiTileSize: CommandBarEmojiTileSize.medium.rawValue,
         DefaultsKey.commandBarEmojiShortcutEnabled: false,
         DefaultsKey.commandBarEmojiShortcut: GlobalShortcut.commandBarEmojiDefault.storageValue,
+        DefaultsKey.commandBarEmojiApprovedShortcut: "",
         DefaultsKey.panelUtilityCommandBar: true,
         DefaultsKey.scratchpadRetention: ScratchpadRetention.never.rawValue,
         DefaultsKey.scratchpadCloseOnClickOutside: true,

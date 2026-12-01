@@ -275,7 +275,8 @@ enum CommandBarEmojiTileSize: String, CaseIterable, Identifiable {
             guard targetRow >= 0 else { return 0 }
             let targetLength = min(columns, count - targetRow * columns)
             guard targetLength > 0 else { return count - 1 }
-            return targetRow * columns + min(column, targetLength - 1)
+            guard column < targetLength else { return at }
+            return targetRow * columns + column
         }
         if dy == 0, dx != 0 {
             let nextColumn = column + dx

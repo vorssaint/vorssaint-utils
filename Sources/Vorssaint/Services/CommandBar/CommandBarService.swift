@@ -394,7 +394,7 @@ final class CommandBarService: ObservableObject {
             mayArm = SystemShortcutTakeoverSupport.emojiShortcutMayArm(
                 conflictsWithMacOS: SystemShortcutTakeover.conflictsWithMacOS(
                     shortcut, for: .commandBarEmoji),
-                takenOver: SystemShortcutTakeover.isTakenOver(DefaultsKey.commandBarEmojiShortcut))
+                takenOver: SystemShortcutTakeover.isTakenOver(DefaultsKey.commandBarEmojiShortcut, for: shortcut))
         }
         let resolution = emojiShortcutState.resolve(wanted: wanted, sourceEnabled: sourceEnabled,
                                                     available: available, mayArm: mayArm)
@@ -906,7 +906,7 @@ final class CommandBarService: ObservableObject {
         CommandBarRowShortcuts.takeOverDecision(
             shortcut, for: entry.stableKey, in: rowShortcuts,
             conflictsWithMacOS: SystemShortcutTakeover.conflictsWithMacOS(shortcut),
-            isTakenOver: SystemShortcutTakeover.isTakenOver)
+            isTakenOver: { SystemShortcutTakeover.isTakenOver($0) })
     }
 
     /// The one write path for a row binding: the ordinary save, the offer's
