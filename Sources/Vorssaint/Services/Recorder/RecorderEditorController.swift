@@ -1695,28 +1695,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     }
 
     private func copyDestination(fileExtension: String) -> URL? {
-        let manager = FileManager.default
-        guard let base = manager.urls(for: .cachesDirectory, in: .userDomainMask).first,
-              let bundleID = Bundle.main.bundleIdentifier
-        else { return nil }
-        let folder = base.appendingPathComponent(bundleID, isDirectory: true)
-            .appendingPathComponent("Copied Recordings", isDirectory: true)
-        guard (try? manager.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
-        else { return nil }
-        if let files = try? manager.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) {
-            let cutoff = Date().addingTimeInterval(-24 * 3600)
-            for file in files where (try? file.resourceValues(
-                forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantFuture < cutoff {
-                try? manager.removeItem(at: file)
-            }
-        }
-        let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix,
-                                              date: Date(), fileExtension: fileExtension)
-        let unique = ScreenshotSupport.uniqueFileName(name) { candidate in
-            manager.fileExists(atPath: folder.appendingPathComponent(candidate).path)
-        }
-        return folder.appendingPathComponent(unique)
+        ScreenRecorderService.copyDestination(strings: strings, fileExtension: fileExtension)
     }
 
     private func run(_ output: RecorderExporter.Output,

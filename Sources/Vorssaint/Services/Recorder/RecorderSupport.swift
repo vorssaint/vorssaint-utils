@@ -386,6 +386,21 @@ enum RecorderSupport {
         case video, gif
     }
 
+    /// What a finished recording does when the editor is off. Saving stays
+    /// the default; Copy keeps the Desktop clean for a quick paste.
+    enum DefaultAction: String, CaseIterable {
+        case save, copy, saveAndCopy
+
+        /// The persisted choice; an unknown raw value reads as `.save`.
+        static var current: DefaultAction {
+            DefaultAction(rawValue: UserDefaults.standard.string(
+                forKey: DefaultsKey.recorderDefaultAction) ?? "") ?? .save
+        }
+
+        var savesToFolder: Bool { self != .copy }
+        var copiesToClipboard: Bool { self != .save }
+    }
+
     /// Video presets set bitrate ceilings; Small also halves the dimensions.
     enum Quality: String, CaseIterable {
         case small, balanced, high
