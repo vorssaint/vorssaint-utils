@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 overrides[key] = true
             }
             overrides[DefaultsKey.notchAgentsHiddenCards] = ""
+            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
             defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
             AgentUsageService.shared.syncWithPreferences()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
