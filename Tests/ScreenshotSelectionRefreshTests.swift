@@ -150,6 +150,7 @@ enum ScreenshotSelectionRefreshContract {
             let image: CGImage
             let scale: CGFloat
             let anchorRect: CGRect
+            var displayID: CGDirectDisplayID? = nil
         }
         enum Outcome {
             case captured(Capture), region(RecorderSupport.Region), scrollingRegion(
@@ -227,7 +228,10 @@ enum ScreenshotSelectionRefreshContract {
         }
         func captureLive(
             displayID: CGDirectDisplayID, pixelRect: CGRect?, scale: CGFloat, anchorRect: CGRect
-        ) { finish(.captured(Capture(image: CGImage(excluded: []), scale: scale, anchorRect: anchorRect))) }
+        ) {
+            finish(.captured(Capture(image: CGImage(excluded: []), scale: scale,
+                                     anchorRect: anchorRect, displayID: displayID)))
+        }
     }
 
     enum QuickToolsSupport {
@@ -327,7 +331,7 @@ enum ScreenshotSelectionRefreshContract {
             switch c.outcome {
             case .captured(let capture):
                 expect(tool != .recording && capture.anchorRect == c.panels[0].screenFrame
-                       && capture.scale == c.panels[0].pixelScale,
+                       && capture.scale == c.panels[0].pixelScale && capture.displayID == c.panels[0].displayID,
                        "screenshot and text confirmation capture the full display")
             case .region(let region):
                 expect(tool == .recording && region.windowID == nil
@@ -562,7 +566,7 @@ enum ScreenshotSelectionRefreshContract {
                     expect(chooser.panelsRetired
                            && ScreenshotCaptureEngine.windowRequest?.id == 11
                            && ScreenshotCaptureEngine.windowRequest?.composited == true
-                           && capture.image.excluded.isEmpty
+                           && capture.image.excluded.isEmpty && capture.displayID == panel.displayID
                            && capture.anchorRect == ScreenshotSupport.cocoaRect(
                                fromFlippedView: windowFrame, screenFrame: panel.screenFrame),
                            "a frozen window click requests the complete isolated composited window")

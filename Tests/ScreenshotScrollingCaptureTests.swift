@@ -59,6 +59,7 @@ enum ScreenshotScrollingCaptureTests {
             let image: CGImage
             let scale: CGFloat
             let anchorRect: CGRect
+            var displayID: CGDirectDisplayID? = nil
         }
     }
     @MainActor enum ScreenshotCaptureEngine {
@@ -529,7 +530,7 @@ enum ScreenshotScrollingCaptureTests {
 
         if case .success(let capture) = await capture([frame(offset: 0), frame(offset: 42)]) {
             suite.expect(capture.image.height == 162 && capture.scale == 2
-                         && capture.anchorRect == region.anchorRect,
+                         && capture.anchorRect == region.anchorRect && capture.displayID == region.displayID,
                          "Done includes the last frame without a wheel event and preserves geometry")
             suite.expect(pixels(capture.image) == pixels(frame(offset: 0, height: 162)),
                          "stitched pixels follow the document without duplicated or inverted strips")

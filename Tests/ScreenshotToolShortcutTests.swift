@@ -7,6 +7,20 @@ import Carbon.HIToolbox
 enum ScreenshotToolShortcutTests {
 static func run(_ suite: TestSuite) {
     typealias Tool = ScreenshotSupport.Tool
+    let pin = GlobalShortcutRole.screenshotPin
+    let defaultPin = GlobalShortcut(keyCode: Int64(kVK_ANSI_P), modifiers: .command)
+    let customPin = GlobalShortcut(keyCode: Int64(kVK_ANSI_I), modifiers: [.command, .shift])
+    let reservedPin = GlobalShortcut(keyCode: Int64(kVK_ANSI_S), modifiers: .command)
+    suite.expect(pin.assignedShortcut(storedValue: { _ in nil }) == defaultPin
+        && pin.assignedShortcut(storedValue: { _ in customPin.storageValue }) == customPin,
+        "the editor uses Command-P by default and remembers a reassignment")
+    suite.expect(pin.assignedShortcut(storedValue: { _ in reservedPin.storageValue }) == defaultPin,
+        "a restored pin shortcut cannot take over the editor's Save command")
+    suite.expect(customPin.matches(keyCode: customPin.keyCode, modifiers: [.command, .shift])
+        && !customPin.matches(keyCode: customPin.keyCode, modifiers: [.command]),
+        "a reassigned pin shortcut requires its exact modifiers")
+    suite.expect(SettingsBackupSupport.exportKeys().contains(pin.storageKey),
+        "the editor's pin shortcut travels with settings backups")
     let sources = (TISCreateInputSourceList(
         [kTISPropertyInputSourceType: kTISTypeKeyboardLayout] as CFDictionary, true)?
         .takeRetainedValue() as? [TISInputSource]) ?? []

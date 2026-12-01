@@ -3,9 +3,8 @@
 
 import SwiftUI
 
-/// The central editor for every global shortcut belonging to an installed
-/// feature. It writes the same preferences as each feature page, so there is
-/// still one setting and one registration path for every action.
+/// The central editor for shortcuts belonging to installed features. It
+/// writes the same preferences as each feature page.
 struct ShortcutsSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
@@ -221,6 +220,9 @@ struct ShortcutsSettings: View {
                          reservesClearButtonSpace: Bool = false) -> some View {
         let title = role.title(l10n.s)
         let featureTitle = role.feature.hubTitle(l10n.s, hub: hub)
+        let contextLabel = role == .screenshotPin
+            ? FeatureStrings.screenshot(l10n.language).editorTitle
+            : (showsFeatureContext && title != featureTitle ? featureTitle : nil)
         let active = hasAssignedShortcut(role) && role.requiredEnableKeys.allSatisfy {
             UserDefaults.standard.bool(forKey: $0)
         }
@@ -230,19 +232,22 @@ struct ShortcutsSettings: View {
             label: title,
             symbolName: role == .screenshotScrolling ? ScreenCaptureTool.scrolling.systemImageName
                 : role.isKeyboardBrightness ? "keyboard" : role.feature.symbolName,
-            contextLabel: showsFeatureContext && title != featureTitle ? featureTitle : nil,
+            contextLabel: contextLabel,
             statusText: active ? text.active : text.inactive,
             statusIsActive: active,
-            showsSuperKeyAlternative: superKey.isRunning,
+            showsSuperKeyAlternative: superKey.isRunning && role != .screenshotPin,
             superKeyModifiers: superKey.modifiers,
             includeInactiveConflicts: true,
             reservesClearButtonSpace: reservesClearButtonSpace,
             additionalConflict: { shortcut in
+                if role == .screenshotPin {
+                    return ScreenshotCaptureSettings.pinShortcutConflict(shortcut, language: l10n.language)
+                }
                 guard AppFeature.windowLayout.isAvailable else { return nil }
                 return WindowLayoutService.shared.shortcutConflictTitle(shortcut, excluding: nil)
             },
             onChange: {
-                FeatureRuntime.shared.sync(role.availabilityFeatures)
+                if role != .screenshotPin { FeatureRuntime.shared.sync(role.availabilityFeatures) }
             }
         )
     }

@@ -2455,6 +2455,7 @@ def main():
           + "".join(declaration(screenshot_service, prefix).replace("private func", "func", 1)
                     .replace("uploadShortcutEnabled()", "uploadShortcutEnabled(in: defaults)")
                     .replace("retainsLatestCapture()", "retainsLatestCapture(in: defaults)")
+                    .replace("    func openEditor(with", "    @discardableResult\n    func openEditor(with")
                     for prefix in ["    private func uploadLastCapture()", "    private func copyUploadedLink(",
                                    "    func openEditor(with", "    func editorDidClose(",
                                    "    private func invalidateLatestCaptureUploads()",

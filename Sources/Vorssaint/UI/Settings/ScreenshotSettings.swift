@@ -58,6 +58,18 @@ struct ScreenshotCaptureSettings: View {
         FeatureStrings.screenshot(l10n.language)
     }
 
+    static func pinShortcutConflict(_ shortcut: GlobalShortcut, language: AppLanguage) -> String? {
+        let strings = FeatureStrings.screenshot(language)
+        if ScreenshotSupport.Tool.isReservedEditorKey(shortcut) { return strings.editorTitle }
+        let raw = UserDefaults.standard.string(forKey: DefaultsKey.screenshotToolShortcuts)
+        let bindings = ScreenshotSupport.Tool.bindings(from: raw)
+        if let tool = ScreenshotSupport.Tool.editorTools.first(where: { bindings[$0] == shortcut }) {
+            return tool.screenshotTitle(strings)
+        }
+        guard AppFeature.windowLayout.isAvailable else { return nil }
+        return WindowLayoutService.shared.shortcutConflictTitle(shortcut)
+    }
+
     var body: some View {
         Group {
             Section {
@@ -121,6 +133,13 @@ struct ScreenshotCaptureSettings: View {
                     Text(l10n.s.shortcutUnavailable)
                         .font(.caption)
                         .foregroundStyle(.orange)
+                }
+                if tool == .screenshot {
+                    ShortcutPreferenceRow(role: .screenshotPin, label: strings.pinButton,
+                                          contextLabel: strings.editorTitle,
+                                          additionalConflict: { shortcut in
+                        Self.pinShortcutConflict(shortcut, language: l10n.language)
+                    }, onChange: {})
                 }
                 if !permissions.screenRecording {
                     PermissionRow(kind: .screenRecording)

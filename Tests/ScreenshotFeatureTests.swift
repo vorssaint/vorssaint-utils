@@ -40,6 +40,8 @@ enum ScreenshotFeatureTests {
 
         // MARK: Screenshot tool
 
+        checkPinPlacement(suite)
+
         let copyRecord = ScreenshotShareRecord(
             id: String(repeating: "a", count: 32),
             endpoint: URL(string: "https://example.com")!,
@@ -3332,7 +3334,7 @@ enum ScreenshotFeatureTests {
                    "the last valid binding for a duplicate tool wins")
             suite.expect(Tool.bindings(from: "text=:17,arrow=:17") == [.arrow: text],
                    "duplicate imported shortcuts have one deterministic owner")
-            let commandKeys = [kVK_ANSI_C, kVK_ANSI_S, kVK_ANSI_Z, kVK_ANSI_P, kVK_ANSI_0,
+            let commandKeys = [kVK_ANSI_C, kVK_ANSI_S, kVK_ANSI_Z, kVK_ANSI_0,
                                kVK_ANSI_1, kVK_ANSI_Equal, kVK_ANSI_Minus, kVK_Delete,
                                kVK_ForwardDelete, kVK_ANSI_W, kVK_ANSI_Q]
             for key in commandKeys {
@@ -4313,6 +4315,55 @@ enum ScreenshotFeatureTests {
             protectedWindowIDs: islandWindows.union([overlay]),
             islandWindowIDs: shown(preference: true, tool: false)) == ownWindows,
                      "a caller that protects the island keeps it out even when it shows in captures")
+    }
+
+    private static func checkPinPlacement(_ suite: TestSuite) {
+        let screen = CGRect(x: -1440, y: 220, width: 1440, height: 900)
+        let visible = CGRect(x: -1440, y: 250, width: 1440, height: 845)
+        let capture = CGRect(x: -1350, y: 980, width: 44, height: 28)
+        func place(_ anchor: CGRect, imageSize: CGSize? = nil, occupied: [CGRect] = []) -> CGRect? {
+            ScreenshotSupport.anchoredPinFrame(
+                anchor: anchor, imageSize: imageSize ?? anchor.size,
+                screenFrame: screen, visibleFrame: visible, occupiedFrames: occupied)
+        }
+
+        suite.expect(place(capture) == capture,
+                     "a tiny capture on a secondary display pins at its original size and position")
+        suite.expect(place(capture, imageSize: CGSize(width: 44.5, height: 28.5)) == capture,
+                     "backing-pixel rounding does not move the pin outside the selection")
+        suite.expect(place(capture, occupied: [capture.offsetBy(dx: 1, dy: 0)]) == capture,
+                     "ordinary overlap keeps the exact capture position")
+        suite.expect(place(capture, occupied: [capture]) == capture.offsetBy(dx: 26, dy: -26),
+                     "a duplicate initial frame cascades on the capture display")
+        suite.expect(place(.zero) == nil && place(CGRect(x: 120, y: 300, width: 80, height: 60)) == nil,
+                     "uncaptured or off-display coordinates use centered placement")
+        let clipped = CGRect(x: -60, y: 1050, width: 200, height: 70)
+        suite.expect(place(clipped) == CGRect(x: -200, y: 1025, width: 200, height: 70),
+                     "a partially off-screen capture is clamped without shrinking")
+        let fullScreenPin = place(screen)
+        suite.expect(fullScreenPin.map { visible.contains($0) && $0.height == visible.height
+                        && abs($0.width / $0.height - screen.width / screen.height) < 0.001 } == true,
+                     "a full-display pin scales proportionally to its visible area")
+        let tall = place(capture, imageSize: CGSize(width: 200, height: 1690))
+        suite.expect(tall == CGRect(x: capture.minX, y: visible.minY, width: 100, height: 845),
+                     "a scrolling capture retains its aspect ratio when scaled into view")
+
+        let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let anchor = ScreenshotSupport.PinAnchor(rect: capture, displayID: 12)
+        let description = (try? JSONEncoder().encode(anchor)).map { String(decoding: $0, as: UTF8.self) }
+        let png = context?.makeImage().flatMap {
+            ScreenshotRenderer.pngData(from: $0, scale: 2, description: description)
+        }
+        let source = png.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+        let properties = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) } as? [CFString: Any]
+        let metadata = properties?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        let decoded = (metadata?[kCGImagePropertyPNGDescription] as? String).flatMap {
+            try? JSONDecoder().decode(ScreenshotSupport.PinAnchor.self, from: Data($0.utf8))
+        }
+        suite.expect(decoded == anchor && (properties?[kCGImagePropertyDPIWidth] as? Double) == 144,
+                     "the latest capture PNG retains its display and coordinates along with Retina density")
     }
 }
 
