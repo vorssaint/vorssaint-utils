@@ -224,13 +224,15 @@ final class MouseNavigationService: ObservableObject {
             // The same goes for an app the user put on the exception list.
             // Checked only on Down (never per Drag), and both answers come
             // from cached state, so the tap callback stays cheap.
+            // File dialogs ignore the raw button, so they take the command path (#4635).
             // Our Settings window handles raw side buttons without Accessibility.
             // Do not replace them with an AX command (or swallow them) here.
             if NSWorkspace.shared.frontmostApplication?.processIdentifier
                 == ProcessInfo.processInfo.processIdentifier
-                || MouseNavigationSupport.shouldPassThrough(
-                bundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-                webURLHandlers: webURLHandlers)
+                || (MouseNavigationSupport.shouldPassThrough(
+                    bundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                    webURLHandlers: webURLHandlers)
+                    && !Self.focusedWindowIsFilePanel(of: NSWorkspace.shared.frontmostApplication))
                 || MouseAppExceptions.shared.excludesActionTarget(.navigation, at: event.location) {
                 passThroughButtons.insert(buttonNumber)
                 return Unmanaged.passUnretained(event)
@@ -317,6 +319,11 @@ final class MouseNavigationService: ObservableObject {
         // the click is dropped rather than sent to it.
         let app = NSWorkspace.shared.frontmostApplication
         if let pressedFor = press?.appPID, app?.processIdentifier != pressedFor { return }
+        // Behind a file dialog the app's own Back and Forward are disabled.
+        if Self.focusedWindowIsFilePanel(of: app) {
+            postCommand(MouseNavigationKeys.shortcut(for: direction))
+            return
+        }
         switch pressMenuItem(shortcuts: MouseNavigationKeys.candidates(for: direction), in: app) {
         case .pressed:
             return
@@ -430,6 +437,22 @@ final class MouseNavigationService: ObservableObject {
     private static func receivingProcess(at point: CGPoint) -> pid_t? {
         FocusFollowsMouseService.receivingWindow(at: point)
             .flatMap(WindowServerSupport.ownerProcessID(ofWindowID:))
+    }
+
+    /// Capped well below the tap timeout, since the tap callback asks too.
+    private static func focusedWindowIsFilePanel(of app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        let application = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.05)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXFocusedWindowAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return false }
+        let window = value as! AXUIElement
+        AXUIElementSetMessagingTimeout(window, 0.05)
+        var identifier: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXIdentifierAttribute as CFString, &identifier) == .success
+        else { return false }
+        return MouseNavigationSupport.isFilePanel(identifier: identifier as? String)
     }
 
     /// Puts a swallowed side click back for an app with no Back or Forward to
