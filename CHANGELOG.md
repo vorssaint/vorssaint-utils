@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Summary
+The volume mixer can control audio from apps such as the iOS Simulator. Clipboard history has larger cards for recognizing and pasting recent copies. This update also improves clipboard and window previews, screenshot copying, file actions in the Shelf, brightness after wake and fan helper removal.
+
+### Added
+- The Command Bar opens an emoji grid with configurable tile sizes and its own global shortcut. On first use it offers to take the combination over from the system emoji picker; declining leaves the system picker alone.
+- The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
+
+### Changed
+- Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
+- Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
+
+### Fixed
+- Brightness keys keep working on a monitor the system controls after the Mac wakes. If the system does not answer for the monitor right when the screen comes back, Vorssaint now asks again a few times instead of settling for the monitor's own control, which some monitors lock, for example while showing HDR. Thanks to @Narangor.
+- Copy remains available on screenshot previews. Copying again after Save and Copy reuses the saved file when it still matches the capture. Automatic copying skips duplicate work and respects a newer clipboard item. Thanks to @kieled.
+- Shelf drag, sharing and file actions resolve slow or renamed files in the background. A delayed action follows the clicked item and expires when its panel closes. Thanks to @iva-zhu.
+- Mouse Navigation and Quit Protection can resume after macOS disables an input filter and the session becomes available again. Thanks to @iva-zhu.
+- Uninstalling or clearing permissions on a fresh install no longer fails over a fan helper that was never registered. Removal still waits if automatic fan control needs to be confirmed. Thanks to @reivorien.
+
+### Contributors
+Thanks to @btopn, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @Narangor and @reivorien.
+
 ## [3.4.5] - 2026-11-25
 
 ### Summary
