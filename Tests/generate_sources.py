@@ -2877,6 +2877,8 @@ def main():
           + "var endTimer: Timer?\nvar batteryTimer: Timer?\nvar endDate: Date?\nvar sessionTrigger: SessionTrigger?\nvar sessionMinutes: Int?\n"
           + "var activeAutomationConditions = Set<KeepAwakeAutomationCondition>()\n"
           + "var waitingForPower = false\nvar powerSourceRunLoopSource: PowerNotificationSource?\n"
+          + "var agentGraceEnd: Date?\nfunc agentWorkHolds() -> Bool { false }\n"
+          + "func syncAgentGraceEnd(matching: Set<KeepAwakeAutomationCondition>, enabled: Set<KeepAwakeAutomationCondition>, requireAll: Bool) {}\n"
           + "var automationEvaluationWorkItem: DispatchWorkItem?\nvar lastExternalDisplayConnected: Bool?\n"
           + "let runningAppBundleIDs = [\"com.example.selected\"]\n"
           + "var powerSample: (isOnBattery: Bool, isOnExternalPower: Bool)?\n"

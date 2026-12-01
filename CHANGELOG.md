@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Keep Awake can stay on while an AI agent works (Claude, Codex, OpenCode or Copilot), also through a long Claude shell command, and for a grace period afterwards, which counts down in the panel, settings, menu bar and island. It needs AI Agents. Settings > Keep Awake > Automation > AI Agents.
+
 ## [3.4.5] - 2026-11-25
 
 ### Summary

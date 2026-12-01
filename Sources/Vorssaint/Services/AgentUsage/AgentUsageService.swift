@@ -160,6 +160,10 @@ final class AgentUsageService: ObservableObject {
         guard running, !paused else { return }
         paused = true
         cancelClaudeLimits()
+        // Keep Awake only needs the local work tracking. The timer, the log
+        // watcher and the poller keep that current, while the paused flag
+        // still stops the account checks and the price downloads.
+        guard !KeepAwakeAgentWork.isWatched() else { return }
         timer?.invalidate()
         timer = nil
         queue.async { [self] in
@@ -278,6 +282,8 @@ final class AgentUsageService: ObservableObject {
     // MARK: Reading
 
     private func startTimer() {
+        // A pause for Keep Awake leaves the timer running.
+        timer?.invalidate()
         let timer = Timer(timeInterval: Self.tick, repeats: true) { [weak self] _ in self?.tickTimer() }
         timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .common)
@@ -645,7 +651,7 @@ final class AgentUsageService: ObservableObject {
 
     private func tickTimer() {
         guard running else { return }
-        syncPrices()
+        if !paused { syncPrices() }
         refreshClaudeLimits()
         queue.async { [self] in
             guard readerSession >= 0 else { return }
@@ -693,13 +699,21 @@ final class AgentUsageService: ObservableObject {
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
         let claudeApp: [AgentClaudeAppUsage.Sample]
+        let claudeCommandWaiting: Bool
     }
 
     /// Runs on `queue`.
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
-               claudeApp: claudeAppSamples)
+               claudeApp: claudeAppSamples, claudeCommandWaiting: claudeWaitsOnCommand)
+    }
+
+    /// A quiet Claude turn still waits on a shell command of its own. Runs
+    /// on `queue`.
+    private var claudeWaitsOnCommand: Bool {
+        let commands = runningCommands
+        return store.waiting.contains { $0.value.provider == .claude && commands.contains($0.key) }
     }
 
     /// Runs on `queue` and hands the finished snapshot to the main thread.
@@ -711,9 +725,10 @@ final class AgentUsageService: ObservableObject {
         if let codex = AgentPlans.codex(planType: store.codexPlan) { plans[.codex] = codex }
         let hasCursor = watchedRoots.contains { $0.provider == .cursor }
         let transcripts = hasCursor ? cursors.values.filter { $0.provider == .cursor } : []
-        let next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
+        var next = store.snapshot(plans: plans, providers: enabled, now: Date(), cursorProjectsFound: hasCursor,
                                   cursorActivity: transcripts.map { $0.transcriptActivity(in: store) },
                                   cursorLastActivity: transcripts.compactMap(\.state.cursorLastActivity).max())
+        next.claudeCommandWaiting = enabled.contains(.claude) && claudeWaitsOnCommand
         published = next
         checkBudget(next)
         let checked = enabled.contains(.claude) ? claudeAppSamples.last(where: {
