@@ -273,6 +273,7 @@ struct ScratchpadEditor: NSViewRepresentable {
                         let style = paragraph.mutableCopy() as! NSMutableParagraphStyle
                         style.firstLineHeadIndent = 22
                         style.headIndent = 22
+                        style.paragraphSpacing = 12  // room between checkboxes on consecutive tasks
                         storage.addAttribute(.paragraphStyle, value: style, range: task.line)
                         if task.checked {
                             storage.addAttributes([.strikethroughStyle: 1, .foregroundColor: parent.textColor.withAlphaComponent(0.55)], range: task.content)
@@ -327,7 +328,8 @@ struct ScratchpadEditor: NSViewRepresentable {
                 let font = NSFont.systemFont(ofSize: parent.fontSize)
                 let gutter = empty ? 5 + (indent as NSString).size(withAttributes: [.font: font]).width : max(0, location.x - 22)
                 button.frame = NSRect(x: origin.x + line.minX + gutter,
-                                      y: origin.y + line.minY, width: 20, height: max(20, line.height))
+                                      y: origin.y + line.minY, width: 20,
+                                      height: max(20, manager.defaultLineHeight(for: font)))
                 button.isHidden = parent.sourceMode
                 button.state = task.checked ? .on : .off
             }
