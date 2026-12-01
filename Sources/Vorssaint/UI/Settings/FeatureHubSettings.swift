@@ -1153,6 +1153,7 @@ extension AppFeature {
         case .linearScroll: return s.linearScrollName
         case .scrollSpeed: return s.scrollSpeedName
         case .mouseAcceleration: return s.mouseAccelerationName
+        case .trackpadGuard: return FeatureStrings.trackpadGuard(L10n.shared.language).title
         case .mouseNavigation: return hub.titleMouseNavigation
         case .mouseButtonShortcuts: return FeatureStrings.mouseButtons(language).pageTitle
         case .middleClick: return s.middleClickSection
@@ -1240,6 +1241,7 @@ extension AppFeature {
         case .linearScroll: return L10n.shared.s.linearScrollCaption
         case .scrollSpeed: return L10n.shared.s.scrollSpeedCaption
         case .mouseAcceleration: return L10n.shared.s.mouseAccelerationCaption
+        case .trackpadGuard: return FeatureStrings.trackpadGuard(L10n.shared.language).description
         case .mouseNavigation: return hub.descMouseNavigation
         case .mouseButtonShortcuts: return FeatureStrings.mouseButtons(L10n.shared.language).hubDescription
         case .middleClick: return hub.descMiddleClick

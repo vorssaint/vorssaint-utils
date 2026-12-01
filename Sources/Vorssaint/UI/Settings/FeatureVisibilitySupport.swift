@@ -31,6 +31,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case linearScroll
     case scrollSpeed
     case mouseAcceleration
+    case trackpadGuard
     case mouseNavigation
     case mouseButtonShortcuts
     case middleClick
@@ -68,7 +69,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
              .soundOutputSwitcher:
             return .general
         case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep: return .energy
-        case .scrollDirection, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
+        case .scrollDirection, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .trackpadGuard, .mouseNavigation, .mouseButtonShortcuts,
              .middleClick, .mouseClickDebounce:
             return .mouse
         case .switcher: return .switcher
@@ -348,6 +349,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.mouse, sectionAnchor: .scrollSpeed)
         case .mouseAcceleration:
             return FeatureSettingsDestination(.mouse, sectionAnchor: .mouseAcceleration)
+        case .trackpadGuard:
+            return FeatureSettingsDestination(.mouse, sectionAnchor: .trackpadGuard)
         case .mouseNavigation:
             return FeatureSettingsDestination(.mouse, sectionAnchor: .mouseNavigation)
         case .mouseButtonShortcuts:
@@ -458,7 +461,7 @@ enum FeatureVisibilitySupport {
         switch page {
         case .energy: return [.keepAwake, .brightness, .extraBrightness, .bluetoothSleep]
         case .monitor: return monitorFeatures
-        case .mouse: return [.scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
+        case .mouse: return [.scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .trackpadGuard, .mouseNavigation, .mouseButtonShortcuts,
                              .middleClick, .mouseClickDebounce]
         case .switcher: return [.switcher]
         case .dock: return [.dockPreview, .dockClick, .spacesOrder]

@@ -78,6 +78,7 @@ enum ReleaseChangeAliases {
         case .linearScroll: return ["linear scrolling", "linear scroll"]
         case .scrollSpeed: return ["scroll speed", "faster scrolling", "modifier scroll speed"]
         case .mouseAcceleration: return ["mouse acceleration", "pointer acceleration"]
+        case .trackpadGuard: return ["trackpad guard", "ignore the built-in trackpad"]
         case .mouseNavigation: return ["mouse navigation", "side buttons", "side button", "side clicks",
             "back/forward mouse buttons"]
         case .mouseButtonShortcuts: return ["mouse button shortcuts", "button shortcuts"]
