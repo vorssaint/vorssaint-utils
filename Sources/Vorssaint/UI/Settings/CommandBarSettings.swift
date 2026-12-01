@@ -637,6 +637,8 @@ private struct CommandBarLinkEditor: View {
                         .font(.caption)
                     Toggle(text.scriptRunsDirectly, isOn: $draft.runsDirectly)
                         .font(.caption)
+                    Toggle(text.scriptRunsFromDeepLinks, isOn: $draft.runsFromDeepLinks)
+                        .font(.caption)
                 }
             }
 
