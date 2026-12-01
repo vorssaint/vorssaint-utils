@@ -8,6 +8,14 @@ import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
 
+/// A document whose page at `missingIndex` can't be read, as a damaged page would be.
+private final class MissingPageDocument: PDFDocument {
+    var missingIndex = -1
+    override func page(at index: Int) -> PDFPage? {
+        index == missingIndex ? nil : super.page(at: index)
+    }
+}
+
 enum MediaPDFMergeTests {
     static func run(_ suite: TestSuite) {
         ordering(suite)
@@ -181,6 +189,26 @@ enum MediaPDFMergeTests {
         } catch {}
         suite.expect(brokenError == .unreadable(broken),
                "An unreadable input stops the merge with an error naming that file")
+
+        // A page that can't be read mid-document must fail the merge, not vanish from it.
+        let threePages = makePDF(in: dir, name: "three.pdf", pages: 3, width: 120)
+        if let source = MissingPageDocument(url: threePages) {
+            source.missingIndex = 1
+            let target = PDFDocument()
+            var pageError: MediaPDFMerger.Failure?
+            do {
+                try MediaPDFMerger.appendPages(of: source, from: threePages, to: target)
+            } catch let failure as MediaPDFMerger.Failure {
+                pageError = failure
+            } catch {}
+            suite.expect(pageError == .unreadable(threePages),
+                   "An unreadable page fails the merge and names its file instead of being skipped")
+        } else {
+            suite.expect(false, "The missing-page fixture opens")
+        }
+        let whole = PDFDocument()
+        try? MediaPDFMerger.appendPages(of: PDFDocument(url: threePages)!, from: threePages, to: whole)
+        suite.expect(whole.pageCount == 3, "Every readable page is copied")
     }
 
     private static func strings(_ suite: TestSuite) {

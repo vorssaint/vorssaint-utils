@@ -78,12 +78,7 @@ enum MediaPDFMerger {
                 document = try imagePage(url)
             }
             sources.append(document)
-            for pageIndex in 0..<document.pageCount {
-                if pageIndex % 64 == 0, isCancelled() { throw Failure.cancelled }
-                if let page = document.page(at: pageIndex)?.copy() as? PDFPage {
-                    merged.insert(page, at: merged.pageCount)
-                }
-            }
+            try appendPages(of: document, from: url, to: merged, isCancelled: isCancelled)
             progress(Double(index + 1) / Double(urls.count) * 0.95)
         }
         guard !isCancelled() else { throw Failure.cancelled }
@@ -92,6 +87,20 @@ enum MediaPDFMerger {
         withExtendedLifetime(sources) {}
         progress(1)
         return merged.pageCount
+    }
+
+    /// Copies every page of `document` into `merged`. A page that can't be read or copied fails
+    /// the whole merge, naming its file: skipping it would write a "successful" PDF with a
+    /// page silently missing from the middle.
+    static func appendPages(of document: PDFDocument, from url: URL, to merged: PDFDocument,
+                            isCancelled: () -> Bool = { false }) throws {
+        for pageIndex in 0..<document.pageCount {
+            if pageIndex % 64 == 0, isCancelled() { throw Failure.cancelled }
+            guard let page = document.page(at: pageIndex)?.copy() as? PDFPage else {
+                throw Failure.unreadable(url)
+            }
+            merged.insert(page, at: merged.pageCount)
+        }
     }
 
     /// One image as a one-page PDF: decoded with its orientation applied (as the image tool
