@@ -22,7 +22,15 @@ final class CameraPreviewService: ObservableObject {
     @Published private(set) var devices: [AVCaptureDevice] = []
     @Published private(set) var selectedDeviceID: String?
     @Published private(set) var isEmbeddedPresented = false
+    /// The running session can take photos: they were turned on when it started.
+    @Published private(set) var takesPhotos = false
+    @Published private(set) var takingPhoto = false
+    /// Where the last photo went, or why it did not, over the image for a moment.
+    @Published private(set) var photoMessage: String?
     private var captureGeneration = UUID()
+    private var photoOutput: AVCapturePhotoOutput? { didSet { takesPhotos = photoOutput != nil } }
+    private var photoCapture: CameraPhotoCapture? { didSet { takingPhoto = photoCapture != nil } }
+    private var photoMessageWork: DispatchWorkItem?
     private var sessionRequest: CameraPreviewRequest?
     private var sessionObservers: [NSObjectProtocol] = []
 
@@ -142,6 +150,8 @@ final class CameraPreviewService: ObservableObject {
         removeMonitors()
         removeDeviceObservers()
         stopSession()
+        photoMessageWork?.cancel()
+        photoMessage = nil
         panel?.orderOut(nil)
         state = .idle
         devices = []
@@ -199,6 +209,7 @@ final class CameraPreviewService: ObservableObject {
         let request = CameraPreviewRequest()
         sessionRequest = request
         self.session = session
+        let takesPhotos = CameraPhotoSupport.isEnabled()
         for name in [AVCaptureSession.runtimeErrorNotification, AVCaptureSession.wasInterruptedNotification] {
             sessionObservers.append(NotificationCenter.default.addObserver(forName: name, object: session,
                 queue: .main) { [weak self] _ in
@@ -215,7 +226,15 @@ final class CameraPreviewService: ObservableObject {
                session.canAddInput(input) {
                 session.addInput(input)
             }
+            // A photo takes the camera's full picture; without photos the
+            // mirror keeps its lighter preset.
+            let photoOutput = takesPhotos ? AVCapturePhotoOutput() : nil
+            if let photoOutput {
+                if session.canSetSessionPreset(.photo) { session.sessionPreset = .photo }
+                if session.canAddOutput(photoOutput) { session.addOutput(photoOutput) }
+            }
             session.commitConfiguration()
+            let addedPhotoOutput = photoOutput.flatMap { session.outputs.contains($0) ? $0 : nil }
             let hasInput = !session.inputs.isEmpty
             if hasInput, !request.isCancelled {
                 session.startRunning()
@@ -224,6 +243,7 @@ final class CameraPreviewService: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.isPresented, self.session === session else { return }
                 self.state = isRunning ? .running : .unavailable
+                if isRunning { self.photoOutput = addedPhotoOutput }
                 if !isRunning { self.stopSession() }
             }
         }
@@ -233,6 +253,7 @@ final class CameraPreviewService: ObservableObject {
         sessionObservers.forEach(NotificationCenter.default.removeObserver)
         sessionObservers.removeAll()
         sessionRequest?.cancel(); sessionRequest = nil
+        photoOutput = nil
         guard let session else { return }
         self.session = nil
         sessionQueue.async {
@@ -243,6 +264,56 @@ final class CameraPreviewService: ObservableObject {
                 session.removeInput(input)
             }
         }
+    }
+
+    // MARK: - Photos
+
+    /// Saves what the mirror shows, flipped the same way, to the chosen
+    /// folder. A photo still in flight when the mirror closes is finished or
+    /// reported, never silently dropped.
+    func takePhoto() {
+        guard isPresented, state == .running, let session, let output = photoOutput, photoCapture == nil,
+              CameraPhotoSupport.isEnabled() else { return }
+        let strings = FeatureStrings.cameraPreview(L10n.shared.language)
+        let folder = CameraPhotoSupport.folder(
+            stored: UserDefaults.standard.string(forKey: DefaultsKey.cameraPreviewPhotoFolder) ?? "")
+        let generation = captureGeneration
+        let capture = CameraPhotoCapture(folder: folder, prefix: strings.photoFileNamePrefix,
+                                         date: Date()) { [weak self] capture, saved in
+            DispatchQueue.main.async { self?.finishPhoto(capture, saved: saved, generation: generation) }
+        }
+        photoCapture = capture
+        sessionQueue.async {
+            // Asking an output without a live picture for a photo raises an
+            // exception instead of reporting an error.
+            guard session.isRunning, let connection = output.connection(with: .video),
+                  connection.isActive, connection.isEnabled,
+                  output.availablePhotoCodecTypes.contains(.jpeg) else {
+                capture.fail()
+                return
+            }
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = true
+            }
+            output.capturePhoto(with: AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg]),
+                                delegate: capture)
+        }
+    }
+
+    private func finishPhoto(_ capture: CameraPhotoCapture, saved: URL?, generation: UUID) {
+        if photoCapture === capture { photoCapture = nil }
+        if saved == nil { NSSound.beep() }
+        guard isPresented, captureGeneration == generation else { return }
+        let strings = FeatureStrings.cameraPreview(L10n.shared.language)
+        photoMessageWork?.cancel()
+        photoMessage = saved.map {
+            String(format: strings.photoSavedFormat,
+                   FileManager.default.displayName(atPath: $0.deletingLastPathComponent().path))
+        } ?? strings.photoFailed
+        let work = DispatchWorkItem { [weak self] in self?.photoMessage = nil }
+        photoMessageWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 
     func retryCapture() {
@@ -470,5 +541,41 @@ final class CameraPreviewService: ObservableObject {
 
     private static func mouseIsInside(_ panel: NSPanel) -> Bool {
         panel.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
+    }
+}
+
+/// Writes one photo once the camera hands it over and reports where it went,
+/// or nil when it could not be taken or saved. The photo output holds its
+/// delegate weakly, so the service keeps this until it reports.
+private final class CameraPhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
+    private let folder: URL
+    private let prefix: String
+    private let date: Date
+    private let completion: (CameraPhotoCapture, URL?) -> Void
+    private var saved: URL?
+
+    init(folder: URL, prefix: String, date: Date, completion: @escaping (CameraPhotoCapture, URL?) -> Void) {
+        self.folder = folder
+        self.prefix = prefix
+        self.date = date
+        self.completion = completion
+    }
+
+    func fail() { completion(self, nil) }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        guard error == nil, let data = photo.fileDataRepresentation() else { return }
+        let manager = FileManager.default
+        let url = CameraPhotoSupport.destination(in: folder, prefix: prefix, date: date, fileExtension: "jpg") {
+            manager.fileExists(atPath: $0.path)
+        }
+        // Never replaces a file that took the name in the meantime.
+        if (try? data.write(to: url, options: .withoutOverwriting)) != nil { saved = url }
+    }
+
+    /// Always the last call for a photo, whether or not it was taken.
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
+                     error: Error?) {
+        completion(self, saved)
     }
 }
