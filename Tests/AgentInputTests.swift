@@ -92,6 +92,29 @@ enum AgentInputContract {
         suite.expect(pipeRead == nil && Date().timeIntervalSince(started) < 1,
                      "a pipe in the folder is never read and never blocks")
         try? FileManager.default.removeItem(at: pipe)
+
+        // A stale wait whose name a fresh wait took since the read stays
+        let reused = folder.appending(path: "\(old).\(call).json")
+        try? file(["reason": "permission", "since": since - 8 * 3600]).write(to: reused)
+        let staleNow = AgentInputSupport.read(folder: folder, now: Date(timeIntervalSince1970: since + 60)).stale
+        try? file(["reason": "permission", "since": since + 30]).write(to: reused)
+        AgentInputSupport.removeIfStale(reused, now: Date(timeIntervalSince1970: since + 60))
+        let freshKept = FileManager.default.fileExists(atPath: reused.path)
+        try? file(["reason": "permission", "since": since - 8 * 3600]).write(to: reused)
+        AgentInputSupport.removeIfStale(reused, now: Date(timeIntervalSince1970: since + 60))
+        suite.expect(staleNow.contains(reused) && freshKept && !FileManager.default.fileExists(atPath: reused.path),
+                     "a stale wait is checked again before it goes, so a fresh one in its place stays")
+
+        // A pipe where the folder should be never blocks watching
+        let pipeFolder = folder.appending(path: "not-a-folder")
+        mkfifo(pipeFolder.path, 0o600)
+        let pipeMonitor = AgentInputMonitor(folder: { pipeFolder }, refreshHook: {})
+        let watchStarted = Date()
+        pipeMonitor.start()
+        let watchTook = Date().timeIntervalSince(watchStarted)
+        pipeMonitor.stop()
+        try? FileManager.default.removeItem(at: pipeFolder)
+        suite.expect(watchTook < 1 && !pipeMonitor.isRunning, "a pipe in place of the folder is never watched and never blocks")
         let otherCall = "fedcba9876543210fedcba9876543210"
         try? file(["reason": "permission", "tool": "Bash", "since": since + 30])
             .write(to: folder.appending(path: "\(session).\(otherCall).json"))
@@ -383,6 +406,16 @@ enum ClaudeHookSetupContract {
                                                        script: URL(fileURLWithPath: scriptPath))
                         && backupData == Data(#"{"model":"opus"}"#.utf8),
                      "Set up writes a linked settings file where it lives, keeps the link and backs up its contents")
+        try? ClaudeHookSetup.disconnect(home: home, profile: standard)
+        let missingTarget = home.appending(path: "dotfiles-new/settings.json")
+        try? FileManager.default.removeItem(at: settingsURL)
+        try? FileManager.default.createSymbolicLink(atPath: settingsURL.path, withDestinationPath: "../dotfiles-new/settings.json")
+        let missingConnected = (try? ClaudeHookSetup.connect(home: home, profile: standard)) != nil
+        suite.expect(missingConnected
+                        && (try? FileManager.default.destinationOfSymbolicLink(atPath: settingsURL.path)) == "../dotfiles-new/settings.json"
+                        && ClaudeHookSetup.isConnected(ClaudeHookSetup.readSettings(at: missingTarget) ?? [:],
+                                                       script: URL(fileURLWithPath: scriptPath)),
+                     "a link to a settings file not created yet stays a link, and the file is made where it points")
         try? ClaudeHookSetup.disconnect(home: home, profile: standard)
         try? FileManager.default.removeItem(at: settingsURL)
         try? JSONSerialization.data(withJSONObject: theirs).write(to: settingsURL)

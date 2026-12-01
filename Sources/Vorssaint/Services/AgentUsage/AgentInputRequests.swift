@@ -133,6 +133,15 @@ enum AgentInputSupport {
         return data
     }
 
+    /// Removes a stale wait, checked again just before, so a fresh wait that
+    /// took the same name since the folder was read stays.
+    static func removeIfStale(_ url: URL, now: Date) {
+        guard let data = boundedContents(of: url),
+              let request = parse(data, fileName: url.lastPathComponent),
+              isStale(request, now: now) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
     /// Requests that were not there before, for the notice.
     static func arrivals(_ requests: [AgentInputRequest], after previous: [AgentInputRequest]) -> [AgentInputRequest] {
         let known = Dictionary(previous.map { ($0.session, $0.since) }, uniquingKeysWith: { $1 })
@@ -192,7 +201,8 @@ final class AgentInputMonitor: ObservableObject {
         // A hook set up by an older Vorssaint writes what this one reads.
         queue.async { [refreshHook] in refreshHook() }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let descriptor = open(folder.path, O_EVTONLY)
+        // Only a folder is watched; anything else in its place never blocks.
+        let descriptor = open(folder.path, O_EVTONLY | O_NONBLOCK | O_DIRECTORY)
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor,
                                                                eventMask: [.write, .delete, .rename],
@@ -249,7 +259,7 @@ final class AgentInputMonitor: ObservableObject {
         let generation = generation
         queue.async { [weak self] in
             let (current, stale) = AgentInputSupport.read(folder: folder, now: Date())
-            for url in stale { try? FileManager.default.removeItem(at: url) }
+            for url in stale { AgentInputSupport.removeIfStale(url, now: Date()) }
             DispatchQueue.main.async {
                 guard let self, self.generation == generation, self.isRunning else { return }
                 let arrivals = announce ? AgentInputSupport.arrivals(current, after: self.requests) : []
