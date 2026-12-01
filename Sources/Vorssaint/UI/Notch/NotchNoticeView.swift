@@ -11,6 +11,7 @@ struct NotchNoticeView: View {
     /// and out again, and the notice leaves its own out meanwhile.
     var hidesMascot = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(DefaultsKey.notchLevelPercent) private var levelPercent = true
 
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
     private var tint: Color {
@@ -101,13 +102,15 @@ struct NotchNoticeView: View {
                     }
                 }
                 .frame(width: 18)
-                Text(notice.level == nil ? notice.title : notice.detail)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(textTint)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .truncationMode(notice.event == .track ? .tail : .middle)
-                    .contentTransition(.numericText())
+                if notice.level == nil || NotchSupport.showsLevelValue(for: notice.event, percentEnabled: levelPercent) {
+                    Text(notice.level == nil ? notice.title : notice.detail)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(textTint)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .truncationMode(notice.event == .track ? .tail : .middle)
+                        .contentTransition(.numericText())
+                }
             }
             // A level's mark keeps its place while a shorter reading leaves
             // room it holds for the widest.
@@ -155,6 +158,7 @@ struct NotchExpandedLevelView: View {
     /// The percentage after the meter. A side too narrow for it, as across
     /// from the player's cover, keeps the glyph and a meter long enough to read.
     var showsDetail = true
+    @AppStorage(DefaultsKey.notchLevelPercent) private var levelPercent = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -162,7 +166,7 @@ struct NotchExpandedLevelView: View {
                 .frame(width: 18)
             NotchMeter(value: notice.level ?? 0, height: 5, tint: .white)
                 .frame(maxWidth: 96)
-            if showsDetail {
+            if showsDetail, NotchSupport.showsLevelValue(for: notice.event, percentEnabled: levelPercent) {
                 Text(notice.detail)
                     .monospacedDigit()
                     .fixedSize()
