@@ -264,7 +264,8 @@ struct ShelfView: View {
         // work: the service does it off the main thread and ignores a repeat
         // request while the first one is still resolving.
         let anchor = shareAnchor
-        shelf.resolveActionFiles(.shareSheet) { urls in
+        guard let origin = anchor.origin else { return }
+        shelf.resolveActionFiles(.shareSheet, from: origin) { urls in
             guard !urls.isEmpty else { return }
             anchor.present(urls)
         }
@@ -285,6 +286,7 @@ struct ShelfView: View {
 struct ShelfSharePickerAnchor: NSViewRepresentable {
     final class Anchor {
         fileprivate weak var view: NSView?
+        var origin: ShelfActionOrigin? { ShelfActionOrigin(view) }
         private let presenter = ShelfSharePresenter()
 
         @discardableResult

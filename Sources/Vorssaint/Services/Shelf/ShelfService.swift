@@ -181,7 +181,11 @@ final class ShelfService: ObservableObject {
     private var dockedPanel: NSPanel?
     /// Collapsed means the small pill; expanded means the full card. A drag in
     /// flight forces it open so there is a real target to drop onto.
-    @Published private(set) var dockedCollapsed = true
+    @Published private(set) var dockedCollapsed = true {
+        didSet {
+            if dockedCollapsed && !oldValue { (dockedPanel as? KeyableShelfPanel)?.retireFileActions() }
+        }
+    }
     @Published private(set) var dockedDragActive = false
     /// During a drag the card only opens once the pointer comes near; far away
     /// it stays a pill, so a drag across the screen never throws a big box open.
@@ -1036,7 +1040,15 @@ final class ShelfService: ObservableObject {
 
     /// Borderless Shelf panels need key status after a tile click so standard
     /// keyboard selection commands can reach them without activating the app.
-    private final class KeyableShelfPanel: OverlayPanel, NSDraggingDestination {
+    private final class KeyableShelfPanel: OverlayPanel, NSDraggingDestination, ShelfPresentationWindow {
+        private(set) var shelfPresentationID = UUID()
+        func retireFileActions() { shelfPresentationID = UUID() }
+
+        override func orderOut(_ sender: Any?) {
+            retireFileActions()
+            super.orderOut(sender)
+        }
+
         func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
             let shelf = ShelfService.shared
             let accepts = !shelf.isInternalDragActive && shelf.canAcceptPasteboard(sender.draggingPasteboard)
@@ -1333,27 +1345,9 @@ final class ShelfService: ObservableObject {
     /// is absorbed because that walk's one result is its presentation.
     private var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()
 
-    /// What the panel's own buttons act on: the selection when there is one,
-    /// everything otherwise, the way its trash button already reads. A grab
-    /// whose files have all died says so and retires them, exactly as a dead
-    /// drag does, rather than leaving a button that quietly does nothing.
-    @discardableResult
-    func resolveActionFiles(_ presentation: ShelfActionPresentation,
-                            completion: @escaping ([URL]) -> Void) -> Bool {
-        resolveActionFiles(in: selectionOrEverything, presentation: presentation,
-                           retiresMissing: true, completion: completion)
-    }
-
-    /// A tile menu or context action scoped to the clicked tile: the current
-    /// multi-selection when that tile is part of it, otherwise just the tile.
-    /// Batches flatten to their leaves just like an external drag.
-    @discardableResult
-    func resolveActionFiles(startingAt item: Item,
-                            completion: @escaping ([URL]) -> Void) -> Bool {
-        let candidates = selection.contains(item.id) ? selectedItems() : [item]
-        return resolveActionFiles(in: candidates, presentation: .contextMenu,
-                                  retiresMissing: false, completion: completion)
-    }
+    private var menuRequests = ShelfContextMenuRequests<ShelfActionRequest, NSEvent>()
+    private var menuResolution: ShelfFileResolution.Cancellation?
+    private var menuApplications: DispatchWorkItem?
 
     private static func actionLeaves(_ leaves: [Item]) -> [ShelfActionLeaf] {
         leaves.map { item in
@@ -1364,44 +1358,66 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    private func resolveActionFiles(in candidates: [Item],
-                                    presentation: ShelfActionPresentation,
-                                    retiresMissing: Bool,
-                                    completion: @escaping ([URL]) -> Void) -> Bool {
-        let leaves = dragItems(for: candidates)
-        let request = ShelfActionRequest(presentation: presentation,
-                                         leaves: Self.actionLeaves(leaves))
-        // Only an identical request joins the walk: another selection or
-        // another action must resolve and present on its own.
-        guard pendingFileActions.begin(request) else { return false }
-        let holdsFiles = leaves.contains(where: \.holdsFile)
-        ShelfFileResolution.resolve(Self.resolutionCandidates(leaves),
-                                    on: Self.fileResolutionQueue) { [weak self] resolution in
+    /// Toolbar actions are scoped to their original shelf or island presentation.
+    func resolveActionFiles(_ presentation: ShelfActionPresentation, from origin: ShelfActionOrigin,
+                            completion: @escaping ([URL]) -> Void) {
+        let leaves = dragItems(for: selectionOrEverything)
+        let request = ShelfActionRequest(presentation: presentation, leaves: Self.actionLeaves(leaves), origin: origin)
+        guard pendingFileActions.begin(request) else { return }
+        ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pendingFileActions.finish(request)
-                let applied = Self.applying(resolution, to: leaves)
-                if !resolution.cancelled, resolution.livingURLs.isEmpty, retiresMissing, holdsFiles {
-                    self.retireMissing(resolution)
+                guard origin.isCurrent, !result.cancelled else { return }
+                if result.living.isEmpty, leaves.contains(where: \.holdsFile) {
+                    self.retireMissing(result)
                 }
-                completion(resolution.livingURLs)
-                // Healed tiles catch up after the caller has opened, revealed
-                // or shared the file, so no rebuild lands under a menu.
-                guard !resolution.cancelled else { return }
-                for healed in applied.healed {
-                    DispatchQueue.main.async { self.replaceItem(healed) }
+                completion(result.livingURLs)
+                self.applyHealedFiles(result, to: leaves)
+            }
+        }
+    }
+
+    /// Pin acts on the clicked tile even when Open acts on the whole selection.
+    /// Keep that tile and its window until the menu returns, then apply any heal.
+    func resolveTileMenu(startingAt item: Item, from origin: ShelfActionOrigin, event: NSEvent,
+                         present: @escaping ([URL], [ShelfMenuApplication], NSEvent) -> Void) {
+        let leaves = dragItems(for: selection.contains(item.id) ? selectedItems() : [item])
+        let key = ShelfActionRequest(presentation: .contextMenu, leaves: Self.actionLeaves(leaves), origin: origin)
+        guard let ticket = menuRequests.begin(event, for: key) else { return }
+        menuResolution?.cancel()
+        menuApplications?.cancel()
+        menuResolution = ShelfFileResolution.resolve(Self.resolutionCandidates(leaves), on: Self.fileResolutionQueue) {
+            [weak self] result in
+            DispatchQueue.main.async {
+                guard let self, self.menuRequests.owns(ticket) else { return }
+                self.menuResolution = nil
+                guard origin.isCurrent, !result.cancelled else {
+                    _ = self.menuRequests.finish(ticket)
+                    return
+                }
+                let urls = result.livingURLs
+                self.menuApplications = ShelfMenuSupport.prepare(for: urls, on: Self.menuPreparationQueue) {
+                    [weak self] applications in
+                    DispatchQueue.main.async {
+                        guard let self, let event = self.menuRequests.finish(ticket) else { return }
+                        self.menuApplications = nil
+                        guard origin.isCurrent else { return }
+                        present(urls, applications, event)
+                        self.applyHealedFiles(result, to: leaves)
+                    }
                 }
             }
         }
-        return true
     }
 
-    /// The Open With rows of a tile menu, prepared on a background queue; the
-    /// completion runs on the main thread right before the menu is built.
-    func prepareMenuApplications(for urls: [URL],
-                                 completion: @escaping ([ShelfMenuApplication]) -> Void) {
-        ShelfMenuSupport.prepare(for: urls, on: Self.menuPreparationQueue) { applications in
-            DispatchQueue.main.async { completion(applications) }
+    private func applyHealedFiles(_ resolution: ShelfFileResolution.Result, to items: [Item]) {
+        for file in resolution.living where file.healed {
+            guard let original = items.first(where: { $0.id == file.id }),
+                  let current = item(withID: file.id), current.payload == original.payload else { continue }
+            replaceItem(Item(id: current.id, payload: .file(file.url), title: file.url.lastPathComponent,
+                             icon: current.icon, isImage: current.isImage, hasContentThumbnail: current.hasContentThumbnail,
+                             bookmark: file.bookmark ?? current.bookmark))
         }
     }
 

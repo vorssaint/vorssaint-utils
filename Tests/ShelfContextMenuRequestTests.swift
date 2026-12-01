@@ -10,47 +10,31 @@ enum ShelfContextMenuRequestTests {
     /// An isolated window whose visibility the test controls, like the one the
     /// drag completion tests use: ordering a real panel out needs a running
     /// app, but the rule only reads `isVisible`.
-    private final class TestWindow: NSWindow {
+    private final class TestWindow: NSWindow, ShelfPresentationWindow {
+        var shelfPresentationID = UUID()
         var shown = true
         override var isVisible: Bool { shown }
     }
 
     static func run(_ suite: TestSuite) {
-        var requests = ShelfContextMenuRequests<String>()
-        suite.expect(requests.begin("first"), "the first click starts the resolution")
-        suite.expect(requests.finish(windowIsOpen: true) == "first",
-               "a click with no rival shows its own menu once")
-        suite.expect(requests.finish(windowIsOpen: true) == nil,
-               "a finished resolution cannot show a second menu")
-
-        requests = ShelfContextMenuRequests<String>()
-        suite.expect(requests.begin("first"), "the first click starts the resolution")
-        suite.expect(!requests.begin("second"),
-               "a click during the resolution waits instead of being swallowed")
-        suite.expect(!requests.begin("third"), "later clicks wait on the same resolution")
-        suite.expect(requests.finish(windowIsOpen: true) == "third",
-               "the waiters produce exactly one menu, for the latest click")
-        suite.expect(requests.finish(windowIsOpen: true) == nil,
-               "the remembered clicks never produce a second menu")
-
-        requests = ShelfContextMenuRequests<String>()
-        _ = requests.begin("first")
-        _ = requests.begin("second")
-        suite.expect(requests.finish(windowIsOpen: false) == nil,
-               "a window closed while resolving shows no menu")
-        suite.expect(requests.begin("after"), "the queue is clean for the next click")
-        suite.expect(requests.finish(windowIsOpen: true) == "after",
-               "a later click still gets its menu after a closed window")
-
-        // MARK: Pending actions are bound to their own request
-
+        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                styleMask: .borderless, backing: .buffered, defer: true)
+        let firstTile = NSView(), secondTile = NSView()
+        let content = NSView()
+        window.contentView = content
+        content.addSubview(firstTile)
+        content.addSubview(secondTile)
+        guard let originA = ShelfActionOrigin(firstTile), let originB = ShelfActionOrigin(secondTile) else {
+            suite.expect(false, "both visible tiles provide action origins")
+            return
+        }
         let fileA = UUID()
         let fileB = UUID()
         let leafA = ShelfActionLeaf(id: fileA, path: "/tmp/a.txt")
         let leafB = ShelfActionLeaf(id: fileB, path: "/tmp/b.txt")
-        let menuA = ShelfActionRequest(presentation: .contextMenu, leaves: [leafA])
-        let menuB = ShelfActionRequest(presentation: .contextMenu, leaves: [leafB])
-        let shareA = ShelfActionRequest(presentation: .shareSheet, leaves: [leafA])
+        let menuA = ShelfActionRequest(presentation: .contextMenu, leaves: [leafA], origin: originA)
+        let menuB = ShelfActionRequest(presentation: .contextMenu, leaves: [leafB], origin: originB)
+        let shareA = ShelfActionRequest(presentation: .shareSheet, leaves: [leafA], origin: originA)
 
         var flights = ShelfActionFlights<ShelfActionRequest>()
         suite.expect(flights.begin(menuA), "the first right-click starts its own walk")
@@ -70,21 +54,33 @@ enum ShelfContextMenuRequestTests {
 
         flights.finish(menuA)
         let selectionKey = ShelfActionRequest(presentation: .contextMenu,
-                                              leaves: [leafA, leafB])
+                                              leaves: [leafA, leafB], origin: originA)
         suite.expect(flights.begin(menuA) && flights.begin(selectionKey),
                "a selection that grew during the walk is another request, not the old one")
         flights.finish(menuA)
         flights.finish(selectionKey)
         let healedA = ShelfActionRequest(
             presentation: .contextMenu,
-            leaves: [ShelfActionLeaf(id: fileA, path: "/tmp/renamed.txt")])
+            leaves: [ShelfActionLeaf(id: fileA, path: "/tmp/renamed.txt")], origin: originA)
         suite.expect(flights.begin(menuA) && flights.begin(healedA),
                "a file healed to a new path during a walk is a new request")
 
+        let secondSelected = ShelfActionRequest(presentation: .contextMenu, leaves: [leafA, leafB], origin: originB)
+        var menus = ShelfContextMenuRequests<ShelfActionRequest, String>()
+        guard let first = menus.begin("first tile", for: selectionKey),
+              let second = menus.begin("second tile", for: secondSelected) else {
+            suite.expect(false, "clicking a different selected tile starts its own menu")
+            return
+        }
+        suite.expect(menus.begin("second tile again", for: secondSelected) == nil,
+                     "a repeat on the same tile shares the lookup")
+        suite.expect(menus.finish(first) == nil && menus.finish(second) == "second tile again"
+                     && menus.finish(second) == nil, "only the latest clickable tile supplies a menu once")
+        window.shelfPresentationID = UUID()
+        suite.expect(!originA.isCurrent && !originB.isCurrent && ShelfActionOrigin(firstTile)?.isCurrent == true,
+                     "reopening a retained panel expires previous clicks and permits a fresh click")
         // MARK: A delayed menu needs its tile and window
 
-        let window = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100),
-                                styleMask: .borderless, backing: .buffered, defer: true)
         let otherWindow = TestWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100),
                                      styleMask: .borderless, backing: .buffered, defer: true)
         let tile = NSView(frame: CGRect(x: 0, y: 0, width: 78, height: 88))

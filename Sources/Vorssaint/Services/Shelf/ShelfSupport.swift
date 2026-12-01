@@ -399,11 +399,11 @@ enum ShelfFileResolution {
                 retireIfMissingForever(candidate.url, candidate.id)
             }
         }
-        return result
+        return isCancelled() ? Result(cancelled: true) : result
     }
 
     /// The same resolution on a background queue; completion runs there too.
-    /// Cancelling the returned work item stops the walk and delivers a
+    /// Cancelling the returned request stops the walk and delivers a
     /// cancelled (empty) result, so a late finish never acts.
     @discardableResult
     static func resolve(_ candidates: [Candidate], on queue: DispatchQueue,
@@ -412,54 +412,46 @@ enum ShelfFileResolution {
                         isPackageAt: @escaping (URL) -> Bool = isPackage,
                         resolveBookmark: @escaping (Data) -> String? = ShelfPersistenceSupport.resolvedBookmarkPath,
                         isCancelled: @escaping () -> Bool = { false },
-                        completion: @escaping (Result) -> Void) -> DispatchWorkItem {
-        final class Gate {
-            var work: DispatchWorkItem?
-            var isCancelled: Bool { work?.isCancelled ?? true }
-        }
-        let gate = Gate()
-        let work = DispatchWorkItem {
-            // The gate owns the item only while the walk runs, so it can
-            // observe `cancel()` and does not outlive the result.
-            defer { gate.work = nil }
+                        completion: @escaping (Result) -> Void) -> Cancellation {
+        let cancellation = Cancellation()
+        queue.async {
             completion(resolve(candidates, wantsPackageContent: wantsPackageContent,
                                presence: presence, isPackageAt: isPackageAt,
                                resolveBookmark: resolveBookmark,
-                               isCancelled: { isCancelled() || gate.isCancelled }))
+                               isCancelled: { isCancelled() || cancellation.isCancelled }))
         }
-        gate.work = work
-        queue.async(execute: work)
-        return work
+        return cancellation
+    }
+
+    final class Cancellation {
+        private let lock = NSLock()
+        private var cancelled = false
+        var isCancelled: Bool { lock.withLock { cancelled } }
+        func cancel() { lock.withLock { cancelled = true } }
     }
 }
 
-/// Serializes right-click menu requests against the shelf's background file
-/// resolution. A click that arrives while a resolution is already running is
-/// remembered and becomes the single menu shown when that resolution lands,
-/// instead of being swallowed or starting a second walk of a slow volume.
-struct ShelfContextMenuRequests<Request> {
-    private var resolving: Request?
-    private var deferred: Request?
+/// Only the latest click may open a menu. A repeat on its original source
+/// updates the event without starting another disk or application lookup.
+struct ShelfContextMenuRequests<Key: Equatable, Event> {
+    private var current: (key: Key, ticket: UUID, event: Event)?
 
-    /// Ask for a menu. True means nothing is resolving and the caller must
-    /// start the resolution now; false means this click was remembered (the
-    /// latest one wins) and its menu appears with the running resolution.
-    mutating func begin(_ request: Request) -> Bool {
-        guard resolving == nil else {
-            deferred = request
-            return false
+    mutating func begin(_ event: Event, for key: Key) -> UUID? {
+        if current?.key == key {
+            current?.event = event
+            return nil
         }
-        resolving = request
-        return true
+        let ticket = UUID()
+        current = (key, ticket, event)
+        return ticket
     }
 
-    /// The running resolution finished. Returns the click whose menu to show
-    /// now, or nil when there is none or the window closed while waiting.
-    mutating func finish(windowIsOpen: Bool) -> Request? {
-        let request = deferred ?? resolving
-        resolving = nil
-        deferred = nil
-        return windowIsOpen ? request : nil
+    func owns(_ ticket: UUID) -> Bool { current?.ticket == ticket }
+
+    mutating func finish(_ ticket: UUID) -> Event? {
+        guard owns(ticket) else { return nil }
+        defer { current = nil }
+        return current?.event
     }
 }
 
@@ -489,9 +481,14 @@ struct ShelfActionRequest: Hashable {
     let presentation: ShelfActionPresentation
     let leaves: [ShelfActionLeaf]
 
-    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf]) {
+    let source: ObjectIdentifier
+    let generation: UUID?
+
+    init(presentation: ShelfActionPresentation, leaves: [ShelfActionLeaf], origin: ShelfActionOrigin) {
         self.presentation = presentation
         self.leaves = leaves
+        self.source = origin.identity
+        self.generation = origin.generation
     }
 }
 
@@ -516,6 +513,32 @@ struct ShelfActionFlights<Key: Hashable> {
     }
 
     func isRunning(_ key: Key) -> Bool { running.contains(key) }
+}
+
+/// A retained panel can be ordered out and reopened with the same views.
+protocol ShelfPresentationWindow: AnyObject {
+    var shelfPresentationID: UUID { get }
+}
+
+struct ShelfActionOrigin {
+    private weak var view: NSView?
+    private weak var window: NSWindow?
+    let identity: ObjectIdentifier
+    let generation: UUID?
+
+    init?(_ view: NSView?) {
+        guard let view, let window = view.window,
+              ShelfTilePresentation.isStillOnScreen(view: view, in: window) else { return nil }
+        self.view = view
+        self.window = window
+        identity = ObjectIdentifier(view)
+        generation = (window as? ShelfPresentationWindow)?.shelfPresentationID
+    }
+
+    var isCurrent: Bool {
+        guard let view, let window, ShelfTilePresentation.isStillOnScreen(view: view, in: window) else { return false }
+        return generation == (window as? ShelfPresentationWindow)?.shelfPresentationID
+    }
 }
 
 /// Whether a delayed gesture may still run from a tile. Hiding the Shelf orders

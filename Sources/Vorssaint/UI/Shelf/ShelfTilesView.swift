@@ -343,8 +343,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     private var dragPreparation: DispatchWorkItem?
     /// URLs the open context menu acts on, resolved before it was built.
     private var actionURLs: [URL] = []
-    /// True while this tile waits for its context menu's files to resolve.
-    private var menuRequests = ShelfContextMenuRequests<NSEvent>()
+    private var handlingControlClick = false
     /// The Open With rows prepared off the main thread for the next menu.
     private var menuApplications: [ShelfMenuApplication] = []
     private var didDrag = false
@@ -592,38 +591,12 @@ final class ShelfTileView: NSView, NSDraggingSource {
         // before the right-click) has no reason to stick around once a
         // context menu covers the same corner of the tile it anchors to.
         ShelfTooltipPopover.shared.hide()
-        guard menuRequests.begin(event) else { return }
-        let source = window
-        let started = ShelfService.shared.resolveActionFiles(startingAt: item) { [weak self] urls in
-            // The files are known here; the applications that can open them
-            // still have to be found, which is the second off-main lookup.
-            self?.prepareMenu(urls: urls, from: source)
-        }
-        if !started {
-            // An identical request is already resolving. Its one menu is the
-            // presentation this click asked for, so drop the pending click
-            // rather than leave the tile waiting forever.
-            _ = menuRequests.finish(windowIsOpen: false)
-        }
-    }
-
-    /// Prepares the Open With rows off the main thread, then shows the menu the
-    /// click is waiting for. The shelf may close, or the tile may leave the
-    /// window it was clicked in, during either lookup; the same visibility
-    /// check drag preparation uses keeps the delayed menu from appearing then.
-    private func prepareMenu(urls: [URL], from source: NSWindow?) {
-        guard ShelfTilePresentation.isStillOnScreen(view: self, in: source) else {
-            _ = menuRequests.finish(windowIsOpen: false)
-            return
-        }
-        ShelfService.shared.prepareMenuApplications(for: urls) { [weak self] applications in
+        guard let origin = ShelfActionOrigin(self) else { return }
+        ShelfService.shared.resolveTileMenu(startingAt: item, from: origin, event: event) { [weak self] urls, apps, click in
             guard let self else { return }
-            guard let menuEvent = self.menuRequests.finish(
-                windowIsOpen: ShelfTilePresentation.isStillOnScreen(view: self, in: source))
-            else { return }
             self.actionURLs = urls
-            self.menuApplications = applications
-            NSMenu.popUpContextMenu(self.makeMenu(urls: urls), with: menuEvent, for: self)
+            self.menuApplications = apps
+            NSMenu.popUpContextMenu(self.makeMenu(urls: urls), with: click, for: self)
         }
     }
 
@@ -687,7 +660,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.control) {
+        handlingControlClick = event.modifierFlags.contains(.control)
+        if handlingControlClick {
             presentContextMenu(with: event)
             return
         }
@@ -700,6 +674,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        guard !handlingControlClick else { return }
         if pendingDragID != nil { pendingDragEvent = event }
         guard !didDrag else { return }
         let point = event.locationInWindow
@@ -710,6 +685,10 @@ final class ShelfTileView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if handlingControlClick {
+            handlingControlClick = false
+            return
+        }
         cancelDragPreparation()
         guard !didDrag else { return }
         if item.isBatch, event.clickCount >= 2 {

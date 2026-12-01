@@ -143,13 +143,13 @@ enum ShelfFileResolutionTests {
         let dropped = Flag()
         var lateResult: ShelfFileResolution.Result?
         let work = ShelfFileResolution.resolve(
-            (0..<4).map { .init(id: UUID(), url: URL(fileURLWithPath: "/slow/\($0).txt")) },
+            [.init(id: UUID(), url: URL(fileURLWithPath: "/slow/only.txt"))],
             on: DispatchQueue(label: "shelf-resolution-cancellation-test"),
             presence: { _ in
                 entered.signal()
                 _ = gate.wait(timeout: .now() + 3)
                 return .present
-            },            isCancelled: { dropped.isSet },
+            }, isCancelled: { dropped.isSet },
             completion: { result in
                 lateResult = result
                 finished.signal()

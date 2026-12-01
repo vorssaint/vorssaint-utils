@@ -200,7 +200,9 @@ struct NotchFilesView: View {
                 NotchIconButton(symbol: "wand.and.stars", title: l10n.s.mediaName) {
                     // Resolution touches the disk; ask the shelf for it off
                     // the main thread and ignore a second click meanwhile.
-                    shelf.resolveActionFiles(.mediaTools) { urls in
+                    guard let origin = shareAnchor.origin else { return }
+                    shelf.resolveActionFiles(.mediaTools, from: origin) { urls in
+                        guard AppFeature.mediaTools.isAvailable, archives.canAcceptMediaDrop else { return }
                         actionInputs = urls
                         supportedTools = MediaTool.allCases.filter { NotchFileToolsSupport.accepts(urls, for: $0) }
                         showingActions = !urls.isEmpty
@@ -210,7 +212,8 @@ struct NotchFilesView: View {
                 .popover(isPresented: $showingActions) { fileActions.padding(14).frame(width: 270) }
             }
             NotchIconButton(symbol: "square.and.arrow.up", title: l10n.s.shelfActionShare) {
-                shelf.resolveActionFiles(.shareSheet) { urls in
+                guard let origin = shareAnchor.origin else { return }
+                shelf.resolveActionFiles(.shareSheet, from: origin) { urls in
                     guard !urls.isEmpty else { return }
                     shareAnchor.present(urls)
                 }

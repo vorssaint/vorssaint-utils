@@ -1601,6 +1601,11 @@ def main():
           + "var items: [Item] = []\nvar selection: Set<UUID> = []\n"
           + "var activeInternalDragIDs: [UUID] = []\nvar internalDragHoldsPackageContent = false\n"
           + "static let fileResolutionQueue = DispatchQueue(label: \"shelf-file-resolution-test\")\n"
+          + "static let menuPreparationQueue = DispatchQueue(label: \"shelf-menu-preparation-test\")\n"
+          + "var pendingFileActions = ShelfActionFlights<ShelfActionRequest>()\n"
+          + "var menuRequests = ShelfContextMenuRequests<ShelfActionRequest, NSEvent>()\n"
+          + "var menuResolution: ShelfFileResolution.Cancellation?\nvar menuApplications: DispatchWorkItem?\n"
+          + "func noteInteraction() {}\n"
           + "weak var internalDragWindow: NSWindow?\nvar internalDragWasMerged = false\n"
           + "var panel: NSWindow?\nvar dockedPanel: NSWindow?\n"
           + "var isPinned = false\nvar isVisible = false\nvar dockedVisible = false\n"
@@ -1609,7 +1614,7 @@ def main():
           + "func beginInteraction() {}\nfunc endInteraction() {}\n"
           + "func toggleBatchExpansion(_ id: UUID) { preconditionFailure() }\n"
           + "func extendSelection(to id: UUID) { preconditionFailure() }\n"
-          + "func toggleSelection(_ id: UUID) { preconditionFailure() }\n"
+          + "func toggleSelection(_ id: UUID) { selection.formSymmetricDifference([id]) }\n"
           + "func removeItems(_ ids: [UUID]) { removed += ids }\n"
           + "var replacements: [Item] = []\nfunc replaceItem(_ item: Item) { replacements.append(item) }\n"
           + "func hide() { floatingClosures += 1; isVisible = false }\n"
@@ -1620,6 +1625,8 @@ def main():
               "    private func item(withID id: UUID)", "    private func item(withID id: UUID,",
               "    func dragItemsForTile(", "    struct PreparedDrag", "    func prepareDrag(",
               "    private static func readDragFiles(", "    func finishPreparingDrag(",
+              "    func resolveActionFiles(", "    private var selectionOrEverything:", "    private func retireMissing(",
+              "    private static func actionLeaves(", "    func resolveTileMenu(", "    private func applyHealedFiles(",
               "    private static func resolvedBookmarkPath(",
               "    private static func resolutionCandidates(", "    private static func applying(",
               "    func pasteboardWriter(",
@@ -1636,6 +1643,8 @@ def main():
           + declaration(shelf_tiles, "    static func rebuildTiles(")
           + "}\nfinal class Tile: TileState {\n"
           + declaration(shelf_tiles, "    fileprivate func updateContent(")
+          + declaration(shelf_tiles, "    override func mouseDown(", scope="final class ShelfTileView:")
+              .replace("override func", "func", 1)
           + declaration(shelf_tiles, "    override func mouseDragged(").replace("override func", "func", 1)
           + declaration(shelf_tiles, "    override func mouseUp(").replace("override func", "func", 1)
           + declaration(shelf_tiles, "    private func cancelDragPreparation(")
