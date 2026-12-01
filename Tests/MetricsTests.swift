@@ -92,6 +92,7 @@ struct MetricsTests {
             ("repository", { RepositoryFeatureTests.run(suite) }),
             ("screenshots", {
                 ScreenshotClipboardTests.run(suite)
+                ScreenshotSourceAppTests.run(suite)
                 ScreenshotAutoCopyTests.run(suite)
                 ScreenshotCanvasSupportTests.run(suite)
                 ScreenshotImageLayerTests.run(suite)

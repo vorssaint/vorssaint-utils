@@ -2448,8 +2448,34 @@ def main():
     screenshot_service = "Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift"
     write("ScreenshotAutoCopy.swift", "import Foundation\nextension ScreenshotAutoCopyTests {\n"
           + "@MainActor final class Service: State {\n"
+          # The fake capture is a number, so it names no app.
           + declaration(screenshot_service, "    private func autoCopy(").replace("private func", "func", 1)
+              .replace("source: capture.sourceBundleID", "source: nil")
           + "}\n}\n")
+    # The app a capture names, decided once the surface is gone, and kept with
+    # the latest capture on disk so a reopened one still names it.
+    def exactly(text, old, new):
+        if text.count(old) != 1:
+            raise ValueError(f"Expected one {old!r}")
+        return text.replace(old, new)
+    last_capture_store = exactly(
+        exactly(declaration(screenshot_service, "enum ScreenshotLastCaptureStore {"),
+                """        guard let base = FileManager.default.urls(for: .cachesDirectory,
+                                                  in: .userDomainMask).first,
+              let bundleID = Bundle.main.bundleIdentifier
+        else { return nil }
+        return base
+            .appendingPathComponent(bundleID, isDirectory: true)
+            .appendingPathComponent("LatestScreenshot.png")""",
+                "        ScreenshotSourceAppTests.directory?.appendingPathComponent(\"LatestScreenshot.png\")"),
+        "    private static let writeQueue", "    static let writeQueue")
+    write("ScreenshotSourceApp.swift", "import AppKit\nextension ScreenshotSourceAppTests {\n"
+          + "enum ScreenshotSelectionController {\n"
+          + declaration(selection, "    struct Capture {")
+          + "}\nenum Service {\n"
+          + declaration(screenshot_service, "    private static func attributingSource(")
+              .replace("private static func", "static func", 1)
+          + "}\n" + last_capture_store + "}\n")
     write("ScreenshotShortcutCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\n@MainActor final class Uploader: UploadState {\n"
           + "".join(declaration(screenshot_service, prefix).replace("private func", "func", 1)

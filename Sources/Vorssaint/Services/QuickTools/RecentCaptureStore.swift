@@ -20,6 +20,9 @@ struct RecentCaptureEntry: Codable, Equatable, Identifiable {
     let anchorY: Double?
     let anchorWidth: Double?
     let anchorHeight: Double?
+    /// The app a screenshot shows, so a restored one still names it when
+    /// copied. Older entries have none.
+    var sourceBundleID: String? = nil
 
     var recordingURL: URL? {
         guard let recordingPath else { return nil }
