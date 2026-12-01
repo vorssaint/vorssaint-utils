@@ -8,6 +8,7 @@ enum LocalAgentUsageTests {
         lmStudioServerLog(suite)
         lmStudioConversation(suite)
         ollamaUsageJSONL(suite)
+        localMergePreservesZeroCost(suite)
         archiveRoundTrip(suite)
     }
 
@@ -150,6 +151,47 @@ enum LocalAgentUsageTests {
 
             let second = store.records[1]
             suite.expect(second.model == "llama3.3:70b" && second.tokens.input == 300 && second.tokens.output == 120 && second.tokens.reasoning == 40, "Ollama OpenAI-shape tokens match")
+        }
+    }
+
+    private static func localMergePreservesZeroCost(_ suite: TestSuite) {
+        let now = AgentTimestamp.parse("2026-11-29T12:00:00Z")!
+        for provider in [AgentProvider.lmstudio, .ollama] {
+            let store = AgentUsageStore()
+            let file = "\(provider.rawValue).log"
+            let key = "\(provider.rawValue):merge-priced-model"
+            // Open a live turn so we also verify turn.cost stays $0.00 across merges.
+            store.apply([.turnBegan(now)], file: file, provider: provider, tracksTurns: true, modified: now, now: now)
+
+            let firstTokens = AgentTokens(input: 500, cacheRead: 100, output: 100)
+            let first = AgentLogEntry.usage(
+                key: key,
+                record: AgentUsageRecord(provider: provider, date: now, model: "claude-sonnet-4-5",
+                                         project: provider.displayName, session: "",
+                                         tokens: firstTokens, cost: 0.0, savings: 0.0, reportedCost: true),
+                billable: AgentBillable(tokens: firstTokens)
+            )
+            store.apply([first], file: file, provider: provider, tracksTurns: true, modified: now, now: now)
+
+            let updatedTokens = AgentTokens(input: 1000, cacheRead: 200, output: 250)
+            let updated = AgentLogEntry.usage(
+                key: key,
+                record: AgentUsageRecord(provider: provider, date: now, model: "claude-sonnet-4-5",
+                                         project: provider.displayName, session: "",
+                                         tokens: updatedTokens, cost: 0.0, savings: 0.0, reportedCost: true),
+                billable: AgentBillable(tokens: updatedTokens)
+            )
+            store.apply([updated], file: file, provider: provider, tracksTurns: true, modified: now, now: now)
+            store.reprice()
+
+            suite.expect(store.records.count == 1, "\(provider.displayName) merge keeps a single record")
+            if let rec = store.records.first {
+                suite.expect(rec.tokens == updatedTokens, "\(provider.displayName) merge updates token counts")
+                suite.expect(rec.cost == 0.0, "\(provider.displayName) merge is not repriced against the API table")
+                suite.expect(rec.savings == 0.0, "\(provider.displayName) merge keeps zero savings")
+                suite.expect(rec.reportedCost, "\(provider.displayName) merge preserves reportedCost")
+            }
+            suite.expect(store.turns[file]?.cost == 0.0, "\(provider.displayName) live turn cost stays $0.00 after merge")
         }
     }
 
