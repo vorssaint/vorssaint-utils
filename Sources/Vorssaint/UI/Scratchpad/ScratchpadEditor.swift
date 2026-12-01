@@ -259,7 +259,7 @@ struct ScratchpadEditor: NSViewRepresentable {
 
         private func drawCalculationResults(in dirtyRect: NSRect) {
             guard calculationColumnWidth > 0, !calculationResults.isEmpty,
-                  textContainer != nil else { return }
+                  let manager = layoutManager, let container = textContainer else { return }
             let pointSize = max(10, (font?.pointSize ?? 13) - 1)
             let answerFont = NSFont.monospacedDigitSystemFont(ofSize: pointSize, weight: .regular)
             let attributes: [NSAttributedString.Key: Any] = [
@@ -269,12 +269,21 @@ struct ScratchpadEditor: NSViewRepresentable {
             let origin = textContainerOrigin
             let rightEdge = bounds.width - textContainerInset.width - 2
             let availableWidth = max(1, min(calculationColumnWidth - 4, rightEdge - origin.x))
-            for (index, answer) in calculationResults.enumerated() {
-                guard let answer, !answer.isEmpty,
+            // Only lines inside the dirty rectangle are laid out, so a long
+            // note scrolled to its end does not walk every earlier answer.
+            let glyphs = manager.glyphRange(forBoundingRect: dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y),
+                                            in: container)
+            let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+            let starts = cachedLineStarts ?? ScratchpadEditorLayout.lineStartLocations(in: string)
+            cachedLineStarts = starts
+            guard let first = starts.lastIndex(where: { $0 <= characters.location }),
+                  let last = starts.lastIndex(where: { $0 <= NSMaxRange(characters) }),
+                  first < calculationResults.count else { return }
+            for index in first...min(last, calculationResults.count - 1) {
+                guard let answer = calculationResults[index], !answer.isEmpty,
                       let line = calculationLineRect(at: index) else { continue }
                 let y = line.minY
-                if y > dirtyRect.maxY { break }
-                guard y + line.height >= dirtyRect.minY else { continue }
+                guard y <= dirtyRect.maxY, y + line.height >= dirtyRect.minY else { continue }
                 var size = (answer as NSString).size(withAttributes: attributes)
                 var lineAttributes = attributes
                 if size.width > availableWidth {
