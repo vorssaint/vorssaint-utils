@@ -38,6 +38,7 @@ final class EventTap {
 
         let port: Port
         let source: (CFMachPort) -> CFRunLoopSource?
+        let setEnabled: (CFMachPort, Bool) -> Void
 
         static let live = Creation(
             port: { location, place, options, mask, callback, userInfo in
@@ -50,7 +51,8 @@ final class EventTap {
                     userInfo: userInfo
                 )
             },
-            source: { CFMachPortCreateRunLoopSource(kCFAllocatorDefault, $0, 0) }
+            source: { CFMachPortCreateRunLoopSource(kCFAllocatorDefault, $0, 0) },
+            setEnabled: { CGEvent.tapEnable(tap: $0, enable: $1) }
         )
     }
 
@@ -120,7 +122,7 @@ final class EventTap {
             source = createdSource
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), createdSource, .commonModes)
-        CGEvent.tapEnable(tap: created, enable: true)
+        creation.setEnabled(created, true)
         return true
     }
 
@@ -136,7 +138,7 @@ final class EventTap {
         }
         guard lifetime.stop() || port != nil else { return }
         if let port {
-            CGEvent.tapEnable(tap: port, enable: false)
+            creation.setEnabled(port, false)
         }
         if let source {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
@@ -162,7 +164,7 @@ final class EventTap {
         switch lifetime.recovery() {
         case .rearm:
             if let port = lock.withLock({ self.port }) {
-                CGEvent.tapEnable(tap: port, enable: true)
+                creation.setEnabled(port, true)
             }
         case .tearDown:
             // Invalidating the port from its own callback stack is unsafe;

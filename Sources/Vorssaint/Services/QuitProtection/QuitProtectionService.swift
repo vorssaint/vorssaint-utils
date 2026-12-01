@@ -22,6 +22,7 @@ final class QuitProtectionService: ObservableObject {
     }
 
     private static let syntheticMarker = OwnKeyEvent.quitProtectionMarker
+    private let tapCreation: EventTap.Creation
     private var eventTap: EventTap?
     private var activationObserver: NSObjectProtocol?
     private var holdTimer: Timer?
@@ -33,7 +34,8 @@ final class QuitProtectionService: ObservableObject {
     private var frontmostProcessIdentifier: pid_t?
     private let hud = QuitProtectionHUD()
 
-    private init() {
+    private init(tapCreation: EventTap.Creation = .live) {
+        self.tapCreation = tapCreation
         SessionActivity.shared.onChange { [weak self] _ in
             self?.syncWithPreferences()
         }
@@ -142,6 +144,7 @@ final class QuitProtectionService: ObservableObject {
             | CGEventMask(1 << CGEventType.flagsChanged.rawValue)
         let tap = EventTap(
             mask: mask,
+            creation: tapCreation,
             onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
             handler: { [weak self] type, event in
                 guard let self else { return Unmanaged.passUnretained(event) }

@@ -23,6 +23,7 @@ final class MouseNavigationService: ObservableObject {
 
     @Published private(set) var isRunning = false
 
+    private let tapCreation: EventTap.Creation
     private var eventTap: EventTap?
     /// Buttons whose current press started over a pass-through app. The Up
     /// and Drag of a gesture must follow its Down: splitting the pair would
@@ -38,7 +39,8 @@ final class MouseNavigationService: ObservableObject {
     private var webHandlerRefreshWork: DispatchWorkItem?
     private var webHandlerRefreshGeneration = 0
 
-    private init() {
+    private init(tapCreation: EventTap.Creation = .live) {
+        self.tapCreation = tapCreation
         // A filter tap owned by a switched-away login session stalls input in
         // the session on screen. Hand it back on resign and rebuild it from
         // preferences when this session becomes active again.
@@ -84,6 +86,7 @@ final class MouseNavigationService: ObservableObject {
         let tap = EventTap(
             location: .cghidEventTap,
             mask: mask,
+            creation: tapCreation,
             onRearmRefused: { [weak self] in self?.tapWasRefused($0) },
             handler: { [weak self] type, event in
                 guard let self else { return Unmanaged.passUnretained(event) }

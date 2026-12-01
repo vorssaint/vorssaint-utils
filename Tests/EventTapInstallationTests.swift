@@ -19,7 +19,7 @@ enum EventTapInstallationTests {
                 mask: 0,
                 creation: EventTap.Creation(
                     port: { _, _, _, _, _, _ in unservedPort },
-                    source: { _ in nil }),
+                    source: { _ in nil }, setEnabled: { _, _ in }),
                 handler: { _, event in Unmanaged.passUnretained(event) },
                 rearm: { true }
             )
@@ -37,7 +37,8 @@ enum EventTapInstallationTests {
                 mask: 0,
                 creation: EventTap.Creation(
                     port: { _, _, _, _, _, _ in servedPort },
-                    source: { CFMachPortCreateRunLoopSource(kCFAllocatorDefault, $0, 0) }),
+                    source: { CFMachPortCreateRunLoopSource(kCFAllocatorDefault, $0, 0) },
+                    setEnabled: { _, _ in }),
                 handler: { _, event in Unmanaged.passUnretained(event) },
                 rearm: { true }
             )
@@ -47,6 +48,49 @@ enum EventTapInstallationTests {
             suite.expect(!served.isInstalled && !CFMachPortIsValid(servedPort),
                          "stopping a served tap hands its port back")
         }
+    }
+
+    /// Exercise the production install and teardown with a private port. It never
+    /// enters the window server's event chain, regardless of the runner's grants.
+    static func localCreation(available: @escaping () -> Bool = { true }) -> EventTap.Creation {
+        EventTap.Creation(
+            port: { _, _, _, _, _, _ in available() ? makePort() : nil },
+            source: { CFMachPortCreateRunLoopSource(kCFAllocatorDefault, $0, 0) },
+            setEnabled: { _, _ in })
+    }
+
+    static func checkOwnerRecovery(_ suite: TestSuite, owner: String,
+                                   current: () -> EventTap?, running: () -> Bool,
+                                   sync: () -> Void, refused: (EventTap) -> Void,
+                                   failNextInstall: () -> Void) {
+        sync()
+        guard let first = current(), first.isInstalled && running() else {
+            suite.expect(false, "\(owner) must install the initial fixture tap")
+            return
+        }
+        // The owner syncs after the lifetime ends, before the delayed refusal arrives.
+        first.stop()
+        sync()
+        guard let replacement = current(), replacement !== first, replacement.isInstalled && running() else {
+            suite.expect(false, "\(owner) must install a fresh tap when a sync arrives before teardown")
+            return
+        }
+        refused(first)
+        suite.expect(current() === replacement && replacement.isInstalled && running(),
+                     "\(owner) leaves the installed replacement alone on a late refusal")
+
+        replacement.stop()
+        refused(replacement)
+        guard let next = current(), next !== replacement, next.isInstalled && running() else {
+            suite.expect(false, "\(owner) must reinstall after releasing its current refused tap")
+            return
+        }
+
+        failNextInstall()
+        next.stop()
+        refused(next)
+        suite.expect(current() == nil && !running(),
+                     "\(owner) stays stopped when a replacement port cannot be created")
     }
 
     private static func makePort() -> CFMachPort? {

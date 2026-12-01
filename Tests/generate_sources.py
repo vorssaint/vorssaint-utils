@@ -3215,10 +3215,9 @@ def main():
     checks = "Tests/Fixtures/QuitProtectionRoutingChecks.swift"
     write("QuitProtectionRouting.swift", "import AppKit\nimport ApplicationServices\nimport Combine\n"
           + "extension QuitProtectionRoutingContract {\n"
-          # The preference sync and the re-arm policy are exercised here, so the
-          # fixture reports Accessibility granted; the tap the service builds is
-          # still the real one and is not served in a test process.
+          # Model an active, trusted session; every fixture tap uses a local Mach port.
           + declaration(service, "final class QuitProtectionService:")
+              .replace("tapCreation: EventTap.Creation = .live", "tapCreation: EventTap.Creation = EventTapInstallationTests.localCreation()")
               .replace("AXIsProcessTrusted()", "true")
           + "}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
@@ -3245,6 +3244,8 @@ def main():
           + "final class SessionActivity {\nstatic let shared = SessionActivity()\nlet isActive = true\n}\n"
           + "}\nextension MouseNavigationTapTransitionContract {\n"
           + "final class MouseNavigationService {\n"
+          + "let tapCreation: EventTap.Creation\n"
+          + "init(tapCreation: EventTap.Creation) { self.tapCreation = tapCreation }\n"
           + "var isRunning = false\nvar eventTap: EventTap?\n"
           + "var passThroughButtons: Set<Int64> = []\nvar keyboardObserver: NSObjectProtocol?\n"
           + "var webURLHandlers: Set<String> = []\nvar webHandlerObservers: [NSObjectProtocol] = []\n"
