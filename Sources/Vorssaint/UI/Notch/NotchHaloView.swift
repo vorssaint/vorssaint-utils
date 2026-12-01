@@ -52,6 +52,7 @@ final class NotchHaloViewModel: ObservableObject {
 
     @Published var isVisible: Bool = false
     @Published var isAnimating: Bool = false
+    @Published var renderRevision: UInt64 = 0
 
     var barEntryStart: Date = .distantPast
     var barEntryFast: Bool = false
@@ -134,26 +135,61 @@ final class NotchHaloViewModel: ObservableObject {
             break
         }
         let activeSample = contourState.sample(at: t, liveLevel: liveLevel, reduceMotion: reduceMotion)
-        if owner != nil || activeSample.isActive {
-            isVisible = true
-            isAnimating = true
+        let active = owner != nil || activeSample.isActive
+        isVisible = active
+        isAnimating = needsContinuousFrames(at: now, reduceMotion: reduceMotion)
+        renderRevision &+= 1
+    }
+
+    func bumpRenderRevision() {
+        renderRevision &+= 1
+    }
+
+    func needsContinuousFrames(at now: Date = Date(),
+                               reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) -> Bool {
+        let t = now.timeIntervalSinceReferenceDate
+        let entryDuration = entryMode.duration(fast: barEntryFast)
+        let hasEntry = !reduceMotion && entryDuration > 0 && now.timeIntervalSince(barEntryStart) < entryDuration
+        let transDuration = transitionEffect.duration(fast: barTransitionFast)
+        let hasTransitionEffect = !reduceMotion
+            && transitionEffect != .off
+            && transDuration > 0
+            && now.timeIntervalSince(barTransitionStart) < transDuration
+        let levelActive = levelKind != nil && levelHoldUntil > now
+        let hasSpring = !reduceMotion && levelActive && !levelSpring.isSettled(at: t, reduceMotion: false)
+        let hasMutedPulse = !reduceMotion
+            && levelActive
+            && levelKind == .volume
+            && levelMuted
+            && now.timeIntervalSince(levelUpdatedAt) < 0.48
+        return NotchLightsSupport.needsContinuousFrames(
+            isVisible: isVisible,
+            motion: motion,
+            reduceMotion: reduceMotion,
+            isTransitioning: contourState.isTransitioning(at: t, reduceMotion: reduceMotion),
+            hasActiveTimedEffect: hasEntry || hasTransitionEffect || hasSpring || hasMutedPulse
+        )
+    }
+
+    func pauseIfSettled(at now: Date = Date()) {
+        if !needsContinuousFrames(at: now) && isAnimating {
+            isAnimating = false
         }
     }
 
     func triggerClipboard(palette: NotchHaloPalette, holdDuration: TimeInterval = 0.38) {
         let now = Date()
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let alreadyClipboard = clipboardActive && clipboardHoldUntil > now
         clipboardActive = true
         clipboardPalette = palette
         clipboardHoldUntil = now.addingTimeInterval(holdDuration)
-        refreshContourTarget(at: now)
-        if alreadyClipboard && transitionEffect != .off {
+        if alreadyClipboard && !reduceMotion && transitionEffect != .off {
             barTransitionStart = now
             barTransitionFast = true
             barTransitionPalette = NotchLevelPrismPalette(halo: palette)
         }
-        isVisible = true
-        isAnimating = true
+        refreshContourTarget(at: now)
     }
 
     func expireClipboard(at now: Date = Date()) {
@@ -168,26 +204,23 @@ final class NotchHaloViewModel: ObservableObject {
         previewActive = true
         previewPalette = palette
         previewHoldUntil = now.addingTimeInterval(holdDuration)
-        refreshContourTarget(at: now)
         barEntryStart = now
         barEntryFast = false
-        isVisible = true
-        isAnimating = true
+        refreshContourTarget(at: now)
     }
 
     func triggerPreviewTransitionDemo(palette: NotchHaloPalette, holdDuration: TimeInterval = 2.0) {
         let now = Date()
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         previewActive = true
         previewPalette = palette
         previewHoldUntil = now.addingTimeInterval(holdDuration)
-        refreshContourTarget(at: now)
-        if transitionEffect != .off {
+        if !reduceMotion && transitionEffect != .off {
             barTransitionStart = now
             barTransitionFast = false
             barTransitionPalette = NotchLevelPrismPalette(halo: palette)
         }
-        isVisible = true
-        isAnimating = true
+        refreshContourTarget(at: now)
     }
 
     func expirePreview(at now: Date = Date()) {
@@ -203,8 +236,6 @@ final class NotchHaloViewModel: ObservableObject {
         noticePalette = palette
         noticeHoldUntil = now.addingTimeInterval(holdDuration)
         refreshContourTarget(at: now)
-        isVisible = true
-        isAnimating = true
     }
 
     func expireNotice(at now: Date = Date()) {
@@ -226,8 +257,6 @@ final class NotchHaloViewModel: ObservableObject {
         levelUpdatedAt = now
         levelHoldUntil = now.addingTimeInterval(holdDuration)
         refreshContourTarget(at: now)
-        isVisible = true
-        isAnimating = true
     }
 
     func expireLevelHUD(at now: Date = Date()) {
@@ -242,8 +271,6 @@ final class NotchHaloViewModel: ObservableObject {
         agentAlertPalette = palette
         agentAlertHoldUntil = now.addingTimeInterval(holdDuration)
         refreshContourTarget(at: now)
-        isVisible = true
-        isAnimating = true
     }
 
     func expireAgentAlert(at now: Date = Date()) {
@@ -308,6 +335,7 @@ final class NotchHaloViewModel: ObservableObject {
         contourState.reset()
         isVisible = false
         isAnimating = false
+        renderRevision &+= 1
     }
 }
 
@@ -324,10 +352,11 @@ struct NotchHaloView: View {
     }
 
     var body: some View {
+        let _ = model.renderRevision
         Group {
             if model.isVisible {
                 TimelineView(.animation(minimumInterval: needsHighCadence ? (1.0 / 120.0) : (1.0 / 60.0), paused: !model.isAnimating)) { context in
-                    frame(at: context.date)
+                    frame(at: model.isAnimating ? context.date : Date())
                 }
             }
         }
@@ -339,6 +368,7 @@ struct NotchHaloView: View {
     @ViewBuilder
     private func frame(at now: Date) -> some View {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let keepAnimating = model.needsContinuousFrames(at: now, reduceMotion: reduceMotion)
         let refNow = now.timeIntervalSinceReferenceDate
         let sampledLevel = model.levelSpring.sample(at: refNow, reduceMotion: reduceMotion)
         let contourSample = model.contourState.sample(
@@ -404,6 +434,13 @@ struct NotchHaloView: View {
             if finished {
                 DispatchQueue.main.async {
                     model.settleIfIdle()
+                }
+            }
+        }
+        .onChange(of: keepAnimating, initial: true) { _, active in
+            if !active && model.isAnimating {
+                DispatchQueue.main.async {
+                    model.pauseIfSettled()
                 }
             }
         }

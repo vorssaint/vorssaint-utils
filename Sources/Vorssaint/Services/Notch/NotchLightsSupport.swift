@@ -472,6 +472,38 @@ enum NotchLightsSupport {
         }
     }
 
+    static func allowsEdgeWave(lightsEnabled: Bool, edgeWaveEnabled: Bool, hiddenInFullscreen: Bool) -> Bool {
+        lightsEnabled && edgeWaveEnabled && !hiddenInFullscreen
+    }
+
+    static func shouldObserveBrightness(notchEnabled: Bool, lightsEnabled: Bool, levelBarsEnabled: Bool) -> Bool {
+        notchEnabled && lightsEnabled && levelBarsEnabled
+    }
+
+    static func shouldObserveBrightness(in defaults: UserDefaults = .standard) -> Bool {
+        shouldObserveBrightness(
+            notchEnabled: NotchSupport.isEnabled(in: defaults),
+            lightsEnabled: isEnabled(in: defaults),
+            levelBarsEnabled: tracksLevelBars(in: defaults)
+        )
+    }
+
+    static func shouldShowOverlay(isVisible: Bool, islandVisible: Bool, hiddenInFullscreen: Bool,
+                                  forceVisible: Bool, notchEnabled: Bool, lightsEnabled: Bool) -> Bool {
+        guard notchEnabled, lightsEnabled, isVisible else { return false }
+        return forceVisible || (islandVisible && !hiddenInFullscreen)
+    }
+
+    static func needsContinuousFrames(isVisible: Bool,
+                                      motion: NotchHaloMotion,
+                                      reduceMotion: Bool,
+                                      isTransitioning: Bool,
+                                      hasActiveTimedEffect: Bool) -> Bool {
+        guard isVisible else { return false }
+        if isTransitioning || hasActiveTimedEffect { return true }
+        return !reduceMotion && motion != .none
+    }
+
     static func anyFullWidthEnabled(in defaults: UserDefaults = .standard) -> Bool {
         fullWidthLevelBars(in: defaults)
             || fullWidthAgents(in: defaults)
@@ -759,6 +791,16 @@ struct NotchFluidLevelSpring: Equatable {
         }
         targetValue = clamped
         startTime = time
+    }
+
+    func isSettled(at time: TimeInterval, reduceMotion: Bool = false) -> Bool {
+        if reduceMotion { return true }
+        let dt = max(0, time - startTime)
+        if dt >= 0.55 { return true }
+        let sampled = sample(at: time)
+        return abs(sampled.value - targetValue) < 0.001
+            && abs(sampled.velocity) < 0.005
+            && sampled.energy < 0.004
     }
 }
 
@@ -1056,6 +1098,11 @@ struct NotchContourLineState: Equatable {
 
     func usesFullWidth(at now: TimeInterval) -> Bool {
         targetArmSpan > 0.001 || (startArmSpan > 0.001 && now < transitionStart + transitionDuration)
+    }
+
+    func isTransitioning(at now: TimeInterval, reduceMotion: Bool = false) -> Bool {
+        guard !reduceMotion, transitionDuration > 0 else { return false }
+        return (now - transitionStart) < transitionDuration
     }
 
     func sample(at now: TimeInterval, liveLevel: Double, reduceMotion: Bool = false) -> NotchContourLineSample {

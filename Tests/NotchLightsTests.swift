@@ -16,6 +16,7 @@ enum NotchLightsTests {
         fluidLevelSpring(suite)
         brightnessChangeDetector(suite)
         contourLineOwnership(suite)
+        reviewRegressionGuards(suite)
     }
 
     private static func defaultsAndBackup(_ suite: TestSuite) {
@@ -405,5 +406,66 @@ enum NotchLightsTests {
         suite.expect(rAgent.opacity == 1.0 && rAgent.palette == agentP && rAgent.armSpan == 1.0
                         && rBright.opacity == 1.0 && abs(rBright.fillExtent - 0.62) < 0.0001 && rBright.armSpan == 0.0 && rBright.palette == .sunlight,
                      "Reduce Motion snaps contour transitions including armSpan immediately")
+    }
+
+    private static func reviewRegressionGuards(_ suite: TestSuite) {
+        // 1. Overlay panel allocation / visibility stays gated until a light actually shows.
+        suite.expect(!NotchLightsSupport.shouldShowOverlay(isVisible: false, islandVisible: true, hiddenInFullscreen: false,
+                                                            forceVisible: false, notchEnabled: true, lightsEnabled: true)
+                        && !NotchLightsSupport.shouldShowOverlay(isVisible: true, islandVisible: false, hiddenInFullscreen: false,
+                                                                 forceVisible: false, notchEnabled: true, lightsEnabled: true)
+                        && !NotchLightsSupport.shouldShowOverlay(isVisible: true, islandVisible: true, hiddenInFullscreen: true,
+                                                                 forceVisible: false, notchEnabled: true, lightsEnabled: true)
+                        && NotchLightsSupport.shouldShowOverlay(isVisible: true, islandVisible: true, hiddenInFullscreen: false,
+                                                                forceVisible: false, notchEnabled: true, lightsEnabled: true)
+                        && NotchLightsSupport.shouldShowOverlay(isVisible: true, islandVisible: false, hiddenInFullscreen: false,
+                                                                forceVisible: true, notchEnabled: true, lightsEnabled: true)
+                        && !NotchLightsSupport.shouldShowOverlay(isVisible: true, islandVisible: true, hiddenInFullscreen: false,
+                                                                 forceVisible: true, notchEnabled: true, lightsEnabled: false),
+                     "halo overlay panel stays skipped until lights are enabled and actively visible")
+
+        // 2. Reduce Motion and settled Steady mode settle to 0fps until an event changes the contour.
+        suite.expect(!NotchLightsSupport.needsContinuousFrames(isVisible: true, motion: .ondulation, reduceMotion: true,
+                                                                isTransitioning: false, hasActiveTimedEffect: false)
+                        && !NotchLightsSupport.needsContinuousFrames(isVisible: true, motion: .none, reduceMotion: false,
+                                                                     isTransitioning: false, hasActiveTimedEffect: false)
+                        && NotchLightsSupport.needsContinuousFrames(isVisible: true, motion: .none, reduceMotion: false,
+                                                                    isTransitioning: true, hasActiveTimedEffect: false)
+                        && NotchLightsSupport.needsContinuousFrames(isVisible: true, motion: .none, reduceMotion: false,
+                                                                    isTransitioning: false, hasActiveTimedEffect: true)
+                        && NotchLightsSupport.needsContinuousFrames(isVisible: true, motion: .flux, reduceMotion: false,
+                                                                    isTransitioning: false, hasActiveTimedEffect: false)
+                        && !NotchLightsSupport.needsContinuousFrames(isVisible: false, motion: .flux, reduceMotion: false,
+                                                                     isTransitioning: true, hasActiveTimedEffect: true),
+                     "continuous frame loop pauses for Reduce Motion and settled Steady mode")
+
+        var transitionState = NotchContourLineState()
+        transitionState.update(owner: .agent, palette: NotchLevelPrismPalette(halo: .running),
+                               fullWidth: true, liveLevel: 0, at: 10.0, reduceMotion: false)
+        suite.expect(transitionState.isTransitioning(at: 10.05, reduceMotion: false)
+                        && !transitionState.isTransitioning(at: 10.25, reduceMotion: false)
+                        && !transitionState.isTransitioning(at: 10.05, reduceMotion: true),
+                     "contour transition state stops requesting frames once settled or under Reduce Motion")
+
+        var spring = NotchFluidLevelSpring()
+        spring.retarget(to: 0.6, at: 5.0, continuing: true)
+        suite.expect(!spring.isSettled(at: 5.02, reduceMotion: false)
+                        && spring.isSettled(at: 5.60, reduceMotion: false)
+                        && spring.isSettled(at: 5.01, reduceMotion: true),
+                     "fluid level spring reports settled after convergence or under Reduce Motion")
+
+        // 3. Brightness observer stays gated off when level bars are disabled (e.g. music-only lights).
+        suite.expect(!NotchLightsSupport.shouldObserveBrightness(notchEnabled: true, lightsEnabled: true, levelBarsEnabled: false)
+                        && !NotchLightsSupport.shouldObserveBrightness(notchEnabled: true, lightsEnabled: false, levelBarsEnabled: true)
+                        && !NotchLightsSupport.shouldObserveBrightness(notchEnabled: false, lightsEnabled: true, levelBarsEnabled: true)
+                        && NotchLightsSupport.shouldObserveBrightness(notchEnabled: true, lightsEnabled: true, levelBarsEnabled: true),
+                     "brightness observer stays off unless notch, lights, and level bars are all enabled")
+
+        // 5. Fullscreen hidden state blocks edge wave overlays.
+        suite.expect(!NotchLightsSupport.allowsEdgeWave(lightsEnabled: true, edgeWaveEnabled: true, hiddenInFullscreen: true)
+                        && !NotchLightsSupport.allowsEdgeWave(lightsEnabled: false, edgeWaveEnabled: true, hiddenInFullscreen: false)
+                        && !NotchLightsSupport.allowsEdgeWave(lightsEnabled: true, edgeWaveEnabled: false, hiddenInFullscreen: false)
+                        && NotchLightsSupport.allowsEdgeWave(lightsEnabled: true, edgeWaveEnabled: true, hiddenInFullscreen: false),
+                     "edge wave stays suppressed when island is hidden in fullscreen")
     }
 }

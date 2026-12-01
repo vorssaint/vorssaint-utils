@@ -29,12 +29,16 @@ struct NotchContourBarRenderParams {
         CGFloat(armWidth.glowSpread)
     }
 
+    var isStatic: Bool {
+        reduceMotion || motion == .none
+    }
+
     var springEnergy: Double {
         reduceMotion ? 0.0 : min(1.0, max(0.0, energy))
     }
 
     var ambientBreath: Double {
-        guard !reduceMotion, motion != .none else { return 1.0 }
+        guard !isStatic else { return 1.0 }
         switch motion {
         case .ondulation:
             return 1.0 - 0.10 * motionStrength + 0.10 * motionStrength * (0.5 + 0.5 * sin(time * 2.1))
@@ -54,7 +58,7 @@ struct NotchContourBarRenderParams {
             )
         }
         let drift: Double
-        if reduceMotion {
+        if isStatic {
             drift = 0.5
         } else {
             switch motion {
@@ -127,7 +131,7 @@ private struct NotchClassicBarStyleView: View {
         let extent = params.clampedExtent
         let energy = params.springEnergy
         let gradient = params.barGradient
-        let runnerCenter = params.reduceMotion
+        let runnerCenter = params.isStatic
             ? extent * 0.5
             : extent * (0.12 + 0.76 * (0.5 + 0.5 * sin(params.time * 1.85)))
         let runnerHalf = min(extent * 0.35, 0.075 * min(1.4, Double(spread)))
@@ -157,7 +161,7 @@ private struct NotchClassicBarStyleView: View {
                 )
                 .blur(radius: 0.45)
 
-            if !params.reduceMotion, let span = params.trimmedBounds(center: runnerCenter, halfWidth: runnerHalf) {
+            if !params.isStatic, let span = params.trimmedBounds(center: runnerCenter, halfWidth: runnerHalf) {
                 params.shape
                     .trim(from: span.from, to: span.to)
                     .stroke(
@@ -181,7 +185,7 @@ private struct NotchPixelatedBarStyleView: View {
         let extent = params.clampedExtent
         let energy = params.springEnergy
         let gradient = params.barGradient
-        let stepFrame = params.reduceMotion ? 0 : Int(floor(params.time * 12.0))
+        let stepFrame = params.isStatic ? 0 : Int(floor(params.time * 12.0))
         let cellPitch = 7.0 * scale
         let blockStyle = StrokeStyle(
             lineWidth: 3.2 * scale,
@@ -286,7 +290,7 @@ private struct NotchRaysBarStyleView: View {
         let spread = params.spread
         let extent = params.clampedExtent
         let energy = params.springEnergy
-        let phase = params.reduceMotion ? 0.0 : -params.time * 56.0
+        let phase = params.isStatic ? 0.0 : -params.time * 56.0
 
         ZStack {
             params.shape
@@ -319,7 +323,7 @@ private struct NotchRaysBarStyleView: View {
                 )
                 .blur(radius: 0.5)
 
-            if !params.reduceMotion {
+            if !params.isStatic {
                 ForEach(0..<6, id: \.self) { idx in
                     let s = Double(idx)
                     let forward = idx.isMultiple(of: 2)
@@ -382,8 +386,8 @@ private struct NotchBioluminescentBarStyleView: View {
             ForEach(0..<8, id: \.self) { idx in
                 let s = Double(idx)
                 let baseU = (s + 0.5) / 8.0
-                let drift = params.reduceMotion ? 0.0 : sin(params.time * (0.75 + 0.25 * NotchLightsSupport.hash(s + 9.2)) + s * 1.4) * 0.045
-                let pulse = params.reduceMotion ? 0.8 : (0.35 + 0.65 * (0.5 + 0.5 * sin(params.time * (2.2 + NotchLightsSupport.hash(s + 31.1)) + s * 1.9)))
+                let drift = params.isStatic ? 0.0 : sin(params.time * (0.75 + 0.25 * NotchLightsSupport.hash(s + 9.2)) + s * 1.4) * 0.045
+                let pulse = params.isStatic ? 0.8 : (0.35 + 0.65 * (0.5 + 0.5 * sin(params.time * (2.2 + NotchLightsSupport.hash(s + 31.1)) + s * 1.9)))
                 let center = (baseU + drift) * extent
                 if let span = params.trimmedBounds(center: center, halfWidth: 0.011) {
                     params.shape
@@ -416,7 +420,7 @@ private struct NotchPrismBarStyleView: View {
         let spread = params.spread
         let extent = params.clampedExtent
         let energy = params.springEnergy
-        let phase = params.reduceMotion ? 0.0 : 0.06 * sin(params.time * 1.4)
+        let phase = params.isStatic ? 0.0 : 0.06 * sin(params.time * 1.4)
         let prismGradient = LinearGradient(
             stops: [
                 .init(color: params.palette.trail.color, location: 0.0),
@@ -485,7 +489,7 @@ private struct NotchNimbusBarStyleView: View {
         let spread = params.spread
         let extent = params.clampedExtent
         let energy = params.springEnergy
-        let driftA = params.reduceMotion ? 0.5 : 0.5 + 0.28 * sin(params.time * 0.9)
+        let driftA = params.isStatic ? 0.5 : 0.5 + 0.28 * sin(params.time * 0.9)
         let driftB = 1.0 - driftA
         let satinA = LinearGradient(
             stops: [

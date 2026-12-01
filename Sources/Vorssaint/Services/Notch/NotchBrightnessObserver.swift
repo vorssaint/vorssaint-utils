@@ -29,7 +29,7 @@ final class NotchBrightnessObserver: ObservableObject {
     private init() {}
 
     func syncWithPreferences() {
-        if NotchSupport.isEnabled() && NotchLightsSupport.isEnabled() {
+        if NotchLightsSupport.shouldObserveBrightness() {
             start()
         } else {
             stop()
@@ -59,17 +59,18 @@ final class NotchBrightnessObserver: ObservableObject {
         let workspace = NSWorkspace.shared.notificationCenter
         workspaceObservers = [
             workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.screensAsleep = true
+                self?.handleScreensDidSleep()
             },
             workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                self.screensAsleep = false
-                if let level = self.readSystemBrightness() {
-                    self.brightnessDetector.noteHandled(level: level, at: ProcessInfo.processInfo.systemUptime)
-                }
+                self?.handleScreensDidWake()
             }
         ]
 
+        startPollTimer()
+    }
+
+    private func startPollTimer() {
+        guard running, !screensAsleep, pollTimer == nil else { return }
         let timer = Timer(timeInterval: 0.24, repeats: true) { [weak self] _ in
             self?.timerTick()
         }
@@ -78,11 +79,32 @@ final class NotchBrightnessObserver: ObservableObject {
         pollTimer = timer
     }
 
+    private func stopPollTimer() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func handleScreensDidSleep() {
+        screensAsleep = true
+        stopPollTimer()
+        cancelBrightnessBursts()
+    }
+
+    private func handleScreensDidWake() {
+        screensAsleep = false
+        guard running else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let level = readSystemBrightness() {
+            brightnessDetector.noteHandled(level: level, at: now)
+        }
+        lastBrightnessPollAt = now
+        startPollTimer()
+    }
+
     func stop() {
         guard running else { return }
         running = false
-        pollTimer?.invalidate()
-        pollTimer = nil
+        stopPollTimer()
         cancelBrightnessBursts()
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         globalMonitor = nil

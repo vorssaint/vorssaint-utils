@@ -1136,17 +1136,20 @@ final class NotchService: ObservableObject {
         ScreenshotCapturePolicy.islandCaptureWindowIDs(
             islandWindowIDs: islandWindowIDs,
             mainWindowID: panel.flatMap { $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil },
+            mainAuxiliaryWindowIDs: NotchHaloController.shared.overlayWindowIDs,
             showsInCaptures: NotchSupport.showsInCaptures(),
             showsCaptureTool: captureControls != nil || captureID.map(isCaptureVisible(id:)) == true)
     }
 
-    /// The island's window and its copies on other displays, as shown.
+    /// The island's window, its halo/edge-wave overlays, and its copies on other displays, as shown.
     private var islandWindowIDs: Set<CGWindowID> {
         let panels: [NotchPanel?] = [panel] + mirrors.values.map { $0.host.panel }
-        return Set(panels.compactMap { panel -> CGWindowID? in
+        var ids = Set(panels.compactMap { panel -> CGWindowID? in
             guard let panel, panel.isVisible, panel.windowNumber > 0 else { return nil }
             return CGWindowID(panel.windowNumber)
         })
+        ids.formUnion(NotchHaloController.shared.overlayWindowIDs)
+        return ids
     }
 
     /// Every island window, whatever the "show in captures" preference says.
@@ -4274,7 +4277,10 @@ final class NotchService: ObservableObject {
                 }.store(in: &subscriptions)
             AgentUsageService.shared.events
                 .receive(on: DispatchQueue.main)
-                .sink { NotchHaloController.shared.triggerAgentEvent($0) }
+                .sink { [weak self] event in
+                    self?.syncHaloLayout()
+                    NotchHaloController.shared.triggerAgentEvent(event)
+                }
                 .store(in: &subscriptions)
             // An added or removed Codex account adds or removes a card.
             CodexProfileLimitsService.shared.$states
@@ -4357,7 +4363,10 @@ final class NotchService: ObservableObject {
         if AppFeature.clipboardHistory.isAvailable {
             ClipboardHistoryService.shared.capturedEntry
                 .receive(on: DispatchQueue.main)
-                .sink { _ in NotchHaloController.shared.triggerCopySweep() }
+                .sink { [weak self] _ in
+                    self?.syncHaloLayout()
+                    NotchHaloController.shared.triggerCopySweep()
+                }
                 .store(in: &subscriptions)
         }
         NotchMusicService.shared.$playback.combineLatest(NotchMusicService.shared.$artworkTint)
@@ -4367,7 +4376,10 @@ final class NotchService: ObservableObject {
             }.store(in: &subscriptions)
         $notice.compactMap { $0 }
             .receive(on: DispatchQueue.main)
-            .sink { NotchHaloController.shared.triggerNotice($0) }
+            .sink { [weak self] notice in
+                self?.syncHaloLayout()
+                NotchHaloController.shared.triggerNotice(notice)
+            }
             .store(in: &subscriptions)
         NotchBrightnessObserver.shared.brightnessChanged
             .receive(on: DispatchQueue.main)
@@ -4386,6 +4398,12 @@ final class NotchService: ObservableObject {
                 if !shown {
                     NotchHaloController.shared.triggerLevelHUD(kind: .keyboardLight, level: Double(level), muted: false)
                 }
+            }.store(in: &subscriptions)
+        $hiddenInFullscreen
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.syncHaloLayout()
             }.store(in: &subscriptions)
         Publishers.MergeMany([
             $geometry.map { _ in () }.eraseToAnyPublisher(),

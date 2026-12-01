@@ -4286,20 +4286,29 @@ enum ScreenshotFeatureTests {
     /// captures too, area selections included, except while it is the tool
     /// taking the picture.
     private static func islandCaptureChecks(_ suite: TestSuite) {
-        let island: CGWindowID = 20, copy: CGWindowID = 21, editor: CGWindowID = 11, overlay: CGWindowID = 12
-        let islandWindows: Set<CGWindowID> = [island, copy]
-        let ownWindows: Set<CGWindowID> = [editor, overlay, island, copy]
+        let island: CGWindowID = 20, copy: CGWindowID = 21, halo: CGWindowID = 22, wave: CGWindowID = 23
+        let editor: CGWindowID = 11, overlay: CGWindowID = 12
+        let auxWindows: Set<CGWindowID> = [halo, wave]
+        let islandWindows = Set<CGWindowID>([island, copy]).union(auxWindows)
+        let ownWindows = Set<CGWindowID>([editor, overlay]).union(islandWindows)
         func shown(preference: Bool, tool: Bool) -> Set<CGWindowID> {
             ScreenshotCapturePolicy.islandCaptureWindowIDs(
                 islandWindowIDs: islandWindows, mainWindowID: island,
+                mainAuxiliaryWindowIDs: auxWindows,
                 showsInCaptures: preference, showsCaptureTool: tool)
         }
         suite.expect(shown(preference: true, tool: false) == islandWindows,
-                     "the island at rest, or open on a page, is in the picture when it shows in captures")
+                     "the island and its light overlays are in the picture when they show in captures")
         suite.expect(shown(preference: true, tool: true) == [copy],
-                     "the capture controls or a capture just taken stay out; copies on other displays stay in")
+                     "the capture controls or a capture just taken stay out along with main light overlays; copies on other displays stay in")
         suite.expect(shown(preference: false, tool: false).isEmpty && shown(preference: false, tool: true).isEmpty,
-                     "the island stays out of every capture when it does not show in captures")
+                     "the island and its light overlays stay out of every capture when hidden from captures")
+
+        let hiddenOffPref = ScreenshotCapturePolicy.excludedWindowIDs(
+            hideVorssaintWindows: false, ownWindowIDs: ownWindows,
+            protectedWindowIDs: islandWindows.union([overlay]), islandWindowIDs: [])
+        suite.expect(hiddenOffPref == islandWindows.union([overlay]),
+                     "hiding island in captures excludes halo and edge-wave overlays even when Vorssaint windows are shown")
 
         for tool in [false, true] {
             let visible = shown(preference: true, tool: tool)
