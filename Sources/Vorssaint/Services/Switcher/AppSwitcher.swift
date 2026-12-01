@@ -1822,9 +1822,23 @@ final class AppSwitcher: ObservableObject {
             applyClosedWindowRemoval(itemID: item.id, windowID: windowID)
             return
         }
+        // Read the selection before the row moves: the identity is what has to
+        // survive the reordering, and the index no longer means the same slot.
+        let keptSelection = selectedItemID
         let minimizedItem = item.withMinimized(true)
         sessionItems = sessionItems.map { $0.id == item.id ? minimizedItem : $0 }
-        windows = windows.map { $0.id == item.id ? minimizedItem : $0 }
+        // The list was built with the user's minimized placement in force, so
+        // a card that just became minimized has to land where the enumerator
+        // would have put it. Re-enumerating would reorder the whole row by use
+        // history; partitioning the session list keeps every other card still.
+        if placement == .end {
+            let treatHidden = UserDefaults.standard.bool(
+                forKey: DefaultsKey.switcherTreatHiddenAppsLikeMinimized)
+            let split = SwitcherSupport.splitByMinimizedPlacement(sessionItems,
+                                                                 treatHidden: treatHidden)
+            sessionItems = split.primary + split.deferred
+        }
+        applySearchFilter(preferredItemID: keptSelection)
     }
 
     func closeWindow(_ item: SwitcherItem) {

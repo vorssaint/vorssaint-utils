@@ -814,6 +814,30 @@ enum SwitcherSupport {
             && !displaysAsleep
     }
 
+    /// Splits a session list the way the minimized-windows placement defers
+    /// entries: the ones the placement moves go last, each half keeping the
+    /// order it was given.
+    ///
+    /// Shared with the live minimize button. The enumerator applies this once
+    /// when a session opens; minimizing a card mid-session has to apply the
+    /// same rule, or the row the user is looking at would disagree with the
+    /// row the next session opens with.
+    static func splitByMinimizedPlacement(_ items: [SwitcherItem],
+                                          treatHidden: Bool)
+        -> (primary: [SwitcherItem], deferred: [SwitcherItem]) {
+        var primary: [SwitcherItem] = []
+        var deferred: [SwitcherItem] = []
+        primary.reserveCapacity(items.count)
+        for item in items {
+            if item.isMinimizedForPlacement(treatHiddenAppsLikeMinimized: treatHidden) {
+                deferred.append(item)
+            } else {
+                primary.append(item)
+            }
+        }
+        return (primary, deferred)
+    }
+
     /// How long the shortcut must be held before the panel appears. A quick
     /// press can still switch directly without flashing the panel, while zero
     /// gives users who prefer immediate visual feedback an instant surface.

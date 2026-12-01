@@ -252,6 +252,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "Tutte le app aperte restano raggiungibili finché l’opzione “%@” è attiva. Disattivala per scegliere.",
         switcherNoOpenWindow: "Senza finestre aperte",
         switcherOtherDesktop: "Altra scrivania",
+        switcherSpaceOrdinalFormat: "Scrivania %d",
+        switcherDisplayOrdinalFormat: "Schermo %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "Anteprima finestre dal Dock",
         dockPreviewEnableCaption: "Passa il mouse su un’app aperta nel Dock per vedere le sue finestre, poi fai clic su quella da aprire.",

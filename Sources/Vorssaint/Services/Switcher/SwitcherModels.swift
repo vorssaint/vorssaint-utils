@@ -184,12 +184,21 @@ struct SwitcherItem: Identifiable, Equatable {
     ///
     /// Lives on the model rather than beside one view: the Dock preview card
     /// draws the same badges and owes its reader the same sentence.
+    ///
+    /// The numbered Space and display badges are sighted-only decoration until
+    /// they reach this sentence; without them a reader cannot tell two windows
+    /// that share a title apart. Callers pass them already worded for the
+    /// current language, so the model keeps no localization of its own.
     func spokenLabel(noOpenWindow: String,
                      hiddenApp: String,
-                     otherDesktop: String) -> String {
+                     otherDesktop: String,
+                     displayOrdinal: String? = nil,
+                     spaceOrdinal: String? = nil) -> String {
         var label = isAppEntry ? "\(appName), \(noOpenWindow)" : accessibilityTitle
         if isAppHidden { label += ", \(hiddenApp)" }
         if isOnHiddenSpace { label += ", \(otherDesktop)" }
+        if let displayOrdinal { label += ", \(displayOrdinal)" }
+        if let spaceOrdinal { label += ", \(spaceOrdinal)" }
         return label
     }
 

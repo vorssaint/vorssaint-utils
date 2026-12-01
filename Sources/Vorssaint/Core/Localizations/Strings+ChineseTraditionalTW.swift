@@ -253,6 +253,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "開啟「%@」時，會保留所有執行中 App 的入口。如需選擇，請關閉此選項。",
         switcherNoOpenWindow: "沒有開啟的視窗",
         switcherOtherDesktop: "其他桌面",
+        switcherSpaceOrdinalFormat: "桌面 %d",
+        switcherDisplayOrdinalFormat: "顯示器 %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "在 Dock 中預覽視窗",
         dockPreviewEnableCaption: "將游標停在 Dock 中已開啟的 App 上查看視窗，然後點按要開啟的視窗。",

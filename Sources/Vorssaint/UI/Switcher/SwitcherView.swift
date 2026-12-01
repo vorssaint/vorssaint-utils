@@ -68,6 +68,24 @@ private extension View {
     }
 }
 
+private extension SwitcherItem {
+    /// The card's spoken label. The Space and display badges are drawn as
+    /// plain text and read by nobody, so the numbers join the card's own
+    /// sentence instead: two windows that share a title still sound different.
+    func cardAccessibilityLabel(_ strings: Strings) -> String {
+        // Matches the badge rule: a lone display numbers every card "1".
+        let showsDisplay = NSScreen.screens.count > 1
+        return spokenLabel(
+            noOpenWindow: strings.switcherNoOpenWindow,
+            hiddenApp: strings.panelHiddenItem,
+            otherDesktop: strings.switcherOtherDesktop,
+            displayOrdinal: showsDisplay
+                ? displayIndex.map { String(format: strings.switcherDisplayOrdinalFormat, $0) }
+                : nil,
+            spaceOrdinal: spaceIndex.map { String(format: strings.switcherSpaceOrdinalFormat, $0) })
+    }
+}
+
 /// Where a window sits in the desktop layout, drawn under its thumbnail: the
 /// Space number, and the display number when more than one display is
 /// attached. A window on several Spaces has no single position, so it carries
@@ -810,9 +828,7 @@ private struct SwitcherWindowTitleChip: View {
         .contentShape(Capsule(style: .continuous))
         .onTapGesture(perform: onSelect)
         .onHover(perform: onHover)
-        .accessibilityLabel(window.spokenLabel(noOpenWindow: l10n.s.switcherNoOpenWindow,
-                                               hiddenApp: l10n.s.panelHiddenItem,
-                                               otherDesktop: l10n.s.switcherOtherDesktop))
+        .accessibilityLabel(window.cardAccessibilityLabel(l10n.s))
     }
 }
 
@@ -837,9 +853,7 @@ private struct SwitcherIconTile: View {
 
     private var spokenLabel: String {
         if showsWindowTitle {
-            return window.spokenLabel(noOpenWindow: l10n.s.switcherNoOpenWindow,
-                                      hiddenApp: l10n.s.panelHiddenItem,
-                                      otherDesktop: l10n.s.switcherOtherDesktop)
+            return window.cardAccessibilityLabel(l10n.s)
         }
         var label = window.appName
         if window.isAppHidden { label += ", \(l10n.s.panelHiddenItem)" }
@@ -1030,9 +1044,7 @@ private struct SwitcherWindowPreviewTile: View {
         }
         .onHover { isHovering = $0 }
         .animation(instantSelection ? nil : .easeOut(duration: 0.12), value: showsCloseButton)
-        .accessibilityLabel(window.spokenLabel(noOpenWindow: l10n.s.switcherNoOpenWindow,
-                                               hiddenApp: l10n.s.panelHiddenItem,
-                                               otherDesktop: l10n.s.switcherOtherDesktop))
+        .accessibilityLabel(window.cardAccessibilityLabel(l10n.s))
     }
 
     @ViewBuilder
@@ -1260,9 +1272,7 @@ private struct WindowCard: View {
         .scaleEffect(isSelected ? 1.0 : 0.97)
         .animation(animatesSelection ? .spring(response: 0.25, dampingFraction: 0.8) : nil,
                    value: isSelected)
-        .accessibilityLabel(window.spokenLabel(noOpenWindow: l10n.s.switcherNoOpenWindow,
-                                               hiddenApp: l10n.s.panelHiddenItem,
-                                               otherDesktop: l10n.s.switcherOtherDesktop))
+        .accessibilityLabel(window.cardAccessibilityLabel(l10n.s))
     }
 
     /// An app with no window has nothing to take a thumbnail of. Saying so

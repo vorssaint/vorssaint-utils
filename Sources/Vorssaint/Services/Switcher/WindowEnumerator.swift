@@ -1147,10 +1147,10 @@ enum WindowEnumerator {
         }
         var ordered: [SwitcherItem]
         if minimizedPlacement == .end {
-            let primary = scoped.filter { !affectedByMinimizedPlacement($0) }
-            let deferred = scoped.filter { affectedByMinimizedPlacement($0) }
-            let orderedPrimary = orderByUse(primary, frontToBack: frontToBack)
-            let orderedDeferred = orderByUse(deferred, frontToBack: frontToBack)
+            let split = SwitcherSupport.splitByMinimizedPlacement(scoped,
+                                                                 treatHidden: treatHiddenAppsLikeMinimized)
+            let orderedPrimary = orderByUse(split.primary, frontToBack: frontToBack)
+            let orderedDeferred = orderByUse(split.deferred, frontToBack: frontToBack)
             let groupedPrimary = groupByApp ? groupedByApp(orderedPrimary) : orderedPrimary
             let groupedDeferred = groupByApp ? groupedByApp(orderedDeferred) : orderedDeferred
             ordered = groupedPrimary + groupedDeferred
@@ -1161,9 +1161,10 @@ enum WindowEnumerator {
         let backingOrdered: [SwitcherItem]
         if groupByApp, preservingGroupedWindows {
             if minimizedPlacement == .end {
-                let primary = groupedBackingWindows.filter { !affectedByMinimizedPlacement($0) }
-                let deferred = groupedBackingWindows.filter { affectedByMinimizedPlacement($0) }
-                backingOrdered = orderByUse(primary, frontToBack: frontToBack) + orderByUse(deferred, frontToBack: frontToBack)
+                let split = SwitcherSupport.splitByMinimizedPlacement(groupedBackingWindows,
+                                                                     treatHidden: treatHiddenAppsLikeMinimized)
+                backingOrdered = orderByUse(split.primary, frontToBack: frontToBack)
+                    + orderByUse(split.deferred, frontToBack: frontToBack)
             } else {
                 backingOrdered = orderByUse(groupedBackingWindows, frontToBack: frontToBack)
             }

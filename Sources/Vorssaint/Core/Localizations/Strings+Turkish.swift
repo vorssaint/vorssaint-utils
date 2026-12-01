@@ -252,6 +252,8 @@ extension Strings {
         switcherWindowlessAppsLockedFormat: "“%@” açıkken çalışan tüm uygulamalara erişim korunur. Seçim yapmak için bu seçeneği kapatın.",
         switcherNoOpenWindow: "Açık penceresi yok",
         switcherOtherDesktop: "Başka masaüstü",
+        switcherSpaceOrdinalFormat: "Masaüstü %d",
+        switcherDisplayOrdinalFormat: "Ekran %d",
         dockPreviewName: "Dock Preview",
         dockPreviewEnable: "Dock’tan pencereleri önizle",
         dockPreviewEnableCaption: "Pencerelerini görmek için Dock’taki açık bir uygulamanın üzerine gel, ardından açmak istediğin pencereye tıkla.",
