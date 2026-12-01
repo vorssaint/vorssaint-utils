@@ -166,7 +166,7 @@ extension FeatureStrings {
             cameraSummary: "En spegel för att kontrollera dig före ett samtal.",
             downloadsSummary: "Hämtningar som pågår eller just har slutförts.",
             scratchpadSummary: "Snabba anteckningar som sparas automatiskt.",
-            agentsSummary: "Användning, begränsningar och kostnader för Claude Code, Codex, OpenCode och GitHub Copilot.",
+            agentsSummary: "Användning, begränsningar och kostnader för Claude Code, Codex, OpenCode, GitHub Copilot och Cursor.",
             watchSummary: "Valfri del av ett fönster, avläst löpande, med en avisering när den ändras."
         )
         case .enUS: return NotchEditorStrings(

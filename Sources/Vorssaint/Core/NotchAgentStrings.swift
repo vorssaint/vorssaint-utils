@@ -293,8 +293,8 @@ extension NotchAgentStrings {
 
     static let sv = NotchAgentStrings(
         title: "AI-agenter",
-        hubDescription: "Följ abonnemangsgränser, token, API-värde och pågående arbete i Claude, Codex, OpenCode och GitHub Copilot i Dynamic Island.",
-        settingsDescription: "Läser den användning som Claude Code, Codex, OpenCode och GitHub Copilot registrerar på den här datorn samt abonnemangsgränser som Claude-appen sparar. Uppmaningar, svar och filer sparas aldrig och din användning lämnar aldrig datorn.",
+        hubDescription: "Följ abonnemangsgränser, token, API-värde och pågående arbete i Claude, Codex, OpenCode, GitHub Copilot och Cursor i Dynamic Island.",
+        settingsDescription: "Läser den användning som Claude Code, Codex, OpenCode, GitHub Copilot och Cursor registrerar på den här datorn samt abonnemangsgränser som Claude-appen sparar. Uppmaningar, svar och filer sparas aldrig och din användning lämnar aldrig datorn.",
         restingTitle: "AI-gränser",
         limitsCard: "Gränser",
         spendCard: "Kostnad",
@@ -320,7 +320,7 @@ extension NotchAgentStrings {
         planMultipleFormat: "%1$@ gånger priset för %2$@",
         idle: "Inaktiv",
         noActivity: "Ingen aktivitet under perioden",
-        empty: "Ingen användning av Claude Code, Codex, OpenCode eller GitHub Copilot än. Den visas här så snart någon av dem arbetar på den här datorn.",
+        empty: "Ingen användning av Claude Code, Codex, OpenCode, GitHub Copilot eller Cursor än. Den visas här så snart någon av dem arbetar på den här datorn.",
         loading: "Läser användning…",
         noCards: "Välj vad denna sida ska visa i Dynamic Island-inställningarna.",
         partialCostNote: "Tokenantal eller modellpriser kan saknas, så kostnaden kan vara ofullständig. Visat belopp är en lägsta gräns. Ett streck betyder att kostnaden är okänd.",

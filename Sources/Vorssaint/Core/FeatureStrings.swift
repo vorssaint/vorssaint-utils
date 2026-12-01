@@ -2971,7 +2971,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Kritiskt minne",
         memoryBody: "Minnestrycket nådde kritisk nivå.",
         diskTitle: "Lite diskutrymme",
-        diskBodyFormat: "%@ har mindre än %d%% ledigt.",
+        diskBodyFormat: "%@ har mindre än %@%% ledigt.",
         batteryTitle: "Lågt batteri",
         batteryBodyFormat: "Batteriet är på %d%%.",
         batteryTemperature: "Hög batteritemperatur",
