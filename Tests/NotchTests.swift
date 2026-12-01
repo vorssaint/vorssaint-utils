@@ -2508,7 +2508,7 @@ enum NotchTests {
         suite.expect(!NotchSupport.modules(in: defaults).contains(.mixer)
                && !NotchSupport.controls(in: defaults).contains(.volume), "mixer availability gates its module and volume control")
         defaults.set(true, forKey: AppFeature.mixer.availabilityKey)
-        suite.expect(NotchControlItem.allCases.filter { $0.setupRequirement == .none } == [.panel],
+        suite.expect(NotchControlItem.allCases.filter { $0.setupRequirement == .none } == [.panel, .displays],
                      "every unavailable island control with a setup path has a navigation target")
         suite.expect(NotchControlItem.allCases.filter(\.isLevel) == [.volume, .brightness, .keyboardLight]
                      && !NotchQuickAction.optionalActions.contains(.control(.keyboardLight)),
@@ -2560,10 +2560,14 @@ enum NotchTests {
                "shortcut ordering tolerates duplicate and obsolete identifiers")
         suite.expect(!controls.contains(.volume) && !controls.contains(.screenshot), "individual controls can be hidden")
         defaults.set("", forKey: DefaultsKey.notchHiddenControls)
-        suite.expect(NotchSupport.controls(in: defaults).last == .scratchpad
+        suite.expect(NotchSupport.controls(in: defaults).contains(.scratchpad)
                && NotchQuickAction(id: NotchQuickAction.control(.scratchpad).id) == .control(.scratchpad)
                && NotchQuickAction.optionalActions.contains(.control(.scratchpad)),
                "the scratchpad shortcut can be shown among the controls and placed as a floating button")
+        suite.expect(NotchSupport.controls(in: defaults).last == .displays
+               && NotchQuickAction(id: NotchQuickAction.control(.displays).id) == .control(.displays)
+               && NotchQuickAction.optionalActions.contains(.control(.displays)),
+               "the display arrangement shortcut can be shown among the controls and placed as a floating button")
         defaults.set(false, forKey: AppFeature.scratchpad.availabilityKey)
         suite.expect(!NotchSupport.controls(in: defaults).contains(.scratchpad)
                && !NotchQuickAction.control(.scratchpad).isAvailable(in: defaults),

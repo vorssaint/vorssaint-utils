@@ -151,6 +151,12 @@ final class NotchService: ObservableObject {
     @Published private(set) var selected: NotchModule = .controls
     @Published private(set) var showingAppPanel = false
     @Published private(set) var showingSections = false
+    /// The controls page shows the display arrangement editor in place of its
+    /// controls. The editor takes the whole page, however few controls set
+    /// the page's own height.
+    @Published var arrangingDisplays = false {
+        didSet { if arrangingDisplays != oldValue { refreshPresentation() } }
+    }
     @Published private(set) var sectionQuery = ""
     @Published var highlightedSection: NotchModule? { didSet { revealHighlightedSection() } }
     /// The gallery's first visible row; the rows above it have stepped away.
@@ -927,13 +933,17 @@ final class NotchService: ObservableObject {
         let musicExtras = NotchLyricsSupport.isEnabled() || NotchQueueSupport.isEnabled()
         let launcher = QuickLauncherService.shared
         return pageSize(in: expandedGeometry, module: showingAppPanel ? .tools : selected,
-                        detail: selectedMetric != nil, panel: showingAppPanel,
+                        detail: selectedMetric != nil || showsDisplayArrangement, panel: showingAppPanel,
                         detailHeight: selectedMetric == .fan ? fanDetailHeight : nil,
                         musicExtraHeight: musicExtras && musicDetailVisible ? geometry.musicExtrasHeight : 0,
                         fileMediaHeight: !choosingFileDropDestination && AppFeature.mediaTools.isAvailable
                             && NotchFileToolsService.shared.mediaPresented ? NotchFileToolsService.shared.mediaContentHeight : nil,
                         toolCount: launcher.isEditing || launcher.activeUtility != nil ? nil : launcher.visibleItems.count,
                         capturePreviewHeight: captureContent == nil ? nil : captureContentHeight)
+    }
+
+    private var showsDisplayArrangement: Bool {
+        arrangingDisplays && selected == .controls && !showingAppPanel
     }
 
     /// The open island as Settings previews a section: at rest, with no
@@ -2092,6 +2102,9 @@ final class NotchService: ObservableObject {
             case .calendar: select(.calendar)
             case .commandBar: perform { CommandBarService.shared.show() }
             case .scratchpad: openScratchpad()
+            case .displays:
+                select(.controls)
+                arrangingDisplays = modules.contains(.controls)
             case .volume, .brightness, .keyboardLight: select(.controls)
             }
         }
@@ -3759,6 +3772,39 @@ final class NotchService: ObservableObject {
         readMenuSpace()
     }
 
+    private var displayChangeReveal: DispatchWorkItem?
+
+    /// Hides the island while macOS applies a display arrangement. It shows
+    /// again once its display has settled, or after a second at most.
+    func concealForDisplayChange() {
+        windowHost?.concealForDisplayChange()
+        scheduleDisplayChangeReveal(after: 1)
+    }
+
+    /// Shows the island again at once, for an arrangement macOS did not apply.
+    func revealAfterDisplayChange() {
+        displayChangeReveal?.cancel(); displayChangeReveal = nil
+        windowHost?.revealAfterDisplayChange()
+    }
+
+    private func scheduleDisplayChangeReveal(after delay: TimeInterval) {
+        displayChangeReveal?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.revealAfterDisplayChange() }
+        displayChangeReveal = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// A display moved in the arrangement keeps its size. The island follows
+    /// it at once rather than after the settle delay, which left the island
+    /// for a moment where its display used to be.
+    private func followMovedDisplay() {
+        guard running, !suspended, let displayID,
+              let screen = NSScreen.screens.first(where: { $0.notchDisplayID == displayID }),
+              screen.frame.size == geometry.screen.size, screen.frame.origin != geometry.screen.origin else { return }
+        updateScreen()
+        refreshPresentation(animated: false)
+    }
+
     private func screenParametersDidChange() {
         screenEdgePress = nil
         guard running, !suspended else { return }
@@ -4280,7 +4326,12 @@ final class NotchService: ObservableObject {
             self.refreshPresentation()
         }
         observe(.default, NSApplication.didChangeScreenParametersNotification) { [weak self] in
-            self?.screenParametersDidChange()
+            guard let self else { return }
+            self.followMovedDisplay()
+            self.screenParametersDidChange()
+            // Shown again once the displays stop changing, after the
+            // island's own settle delay.
+            if self.displayChangeReveal != nil { self.scheduleDisplayChangeReveal(after: 0.3) }
         }
         observe(.default, UserDefaults.didChangeNotification) { [weak self] in
             self?.schedulePreferenceSync()
