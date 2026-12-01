@@ -77,8 +77,8 @@ enum CommandBarPasswords {
     }
 
     /// The same query keeps the same password while the list redraws, so the
-    /// row never changes under the pointer; a new query or a copy makes the
-    /// next one fresh.
+    /// row never changes under the pointer. A new query, a query that is not
+    /// a password request, a copy, or closing the bar makes the next one fresh.
     private static var shown: (query: String, options: Options, password: String)?
 
     static func password(for query: String, options: Options) -> String {

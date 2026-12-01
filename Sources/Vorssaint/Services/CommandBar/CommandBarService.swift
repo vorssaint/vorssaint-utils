@@ -552,6 +552,8 @@ final class CommandBarService: ObservableObject {
 
     func hide() {
         stopClipboardSearch()
+        // A password shown but not copied does not outlive the bar.
+        CommandBarPasswords.forgetShown()
         micMuteChanges = nil
         // Cleared first, so the island closing under the bar does not close it again.
         let presented = presentation

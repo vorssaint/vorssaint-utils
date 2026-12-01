@@ -3673,6 +3673,14 @@ extension CommandBarFeatureTests {
         Passwords.forgetShown()
         suite.expect(first == again && first != fresh,
                "the row keeps its password while the list redraws and makes a new one after a copy")
+        let board = NSPasteboard(name: NSPasteboard.Name("com.vorssaint.tests.concealed-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.setString("old", forType: .string)
+        let wrote = ClipboardHistorySensitiveText.writeConcealed("s3cret", to: board)
+        suite.expect(wrote && board.pasteboardItems?.count == 1
+                && board.pasteboardItems?.first?.types.contains(NSPasteboard.PasteboardType(ClipboardHistorySensitiveText.concealedPasteboardType)) == true
+                && board.string(forType: .string) == "s3cret",
+               "a copied password goes out as one item that carries the secret mark")
         let domain = "com.vorssaint.tests.command-bar-passwords"
         let defaults = UserDefaults(suiteName: domain)!
         defaults.removePersistentDomain(forName: domain)
