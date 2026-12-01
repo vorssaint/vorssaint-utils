@@ -37,6 +37,11 @@ class ShelfPanelMoveView: NSView {
     override func mouseDown(with event: NSEvent) {
         ShelfService.shared.beginInteraction()
         defer { ShelfService.shared.endInteraction() }
+        // Clicking empty shelf space should hand the panel key focus too, so
+        // a first-item paste (Cmd-V) reaches the shelf instead of the app that
+        // was key before the shelf appeared. Tiles already make the panel key
+        // in their own mouseDown; the drop area only started a panel drag.
+        window?.makeKey()
         window?.performDrag(with: event)
     }
 
