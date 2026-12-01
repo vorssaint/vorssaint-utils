@@ -505,7 +505,7 @@ final class ScreenshotService: ObservableObject {
                     ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale)
                     return [.pin]
                 case .copy:
-                    return self.copyDirect(capture) ? [.copy] : []
+                    return self.copyDirect(capture, savedFile: saved?.url) ? [.copy] : []
                 case .save:
                     guard let outcome = self.saveDirect(capture) else { return [] }
                     saved = outcome
@@ -920,10 +920,10 @@ final class ScreenshotService: ObservableObject {
     }
 
     @discardableResult
-    private func copyDirect(_ capture: ScreenshotSelectionController.Capture) -> Bool {
+    private func copyDirect(_ capture: ScreenshotSelectionController.Capture, savedFile: URL? = nil) -> Bool {
         guard let export = flatten(capture) else { return false }
         guard ScreenshotEditorController.copyImage(
-            export, fileNamePrefix: strings.fileNamePrefix) else {
+            export, fileNamePrefix: strings.fileNamePrefix, savedFile: savedFile) else {
             NSSound.beep()
             return false
         }
