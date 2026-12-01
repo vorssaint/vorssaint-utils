@@ -57,6 +57,9 @@ final class StatusItemController {
     /// so bind() only touches it once the feature is actually available,
     /// rather than for every launch regardless of whether anyone uses it.
     private var clipboardBindingsInstalled = false
+    /// Same lazy-binding rule for Pomodoro: avoid instantiating PomodoroService
+    /// when the feature is not installed in the hub.
+    private var pomodoroBindingsInstalled = false
     private static let mainAutosaveName = "VorssaintMenuBarItem"
     private static let metricAutosavePrefix = "VorssaintMetric"
     private static let clipboardPreviewAutosaveName = "VorssaintClipboardPreview"
@@ -216,6 +219,7 @@ final class StatusItemController {
             .store(in: &cancellables)
 
         bindClipboardPreviewIfAvailable()
+        bindPomodoroIfAvailable()
 
         defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
                                                                   object: nil,
@@ -239,6 +243,7 @@ final class StatusItemController {
             self.updateIconAppearance()
             self.refresh()
             self.bindClipboardPreviewIfAvailable()
+            self.bindPomodoroIfAvailable()
             self.syncClipboardPreviewItem()
         }
     }
@@ -261,6 +266,24 @@ final class StatusItemController {
         ClipboardHistoryService.shared.$isRunning
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.syncClipboardPreviewItem() }
+            .store(in: &cancellables)
+    }
+
+    private func bindPomodoroIfAvailable() {
+        guard !pomodoroBindingsInstalled, AppFeature.pomodoro.isAvailable else { return }
+        pomodoroBindingsInstalled = true
+        let pomodoro = PomodoroService.shared
+        Publishers.CombineLatest3(pomodoro.$state, pomodoro.$currentPhase, pomodoro.$timeRemaining)
+            .map { state, phase, remaining in
+                guard AppFeature.pomodoro.isAvailable,
+                      UserDefaults.standard.bool(forKey: DefaultsKey.pomodoroEnabled),
+                      UserDefaults.standard.bool(forKey: DefaultsKey.pomodoroShowInMenuBar)
+                else { return "" }
+                return PomodoroSupport.menuBarTitle(state: state, phase: phase, remaining: remaining)
+            }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
             .store(in: &cancellables)
     }
 
@@ -484,6 +507,16 @@ final class StatusItemController {
             }
             title.append(NSAttributedString(string: countdown))
             includesCountdown = true
+        }
+        if AppFeature.pomodoro.isAvailable,
+           defaults.bool(forKey: DefaultsKey.pomodoroEnabled),
+           defaults.bool(forKey: DefaultsKey.pomodoroShowInMenuBar) {
+            let pomodoroTitle = PomodoroService.shared.menuBarTitle
+            if !pomodoroTitle.isEmpty {
+                if title.length > 0 { title.append(NSAttributedString(string: "  ")) }
+                title.append(NSAttributedString(string: pomodoroTitle))
+                includesCountdown = true
+            }
         }
         if separateMetrics {
             refreshMetricStatusItems(metrics: metrics, snapshot: snapshot, strings: strings)
