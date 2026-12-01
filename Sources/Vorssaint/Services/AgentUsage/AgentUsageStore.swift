@@ -237,7 +237,7 @@ final class AgentUsageStore {
             let pricingChanged = record.provider == .codex && (tier != previous.serviceTier || date != old.date
                 || assumesStandardTier != previous.assumesStandardTier || hasEventTimestamp != previous.hasEventTimestamp)
             if merged == old.tokens && !pricingChanged {
-                if record.provider == .opencode {
+                if record.provider == .opencode || record.provider.isLocal {
                     let newCost: Double?
                     let isReported: Bool
                     if record.reportedCost {
@@ -245,6 +245,9 @@ final class AgentUsageStore {
                         isReported = true
                     } else if old.reportedCost {
                         newCost = old.cost
+                        isReported = true
+                    } else if record.provider.isLocal {
+                        newCost = 0.0
                         isReported = true
                     } else {
                         newCost = record.cost ?? old.cost
@@ -278,7 +281,9 @@ final class AgentUsageStore {
             let priced = AgentPricing.cost(combined, model: old.model, at: hasEventTimestamp ? date : nil)
             let newCost: Double?
             let isReported: Bool
-            if record.provider == .opencode {
+            let newSavings: Double
+            switch record.provider {
+            case .opencode:
                 if record.reportedCost {
                     newCost = record.cost
                     isReported = true
@@ -289,9 +294,23 @@ final class AgentUsageStore {
                     newCost = priced.cost ?? record.cost ?? old.cost
                     isReported = false
                 }
-            } else {
+                newSavings = priced.savings
+            case .lmstudio, .ollama:
+                if record.reportedCost {
+                    newCost = record.cost
+                    isReported = true
+                } else if old.reportedCost {
+                    newCost = old.cost
+                    isReported = true
+                } else {
+                    newCost = 0.0
+                    isReported = true
+                }
+                newSavings = 0.0
+            default:
                 newCost = priced.cost
                 isReported = false
+                newSavings = priced.savings
             }
             delta = AgentTokens(input: merged.input - old.tokens.input,
                                 cacheWrite: merged.cacheWrite - old.tokens.cacheWrite,
@@ -303,7 +322,7 @@ final class AgentUsageStore {
             records[position].date = date
             records[position].tokens = merged
             records[position].cost = newCost
-            records[position].savings = priced.savings
+            records[position].savings = newSavings
             records[position].reportedCost = isReported
         } else {
             summary.recordChanged(at: records.count, previous: nil)
