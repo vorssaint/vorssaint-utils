@@ -142,6 +142,9 @@ enum SettingsBackupSupport {
         DefaultsKey.spacesOrderRestartPending,
         // A Bluetooth restore owed by one sleeping Mac means nothing on another.
         DefaultsKey.bluetoothSleepRestorePending,
+        // The icons one Mac's menu bar had hidden name apps another may not run.
+        DefaultsKey.menuBarOrganizerLastHidden,
+        DefaultsKey.menuBarOrganizerNeverShown,
         DefaultsKey.micMuteActive,
         DefaultsKey.micMuteReleasePending,
         DefaultsKey.micMuteReleasedUIDs,

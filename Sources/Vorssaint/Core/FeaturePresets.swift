@@ -153,7 +153,9 @@ extension AppFeature {
              .bluetoothSleep, .keepAwake, .quickLauncher, .quickToggles, .quitApps, .colorPicker,
              .screenOCR, .cleaningMode, .mediaTools, .cleaner, .uninstaller, .homebrew, .screenshot,
              .cameraPreview, .scratchpad, .commandBar, .screenRecorder, .wallpaper, .fanControl,
-             .diskImageInstaller, .killProcess, .portManager:
+             .diskImageInstaller, .killProcess, .portManager,
+             // Waits on app launches and clicks; it walks the bar only when asked.
+             .menuBarOrganizer:
             return .idle
         case .appUpdates:
             // The list is on demand; only a background schedule keeps a timer.

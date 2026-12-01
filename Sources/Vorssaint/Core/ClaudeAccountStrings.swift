@@ -109,6 +109,13 @@ extension FeatureStrings {
             invalidFolder: "請選擇屬於您且包含獨立 .claude.json 檔案的現有 Claude Code 設定檔資料夾。其他使用者不可擁有該資料夾的寫入權限，檔案亦不可是連結。",
             unknownAccount: "未能識別此設定檔中的帳戶。", noLimits: "Claude Code 尚未傳回此帳戶的限額。",
             signInHelp: "如何登入另一個 Claude 帳戶")
+        case .ar: return ClaudeAccountStrings(
+            title: "حساب Claude", defaultAccount: "الحساب الافتراضي", chooseFolder: "اختيار مجلد الحساب…",
+            explanation: "اختر ملفًا شخصيًا سجّل الدخول بالفعل إلى Claude Code. يأتي الاستخدام من جلسات هذا الملف الشخصي، ويتحقق Claude Code من حدود حسابه. لا يغيّر تبديل هذا الاختيار الحساب في تطبيقاتك الأخرى.",
+            invalidFolder: "اختر مجلد ملف شخصي موجودًا لـClaude Code يخصك ويحتوي على ملف .claude.json الخاص به. يجب ألا يستطيع الآخرون الكتابة في المجلد، ويجب ألا يكون الملف رابطًا.",
+            unknownAccount: "لم يُتعرّف على أي حساب في هذا الملف الشخصي.",
+            noLimits: "لم يُرجع Claude Code حدود هذا الحساب بعد.",
+            signInHelp: "كيفية تسجيل الدخول إلى حساب Claude آخر")
         }
     }
 }

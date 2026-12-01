@@ -38,6 +38,11 @@ struct ClipboardQuickPanelView: View {
     }
 
     var body: some View {
+        AppLocalizedView { localizedContent }
+    }
+
+    @ViewBuilder
+    private var localizedContent: some View {
         VStack(spacing: 0) {
             toolbar
             if layout == .list { Divider() }
@@ -81,6 +86,7 @@ struct ClipboardQuickPanelView: View {
             previewSelection.select(history.selectedQuickEntryID)
             searchExpanded = false
         }
+
     }
 
     private static let shelfCornerRadius: CGFloat = 24

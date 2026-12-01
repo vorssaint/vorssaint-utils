@@ -21,6 +21,10 @@ struct CameraPreviewView: View {
     }
 
     var body: some View {
+        AppLocalizedView { localizedContent }
+    }
+
+    private var localizedContent: some View {
         let outline = RoundedRectangle(cornerRadius: CameraPreviewLayout.cornerRadius, style: .continuous)
         return ZStack {
             Color.black

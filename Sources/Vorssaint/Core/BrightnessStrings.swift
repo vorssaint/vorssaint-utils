@@ -66,6 +66,7 @@ struct BrightnessFeatureStrings {
 extension FeatureStrings {
     static func brightness(_ language: AppLanguage) -> BrightnessFeatureStrings {
         switch language {
+        case .ar: return .ar
         case .enUS: return .enUS
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -878,5 +879,60 @@ extension BrightnessFeatureStrings {
         speakersMinimumCaption: "Клавіша зменшення гучності знижує її до цього рівня. Клавіша вимкнення звуку працює лише на моніторах, які підтримують цю функцію.",
         speakersMaximum: "Максимальна гучність",
         speakersMaximumCaption: "Збільшення гучності зупиняється тут."
+    )
+}
+
+extension BrightnessFeatureStrings {
+    static let ar = BrightnessFeatureStrings(
+        pageTitle: "الشاشات",
+        hubDescription: "التحكم في سطوع كل شاشة وتشغيلها",
+        enable: "التحكم في الشاشات",
+        enableCaption: "التحكم في سطوع الشاشات المدمجة والخارجية وتشغيلها، هنا وفي لوحة شريط القوائم.",
+        externalCaption: "تُضبط الشاشات الخارجية عبر البروتوكول نفسه الذي تستخدمه أزرارها. عندما لا يدعمه الاتصال، كما في محولات HDMI، يُعتّم شريط التمرير الصورة بدلًا من ذلك ليظل التحكم في السطوع متاحًا.",
+        noDisplays: "لم يُعثر على شاشة.",
+        displayOff: "إيقاف",
+        turnOffDisplay: "إيقاف الشاشة",
+        turnOnDisplay: "تشغيل الشاشة",
+        lastDisplayCaption: "يجب أن تبقى شاشة واحدة على الأقل قيد التشغيل.",
+        switchUnavailable: "تبديل الشاشات غير متاح على هذا الـMac.",
+        switchFailed: "تعذر تغيير هذه الشاشة.",
+        openLidToEnable: "افتح الغطاء لتشغيل الشاشة المدمجة.",
+        keysToggle: "مفاتيح السطوع تتبع المؤشر",
+        keysCaption: "تغيّر مفاتيح سطوع لوحة المفاتيح الشاشة الموجودة أسفل المؤشر.",
+        keyStep: "خطوات مفاتيح السطوع",
+        keyStepCaption: "خطوات أصغر لكل ضغطة على مفاتيح السطوع واختصارات سطوع الشاشة.",
+        keyStepStandard: "قياسية",
+        keyStepHalf: "نصف خطوة",
+        keyStepQuarter: "ربع خطوة",
+        osdToggle: "إظهار السطوع عند ضبطه",
+        osdCaption: "يعرض نسبة السطوع عند استخدام مفاتيح السطوع أو أشرطة التمرير.",
+        displayBrightnessShortcuts: "استخدام اختصارات سطوع الشاشة",
+        displayBrightnessShortcutCaption: "تضبط الاختصارات الشاشة الرئيسية، أو الشاشة أسفل المؤشر عند تفعيل تتبع المؤشر.",
+        displayBrightnessDecrease: "خفض سطوع الشاشة",
+        displayBrightnessIncrease: "زيادة سطوع الشاشة",
+        keyboardLight: "إضاءة لوحة المفاتيح",
+        keyboardLightCaption: "يشغّل الإضاءة الخلفية للوحة المفاتيح أو يوقفها.",
+        volumeToggle: "سماعات الشاشة",
+        volumeCaption: "تحصل الشاشات المزودة بسماعات خاصة بها على شريط تمرير لمستوى الصوت هنا، عبر القناة نفسها التي تستخدمها أزرارها. لا يظهر للشاشات التي لا تحتوي على سماعات.",
+        volumeLabel: "مستوى الصوت",
+        mute: "كتم الصوت",
+        unmute: "إلغاء كتم الصوت",
+        mutedState: "مكتوم",
+        volumeKeysToggle: "مفاتيح الصوت تتحكم في سماعات الشاشة",
+        volumeKeysCaption: "أثناء خروج الصوت من شاشة، تضبط مفاتيح الصوت في لوحة المفاتيح تلك الشاشة بدلًا من مستوى لا يستطيع macOS تغييره.",
+        keyboardBrightnessShortcuts: "استخدام اختصارات سطوع لوحة المفاتيح",
+        keyboardBrightnessDecrease: "خفض سطوع لوحة المفاتيح",
+        keyboardBrightnessIncrease: "زيادة سطوع لوحة المفاتيح",
+        softwareDimming: "تعتيم الصورة",
+        extendedDimming: "تعتيم إضافي",
+        islandPromptTitle: "إظهار السطوع في الجزيرة الديناميكية؟",
+        islandPromptMessage: "تعرض الجزيرة الديناميكية تغييرات السطوع فقط عند تفعيل “التحكم في الشاشات” في إعدادات الشاشات.",
+        islandPromptKeepOff: "إبقاء متوقفًا",
+        speakersStep: "خطوة مستوى الصوت",
+        speakersStepStandard: "قياسية (6.25%)",
+        speakersMinimum: "الحد الأدنى لمستوى الصوت",
+        speakersMinimumCaption: "يتوقف مفتاح خفض الصوت عند هذا الحد. يعمل مفتاح كتم الصوت فقط على الشاشات التي تدعم الكتم.",
+        speakersMaximum: "الحد الأقصى لمستوى الصوت",
+        speakersMaximumCaption: "يتوقف رفع الصوت عند هذا الحد."
     )
 }

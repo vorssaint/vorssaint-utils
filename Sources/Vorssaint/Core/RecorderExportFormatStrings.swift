@@ -117,6 +117,13 @@ extension FeatureStrings {
                 gifSize: "GIF 大小",
                 customSize: "自訂大小",
                 frameRate: "影格率")
+        case .ar:
+            return RecorderExportFormatStrings(
+                format: "صيغة التصدير",
+                video: "فيديو",
+                gifSize: "حجم GIF",
+                customSize: "حجم مخصص",
+                frameRate: "معدل الإطارات")
         }
     }
 }

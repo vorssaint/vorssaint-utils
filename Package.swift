@@ -8,6 +8,12 @@ let package = Package(
     name: "Vorssaint",
     platforms: [.macOS(.v14)],
     targets: [
+        .target(
+            name: "MenuBarVisibilityBridge",
+            path: "Sources/MenuBarVisibilityBridge",
+            publicHeadersPath: "include",
+            cSettings: [.unsafeFlags(["-fobjc-arc", "-fblocks"])]
+        ),
         .systemLibrary(
             name: "CoreAudioTapCompat",
             path: "Sources/CoreAudioTapCompat"
@@ -27,7 +33,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Vorssaint",
-            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec"],
+            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "CoreAudioTapCompat", "RecorderGIFCodec", "MenuBarVisibilityBridge"],
             path: "Sources/Vorssaint"
         )
     ]

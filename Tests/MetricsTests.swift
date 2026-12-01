@@ -155,6 +155,10 @@ struct MetricsTests {
                 QuitAppsRuntimeTests.run(suite)
                 PortManagerRefreshTests.run(suite)
             }),
+            ("menu-bar-organizer", {
+                MenuBarOrganizerTests.run(suite)
+                MenuBarOrganizerStringsTests.run(suite)
+            }),
             ("settings", {
                 SettingsFeatureTests.run(suite)
                 SettingsSearchCoverageTests.run(suite)

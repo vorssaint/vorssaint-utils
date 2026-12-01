@@ -28,6 +28,7 @@ struct BackupFeatureStrings {
 extension FeatureStrings {
     static func backup(_ language: AppLanguage) -> BackupFeatureStrings {
         switch language {
+        case .ar: return .ar
         case .enUS: return .enUS
         case .ptBR: return .ptBR
         case .tr: return .tr
@@ -332,5 +333,26 @@ extension BackupFeatureStrings {
         configFileConfirmTitle: "要儲存到設定檔嗎?",
         configFileConfirmFormat: "而家所有設定會寫入 %@,如果檔案已經存在就會被取代。Vorssaint 每次啟動都會套用呢個檔案,所以喺呢度改完設定之後要再儲存一次。",
         configFileAction: "儲存"
+    )
+}
+
+extension BackupFeatureStrings {
+    static let ar = BackupFeatureStrings(
+        title: "النسخ الاحتياطي",
+        description: "انقل إعداداتك إلى Mac آخر: صدّر التفضيلات إلى ملف ثم استوردها هناك. تبقى ملاحظات المفكرة وسجل الحافظة وعناصر الرف وأذونات النظام على هذا الـMac.",
+        exportButton: "تصدير الإعدادات…",
+        importButton: "استيراد الإعدادات…",
+        exported: "تم حفظ النسخة الاحتياطية",
+        exportFailed: "تعذر حفظ النسخة الاحتياطية.",
+        importConfirmTitle: "استيراد هذه الإعدادات؟",
+        importConfirmBody: "ستُستبدل إعداداتك الحالية بإعدادات الملف ثم يُعاد تشغيل التطبيق. لن يتغير أي شيء آخر على هذا الـMac.",
+        importConfigFileNotice: "عند إعادة التشغيل، تكون للإعدادات الموجودة في ملف XDG الأولوية على القيم المستوردة.",
+        importMissingIslandBody: "لا تحتوي هذه النسخة على إعدادات الجزيرة الديناميكية. ستُحفظ إعداداتها الحالية على هذا الـMac. أعد التصدير باستخدام Vorssaint 3.4 أو أحدث على الجهاز الآخر لنسخها. ستُستورد الإعدادات الأخرى ثم يُعاد تشغيل التطبيق.",
+        importAction: "استيراد وإعادة التشغيل",
+        invalidFile: "هذا الملف ليس نسخة احتياطية صالحة لـVorssaint.",
+        configFileButton: "الحفظ في ملف الإعدادات…",
+        configFileConfirmTitle: "الحفظ في ملف الإعدادات؟",
+        configFileConfirmFormat: "تُكتب إعداداتك الحالية كاملةً في %@، وتحل محل هذا الملف إن كان موجودًا. يطبّق Vorssaint هذا الملف عند كل تشغيل، لذا احفظ مجددًا بعد تغيير الإعدادات هنا.",
+        configFileAction: "حفظ"
     )
 }
