@@ -486,7 +486,7 @@ extension BrowserPickerStrings {
         matchWildcard: "Motif avec jokers",
         matchRegularExpression: "Expression régulière",
         patternLabel: "Motif",
-        wildcardHint: "* remplace n’importe quel texte et ? un seul caractère, par exemple jira.*, *.zoom.us/j/* ou https://meet.google.com/*. Un hôte inclut aussi ses sous-domaines. \\? commence un motif de requête, par exemple example.com/a\\?tab=*.",
+        wildcardHint: "* remplace n’importe quel texte et\u{00A0}? un seul caractère, par exemple jira.*, *.zoom.us/j/* ou https://meet.google.com/*. Un hôte inclut aussi ses sous-domaines. \\? commence un motif de requête, par exemple example.com/a\\?tab=*.",
         regularExpressionHint: "Recherchée dans le lien entier, par exemple https://example.com/page, sans tenir compte de la casse.",
         missingPatternHost: "Commencez le motif par un hôte, par exemple *.example.com/docs/*.",
         invalidRegularExpression: "Ce n’est pas une expression régulière valide.",
