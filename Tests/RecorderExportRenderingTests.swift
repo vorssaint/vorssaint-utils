@@ -97,6 +97,26 @@ enum RecorderExportRenderingTests {
             progress: videoProgress.record)
         suite.expect(plainFailure == nil, "the progress fixture exports")
         expectThrottledProgress(suite, videoProgress.entries, frameReportsUpTo: 0.9, "video export")
+        // At the splice the first frame of the following segment already needs
+        // its privacy blur. The preceding frame still shows the raw checkerboard.
+        let spliceEdit = RecorderEditDocument(cuts: [.init(start: 0.5, end: 1)],
+            blurs: [.init(start: 1, end: 1.5, rect: CGRect(x: 0, y: 0, width: 1, height: 1))])
+        guard let joined = await RecorderComposition.build(from: master,
+                  ranges: spliceEdit.keptRanges(duration: 2), includesAudio: false),
+              let video = try await joined.asset.loadTracks(withMediaType: .video).first,
+              let plan = RecorderComposer.makePlan(document: spliceEdit, track: RecorderPointerTrack(),
+                  sourceSize: CGSize(width: 128, height: 128), frameRate: 60, duration: 2, timeline: joined.timeline)
+        else { throw FixtureFailure.writeFailed }
+        let generator = AVAssetImageGenerator(asset: joined.asset)
+        generator.videoComposition = await RecorderComposer.videoComposition(track: video, asset: joined.asset,
+            duration: joined.duration, frameRate: 60, composer: RecorderComposer(plan: plan),
+            sourceSize: plan.sourceSize, outputSize: plan.canvasSize)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let before = try await generator.image(at: CMTime(value: 29, timescale: 60)).image
+        let after = try await generator.image(at: CMTime(value: 30, timescale: 60)).image
+        suite.expect(contrast(of: before) > 100 && contrast(of: after) < 40,
+                     "the composed preview begins the blur on the first retained frame after the cut")
         try await scrubbedCutFrames(suite, folder: folder)
         try await gifRetainsExportSpeed(suite, take: take, folder: folder)
         try await audioAndGIF(suite, take: take)

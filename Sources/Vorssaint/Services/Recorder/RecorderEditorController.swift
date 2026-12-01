@@ -204,7 +204,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             appearance.trimEnd = edit.trimEnd
             appearance.cuts = edit.cuts
             let item = AVPlayerItem(asset: result.asset)
-            let videoComposition = await self.makePreviewComposition(asset: result.asset, edit: appearance)
+            let videoComposition = await self.makePreviewComposition(asset: result.asset, edit: appearance, timeline: result.timeline)
             guard !Task.isCancelled else { return }
             if !self.isPickingBlurArea, !self.isAimingZoom { item.videoComposition = videoComposition }
             self.audioTrackIDs = result.audioTrackIDs
@@ -425,7 +425,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         edit.cuts = []
         sourcePreviewTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let videoComposition = await self.makePreviewComposition(asset: asset, edit: edit)
+            let videoComposition = await self.makePreviewComposition(asset: asset, edit: edit, timeline: self.sourceTimeline)
             guard !Task.isCancelled, self.draftTrim != nil else { return }
             let item = AVPlayerItem(asset: asset)
             if !self.isPickingBlurArea, !self.isAimingZoom { item.videoComposition = videoComposition }
@@ -518,18 +518,19 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         previewTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled, let self, self.player.currentItem === item else { return }
-            let composition = await self.makePreviewComposition(asset: item.asset, edit: edit)
+            let composition = await self.makePreviewComposition(asset: item.asset, edit: edit, timeline: self.installedTimeline)
             guard !Task.isCancelled, self.player.currentItem === item else { return }
             item.videoComposition = composition
         }
     }
 
-    private func makePreviewComposition(asset: AVAsset, edit: RecorderEditDocument) async -> AVVideoComposition? {
+    private func makePreviewComposition(asset: AVAsset, edit: RecorderEditDocument,
+                                        timeline: RecorderComposition.Timeline) async -> AVVideoComposition? {
         let size = sourceSize
         let rate = sourceFrameRate
         let duration = duration
         guard let plan = RecorderComposer.makePlan(document: edit, track: pointerTrack, sourceSize: size,
-                                                   frameRate: rate, duration: duration),
+                                                   frameRate: rate, duration: duration, timeline: timeline),
               let track = try? await asset.loadTracks(withMediaType: .video).first,
               !Task.isCancelled
         else { return nil }

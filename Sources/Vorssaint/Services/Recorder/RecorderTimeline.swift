@@ -186,7 +186,7 @@ enum RecorderTimeline {
         var remaining = max(0, output)
         for range in ranges {
             let span = range.upperBound - range.lowerBound
-            if remaining <= span { return range.lowerBound + remaining }
+            if remaining < span { return range.lowerBound + remaining }
             remaining -= span
         }
         return ranges[ranges.count - 1].upperBound

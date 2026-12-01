@@ -73,6 +73,13 @@ enum RecorderComposition {
         private var segments: [Segment] = []
         var duration: CMTime { segments.last?.output.end ?? .zero }
 
+        init(ranges: [ClosedRange<Double>] = []) {
+            for range in ranges {
+                let source = RecorderComposition.sourceWindow(for: range)
+                if source.duration > .zero { append(range, source: source) }
+            }
+        }
+
         mutating func append(_ kept: ClosedRange<Double>, source: CMTimeRange) {
             let output = CMTimeRange(start: duration, duration: source.duration)
             segments.append(Segment(kept: kept, source: source, output: output))
