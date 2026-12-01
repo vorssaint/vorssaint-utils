@@ -267,6 +267,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Sospende la scomparsa automatica durante l’anteprima e la ripristina quando esci. Può ridimensionare le finestre. Se l’app si interrompe, riaprila per ripristinare il Dock.",
         dockPreviewOrderByCreation: "Ordina le finestre per creazione",
         dockPreviewOrderByCreationCaption: "Mostra prima le finestre più vecchie invece di quelle usate di recente.",
+        dockPreviewMaxRows: "Massimo di righe/colonne",
+        dockPreviewMaxRowsCaption: "Se manca spazio, disponi le schede su più righe fino a questo limite. Con il Dock laterale vengono aggiunte colonne. 1 disattiva il ritorno a capo.",
         dockClickMinimize: "Riduci con un clic sul Dock",
         dockClickMinimizeCaption: "Le finestre dell’app attiva si riducono nel Dock cliccando la sua icona. Fai clic di nuovo per ripristinarle.",
         dockClickCycleWindows: "Clic sul Dock per alternare le finestre",

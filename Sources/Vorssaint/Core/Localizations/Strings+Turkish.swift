@@ -267,6 +267,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "Önizleme açıkken otomatik gizlemeyi duraklatır ve ayrıldığınızda geri açar. Pencereler yeniden boyutlanabilir. Uygulama kesintiye uğrarsa Dock’u geri yüklemek için yeniden açın.",
         dockPreviewOrderByCreation: "Pencereleri oluşturma zamanına göre sırala",
         dockPreviewOrderByCreationCaption: "En son kullanılanlar yerine önce daha eski pencereleri göster.",
+        dockPreviewMaxRows: "En fazla satır/sütun",
+        dockPreviewMaxRowsCaption: "Yer kalmadığında en fazla bu kadar satıra kaydır. Yan Dock için sütun eklenir. 1, kaydırmayı kapatır.",
         dockClickMinimize: "Dock simgesine tıklayınca küçült",
         dockClickMinimizeCaption: "Etkin uygulamanın pencereleri Dock simgesine tıklandığında küçülür. Geri getirmek için yeniden tıklayın.",
         dockClickCycleWindows: "Dock simgesine tıklayınca pencere değiştir",

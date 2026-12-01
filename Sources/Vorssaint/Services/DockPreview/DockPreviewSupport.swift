@@ -447,6 +447,61 @@ enum DockPreviewSupport {
         !isPinned && (orientation == .left || orientation == .right)
     }
 
+    static let maxRowsRange = 1...4
+
+    static func sanitizedMaxRows(_ value: Int) -> Int {
+        min(maxRowsRange.upperBound, max(maxRowsRange.lowerBound, value))
+    }
+
+    static var configuredMaxRows: Int {
+        sanitizedMaxRows(UserDefaults.standard.integer(forKey: DefaultsKey.dockPreviewMaxRows))
+    }
+
+    struct Layout: Equatable {
+        let rows: Int
+        let columns: Int
+        let visibleCardCount: Int
+        let panelSize: CGSize
+    }
+
+    /// Wrap only when the run exceeds the screen. Extra rows (or columns for
+    /// a side Dock) share the cards evenly; overflow still scrolls along the Dock.
+    /// The service passes this same layout to the view, including on other displays.
+    static func layout(itemCount: Int,
+                       screenVisibleFrame: CGRect,
+                       isPinned: Bool,
+                       orientation: DockPreviewOrientation = .bottom,
+                       maxRows: Int = configuredMaxRows,
+                       padding: CGFloat = panelPadding,
+                       cardWidth: CGFloat = cardWidth,
+                       cardHeight: CGFloat = cardHeight,
+                       spacing: CGFloat = cardSpacing) -> Layout {
+        let count = max(1, itemCount)
+        let vertical = stacksVertically(orientation: orientation, isPinned: isPinned)
+        let header = showsPanelHeader(isPinned: isPinned) ? panelHeaderHeight : 0
+        let maxWidth = max(1, min(screenVisibleFrame.width * 0.9,
+                                  screenVisibleFrame.width - edgePadding * 2))
+        let maxHeight = max(1, min(screenVisibleFrame.height * 0.9,
+                                   screenVisibleFrame.height - edgePadding * 2))
+        let fittingColumns = max(1, Int((maxWidth - padding * 2 + spacing) / (cardWidth + spacing)))
+        let fittingRows = max(1, Int((maxHeight - padding * 2 - header + spacing) / (cardHeight + spacing)))
+        let primaryCapacity = vertical ? fittingRows : fittingColumns
+        let crossCapacity = vertical ? fittingColumns : fittingRows
+        let lanes = min(sanitizedMaxRows(maxRows), crossCapacity,
+                        (count - 1) / primaryCapacity + 1)
+        let run = (count - 1) / lanes + 1
+        let visibleRun = min(run, primaryCapacity)
+        let rows = vertical ? run : lanes
+        let columns = vertical ? lanes : run
+        let visibleRows = vertical ? visibleRun : lanes
+        let visibleColumns = vertical ? lanes : visibleRun
+        let width = CGFloat(visibleColumns) * (cardWidth + spacing) - spacing + padding * 2
+        let height = CGFloat(visibleRows) * (cardHeight + spacing) - spacing + padding * 2 + header
+        return Layout(rows: rows, columns: columns,
+                      visibleCardCount: min(count, visibleRun * lanes),
+                      panelSize: CGSize(width: min(width, maxWidth), height: min(height, maxHeight)))
+    }
+
     /// How many cards the panel can show before it has to scroll.
     static func visibleCardCount(itemCount: Int,
                                  screenVisibleFrame: CGRect,
@@ -456,13 +511,9 @@ enum DockPreviewSupport {
                                  cardWidth: CGFloat = cardWidth,
                                  cardHeight: CGFloat = cardHeight,
                                  spacing: CGFloat = cardSpacing) -> Int {
-        let vertical = stacksVertically(orientation: orientation, isPinned: isPinned)
-        let cardExtent = vertical ? cardHeight : cardWidth
-        let screenExtent = vertical ? screenVisibleFrame.height : screenVisibleFrame.width
-        let maxExtent = max(cardExtent + padding * 2,
-                            min(screenExtent * 0.9, screenExtent - edgePadding * 2))
-        let available = max(1, Int((maxExtent - padding * 2 + spacing) / (cardExtent + spacing)))
-        return min(max(1, itemCount), available)
+        layout(itemCount: itemCount, screenVisibleFrame: screenVisibleFrame,
+               isPinned: isPinned, orientation: orientation, padding: padding,
+               cardWidth: cardWidth, cardHeight: cardHeight, spacing: spacing).visibleCardCount
     }
 
     static func panelSize(itemCount: Int,
@@ -473,30 +524,9 @@ enum DockPreviewSupport {
                           cardWidth: CGFloat = cardWidth,
                           cardHeight: CGFloat = cardHeight,
                           spacing: CGFloat = cardSpacing) -> CGSize {
-        let count = max(1, itemCount)
-        let vertical = stacksVertically(orientation: orientation, isPinned: isPinned)
-        let visibleCards = visibleCardCount(itemCount: count,
-                                            screenVisibleFrame: screenVisibleFrame,
-                                            orientation: orientation,
-                                            isPinned: isPinned,
-                                            padding: padding,
-                                            cardWidth: cardWidth,
-                                            cardHeight: cardHeight,
-                                            spacing: spacing)
-        let run = CGFloat(visibleCards) * (vertical ? cardHeight : cardWidth)
-            + CGFloat(max(0, visibleCards - 1)) * spacing + padding * 2
-        let header = showsPanelHeader(isPinned: isPinned) ? panelHeaderHeight : 0
-        if vertical {
-            let maxHeight = max(cardHeight + padding * 2,
-                                min(screenVisibleFrame.height * 0.9,
-                                    screenVisibleFrame.height - edgePadding * 2))
-            return CGSize(width: cardWidth + padding * 2,
-                          height: min(run + header, maxHeight + header))
-        }
-        let maxWidth = max(cardWidth + padding * 2,
-                           min(screenVisibleFrame.width * 0.9,
-                               screenVisibleFrame.width - edgePadding * 2))
-        return CGSize(width: min(run, maxWidth), height: cardHeight + padding * 2 + header)
+        layout(itemCount: itemCount, screenVisibleFrame: screenVisibleFrame,
+               isPinned: isPinned, orientation: orientation, padding: padding,
+               cardWidth: cardWidth, cardHeight: cardHeight, spacing: spacing).panelSize
     }
 
     static func windowPositionText(selectedWindowID: CGWindowID?, windowIDs: [CGWindowID]) -> String? {

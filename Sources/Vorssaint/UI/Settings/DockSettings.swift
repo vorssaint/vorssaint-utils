@@ -15,6 +15,7 @@ struct DockSettings: View {
     @AppStorage(DefaultsKey.dockPreviewBackgroundOpacity) private var dockPreviewBackgroundOpacity = 1.0
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var liquidGlassEnabled = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @AppStorage(DefaultsKey.dockPreviewMaxRows) private var dockPreviewMaxRows = 1
     @AppStorage(DefaultsKey.dockPreviewOpenDelay) private var dockPreviewOpenDelay = DockPreviewSupport.defaultOpenDelayMilliseconds
     @AppStorage(DefaultsKey.dockPreviewQuitAppOnClose) private var dockPreviewQuitAppOnClose = false
     @AppStorage(DefaultsKey.dockPreviewOrderByCreation) private var dockPreviewOrderByCreation = false
@@ -91,6 +92,22 @@ struct DockSettings: View {
                         .onChange(of: dockPreviewCurrentSpaceOnly) { _, _ in
                             DockPreviewService.shared.syncWithPreferences()
                         }
+                }
+                SettingsRow(symbol: "square.grid.3x2", title: l10n.s.dockPreviewMaxRows,
+                            caption: l10n.s.dockPreviewMaxRowsCaption) {
+                    Picker(l10n.s.dockPreviewMaxRows, selection: Binding(
+                        get: { DockPreviewSupport.sanitizedMaxRows(dockPreviewMaxRows) },
+                        set: { dockPreviewMaxRows = $0 }
+                    )) {
+                        ForEach(DockPreviewSupport.maxRowsRange, id: \.self) { value in
+                            Text("\(value)").tag(value)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 80)
+                    .onChange(of: dockPreviewMaxRows) { _, _ in
+                        dockPreview.syncWithPreferences()
+                    }
                 }
                 SettingsRow(symbol: "timer", title: l10n.s.dockPreviewOpenDelay,
                             caption: l10n.s.dockPreviewOpenDelayCaption) {
