@@ -564,6 +564,7 @@ extension AppFeature {
             case (.monitorPower, .notifications):
                 return boolFor(DefaultsKey.monitorAlertBattery)
                     || boolFor(DefaultsKey.monitorAlertBatteryTemperature)
+                    || boolFor(DefaultsKey.monitorAlertPeripheralBattery)
             case (.appUpdates, .notifications):
                 return AppUpdatesSupport.CheckFrequency
                     .sanitized(stringFor(DefaultsKey.appUpdatesCheckFrequency)) != .off
@@ -593,20 +594,29 @@ extension AppFeature {
 
     /// Monitor alert keys and the metric feature each one belongs to. An
     /// alert only counts while its metric is available in the hub.
-    static let monitorAlertPairs: [(key: String, feature: AppFeature)] = [
+    private static let monitorAlertPairs: [(key: String, feature: AppFeature)] = [
         (DefaultsKey.monitorAlertCPU, .monitorCPU),
         (DefaultsKey.monitorAlertCPUTemperature, .monitorCPU),
         (DefaultsKey.monitorAlertBatteryTemperature, .monitorPower),
         (DefaultsKey.monitorAlertMemory, .monitorMemory),
         (DefaultsKey.monitorAlertDisk, .monitorDisk),
         (DefaultsKey.monitorAlertBattery, .monitorPower),
+        (DefaultsKey.monitorAlertPeripheralBattery, .monitorPower),
     ]
 
-    static func anyMonitorAlertEnabled(includingDisk: Bool = true,
+    static func monitorAlertRequiresInternalBattery(_ key: String) -> Bool {
+        key == DefaultsKey.monitorAlertBattery || key == DefaultsKey.monitorAlertBatteryTemperature
+    }
+
+    static func anyMonitorAlertEnabled(includingFixedCooldowns: Bool = true,
+                                       hasInternalBattery: Bool = true,
                                        isAvailable: (AppFeature) -> Bool,
                                        boolFor: (String) -> Bool) -> Bool {
         monitorAlertPairs.contains {
-            (includingDisk || $0.feature != .monitorDisk) && boolFor($0.key) && isAvailable($0.feature)
+            boolFor($0.key) && isAvailable($0.feature)
+                && (hasInternalBattery || !monitorAlertRequiresInternalBattery($0.key))
+                && (includingFixedCooldowns
+                    || ($0.key != DefaultsKey.monitorAlertDisk && $0.key != DefaultsKey.monitorAlertPeripheralBattery))
         }
     }
 

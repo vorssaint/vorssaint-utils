@@ -1829,11 +1829,23 @@ enum FeatureCatalogTests {
                                                   boolFor: { $0 == DefaultsKey.monitorAlertDisk }),
                "an alert with its metric off in the hub stays disarmed")
 
-        let savedAlerts: Set<String> = [DefaultsKey.monitorAlertDisk, DefaultsKey.monitorAlertCPU]
-        suite.expect(!AppFeature.anyMonitorAlertEnabled(includingDisk: false, isAvailable: { $0 != .monitorCPU },
+        let peripheralAlert = DefaultsKey.monitorAlertPeripheralBattery
+        suite.expect(activeSet(.notifications, on: [peripheralAlert]) == [.monitorPower],
+                     "peripheral battery alerts use the monitor's notification permission")
+        suite.expect(AppFeature.anyMonitorAlertEnabled(hasInternalBattery: false, isAvailable: { _ in true },
+                                                       boolFor: { $0 == peripheralAlert }),
+                     "peripheral alerts can run on a Mac without an internal battery")
+        suite.expect(!AppFeature.anyMonitorAlertEnabled(hasInternalBattery: false, isAvailable: { _ in true },
+                                                        boolFor: { AppFeature.monitorAlertRequiresInternalBattery($0) }),
+                     "the Mac battery alerts stay disarmed on a desktop Mac")
+        suite.expect(!AppFeature.anyMonitorAlertEnabled(isAvailable: { $0 != .monitorPower },
+                                                        boolFor: { $0 == peripheralAlert }),
+                     "peripheral alerts follow the Power feature's availability")
+        let savedAlerts: Set<String> = [DefaultsKey.monitorAlertDisk, peripheralAlert, DefaultsKey.monitorAlertCPU]
+        suite.expect(!AppFeature.anyMonitorAlertEnabled(includingFixedCooldowns: false, isAvailable: { $0 != .monitorCPU },
                                                        boolFor: savedAlerts.contains),
-                     "the repeat picker stays inactive with disk and a saved alert for a removed CPU monitor")
-        suite.expect(AppFeature.anyMonitorAlertEnabled(includingDisk: false, isAvailable: { _ in true },
+                     "disk and peripheral battery alerts do not use the repeat picker")
+        suite.expect(AppFeature.anyMonitorAlertEnabled(includingFixedCooldowns: false, isAvailable: { _ in true },
                                                       boolFor: savedAlerts.contains),
                      "restoring the CPU monitor makes the repeat picker available again")
 

@@ -35,6 +35,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
+            DefaultsKey.monitorAlertPeripheralBattery,
         ].filter { defaults.bool(forKey: $0) })
     }
 
@@ -220,9 +221,11 @@ enum SettingsDirectory {
                 .init([alerts.diskThreshold], feature: .monitorDisk, when: state.on(DefaultsKey.monitorAlertDisk)),
                 .init([alerts.battery, alerts.batteryTemperature], feature: .monitorPower, when: state.hardware.battery),
                 .init([alerts.batteryThreshold], feature: .monitorPower,
-                      when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBattery)),
+                      when: (state.hardware.battery && state.on(DefaultsKey.monitorAlertBattery))
+                          || state.on(DefaultsKey.monitorAlertPeripheralBattery)),
                 .init([alerts.batteryTemperatureThreshold], feature: .monitorPower,
                       when: state.hardware.battery && state.on(DefaultsKey.monitorAlertBatteryTemperature)),
+                .init([alerts.peripheralBattery], feature: .monitorPower),
             ]))
         if state.hardware.keyboardLight {
             items.append(SettingsSearchSupport.keyboardBrightnessShortcutItem(language: language))
