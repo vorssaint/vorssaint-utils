@@ -24,6 +24,7 @@ enum NotchAgentTests {
         HarnessReaderContractTests.run(suite)
         timestamps(suite)
         summary(suite)
+        repeatedHourBars(suite)
         AgentUsageSummaryCacheTests.run(suite)
         limits(suite)
         strip(suite)
@@ -2439,6 +2440,26 @@ enum NotchAgentTests {
         suite.expect(AgentUsageSummary.index(of: now, in: [now.addingTimeInterval(-10), now, now.addingTimeInterval(10)]) == 1
                         && AgentUsageSummary.index(of: now.addingTimeInterval(-20), in: [now]) == nil,
                      "a time falls in the last bucket that starts at or before it")
+    }
+
+    /// 1:30 AM happens twice on the fall-back day, so a local day has 25 hours.
+    /// Two responses in that repeated hour belong to two bars, not one.
+    private static func repeatedHourBars(_ suite: TestSuite) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let now = AgentTimestamp.parse("2026-11-01T20:00:00Z")!
+        let first = AgentTimestamp.parse("2026-11-01T08:30:00Z")!
+        let second = AgentTimestamp.parse("2026-11-01T09:30:00Z")!
+        let snapshot = AgentUsageSummary.snapshot(
+            records: [record(.codex, first, cost: 0.125), record(.codex, second, cost: 0.125)],
+            limits: [:], live: [], plans: [:], providers: [.codex], now: now, calendar: calendar)
+        let used = snapshot.hours.filter { $0.total.requests > 0 }
+        suite.expect(snapshot.hours.count == 25, "the fall-back day has 25 hour bars")
+        suite.expect(used.count == 2, "responses in both occurrences of the repeated hour fill two bars")
+        suite.expect(used.allSatisfy { calendar.component(.hour, from: $0.start) == 1 },
+                     "both bars of the repeated hour read 1 AM")
+        suite.expect(used.allSatisfy { $0.total.requests == 1 },
+                     "each bar of the repeated hour holds one response")
     }
 
     private static func limits(_ suite: TestSuite) {
