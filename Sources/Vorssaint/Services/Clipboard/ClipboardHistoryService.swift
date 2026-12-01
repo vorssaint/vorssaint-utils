@@ -1451,7 +1451,8 @@ final class ClipboardHistoryService: ObservableObject {
             NSSound.beep()
             return
         }
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
+        guard app.processIdentifier > 0, !anotherWindowHasKeys,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
         app.activate(options: [])
         guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
         guard AXIsProcessTrusted() else {
@@ -1468,7 +1469,7 @@ final class ClipboardHistoryService: ObservableObject {
                 guard let self, self.pasteStillLands(in: app, presentation: presentation) else { return }
                 self.readPasteboardChangeCount { count in
                     guard count == changeCount, self.pasteStillLands(in: app, presentation: presentation) else { return }
-                    Self.postPasteShortcut()
+                    Self.postPasteShortcut(to: app.processIdentifier)
                 }
             }
         }
@@ -1480,9 +1481,16 @@ final class ClipboardHistoryService: ObservableObject {
     /// window or a switch to another app keeps the entry on the clipboard
     /// and sends nothing, so the keystroke never lands somewhere else.
     private func pasteStillLands(in app: NSRunningApplication, presentation: UUID) -> Bool {
-        guard quickWindowPresentationID == presentation, panel?.isVisible != true, !app.isTerminated
+        guard quickWindowPresentationID == presentation, panel?.isVisible != true, !anotherWindowHasKeys, !app.isTerminated
         else { return false }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    }
+
+    // A nonactivating panel can take the keyboard while the target remains
+    // frontmost. Only this shelf, while it is sliding out, may still hold it.
+    private var anotherWindowHasKeys: Bool {
+        guard let window = NSApp.keyWindow, window !== panel else { return false }
+        return window.isVisible && window.isKeyWindow
     }
 
     private func readPasteboardChangeCount(_ completion: @escaping (Int?) -> Void) {
@@ -1491,7 +1499,7 @@ final class ClipboardHistoryService: ObservableObject {
         }, then: completion)
     }
 
-    private static func postPasteShortcut() {
+    private static func postPasteShortcut(to targetPID: pid_t) {
         guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source,
                                     virtualKey: CGKeyCode(kVK_ANSI_V),
@@ -1502,8 +1510,8 @@ final class ClipboardHistoryService: ObservableObject {
         else { return }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        keyDown.postToPid(targetPID)
+        keyUp.postToPid(targetPID)
     }
 
     private func ensurePanel() -> NSPanel {

@@ -71,7 +71,12 @@ enum ClipboardFeatureTests {
             var frontmostApplication: App? { host?.frontmost }
         }
         typealias NSWorkspace = Workspace
-        final class Panel { var isVisible = false }
+        final class Panel {
+            var isVisible = false
+            var isKeyWindow = false
+        }
+        var NSApp: QuickPasteHost { self }
+        var keyWindow: Panel?
         enum Sound {
             static func beep() { host?.events.append("beep") }
         }
@@ -113,7 +118,11 @@ enum ClipboardFeatureTests {
         }
         init() { Self.host = self }
         func AXIsProcessTrusted() -> Bool { trusted }
-        static func postPasteShortcut() { host?.events.append("paste") }
+        var pasteTargetPIDs: [pid_t] = []
+        static func postPasteShortcut(to pid: pid_t) {
+            host?.pasteTargetPIDs.append(pid)
+            host?.events.append("paste")
+        }
     }
 
     /// Runs the production source check against the apps that came to the
@@ -2066,6 +2075,21 @@ enum ClipboardFeatureTests {
         let undisturbed = heldPaste { _ in }
         suite.expect(undisturbed == ["activate", "paste"],
                "a paste after the slide goes out when nothing changed, found \(undisturbed)")
+        let keyPanel = QuickPasteHost.Panel()
+        keyPanel.isVisible = true
+        keyPanel.isKeyWindow = true
+        suite.expect(heldPaste { $0.keyWindow = keyPanel } == ["activate"],
+                     "opening a nonactivating window during the delay cancels paste despite the same frontmost app")
+        let overlay = QuickPasteHost()
+        overlay.keyWindow = keyPanel
+        overlay.paste(QuickPasteHost.App(isTerminated: false))
+        suite.expect(overlay.events.isEmpty, "a late write leaves an already focused nonactivating window alone")
+        keyPanel.isKeyWindow = false
+        overlay.paste(QuickPasteHost.App(isTerminated: false, processIdentifier: 811))
+        suite.expect(overlay.pasteTargetPIDs == [811], "a resigned panel lets paste reach the captured process")
+        let noPID = QuickPasteHost()
+        noPID.paste(QuickPasteHost.App(isTerminated: false, processIdentifier: -1))
+        suite.expect(noPID.events.isEmpty, "an unavailable process id cannot receive a paste")
         let changedCopy = heldPaste { $0.clipboardCount += 1 }
         suite.expect(changedCopy == ["activate"], "replacing the clipboard during the delay prevents a paste")
         let reopened = heldPaste { host in
