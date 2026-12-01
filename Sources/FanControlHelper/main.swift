@@ -96,7 +96,9 @@ private final class FanControlController {
     private var temperatureFailures = 0
     private var lastStopReason: FanControlStopReason?
     private var coolingLevel: Int?
+    private var coolingFraction: Double?
     private var activeConfiguration: FanControlConfiguration?
+    private let adaptiveController = FanControlAdaptiveController()
     private var connectionCount = 0
     private var idleGeneration = 0
     private var timer: DispatchSourceTimer?
@@ -270,14 +272,36 @@ private final class FanControlController {
         }
 
         do {
-            guard let level = requestedLevel(for: configuration, hardware: control) else {
-                finishFailedStart(mayHaveChangedHardware: false)
-                return .failure(.controlFailed, retryableApply: true)
+            var initialCoolingLevel: Int?
+            var initialCoolingFraction: Double?
+            if configuration.mode == .adaptive {
+                adaptiveController.reset()
+                let initial = try control.snapshot(isCooling: false,
+                                                   endsAt: nil,
+                                                   stopReason: nil,
+                                                   coolingLevel: nil,
+                                                   configuration: configuration)
+                guard let level = adaptiveController.nextLevel(
+                    temperatures: initial.temperatures ?? [],
+                    settings: configuration.adaptive
+                ) else {
+                    finishFailedStart(mayHaveChangedHardware: false)
+                    return .failure(.controlFailed, retryableApply: true)
+                }
+                _ = try control.startCooling(fraction: level)
+                initialCoolingFraction = level
+            } else {
+                guard let level = requestedLevel(for: configuration, hardware: control) else {
+                    finishFailedStart(mayHaveChangedHardware: false)
+                    return .failure(.controlFailed, retryableApply: true)
+                }
+                _ = try control.startCooling(level: level)
+                initialCoolingLevel = level
             }
-            _ = try control.startCooling(level: level)
             owner = id
             isCooling = true
-            coolingLevel = level
+            coolingLevel = initialCoolingLevel
+            coolingFraction = initialCoolingFraction
             activeConfiguration = configuration
             isRecovering = false
             let uptime = ProcessInfo.processInfo.systemUptime
@@ -309,14 +333,37 @@ private final class FanControlController {
     private func updateActiveConfiguration(_ configuration: FanControlConfiguration,
                                            duration: TimeInterval?) -> FanControlResponse {
         if hardware == nil { hardware = FanControlHardware() }
-        guard let hardware,
-              let level = requestedLevel(for: configuration, hardware: hardware) else {
+        guard let hardware else {
             return .failure(.controlFailed, snapshot: currentSnapshot())
         }
         do {
-            _ = try hardware.updateCooling(level: level)
+            switch configuration.mode {
+            case .adaptive:
+                // Retuning a running adaptive control keeps its filters and
+                // demand, so the fans ramp to the new settings.
+                if activeConfiguration?.mode != .adaptive { adaptiveController.reset() }
+                guard let level = adaptiveController.nextLevel(
+                    temperatures: hardware.readTemperatures().readings,
+                    settings: configuration.adaptive
+                ) else {
+                    return .failure(.controlFailed, snapshot: currentSnapshot())
+                }
+                _ = try hardware.updateCooling(fraction: level)
+                coolingLevel = nil
+                coolingFraction = level
+            case .manual, .curve:
+                guard let level = requestedLevel(for: configuration, hardware: hardware) else {
+                    return .failure(.controlFailed, snapshot: currentSnapshot())
+                }
+                _ = try hardware.updateCooling(level: level)
+                coolingLevel = level
+                coolingFraction = nil
+            case .system:
+                return performRestore(reason: nil)
+                    ? .success(currentSnapshot())
+                    : .failure(.controlFailed, snapshot: currentSnapshot())
+            }
             activeConfiguration = configuration
-            coolingLevel = level
             let uptime = ProcessInfo.processInfo.systemUptime
             endsAt = duration.map { Date().addingTimeInterval($0) }
             endsAtUptime = duration.map { uptime + $0 }
@@ -347,6 +394,8 @@ private final class FanControlController {
                 gpuPoweredDown: sample.gpuPoweredDown,
                 previousLevel: previousLevel
             )
+        case .adaptive:
+            return nil
         }
     }
 
@@ -381,7 +430,9 @@ private final class FanControlController {
         isCooling = false
         owner = nil
         coolingLevel = nil
+        coolingFraction = nil
         activeConfiguration = nil
+        adaptiveController.reset()
         endsAt = nil
         endsAtUptime = nil
         verificationFailures = 0
@@ -437,19 +488,43 @@ private final class FanControlController {
             stopWatchdogIfIdle()
             return
         }
-        var level = coolingLevel
-        if let configuration = activeConfiguration, configuration.mode == .curve {
-            if let hardware, let requested = requestedLevel(for: configuration, hardware: hardware,
-                                                           previousLevel: coolingLevel) {
-                temperatureFailures = 0
-                level = requested
-            } else {
-                temperatureFailures += 1
+        enum Target: Equatable {
+            case level(Int)
+            case fraction(Double)
+        }
+        let previousTarget: Target? = activeConfiguration?.mode == .adaptive
+            ? coolingFraction.map(Target.fraction)
+            : coolingLevel.map(Target.level)
+        var target = previousTarget
+        if let configuration = activeConfiguration {
+            switch configuration.mode {
+            case .adaptive:
+                if let hardware,
+                   let requested = adaptiveController.nextLevel(
+                       temperatures: hardware.readTemperatures().readings,
+                       settings: configuration.adaptive
+                   ) {
+                    temperatureFailures = 0
+                    target = .fraction(requested)
+                } else {
+                    temperatureFailures += 1
+                }
+            case .curve:
+                if let hardware,
+                   let requested = requestedLevel(for: configuration, hardware: hardware,
+                                                  previousLevel: coolingLevel) {
+                    temperatureFailures = 0
+                    target = .level(requested)
+                } else {
+                    temperatureFailures += 1
+                }
+            case .manual, .system:
+                break
             }
         }
-        // Check the previous targets even when the curve is changing level.
+        // Check the previous targets even when the curve or adaptive demand changes.
         // A successful write cannot prove that firmware will leave them in place.
-        let controlIntact = level != nil && hardware?.coolingIsIntact() == true
+        let controlIntact = target != nil && hardware?.coolingIsIntact() == true
         if !controlIntact { verificationFailures += 1 }
         if let reason = watchdogStopReason() {
             _ = performRestore(reason: reason)
@@ -465,14 +540,20 @@ private final class FanControlController {
             }
             return
         }
-        guard let hardware, let level else { return }
-        if controlIntact && level == coolingLevel {
+        guard let hardware, let target else { return }
+        if controlIntact && target == previousTarget {
             verificationFailures = 0
             return
         }
         do {
-            try hardware.holdCooling(level: level)
-            coolingLevel = level
+            switch target {
+            case .level(let level):
+                try hardware.holdCooling(level: level)
+                coolingLevel = level
+            case .fraction(let fraction):
+                try hardware.holdCooling(fraction: fraction)
+                coolingFraction = fraction
+            }
             if controlIntact {
                 verificationFailures = 0
             } else {
@@ -635,6 +716,10 @@ private func runSelfTest() -> Bool {
           FanControlPolicy.coolingDuration == 900,
           FanControlPolicy.validCoolingLevel(FanControlPolicy.defaultCoolingLevel),
           FanControlPolicy.validConfiguration(.curve([FanControlConfiguration.defaultCurve])),
+          FanControlPolicy.validConfiguration(.adaptive()),
+          FanControlAdaptivePolicy.baseLevel(temperature: 40) == 0,
+          FanControlPolicy.coolingTargetRPM(minimum: 1_500, maximum: 5_500,
+                                            fraction: 0.15) == 2_100,
           let encoded = SMCValueCodec.encode(4_800, type: "flt ", size: 4),
           SMCValueCodec.decode(encoded, type: "flt ") == 4_800 else { return false }
     print("fan-control-helper: ok")

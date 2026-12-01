@@ -462,6 +462,11 @@ enum DefaultsKey {
     static let fanControlResume = "fanControlResume"
     // Machine-only: arm resume only after the helper releases this connection's control.
     static let fanControlResumeConfiguration = "fanControlResumeConfiguration"
+    static let fanControlAdaptiveSensitivity = "fanControlAdaptiveSensitivity"
+    static let fanControlAdaptiveSweetSpotLevel = "fanControlAdaptiveSweetSpotLevel"
+    static let fanControlAdaptiveMaximumLevel = "fanControlAdaptiveMaximumLevel"
+    static let fanControlAdaptiveRampStartTemperature = "fanControlAdaptiveRampStartTemperature"
+    static let fanControlAdaptiveMaximumTemperature = "fanControlAdaptiveMaximumTemperature"
     // Previous panel visibility key, read once by the migration below.
     static let monitorShowFanControlBeta = "monitorShowFanControlBeta"
     // Machine-only recovery state. A true value means the helper must confirm
@@ -471,6 +476,9 @@ enum DefaultsKey {
     static let fanControlInterruptedStop = "fanControlInterruptedStop"
     static let fanControlDismissedStop = "fanControlDismissedStop"
     static let fanControlHelperVersion = "fanControlHelperVersion"
+    // The team that registered the helper. A daemon from another team can
+    // never start, so a different stored value means a new registration.
+    static let fanControlHelperTeamID = "fanControlHelperTeamID"
     // System monitor — per-metric history graphs (each independently toggleable).
     static let monitorGraphCPU = "monitorGraphCPU"
     static let monitorGraphGPU = "monitorGraphGPU"
@@ -1758,8 +1766,19 @@ enum Defaults {
         DefaultsKey.fanControlCurves: FanControlConfiguration.defaultCurvesStorage,
         DefaultsKey.fanControlResume: false,
         DefaultsKey.fanControlResumeConfiguration: "",
+        DefaultsKey.fanControlAdaptiveSensitivity:
+            FanControlAdaptiveSettings.balanced.sensitivity.rawValue,
+        DefaultsKey.fanControlAdaptiveSweetSpotLevel:
+            FanControlAdaptiveSettings.balanced.sweetSpotLevel,
+        DefaultsKey.fanControlAdaptiveMaximumLevel:
+            FanControlAdaptiveSettings.balanced.maximumLevel,
+        DefaultsKey.fanControlAdaptiveRampStartTemperature:
+            FanControlAdaptiveSettings.balanced.rampStartTemperature,
+        DefaultsKey.fanControlAdaptiveMaximumTemperature:
+            FanControlAdaptiveSettings.balanced.maximumTemperature,
         DefaultsKey.fanControlRecoveryNeeded: false,
         DefaultsKey.fanControlHelperVersion: "",
+        DefaultsKey.fanControlHelperTeamID: "",
         DefaultsKey.panelNavigationEnabled: true,
         DefaultsKey.monitorGraphCPU: true,
         DefaultsKey.monitorGraphGPU: true,
