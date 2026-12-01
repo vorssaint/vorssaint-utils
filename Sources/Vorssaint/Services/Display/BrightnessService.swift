@@ -2254,7 +2254,6 @@ final class BrightnessService: ObservableObject {
             Self.restorationDisplayFingerprint(id).map { (id, $0) }
         })
 
-        let nameKeys = BrightnessSupport.renameableDisplays(fingerprints)
         let seenTopology = Set(onlineIDs)
         let topology = Self.topology(online: seenTopology)
         let activeTopology = topology.active
@@ -2367,9 +2366,10 @@ final class BrightnessService: ObservableObject {
                                      fingerprints: fingerprints)
         }
         stateLock.unlock()
-        for (id, display) in disabledSnapshots where !seenTopology.contains(id) {
-            built.append(display)
-        }
+        let offline = disabledSnapshots.filter { !seenTopology.contains($0.key) }
+        built.append(contentsOf: offline.values)
+        let nameKeys = BrightnessSupport.renameableDisplays(
+            fingerprints, offline: offline.compactMapValues(\.restorationFingerprint))
 
         if canPublishDiscovery {
             let previousByID = Dictionary(uniqueKeysWithValues: previousDisplays.map { ($0.id, $0) })

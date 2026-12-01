@@ -228,10 +228,12 @@ enum BrightnessSupport {
         return writeAccepted ? .writeOnly : .dead
     }
 
-    /// A port-independent label needs a real serial and a unique connected monitor.
-    static func renameableDisplays(_ fingerprints: [UInt32: String]) -> [UInt32: String] {
-        let groups = Dictionary(grouping: fingerprints.values, by: { $0 })
-        return fingerprints.filter { _, key in
+    /// A label needs a real serial unique among all the rows, including any
+    /// monitor we switched off that no longer appears in the online list.
+    static func renameableDisplays(_ online: [UInt32: String], offline: [UInt32: String] = [:]) -> [UInt32: String] {
+        let identities = online.merging(offline) { current, _ in current }
+        let groups = Dictionary(grouping: identities.values, by: { $0 })
+        return identities.filter { _, key in
             guard let serial = key.split(separator: ":").last.flatMap({ UInt32($0) }) else { return false }
             return serial != 0 && serial != UInt32.max && groups[key]?.count == 1
         }
