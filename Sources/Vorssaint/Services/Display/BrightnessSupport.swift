@@ -309,44 +309,42 @@ enum BrightnessSupport {
         previouslySoftware && (dimmed || pending.map { $0 < 0.999 } == true)
     }
 
-    /// How long to wait before asking the system about a display again, after
-    /// it answered for that display earlier and has just stopped. Right after
-    /// a wake the system pipeline can lag behind the monitor; settling for the
-    /// monitor's own control then strands a display whose control the monitor
-    /// locks (some do while showing HDR) until the next wake. `attempt` counts
-    /// from 1.
-    static func systemRouteRecheckDelay(attempt: Int) -> TimeInterval? {
-        guard attempt >= 1, attempt <= ddcRetryDelays.count else { return nil }
-        return ddcRetryDelays[attempt - 1]
-    }
-
-    /// The times the system was asked again for each display it stopped
-    /// answering for. A scan starts from the counters of the one before it, or
-    /// from nothing when the display set changed (a wake can do both), and
-    /// only then records its own attempts: resetting afterwards erased the
-    /// attempt the same scan had just recorded. Once a scan falls back, the
-    /// display is published as the monitor's own control, so from then on the
-    /// counter is all that marks it as a display the system answered for.
+    /// Published system routes stay eligible across a wake and unrelated display changes.
+    /// A disconnected or replaced monitor cannot pass its retry budget to its successor.
     struct SystemRouteRechecks {
-        private(set) var attempts: [UInt32: Int]
+        private struct SystemDisplay {
+            var fingerprint: String?
 
-        init(carrying previous: [UInt32: Int], topologyChanged: Bool) {
-            attempts = topologyChanged ? [:] : previous
+            func matches(_ current: String?) -> Bool {
+                guard let fingerprint, let current else { return true }
+                return fingerprint == current
+            }
         }
+        private var known: [UInt32: SystemDisplay] = [:]
+        private var retries = ServiceDiscoveryRetries()
 
-        /// The system answers for the display again: nothing is left to ask.
-        mutating func answered(_ display: UInt32) { attempts[display] = nil }
+        mutating func resetDeadlines() { retries = ServiceDiscoveryRetries() }
 
-        /// The system did not answer. `answeredBefore` is whether the display
-        /// was published as the system's own route going into this scan.
-        /// Returns how long to wait before asking again, or nil once the three
-        /// attempts are spent and for a display the system never answered for.
-        mutating func silent(_ display: UInt32, answeredBefore: Bool) -> TimeInterval? {
-            guard answeredBefore || attempts[display] != nil else { return nil }
-            let attempt = (attempts[display] ?? 0) + 1
-            guard let delay = systemRouteRecheckDelay(attempt: attempt) else { return nil }
-            attempts[display] = attempt
-            return delay
+        mutating func record(online: Set<UInt32>, fingerprints: [UInt32: String],
+                             responses: [UInt32: Bool], now: TimeInterval) -> TimeInterval? {
+            for (id, display) in known {
+                if !online.contains(id) || !display.matches(fingerprints[id]) {
+                    known[id] = nil
+                    retries.found(id)
+                } else if let fingerprint = fingerprints[id] {
+                    known[id]?.fingerprint = fingerprint
+                }
+            }
+            var nextDelay: TimeInterval?
+            for (id, answered) in responses {
+                if answered {
+                    known[id] = SystemDisplay(fingerprint: fingerprints[id] ?? known[id]?.fingerprint)
+                    retries.found(id)
+                } else if known[id] != nil, let delay = retries.missing(id, now: now) {
+                    nextDelay = min(nextDelay ?? delay, delay)
+                }
+            }
+            return nextDelay
         }
     }
 

@@ -98,6 +98,9 @@ enum DisplaySpeakerVolumeTests {
         var running = true
         var brightnessControlsEnabled = true
         var rebuildGeneration = 0
+        var systemRouteRechecks = BrightnessSupport.SystemRouteRechecks()
+        var retryDelay: TimeInterval?
+        func scheduleDDCRetry(after delay: TimeInterval) { retryDelay = delay }
         var wantsMonitorVolume = true
         var wantsMonitorVolumeKeys = true
         var monitorVolumeKeySettings = MonitorVolumeKeySettings()
@@ -1065,50 +1068,34 @@ enum DisplaySpeakerVolumeTests {
                      && BrightnessSupport.shouldProbeLuminance(pathKey: nil, writeOnlyPaths: ["a"],
                         probesAudio: false, recheckedPaths: []),
                      "a remembered write-only path is read again once while speakers are wanted, then trusted")
-        suite.expect(BrightnessSupport.systemRouteRecheckDelay(attempt: 1) == 2
-                     && BrightnessSupport.systemRouteRecheckDelay(attempt: 2) == 5
-                     && BrightnessSupport.systemRouteRecheckDelay(attempt: 3) == 15
-                     && BrightnessSupport.systemRouteRecheckDelay(attempt: 0) == nil
-                     && BrightnessSupport.systemRouteRecheckDelay(attempt: 4) == nil,
-                     "a display the system stopped answering for is asked about again three times, then left to its own control")
-        // What the service carries from one scan to the next. A scan that goes
-        // quiet for a display records its attempt after the counters were
-        // reset for a changed display set, not before: resetting afterwards
-        // erased the attempt the same scan had just recorded.
-        var carried: [UInt32: Int] = [:]
-        func quietScan(_ display: UInt32, topologyChanged: Bool,
-                       publishedAsSystem: Bool) -> TimeInterval? {
-            var scan = BrightnessSupport.SystemRouteRechecks(carrying: carried,
-                                                             topologyChanged: topologyChanged)
-            let delay = scan.silent(display, answeredBefore: publishedAsSystem)
-            carried = scan.attempts
-            return delay
+        let routeService = Service()
+        routeService.rebuildGeneration = 1
+        func scan(_ now: TimeInterval, online: Set<UInt32> = [7],
+                  fingerprints: [UInt32: String] = [7: "panel-a"],
+                  responses: [UInt32: Bool] = [7: false], generation: Int = 1) -> TimeInterval? {
+            routeService.retryDelay = nil
+            _ = routeService.acceptRebuildForPublication(generation: generation, online: online,
+                fingerprints: fingerprints, systemResponses: responses, ddcRetryDelay: nil, now: now)
+            return routeService.retryDelay
         }
-        // The wake that brings the monitor back also changes the display set.
-        // The scan that sees both asks again after 2 seconds and publishes the
-        // monitor's own control, so the scans after it can no longer tell that
-        // the system once answered for this display.
-        let wakeScans = [
-            quietScan(7, topologyChanged: true, publishedAsSystem: true),
-            quietScan(7, topologyChanged: false, publishedAsSystem: false),
-            quietScan(7, topologyChanged: false, publishedAsSystem: false),
-            quietScan(7, topologyChanged: false, publishedAsSystem: false),
-        ]
-        suite.expect(wakeScans == [2, 5, 15, nil],
-                     "a wake that also changes the display set still asks the system again after 2, 5 and 15 seconds")
-        carried = [7: 2]
-        suite.expect(quietScan(7, topologyChanged: true, publishedAsSystem: true) == 2
-                     && carried == [7: 1],
-                     "a changed display set restarts the count instead of carrying an old one")
-        carried = [:]
-        suite.expect(quietScan(9, topologyChanged: true, publishedAsSystem: false) == nil
-                     && carried.isEmpty,
-                     "a display the system never answered for is not asked about again")
-        var answered = BrightnessSupport.SystemRouteRechecks(carrying: [7: 2], topologyChanged: false)
-        answered.answered(7)
-        suite.expect(answered.attempts.isEmpty
-                     && answered.silent(7, answeredBefore: false) == nil,
-                     "once the system answers again the count is cleared and the display is left alone")
+        suite.expect(scan(0) == nil, "a monitor the system never controlled does not trigger a retry")
+        suite.expect(scan(0, responses: [7: true]) == nil, "a working system route needs no retry")
+        routeService.systemRouteRechecks.resetDeadlines()
+        suite.expect(scan(0) == 2 && scan(0.5) == 1.5 && scan(1) == 1,
+                     "early scans keep the wake retry due at two seconds")
+        suite.expect(scan(2, online: [7, 8], fingerprints: [7: "panel-a", 8: "panel-b"],
+                          responses: [7: false, 8: false]) == 5
+                     && scan(4) == 3 && scan(7) == 15 && scan(22) == nil,
+                     "another monitor arriving and leaving preserves the original 2, 5 and 15 second retries")
+        suite.expect(scan(22, responses: [7: true], generation: 0) == nil && scan(23) == nil,
+                     "an obsolete system response cannot clear an exhausted retry sequence")
+        suite.expect(scan(23, responses: [7: true]) == nil && scan(24) == 2,
+                     "a system response ends the previous retry sequence")
+        suite.expect(scan(25, fingerprints: [7: "panel-c"]) == nil,
+                     "a new monitor on the old display number does not inherit the retry")
+        _ = scan(26, responses: [7: true])
+        _ = scan(27, online: [], fingerprints: [:], responses: [:])
+        suite.expect(scan(28) == nil, "a disconnected monitor leaves no retry history on its display number")
         suite.expect(BrightnessSupport.ddcRetryDelay(attempt: 1, probesAudio: true, repliedThisSession: true) == 2
                      && BrightnessSupport.ddcRetryDelay(attempt: 2, probesAudio: true, repliedThisSession: true) == 5
                      && BrightnessSupport.ddcRetryDelay(attempt: 3, probesAudio: true, repliedThisSession: true) == 15,
