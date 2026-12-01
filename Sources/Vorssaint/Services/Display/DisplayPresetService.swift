@@ -89,12 +89,22 @@ final class DisplayPresetService: ObservableObject {
         guard lists[id]?.activeIndex != index, pendingSelections[id] == nil else { return }
         pendingSelections[id] = index
         queue.async { [weak self] in
+            // The display controls or the menu may have been switched off
+            // while the request waited: leave the panel and the lists alone.
+            guard Self.wanted else {
+                DispatchQueue.main.async { self?.pendingSelections[id] = nil }
+                return
+            }
             let switched = Self.activate(index, on: id)
             let lists = Self.readLists()
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.pendingSelections[id] = nil
-                self.lists = lists
+                if Self.wanted {
+                    self.lists = lists
+                } else if !self.lists.isEmpty {
+                    self.lists = [:]
+                }
                 // Reference presets fix the panel's brightness, so the
                 // sliders read the display again.
                 if switched { BrightnessService.shared.refresh(force: true) }
@@ -151,8 +161,11 @@ final class DisplayPresetService: ObservableObject {
                     group: (preset.value(forKey: "presetGroup") as? NSNumber)?.intValue ?? 0,
                     valid: preset.value(forKey: "isValid") as? Bool == true)
             }
+            // The active preset is a separate object from the listed ones,
+            // so it gets its own check before key-value coding reads it.
             let active = (display.value(forKey: "activePreset") as? NSObject)
-                .flatMap { $0.value(forKey: "presetIndex") as? NSNumber }?.intValue
+                .flatMap { responds($0, "presetIndex") ? $0.value(forKey: "presetIndex") as? NSNumber : nil }?
+                .intValue
             if let list = DisplayPresetSupport.list(candidates, activeIndex: active) {
                 lists[id] = list
             }
