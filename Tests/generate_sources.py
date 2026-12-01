@@ -2520,6 +2520,7 @@ def main():
         "    private func applyDimmingAction(",
         "    private func attemptDisplayRestore(",
         "    private static func pointer(",
+        "    private static func pointerDrifted(_ current:",
     ]
     # The jiggle's takeover test compares against this production tolerance, so
     # the fixture borrows the real line rather than restating the number.

@@ -1258,35 +1258,53 @@ final class KeepAwakeManager: ObservableObject {
     ///
     /// The cursor can lag the moves we post by a frame or more, and at sweep
     /// speed consecutive frames are tens of points apart, so comparing it to
-    /// the exact point we last posted would read our own lag as a takeover and
-    /// abandon every jiggle. What holds whatever the lag is the shape of the
-    /// motion: our moves only ever place the cursor *on* the segment we are
-    /// sweeping along, at or behind the progress we have posted. A hand pushes
-    /// it off that line, or past where we have reached.
+    /// the exact point we last posted would read our own lag as a takeover
+    /// and abandon every jiggle. What holds regardless of the lag is the
+    /// shape of the motion: our moves only ever place the cursor *on* the
+    /// segment we are sweeping along, somewhere between the furthest point it
+    /// has actually been observed to reach and the progress we have most
+    /// recently posted. A hand pushes it off that line, ahead of what we've
+    /// posted, or back below ground it has already covered — lag alone never
+    /// un-covers ground, so a drop below the high-water mark is a takeover
+    /// even while that mark still trails `postedProgress`.
     private static func pointerLeftSweep(from start: CGPoint, to end: CGPoint,
-                                         postedProgress: CGFloat) -> Bool {
+                                         postedProgress: CGFloat,
+                                         maxObservedProgress: inout CGFloat) -> Bool {
         guard let current = currentMouseLocation() else { return true }
-        return pointer(current, leftSweepFrom: start, to: end, postedProgress: postedProgress)
+        return pointer(current, leftSweepFrom: start, to: end, postedProgress: postedProgress,
+                       maxObservedProgress: &maxObservedProgress)
     }
 
     /// The decision above, with the cursor read out, so it can be exercised
     /// without a real pointer.
     private static func pointer(_ current: CGPoint, leftSweepFrom start: CGPoint, to end: CGPoint,
-                                postedProgress: CGFloat) -> Bool {
+                                postedProgress: CGFloat, maxObservedProgress: inout CGFloat) -> Bool {
         let path = CGPoint(x: end.x - start.x, y: end.y - start.y)
         let lengthSquared = path.x * path.x + path.y * path.y
         guard lengthSquared > 1 else {
-            return abs(current.x - end.x) > mouseJigglePointerDriftTolerance
-                || abs(current.y - end.y) > mouseJigglePointerDriftTolerance
+            return pointerDrifted(current, from: end)
         }
         let offset = CGPoint(x: current.x - start.x, y: current.y - start.y)
         let along = (offset.x * path.x + offset.y * path.y) / lengthSquared
         let perpendicular = hypot(offset.x - along * path.x, offset.y - along * path.y)
         guard perpendicular <= mouseJigglePointerDriftTolerance else { return true }
-        // Being behind `postedProgress` is just our own lag; being ahead of it,
-        // or back past where the sweep began, is someone else pushing.
         let slack = mouseJigglePointerDriftTolerance / sqrt(lengthSquared)
-        return along > postedProgress + slack || along < -slack
+        guard along <= postedProgress + slack, along >= maxObservedProgress - slack else { return true }
+        maxObservedProgress = max(maxObservedProgress, along)
+        return false
+    }
+
+    /// Whether the live pointer has moved away from `point` by more than the
+    /// tolerance: the settle-at-target check, where the cursor has had time
+    /// to catch up and a plain distance holds.
+    private static func pointerDrifted(from point: CGPoint) -> Bool {
+        guard let current = currentMouseLocation() else { return true }
+        return pointerDrifted(current, from: point)
+    }
+
+    private static func pointerDrifted(_ current: CGPoint, from point: CGPoint) -> Bool {
+        abs(current.x - point.x) > mouseJigglePointerDriftTolerance
+            || abs(current.y - point.y) > mouseJigglePointerDriftTolerance
     }
 
     private func syncMouseJiggleTimer() {
@@ -1356,7 +1374,7 @@ final class KeepAwakeManager: ObservableObject {
                       !self.sessionPausedForScreenLock,
                       UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeMouseJiggleEnabled),
                       !Self.realInputArrived(since: restedAt),
-                      !Self.pointerLeftSweep(from: target, to: target, postedProgress: 1)
+                      !Self.pointerDrifted(from: target)
                 else { return }
                 self.animateMousePointer(from: target, to: original, duration: duration, completion: nil)
             }
@@ -1378,6 +1396,7 @@ final class KeepAwakeManager: ObservableObject {
         mouseJiggleAnimationTimer?.invalidate()
         let startedAt = Date()
         var postedProgress: CGFloat = 0
+        var maxObservedProgress: CGFloat = 0
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
             guard let self else {
                 timer.invalidate()
@@ -1388,7 +1407,8 @@ final class KeepAwakeManager: ObservableObject {
             // or snapping back to where it started, would yank it out from
             // under them mid-gesture.
             guard !Self.realInputArrived(since: startedAt),
-                  !Self.pointerLeftSweep(from: start, to: end, postedProgress: postedProgress)
+                  !Self.pointerLeftSweep(from: start, to: end, postedProgress: postedProgress,
+                                        maxObservedProgress: &maxObservedProgress)
             else {
                 self.cancelMouseJiggleAnimation()
                 return

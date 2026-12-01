@@ -8,8 +8,8 @@ import Foundation
 ///
 /// The point of these cases is the asymmetry the fix depends on: the cursor
 /// trailing behind the moves we posted is our own lag and must not abandon the
-/// sweep, while a cursor pushed off the swept line or ahead of our progress is
-/// a hand on the mouse and must.
+/// sweep, while a cursor pushed off the swept line, ahead of our progress, or
+/// back below ground it has already covered, is a hand on the mouse and must.
 enum KeepAwakeMouseJiggleTests {
     private typealias Service = KeepAwakeLidSleepContract.Service
 
@@ -21,8 +21,13 @@ enum KeepAwakeMouseJiggleTests {
             CGPoint(x: start.x + (end.x - start.x) * t + dx,
                     y: start.y + (end.y - start.y) * t + dy)
         }
+        // Most cases are a single snapshot early in a sweep, so a fresh
+        // high-water mark at the sweep's own start (its production initial
+        // value) is the right baseline for each of them.
         func leftSweep(_ current: CGPoint, posted: CGFloat) -> Bool {
-            Service.pointer(current, leftSweepFrom: start, to: end, postedProgress: posted)
+            var watermark: CGFloat = 0
+            return Service.pointer(current, leftSweepFrom: start, to: end, postedProgress: posted,
+                                   maxObservedProgress: &watermark)
         }
 
         // Our own lag. At sweep speed, successive frames are tens of points
@@ -52,20 +57,47 @@ enum KeepAwakeMouseJiggleTests {
         expect(leftSweep(CGPoint(x: 900, y: 250), posted: 0.5),
                "a cursor somewhere else entirely gives the pointer up")
 
+        // The high-water mark, not just the sweep's starting point, is what a
+        // backward move is judged against: lag never un-covers ground, so a
+        // hand pulling the pointer back below ground it has already reached
+        // has to give it up even while that ground still trails what the
+        // sweep has posted — the exact case a plain `postedProgress` check
+        // misses, since the pulled-back point still looks like unarrived lag
+        // relative to the post.
+        var watermark: CGFloat = 0
+        expect(!Service.pointer(onPath(0.2), leftSweepFrom: start, to: end, postedProgress: 0.25,
+                                maxObservedProgress: &watermark),
+               "the pointer catching up to an early post keeps jiggling")
+        expect(watermark == 0.2, "the high-water mark follows ground the pointer actually covered")
+        expect(!Service.pointer(onPath(0.6), leftSweepFrom: start, to: end, postedProgress: 0.65,
+                                maxObservedProgress: &watermark),
+               "the pointer catching up further keeps jiggling")
+        expect(watermark == 0.6, "the high-water mark advances with the pointer")
+        expect(Service.pointer(onPath(0.3), leftSweepFrom: start, to: end, postedProgress: 0.8,
+                               maxObservedProgress: &watermark),
+               """
+               pulling the pointer back below ground already covered gives it \
+               up, even though it still trails the latest post
+               """)
+        expect(watermark == 0.6,
+               "a takeover never advances the high-water mark it was judged against")
+
         // A short hop, where the tolerance is a larger share of the path.
         let hop = CGPoint(x: 160, y: 200)
+        var hopWatermark: CGFloat = 0
         expect(!Service.pointer(CGPoint(x: 120, y: 200), leftSweepFrom: start, to: hop,
-                                postedProgress: 0.8),
+                                postedProgress: 0.8, maxObservedProgress: &hopWatermark),
                "a lagging cursor on a short hop keeps jiggling")
+        var hopWatermark2: CGFloat = 0
         expect(Service.pointer(CGPoint(x: 120, y: 210), leftSweepFrom: start, to: hop,
-                               postedProgress: 0.8),
+                               postedProgress: 0.8, maxObservedProgress: &hopWatermark2),
                "a nudge off a short hop gives the pointer up")
 
         // The pause at the far point, where the sweep has stopped and the
         // cursor has had time to settle: here a plain position check holds.
         let target = CGPoint(x: 1300, y: 900)
         func drifted(_ current: CGPoint) -> Bool {
-            Service.pointer(current, leftSweepFrom: target, to: target, postedProgress: 1)
+            Service.pointerDrifted(current, from: target)
         }
         expect(!drifted(target), "a pointer resting on the far point still glides back")
         expect(!drifted(CGPoint(x: 1302, y: 901)),
