@@ -27,6 +27,9 @@ enum ClipboardHistoryWindowSizing {
     static let compactDefault = NSSize(width: 560, height: 420)
     static let compactMinimum = NSSize(width: 560, height: 300)
     static let previewExtra = NSSize(width: 280, height: 80)
+    /// The cards' shelf: a toolbar row over one row of cards with room for
+    /// their shadows and selection ring.
+    static let shelfHeight: CGFloat = 335
 
     static func minimumSize(preview: Bool) -> NSSize {
         NSSize(width: compactMinimum.width + (preview ? previewExtra.width : 0),
@@ -272,6 +275,20 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     /// The color a text entry spells out, if that is all it holds.
     var color: ColorValue? {
         kind == .text ? ColorValue(text: text) : nil
+    }
+
+    /// The web address a text entry holds, if it holds nothing else, so a
+    /// card can show it as a link. Only http and https with a host qualify.
+    var linkURL: URL? {
+        guard kind == .text else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 2048,
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty
+        else { return nil }
+        return url
     }
 
     /// `preview` collapsed further to a menu bar sized excerpt, for the
@@ -1290,5 +1307,172 @@ enum ClipboardHistoryImageSupport {
     static func isImageFilePath(_ path: String, fileManager: FileManager = .default) -> Bool {
         guard isImageFileName(path) else { return false }
         return fileManager.fileExists(atPath: path)
+    }
+}
+
+/// The color a card's header takes from the app a copy came from: the
+/// average of the icon's saturated, visible pixels, kept dark enough that
+/// white text stays readable on it. Pure math over RGBA bytes, so the view
+/// only has to draw the icon small.
+enum ClipboardCardTint {
+    struct RGB: Equatable {
+        let red: Double
+        let green: Double
+        let blue: Double
+    }
+
+    /// `pixels` holds premultiplied RGBA bytes. Nil when the icon has no
+    /// color to speak of (a monochrome glyph), so the caller falls back.
+    static func headerColor(rgba pixels: [UInt8]) -> RGB? {
+        var red = 0.0, green = 0.0, blue = 0.0, weight = 0.0
+        var index = 0
+        while index + 3 < pixels.count {
+            let alpha = Double(pixels[index + 3]) / 255
+            if alpha > 0.8 {
+                let r = Double(pixels[index]) / 255 / alpha
+                let g = Double(pixels[index + 1]) / 255 / alpha
+                let b = Double(pixels[index + 2]) / 255 / alpha
+                let maximum = max(r, g, b), minimum = min(r, g, b)
+                let saturation = maximum > 0 ? (maximum - minimum) / maximum : 0
+                // Near-white, near-black and gray pixels say nothing about
+                // the app's color; vivid ones say the most.
+                if saturation > 0.3, maximum > 0.25 {
+                    red += r * saturation
+                    green += g * saturation
+                    blue += b * saturation
+                    weight += saturation
+                }
+            }
+            index += 4
+        }
+        // A few stray colored pixels on a gray icon are not its color.
+        guard weight > Double(pixels.count / 4) * 0.04 else { return nil }
+        return readable(RGB(red: red / weight, green: green / weight, blue: blue / weight))
+    }
+
+    /// Keeps white header text legible: a light color is darkened until its
+    /// luminance sits below the threshold, its hue unchanged.
+    static func readable(_ color: RGB, maximumLuminance: Double = 0.62) -> RGB {
+        func luminance(_ c: RGB) -> Double { 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue }
+        let current = luminance(color)
+        guard current > maximumLuminance, current > 0 else { return color }
+        let factor = maximumLuminance / current
+        return RGB(red: color.red * factor, green: color.green * factor, blue: color.blue * factor)
+    }
+}
+
+/// The turn taking of a paste stack, apart from AppKit: which entry is on
+/// the clipboard, which Command-V counts as its turn, and when the next
+/// entry takes its place. A turn names its stack and its entry, so a late
+/// one never advances another stack or a second entry.
+struct ClipboardPasteStack {
+    /// A Command-V taken as the turn of the entry on the clipboard, done
+    /// once the app pasting has read it.
+    struct Turn: Equatable {
+        let session: Int
+        let id: UUID
+        let changeCount: Int
+    }
+
+    enum Claim: Equatable {
+        /// Nothing to take: no entry of the stack is on the clipboard yet,
+        /// or its turn is taken already.
+        case ignored
+        /// The clipboard holds something copied elsewhere since; the stack
+        /// ends and leaves it alone.
+        case external
+        case turn(Turn)
+    }
+
+    enum Advance: Equatable {
+        /// The turn belongs to an ended stack or to an entry already done.
+        case stale
+        /// The clipboard changed elsewhere meanwhile; the stack ended.
+        case external
+        /// The entry to put on the clipboard next.
+        case next(UUID)
+        /// The last entry was pasted; the stack ended.
+        case finished
+    }
+
+    /// What is left, in the order it pastes.
+    private(set) var ids: [UUID] = []
+    /// How many entries the stack has held, for its progress.
+    private(set) var total = 0
+    /// Moves on with every start and end.
+    private(set) var session = 0
+    /// The first entry once its write landed, with the clipboard's change
+    /// count right after: the only clipboard a Command-V takes as a turn.
+    private(set) var loaded: (id: UUID, changeCount: Int)?
+    private(set) var claimed: Turn?
+
+    var isActive: Bool { !ids.isEmpty }
+
+    mutating func start(with id: UUID) {
+        session += 1
+        ids = [id]
+        total = 1
+        loaded = nil
+        claimed = nil
+    }
+
+    /// False when there is no stack or the entry is in it already.
+    @discardableResult
+    mutating func append(_ id: UUID) -> Bool {
+        guard isActive, !ids.contains(id) else { return false }
+        ids.append(id)
+        total += 1
+        return true
+    }
+
+    /// Entries no longer in the history drop out, before the next is written.
+    mutating func keepOnly(_ existing: Set<UUID>) {
+        guard claimed == nil else { return }
+        ids.removeAll { !existing.contains($0) }
+        if loaded.map({ ids.first != $0.id }) == true { loaded = nil }
+    }
+
+    /// The write of `id` for the stack `session` landed.
+    mutating func didLoad(_ id: UUID, session: Int, changeCount: Int) {
+        guard session == self.session, ids.first == id else { return }
+        loaded = (id, changeCount)
+    }
+
+    /// A Command-V in another app, with the clipboard's change count then.
+    mutating func claimTurn(changeCount: Int) -> Claim {
+        guard isActive, claimed == nil, let loaded, loaded.id == ids.first else { return .ignored }
+        guard changeCount == loaded.changeCount else {
+            end()
+            return .external
+        }
+        let turn = Turn(session: session, id: loaded.id, changeCount: changeCount)
+        claimed = turn
+        return .turn(turn)
+    }
+
+    /// Completes a claimed turn, checking the clipboard is still the
+    /// stack's own before the next entry replaces it.
+    mutating func advance(_ turn: Turn, changeCount: Int) -> Advance {
+        guard claimed == turn, turn.session == session, ids.first == turn.id else { return .stale }
+        claimed = nil
+        guard changeCount == turn.changeCount else {
+            end()
+            return .external
+        }
+        ids.removeFirst()
+        loaded = nil
+        guard let next = ids.first else {
+            end()
+            return .finished
+        }
+        return .next(next)
+    }
+
+    mutating func end() {
+        session += 1
+        ids = []
+        total = 0
+        loaded = nil
+        claimed = nil
     }
 }
