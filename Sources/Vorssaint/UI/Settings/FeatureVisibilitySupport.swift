@@ -58,6 +58,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case cleaningMode
     case soundOutputSwitcher
     case keyboardBrightnessShortcuts
+    case appShortcuts
     case fanControl
     case monitorAlerts
     case windowMaximizer
@@ -80,7 +81,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
             return .quickTools
         case .screenshot, .screenshotScrolling, .screenRecorder, .colorPicker, .screenOCR:
             return .screenshot
-        case .keyboardBrightnessShortcuts: return .shortcuts
+        case .keyboardBrightnessShortcuts, .appShortcuts: return .shortcuts
         case .fanControl, .monitorAlerts: return .monitor
         case .windowMaximizer: return .windowLayout
         }
@@ -433,6 +434,7 @@ extension AppFeature {
         case .scratchpad:
             return FeatureSettingsDestination(.quickTools, sectionAnchor: .scratchpad)
         case .commandBar: return FeatureSettingsDestination(.commandBar)
+        case .appShortcuts: return FeatureSettingsDestination(.shortcuts, sectionAnchor: .appShortcuts)
         case .screenRecorder:
             return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenRecorder)
 

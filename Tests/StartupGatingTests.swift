@@ -84,6 +84,7 @@ enum StartupGatingTests {
         defer {
             Fixture.Queue.pending = []
             Fixture.Feature.available = true
+            Fixture.Feature.appShortcutsAvailable = true
             Fixture.Preferences.standard = nil
             defaults.removePersistentDomain(forName: domain)
         }
@@ -148,5 +149,26 @@ enum StartupGatingTests {
         bind([:])
         Fixture.Queue.drain()
         suite.expect(service.panel != nil, "an active main shortcut prepares the panel for typing")
+
+        service.panel = nil
+        service.hotkey.unregister()
+        let emojiShortcut = GlobalShortcut(keyCode: 45, modifiers: [.option, .command])
+        let bindings = [app: shortcut, emoji: emojiShortcut]
+        bind(bindings)
+        for (barAvailable, appsAvailable, expected) in [
+            (false, true, Set([app])), (true, false, Set([emoji])),
+            (false, false, Set<String>()), (true, true, Set([app, emoji])),
+        ] {
+            Fixture.Feature.available = barAvailable
+            Fixture.Feature.appShortcutsAvailable = appsAvailable
+            service.syncRowHotkeys()
+            Fixture.Queue.drain()
+            suite.expect(Set(service.rowHotkeys.filter { $0.value.isRegistered }.keys) == expected
+                         && service.rowShortcuts == bindings,
+                         "changing either feature updates its registrations and preserves both saved shortcuts")
+            suite.expect((service.panel != nil) == barAvailable,
+                         "only the Command Bar action prepares the panel")
+            service.panel = nil
+        }
     }
 }
