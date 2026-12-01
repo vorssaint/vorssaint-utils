@@ -133,6 +133,62 @@ enum AgentAntigravityServerTests {
         suite.expect(limits?.windows[2].usedPercent == 100 && limits?.windows[3].usedPercent == 0,
                      "zero and full remaining fractions clamp cleanly to 100 and 0 percent used")
 
+        // agy 1.5.20 reports a pool that has not been used yet with the Unix epoch as its reset time
+        let untouchedSample: [String: Any] = [
+            "status": "SUCCESS",
+            "command": [
+                "name": "usage",
+                "data": [
+                    "groups": [
+                        [
+                            "name": "Gemini Models",
+                            "buckets": [
+                                [
+                                    "id": "gemini-5h",
+                                    "window": "5h",
+                                    "remaining_fraction": 0.83,
+                                    "reset_time": "2026-11-15T11:46:12Z"
+                                ]
+                            ]
+                        ],
+                        [
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                [
+                                    "id": "3p-weekly",
+                                    "window": "weekly",
+                                    "remaining_fraction": 1,
+                                    "reset_time": "1970-01-01T00:00:00Z"
+                                ],
+                                [
+                                    "id": "3p-5h",
+                                    "window": "5h",
+                                    "remaining_fraction": 1,
+                                    "reset_time": "1970-01-01T00:00:00Z"
+                                ],
+                                [
+                                    "id": "stale-5h",
+                                    "window": "5h",
+                                    "remaining_fraction": 0.4,
+                                    "reset_time": "2026-11-15T09:00:00Z"
+                                ]
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+        let untouched = AgentAntigravityServer.limits(untouchedSample, observed: now)
+        let untouchedPool = untouched?.windows.filter { $0.scope == "Claude/GPT" } ?? []
+        suite.expect(untouchedPool.map(\.id) == ["antigravity.3p-weekly", "antigravity.3p-5h"]
+                        && untouchedPool.allSatisfy { $0.usedPercent == 0 && $0.resetsAt == nil },
+                     "an unused pool with the epoch placeholder reset shows zero use without a reset time")
+        suite.expect(untouched?.windows.contains(where: { $0.id == "antigravity.stale-5h" }) == false,
+                     "a real reset time in the past still drops the stale window")
+        suite.expect(AgentAntigravityServer.current(untouched, now: now.addingTimeInterval(60))?
+                        .windows.filter { $0.scope == "Claude/GPT" }.count == 2,
+                     "an unused pool survives the next refresh check instead of expiring at once")
+
         // Oversized hour/day counts that fit in Int but overflow minutes must not trap
         let overflowSample: [String: Any] = [
             "status": "SUCCESS",
