@@ -219,6 +219,7 @@ struct MonitorSettings: View {
                             .labelsHidden()
                             .frame(width: 200)
                     }
+                    .onChange(of: connectivityHost) { _, _ in NetworkStatusService.shared.syncWithPreferences() }
                 }
                 .disabled(!connectivityCheck)
                 SettingsRow(symbol: "globe", title: status.showPublicIP, caption: status.publicIPCaption) {

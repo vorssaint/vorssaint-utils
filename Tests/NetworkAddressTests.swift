@@ -33,5 +33,15 @@ enum NetworkAddressTests {
         expect(NetworkAddressService.formattedPhysicalAddress([0, 0, 0, 0, 0, 0]) == nil
                    && NetworkAddressService.formattedPhysicalAddress([]) == nil,
                "an interface without a hardware address shows none")
+
+        let dualStack: [String: [String: Any]] = ["State:/Network/Global/IPv4": ["PrimaryInterface": "en0"],
+                                                  "State:/Network/Global/IPv6": ["PrimaryInterface": "en7"]]
+        expect(NetworkAddressService.primaryInterfaceName { dualStack[$0] } == "en0",
+               "the IPv4 default route names the primary interface when there is one")
+        let ipv6Only: [String: [String: Any]] = ["State:/Network/Global/IPv6": ["PrimaryInterface": "en0"]]
+        expect(NetworkAddressService.primaryInterfaceName { ipv6Only[$0] } == "en0",
+               "an IPv6-only network still names its primary interface")
+        expect(NetworkAddressService.primaryInterfaceName { _ in nil } == nil,
+               "no default route names no interface")
     }
 }

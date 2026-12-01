@@ -454,6 +454,7 @@ private struct NetworkStatusBlock: View {
     @ObservedObject private var service = NetworkStatusService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.networkConnectivityCheck) private var checkEnabled = false
+    @AppStorage(DefaultsKey.networkConnectivityHost) private var checkHost = ""
     @Environment(\.colorScheme) private var colorScheme
 
     private var strings: NetworkStatusFeatureStrings { FeatureStrings.networkStatus(l10n.language) }
@@ -470,7 +471,13 @@ private struct NetworkStatusBlock: View {
                     Spacer(minLength: 0)
                     if editing { PanelInlineHideButton(isVisible: $isVisible) }
                 }
-                if checkEnabled {
+                if checkEnabled, NetworkStatusService.probeURL(host: checkHost) == nil {
+                    // Paused: say why here too, not only in Settings.
+                    Text(strings.hostInvalid)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if checkEnabled {
                     historyRow
                     row(strings.status, state: service.interfaceUp)
                     row(strings.internet, state: service.internetUp)

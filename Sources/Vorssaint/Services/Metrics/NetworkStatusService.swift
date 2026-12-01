@@ -14,7 +14,7 @@ import Network
 /// reading, it sends a request every few seconds.
 ///
 /// Main thread only.
-final class NetworkStatusService: NSObject, ObservableObject {
+final class NetworkStatusService: ObservableObject {
     static let shared = NetworkStatusService()
 
     static let probeIntervals: [Int] = [2, 5, 10, 30, 60]
@@ -32,7 +32,12 @@ final class NetworkStatusService: NSObject, ObservableObject {
 
     var internetUp: Bool? { history.last }
 
-    private var session: URLSession!
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 3
+        return URLSession(configuration: configuration, delegate: RedirectRefusal.shared, delegateQueue: nil)
+    }()
     private var pathMonitor: NWPathMonitor?
     private var timer: Timer?
     private var task: URLSessionDataTask?
@@ -40,21 +45,15 @@ final class NetworkStatusService: NSObject, ObservableObject {
     private var recentLatencies: [Double] = []
     private var generation = 0
 
-    override init() {
-        super.init()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 3
-        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }
-
     /// The Settings controls and the feature's availability all call this.
     /// A new interval restarts the history, since its squares would no
-    /// longer stand for the same span of time.
+    /// longer stand for the same span of time. A check host that is not
+    /// usable pauses the check rather than sending it somewhere else.
     func syncWithPreferences() {
         let defaults = UserDefaults.standard
         guard AppFeature.monitorNetwork.isAvailable,
-              defaults.bool(forKey: DefaultsKey.networkConnectivityCheck) else {
+              defaults.bool(forKey: DefaultsKey.networkConnectivityCheck),
+              Self.probeURL(host: defaults.string(forKey: DefaultsKey.networkConnectivityHost) ?? "") != nil else {
             stop()
             return
         }
@@ -136,7 +135,7 @@ final class NetworkStatusService: NSObject, ObservableObject {
         // Read on every check, so a host typed in Settings applies without a
         // restart. Round trips to another server are not comparable.
         let host = UserDefaults.standard.string(forKey: DefaultsKey.networkConnectivityHost) ?? ""
-        let endpoint = Self.probeURL(host: host) ?? Self.defaultEndpoint
+        guard let endpoint = Self.probeURL(host: host) else { return }
         if endpoint != lastEndpoint {
             lastEndpoint = endpoint
             recentLatencies = []
@@ -184,9 +183,12 @@ final class NetworkStatusService: NSObject, ObservableObject {
     }
 }
 
-extension NetworkStatusService: URLSessionTaskDelegate {
-    /// A redirect is already an answer; following it would add a second
-    /// round trip to the latency.
+/// Lets the network card's background requests go only to the host they
+/// name. For the internet check a redirect is already an answer, and
+/// following it would add a second round trip to the latency.
+final class RedirectRefusal: NSObject, URLSessionTaskDelegate {
+    static let shared = RedirectRefusal()
+
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,

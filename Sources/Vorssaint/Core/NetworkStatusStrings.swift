@@ -67,7 +67,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Sends a small request to the check host at every interval to chart connectivity, latency and jitter. Leave the host empty to use Cloudflare.",
         interval: "Check interval",
         host: "Check host",
-        hostInvalid: "Not a valid host name or address. The check uses Cloudflare instead.",
+        hostInvalid: "Not a valid host name or address. The check is paused until you fix it.",
         showPublicIP: "Show public IP",
         publicIPCaption: "Asks Cloudflare which address your connection uses when the panel opens and when the network changes.",
         turnOn: "Turn on"
@@ -88,7 +88,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Envia uma pequena solicitação ao host da verificação a cada intervalo para registrar conectividade, latência e jitter. Deixe o host vazio para usar a Cloudflare.",
         interval: "Intervalo da verificação",
         host: "Host da verificação",
-        hostInvalid: "Nome de host ou endereço inválido. A verificação usa a Cloudflare.",
+        hostInvalid: "Nome de host ou endereço inválido. A verificação fica pausada até você corrigi-lo.",
         showPublicIP: "Mostrar IP público",
         publicIPCaption: "Pergunta à Cloudflare qual endereço sua conexão usa quando o painel abre e quando a rede muda.",
         turnOn: "Ativar"
@@ -109,7 +109,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Bağlantıyı, gecikmeyi ve jitter’ı izlemek için her aralıkta denetim sunucusuna küçük bir istek gönderir. Cloudflare’i kullanmak için sunucuyu boş bırakın.",
         interval: "Denetim aralığı",
         host: "Denetim sunucusu",
-        hostInvalid: "Geçerli bir sunucu adı veya adresi değil. Denetim bunun yerine Cloudflare’i kullanır.",
+        hostInvalid: "Geçerli bir sunucu adı veya adresi değil. Siz düzeltene kadar denetim duraklatıldı.",
         showPublicIP: "Genel IP’yi göster",
         publicIPCaption: "Panel açıldığında ve ağ değiştiğinde bağlantınızın kullandığı adresi Cloudflare’e sorar.",
         turnOn: "Aç"
@@ -130,7 +130,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "С выбранным интервалом отправляет небольшой запрос на хост проверки, чтобы отслеживать связь, задержку и джиттер. Оставьте хост пустым, чтобы использовать Cloudflare.",
         interval: "Интервал проверки",
         host: "Хост проверки",
-        hostInvalid: "Недопустимое имя хоста или адрес. Вместо него проверяется Cloudflare.",
+        hostInvalid: "Недопустимое имя хоста или адрес. Проверка приостановлена, пока вы его не исправите.",
         showPublicIP: "Показывать публичный IP",
         publicIPCaption: "Запрашивает у Cloudflare адрес вашего подключения при открытии панели и смене сети.",
         turnOn: "Включить"
@@ -151,7 +151,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Envía una pequeña solicitud al host de comprobación en cada intervalo para registrar la conectividad, la latencia y el jitter. Deja el host vacío para usar Cloudflare.",
         interval: "Intervalo de comprobación",
         host: "Host de comprobación",
-        hostInvalid: "No es un nombre de host ni una dirección válidos. Se comprueba Cloudflare en su lugar.",
+        hostInvalid: "No es un nombre de host ni una dirección válidos. La comprobación queda en pausa hasta que lo corrijas.",
         showPublicIP: "Mostrar IP pública",
         publicIPCaption: "Pregunta a Cloudflare qué dirección usa tu conexión al abrir el panel y cuando cambia la red.",
         turnOn: "Activar"
@@ -172,7 +172,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "V každom intervale odošle malú požiadavku hostiteľovi kontroly na sledovanie pripojenia, latencie a jitteru. Ak chcete použiť Cloudflare, nechajte hostiteľa prázdneho.",
         interval: "Interval kontroly",
         host: "Hostiteľ kontroly",
-        hostInvalid: "Neplatný názov hostiteľa alebo adresa. Namiesto toho sa kontroluje Cloudflare.",
+        hostInvalid: "Neplatný názov hostiteľa alebo adresa. Kontrola je pozastavená, kým ho neopravíte.",
         showPublicIP: "Zobraziť verejnú IP",
         publicIPCaption: "Pri otvorení panela a pri zmene siete sa opýta Cloudflare, akú adresu používa vaše pripojenie.",
         turnOn: "Zapnúť"
@@ -193,7 +193,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Sendet in jedem Intervall eine kleine Anfrage an den Prüfhost, um Verbindung, Latenz und Jitter aufzuzeichnen. Lass den Host leer, um Cloudflare zu verwenden.",
         interval: "Prüfintervall",
         host: "Prüfhost",
-        hostInvalid: "Kein gültiger Hostname und keine gültige Adresse. Stattdessen wird Cloudflare geprüft.",
+        hostInvalid: "Kein gültiger Hostname und keine gültige Adresse. Die Prüfung pausiert, bis du ihn korrigierst.",
         showPublicIP: "Öffentliche IP anzeigen",
         publicIPCaption: "Fragt Cloudflare beim Öffnen des Panels und bei einem Netzwerkwechsel, welche Adresse deine Verbindung nutzt.",
         turnOn: "Einschalten"
@@ -214,7 +214,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Envoie une petite requête à l’hôte de vérification à chaque intervalle pour suivre la connectivité, la latence et la gigue. Laissez l’hôte vide pour utiliser Cloudflare.",
         interval: "Intervalle de vérification",
         host: "Hôte de vérification",
-        hostInvalid: "Nom d’hôte ou adresse non valide. Cloudflare est vérifié à la place.",
+        hostInvalid: "Nom d’hôte ou adresse non valide. La vérification est suspendue jusqu’à sa correction.",
         showPublicIP: "Afficher l’IP publique",
         publicIPCaption: "Demande à Cloudflare l’adresse utilisée par votre connexion à l’ouverture du panneau et lors d’un changement de réseau.",
         turnOn: "Activer"
@@ -235,7 +235,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "Invia una piccola richiesta all’host di controllo a ogni intervallo per registrare connettività, latenza e jitter. Lascia vuoto l’host per usare Cloudflare.",
         interval: "Intervallo di controllo",
         host: "Host di controllo",
-        hostInvalid: "Nome host o indirizzo non valido. Viene controllato Cloudflare.",
+        hostInvalid: "Nome host o indirizzo non valido. Il controllo è in pausa finché non lo correggi.",
         showPublicIP: "Mostra IP pubblico",
         publicIPCaption: "Chiede a Cloudflare quale indirizzo usa la connessione quando si apre il pannello e quando cambia la rete.",
         turnOn: "Abilita"
@@ -256,7 +256,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "接続状況、レイテンシ、ジッターを記録するため、間隔ごとに確認先ホストへ小さなリクエストを送信します。Cloudflareを使う場合はホストを空欄にします。",
         interval: "確認間隔",
         host: "確認先ホスト",
-        hostInvalid: "有効なホスト名またはアドレスではありません。代わりにCloudflareを確認します。",
+        hostInvalid: "有効なホスト名またはアドレスではありません。修正するまで確認を一時停止します。",
         showPublicIP: "パブリックIPを表示",
         publicIPCaption: "パネルを開いたときとネットワークが変わったときに、接続が使用しているアドレスをCloudflareに問い合わせます。",
         turnOn: "オンにする"
@@ -277,7 +277,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "연결, 지연 시간, 지터를 기록하기 위해 간격마다 확인 호스트에 작은 요청을 보냅니다. Cloudflare를 사용하려면 호스트를 비워 두세요.",
         interval: "확인 간격",
         host: "확인 호스트",
-        hostInvalid: "유효한 호스트 이름이나 주소가 아닙니다. 대신 Cloudflare를 확인합니다.",
+        hostInvalid: "유효한 호스트 이름이나 주소가 아닙니다. 수정할 때까지 확인이 일시 정지됩니다.",
         showPublicIP: "공인 IP 표시",
         publicIPCaption: "패널을 열 때와 네트워크가 바뀔 때 연결에서 사용하는 주소를 Cloudflare에 확인합니다.",
         turnOn: "켜기"
@@ -298,7 +298,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "按所选间隔向检查主机发送一个小请求，以记录连接状况、延迟和抖动。将主机留空即使用 Cloudflare。",
         interval: "检查间隔",
         host: "检查主机",
-        hostInvalid: "不是有效的主机名或地址，将改为检查 Cloudflare。",
+        hostInvalid: "不是有效的主机名或地址，检查将暂停，直到你更正为止。",
         showPublicIP: "显示公网 IP",
         publicIPCaption: "在打开面板和网络变化时，向 Cloudflare 查询你的连接所使用的地址。",
         turnOn: "开启"
@@ -319,7 +319,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "依所選間隔向檢查主機傳送一個小型請求，以記錄連線狀況、延遲和抖動。將主機留空即使用 Cloudflare。",
         interval: "檢查間隔",
         host: "檢查主機",
-        hostInvalid: "不是有效的主機名稱或位址，將改為檢查 Cloudflare。",
+        hostInvalid: "不是有效的主機名稱或位址，檢查將暫停，直到你更正為止。",
         showPublicIP: "顯示公用 IP",
         publicIPCaption: "在開啟面板及網路變更時，向 Cloudflare 查詢你的連線所使用的位址。",
         turnOn: "開啟"
@@ -340,7 +340,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "依所選間隔向檢查主機傳送一個小型請求，以記錄連線狀況、延遲和抖動。將主機留空即使用 Cloudflare。",
         interval: "檢查間隔",
         host: "檢查主機",
-        hostInvalid: "不是有效的主機名稱或地址，將改為檢查 Cloudflare。",
+        hostInvalid: "不是有效的主機名稱或地址，檢查將暫停，直到你更正為止。",
         showPublicIP: "顯示公共 IP",
         publicIPCaption: "在開啟面板及網絡變更時，向 Cloudflare 查詢你的連線所使用的地址。",
         turnOn: "開啟"
@@ -361,7 +361,7 @@ extension NetworkStatusFeatureStrings {
         checkCaption: "З вибраним інтервалом надсилає невеликий запит на хост перевірки, щоб відстежувати зв’язок, затримку та джитер. Залиште хост порожнім, щоб використовувати Cloudflare.",
         interval: "Інтервал перевірки",
         host: "Хост перевірки",
-        hostInvalid: "Недійсне ім’я хоста або адреса. Натомість перевіряється Cloudflare.",
+        hostInvalid: "Недійсне ім’я хоста або адреса. Перевірку призупинено, доки ви його не виправите.",
         showPublicIP: "Показувати публічну IP",
         publicIPCaption: "Запитує в Cloudflare адресу вашого підключення під час відкриття панелі та зміни мережі.",
         turnOn: "Увімкнути"

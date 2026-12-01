@@ -19,7 +19,7 @@ final class NetworkAddressService: ObservableObject {
 
     private static let traceURL = URL(string: "\(SpeedTest.host)/cdn-cgi/trace")!
     private let store = SCDynamicStoreCreate(nil, "Vorssaint" as CFString, nil, nil)
-    private let session = URLSession(configuration: .ephemeral)
+    private let session = URLSession(configuration: .ephemeral, delegate: RedirectRefusal.shared, delegateQueue: nil)
     private var publicTask: URLSessionDataTask?
     private var publicSerial = 0
 
@@ -27,14 +27,17 @@ final class NetworkAddressService: ObservableObject {
         let names = Self.connectionNames()
         let bsdName = primaryInterfaceName()
         let interface = bsdName.map { name in names[name].map { "\($0) (\(name))" } ?? name }
-        if interface != primaryInterface { primaryInterface = interface }
+        let interfaceChanged = interface != primaryInterface
+        if interfaceChanged { primaryInterface = interface }
         let hardware = bsdName.flatMap(Self.physicalAddress(of:))
         if hardware != physicalAddress { physicalAddress = hardware }
 
         let addresses = Self.readLocalAddresses(names: names)
-        guard addresses != localAddresses else { return }
+        // An IPv6-only network never changes the IPv4 list, so a new primary
+        // interface counts as a new network too.
+        guard addresses != localAddresses || interfaceChanged else { return }
         localAddresses = addresses
-        // A new local address means a new network, and likely a new way out.
+        // A new network likely means a new way out.
         refreshPublicAddress()
     }
 
@@ -44,7 +47,10 @@ final class NetworkAddressService: ObservableObject {
         publicSerial &+= 1
         publicTask?.cancel()
         publicTask = nil
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.networkPublicIP), !localAddresses.isEmpty else {
+        // Connected means a default route, IPv4 or IPv6; an IPv6-only network
+        // has no local address in the IPv4 list.
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.networkPublicIP),
+              primaryInterface != nil || !localAddresses.isEmpty else {
             publicAddress = nil
             return
         }
@@ -110,13 +116,19 @@ final class NetworkAddressService: ObservableObject {
         return addresses.sorted()
     }
 
-    /// The BSD name of the interface carrying the default IPv4 route, as the
-    /// system publishes it for its own network settings.
+    /// The BSD name of the interface carrying the default route, as the
+    /// system publishes it for its own network settings: the IPv4 route, or
+    /// the IPv6 one on a network without IPv4.
     private func primaryInterfaceName() -> String? {
-        guard let store,
-              let global = SCDynamicStoreCopyValue(store, "State:/Network/Global/IPv4" as CFString) as? [String: Any]
-        else { return nil }
-        return global["PrimaryInterface"] as? String
+        guard let store else { return nil }
+        return Self.primaryInterfaceName { SCDynamicStoreCopyValue(store, $0 as CFString) as? [String: Any] }
+    }
+
+    static func primaryInterfaceName(read: (String) -> [String: Any]?) -> String? {
+        for key in ["State:/Network/Global/IPv4", "State:/Network/Global/IPv6"] {
+            if let name = read(key)?["PrimaryInterface"] as? String { return name }
+        }
+        return nil
     }
 
     /// The link-layer address of one interface. A `sockaddr_dl` stores the

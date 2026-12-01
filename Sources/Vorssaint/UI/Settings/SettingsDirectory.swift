@@ -379,9 +379,10 @@ enum SettingsDirectory {
                                                   barStyle.bars, barStyle.values, s.monitorSeparateMenuBarMetrics,
                                                   s.monitorIntervalLabel, s.temperatures, GraphScaleStrings.localized(language).title],
                                        featureKeywords: [
-                                        (.monitorMemory, [s.monitorMemoryPressureDot]),
+                                        (.monitorMemory, [s.monitorMemoryPressureDot, s.monitorMemoryMetricLabel]),
                                         (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit,
                                                            FeatureStrings.networkStatus(language).check,
+                                                           FeatureStrings.networkStatus(language).interval,
                                                            FeatureStrings.networkStatus(language).host,
                                                            FeatureStrings.networkStatus(language).showPublicIP]),
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
