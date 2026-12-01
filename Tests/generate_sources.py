@@ -2919,6 +2919,8 @@ def main():
           + "func releaseAssertions() {\nif assertionsHeld { assertionReleases += 1 }\nassertionsHeld = false\n}\n"
           + "func syncMouseJiggleTimer() {}\n"
           + "func stopMouseJiggleTimer() {}\nfunc stopAutomationMonitoring() {}\nfunc syncWithPreferences() {}\n"
+          + "var lidClosedOnBatterySince: Date?\nfunc checkClamshellBatteryLimit() {}\n"
+          + "func clamshellBatteryLimitKeepsSession() -> Bool { false }\n"
           + "static func lidSleepIsAllowed() -> Bool { KeepAwakeAutomationSupport.lidSleepIsAllowed("
           + "systemAllowsSleep: policy, externalDisplayConnected: externalDisplay, "
           + "connectedToPower: connectedToPower, assertions: assertions) }\n"
