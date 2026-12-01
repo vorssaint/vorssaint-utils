@@ -1023,7 +1023,7 @@ final class ScreenshotService: ObservableObject {
             return nil
         }
         let folder = url.deletingLastPathComponent()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60 * 60) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + ScreenshotSupport.temporaryDragLifetime) {
             try? FileManager.default.removeItem(at: folder)
         }
         return url

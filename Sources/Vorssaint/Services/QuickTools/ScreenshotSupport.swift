@@ -1283,12 +1283,20 @@ enum ScreenshotSupport {
     /// other while either drag is still in flight.
     static func temporaryDragFile(data: Data, name: String,
                                   directory: URL = FileManager.default.temporaryDirectory) throws -> URL {
-        let folder = directory.appendingPathComponent("ScreenshotDrag-\(UUID().uuidString)",
-                                                       isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let container = dragContainer(in: directory)
+        try preparePrivateCacheDirectory(container, manager: .default)
+        let folder = container.appendingPathComponent("ScreenshotDrag-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         let url = folder.appendingPathComponent((name as NSString).lastPathComponent)
         try data.write(to: url, options: .atomic)
         return url
+    }
+
+    static let temporaryDragLifetime: TimeInterval = 60 * 60
+
+    private static func dragContainer(in directory: URL) -> URL {
+        let id = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
+        return directory.appendingPathComponent(id, isDirectory: true)
     }
 
     /// Keeps copied captures available long enough for paste targets that read
@@ -1429,22 +1437,25 @@ enum ScreenshotSupport {
     static func removeTemporaryDragDirectories(
         directory: URL = FileManager.default.temporaryDirectory
     ) {
-        let manager = FileManager.default
-        guard let children = try? manager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-            options: [.skipsHiddenFiles]
-        ) else { return }
-        let prefix = "ScreenshotDrag-"
-        for child in children {
-            let name = child.lastPathComponent
-            guard name.hasPrefix(prefix),
-                  UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
-                  let values = try? child.resourceValues(
-                    forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                  values.isDirectory == true,
-                  values.isSymbolicLink != true else { continue }
-            try? manager.removeItem(at: child)
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let cutoff = Date().addingTimeInterval(-temporaryDragLifetime)
+        for root in [dragContainer(in: directory), directory] {
+            guard (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+                  let children = try? FileManager.default.contentsOfDirectory(
+                at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
+            ) else { continue }
+            let prefix = "ScreenshotDrag-"
+            for child in children {
+                let name = child.lastPathComponent
+                guard name.hasPrefix(prefix),
+                      UUID(uuidString: String(name.dropFirst(prefix.count))) != nil,
+                      let values = try? child.resourceValues(forKeys: keys),
+                      values.isDirectory == true, values.isSymbolicLink != true else { continue }
+                // Older versions shared the temp root across installations.
+                // A recently staged legacy file may still be in another app's share sheet.
+                if root == directory, (values.contentModificationDate ?? .distantFuture) > cutoff { continue }
+                try? FileManager.default.removeItem(at: child)
+            }
         }
     }
 

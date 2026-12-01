@@ -2948,16 +2948,21 @@ def main():
           + "static func suspendInputInterceptors() -> Bool { events.append(\"suspend\"); return suspensionAllowed }\n"
           + "static func restoreSleepBeforeRemoval() -> Bool { events.append(\"sleep\"); return sleepRestoreAllowed }\n"
           + "static func detachFanControl() -> Bool { events.append(\"fan\"); return detachAllowed }\n"
-          + "static func detachLoginItem() { events.append(\"login\") }\n"
           + "static func removePreferences() { events.append(\"preferences\") }\n"
           + "static func trashOwnBundleAndQuit() { events.append(\"trash\") }\n"
+          + declaration(self_uninstall, "    private enum Removal:")
+          + declaration(self_uninstall, "    private static func detachLoginItem()")
           + declaration(self_uninstall, "    private static func detachFromSystem()")
             .replace("private static", "static", 1)
           + declaration(self_uninstall, "    static func clearPermissions(")
           + declaration(self_uninstall, "    static func uninstallCompletely(")
+          + declaration(self_uninstall, "    static func factoryReset(")
+          + declaration(self_uninstall, "    private static func prepareForRemoval(")
           + declaration(self_uninstall, "    private static func removeSudoersRuleIfPresent(")
           + declaration(self_uninstall, "    private static func resetTCC(")
             .replace("private static", "@discardableResult static", 1)
+          + "}\nenum LaunchAtLogin {\nstatic let operationQueue = Dispatch.DispatchQueue(label: \"test.login\")\n"
+          + declaration("Sources/Vorssaint/Services/LaunchAtLogin.swift", "    static func unregisterForRemoval()")
           + "}\n}\n")
 
     downloads = "Sources/Vorssaint/Services/Notch/NotchDownloadService.swift"

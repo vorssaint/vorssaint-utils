@@ -99,6 +99,23 @@ enum LaunchAtLogin {
         }
     }
 
+    /// Waits for earlier repairs and preference changes before removing this
+    /// app's login item. A registration awaiting approval still needs removal.
+    static func unregisterForRemoval() throws {
+        try operationQueue.sync {
+            let service = SMAppService.mainApp
+            do {
+                try service.unregister()
+            } catch {
+                switch service.status {
+                case .notRegistered, .notFound: break
+                default: throw error
+                }
+            }
+            UserDefaults.standard.set(false, forKey: DefaultsKey.launchAtLoginWanted)
+        }
+    }
+
     /// Redoes a registration the system lost and adopts an enable made in
     /// the system's own settings. Called once at startup.
     static func repairAtStartup() {
