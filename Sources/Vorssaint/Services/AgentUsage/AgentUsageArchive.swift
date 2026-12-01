@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 9
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -317,6 +317,7 @@ enum AgentUsageArchive {
             tokens(value.tokens)
             optional(value.cost) { $0.double($1) }
             double(value.savings)
+            bool(value.reportedCost)
         }
 
         mutating func limits(_ value: AgentLimits) {
@@ -385,6 +386,19 @@ enum AgentUsageArchive {
                     writer.string(gap.model)
                     writer.optional(gap.undatedThrough) { $0.date($1) }
                 }
+            }
+            if provider == .lmstudio {
+                bool(value.lmStudioInPrediction)
+                bool(value.lmStudioInUsage)
+                bool(value.lmStudioInCompletionDetails)
+                bool(value.lmStudioInPromptDetails)
+                optional(value.lmStudioPredictionDate) { $0.date($1) }
+                string(value.lmStudioPredictionModel)
+                string(value.lmStudioPredictionID)
+                int(value.lmStudioCachedTokens)
+                int(value.lmStudioPromptTokens)
+                int(value.lmStudioCompletionTokens)
+                int(value.lmStudioReasoningTokens)
             }
         }
     }
@@ -504,7 +518,7 @@ enum AgentUsageArchive {
             AgentUsageRecord(provider: try provider(), date: try date(), model: try string(), project: try string(),
                              session: try string(), requests: try amount(),
                              tokens: try tokens(), cost: try optional { try $0.double() },
-                             savings: try double())
+                             savings: try double(), reportedCost: try bool())
         }
 
         mutating func limits() throws -> AgentLimits {
@@ -580,6 +594,19 @@ enum AgentUsageArchive {
                         && (gap.minute == nil) != (gap.undatedThrough == nil) && gap.minute != Int.max
                 }) else { throw Malformed() }
                 value.restoreUnmeteredResponses(responses)
+            }
+            if provider == .lmstudio {
+                value.lmStudioInPrediction = try bool()
+                value.lmStudioInUsage = try bool()
+                value.lmStudioInCompletionDetails = try bool()
+                value.lmStudioInPromptDetails = try bool()
+                value.lmStudioPredictionDate = try optional { try $0.date() }
+                value.lmStudioPredictionModel = try string()
+                value.lmStudioPredictionID = try string()
+                value.lmStudioCachedTokens = try amount()
+                value.lmStudioPromptTokens = try amount()
+                value.lmStudioCompletionTokens = try amount()
+                value.lmStudioReasoningTokens = try amount()
             }
             return value
         }
