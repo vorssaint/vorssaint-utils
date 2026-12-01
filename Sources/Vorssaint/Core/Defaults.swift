@@ -649,6 +649,8 @@ enum DefaultsKey {
     static let wallpaperLightFolderBookmarks = "wallpaperLightFolderBookmarks"
     static let wallpaperDarkFolderBookmarks = "wallpaperDarkFolderBookmarks"
     static let wallpaperOwnBookmarks = "wallpaperOwnBookmarks"
+    static let wallpaperRetainedFolderBookmarks = "wallpaperRetainedFolderBookmarks"
+    static let wallpaperLastAppearancePaths = "wallpaperLastAppearancePaths"
     // paths hidden from folder scans (does not delete files)
     static let wallpaperExcludedOwnPaths = "wallpaperExcludedOwnPaths"
     static let scratchpadShortcutEnabled = "scratchpadShortcutEnabled"

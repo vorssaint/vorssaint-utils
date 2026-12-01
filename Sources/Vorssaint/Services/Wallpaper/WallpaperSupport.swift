@@ -65,12 +65,19 @@ enum WallpaperShuffle {
     }
 
     static func select(in entries: [WallpaperSupport.Entry], currentPaths: [String?],
-                       scheduled: Bool, shuffle: Bool) -> Selection {
+                       scheduled: Bool, shuffle: Bool, rememberedPath: String? = nil) -> Selection {
         let paths = Set(currentPaths.compactMap { $0 })
         let availablePaths = Set(entries.map { $0.imageURL.standardizedFileURL.path })
         let currentIsInSource = !paths.isEmpty && !currentPaths.contains(nil)
             && paths.isSubset(of: availablePaths)
-        if !scheduled && currentIsInSource { return .keepCurrent }
+        if !scheduled {
+            if let rememberedPath,
+               let remembered = entries.first(where: { $0.imageURL.standardizedFileURL.path == rememberedPath }),
+               firstDecodableCandidate(in: [remembered]) != nil {
+                return currentIsInSource && paths == [rememberedPath] ? .keepCurrent : .apply(remembered)
+            }
+            if currentIsInSource { return .keepCurrent }
+        }
 
         // A mode change can reuse a wallpaper across displays. A timer tick
         // keeps the normal shuffle rule of skipping wallpapers already in use.
@@ -201,12 +208,32 @@ enum WallpaperSupport {
     }
 
     struct Catalog {
-        var standard: [Entry] = []
-        var appearance: [WallpaperAppearance: [Entry]] = [:]
+        private(set) var standard: [Entry]
+        let appearance: [WallpaperAppearance: [Entry]]
+        private var all: [Entry]
+
+        init(standard: [Entry] = [], appearance: [WallpaperAppearance: [Entry]] = [:]) {
+            self.standard = standard
+            self.appearance = appearance
+            all = Self.combined(standard, appearance)
+        }
 
         func entries(for filter: Filter) -> [Entry] {
+            if filter == .all { return all }
             if let mode = filter.appearance { return appearance[mode] ?? [] }
             return WallpaperSupport.filtered(standard, by: filter)
+        }
+
+        mutating func hideGalleryImage(_ id: String) {
+            standard.removeAll { $0.source == .own && $0.id == id }
+            all = Self.combined(standard, appearance)
+        }
+
+        private static func combined(_ standard: [Entry], _ appearance: [WallpaperAppearance: [Entry]]) -> [Entry] {
+            let entries = standard + WallpaperAppearance.allCases.flatMap { appearance[$0] ?? [] }
+            var seen = Set<String>()
+            return entries.filter { seen.insert($0.imageURL.standardizedFileURL.path).inserted }
+                .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         }
     }
 

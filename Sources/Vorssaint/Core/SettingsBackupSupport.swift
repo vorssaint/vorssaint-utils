@@ -190,6 +190,8 @@ enum SettingsBackupSupport {
         DefaultsKey.wallpaperOwnBookmarks,
         DefaultsKey.wallpaperLightFolderBookmarks,
         DefaultsKey.wallpaperDarkFolderBookmarks,
+        DefaultsKey.wallpaperRetainedFolderBookmarks,
+        DefaultsKey.wallpaperLastAppearancePaths,
         DefaultsKey.wallpaperExcludedOwnPaths,
         DefaultsKey.recorderSaveFolder,
         DefaultsKey.screenshotSaveFolder,

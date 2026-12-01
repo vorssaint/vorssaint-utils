@@ -357,11 +357,12 @@ enum WallpaperContract {
             apple: [], roots: [.gallery: [darkFolder], .light: [darkFolder, lightFolder], .dark: [anotherDarkFolder]],
             galleryExclusions: []
         ) { true }
-        suite.expect(catalog.entries(for: .all).map(\.id) == [preferredPath]
+        let all = catalog.entries(for: .all)
+        suite.expect(Set(all.map(\.id)) == [preferredPath, light.standardizedFileURL.path, nextPath] && all.count == 3
                      && catalog.entries(for: .gallery).map(\.id) == [preferredPath]
                      && Set(catalog.entries(for: .light).map(\.id)) == [preferredPath, light.standardizedFileURL.path]
                      && catalog.entries(for: .dark).map(\.id) == [nextPath],
-                     "a folder appears in each assigned tab while All only includes Gallery and Apple")
+                     "All includes appearance folders and combines duplicate pictures across collections")
         let withHiddenGalleryPicture = WallpaperSupport.catalog(
             apple: [], roots: [.gallery: [darkFolder], .light: [darkFolder]], galleryExclusions: [preferredPath]
         ) { true }
@@ -377,6 +378,15 @@ enum WallpaperContract {
         suite.expect(WallpaperShuffle.select(in: [second, first], currentPaths: [light.path],
                                              scheduled: false, shuffle: false) == .apply(second),
                      "an appearance change applies the first available wallpaper even when shuffle is off")
+        suite.expect(WallpaperShuffle.select(in: [second, first], currentPaths: [nextPath],
+                                             scheduled: false, shuffle: true, rememberedPath: preferredPath) == .apply(first),
+                     "an appearance change restores the remembered wallpaper even when the current one is in both modes")
+        suite.expect(WallpaperShuffle.select(in: dark, currentPaths: [preferredPath],
+                                             scheduled: true, shuffle: true, rememberedPath: preferredPath) == .apply(second),
+                     "remembering a wallpaper does not pin it during timed shuffle")
+        suite.expect(WallpaperShuffle.select(in: [second], currentPaths: [light.path],
+                                             scheduled: false, shuffle: false, rememberedPath: preferredPath) == .apply(second),
+                     "a missing remembered wallpaper falls back to an available wallpaper")
         suite.expect(WallpaperShuffle.select(in: lightEntries, currentPaths: current,
                                              scheduled: false, shuffle: true) == .apply(lightEntry),
                      "switching to light mode immediately selects a light picture")
@@ -407,6 +417,10 @@ enum WallpaperContract {
                      "changing an assignment reuses the saved bookmark and only changes the selected collection")
         suite.expect(!missing.isReachable && missing.includes(.light) && missing.includes(.dark),
                      "a missing folder remains manageable in one row using its bookmark")
+        let unassigned = WallpaperFolderAssignment.grouped([:], retained: [gallerySource])
+        suite.expect(unassigned.count == 1 && unassigned.first?.isAssigned == false
+                     && unassigned.first?.updating([], for: .dark, included: true) == [galleryBookmark],
+                     "a retained folder appears without assignments and can be assigned again")
         let earlier = Source(bookmark: Data([40]),
                              url: folder.deletingLastPathComponent().appendingPathComponent("Earlier"),
                              isReachable: true)

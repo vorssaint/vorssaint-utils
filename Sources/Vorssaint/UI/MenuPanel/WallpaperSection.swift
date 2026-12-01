@@ -13,6 +13,7 @@ struct WallpaperSection: View {
     @State private var removalPage = 1
     @State private var isRemovingSources = false
     @State private var showsFolderEditor = false
+    @State private var collectionPickerHeight: CGFloat = 20
     @State private var viewerID = UUID()
     var collapsible = true
 
@@ -63,7 +64,7 @@ struct WallpaperSection: View {
                     WallpaperFolderEditor(
                         service: service, text: text,
                         addRole: galleryFilter.appearance.map(WallpaperFolderRole.init) ?? .gallery,
-                        inNotch: inNotch, done: { showsFolderEditor = false }
+                        inNotch: inNotch, editLabel: l10n.s.menuEdit, done: { showsFolderEditor = false }
                     )
                 } else {
                     if isRemovingSources {
@@ -116,6 +117,9 @@ struct WallpaperSection: View {
                 .id(l10n.language)
                 collectionPicker.pickerStyle(.menu).fixedSize()
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                collectionPickerHeight = height
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if !showsEmptyAddAction {
@@ -144,8 +148,9 @@ struct WallpaperSection: View {
         .accessibilityLabel(text.collection)
     }
 
+    @ViewBuilder
     private func addMenu(titled: Bool) -> some View {
-        Menu {
+        let menu = Menu {
             if galleryFilter.appearance == nil {
                 Button {
                     service.addImages(inNotch: inNotch)
@@ -167,9 +172,16 @@ struct WallpaperSection: View {
             }
         }
         .menuIndicator(titled ? .visible : .hidden)
-        .fixedSize()
         .help(text.addWallpapers)
         .accessibilityLabel(text.addWallpapers)
+        if titled {
+            menu.fixedSize()
+        } else {
+            menu.menuStyle(.borderlessButton)
+                .fixedSize()
+                .frame(width: 32, height: collectionPickerHeight)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        }
     }
 
     private var removalControls: some View {
@@ -284,7 +296,7 @@ struct WallpaperSection: View {
                         isApplied: service.appliedPath == entry.imageURL.standardizedFileURL.path,
                         thumbEpoch: service.thumbEpoch,
                         isRemoving: isRemovingSources,
-                        canRemove: galleryFilter.appearance == nil && entry.source == .own,
+                        canRemove: galleryFilter.appearance == nil && service.canRemoveFromGallery(entry),
                         appliesEnabled: !service.isApplying && !service.isLoading,
                         removeLabel: text.removeAdded,
                         action: { service.apply(entry) },
@@ -360,6 +372,10 @@ struct WallpaperSection: View {
             Toggle(text.applyAllDisplays, isOn: Binding(
                 get: { service.applyAllDisplays },
                 set: { service.applyAllDisplays = $0 }
+            ))
+            Toggle(text.followSystemAppearance, isOn: Binding(
+                get: { service.followsSystemAppearance },
+                set: service.setFollowsSystemAppearance
             ))
             Button(text.manageFolders) { showsFolderEditor = true }
             Button(text.managePictures) {

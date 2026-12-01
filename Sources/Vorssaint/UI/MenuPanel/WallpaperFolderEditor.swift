@@ -8,7 +8,10 @@ struct WallpaperFolderEditor: View {
     let text: WallpaperFeatureStrings
     let addRole: WallpaperFolderRole
     let inNotch: Bool
+    let editLabel: String
     let done: () -> Void
+    @State private var isEditing = false
+    @State private var removedFolders: [WallpaperFolderAssignment] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -19,19 +22,6 @@ struct WallpaperFolderEditor: View {
                 Button(text.doneRemoving, action: done)
                     .buttonStyle(.bordered)
             }
-
-            HStack(spacing: 8) {
-                Text(text.followSystemAppearance)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 0)
-                Toggle(text.followSystemAppearance, isOn: Binding(
-                    get: { service.followsSystemAppearance },
-                    set: service.setFollowsSystemAppearance
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-            }
-            .font(.subheadline)
 
             Divider()
             if service.folders.isEmpty {
@@ -49,10 +39,27 @@ struct WallpaperFolderEditor: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Button {
-                service.addFolder(inNotch: inNotch, for: addRole)
-            } label: {
-                Label(text.addAppearanceFolders, systemImage: "plus")
+            HStack(spacing: 8) {
+                Button {
+                    service.addFolder(inNotch: inNotch, for: addRole)
+                } label: {
+                    Label(text.addAppearanceFolders, systemImage: "plus")
+                }
+                Spacer(minLength: 0)
+                Button(isEditing ? text.doneEditingFolders : editLabel) { isEditing.toggle() }
+                    .disabled(service.folders.isEmpty && !isEditing)
+            }
+
+            if !removedFolders.isEmpty {
+                HStack(spacing: 8) {
+                    Text(text.folderRemoved)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button(text.undoFolderRemoval) {
+                        if let folder = removedFolders.popLast() { service.restoreFolder(folder) }
+                    }
+                }
+                .font(.caption)
             }
         }
         .onExitCommand(perform: done)
@@ -67,6 +74,7 @@ struct WallpaperFolderEditor: View {
                     Text(roleTitle(role))
                         .gridColumnAlignment(.center)
                 }
+                if isEditing { Color.clear.frame(width: 24, height: 1) }
             }
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
@@ -76,10 +84,17 @@ struct WallpaperFolderEditor: View {
                     .gridCellUnsizedAxes(.horizontal)
                 GridRow {
                     let name = folder.url?.lastPathComponent ?? text.sourceUnavailable
-                    Label(name, systemImage: folder.isReachable ? "folder" : "exclamationmark.triangle")
-                        .lineLimit(1)
-                        .help(folder.url?.path ?? name)
-                        .accessibilityValue(folder.isReachable ? "" : text.sourceUnavailable)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(name, systemImage: folder.isReachable ? "folder" : "exclamationmark.triangle")
+                            .lineLimit(1)
+                            .help(folder.url?.path ?? name)
+                            .accessibilityValue(folder.isReachable ? "" : text.sourceUnavailable)
+                        if !folder.isAssigned {
+                            Text(text.unassignedFolder)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     ForEach(WallpaperFolderRole.allCases, id: \.self) { role in
                         Toggle(isOn: Binding(
                             get: { folder.includes(role) },
@@ -89,6 +104,19 @@ struct WallpaperFolderEditor: View {
                         }
                         .labelsHidden()
                         .toggleStyle(.checkbox)
+                    }
+                    if isEditing {
+                        Button(role: .destructive) {
+                            if let removed = service.removeFolder(folder.id) { removedFolders.append(removed) }
+                        } label: {
+                            Image(systemName: "minus.circle.fill")
+                                .foregroundStyle(.red)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("\(text.removeAdded) \(name)"))
+                        .help(text.removeSource)
                     }
                 }
                 .font(.subheadline)
