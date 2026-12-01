@@ -2680,14 +2680,19 @@ final class NotchService: ObservableObject {
                                 symbol: muted ? "mic.slash.fill" : "mic.fill", mascot: muted ? .hush : .perk))
     }
 
-    /// Sharing started, or headphones joined it. Clicking it opens the mixer,
-    /// where the share can be stopped.
+    /// Sharing started, or headphones joined it: `names` are the headphones
+    /// that actually play, `missing` the requested ones that did not join.
+    /// Clicking it opens the mixer, where the share can be stopped.
     @discardableResult
-    func showSharedHeadphones(names: [String]) -> Bool {
+    func showSharedHeadphones(names: [String], missing: [String] = []) -> Bool {
         guard noticeCanPresent, !names.isEmpty else { return false }
         let text = MixerSharedHeadphonesStrings.localized(L10n.shared.language)
+        var detail = names.joined(separator: " + ")
+        if !missing.isEmpty {
+            detail += " · " + String(format: text.missingFormat, missing.joined(separator: ", "))
+        }
         return show(NotchNotice(event: .sharedHeadphones, title: text.noticeTitle,
-                                detail: names.joined(separator: " + "), symbol: "headphones"))
+                                detail: detail, symbol: "headphones"))
     }
 
     /// A partial result is confirmed by the floating panel alone, so the

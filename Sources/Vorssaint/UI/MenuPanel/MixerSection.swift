@@ -227,21 +227,66 @@ struct MixerSection: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
                 Button(String(format: strings.playFormat, sharedHeadphonesMemberCount)) {
-                    sharedHeadphones.startSharing(devices: mixer.outputDevices,
-                                                  currentUID: mixer.currentOutputDeviceUID)
+                    sharedHeadphones.startSharing(devices: mixer.outputDevices)
                 }
                 .controlSize(.small)
                 .help(strings.playHelp)
                 Spacer(minLength: 0)
             }
         }
-        if sharedHeadphones.lastFailed {
+        if SharedHeadphonesOutput.isSharedDevice(mixer.currentOutputDeviceUID),
+           !sharedHeadphones.missingNames.isEmpty {
+            inputMessage(String(format: strings.missingFormat,
+                                sharedHeadphones.missingNames.joined(separator: ", ")),
+                         systemImage: "exclamationmark.triangle")
+        }
+        if sharedHeadphonesUndecidedOffered {
+            ForEach(SharedHeadphonesOutput.undecidedOutputs(in: mixer.outputDevices)) { output in
+                sharedHeadphonesIncludeToggle(output, strings: strings)
+            }
+        }
+        switch sharedHeadphones.failure {
+        case .couldNotRestore?, .couldNotRemove?:
+            inputMessage(strings.restoreFailed, systemImage: "exclamationmark.triangle")
+        case .couldNotCreate?, .couldNotSelect?, .tooFewJoined?:
             inputMessage(strings.failed, systemImage: "exclamationmark.triangle")
+        case nil:
+            EmptyView()
         }
     }
 
     private var sharedHeadphonesMemberCount: Int {
         SharedHeadphonesOutput.memberUIDs(in: mixer.outputDevices).count
+    }
+
+    /// Wireless outputs that may be speakers are offered only when, included,
+    /// they would leave something to share.
+    private var sharedHeadphonesUndecidedOffered: Bool {
+        let devices = mixer.outputDevices
+        let undecided = SharedHeadphonesOutput.undecidedOutputs(in: devices).map(\.uid)
+        guard !undecided.isEmpty else { return false }
+        let candidates = SharedHeadphonesOutput.candidates(devices)
+        let all = MixerRoutingSupport.sharedHeadphonesEligibleUIDs(candidates, included: Set(undecided))
+        return all.count >= MixerRoutingSupport.sharedHeadphonesMinimumMembers
+    }
+
+    /// The explicit choice a wireless output of unknown type needs before it
+    /// can join: nothing says whether it is headphones or a speaker.
+    private func sharedHeadphonesIncludeToggle(_ output: MixerOutputDevice,
+                                               strings: MixerSharedHeadphonesStrings) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Toggle(String(format: strings.includeFormat, output.name), isOn: Binding(
+                get: { SharedHeadphonesOutput.includedUIDs.contains(output.uid) },
+                set: { sharedHeadphones.setIncluded($0, uid: output.uid) }))
+                .toggleStyle(.checkbox)
+                .font(.system(size: 10.5))
+            Text(strings.undecidedCaption)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 20)
+        }
+        .padding(.leading, 24)
     }
 
     private var systemSoundOutputPicker: some View {
@@ -606,7 +651,7 @@ struct MixerOptionsControls: View {
     @AppStorage(DefaultsKey.preciseVolumeRollerEnabled)
     private var preciseVolumeRollerEnabled = false
     @AppStorage(DefaultsKey.mixerAutoShareHeadphones)
-    private var autoShareHeadphones = true
+    private var autoShareHeadphones = false
     @State private var showListChooser = false
     var includeSharedAudioFeatures = true
 

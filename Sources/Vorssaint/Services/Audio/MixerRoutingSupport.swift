@@ -1321,34 +1321,137 @@ enum AudioListenerClients {
 extension MixerRoutingSupport {
     /// The public Multi-Output device that plays the system output on every
     /// connected pair of headphones at once. Public so macOS can make it the
-    /// default output; a fixed UID so a later launch recognizes the one it made.
+    /// default output; fixed UIDs so a later launch recognizes the ones it made.
+    /// There are two, so a replacement can be built and selected while the
+    /// share it replaces keeps playing, and only then does the old one go.
     static let sharedHeadphonesDeviceUID = "com.vorssaint.utils.shared-headphones"
+    static let sharedHeadphonesDeviceUIDs = [sharedHeadphonesDeviceUID, sharedHeadphonesDeviceUID + ".b"]
     static let sharedHeadphonesDeviceName = "Shared Headphones"
     static let sharedHeadphonesMinimumMembers = 2
+
+    static func isSharedHeadphonesDeviceUID(_ uid: String?) -> Bool {
+        guard let uid else { return false }
+        return sharedHeadphonesDeviceUIDs.contains(uid)
+    }
+
+    /// The UID a new shared device is built under: never the one playing now.
+    static func sharedHeadphonesSpareUID(inUse: String?) -> String {
+        sharedHeadphonesDeviceUIDs.first { $0 != inUse } ?? sharedHeadphonesDeviceUID
+    }
+
+    /// The composition handed to `AudioHardwareCreateAggregateDevice`.
+    ///
+    /// `stacked` is 1. The header describes 0 as feeding every output stream
+    /// the same data, but the HAL does the opposite: measured on macOS 27.2
+    /// with two stereo outputs, 0 gives a four-channel aggregate whose stereo
+    /// pair is channels 1-2 (the first member only), while 1 gives a
+    /// two-channel aggregate that plays the same left and right on every
+    /// member, as Audio MIDI Setup's Multi-Output device does.
+    static func sharedHeadphonesComposition(uid: String, members: [String]) -> [String: Any] {
+        let subDevices: [[String: Any]] = members.enumerated().map { index, member in
+            // Each wireless pair runs on its own clock. Every member but the
+            // clock source is resampled to it so they do not drift apart.
+            [kAudioSubDeviceUIDKey: member,
+             kAudioSubDeviceDriftCompensationKey: index == 0 ? 0 : 1]
+        }
+        return [
+            kAudioAggregateDeviceNameKey: sharedHeadphonesDeviceName,
+            kAudioAggregateDeviceUIDKey: uid,
+            kAudioAggregateDeviceSubDeviceListKey: subDevices,
+            kAudioAggregateDeviceMainSubDeviceKey: members.first ?? "",
+            kAudioAggregateDeviceIsStackedKey: 1,
+            kAudioAggregateDeviceIsPrivateKey: 0,
+        ]
+    }
+
+    /// Output terminals that say the hardware is a loudspeaker. CoreAudio's own
+    /// codes and the USB ones drivers pass through (the built-in speakers report
+    /// 0x301) both occur; 0x302 is USB headphones.
+    private static let speakerTerminalTypes: Set<UInt32> = [
+        kAudioStreamTerminalTypeSpeaker, kAudioStreamTerminalTypeLFESpeaker,
+        kAudioStreamTerminalTypeReceiverSpeaker,
+        0x0301, 0x0304, 0x0305, 0x0306, 0x0307,
+    ]
+    private static let headphoneTerminalTypes: Set<UInt32> = [kAudioStreamTerminalTypeHeadphones, 0x0302]
+
+    /// A loudspeaker by its stream terminals, or by a name that says so when
+    /// the terminals do not say headphones. A private headphone share must
+    /// never reach a room through one.
+    static func outputIdentifiesAsSpeaker(name: String, terminalTypes: [UInt32]) -> Bool {
+        if terminalTypes.contains(where: headphoneTerminalTypes.contains) { return false }
+        if terminalTypes.contains(where: speakerTerminalTypes.contains) { return true }
+        let normalized = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+        return ["speaker", "soundbar", "soundlink", "homepod", "boombox"].contains { normalized.contains($0) }
+    }
+
+    enum SharedHeadphonesKind: Equatable {
+        /// Headphones by their terminals or name: shared without asking.
+        case headphones
+        /// Wireless, and nothing says whether it is headphones or a speaker:
+        /// shared only after the user chose to include it.
+        case unknownWireless
+        /// A speaker, a display, or anything else that never joins.
+        case excluded
+    }
 
     struct SharedHeadphonesCandidate: Equatable {
         let uid: String
         let isHeadphones: Bool
         let isBluetooth: Bool
+        let identifiesAsSpeaker: Bool
         let canBeDefaultOutput: Bool
+
+        init(uid: String, isHeadphones: Bool, isBluetooth: Bool,
+             identifiesAsSpeaker: Bool = false, canBeDefaultOutput: Bool) {
+            self.uid = uid
+            self.isHeadphones = isHeadphones
+            self.isBluetooth = isBluetooth
+            self.identifiesAsSpeaker = identifiesAsSpeaker
+            self.canBeDefaultOutput = canBeDefaultOutput
+        }
+
+        var kind: SharedHeadphonesKind {
+            guard canBeDefaultOutput, !identifiesAsSpeaker,
+                  !MixerRoutingSupport.isSharedHeadphonesDeviceUID(uid) else { return .excluded }
+            if isHeadphones { return .headphones }
+            return isBluetooth ? .unknownWireless : .excluded
+        }
+    }
+
+    /// Every connected output that would join a share, whatever their number,
+    /// in the order listed. Unknown wireless outputs join only when `included`.
+    static func sharedHeadphonesEligibleUIDs(_ outputs: [SharedHeadphonesCandidate],
+                                             included: Set<String> = []) -> [String] {
+        var seen = Set<String>()
+        return outputs.compactMap { output -> String? in
+            guard let uid = sanitizedDeviceUID(output.uid) else { return nil }
+            switch output.kind {
+            case .headphones: break
+            case .unknownWireless: guard included.contains(uid) else { return nil }
+            case .excluded: return nil
+            }
+            return seen.insert(uid).inserted ? uid : nil
+        }
     }
 
     /// Outputs that join the shared device, in the order listed. The first one
-    /// is the clock the others follow. Wireless outputs count as headphones even
-    /// when their name and stream terminals say nothing. The shared device itself
-    /// and anything macOS cannot play through directly never join. Fewer than two
-    /// members leave nothing to share.
-    static func sharedHeadphonesMemberUIDs(_ outputs: [SharedHeadphonesCandidate]) -> [String] {
+    /// is the clock the others follow. Fewer than two leave nothing to share.
+    static func sharedHeadphonesMemberUIDs(_ outputs: [SharedHeadphonesCandidate],
+                                           included: Set<String> = []) -> [String] {
+        let members = sharedHeadphonesEligibleUIDs(outputs, included: included)
+        return members.count >= sharedHeadphonesMinimumMembers ? members : []
+    }
+
+    /// Wireless outputs connected now that need the user's word before joining.
+    static func sharedHeadphonesUndecidedUIDs(_ outputs: [SharedHeadphonesCandidate]) -> [String] {
         var seen = Set<String>()
-        let members = outputs.compactMap { output -> String? in
-            guard output.canBeDefaultOutput,
-                  output.isHeadphones || output.isBluetooth,
-                  let uid = sanitizedDeviceUID(output.uid),
-                  uid != sharedHeadphonesDeviceUID,
+        return outputs.compactMap { output in
+            guard output.kind == .unknownWireless, let uid = sanitizedDeviceUID(output.uid),
                   seen.insert(uid).inserted else { return nil }
             return uid
         }
-        return members.count >= sharedHeadphonesMinimumMembers ? members : []
     }
 
     /// Where stopping the share returns the sound: the output in use before it
@@ -1359,8 +1462,32 @@ extension MixerRoutingSupport {
                                            availableUIDs: Set<String>) -> String? {
         let ordered = [previousUID].compactMap { $0 } + memberUIDs
         return ordered.first { uid in
-            uid != sharedHeadphonesDeviceUID && availableUIDs.contains(uid)
+            !isSharedHeadphonesDeviceUID(uid) && availableUIDs.contains(uid)
         }
+    }
+
+    /// A stop or a move away holds automatic sharing back for the headphones
+    /// connected at that moment. Any change to them, including one pair going
+    /// and coming back, is a new situation that lifts it.
+    static func sharedHeadphonesDecline(_ declined: Set<String>?, connected: Set<String>) -> Set<String>? {
+        guard let declined, declined == connected else { return nil }
+        return declined
+    }
+
+    /// Which requested headphones the device actually plays on once it
+    /// settled, from its active sub-devices.
+    struct SharedHeadphonesParticipation: Equatable {
+        let joined: [String]
+        let missing: [String]
+
+        init(requested: [String], active: [String]) {
+            let active = Set(active)
+            joined = requested.filter(active.contains)
+            missing = requested.filter { !active.contains($0) }
+        }
+
+        var isComplete: Bool { missing.isEmpty }
+        var isSharing: Bool { joined.count >= MixerRoutingSupport.sharedHeadphonesMinimumMembers }
     }
 
     enum SharedHeadphonesAction: Equatable {
@@ -1378,12 +1505,13 @@ extension MixerRoutingSupport {
     }
 
     /// What to do with the shared device after the outputs changed.
-    /// `memberUIDs` is the device's own member list, including members that
-    /// are disconnected. `rebuiltFor` is the candidate list the device was last
-    /// built from: a pair that cannot join is not retried on every change.
-    /// `declinedFor` is the set of headphones the user stopped sharing, or
-    /// moved the sound away from: automatic sharing waits until that set
-    /// changes, so it never undoes the user's own choice.
+    /// `memberUIDs` is the device's members that can play: its active
+    /// sub-devices once the share settled. `rebuiltFor` is the candidate list
+    /// the device was last built from: a pair that cannot join is not retried
+    /// on every change. `declinedFor` is the set of headphones the user stopped
+    /// sharing, or moved the sound away from, already lifted by
+    /// `sharedHeadphonesDecline` if they changed since: automatic sharing never
+    /// undoes the user's own choice.
     static func sharedHeadphonesAction(deviceExists: Bool,
                                        currentUID: String?,
                                        memberUIDs: [String],
@@ -1399,8 +1527,8 @@ extension MixerRoutingSupport {
             return autoShare && candidateUIDs.count >= sharedHeadphonesMinimumMembers
                 && Set(candidateUIDs) != declinedFor ? .start : .keep
         }
-        guard currentUID == sharedHeadphonesDeviceUID else { return .remove }
-        let live = memberUIDs.filter { availableUIDs.contains($0) && $0 != sharedHeadphonesDeviceUID }
+        guard isSharedHeadphonesDeviceUID(currentUID) else { return .remove }
+        let live = memberUIDs.filter { availableUIDs.contains($0) && !isSharedHeadphonesDeviceUID($0) }
         if live.count < sharedHeadphonesMinimumMembers {
             // Headphones still on someone's head come before the speakers.
             return .fallBack(to: live.first

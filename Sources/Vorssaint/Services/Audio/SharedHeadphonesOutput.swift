@@ -17,30 +17,29 @@ import Foundation
 /// kept in step with the hardware while the mixer runs: headphones that connect
 /// later join it, the sound moves to the headphones still connected when fewer
 /// than two remain, and the device is deleted once the sound goes anywhere else
-/// or the app quits. It is never left listed after its headphones are gone.
+/// or the app quits. The steps and their failure handling live in
+/// `SharedHeadphonesController`; this class feeds it the mixer's outputs.
 ///
-/// With automatic sharing on (the default), two or more connected headphones
-/// start sharing by themselves, and the island says so.
+/// Automatic sharing is off until the user turns it on, and wireless outputs
+/// that may be speakers join only once the user includes them.
 final class SharedHeadphonesOutput: ObservableObject {
     static let shared = SharedHeadphonesOutput()
 
-    @Published private(set) var lastFailed = false
+    @Published private(set) var failure: SharedHeadphonesController.Failure?
+    /// Requested headphones that did not join the share playing now.
+    @Published private(set) var missingNames: [String] = []
 
-    /// The output in use before sharing started, kept for this launch only.
-    /// It is machine state, not a preference, so it stays out of backup.
-    private var previousOutputUID: String?
-    /// The candidates the device was last built from, so a pair that will not
-    /// join is not rebuilt for on every device change.
-    private var rebuiltFor: [String]?
-    /// The headphones the user stopped sharing or moved the sound away from.
-    /// Automatic sharing leaves that set alone until a pair connects or goes.
-    private var declinedFor: Set<String>?
+    private let controller = SharedHeadphonesController(hal: CoreAudioSharedHeadphonesHAL())
     private var cancellables = Set<AnyCancellable>()
     private var started = false
+    private var confirmation: DispatchWorkItem?
 
     /// Long enough for a Bluetooth connect or a default switch, which CoreAudio
     /// publishes in several steps, to settle before acting on it.
     private static let settleDelay: DispatchQueue.SchedulerTimeType.Stride = .milliseconds(800)
+    /// How long a new share's members get to become active before the island
+    /// says who is listening.
+    private static let participationDelay: TimeInterval = 1.5
 
     private init() {}
 
@@ -61,173 +60,208 @@ final class SharedHeadphonesOutput: ObservableObject {
         mixer.$outputDevices
             .combineLatest(mixer.$currentOutputDeviceUID)
             .debounce(for: Self.settleDelay, scheduler: DispatchQueue.main)
-            .sink { [weak self] devices, currentUID in
-                self?.reconcile(devices: devices, currentUID: currentUID)
-            }
+            .sink { [weak self] devices, _ in self?.reconcile(devices: devices) }
             .store(in: &cancellables)
     }
 
     /// The mixer turning off or the app quitting ends the share: nothing would
-    /// be left to move the sound if its headphones then disconnected.
+    /// be left to move the sound if its headphones then disconnected. The
+    /// output the user picked since is left alone.
     func stop() {
         cancellables.removeAll()
         started = false
-        guard Self.deviceID(forUID: MixerRoutingSupport.sharedHeadphonesDeviceUID) != nil else { return }
-        stopSharing(devices: AppVolumeMixer.shared.outputDevices)
+        confirmation?.cancel()
+        confirmation = nil
+        controller.shutDown(Self.snapshot(AppVolumeMixer.shared.outputDevices))
+        publish()
     }
 
-    /// The automatic sharing switch changed. Turning it on is a fresh request,
-    /// so an earlier stop no longer holds it back.
+    /// The automatic sharing switch or the included outputs changed. Turning
+    /// it on is a fresh request, so an earlier stop no longer holds it back.
     func preferencesChanged() {
-        declinedFor = nil
-        let mixer = AppVolumeMixer.shared
-        reconcile(devices: mixer.outputDevices, currentUID: mixer.currentOutputDeviceUID)
+        reconcile(devices: AppVolumeMixer.shared.outputDevices, freshRequest: true)
     }
 
     static var autoShareEnabled: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.mixerAutoShareHeadphones)
     }
 
+    // MARK: - Included wireless outputs
+
+    static var includedUIDs: Set<String> {
+        let raw = UserDefaults.standard.array(forKey: DefaultsKey.mixerSharedHeadphonesIncludedOutputs) ?? []
+        return Set(raw.compactMap { MixerRoutingSupport.sanitizedDeviceUID($0) })
+    }
+
+    func setIncluded(_ included: Bool, uid: String) {
+        var uids = Self.includedUIDs
+        if included { uids.insert(uid) } else { uids.remove(uid) }
+        if uids.isEmpty {
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.mixerSharedHeadphonesIncludedOutputs)
+        } else {
+            UserDefaults.standard.set(uids.sorted(), forKey: DefaultsKey.mixerSharedHeadphonesIncludedOutputs)
+        }
+        objectWillChange.send()
+        preferencesChanged()
+    }
+
     // MARK: - Actions
 
     static func isSharedDevice(_ uid: String?) -> Bool {
-        uid == MixerRoutingSupport.sharedHeadphonesDeviceUID
+        MixerRoutingSupport.isSharedHeadphonesDeviceUID(uid)
     }
 
-    static func memberUIDs(in devices: [MixerOutputDevice]) -> [String] {
-        MixerRoutingSupport.sharedHeadphonesMemberUIDs(devices.map {
+    static func candidates(_ devices: [MixerOutputDevice]) -> [MixerRoutingSupport.SharedHeadphonesCandidate] {
+        devices.map {
             MixerRoutingSupport.SharedHeadphonesCandidate(uid: $0.uid,
                                                           isHeadphones: $0.isHeadphones,
                                                           isBluetooth: $0.isBluetooth,
+                                                          identifiesAsSpeaker: $0.identifiesAsSpeaker,
                                                           canBeDefaultOutput: $0.canBeDefaultOutput)
-        })
+        }
+    }
+
+    static func memberUIDs(in devices: [MixerOutputDevice]) -> [String] {
+        MixerRoutingSupport.sharedHeadphonesMemberUIDs(candidates(devices), included: includedUIDs)
+    }
+
+    /// Wireless outputs connected now that may be speakers, for the mixer to
+    /// offer as an explicit choice.
+    static func undecidedOutputs(in devices: [MixerOutputDevice]) -> [MixerOutputDevice] {
+        let uids = Set(MixerRoutingSupport.sharedHeadphonesUndecidedUIDs(candidates(devices)))
+        return devices.filter { uids.contains($0.uid) }
     }
 
     /// Main thread. Builds the shared device from the headphones connected
-    /// now, replacing an older one, and makes it the system output.
+    /// now and makes it the system output; a share already playing keeps
+    /// playing until the new one has taken over.
     @discardableResult
-    func startSharing(devices: [MixerOutputDevice], currentUID: String?) -> Bool {
-        let members = Self.memberUIDs(in: devices)
-        guard !members.isEmpty else { return fail() }
-        if let currentUID, !Self.isSharedDevice(currentUID) { previousOutputUID = currentUID }
-        rebuiltFor = members
-        // A failure is not retried automatically until the headphones change.
-        declinedFor = Set(members)
-
-        Self.destroySharedDevice()
-        let subDevices: [[String: Any]] = members.enumerated().map { index, uid in
-            // Each wireless pair runs on its own clock. Every member but the
-            // clock source is resampled to it so they do not drift apart.
-            [kAudioSubDeviceUIDKey: uid,
-             kAudioSubDeviceDriftCompensationKey: index == 0 ? 0 : 1]
-        }
-        let description: [String: Any] = [
-            kAudioAggregateDeviceNameKey: MixerRoutingSupport.sharedHeadphonesDeviceName,
-            kAudioAggregateDeviceUIDKey: MixerRoutingSupport.sharedHeadphonesDeviceUID,
-            kAudioAggregateDeviceSubDeviceListKey: subDevices,
-            kAudioAggregateDeviceMainSubDeviceKey: members[0],
-            // Stacked: the same audio on every member, which is what macOS
-            // calls a Multi-Output device. Unstacked would split the channels.
-            kAudioAggregateDeviceIsStackedKey: 1,
-            kAudioAggregateDeviceIsPrivateKey: 0,
-        ]
-        var deviceID = AudioObjectID(0)
-        let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &deviceID)
-        guard status == noErr, deviceID != 0 else { return fail() }
-
-        guard Self.setDefaultOutput(deviceID) == noErr else {
-            // A device that cannot become the output only clutters the list.
-            Self.destroySharedDevice()
-            return fail()
-        }
-        lastFailed = false
-        declinedFor = nil
-        AppVolumeMixer.shared.refreshApps()
-        announce(members, in: devices)
-        return true
+    func startSharing(devices: [MixerOutputDevice]) -> Bool {
+        let outcome = controller.start(members: Self.memberUIDs(in: devices))
+        handle(outcome, devices: devices)
+        return outcome != .failed(.couldNotCreate) && outcome != .failed(.couldNotSelect)
     }
 
     /// Main thread. Returns the sound to where it was and removes the device.
     func stopSharing(devices: [MixerOutputDevice]) {
-        let declined = Set(Self.memberUIDs(in: devices))
-        defer { declinedFor = declined.isEmpty ? nil : declined }
-        let available = Self.availableUIDs(devices)
-        let target = MixerRoutingSupport.sharedHeadphonesRestoreUID(
-            previousUID: previousOutputUID,
-            memberUIDs: Self.sharedMemberUIDs(),
-            availableUIDs: available)
-        end(movingTo: target)
+        handle(controller.stop(Self.snapshot(devices)), devices: devices)
     }
 
-    private func reconcile(devices: [MixerOutputDevice], currentUID: String?) {
-        let sharedID = Self.deviceID(forUID: MixerRoutingSupport.sharedHeadphonesDeviceUID)
-        // The mixer's published default can trail a switch this class just
-        // made. Asked directly, the HAL never mistakes a fresh share for the
-        // sound having moved elsewhere, which would delete the device.
-        let sharedIsDefault = sharedID != nil && Self.defaultOutputID() == sharedID
-        let action = MixerRoutingSupport.sharedHeadphonesAction(
-            deviceExists: sharedID != nil,
-            currentUID: sharedIsDefault ? MixerRoutingSupport.sharedHeadphonesDeviceUID : currentUID,
-            memberUIDs: Self.sharedMemberUIDs(),
-            availableUIDs: Self.availableUIDs(devices),
-            candidateUIDs: Self.memberUIDs(in: devices),
-            previousUID: previousOutputUID,
-            rebuiltFor: rebuiltFor,
-            autoShare: Self.autoShareEnabled,
-            declinedFor: declinedFor)
-        switch action {
-        case .keep:
+    private func reconcile(devices: [MixerOutputDevice], freshRequest: Bool = false) {
+        if freshRequest { controller.liftDecline() }
+        handle(controller.reconcile(Self.snapshot(devices), autoShare: Self.autoShareEnabled), devices: devices)
+    }
+
+    private func handle(_ outcome: SharedHeadphonesController.Outcome, devices: [MixerOutputDevice]) {
+        switch outcome {
+        case .unchanged:
+            return
+        case .started:
+            missingNames = []
+            scheduleConfirmation()
+        case .ended:
+            confirmation?.cancel()
+            missingNames = []
+        case .failed:
             break
-        case .remove:
-            // The user sent the sound elsewhere; do not take it straight back.
-            let declined = Set(Self.memberUIDs(in: devices))
-            Self.destroySharedDevice()
-            previousOutputUID = nil
-            rebuiltFor = nil
-            declinedFor = declined.isEmpty ? nil : declined
-            AppVolumeMixer.shared.refreshApps()
-        case .fallBack(let target):
-            end(movingTo: target)
-            // The headphones changed, so the next pair to connect may share again.
-            declinedFor = nil
-        case .rebuild, .start:
-            startSharing(devices: devices, currentUID: currentUID)
         }
+        publish()
+        AppVolumeMixer.shared.refreshApps()
+    }
+
+    /// Announces the share only once its members had time to become active,
+    /// naming the headphones that actually play and those that did not join.
+    private func scheduleConfirmation() {
+        confirmation?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let devices = AppVolumeMixer.shared.outputDevices
+            guard let participation = controller.confirmParticipation(Self.snapshot(devices)) else { return }
+            let names = { (uids: [String]) in uids.map { uid in devices.first { $0.uid == uid }?.name ?? uid } }
+            missingNames = participation.isSharing ? names(participation.missing) : []
+            publish()
+            AppVolumeMixer.shared.refreshApps()
+            if participation.isSharing {
+                announce(joined: names(participation.joined), missing: names(participation.missing))
+            }
+        }
+        confirmation = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.participationDelay, execute: work)
+    }
+
+    private func publish() {
+        if failure != controller.failure { failure = controller.failure }
     }
 
     /// Tells the island which headphones are playing. A share can start with
     /// nobody touching the Mac, so the sound moving must not go unannounced.
-    private func announce(_ members: [String], in devices: [MixerOutputDevice]) {
+    private func announce(joined: [String], missing: [String]) {
         guard AppFeature.notch.isAvailable else { return }
-        let names = members.compactMap { uid in devices.first { $0.uid == uid }?.name }
-        NotchService.shared.showSharedHeadphones(names: names)
+        NotchService.shared.showSharedHeadphones(names: joined, missing: missing)
     }
 
-    private func end(movingTo target: String?) {
-        if let target, let targetID = Self.deviceID(forUID: target) {
-            _ = Self.setDefaultOutput(targetID)
+    private static func snapshot(_ devices: [MixerOutputDevice]) -> SharedHeadphonesSnapshot {
+        SharedHeadphonesSnapshot(
+            eligibleUIDs: MixerRoutingSupport.sharedHeadphonesEligibleUIDs(candidates(devices),
+                                                                          included: includedUIDs),
+            availableUIDs: devices.filter { $0.canBeDefaultOutput && !isSharedDevice($0.uid) }.map(\.uid))
+    }
+}
+
+// MARK: - HAL
+
+/// The real calls behind `SharedHeadphonesHAL`. Main thread.
+final class CoreAudioSharedHeadphonesHAL: SharedHeadphonesHAL {
+    func existingSharedDeviceUIDs() -> [String] {
+        MixerRoutingSupport.sharedHeadphonesDeviceUIDs.filter { Self.deviceID(forUID: $0) != nil }
+    }
+
+    func createSharedDevice(uid: String, members: [String]) -> Bool {
+        let description = MixerRoutingSupport.sharedHeadphonesComposition(uid: uid, members: members)
+        var deviceID = AudioObjectID(0)
+        let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &deviceID)
+        return status == noErr && deviceID != 0
+    }
+
+    /// The HAL unpublishes a destroyed aggregate shortly after the call
+    /// returns (10-20 ms measured on macOS 27.2), so its UID is polled for a
+    /// bounded time instead of being read back once.
+    func destroySharedDevice(uid: String) -> Bool {
+        guard let id = Self.deviceID(forUID: uid) else { return true }
+        guard AudioHardwareDestroyAggregateDevice(id) == noErr else { return false }
+        for _ in 0..<Self.removalChecks {
+            if Self.deviceID(forUID: uid) == nil { return true }
+            usleep(Self.removalCheckInterval)
         }
-        Self.destroySharedDevice()
-        previousOutputUID = nil
-        rebuiltFor = nil
-        lastFailed = false
-        AppVolumeMixer.shared.refreshApps()
+        return Self.deviceID(forUID: uid) == nil
     }
 
-    private func fail() -> Bool {
-        lastFailed = true
-        AppVolumeMixer.shared.refreshApps()
-        return false
+    private static let removalChecks = 40
+    private static let removalCheckInterval: useconds_t = 10_000
+
+    func setDefaultOutput(uid: String) -> Bool {
+        guard let id = Self.deviceID(forUID: uid) else { return false }
+        var next = id
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                          UInt32(MemoryLayout<AudioObjectID>.size), &next) == noErr
     }
 
-    private static func availableUIDs(_ devices: [MixerOutputDevice]) -> Set<String> {
-        Set(devices.filter { $0.canBeDefaultOutput && !isSharedDevice($0.uid) }.map(\.uid))
+    func defaultOutputUID() -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var id = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+                                         &size, &id) == noErr, id != kAudioObjectUnknown else { return nil }
+        return Self.uid(of: id)
     }
 
-    // MARK: - HAL
-
-    private static func sharedMemberUIDs() -> [String] {
-        guard let id = deviceID(forUID: MixerRoutingSupport.sharedHeadphonesDeviceUID) else { return [] }
+    func memberUIDs(ofShared uid: String) -> [String] {
+        guard let id = Self.deviceID(forUID: uid) else { return [] }
         var address = AudioObjectPropertyAddress(mSelector: kAudioAggregateDevicePropertyFullSubDeviceList,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
@@ -238,9 +272,18 @@ final class SharedHeadphonesOutput: ObservableObject {
         return array
     }
 
-    private static func destroySharedDevice() {
-        guard let id = deviceID(forUID: MixerRoutingSupport.sharedHeadphonesDeviceUID) else { return }
-        AudioHardwareDestroyAggregateDevice(id)
+    /// The sub-devices the aggregate plays through. A member that is
+    /// disconnected or failed to start is missing from this list.
+    func activeMemberUIDs(ofShared uid: String) -> [String] {
+        guard let id = Self.deviceID(forUID: uid) else { return [] }
+        var address = AudioObjectPropertyAddress(mSelector: kAudioAggregateDevicePropertyActiveSubDeviceList,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &ids) == noErr else { return [] }
+        return ids.compactMap(Self.uid(of:))
     }
 
     private static func deviceID(forUID uid: String) -> AudioObjectID? {
@@ -257,23 +300,14 @@ final class SharedHeadphonesOutput: ObservableObject {
         return status == noErr && deviceID != kAudioObjectUnknown ? deviceID : nil
     }
 
-    private static func defaultOutputID() -> AudioObjectID? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+    private static func uid(of id: AudioObjectID) -> String? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyDeviceUID,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
                                                  mElement: kAudioObjectPropertyElementMain)
-        var id = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
-                                         &size, &id) == noErr, id != kAudioObjectUnknown else { return nil }
-        return id
-    }
-
-    private static func setDefaultOutput(_ id: AudioObjectID) -> OSStatus {
-        var next = id
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        return AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
-                                          UInt32(MemoryLayout<AudioObjectID>.size), &next)
+        var value: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr,
+              let value else { return nil }
+        return value.takeRetainedValue() as String
     }
 }
