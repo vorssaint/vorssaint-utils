@@ -159,6 +159,7 @@ enum SettingsFeatureTests {
             (notch.dragReveal, .notch, [], [.shelf], false),
             (FeatureStrings.notchCalendar(.enUS).weekNumbers, .notch, [], [.notchCalendar], false),
             (FeatureStrings.notchActivities(.enUS).hideTimerCountdown, .notch, [], [.notchTimer], false),
+            (FeatureStrings.notchActivities(.enUS).cameraOpensDirectly, .notch, [], [.cameraPreview], false),
             (notch.captureActivity, .notch, captureTools.subtracting([.colorPicker]), captureTools, false),
             (lowBattery.title, .notch, [], [.monitorPower], true),
             (lowBattery.early, .notch, [], [.monitorPower], true),
