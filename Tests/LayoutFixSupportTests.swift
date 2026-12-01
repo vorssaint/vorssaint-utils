@@ -61,14 +61,19 @@ enum LayoutFixSupportTests {
 
         suite.run("LayoutFix kazakhNumberRow") {
             expectEqual(LayoutFixSupport.render(keys([19, 29, 19, 22], in: kz.id), in: kz), "әқә,", "2026 typed in KZ")
-            var differing = 0
-            for code in UInt16(0)...50 {
-                for shift in [false, true] {
-                    let chord = LayoutFixChord(keyCode: code, shift: shift, option: false)
-                    if ru.table[chord] != kz.table[chord] { differing += 1 }
-                }
+            // What the fix relies on, not how many keys differ: that count
+            // changes between macOS versions of the layouts.
+            let kazakhOnly = Array("әіңғүұқөһ")
+            let kzLetters = Set(kz.table.values)
+            let ruLetters = Set(ru.table.values)
+            for letter in kazakhOnly {
+                suite.expect(kzLetters.contains(String(letter)), "Kazakh types \(letter)")
+                suite.expect(!ruLetters.contains(String(letter)), "Russian does not type \(letter)")
             }
-            suite.expect(differing == 27, "Russian and Kazakh differ at 27 chords, got \(differing)")
+            for code: UInt16 in [5, 4, 11, 2, 17, 45] {
+                let chord = LayoutFixChord(keyCode: code, shift: false, option: false)
+                suite.expect(ru.table[chord] == kz.table[chord], "key \(code) types the same letter in both")
+            }
         }
 
         suite.run("LayoutFix kazakhOptionDigits") {
