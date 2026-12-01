@@ -171,6 +171,7 @@ enum ReleaseChangeAliases {
             "downloads folder", "downloads page", "completed download", "completed downloads"]
         case .notchAgents: return ["ai agents", "ai agent", "claude code", "claude code timer", "codex", "ai usage",
             "opencode", "github copilot", "gemini cli", "antigravity", "google antigravity", "agy", .island("agent"), .island("agents")]
+        case .notchAgentApprovals: return ["agent approvals", "claude code approvals", "permission requests"]
         case .notchWatch: return [.exact("Watch")]
         case .notchHomeAssistant: return ["home assistant", "smart home", "lights"]
         case .notchMascot: return ["companion"]

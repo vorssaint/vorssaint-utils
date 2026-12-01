@@ -121,7 +121,8 @@ extension AppFeature {
             return RadialMenuSupport.opensFromMouseOrTrackpad(
                 UserDefaults.standard.data(forKey: DefaultsKey.radialMenuProfiles))
                 ? .mouse : .idle
-        case .notchNotifications, .notchGestures, .notchTimer, .notchQueue, .notchDownloads: return .idle
+        case .notchNotifications, .notchGestures, .notchTimer, .notchQueue, .notchDownloads,
+             .notchAgentApprovals: return .idle
         // Spotify is asked once when the song changes, and again when the music page opens.
         case .notchSpotify: return .idle
         // It reads only while something is being watched, and stops on its own.

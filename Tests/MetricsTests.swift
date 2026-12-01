@@ -161,6 +161,7 @@ struct MetricsTests {
             ("switcher-model", { SwitcherModelFeatureTests.run(suite) }),
             ("notch-level", { NotchSliderEditingTests.run(suite) }),
             ("agents", { NotchAgentTests.run(suite) }),
+            ("claude-approvals", { ClaudeApprovalTests.run(suite) }),
             ("features", {
                 suite.mark("FeatureCatalogTests"); FeatureCatalogTests.run(suite)
                 MenuPanelSectionGateContract.run(suite)

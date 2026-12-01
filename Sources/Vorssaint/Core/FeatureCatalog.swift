@@ -31,7 +31,7 @@ enum AppFeature: String, CaseIterable {
          commandBar, screenRecorder, wallpaper, killProcess, portManager, menuBarHider
     // Dynamic Island, then its extensions
     case notch, notchCalendar, notchNotifications, notchGestures, notchTimer, notchAccessories, notchLyrics,
-         notchQueue, notchSpotify, notchLiveEqualizer, notchDownloads, notchAgents, notchWatch, notchMascot, notchHomeAssistant
+         notchQueue, notchSpotify, notchLiveEqualizer, notchDownloads, notchAgents, notchAgentApprovals, notchWatch, notchMascot, notchHomeAssistant
     // System monitor, one entry per metric family (temperatures live with
     // their parent metric: CPU temp with CPU, battery temp with power).
     case monitorCPU, monitorGPU, monitorMemory, monitorNetwork, monitorDisk, monitorPower, connectedDevices, fanControl
@@ -123,7 +123,7 @@ extension AppFeature {
              .scratchpad, .commandBar, .screenRecorder, .wallpaper, .killProcess, .portManager, .menuBarHider:
             return .tools
         case .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer, .notchAccessories,
-             .notchLyrics, .notchQueue, .notchSpotify, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchWatch,
+             .notchLyrics, .notchQueue, .notchSpotify, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchAgentApprovals, .notchWatch,
              .notchMascot, .notchHomeAssistant:
             return .dynamicIsland
         case .monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork, .monitorDisk, .monitorPower,
@@ -213,6 +213,7 @@ extension AppFeature {
         case .notchHomeAssistant: return "house"
         case .notchWatch: return "eye"
         case .notchMascot: return "face.smiling"
+        case .notchAgentApprovals: return "checkmark.shield"
         case .notch: return "macbook"
         case .radialMenu: return "circle.grid.cross"
         case .scratchpad: return "note.text"
@@ -297,6 +298,7 @@ extension AppFeature {
         case .notchHomeAssistant: return [DefaultsKey.notchHomeAssistantEnabled]
         case .notchWatch: return [DefaultsKey.notchWatchEnabled]
         case .notchMascot: return [DefaultsKey.notchMascotEnabled]
+        case .notchAgentApprovals: return [DefaultsKey.notchAgentApprovalsEnabled]
         case .notch: return [DefaultsKey.notchEnabled]
         case .radialMenu: return [DefaultsKey.radialMenuEnabled]
         case .clipboardHistory: return [DefaultsKey.clipboardHistoryEnabled]
@@ -375,6 +377,9 @@ extension AppFeature {
         case .notchAgents: return []
         // It only draws, and hears of what happens from the island itself.
         case .notchMascot, .notchHomeAssistant: return []
+        // A hook in Claude Code's own settings file and a socket in the app's
+        // container; neither is behind a macOS permission.
+        case .notchAgentApprovals: return []
         // The bars read the player's own audio output, which macOS gates
         // behind the same permission the mixer and the recorder ask for.
         case .notchLiveEqualizer: return [.audioCapture]
@@ -530,7 +535,7 @@ extension AppFeature {
             return true
         case .focusFollowsMouse, .scrollHorizontal, .scrollZoom, .linearScroll, .scrollSpeed, .diskImageInstaller, .audioPriority,
              .wallpaper, .killProcess, .portManager, .fanControl, .notchMascot, .spacesOrder, .quitApps, .notchSpotify, .weather, .batteryCare, .menuBarOrganizer, .menuBarHider, .notchHomeAssistant, .dictation,
-             .trackpadEdgeSliders, .bluetoothMenu, .selectionBar, .finderNewFile:
+             .trackpadEdgeSliders, .bluetoothMenu, .selectionBar, .finderNewFile, .notchAgentApprovals:
             return false
         }
     }
