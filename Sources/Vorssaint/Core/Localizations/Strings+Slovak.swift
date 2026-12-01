@@ -330,6 +330,7 @@ extension Strings {
         uninstallerNeverUsed: "Žiadne nedávne použitie",
         uninstallerSortName: "Názov",
         uninstallerSortSize: "Veľkosť",
+        uninstallerSizeUnavailable: "Veľkosť nie je dostupná",
         uninstallerSortLastUsed: "Naposledy použité",
         uninstallerPickerEmpty: "Nenašli sa žiadne aplikácie",
         uninstallerEmptyNote: "Nič sa neodstráni bez vášho potvrdenia.",

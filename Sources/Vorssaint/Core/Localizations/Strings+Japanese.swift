@@ -330,6 +330,7 @@ extension Strings {
         uninstallerNeverUsed: "最近の使用履歴はありません",
         uninstallerSortName: "名前",
         uninstallerSortSize: "サイズ",
+        uninstallerSizeUnavailable: "サイズを取得できません",
         uninstallerSortLastUsed: "最終使用",
         uninstallerPickerEmpty: "アプリが見つかりません",
         uninstallerEmptyNote: "確認なしに削除されるものはありません。",

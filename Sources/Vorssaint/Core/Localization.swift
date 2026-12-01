@@ -499,6 +499,7 @@ struct Strings {
     let uninstallerNeverUsed: String
     let uninstallerSortName: String
     let uninstallerSortSize: String
+    let uninstallerSizeUnavailable: String
     let uninstallerSortLastUsed: String
     let uninstallerPickerEmpty: String
     let uninstallerEmptyNote: String
@@ -1670,6 +1671,7 @@ extension Strings {
         uninstallerNeverUsed: "Nenhum uso recente registrado",
         uninstallerSortName: "Nome",
         uninstallerSortSize: "Tamanho",
+        uninstallerSizeUnavailable: "Tamanho indisponível",
         uninstallerSortLastUsed: "Último uso",
         uninstallerPickerEmpty: "Nenhum app encontrado",
         uninstallerEmptyNote: "Nada é removido sem a sua confirmação.",
@@ -2805,6 +2807,7 @@ extension Strings {
         uninstallerNeverUsed: "No recent use recorded",
         uninstallerSortName: "Name",
         uninstallerSortSize: "Size",
+        uninstallerSizeUnavailable: "Size unavailable",
         uninstallerSortLastUsed: "Last used",
         uninstallerPickerEmpty: "No apps found",
         uninstallerEmptyNote: "Nothing is removed without your confirmation.",

@@ -330,6 +330,7 @@ extension Strings {
         uninstallerNeverUsed: "Nessun utilizzo recente registrato",
         uninstallerSortName: "Nome",
         uninstallerSortSize: "Dimensione",
+        uninstallerSizeUnavailable: "Dimensione non disponibile",
         uninstallerSortLastUsed: "Ultimo uso",
         uninstallerPickerEmpty: "Nessuna app trovata",
         uninstallerEmptyNote: "Nulla viene rimosso senza la tua conferma.",

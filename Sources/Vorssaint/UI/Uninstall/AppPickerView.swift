@@ -178,7 +178,7 @@ struct AppPickerView: View {
         guard !isLoading else { return }
         if !apps.isEmpty {
             // Coming back to a list whose measuring was stopped: finish it.
-            let unmeasured = apps.filter { $0.size == nil }
+            let unmeasured = apps.filter { $0.usage == nil }
             if showsUsage, !unmeasured.isEmpty { measureUsage(of: unmeasured) }
             return
         }
@@ -200,26 +200,14 @@ struct AppPickerView: View {
         usageCancellation = CleanerSupport.ScanCancellation()
         let cancellation = usageCancellation
         DispatchQueue.global(qos: .utility).async {
-            var batch: [String: (size: Int64, lastUsed: Date?)] = [:]
-            func publish() {
-                let chunk = batch
-                batch = [:]
+            InstalledApps.measureUsage(of: loaded, cancel: cancellation) { batch in
                 DispatchQueue.main.async {
+                    guard !cancellation.isCancelled else { return }
                     for index in apps.indices {
-                        guard let usage = chunk[apps[index].id] else { continue }
-                        apps[index].size = usage.size
-                        apps[index].lastUsed = usage.lastUsed
+                        if let usage = batch[apps[index].id] { apps[index].usage = usage }
                     }
                 }
             }
-            for app in loaded {
-                // Closing the picker stops the walk inside the bundle being
-                // measured, and the half-counted size is dropped, not shown.
-                guard let usage = InstalledApps.usage(of: app.url, cancel: cancellation) else { return }
-                batch[app.id] = usage
-                if batch.count >= 8 { publish() }
-            }
-            publish()
         }
     }
 }
@@ -231,8 +219,8 @@ private struct AppPickerRow: View {
     var showsUsage = false
 
     private var lastUsedHelp: String {
-        guard showsUsage, app.size != nil else { return "" }
-        guard let lastUsed = app.lastUsed else { return l10n.s.uninstallerNeverUsed }
+        guard showsUsage, let usage = app.usage else { return "" }
+        guard let lastUsed = usage.lastUsed else { return l10n.s.uninstallerNeverUsed }
         return String(format: l10n.s.uninstallerLastUsedFormat,
                       lastUsed.formatted(date: .abbreviated, time: .shortened))
     }
@@ -255,8 +243,9 @@ private struct AppPickerRow: View {
             }
             Spacer(minLength: 0)
             if showsUsage {
-                if let size = app.size {
-                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                if let usage = app.usage {
+                    Text(usage.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
+                         ?? l10n.s.uninstallerSizeUnavailable)
                         .font(.system(size: compact ? 10 : 11.5))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -272,41 +261,6 @@ private struct AppPickerRow: View {
         .background {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.primary.opacity(0.001))
-        }
-    }
-}
-
-/// How the uninstaller's app list is ordered. Size puts the biggest first;
-/// last used puts the apps opened longest ago (or never) first, so the ones
-/// nobody needs are at the top. Apps still being measured always sit last.
-enum AppListSort: Hashable {
-    case name, size, lastUsed
-
-    /// Ties always fall back to the name, so rows never swap places at random.
-    private static func byName(_ lhs: InstalledApps.InstalledApp, _ rhs: InstalledApps.InstalledApp) -> Bool {
-        lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-    }
-
-    static func sorted(_ apps: [InstalledApps.InstalledApp], by order: AppListSort) -> [InstalledApps.InstalledApp] {
-        switch order {
-        case .name:
-            return apps
-        case .size:
-            return apps.sorted { lhs, rhs in
-                let (a, b) = (lhs.size ?? -1, rhs.size ?? -1)
-                return a != b ? a > b : byName(lhs, rhs)
-            }
-        case .lastUsed:
-            return apps.sorted { lhs, rhs in
-                switch (lhs.size, rhs.size) {
-                case (nil, nil): return byName(lhs, rhs)
-                case (nil, _): return false
-                case (_, nil): return true
-                default:
-                    let (a, b) = (lhs.lastUsed ?? .distantPast, rhs.lastUsed ?? .distantPast)
-                    return a != b ? a < b : byName(lhs, rhs)
-                }
-            }
         }
     }
 }

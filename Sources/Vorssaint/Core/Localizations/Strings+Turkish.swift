@@ -330,6 +330,7 @@ extension Strings {
         uninstallerNeverUsed: "Yakın zamanda kullanım kaydı yok",
         uninstallerSortName: "Ad",
         uninstallerSortSize: "Boyut",
+        uninstallerSizeUnavailable: "Boyut kullanılamıyor",
         uninstallerSortLastUsed: "Son kullanım",
         uninstallerPickerEmpty: "Uygulama bulunamadı",
         uninstallerEmptyNote: "Onayın olmadan hiçbir şey kaldırılmaz.",

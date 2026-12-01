@@ -331,6 +331,7 @@ extension Strings {
         uninstallerNeverUsed: "최근 사용 기록 없음",
         uninstallerSortName: "이름",
         uninstallerSortSize: "크기",
+        uninstallerSizeUnavailable: "크기를 확인할 수 없음",
         uninstallerSortLastUsed: "마지막 사용",
         uninstallerPickerEmpty: "앱을 찾을 수 없습니다",
         uninstallerEmptyNote: "검토 없이 삭제되는 항목은 없습니다.",

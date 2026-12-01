@@ -3,6 +3,7 @@
 
 import AppKit
 import CoreServices
+import Darwin
 
 /// Small lookups for resolving a bundle identifier to a human name and icon,
 /// and for listing apps the user might pick. Shared by the auto-quit exception
@@ -24,8 +25,7 @@ enum InstalledApps {
         var explicitIdentity: String? = nil
         /// Disk space the bundle takes and when Spotlight last saw it opened.
         /// Filled in later by `usage(of:)` for the lists that show them.
-        var size: Int64? = nil
-        var lastUsed: Date? = nil
+        var usage: Usage? = nil
 
         var identity: String? {
             explicitIdentity ?? bundleID
@@ -36,42 +36,72 @@ enum InstalledApps {
         }
     }
 
-    /// What an app takes on disk and when it was last opened. Walks the whole
-    /// bundle, so call it off the main thread. `lastUsed` is nil when Spotlight
-    /// has no record of the app being opened.
-    ///
-    /// The walk stops at the next file once `cancel` is set, and a stopped
-    /// walk returns nil: a size counted over part of a bundle is never
-    /// reported. `visited` is called after each file and only a test passes it.
+    struct Usage: Equatable {
+        /// Nil after a completed attempt whose full size could not be read.
+        let size: Int64?
+        let lastUsed: Date?
+    }
+
+    /// Nil means cancellation. An unreadable bundle still has a finished
+    /// result, including whatever last-used date Spotlight could provide.
     static func usage(of url: URL, cancel: CleanerSupport.ScanCancellation,
-                      visited: (() -> Void)? = nil) -> (size: Int64, lastUsed: Date?)? {
-        if cancel.isCancelled { return nil }
-        var total: Int64 = 0
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
-        func allocated(_ item: URL) -> Int64 {
-            let values = try? item.resourceValues(forKeys: Set(keys))
-            return Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
-        }
-        total += allocated(url)
-        if let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys,
-                                                       options: [], errorHandler: nil) {
-            for case let item as URL in walker {
-                if cancel.isCancelled { return nil }
-                if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true {
-                    walker.skipDescendants()
-                    continue
-                }
-                total += allocated(item)
-                visited?()
+                      lastUsedDate: (URL) -> Date? = spotlightLastUsed,
+                      visited: (() -> Void)? = nil) -> Usage? {
+        guard !cancel.isCancelled else { return nil }
+        let size = allocatedSize(of: url, cancel: cancel, visited: visited)
+        guard !cancel.isCancelled else { return nil }
+        return Usage(size: size, lastUsed: lastUsedDate(url))
+    }
+
+    /// A missing bundle finishes with an unavailable size. Only cancellation
+    /// stops the remaining apps from being measured.
+    static func measureUsage(of apps: [InstalledApp], cancel: CleanerSupport.ScanCancellation,
+                             publish: ([String: Usage]) -> Void) {
+        var batch: [String: Usage] = [:]
+        for app in apps {
+            guard let result = usage(of: app.url, cancel: cancel) else { return }
+            batch[app.id] = result
+            if batch.count == 8 {
+                publish(batch)
+                batch.removeAll(keepingCapacity: true)
             }
         }
-        if cancel.isCancelled { return nil }
-        var lastUsed: Date?
-        if let item = MDItemCreate(nil, url.path as CFString),
-           let value = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date {
-            lastUsed = value
+        if !batch.isEmpty { publish(batch) }
+    }
+
+    private static func spotlightLastUsed(_ url: URL) -> Date? {
+        guard let item = MDItemCreate(nil, url.path as CFString) else { return nil }
+        return MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
+    }
+
+    private static func allocatedSize(of url: URL, cancel: CleanerSupport.ScanCancellation,
+                                      visited: (() -> Void)?) -> Int64? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
+        var total = info.st_blocks * Int64(S_BLKSIZE)
+        var hardLinks = Set<UninstallerSupport.FileIdentity>()
+        var failed = false
+        guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [],
+                                                           options: [], errorHandler: { _, _ in
+            failed = true
+            return false
+        }) else { return nil }
+        for case let item as URL in walker {
+            guard !cancel.isCancelled, lstat(item.path, &info) == 0 else { return nil }
+            let kind = info.st_mode & S_IFMT
+            if kind == S_IFLNK {
+                walker.skipDescendants()
+                continue
+            }
+            if kind == S_IFREG, info.st_nlink > 1 {
+                let identity = UninstallerSupport.FileIdentity(device: UInt64(bitPattern: Int64(info.st_dev)),
+                                                               inode: UInt64(info.st_ino))
+                if !hardLinks.insert(identity).inserted { continue }
+            }
+            total += info.st_blocks * Int64(S_BLKSIZE)
+            visited?()
         }
-        return (total, lastUsed)
+        return failed ? nil : total
     }
 
     static func url(for bundleID: String) -> URL? {
@@ -380,5 +410,42 @@ enum InstalledApps {
         }
 
         return deduplicatedAndFiltered(apps, excluding: excludedBundleIDs)
+    }
+}
+
+/// How the uninstaller's app list is ordered. Size puts the biggest first;
+/// last used puts the apps opened longest ago (or never) first, so the ones
+/// nobody needs are at the top. Apps still being measured always sit last.
+enum AppListSort: Hashable {
+    case name, size, lastUsed
+
+    /// Ties always fall back to the name, so rows never swap places at random.
+    private static func byName(_ lhs: InstalledApps.InstalledApp, _ rhs: InstalledApps.InstalledApp) -> Bool {
+        lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
+
+    static func sorted(_ apps: [InstalledApps.InstalledApp], by order: AppListSort) -> [InstalledApps.InstalledApp] {
+        switch order {
+        case .name:
+            return apps
+        case .size:
+            return apps.sorted { lhs, rhs in
+                let (a, b) = (lhs.usage?.size ?? -1, rhs.usage?.size ?? -1)
+                if a != b { return a > b }
+                if (lhs.usage == nil) != (rhs.usage == nil) { return lhs.usage != nil }
+                return byName(lhs, rhs)
+            }
+        case .lastUsed:
+            return apps.sorted { lhs, rhs in
+                switch (lhs.usage, rhs.usage) {
+                case (nil, nil): return byName(lhs, rhs)
+                case (nil, _): return false
+                case (_, nil): return true
+                case let (left?, right?):
+                    let (a, b) = (left.lastUsed ?? .distantPast, right.lastUsed ?? .distantPast)
+                    return a != b ? a < b : byName(lhs, rhs)
+                }
+            }
+        }
     }
 }

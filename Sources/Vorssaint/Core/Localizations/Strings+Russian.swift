@@ -331,6 +331,7 @@ extension Strings {
         uninstallerNeverUsed: "Нет данных о недавнем использовании",
         uninstallerSortName: "Имя",
         uninstallerSortSize: "Размер",
+        uninstallerSizeUnavailable: "Размер недоступен",
         uninstallerSortLastUsed: "Последний запуск",
         uninstallerPickerEmpty: "Приложения не найдены",
         uninstallerEmptyNote: "Ничего не удаляется без вашего подтверждения.",

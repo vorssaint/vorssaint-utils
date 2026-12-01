@@ -318,6 +318,7 @@ extension Strings {
         uninstallerNeverUsed: "Немає даних про нещодавнє використання",
         uninstallerSortName: "Назва",
         uninstallerSortSize: "Розмір",
+        uninstallerSizeUnavailable: "Розмір недоступний",
         uninstallerSortLastUsed: "Останній запуск",
         uninstallerPickerEmpty: "Програми не знайдені",
         uninstallerEmptyNote: "Нічого не видаляється без вашого підтвердження.",

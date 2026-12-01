@@ -331,6 +331,7 @@ extension Strings {
         uninstallerNeverUsed: "沒有最近的使用記錄",
         uninstallerSortName: "名稱",
         uninstallerSortSize: "大小",
+        uninstallerSizeUnavailable: "無法取得大小",
         uninstallerSortLastUsed: "上次使用",
         uninstallerPickerEmpty: "找不到 App",
         uninstallerEmptyNote: "未經你確認，不會移除任何內容。",
