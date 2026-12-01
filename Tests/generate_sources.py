@@ -627,7 +627,9 @@ def main():
           + "".join(declaration(brightness, prefix).replace("private func", "func", 1)
                     for prefix in ["    private func handleKeyEvent(",
                                    "    private func routeFunctionKey("])
-          + "}\n}\n")
+          + "}\n}\nextension BrightnessKeyRoutingTests.NotchService {\n"
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    var showsKeyFeedback: Bool {")
+          + "}\n")
     activator = "Sources/Vorssaint/Services/Switcher/WindowActivator.swift"
     resolver = "Sources/Vorssaint/Services/Switcher/AXWindowResolver.swift"
     (OUTPUT / "AXWindowResolver.swift").unlink(missing_ok=True)
@@ -1618,7 +1620,10 @@ def main():
                         "    private func routeNotchVolume(", "    private func routeMonitorVolume(",
                         "    private func applyMonitorVolumeKey(", "    private func playFeedbackIfReady(",
                         "    private static func playVolumeClick("])
-          + "}\n}\n")
+          + "}\n}\nextension NotchVolumeRoutingTests.NotchService {\n"
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    var acceptsKeyFeedback: Bool {")
+          + declaration("Sources/Vorssaint/Services/Notch/NotchService.swift", "    var showsKeyFeedback: Bool {")
+          + "}\n")
     mixer_section = "Sources/Vorssaint/UI/MenuPanel/MixerSection.swift"
     write("MixerPercentKey.swift", "import AppKit\nimport SwiftUI\nextension MixerPercentKeyTests {\nfinal class Coordinator: Fixture {\n"
           + "".join(declaration(mixer_section, prefix).replace("private func", "func", 1) for prefix in [
@@ -1938,6 +1943,7 @@ def main():
           + "final class Service: State {\n"
           + declaration(notch, "    var acceptsUserInteraction: Bool {")
           + declaration(notch, "    var acceptsSystemFeedback: Bool {")
+          + declaration(notch, "    var acceptsKeyFeedback: Bool {")
           + declaration(notch, "    private func updateFullscreenVisibility(").replace("private func", "func", 1)
           + declaration(notch, "    private func fullscreenEnvironmentDidChange()").replace("private func", "func", 1)
           + "}\nfinal class PreciseVolumeRollerService: VolumeState {\n"
@@ -2160,7 +2166,12 @@ def main():
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotQuickPreviewController.swift",
                         "    private func dismissForClickElsewhere(").replace("    private ", "    ", 1)
           + "}\n}\n")
-    write("NotchScreenRefresh.swift", "import Foundation\n\nextension NotchScreenRefreshContract {\nfinal class Service: State {\n"
+    write("NotchScreenRefresh.swift", "import CoreGraphics\nimport Foundation\n\n"
+          + "extension NotchScreenRefreshContract {\nfinal class Service: State {\n"
+          # As in production, show() moves for the notice first and, like it,
+          # answers true while a drag covers the notice.
+          + "@discardableResult func show(_ incoming: NotchNotice) -> Bool {\n"
+          + "moveForNotice(incoming.event); shownNotices.append(incoming.event); return true\n}\n"
           + declaration(notch, "    private func schedulePreferenceSync()").replace("private func", "func", 1)
           + declaration(notch, "    private func screenParametersDidChange()").replace("private func", "func", 1)
           + declaration(notch, "    private func invalidateMenuSpace(").replace("private func", "func", 1)
@@ -2178,6 +2189,15 @@ def main():
           + declaration(notch, "    private func followPointer()").replace("private func", "func", 1)
           + declaration(notch, "    private func move(to screen:").replace("private func", "func", 1)
           + declaration(notch, "    private func cancelRelocation()").replace("private func", "func", 1)
+          + declaration(notch, "    private func moveForNotice(").replace("private func", "func", 1)
+              .replace("NotchSupport.routes(event)", "true")
+          + declaration(notch, "    private var noticeCanPresent:").replace("private var", "var", 1)
+          + declaration(notch, "    var canPresentNoticeNow:")
+          + "}\nfinal class AccessoryQueue: AccessoryState {\n"
+          + "".join(declaration("Sources/Vorssaint/Services/Notch/NotchAccessoryService.swift", prefix)
+                    .replace("private func", "func", 1) for prefix in [
+                        "    private func enqueue(", "    private func presentNext()"])
+              .replace("NotchService.shared", "notch").replace("NotchAccessorySupport.isEnabled()", "true")
           + "}\n}\n")
     write("NotchMirrors.swift", "import AppKit\nextension NotchMirrorContract {\nfinal class Panel: PanelState {\n"
           + declaration(canvas, "    func setPresentationLevel(")

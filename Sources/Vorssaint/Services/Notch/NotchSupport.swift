@@ -2137,19 +2137,38 @@ enum NotchSupport {
             && modules(in: defaults).contains(.scratchpad)
     }
 
-    /// A notice the pointer holds open is being read. Only the same kind of
-    /// message or something the user just did may take its place.
     /// The display a notice moves the island to when a full-screen app hides
     /// the island on its own display. With the island on every display, a copy
     /// still showing elsewhere means that display can show the notice; the
-    /// first one in screen order takes it. Nil leaves the island where it is.
+    /// first one in screen order takes it. A file being dragged keeps the
+    /// island, which is its drop target, under the pointer. Nil leaves the
+    /// island where it is.
     static func noticeDisplay(for event: NotchEvent, islandDisplay: CGDirectDisplayID?,
                               hiddenInFullscreen: Bool, displays: [CGDirectDisplayID],
-                              visibleCopies: Set<CGDirectDisplayID>) -> CGDirectDisplayID? {
-        guard hiddenInFullscreen, !event.answersKeyPress else { return nil }
+                              visibleCopies: Set<CGDirectDisplayID>,
+                              fileDragActive: Bool = false) -> CGDirectDisplayID? {
+        guard hiddenInFullscreen, !fileDragActive, !event.answersKeyPress else { return nil }
         return displays.first { $0 != islandDisplay && visibleCopies.contains($0) }
     }
 
+    /// While the island visits another display for a notice, the full-screen
+    /// display it left keeps the keys. Key feedback neither moves to the
+    /// visited display nor replaces the notice there; macOS shows its own.
+    static func keepsKeyFeedbackNative(_ event: NotchEvent, visitingFrom origin: CGDirectDisplayID?) -> Bool {
+        origin != nil && event.answersKeyPress
+    }
+
+    /// Whether the music reader keeps running while full screen hides the
+    /// island. Only a copy on another display can use it then: one showing the
+    /// song playing, or one a New track notice can move to. With no copy
+    /// showing, nothing could present either, so the reader stops.
+    static func readsMusicWhileHidden(copiesShown: Bool, watchesMusicActivity: Bool,
+                                      routesTrackNotices: Bool) -> Bool {
+        copiesShown && (watchesMusicActivity || routesTrackNotices)
+    }
+
+    /// A notice the pointer holds open is being read. Only the same kind of
+    /// message or something the user just did may take its place.
     static func shouldReplace(_ current: NotchEvent?, with incoming: NotchEvent, held: Bool = false) -> Bool {
         guard let current else { return true }
         if held { return incoming == current || incoming.priority > current.priority }

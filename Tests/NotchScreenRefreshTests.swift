@@ -257,6 +257,20 @@ enum NotchScreenRefreshContract {
             }
         }
         func syncVisibleConsumers() { consumerSyncs += 1 }
+        // A notice moving the island off a full-screen display.
+        struct Mirror { struct Model { var shown: Bool }; var model: Model }
+        var showsOnAllDisplays = true
+        var acceptsUserInteraction = true
+        var mirrors: [CGDirectDisplayID: Mirror] = [:]
+        var noticeVisitOrigin: CGDirectDisplayID?
+        var shownNotices: [NotchEvent] = []
+    }
+    class AccessoryState {
+        var active = true
+        var pending: [(notice: NotchNotice, device: String, expiresAt: Date)] = []
+        var noticeWork: DispatchWorkItem?
+        let notch: Service
+        init(notch: Service) { self.notch = notch }
     }
 
     static func run(_ suite: TestSuite) {

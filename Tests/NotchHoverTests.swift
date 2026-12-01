@@ -94,6 +94,8 @@ enum NotchHoverTests {
         /// Moving to another display has its own contract (NotchNoticeDisplayTests);
         /// this fixture has a single display, so nothing moves.
         func moveForNotice(_ event: NotchEvent) {}
+        /// Set when a notice took the island away from a full-screen display.
+        var noticeVisitOrigin: CGDirectDisplayID?
         var hiddenInFullscreen = false
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
         var showsSystemFeedback = true, routesNotices = true, routesShelf = true, revealsShelfDrag = true
@@ -2236,6 +2238,27 @@ enum NotchHoverTests {
             leave(held)
             DispatchQueue.main.advance(0.3)
             expect(held.notice == nil, "leaving the widened card still dismisses it")
+        }
+        // A notice moved the island off a full-screen display. A key pressed
+        // there afterwards keeps macOS's indicator and leaves the notice alone.
+        do {
+            let visiting = fixture(false)
+            visiting.noticeVisitOrigin = 1
+            let volume = NotchNotice(event: .volume, title: "Volume", detail: "50%", symbol: "speaker.wave.2.fill",
+                                     level: 0.5)
+            let copied = NotchNotice(event: .clipboard, title: "Copied", detail: "text", symbol: "doc.on.clipboard")
+            expect(visiting.show(copied) && visiting.notice?.event == .clipboard,
+                   "a notice shows on the display the island visits")
+            let keys = [volume,
+                        NotchNotice(event: .brightness, title: "Brightness", detail: "", symbol: "sun.max", level: 0.5),
+                        NotchNotice(event: .keyboardLight, title: "", detail: "", symbol: "light.max", level: 0.5),
+                        NotchNotice(event: .microphone, title: "", detail: "", symbol: "mic.slash.fill"),
+                        NotchNotice(event: .inputSource, title: "ABC", detail: "ABC", symbol: "keyboard")]
+            expect(keys.allSatisfy { !visiting.show($0) } && visiting.notice?.event == .clipboard,
+                   "a key pressed after the notice moved neither replaces it nor shows on the other display")
+            visiting.noticeVisitOrigin = nil
+            expect(visiting.show(volume) && visiting.notice?.event == .volume,
+                   "once the visit ends, key feedback shows on the island again")
         }
     }
 }

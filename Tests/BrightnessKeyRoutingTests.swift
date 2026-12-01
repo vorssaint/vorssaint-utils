@@ -60,6 +60,7 @@ enum BrightnessKeyRoutingTests {
     final class NotchService {
         static let shared = NotchService()
         let showsSystemFeedback = false
+        var noticeVisitOrigin: CGDirectDisplayID?
     }
     final class SessionActivity {
         static let shared = SessionActivity()
