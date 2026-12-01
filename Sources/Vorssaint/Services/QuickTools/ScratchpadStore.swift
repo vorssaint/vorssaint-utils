@@ -48,9 +48,17 @@ struct ScratchpadStore {
         var loaded = decoded.sanitized(defaultName: defaultName)
         loaded.applyRetention(retention, now: now)
         canSave = true
-        // Migration sources are recovery copies, including legacy preferences.
-        _ = save(loaded)
+        // Older copies stay only until the new document is verified; afterwards
+        // they would bring back notes that later expired or were deleted.
+        if save(loaded) { retireMigrationSources(in: directoryURL) }
         return loaded
+    }
+
+    private func retireMigrationSources(in directoryURL: URL) {
+        for name in ["Scratchpad.json", "Scratchpad.txt"] {
+            try? FileManager.default.removeItem(at: directoryURL.appendingPathComponent(name))
+        }
+        defaults.removeObject(forKey: DefaultsKey.scratchpadDocument)
     }
 
     @discardableResult
