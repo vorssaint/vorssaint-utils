@@ -64,6 +64,9 @@ final class ScreenshotService: ObservableObject {
         if let number = QuickToolHUD.currentScrollingWindowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
+        if let number = DictationHUD.currentWindowNumber, number > 0 {
+            ids.insert(CGWindowID(number))
+        }
         if let number = scrollingRegionGuide.windowNumber, number > 0 {
             ids.insert(CGWindowID(number))
         }
