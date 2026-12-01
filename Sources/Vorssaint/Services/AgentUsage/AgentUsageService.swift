@@ -13,8 +13,9 @@ import Network
 /// the agents wrote meanwhile. OpenCode's stay in memory only, and its
 /// database is read again at each launch. Claude Code checks account-wide
 /// limits through its own CLI, including use on other machines, and OpenCode
-/// Go asks OpenCode's own server with the sign-in OpenCode saved. The public
-/// price list is fetched only when the person keeps prices up to date.
+/// Go asks OpenCode's own server with the sign-in OpenCode saved, only when
+/// the person turns that online reading on. The public price list is fetched
+/// only when the person keeps prices up to date.
 ///
 /// Reading happens on a private queue; the main thread and that queue hand
 /// work to each other asynchronously, except that a stop waits for progress
@@ -84,6 +85,9 @@ final class AgentUsageService: ObservableObject {
     /// Checks in a row that OpenCode's server did not answer, counted again
     /// from zero once the Mac is back online.
     private var opencodeUnreachable = 0
+    /// Whether OpenCode Go's limits may be asked of opencode.ai with the
+    /// sign-in OpenCode saved. Off unless the person turns it on.
+    private var opencodeOnlineLimits = false
     /// Whether the Mac has a network, as the reading queue last heard.
     private var online = true
     /// The AI page is on the island, which asks Claude Code more often.
@@ -132,6 +136,27 @@ final class AgentUsageService: ObservableObject {
     func syncWithPreferences() {
         CodexProfileLimitsService.shared.synchronize()
         guard NotchAgentSupport.isEnabled() else { stop(); return }
+        // A choice made just now takes effect before the next check: turning
+        // the online reading on asks at once, and turning it off cancels what
+        // is in flight and drops the reading it left.
+        let onlineLimits = NotchAgentSupport.openCodeOnlineLimits()
+        if onlineLimits != opencodeOnlineLimits {
+            opencodeOnlineLimits = onlineLimits
+            opencodeLimitsAttempted = .distantPast
+            if onlineLimits {
+                opencodeLimitsFailure = nil
+                opencodeUnreachable = 0
+            } else {
+                cancelOpenCodeLimits()
+                opencodeLimitsFailure = nil
+                opencodeUnreachable = 0
+                queue.async { [weak self] in
+                    guard let self, self.readerSession >= 0 else { return }
+                    self.store.clearLimits(.opencode)
+                    self.schedulePublish()
+                }
+            }
+        }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
         let showingPage = pageVisible
@@ -997,7 +1022,8 @@ final class AgentUsageService: ObservableObject {
     /// Never while the feature is off, asleep, offline or already checking,
     /// nor while nothing shows or alerts on the limits. Main thread.
     private func openCodeLimitsDue(at now: Date, pageShows: Bool) -> Bool {
-        guard running, !paused, online, providers.contains(.opencode), opencodeLimitsRequest == nil,
+        guard opencodeOnlineLimits, running, !paused, online, providers.contains(.opencode),
+              opencodeLimitsRequest == nil,
               NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
         return now.timeIntervalSince(opencodeLimitsAttempted) >= AgentOpenCodeServer.interval(
             after: opencodeLimitsFailure, repeated: opencodeUnreachable, pageVisible: pageVisible)
@@ -1018,12 +1044,14 @@ final class AgentUsageService: ObservableObject {
     }
 
     /// Back online, the checks start over from the shortest wait: those the
-    /// network failed say nothing about how Claude Code is set up. Main thread.
+    /// network failed say nothing about how Claude Code or OpenCode Go is set
+    /// up. Main thread.
     private func networkChanged(online: Bool) {
         guard online != self.online else { return }
         self.online = online
         if online {
             claudeAccountUnreachable = 0
+            opencodeLimitsFailure = nil
             opencodeUnreachable = 0
         }
     }
