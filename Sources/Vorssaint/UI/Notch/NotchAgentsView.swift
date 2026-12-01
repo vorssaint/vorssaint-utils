@@ -90,11 +90,13 @@ struct NotchAgentsView: View {
 
     var body: some View {
         Group {
-            if let request = approvals.pending {
-                NotchAgentApprovalCard(request: request)
-                    // A new request starts with no choices made.
-                    .id(request.id)
-                    .frame(height: min(size.height, NotchAgentSupport.approvalCardHeight(for: request)))
+            if !approvals.pending.isEmpty, !showsCards {
+                let pending = approvals.pending
+                if NotchAgentSupport.approvalsHeight(pending) > size.height + 0.5 {
+                    ScrollView { approvalStack(pending) }.scrollIndicators(.automatic)
+                } else {
+                    approvalStack(pending)
+                }
             } else if !usage.snapshot.loaded && codexAccounts.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -108,14 +110,16 @@ struct NotchAgentsView: View {
             } else {
                 let rows = rows
                 let lead = lead
-                let content = NotchAgentSupport.contentHeight(rows)
+                let pending = approvals.pending
+                let waiting = pending.isEmpty ? 0 : NotchAgentSupport.approvalsHeight(pending) + NotchAgentSupport.spacing
+                let content = waiting + NotchAgentSupport.contentHeight(rows)
                     + (lead.map { $0.height + (rows.isEmpty ? 0 : NotchAgentSupport.spacing) } ?? 0)
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if content > size.height + 0.5 {
-                        ScrollView { grid(rows, lead: lead, now: context.date) }
+                        ScrollView { page(pending, rows, lead: lead, now: context.date) }
                             .scrollIndicators(.automatic)
                     } else {
-                        grid(rows, lead: lead, now: context.date)
+                        page(pending, rows, lead: lead, now: context.date)
                     }
                 }
             }
@@ -148,6 +152,30 @@ struct NotchAgentsView: View {
             NotchMenuItem(title: text.period(option), checked: option == chosenPeriod) { period = option.rawValue }
         }, cornerRadius: 9) {
             NotchBandMenuLabel(title: text.period(chosenPeriod))
+        }
+    }
+
+    /// Whether the page has cards of its own to show below waiting requests.
+    private var showsCards: Bool {
+        (usage.snapshot.loaded || !codexAccounts.isEmpty) && !providers.isEmpty && !rows.isEmpty
+    }
+
+    /// Requests that wait for an answer, oldest first, each card its own height.
+    private func approvalStack(_ pending: [ClaudeApprovalRequest]) -> some View {
+        VStack(spacing: NotchAgentSupport.spacing) {
+            ForEach(pending, id: \.id) { request in
+                NotchAgentApprovalCard(request: request)
+                    .frame(height: min(size.height, NotchAgentSupport.approvalCardHeight(for: request)))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private func page(_ pending: [ClaudeApprovalRequest], _ rows: [[NotchAgentTile]],
+                      lead: NotchAgentSupport.Lead?, now: Date) -> some View {
+        VStack(spacing: NotchAgentSupport.spacing) {
+            if !pending.isEmpty { approvalStack(pending) }
+            grid(rows, lead: lead, now: now)
         }
     }
 

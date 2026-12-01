@@ -12,6 +12,7 @@ struct NotchAgentStrip: View {
     /// another display's when the island shows on every display.
     var displayGeometry: NotchGeometry? = nil
     @ObservedObject private var usage = AgentUsageService.shared
+    @ObservedObject private var approvals = ClaudeApprovalService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
@@ -48,6 +49,13 @@ struct NotchAgentStrip: View {
                     }
                 }
                 .padding(.leading, iconInset)
+                // A request waits on the AI page until someone answers it.
+                .overlay(alignment: .topLeading) {
+                    if !approvals.pending.isEmpty {
+                        Circle().fill(.orange).frame(width: 6, height: 6).padding(.leading, iconInset)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
                        alignment: .leading)
                 .contentShape(Rectangle())

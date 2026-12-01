@@ -254,10 +254,10 @@ struct NotchAgentsSettingsControls: View {
             Text(hookStatusText(agent, status, approval))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            if status == .notInstalled || status == .otherCopy {
-                Button(status == .otherCopy ? approval.update : approval.install) { prepareReview(agent, installing: true) }
+            if status == .notInstalled || status == .otherCopy || status == .outdated {
+                Button(status == .notInstalled ? approval.install : approval.update) { prepareReview(agent, installing: true) }
             }
-            if status == .installed || status == .otherCopy {
+            if status == .installed || status == .otherCopy || status == .outdated {
                 Button(approval.remove) { prepareReview(agent, installing: false) }
             }
         }
@@ -270,6 +270,7 @@ struct NotchAgentsSettingsControls: View {
         case .notInstalled: return String(format: approval.statusNotInstalledFormat, product)
         case .installed: return String(format: approval.statusInstalledFormat, product)
         case .otherCopy: return product + ": " + approval.statusOtherCopy
+        case .outdated: return product + ": " + approval.statusOutdated
         case .unreadable: return String(format: approval.statusUnreadableFormat, settingsPath(agent))
         }
     }

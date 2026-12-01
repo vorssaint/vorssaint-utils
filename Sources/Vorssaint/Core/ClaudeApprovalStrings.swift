@@ -40,6 +40,14 @@ struct ClaudeApprovalStrings {
     let keepPlanning: String
     let planFallbackTitle: String
     let codexUntested: String
+    let statusOutdated: String
+    let answerInTerminal: String
+    let noticeTitleFormat: String
+    let alwaysGrantsFormat: String
+    let scopeLocalProject: String
+    let scopeSharedProject: String
+    let scopeAllProjects: String
+    let scopeSession: String
 }
 
 extension FeatureStrings {
@@ -69,7 +77,7 @@ extension ClaudeApprovalStrings {
         title: "Agent Approvals",
         hubDescription: "Answer Claude Code and Codex permission requests, questions and plans from the Dynamic Island",
         toggle: "Ask in the Dynamic Island",
-        explanation: "When Claude Code or Codex asks for permission, the island opens with the project, the tool and the command. Claude Code questions and plans open there too. The terminal prompt stays available, and a request nobody answers goes back to it.",
+        explanation: "When Claude Code or Codex asks for permission, the island shows a notice and the request waits on the AI page with the project, the tool and the command. Claude Code questions and plans wait there too. A request stays until it is answered, here or in Claude Code’s terminal. Codex asks in its terminal once you choose Answer in Terminal.",
         newSessionsOnly: "Claude Code and Codex read hooks when a session starts, so only sessions started after a change use them.",
         statusNotInstalledFormat: "Not installed in %@",
         statusInstalledFormat: "Installed in %@",
@@ -101,13 +109,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Approve and let this session edit files without asking",
         keepPlanning: "Keep planning",
         planFallbackTitle: "Plan",
-        codexUntested: "Codex support follows its documentation and has not been checked against a real session yet.")
+        codexUntested: "Codex support follows its documentation and has not been checked against a real session yet.",
+        statusOutdated: "Installed by an earlier version. Update it so requests wait without a time limit.",
+        answerInTerminal: "Answer in Terminal",
+        noticeTitleFormat: "%@ needs you",
+        alwaysGrantsFormat: "Always adds %@ · %@",
+        scopeLocalProject: "this project, only you",
+        scopeSharedProject: "this project, shared",
+        scopeAllProjects: "all projects",
+        scopeSession: "this session")
 
     static let ptBR = ClaudeApprovalStrings(
         title: "Aprovações de agentes",
         hubDescription: "Responda aos pedidos de permissão, perguntas e planos do Claude Code e do Codex na Dynamic Island",
         toggle: "Perguntar na Dynamic Island",
-        explanation: "Quando o Claude Code ou o Codex pede permissão, a ilha abre com o projeto, a ferramenta e o comando. As perguntas e os planos do Claude Code também abrem ali. O aviso do terminal continua disponível, e um pedido sem resposta volta para ele.",
+        explanation: "Quando o Claude Code ou o Codex pede permissão, a ilha mostra um aviso e o pedido espera na página IA com o projeto, a ferramenta e o comando. As perguntas e os planos do Claude Code também esperam ali. Um pedido fica até ser respondido, aqui ou no terminal do Claude Code. O Codex pergunta no terminal quando você escolhe Responder no Terminal.",
         newSessionsOnly: "O Claude Code e o Codex leem os hooks quando uma sessão começa, então só as sessões iniciadas depois de uma alteração os usam.",
         statusNotInstalledFormat: "Não instalado no %@",
         statusInstalledFormat: "Instalado no %@",
@@ -139,13 +155,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Aprovar e deixar esta sessão editar arquivos sem perguntar",
         keepPlanning: "Continuar planejando",
         planFallbackTitle: "Plano",
-        codexUntested: "O suporte ao Codex segue a documentação dele e ainda não foi verificado com uma sessão real.")
+        codexUntested: "O suporte ao Codex segue a documentação dele e ainda não foi verificado com uma sessão real.",
+        statusOutdated: "Instalado por uma versão anterior. Atualize para que os pedidos esperem sem limite de tempo.",
+        answerInTerminal: "Responder no Terminal",
+        noticeTitleFormat: "%@ precisa de você",
+        alwaysGrantsFormat: "Sempre adiciona %@ · %@",
+        scopeLocalProject: "este projeto, só você",
+        scopeSharedProject: "este projeto, compartilhado",
+        scopeAllProjects: "todos os projetos",
+        scopeSession: "esta sessão")
 
     static let tr = ClaudeApprovalStrings(
         title: "Ajan Onayları",
         hubDescription: "Claude Code ve Codex izin isteklerini, sorularını ve planlarını Dynamic Island’dan yanıtlayın",
         toggle: "Dynamic Island’da sor",
-        explanation: "Claude Code veya Codex izin istediğinde ada; proje, araç ve komutla açılır. Claude Code soruları ve planları da orada açılır. Terminaldeki istem kullanılabilir kalır ve yanıtlanmayan bir istek ona geri döner.",
+        explanation: "Claude Code veya Codex izin istediğinde ada bir bildirim gösterir ve istek; proje, araç ve komutla AI sayfasında bekler. Claude Code soruları ve planları da orada bekler. Bir istek burada veya Claude Code terminalinde yanıtlanana kadar kalır. Codex, Terminalde Yanıtla’yı seçtiğinizde terminalinde sorar.",
         newSessionsOnly: "Claude Code ve Codex kancaları oturum başlarken okur, bu yüzden yalnızca değişiklikten sonra başlayan oturumlar bunları kullanır.",
         statusNotInstalledFormat: "%@: kurulu değil",
         statusInstalledFormat: "%@: kurulu",
@@ -177,13 +201,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Onayla ve bu oturumun dosyaları sormadan düzenlemesine izin ver",
         keepPlanning: "Planlamaya devam et",
         planFallbackTitle: "Plan",
-        codexUntested: "Codex desteği belgelerine dayanır ve henüz gerçek bir oturumla denenmedi.")
+        codexUntested: "Codex desteği belgelerine dayanır ve henüz gerçek bir oturumla denenmedi.",
+        statusOutdated: "Önceki bir sürümle kuruldu. İsteklerin süre sınırı olmadan beklemesi için güncelleyin.",
+        answerInTerminal: "Terminalde Yanıtla",
+        noticeTitleFormat: "%@ sizi bekliyor",
+        alwaysGrantsFormat: "Her Zaman, %@ ekler · %@",
+        scopeLocalProject: "bu proje, yalnızca siz",
+        scopeSharedProject: "bu proje, paylaşılan",
+        scopeAllProjects: "tüm projeler",
+        scopeSession: "bu oturum")
 
     static let ru = ClaudeApprovalStrings(
         title: "Разрешения агентов",
         hubDescription: "Отвечайте на запросы разрешений, вопросы и планы Claude Code и Codex в Dynamic Island",
         toggle: "Спрашивать в Dynamic Island",
-        explanation: "Когда Claude Code или Codex запрашивает разрешение, остров открывается с проектом, инструментом и командой. Вопросы и планы Claude Code тоже открываются там. Запрос в терминале остаётся доступен, а запрос без ответа возвращается туда.",
+        explanation: "Когда Claude Code или Codex запрашивает разрешение, остров показывает уведомление, а запрос ждёт на странице ИИ с проектом, инструментом и командой. Вопросы и планы Claude Code тоже ждут там. Запрос остаётся, пока на него не ответят здесь или в терминале Claude Code. Codex спрашивает в своём терминале, когда вы выбираете «Ответить в терминале».",
         newSessionsOnly: "Claude Code и Codex читают хуки при запуске сеанса, поэтому изменение действует только в сеансах, начатых после него.",
         statusNotInstalledFormat: "Не установлено в %@",
         statusInstalledFormat: "Установлено в %@",
@@ -215,13 +247,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Одобрить и разрешить этому сеансу менять файлы без вопросов",
         keepPlanning: "Продолжить планирование",
         planFallbackTitle: "План",
-        codexUntested: "Поддержка Codex основана на его документации и ещё не проверена на реальном сеансе.")
+        codexUntested: "Поддержка Codex основана на его документации и ещё не проверена на реальном сеансе.",
+        statusOutdated: "Установлено более ранней версией. Обновите, чтобы запросы ждали без ограничения по времени.",
+        answerInTerminal: "Ответить в терминале",
+        noticeTitleFormat: "%@ ждёт вас",
+        alwaysGrantsFormat: "«Всегда» добавит %@ · %@",
+        scopeLocalProject: "этот проект, только вы",
+        scopeSharedProject: "этот проект, общий",
+        scopeAllProjects: "все проекты",
+        scopeSession: "этот сеанс")
 
     static let es = ClaudeApprovalStrings(
         title: "Aprobaciones de agentes",
         hubDescription: "Responde a las solicitudes de permiso, preguntas y planes de Claude Code y Codex desde la Dynamic Island",
         toggle: "Preguntar en la Dynamic Island",
-        explanation: "Cuando Claude Code o Codex pide permiso, la isla se abre con el proyecto, la herramienta y el comando. Las preguntas y los planes de Claude Code también se abren ahí. El aviso del terminal sigue disponible, y una solicitud sin respuesta vuelve a él.",
+        explanation: "Cuando Claude Code o Codex pide permiso, la isla muestra un aviso y la solicitud espera en la página IA con el proyecto, la herramienta y el comando. Las preguntas y los planes de Claude Code también esperan ahí. Una solicitud sigue hasta que se responde, aquí o en el terminal de Claude Code. Codex pregunta en su terminal cuando eliges Responder en el terminal.",
         newSessionsOnly: "Claude Code y Codex leen los hooks al empezar una sesión, así que solo las sesiones iniciadas después de un cambio los usan.",
         statusNotInstalledFormat: "No instalado en %@",
         statusInstalledFormat: "Instalado en %@",
@@ -253,13 +293,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Aprobar y dejar que esta sesión edite archivos sin preguntar",
         keepPlanning: "Seguir planificando",
         planFallbackTitle: "Plan",
-        codexUntested: "La compatibilidad con Codex sigue su documentación y aún no se ha comprobado con una sesión real.")
+        codexUntested: "La compatibilidad con Codex sigue su documentación y aún no se ha comprobado con una sesión real.",
+        statusOutdated: "Instalado por una versión anterior. Actualízalo para que las solicitudes esperen sin límite de tiempo.",
+        answerInTerminal: "Responder en el terminal",
+        noticeTitleFormat: "%@ te necesita",
+        alwaysGrantsFormat: "Siempre añade %@ · %@",
+        scopeLocalProject: "este proyecto, solo tú",
+        scopeSharedProject: "este proyecto, compartido",
+        scopeAllProjects: "todos los proyectos",
+        scopeSession: "esta sesión")
 
     static let sk = ClaudeApprovalStrings(
         title: "Schválenia agentov",
         hubDescription: "Odpovedajte na žiadosti o povolenie, otázky a plány Claude Code a Codex v Dynamic Island",
         toggle: "Pýtať sa v Dynamic Island",
-        explanation: "Keď Claude Code alebo Codex žiada o povolenie, ostrov sa otvorí s projektom, nástrojom a príkazom. Otvoria sa tam aj otázky a plány Claude Code. Výzva v termináli zostáva dostupná a nezodpovedaná žiadosť sa vráti do nej.",
+        explanation: "Keď Claude Code alebo Codex žiada o povolenie, ostrov zobrazí upozornenie a žiadosť čaká na stránke AI s projektom, nástrojom a príkazom. Čakajú tam aj otázky a plány Claude Code. Žiadosť zostane, kým ju nezodpoviete tu alebo v termináli Claude Code. Codex sa spýta vo svojom termináli, keď zvolíte Odpovedať v termináli.",
         newSessionsOnly: "Claude Code a Codex načítavajú hooky pri spustení relácie, takže zmenu použijú len relácie spustené po nej.",
         statusNotInstalledFormat: "Nie je nainštalované v %@",
         statusInstalledFormat: "Nainštalované v %@",
@@ -291,13 +339,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Schváliť a nechať túto reláciu upravovať súbory bez pýtania",
         keepPlanning: "Plánovať ďalej",
         planFallbackTitle: "Plán",
-        codexUntested: "Podpora Codex vychádza z jeho dokumentácie a zatiaľ nebola overená na skutočnej relácii.")
+        codexUntested: "Podpora Codex vychádza z jeho dokumentácie a zatiaľ nebola overená na skutočnej relácii.",
+        statusOutdated: "Nainštalované staršou verziou. Aktualizujte, aby žiadosti čakali bez časového limitu.",
+        answerInTerminal: "Odpovedať v termináli",
+        noticeTitleFormat: "%@ vás potrebuje",
+        alwaysGrantsFormat: "Vždy pridá %@ · %@",
+        scopeLocalProject: "tento projekt, len vy",
+        scopeSharedProject: "tento projekt, zdieľané",
+        scopeAllProjects: "všetky projekty",
+        scopeSession: "táto relácia")
 
     static let de = ClaudeApprovalStrings(
         title: "Agent-Freigaben",
         hubDescription: "Berechtigungsanfragen, Fragen und Pläne von Claude Code und Codex in der Dynamic Island beantworten",
         toggle: "In der Dynamic Island fragen",
-        explanation: "Wenn Claude Code oder Codex um Erlaubnis fragt, öffnet sich die Insel mit Projekt, Werkzeug und Befehl. Fragen und Pläne von Claude Code öffnen sich dort ebenfalls. Die Abfrage im Terminal bleibt verfügbar, und eine unbeantwortete Anfrage geht dorthin zurück.",
+        explanation: "Wenn Claude Code oder Codex um Erlaubnis fragt, zeigt die Insel einen Hinweis, und die Anfrage wartet auf der KI-Seite mit Projekt, Werkzeug und Befehl. Fragen und Pläne von Claude Code warten dort ebenfalls. Eine Anfrage bleibt, bis sie hier oder im Terminal von Claude Code beantwortet wird. Codex fragt in seinem Terminal, sobald du Im Terminal antworten wählst.",
         newSessionsOnly: "Claude Code und Codex lesen Hooks beim Start einer Sitzung, daher nutzen nur Sitzungen, die nach einer Änderung starten, sie.",
         statusNotInstalledFormat: "Nicht in %@ installiert",
         statusInstalledFormat: "In %@ installiert",
@@ -329,13 +385,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Freigeben und diese Sitzung Dateien ohne Rückfrage bearbeiten lassen",
         keepPlanning: "Weiter planen",
         planFallbackTitle: "Plan",
-        codexUntested: "Die Codex-Unterstützung folgt der Codex-Dokumentation und wurde noch nicht mit einer echten Sitzung geprüft.")
+        codexUntested: "Die Codex-Unterstützung folgt der Codex-Dokumentation und wurde noch nicht mit einer echten Sitzung geprüft.",
+        statusOutdated: "Von einer früheren Version installiert. Aktualisiere es, damit Anfragen ohne Zeitlimit warten.",
+        answerInTerminal: "Im Terminal antworten",
+        noticeTitleFormat: "%@ braucht dich",
+        alwaysGrantsFormat: "Immer fügt %@ hinzu · %@",
+        scopeLocalProject: "dieses Projekt, nur du",
+        scopeSharedProject: "dieses Projekt, geteilt",
+        scopeAllProjects: "alle Projekte",
+        scopeSession: "diese Sitzung")
 
     static let fr = ClaudeApprovalStrings(
         title: "Autorisations des agents",
         hubDescription: "Répondez aux demandes d’autorisation, questions et plans de Claude Code et Codex depuis la Dynamic Island",
         toggle: "Demander dans la Dynamic Island",
-        explanation: "Quand Claude Code ou Codex demande une autorisation, l’île s’ouvre avec le projet, l’outil et la commande. Les questions et les plans de Claude Code s’y ouvrent aussi. La demande du terminal reste disponible, et une demande sans réponse lui revient.",
+        explanation: "Quand Claude Code ou Codex demande une autorisation, l’île affiche une notification et la demande attend sur la page IA avec le projet, l’outil et la commande. Les questions et les plans de Claude Code y attendent aussi. Une demande reste jusqu’à ce qu’on y réponde, ici ou dans le terminal de Claude Code. Codex demande dans son terminal quand vous choisissez Répondre dans le terminal.",
         newSessionsOnly: "Claude Code et Codex lisent les hooks au démarrage d’une session, donc seules les sessions lancées après un changement les utilisent.",
         statusNotInstalledFormat: "Non installé dans %@",
         statusInstalledFormat: "Installé dans %@",
@@ -367,13 +431,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Approuver et laisser cette session modifier les fichiers sans demander",
         keepPlanning: "Continuer à planifier",
         planFallbackTitle: "Plan",
-        codexUntested: "La prise en charge de Codex suit sa documentation et n’a pas encore été vérifiée sur une vraie session.")
+        codexUntested: "La prise en charge de Codex suit sa documentation et n’a pas encore été vérifiée sur une vraie session.",
+        statusOutdated: "Installé par une version précédente. Mettez-le à jour pour que les demandes attendent sans limite de temps.",
+        answerInTerminal: "Répondre dans le terminal",
+        noticeTitleFormat: "%@ a besoin de vous",
+        alwaysGrantsFormat: "Toujours ajoute %@ · %@",
+        scopeLocalProject: "ce projet, vous seul",
+        scopeSharedProject: "ce projet, partagé",
+        scopeAllProjects: "tous les projets",
+        scopeSession: "cette session")
 
     static let it = ClaudeApprovalStrings(
         title: "Approvazioni degli agenti",
         hubDescription: "Rispondi alle richieste di autorizzazione, alle domande e ai piani di Claude Code e Codex dalla Dynamic Island",
         toggle: "Chiedi nella Dynamic Island",
-        explanation: "Quando Claude Code o Codex chiede un’autorizzazione, l’isola si apre con il progetto, lo strumento e il comando. Anche le domande e i piani di Claude Code si aprono lì. La richiesta nel terminale resta disponibile, e una richiesta senza risposta torna lì.",
+        explanation: "Quando Claude Code o Codex chiede un’autorizzazione, l’isola mostra un avviso e la richiesta attende nella pagina IA con il progetto, lo strumento e il comando. Anche le domande e i piani di Claude Code attendono lì. Una richiesta resta finché non riceve risposta, qui o nel terminale di Claude Code. Codex chiede nel suo terminale quando scegli Rispondi nel terminale.",
         newSessionsOnly: "Claude Code e Codex leggono gli hook all’avvio di una sessione, quindi li usano solo le sessioni avviate dopo una modifica.",
         statusNotInstalledFormat: "Non installato in %@",
         statusInstalledFormat: "Installato in %@",
@@ -405,13 +477,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Approva e lascia che questa sessione modifichi i file senza chiedere",
         keepPlanning: "Continua a pianificare",
         planFallbackTitle: "Piano",
-        codexUntested: "Il supporto di Codex segue la sua documentazione e non è ancora stato verificato con una sessione reale.")
+        codexUntested: "Il supporto di Codex segue la sua documentazione e non è ancora stato verificato con una sessione reale.",
+        statusOutdated: "Installato da una versione precedente. Aggiornalo perché le richieste attendano senza limite di tempo.",
+        answerInTerminal: "Rispondi nel terminale",
+        noticeTitleFormat: "%@ ha bisogno di te",
+        alwaysGrantsFormat: "Sempre aggiunge %@ · %@",
+        scopeLocalProject: "questo progetto, solo tu",
+        scopeSharedProject: "questo progetto, condiviso",
+        scopeAllProjects: "tutti i progetti",
+        scopeSession: "questa sessione")
 
     static let ja = ClaudeApprovalStrings(
         title: "エージェントの承認",
         hubDescription: "Claude Code と Codex の許可リクエスト、質問、プランに Dynamic Island から応答します",
         toggle: "Dynamic Island で確認",
-        explanation: "Claude Code または Codex が許可を求めると、プロジェクト、ツール、コマンドを表示してアイランドが開きます。Claude Code の質問とプランもそこに表示されます。ターミナルの確認もそのまま使え、応答のないリクエストはターミナルに戻ります。",
+        explanation: "Claude Code または Codex が許可を求めると、アイランドに通知が表示され、リクエストはプロジェクト、ツール、コマンドとともに AI ページで待機します。Claude Code の質問とプランもそこで待機します。リクエストは、ここか Claude Code のターミナルで応答するまで残ります。Codex は「ターミナルで応答」を選ぶとターミナルで確認します。",
         newSessionsOnly: "Claude Code と Codex はセッション開始時にフックを読み込むため、変更後に開始したセッションでのみ使われます。",
         statusNotInstalledFormat: "%@ にインストールされていません",
         statusInstalledFormat: "%@ にインストール済み",
@@ -443,13 +523,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "承認し、このセッションが確認なしでファイルを編集できるようにします",
         keepPlanning: "計画を続ける",
         planFallbackTitle: "プラン",
-        codexUntested: "Codex への対応はドキュメントに基づくもので、実際のセッションではまだ確認していません。")
+        codexUntested: "Codex への対応はドキュメントに基づくもので、実際のセッションではまだ確認していません。",
+        statusOutdated: "以前のバージョンでインストールされています。リクエストが時間制限なく待機するよう更新してください。",
+        answerInTerminal: "ターミナルで応答",
+        noticeTitleFormat: "%@ が応答を待っています",
+        alwaysGrantsFormat: "「常に許可」で %@ を追加 · %@",
+        scopeLocalProject: "このプロジェクト、自分のみ",
+        scopeSharedProject: "このプロジェクト、共有",
+        scopeAllProjects: "すべてのプロジェクト",
+        scopeSession: "このセッション")
 
     static let ko = ClaudeApprovalStrings(
         title: "에이전트 승인",
         hubDescription: "Dynamic Island에서 Claude Code와 Codex의 권한 요청, 질문, 계획에 응답합니다",
         toggle: "Dynamic Island에서 묻기",
-        explanation: "Claude Code나 Codex가 권한을 요청하면 프로젝트, 도구, 명령과 함께 아일랜드가 열립니다. Claude Code의 질문과 계획도 여기에 열립니다. 터미널의 확인 창도 그대로 사용할 수 있으며, 응답하지 않은 요청은 터미널로 돌아갑니다.",
+        explanation: "Claude Code나 Codex가 권한을 요청하면 아일랜드에 알림이 표시되고, 요청은 프로젝트, 도구, 명령과 함께 AI 페이지에서 기다립니다. Claude Code의 질문과 계획도 여기에서 기다립니다. 요청은 여기나 Claude Code 터미널에서 응답할 때까지 남아 있습니다. Codex는 터미널에서 응답을 선택하면 터미널에서 묻습니다.",
         newSessionsOnly: "Claude Code와 Codex는 세션을 시작할 때 훅을 읽으므로, 변경 후 시작한 세션에서만 사용됩니다.",
         statusNotInstalledFormat: "%@에 설치되지 않음",
         statusInstalledFormat: "%@에 설치됨",
@@ -481,13 +569,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "승인하고 이 세션이 묻지 않고 파일을 편집하도록 허용합니다",
         keepPlanning: "계속 계획",
         planFallbackTitle: "계획",
-        codexUntested: "Codex 지원은 문서를 따르며 아직 실제 세션에서 확인하지 않았습니다.")
+        codexUntested: "Codex 지원은 문서를 따르며 아직 실제 세션에서 확인하지 않았습니다.",
+        statusOutdated: "이전 버전으로 설치되었습니다. 요청이 시간 제한 없이 기다리도록 업데이트하세요.",
+        answerInTerminal: "터미널에서 응답",
+        noticeTitleFormat: "%@이(가) 응답을 기다립니다",
+        alwaysGrantsFormat: "항상 허용 시 %@ 추가 · %@",
+        scopeLocalProject: "이 프로젝트, 나만",
+        scopeSharedProject: "이 프로젝트, 공유",
+        scopeAllProjects: "모든 프로젝트",
+        scopeSession: "이 세션")
 
     static let uk = ClaudeApprovalStrings(
         title: "Дозволи агентів",
         hubDescription: "Відповідайте на запити дозволів, запитання й плани Claude Code і Codex у Dynamic Island",
         toggle: "Питати в Dynamic Island",
-        explanation: "Коли Claude Code або Codex просить дозвіл, острів відкривається з проєктом, інструментом і командою. Запитання й плани Claude Code теж відкриваються там. Запит у терміналі залишається доступним, а запит без відповіді повертається туди.",
+        explanation: "Коли Claude Code або Codex просить дозвіл, острів показує сповіщення, а запит чекає на сторінці ШІ з проєктом, інструментом і командою. Запитання й плани Claude Code теж чекають там. Запит лишається, доки на нього не відповідять тут або в терміналі Claude Code. Codex запитує у своєму терміналі, коли ви вибираєте «Відповісти в терміналі».",
         newSessionsOnly: "Claude Code і Codex читають хуки під час запуску сеансу, тому зміна діє лише в сеансах, розпочатих після неї.",
         statusNotInstalledFormat: "Не встановлено в %@",
         statusInstalledFormat: "Встановлено в %@",
@@ -519,13 +615,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "Схвалити й дозволити цьому сеансу змінювати файли без запитань",
         keepPlanning: "Планувати далі",
         planFallbackTitle: "План",
-        codexUntested: "Підтримка Codex спирається на його документацію і ще не перевірена на справжньому сеансі.")
+        codexUntested: "Підтримка Codex спирається на його документацію і ще не перевірена на справжньому сеансі.",
+        statusOutdated: "Встановлено попередньою версією. Оновіть, щоб запити чекали без обмеження часу.",
+        answerInTerminal: "Відповісти в терміналі",
+        noticeTitleFormat: "%@ чекає на вас",
+        alwaysGrantsFormat: "«Завжди» додасть %@ · %@",
+        scopeLocalProject: "цей проєкт, лише ви",
+        scopeSharedProject: "цей проєкт, спільний",
+        scopeAllProjects: "усі проєкти",
+        scopeSession: "цей сеанс")
 
     static let zhHans = ClaudeApprovalStrings(
         title: "智能体授权",
         hubDescription: "在灵动岛中回应 Claude Code 和 Codex 的权限请求、问题和计划",
         toggle: "在灵动岛中询问",
-        explanation: "Claude Code 或 Codex 请求权限时，灵动岛会打开并显示项目、工具和命令。Claude Code 的问题和计划也会在这里打开。终端中的提示仍然可用，无人回应的请求会交还给终端。",
+        explanation: "Claude Code 或 Codex 请求权限时，灵动岛会显示通知，请求会连同项目、工具和命令在 AI 页面等待。Claude Code 的问题和计划也会在这里等待。请求会一直保留，直到在这里或 Claude Code 的终端中得到回应。选择“在终端中回应”后，Codex 会在其终端中询问。",
         newSessionsOnly: "Claude Code 和 Codex 在会话开始时读取钩子，因此只有更改后开始的会话才会使用。",
         statusNotInstalledFormat: "未安装到 %@",
         statusInstalledFormat: "已安装到 %@",
@@ -557,13 +661,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "批准，并让此会话无需询问即可编辑文件",
         keepPlanning: "继续规划",
         planFallbackTitle: "计划",
-        codexUntested: "Codex 支持依据其文档实现，尚未在真实会话中验证。")
+        codexUntested: "Codex 支持依据其文档实现，尚未在真实会话中验证。",
+        statusOutdated: "由早期版本安装。请更新，让请求无时间限制地等待。",
+        answerInTerminal: "在终端中回应",
+        noticeTitleFormat: "%@ 需要你",
+        alwaysGrantsFormat: "“始终允许”会添加 %@ · %@",
+        scopeLocalProject: "此项目，仅你",
+        scopeSharedProject: "此项目，共享",
+        scopeAllProjects: "所有项目",
+        scopeSession: "本次会话")
 
     static let zhTW = ClaudeApprovalStrings(
         title: "代理程式授權",
         hubDescription: "在動態島中回應 Claude Code 和 Codex 的權限要求、問題和計畫",
         toggle: "在動態島中詢問",
-        explanation: "Claude Code 或 Codex 要求權限時，動態島會打開並顯示專案、工具和指令。Claude Code 的問題和計畫也會在這裡打開。終端機中的提示仍可使用，沒有回應的要求會交回終端機。",
+        explanation: "Claude Code 或 Codex 要求權限時，動態島會顯示通知，要求會連同專案、工具和指令在 AI 頁面等待。Claude Code 的問題和計畫也會在這裡等待。要求會一直保留，直到在這裡或 Claude Code 的終端機中得到回應。選擇「在終端機中回應」後，Codex 會在其終端機中詢問。",
         newSessionsOnly: "Claude Code 和 Codex 會在工作階段開始時讀取掛鉤，因此只有變更後開始的工作階段才會使用。",
         statusNotInstalledFormat: "未安裝到 %@",
         statusInstalledFormat: "已安裝到 %@",
@@ -595,13 +707,21 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "核准，並讓此工作階段無需詢問即可編輯檔案",
         keepPlanning: "繼續規劃",
         planFallbackTitle: "計畫",
-        codexUntested: "Codex 支援依據其文件實作，尚未在真實工作階段中驗證。")
+        codexUntested: "Codex 支援依據其文件實作，尚未在真實工作階段中驗證。",
+        statusOutdated: "由較早版本安裝。請更新，讓要求不受時間限制地等待。",
+        answerInTerminal: "在終端機中回應",
+        noticeTitleFormat: "%@ 需要你",
+        alwaysGrantsFormat: "「永遠允許」會加入 %@ · %@",
+        scopeLocalProject: "此專案，僅限你",
+        scopeSharedProject: "此專案，共用",
+        scopeAllProjects: "所有專案",
+        scopeSession: "此工作階段")
 
     static let zhHK = ClaudeApprovalStrings(
         title: "代理程式授權",
         hubDescription: "在動態島中回應 Claude Code 和 Codex 的權限要求、問題和計劃",
         toggle: "在動態島中詢問",
-        explanation: "Claude Code 或 Codex 要求權限時，動態島會打開並顯示項目、工具和指令。Claude Code 的問題和計劃也會在這裡打開。終端機中的提示仍可使用，沒有回應的要求會交回終端機。",
+        explanation: "Claude Code 或 Codex 要求權限時，動態島會顯示通知，要求會連同項目、工具和指令在 AI 頁面等待。Claude Code 的問題和計劃也會在這裡等待。要求會一直保留，直到在這裡或 Claude Code 的終端機中得到回應。選擇「在終端機中回應」後，Codex 會在其終端機中詢問。",
         newSessionsOnly: "Claude Code 和 Codex 會在工作階段開始時讀取掛鈎，因此只有變更後開始的工作階段才會使用。",
         statusNotInstalledFormat: "未安裝到 %@",
         statusInstalledFormat: "已安裝到 %@",
@@ -633,5 +753,13 @@ extension ClaudeApprovalStrings {
         approveAcceptEditsHelp: "核准，並讓此工作階段無需詢問即可編輯檔案",
         keepPlanning: "繼續規劃",
         planFallbackTitle: "計劃",
-        codexUntested: "Codex 支援依據其文件實作，尚未在真實工作階段中驗證。")
+        codexUntested: "Codex 支援依據其文件實作，尚未在真實工作階段中驗證。",
+        statusOutdated: "由較早版本安裝。請更新，讓要求不受時間限制地等待。",
+        answerInTerminal: "在終端機中回應",
+        noticeTitleFormat: "%@ 需要你",
+        alwaysGrantsFormat: "「永遠允許」會加入 %@ · %@",
+        scopeLocalProject: "此項目，僅限你",
+        scopeSharedProject: "此項目，共用",
+        scopeAllProjects: "所有項目",
+        scopeSession: "此工作階段")
 }

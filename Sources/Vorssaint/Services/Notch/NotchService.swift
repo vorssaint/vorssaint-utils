@@ -273,9 +273,6 @@ final class NotchService: ObservableObject {
     /// the preferences: the open page's geometry is read on every layout pass.
     private var homeControls: [NotchControlItem] = []
     private var fileInteractionActive = false
-    private var showsApprovalRequest: Bool {
-        expanded && selected == .agents && ClaudeApprovalService.shared.pending != nil
-    }
     /// A screenshot preview stays when the pointer leaves or another app
     /// activates. It leaves on its own timer or on a click elsewhere.
     private var keepsWorkingSurface: Bool { keepsSurfaceOnClick || showsCapturePreview }
@@ -291,9 +288,6 @@ final class NotchService: ObservableObject {
             || (expanded && !showingSections && selected == .calendar && Permissions.shared.keepsCalendarPrompt)
             || (expanded && !showingSections && selected == .files && fileInteractionActive)
             || CameraPreviewService.shared.keepsNotchPermissionPrompt
-            // A Claude Code request waits for its own buttons, not a click away,
-            // even while another section is shown: the closed island has no room for it.
-            || (expanded && ClaudeApprovalService.shared.pending != nil)
             || (expanded && !showingSections && selected == .tools && (QuickLauncherService.shared.activeUtility != nil || QuickLauncherService.shared.isEditing))
     }
     private var showsCapturePreview: Bool {
@@ -1041,7 +1035,15 @@ final class NotchService: ObservableObject {
     /// The AI page is as tall as the cards it shows; nil while the logs are
     /// first read, when the page fills the island with its progress.
     private func agentsContentHeight(width: CGFloat) -> CGFloat? {
-        if let pending = ClaudeApprovalService.shared.pending { return NotchAgentSupport.approvalCardHeight(for: pending) }
+        // Waiting requests sit above the page's cards and add to its height.
+        let pending = ClaudeApprovalService.shared.pending
+        let waiting = NotchAgentSupport.approvalsHeight(pending)
+        guard let cards = agentCardsHeight(width: width) else { return pending.isEmpty ? nil : waiting }
+        guard !pending.isEmpty else { return cards }
+        return cards > 0 ? waiting + NotchAgentSupport.spacing + cards : waiting
+    }
+
+    private func agentCardsHeight(width: CGFloat) -> CGFloat? {
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
@@ -2277,7 +2279,7 @@ final class NotchService: ObservableObject {
     /// once nothing lies behind.
     private func stepBack() {
         // Escape is never a Deny.
-        guard captureControls == nil, !heldDrag, !showsApprovalRequest else { return }
+        guard captureControls == nil, !heldDrag else { return }
         if showingAppPanel || selectedMetric != nil {
             if detailHasPage { goBack() } else { collapse() }
         } else if let close = pageLayers[selected] {
@@ -5115,12 +5117,15 @@ final class NotchService: ObservableObject {
                     self.objectWillChange.send()
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
-            // The panel never activates, so the terminal keeps the keyboard.
-            ClaudeApprovalService.shared.$pending.map { $0?.id }.removeDuplicates()
+            // A new request announces itself and then waits on the AI page; the
+            // island never opens on its own, so the terminal keeps the keyboard.
+            ClaudeApprovalService.shared.$pending
+                .scan(([ClaudeApprovalRequest](), [ClaudeApprovalRequest]())) { ($0.1, $1) }
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] id in
+                .sink { [weak self] previous, current in
                     guard let self else { return }
-                    if id != nil { self.open(.agents, takeFocus: false) }
+                    let shown = Set(previous.map(\.id))
+                    if let request = current.last(where: { !shown.contains($0.id) }) { self.announceApproval(request) }
                     self.objectWillChange.send()
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
@@ -5273,6 +5278,14 @@ final class NotchService: ObservableObject {
             fullscreenHidden: hiddenInFullscreen,
             screen: panel?.screen ?? NSScreen.main
         )
+    }
+
+    private func announceApproval(_ request: ClaudeApprovalRequest) {
+        let text = FeatureStrings.claudeApprovals(L10n.shared.language)
+        show(NotchNotice(event: .agents,
+                         title: String(format: text.noticeTitleFormat, ClaudeApprovalSupport.productName(request.agent)),
+                         detail: [request.project, request.toolName].filter { !$0.isEmpty }.joined(separator: " · "),
+                         symbol: "checkmark.shield", agent: request.agent))
     }
 
     private func showAgentEvent(_ event: AgentUsageEvent) {

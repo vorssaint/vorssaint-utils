@@ -5,22 +5,22 @@ import Combine
 import Darwin
 import Foundation
 
-/// Listens for the `--claude-hook` and `--codex-hook` relays and holds at most one request. A new
-/// request releases the one before it, and so do the deadline, `stop()` and an
-/// answer given in the terminal. Releasing closes the connection without a
-/// reply, which Claude Code reads as "no decision", so its own prompt stays in
-/// charge. All socket and file work runs on one serial queue; `pending` is
-/// published on the main queue.
+/// Listens for the `--claude-hook` and `--codex-hook` relays and holds every
+/// request that waits, in the order they arrived, with no deadline. A request
+/// leaves the queue when it is answered here, answered in the terminal, handed
+/// back to the terminal, when its relay exits, or on `stop()`. Releasing closes
+/// the connection without a reply, which the agent reads as "no decision", so
+/// its own prompt stays in charge. All socket and file work runs on one serial
+/// queue; `pending` is published on the main queue.
 final class ClaudeApprovalService: ObservableObject {
     static let shared = ClaudeApprovalService(
         socketPath: PrivateFileStore.containerURL.flatMap(ClaudeApprovalSupport.socketPath(container:)))
 
-    @Published private(set) var pending: ClaudeApprovalRequest?
+    @Published private(set) var pending: [ClaudeApprovalRequest] = []
 
     let socketPath: String?
     let settingsURL: URL
     let codexSettingsURL: URL
-    var pendingSeconds = ClaudeApprovalSupport.pendingSeconds
     var transcriptInterval: TimeInterval = 0.5
 
     private static let payloadLimit = 4 << 20
@@ -30,7 +30,8 @@ final class ClaudeApprovalService: ObservableObject {
     private var listener: DispatchSourceRead?
     private var listenerFD: Int32 = -1
     private var connections: [Int32: Connection] = [:]
-    private var current: Connection?
+    /// Connections with a request on screen, oldest first.
+    private var held: [Connection] = []
     private var nextID = 0
 
     private final class Connection {
@@ -38,7 +39,6 @@ final class ClaudeApprovalService: ObservableObject {
         var source: DispatchSourceRead?
         var buffer = Data()
         var request: ClaudeApprovalRequest?
-        var deadline: DispatchSourceTimer?
         var transcript: DispatchSourceTimer?
         var transcriptOffset: UInt64 = 0
         var toolUseID: String?
@@ -76,7 +76,7 @@ final class ClaudeApprovalService: ObservableObject {
 
     func stop() {
         queue.sync {
-            release()
+            releaseAll()
             listener?.cancel()
             listener = nil
             if listenerFD >= 0, let socketPath { unlink(socketPath) }
@@ -88,12 +88,20 @@ final class ClaudeApprovalService: ObservableObject {
 
     func answer(_ decision: ClaudeApprovalDecision, to request: ClaudeApprovalRequest) {
         queue.async { [self] in
-            guard let connection = current, let held = connection.request, held.id == request.id,
-                  ClaudeApprovalSupport.accepts(decision, for: held)
+            guard let connection = held.first(where: { $0.request?.id == request.id }),
+                  let shown = connection.request, ClaudeApprovalSupport.accepts(decision, for: shown)
             else { return }
-            let reply = ClaudeApprovalSupport.reply(decision, for: held)
+            let reply = ClaudeApprovalSupport.reply(decision, for: shown)
             _ = reply.withUnsafeBytes { write(connection.fd, $0.baseAddress, $0.count) }
-            release()
+            release(connection)
+        }
+    }
+
+    /// Lets the agent ask in its own terminal: the relay exits with no decision.
+    /// Codex shows no prompt while its hook waits, so this is its way back.
+    func handBack(_ request: ClaudeApprovalRequest) {
+        queue.async { [self] in
+            if let connection = held.first(where: { $0.request?.id == request.id }) { release(connection) }
         }
     }
 
@@ -156,47 +164,42 @@ final class ClaudeApprovalService: ObservableObject {
         nextID += 1
         request.id = nextID
         connection.request = request
-        release()
-        current = connection
-        armDeadline(connection)
+        held.append(connection)
         watchTranscript(connection)
-        publish(request)
+        publish()
     }
 
     /// The client went away, or sent something that is not a request.
     private func drop(_ connection: Connection) {
-        if current === connection { return release() }
+        if held.contains(where: { $0 === connection }) { return release(connection) }
         close(connection)
     }
 
     private func close(_ connection: Connection) {
-        connection.deadline?.cancel()
         connection.transcript?.cancel()
         connection.source?.cancel()
         connections[connection.fd] = nil
     }
 
-    private func release() {
-        guard let connection = current else { return }
-        current = nil
+    private func release(_ connection: Connection) {
+        guard let index = held.firstIndex(where: { $0 === connection }) else { return }
+        held.remove(at: index)
         close(connection)
-        publish(nil)
+        publish()
     }
 
-    private func publish(_ request: ClaudeApprovalRequest?) {
+    private func releaseAll() {
+        guard !held.isEmpty else { return }
+        held.forEach(close)
+        held = []
+        publish()
+    }
+
+    private func publish() {
+        let requests = held.compactMap(\.request)
         DispatchQueue.main.async { [weak self] in
-            if self?.pending != request { self?.pending = request }
+            if self?.pending != requests { self?.pending = requests }
         }
-    }
-
-    private func armDeadline(_ connection: Connection) {
-        let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + pendingSeconds)
-        timer.setEventHandler { [weak self, weak connection] in
-            if let connection, self?.current === connection { self?.release() }
-        }
-        connection.deadline = timer
-        timer.resume()
     }
 
     // MARK: Transcript
@@ -227,14 +230,14 @@ final class ClaudeApprovalService: ObservableObject {
     }
 
     private func pollTranscript(_ connection: Connection, path: String) {
-        guard current === connection, let request = connection.request,
+        guard held.contains(where: { $0 === connection }), let request = connection.request,
               let handle = FileHandle(forReadingAtPath: path)
         else { return }
         defer { try? handle.close() }
         try? handle.seek(toOffset: connection.transcriptOffset)
         let lines = completeLines(handle.readDataToEndOfFile(), from: connection.transcriptOffset, connection: connection)
         if ClaudeApprovalSupport.scanTranscript(lines, for: request, toolUseID: &connection.toolUseID, counting: true) {
-            release()
+            release(connection)
         }
     }
 
