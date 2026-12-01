@@ -30,7 +30,13 @@ struct CameraPreviewView: View {
         .overlay(alignment: .bottom) { controls }
         .animation(.easeInOut(duration: 0.15), value: hovering)
         .clipShape(outline)
-        .overlay(outline.strokeBorder(Color.white.opacity(0.14), lineWidth: CameraPreviewLayout.borderWidth))
+        .overlay(
+            // Blue while the optional microphone ring hears sound, so camera
+            // and microphone are checked in one glance.
+            outline.strokeBorder(service.micPicksUpSound ? Color.blue : Color.white.opacity(0.14),
+                                 lineWidth: service.micPicksUpSound ? 3 : CameraPreviewLayout.borderWidth)
+                .animation(.easeOut(duration: 0.15), value: service.micPicksUpSound)
+        )
         // The surface is always black, so the controls (spinner, menu,
         // buttons) must draw for a dark background in either system look.
         .environment(\.colorScheme, .dark)
