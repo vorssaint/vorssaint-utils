@@ -177,6 +177,10 @@ struct NotchCardExpansionHost<Content: View>: View {
                             .onExitCommand(perform: close)
                             .id(selectedID)
                             .zIndex(1)
+                        } else if selectedID != nil {
+                            // The card left (a refresh shrank or removed it): drop
+                            // the expansion so the page is usable again.
+                            Color.clear.onAppear(perform: close)
                         }
                     }
                     .frame(width: size.width, height: size.height)
