@@ -1687,7 +1687,7 @@ def main():
                     .replace("@State private var hovered: Date?", "@State var hovered: Date? = nil")
                     for name in ["NotchAgentLimitReading", "NotchAgentTrendCard", "NotchAgentActivityCard",
                                  "NotchAgentShareCard"])
-          + declaration(agent_view, "private struct NotchAgentInlineLabel:")
+          + declaration(agent_view, "struct NotchAgentInlineLabel:")
           + "}\n")
     recorder = "Sources/Vorssaint/Services/Recorder/RecorderEditorController.swift"
     write("RecorderZoomAiming.swift", "import Foundation\nimport Combine\n"
