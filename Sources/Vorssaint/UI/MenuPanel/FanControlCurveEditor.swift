@@ -50,8 +50,8 @@ struct FanControlCurveEditor: View {
 
                 Spacer(minLength: 4)
 
-                if let temperature = temperature(for: curve.wrappedValue.sensor) {
-                    Text(formattedTemperature(temperature))
+                if let reading = readingText(for: curve.wrappedValue) {
+                    Text(reading)
                         .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -71,7 +71,9 @@ struct FanControlCurveEditor: View {
             }
 
             FanControlCurveGraph(points: curve.points,
+                                 operatingPoint: operatingPoint(for: curve.wrappedValue),
                                  accessibilityLabel: strings.curveGraph,
+                                 accessibilityValue: readingText(for: curve.wrappedValue),
                                  disabled: disabled)
                 .frame(height: 92)
 
@@ -216,6 +218,29 @@ struct FanControlCurveEditor: View {
         snapshot.temperatures?.first { $0.source == source }?.celsius
     }
 
+    private func operatingPoint(for curve: FanControlCurve) -> (temperature: Double, level: Double)? {
+        guard let temperature = temperature(for: curve.sensor) else { return nil }
+        return FanControlPolicy.curveOperatingPoint(points: curve.points, temperature: temperature)
+    }
+
+    /// The sensor reading and the speed this curve asks for at it. A sleeping
+    /// GPU has no reading; its curve then asks for its first point.
+    private func readingText(for curve: FanControlCurve) -> String? {
+        guard let first = curve.points.first else { return nil }
+        if let temperature = temperature(for: curve.sensor) {
+            guard FanControlPolicy.validTemperature(temperature) else {
+                return formattedTemperature(temperature)
+            }
+            let level = FanControlPolicy.interpolatedCoolingLevel(points: curve.points,
+                                                                  temperature: temperature)
+            return "\(formattedTemperature(temperature)) · \(level)%"
+        }
+        if curve.sensor == .hottestGPU, snapshot.gpuPoweredDown == true {
+            return "\(strings.gpuIdle) · \(first.coolingLevel)%"
+        }
+        return nil
+    }
+
     private func formattedTemperature(_ celsius: Double) -> String {
         MetricFormat.temperature(celsius, unit: temperatureUnit)
     }
@@ -233,9 +258,12 @@ struct FanControlCurveEditor: View {
 
 private struct FanControlCurveGraph: View {
     @Binding var points: [FanControlCurvePoint]
+    let operatingPoint: (temperature: Double, level: Double)?
     let accessibilityLabel: String
+    let accessibilityValue: String?
     let disabled: Bool
     @State private var draggedPoint: Int?
+    @State private var pressLeavesCurve = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -254,13 +282,19 @@ private struct FanControlCurveGraph: View {
                 }
 
                 Path { path in
-                    for (index, point) in points.enumerated() {
-                        let position = position(for: point, in: geometry.size)
+                    for (index, point) in FanControlCurveGeometry.drawnCurve(points: points).enumerated() {
+                        let position = position(temperature: point.temperature, level: point.level,
+                                                in: geometry.size)
                         index == 0 ? path.move(to: position) : path.addLine(to: position)
                     }
                 }
                 .stroke(Color.cyan,
                         style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+
+                // The live reading, drawn under the editable points.
+                if let marker = markerPosition(in: geometry.size) {
+                    FanControlCurveMarker(position: marker, height: geometry.size.height)
+                }
 
                 ForEach(points.indices, id: \.self) { index in
                     Circle()
@@ -274,40 +308,46 @@ private struct FanControlCurveGraph: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { value in
-                    if draggedPoint == nil {
-                        draggedPoint = nearestPoint(to: value.location, in: geometry.size)
+                    if draggedPoint == nil, !pressLeavesCurve {
+                        draggedPoint = FanControlCurveGeometry.pointToDrag(
+                            at: value.startLocation,
+                            handles: points.map { position(for: $0, in: geometry.size) },
+                            marker: markerPosition(in: geometry.size)
+                        )
+                        pressLeavesCurve = draggedPoint == nil
                     }
                     guard let draggedPoint else { return }
                     movePoint(at: draggedPoint, to: value.location, in: geometry.size)
                 }
-                .onEnded { _ in draggedPoint = nil })
+                .onEnded { _ in
+                    draggedPoint = nil
+                    pressLeavesCurve = false
+                })
             .allowsHitTesting(!disabled)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(accessibilityValue ?? "")
     }
 
     private func position(for point: FanControlCurvePoint, in size: CGSize) -> CGPoint {
+        position(temperature: Double(point.temperature),
+                 level: Double(point.coolingLevel),
+                 in: size)
+    }
+
+    private func position(temperature: Double, level: Double, in size: CGSize) -> CGPoint {
         let width = max(1, size.width - 12)
         let height = max(1, size.height - 12)
-        let x = Double(point.temperature - FanControlPolicy.minimumCurveTemperature)
+        let x = (temperature - Double(FanControlPolicy.minimumCurveTemperature))
             / Double(FanControlPolicy.maximumCurveTemperature
                      - FanControlPolicy.minimumCurveTemperature)
-        let y = 1 - Double(point.coolingLevel) / Double(FanControlPolicy.maximumCoolingLevel)
+        let y = 1 - level / Double(FanControlPolicy.maximumCoolingLevel)
         return CGPoint(x: 6 + CGFloat(x) * width, y: 6 + CGFloat(y) * height)
     }
 
-    private func nearestPoint(to location: CGPoint, in size: CGSize) -> Int? {
-        points.indices.min { left, right in
-            squaredDistance(position(for: points[left], in: size), location)
-                < squaredDistance(position(for: points[right], in: size), location)
-        }
-    }
-
-    private func squaredDistance(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
-        let x = lhs.x - rhs.x
-        let y = lhs.y - rhs.y
-        return x * x + y * y
+    private func markerPosition(in size: CGSize) -> CGPoint? {
+        operatingPoint.map { position(temperature: $0.temperature, level: $0.level, in: size) }
     }
 
     private func movePoint(at index: Int, to location: CGPoint, in size: CGSize) {
@@ -337,5 +377,62 @@ private struct FanControlCurveGraph: View {
         level = min(FanControlPolicy.maximumCoolingLevel,
                     max(FanControlPolicy.minimumCoolingLevel, level))
         points[index] = FanControlCurvePoint(temperature: temperature, coolingLevel: level)
+    }
+}
+
+/// The current reading on a curve: a dashed line at its temperature and a dot
+/// where the curve crosses it.
+private struct FanControlCurveMarker: View {
+    let position: CGPoint
+    let height: CGFloat
+
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: position.x, y: 6))
+            path.addLine(to: CGPoint(x: position.x, y: height - 6))
+        }
+        .stroke(Color.orange.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+
+        Circle()
+            .fill(Color.orange)
+            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
+            .frame(width: 7, height: 7)
+            .position(position)
+    }
+}
+
+/// The curve graph's geometry, kept apart from the view so it can be checked.
+enum FanControlCurveGeometry {
+    /// How close a press must land to grab a handle or the live marker.
+    static let hitRadius: CGFloat = 9
+
+    /// The drawn line: the editable points, with the first and last levels
+    /// carried flat to the axis edges, which is what the curve asks for there.
+    static func drawnCurve(points: [FanControlCurvePoint]) -> [(temperature: Double, level: Double)] {
+        guard let first = points.first, let last = points.last else { return [] }
+        var curve = points.map { (temperature: Double($0.temperature), level: Double($0.coolingLevel)) }
+        if first.temperature > FanControlPolicy.minimumCurveTemperature {
+            curve.insert((Double(FanControlPolicy.minimumCurveTemperature), Double(first.coolingLevel)), at: 0)
+        }
+        if last.temperature < FanControlPolicy.maximumCurveTemperature {
+            curve.append((Double(FanControlPolicy.maximumCurveTemperature), Double(last.coolingLevel)))
+        }
+        return curve
+    }
+
+    /// The handle a press moves. A press on a handle takes it. A press on the
+    /// live marker away from every handle leaves the curve alone. Any other
+    /// press keeps the graph's behavior of bringing the nearest handle to it.
+    static func pointToDrag(at location: CGPoint, handles: [CGPoint], marker: CGPoint?) -> Int? {
+        guard let nearest = handles.indices.min(by: {
+            distance(handles[$0], location) < distance(handles[$1], location)
+        }) else { return nil }
+        if distance(handles[nearest], location) <= hitRadius { return nearest }
+        if let marker, distance(marker, location) <= hitRadius { return nil }
+        return nearest
+    }
+
+    private static func distance(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {
+        hypot(lhs.x - rhs.x, lhs.y - rhs.y)
     }
 }

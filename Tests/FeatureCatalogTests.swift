@@ -1059,6 +1059,42 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
                                                              temperature: 80) == 100,
                "the default curve starts at 50 degrees, reaches maximum at 70 and rounds safely up")
+        func operatingPoint(_ temperature: Double) -> (temperature: Double, level: Double)? {
+            FanControlPolicy.curveOperatingPoint(points: defaultCurve.points, temperature: temperature)
+        }
+        func marks(_ temperature: Double, at expected: (Double, Double)) -> Bool {
+            guard let point = operatingPoint(temperature) else { return false }
+            return abs(point.temperature - expected.0) < 1e-9 && abs(point.level - expected.1) < 1e-9
+        }
+        suite.expect(marks(60, at: (60, 50))
+                && marks(61.5, at: (61.5, 57.5))
+                && FanControlPolicy.interpolatedCoolingLevel(points: defaultCurve.points,
+                                                             temperature: 61.5) == 60
+                && marks(40, at: (40, 0))
+                && marks(80, at: (80, 100)),
+               "the curve editor marks a reading on the drawn line, between the stepped levels the curve asks for")
+        suite.expect(marks(12, at: (20, 0))
+                && marks(118, at: (110, 100))
+                && operatingPoint(0) == nil
+                && operatingPoint(.nan) == nil
+                && operatingPoint(130) == nil
+                && FanControlPolicy.curveOperatingPoint(points: [], temperature: 60) == nil,
+               "the curve editor keeps the reading marker on the graph and drops readings no curve would use")
+        let drawn = FanControlCurveGeometry.drawnCurve(points: defaultCurve.points)
+        let edgeToEdge = [FanControlCurvePoint(temperature: 20, coolingLevel: 10),
+                          FanControlCurvePoint(temperature: 110, coolingLevel: 90)]
+        suite.expect(drawn.map(\.temperature) == [20, 50, 70, 110] && drawn.map(\.level) == [0, 0, 100, 100]
+                && FanControlCurveGeometry.drawnCurve(points: edgeToEdge).map(\.temperature) == [20, 110]
+                && FanControlCurveGeometry.drawnCurve(points: []).isEmpty,
+               "the curve graph carries the first and last levels flat to the axis edges, where a 40 degree reading sits")
+        let handles = [CGPoint(x: 10, y: 80), CGPoint(x: 100, y: 10)]
+        let marker = CGPoint(x: 55, y: 45)
+        suite.expect(FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 56, y: 46), handles: handles, marker: marker) == nil
+                && FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 99, y: 12), handles: handles, marker: CGPoint(x: 98, y: 12)) == 1
+                && FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 30, y: 70), handles: handles, marker: marker) == 0
+                && FanControlCurveGeometry.pointToDrag(at: CGPoint(x: 56, y: 46), handles: handles, marker: nil) == 1
+                && FanControlCurveGeometry.pointToDrag(at: .zero, handles: [], marker: marker) == nil,
+               "a press on the live marker leaves the curve alone unless it also lands on a handle; other presses still bring the nearest handle")
         let coolingTemperature = [
             FanControlTemperatureReading(source: .hottestSoC, celsius: 59),
         ]
