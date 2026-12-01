@@ -679,7 +679,8 @@ struct MixerOptionsControls: View {
         var seen = Set<String>()
         var choices = mixer.hiddenApps.map { hidden -> MixerListChoice in
             seen.insert(hidden.id)
-            return MixerListChoice(id: hidden.id, name: hidden.name, isListed: false, canToggle: true)
+            return MixerListChoice(id: hidden.id, name: hidden.displayName(otherAudioName: l10n.s.mixerOtherAudioName),
+                                   isListed: false, canToggle: true)
         }
         for app in mixer.apps {
             let id = app.persistenceID ?? app.id
