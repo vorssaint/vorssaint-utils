@@ -16,6 +16,7 @@ enum DiskAnalyzerTests {
         scanMarksInaccessibleDirectories(suite)
         identityRejectsReplacedPath(suite)
         identityRejectsReplacedParent(suite)
+        identityRejectsMissingParent(suite)
         assigningSizeSkipsExcludedFolder(suite)
         startupVolumeGroupIncludesRoot(suite)
         catalogWiring(suite)
@@ -344,6 +345,33 @@ enum DiskAnalyzerTests {
                      "hard link keeps the same file inode after parent replacement")
         suite.expect(!DiskAnalyzerSupport.matchesScannedIdentity(node),
                      "replaced parent directory fails identity check")
+    }
+
+    private static func identityRejectsMissingParent(_ suite: TestSuite) {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-disk-analyzer-missing-parent-\(UUID().uuidString)",
+                                    isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let file = root.appendingPathComponent("child.txt")
+        try? Data("child".utf8).write(to: file)
+        guard let identity = DiskAnalyzerSupport.fileIdentity(of: file) else {
+            suite.expect(false, "file identity is readable")
+            return
+        }
+        let child = DiskAnalyzerSupport.Node(
+            path: file.path, name: "child.txt", size: 5, isDirectory: false,
+            fileIdentity: identity, parentIdentity: nil, children: [])
+        suite.expect(!DiskAnalyzerSupport.matchesScannedIdentity(child),
+                     "a child without a scanned parent identity asks for a rescan")
+        if let rootIdentity = DiskAnalyzerSupport.fileIdentity(
+            of: URL(fileURLWithPath: "/", isDirectory: true)) {
+            let filesystemRoot = DiskAnalyzerSupport.Node(
+                path: "/", name: "/", size: 0, isDirectory: true,
+                fileIdentity: rootIdentity, parentIdentity: nil, children: [])
+            suite.expect(DiskAnalyzerSupport.matchesScannedIdentity(filesystemRoot),
+                         "the filesystem root has no parent identity to require")
+        }
     }
 
     private static func assigningSizeSkipsExcludedFolder(_ suite: TestSuite) {

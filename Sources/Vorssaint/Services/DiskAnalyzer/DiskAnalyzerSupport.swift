@@ -213,11 +213,13 @@ enum DiskAnalyzerSupport {
     static func matchesScannedIdentity(_ node: Node) -> Bool {
         guard let expected = node.fileIdentity else { return false }
         guard let current = fileIdentity(of: node.url), current == expected else { return false }
-        let parent = node.url.deletingLastPathComponent()
+        let parent = node.url.deletingLastPathComponent().standardizedFileURL
+        let standardized = node.url.standardizedFileURL
+        // Only the filesystem root has no containing directory to record. An
+        // ordinary child with a missing parent identity must not trash on
+        // “parent exists” alone — that would accept a replacement folder.
         guard let expectedParent = node.parentIdentity else {
-            // Scan root has no parent to revalidate.
-            return FileManager.default.fileExists(atPath: parent.path)
-                || parent.standardizedFileURL == node.url.standardizedFileURL
+            return parent.path == standardized.path
         }
         guard let currentParent = fileIdentity(of: parent),
               currentParent == expectedParent else { return false }
