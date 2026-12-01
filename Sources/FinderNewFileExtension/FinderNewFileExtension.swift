@@ -27,12 +27,11 @@ final class FinderNewFileExtension: FIFinderSync {
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let controller = FIFinderSyncController.default()
-        guard let directory = destination(for: menuKind, controller: controller),
+        guard let snapshot = FinderNewFileExchange.snapshot(),
+              let directory = Self.destination(for: menuKind, snapshot: snapshot,
+                                               target: controller.targetedURL,
+                                               selection: controller.selectedItemURLs),
               FinderNewFileRequest.isLocalDirectoryURL(directory) else { return nil }
-
-        // Never expose a default/stale menu when settings could not be read.
-        guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled else { return nil }
-        guard !snapshot.entries.isEmpty else { return nil }
         let strings = FinderNewFileStrings.localized(snapshot.language)
         if actions.count > 256 { actions.removeAll() }
         let menu = NSMenu()
@@ -54,12 +53,15 @@ final class FinderNewFileExtension: FIFinderSync {
         return menu
     }
 
-    private func destination(for kind: FIMenuKind, controller: FIFinderSyncController) -> URL? {
+    static func destination(for kind: FIMenuKind, snapshot: FinderNewFileSnapshot,
+                            target: () -> URL?, selection: () -> [URL]?) -> URL? {
+        // An installed extension still gets menu requests when the feature is off.
+        guard snapshot.enabled, !snapshot.entries.isEmpty else { return nil }
         switch kind {
-        case .contextualMenuForContainer:
-            return controller.targetedURL()
-        case .contextualMenuForItems, .contextualMenuForSidebar:
-            guard let items = controller.selectedItemURLs(), items.count == 1,
+        case .contextualMenuForContainer, .contextualMenuForSidebar:
+            return target()
+        case .contextualMenuForItems:
+            guard let items = selection(), items.count == 1,
                   let item = items.first else { return nil }
             let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
             if values?.isDirectory == true && values?.isPackage != true { return item }

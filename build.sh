@@ -387,6 +387,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FinderRenameStrings.swift
         Sources/Vorssaint/Core/FinderNewFileStrings.swift
         Sources/Vorssaint/Core/FinderNewFileSupport.swift
+        Sources/FinderNewFileExtension/FinderNewFileExtension.swift
         Sources/Vorssaint/Services/Finder/FinderNewFileCreator.swift
         Sources/Vorssaint/Core/CommandBarStrings.swift
         Sources/Vorssaint/Core/FeedbackStrings.swift

@@ -4,11 +4,14 @@
 import AppKit
 import CoreFoundation
 import Foundation
+import FinderSync
 
 enum FinderNewFileTests {
     static func run(_ suite: TestSuite) {
         checkIO(suite)
-        checkMainRunLoopWakeup(suite)
+        checkIsolatedMainRunLoop(suite)
+        checkQueuedCreation(suite)
+        checkMenuDestination(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
@@ -27,6 +30,26 @@ enum FinderNewFileTests {
                      && !ignored("unexpected response")
                      && !ignored("-    com.vorssaint.utils.finder-new-file(1.0)\n (1 plug-in)"),
                      "only a successful empty or exact-identifier query confirms no active extension")
+
+        var commands: [[String]] = []
+        func reset(_ replies: [(Int32, String)]) -> Bool {
+            commands.removeAll()
+            return FinderNewFileExtensionElection.ensureIgnored(identifier: extensionID) { arguments in
+                let index = commands.count
+                commands.append(arguments)
+                return index < replies.count ? replies[index] : (1, "")
+            }
+        }
+        let query = ["-m", "-Av", "-i", extensionID]
+        let change = ["-e", "ignore", "-i", extensionID]
+        suite.expect(reset([(0, "  (no matches)\n")]) && commands == [query],
+                     "an absent extension needs no change request")
+        suite.expect(!reset([(1, "(no matches)")]) && commands == [query],
+                     "a failed query never establishes absence")
+        let enabled = "+    " + extensionID + "(1.0)"
+        suite.expect(reset([(0, enabled), (0, ""), (0, "(no matches)")])
+                     && commands == [query, change, query], "disablement is read back for the exact identifier")
+        suite.expect(!reset([(0, enabled), (0, ""), (0, enabled)]), "a still-enabled extension prevents removal")
 
         suite.expect(FinderNewFileKind.selection(nil) == FinderNewFileKind.defaultKinds,
                      "new file defaults include Office formats")
@@ -230,9 +253,84 @@ enum FinderNewFileTests {
         }
     }
 
+    private static func checkMenuDestination(_ suite: TestSuite) {
+        let target = URL(fileURLWithPath: "/sidebar-folder", isDirectory: true)
+        let selected = URL(fileURLWithPath: "/different/selected-file.txt", isDirectory: false)
+        let entry = FinderNewFileMenuItem(id: UUID(), title: "Text", symbol: "doc")
+        var snapshot = FinderNewFileSnapshot(enabled: false, language: "en", entries: [entry])
+        var lookups = 0
+        func destination(_ kind: FIMenuKind) -> URL? {
+            FinderNewFileExtension.destination(for: kind, snapshot: snapshot, target: {
+                lookups += 1
+                return target
+            }, selection: {
+                lookups += 1
+                return [selected]
+            })
+        }
+        suite.expect(destination(.contextualMenuForItems) == nil && lookups == 0,
+                     "a disabled menu never reads Finder's selection or file metadata")
+        snapshot = FinderNewFileSnapshot(enabled: true, language: "en", entries: [])
+        suite.expect(destination(.contextualMenuForSidebar) == nil && lookups == 0,
+                     "a menu with no entries skips destination lookup")
+        snapshot = FinderNewFileSnapshot(enabled: true, language: "en", entries: [entry])
+        suite.expect(destination(.contextualMenuForSidebar) == target && lookups == 1,
+                     "a sidebar click targets its folder even when the window selects another item")
+        suite.expect(destination(.contextualMenuForContainer) == target
+                     && destination(.contextualMenuForItems) == selected.deletingLastPathComponent(),
+                     "window backgrounds and selected files keep their own destinations")
+    }
+
+    private static func checkQueuedCreation(_ suite: TestSuite) {
+        let io = FinderNewFileIO()
+        let ticket = io.ticket!
+        let directory = FileManager.default.temporaryDirectory
+        let admission = Date(timeIntervalSinceNow: -2 * FinderNewFileRequest.maximumAge)
+        let first = FinderNewFileRequest(kind: .text, directory: directory, createdAt: admission)
+        let second = FinderNewFileRequest(kind: .markdown, directory: directory, createdAt: admission)
+        var guardAgainstReplay = FinderNewFileReplayGuard()
+        suite.expect(guardAgainstReplay.accept(first, now: admission)
+                     && guardAgainstReplay.accept(second, now: admission) && !second.isValid(),
+                     "both requests were fresh at admission, and the second is now older than the replay window")
+
+        let releaseFirst = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        io.enqueue { _ = releaseFirst.wait(timeout: .now() + 5) }
+        io.enqueueCreation(in: second.directory, ticket: ticket, isConfigured: { true }) { destination in
+            suite.expect(destination == directory && !Thread.isMainThread,
+                         "an admitted request keeps its destination after waiting for an earlier write")
+            finished.signal()
+        }
+        io.enqueueCreation(in: second.directory, ticket: ticket, isConfigured: { false }) { _ in
+            suite.expect(false, "an action disabled while queued must not run")
+        }
+        releaseFirst.signal()
+        let deadline = ProcessInfo.processInfo.systemUptime + 5
+        while !io.isIdle && ProcessInfo.processInfo.systemUptime < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        }
+        suite.expect(io.isIdle && finished.wait(timeout: .now()) == .success,
+                     "the queue completes the accepted action and discards the disabled one")
+    }
+
+    // Other suites can install main-loop sources and timers. Exercise the
+    // production main loop in a fresh test process so they cannot wake or stop it.
+    private static func checkIsolatedMainRunLoop(_ suite: TestSuite) {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        child.arguments = ["--finder-run-loop-test"]
+        do {
+            try child.run()
+            child.waitUntilExit()
+            suite.expect(child.terminationStatus == 0, "Finder callbacks wake an isolated default and modal main loop")
+        } catch {
+            suite.expect(false, "could not start the Finder run-loop test: \(error)")
+        }
+    }
+
     /// Run a genuinely sleeping CFRunLoop with an inert source so the test
     /// cannot pass because a polling loop or unrelated timer wakes it.
-    private static func checkMainRunLoopWakeup(_ suite: TestSuite) {
+    static func checkMainRunLoopWakeup(_ suite: TestSuite) {
         guard Thread.isMainThread else {
             suite.expect(false, "Finder run-loop wake-up checks execute on the main thread")
             return
@@ -264,7 +362,12 @@ enum FinderNewFileTests {
 
             CFRunLoopAddSource(mainRunLoop, source, mode)
             let delivered = DispatchSemaphore(value: 0)
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.15) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let deadline = ProcessInfo.processInfo.systemUptime + 4
+                while !CFRunLoopIsWaiting(CFRunLoopGetMain()) {
+                    guard ProcessInfo.processInfo.systemUptime < deadline else { return }
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
                 FinderNewFileIO.onMain {
                     delivered.signal()
                     CFRunLoopStop(CFRunLoopGetMain())
@@ -273,7 +376,7 @@ enum FinderNewFileTests {
 
             // This single blocking run has no polling and no timer. It must
             // wake solely because onMain explicitly wakes the main run loop.
-            let result = CFRunLoopRunInMode(mode, 2.0, false)
+            let result = CFRunLoopRunInMode(mode, 5.0, false)
             let callbackDelivered = delivered.wait(timeout: .now()) == .success
             if !callbackDelivered {
                 // Drain the queued block after recording the failure so it

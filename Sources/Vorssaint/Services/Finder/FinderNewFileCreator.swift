@@ -201,6 +201,16 @@ final class FinderNewFileIO {
         }
     }
 
+    /// Freshness is checked at admission. A slow preceding write must not
+    /// expire an accepted action, but a teardown or settings change can cancel it.
+    func enqueueCreation(in directory: URL, ticket: UUID, isConfigured: @escaping () -> Bool,
+                         create: @escaping (URL) -> Void) {
+        enqueue {
+            guard self.checkOnMain({ self.isCurrent(ticket) && isConfigured() }) else { return }
+            create(directory)
+        }
+    }
+
     /// Include the main-thread completion in the operation's lifetime.
     /// An imported template must be committed (or cleaned up) before quit.
     func enqueue<T>(_ work: @escaping () -> T, completion: @escaping (T) -> Void) {

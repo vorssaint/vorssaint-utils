@@ -104,17 +104,15 @@ enum FinderNewFileService {
         #endif
         // Use the exact identifier and verify the system election, rather
         // than relying on a potentially stale FinderSync enablement query.
-        NSLog("Vorssaint Finder extension reset: requesting ignore election for %@", id)
-        let result = Shell.run("/usr/bin/pluginkit", ["-e", "ignore", "-i", id])
-        let state = Shell.run("/usr/bin/pluginkit", ["-m", "-Av", "-i", id])
-        guard result.status == 0, state.status == 0,
-              FinderNewFileExtensionElection.isIgnored(state.output, identifier: id) else {
-            NSLog("Vorssaint Finder extension reset could not be confirmed (change=%d, query=%d): %@ %@",
-                  result.status, state.status, result.output, state.output)
-            return false
+        let ignored = FinderNewFileExtensionElection.ensureIgnored(identifier: id) { arguments in
+            let result = Shell.run("/usr/bin/pluginkit", arguments)
+            if result.status != 0 {
+                NSLog("Vorssaint Finder extension reset failed (%d): %@", result.status, result.output)
+            }
+            return result
         }
-        NSLog("Vorssaint Finder extension reset: ignore election confirmed for %@", id)
-        return true
+        NSLog("Vorssaint Finder extension reset for %@: %@", id, ignored ? "confirmed" : "unconfirmed")
+        return ignored
     }
 
     private static func publish(enabled: Bool) {
@@ -155,14 +153,11 @@ enum FinderNewFileService {
         // The immutable request and item travel together. Before starting
         // I/O, recheck the main-thread configuration: a waiting request must
         // not run after disablement, editing or a permission reset.
-        io.enqueue {
-            let allowed = io.checkOnMain {
-                io.isCurrent(ticket) && request.isValid() && enabled && extensionEnabled
-                    && items.contains(item)
-            }
-            guard allowed else { return }
+        io.enqueueCreation(in: request.directory, ticket: ticket, isConfigured: {
+            enabled && extensionEnabled && items.contains(item)
+        }) { directory in
             do {
-                _ = try FinderNewFileCreator.create(item, in: request.directory,
+                _ = try FinderNewFileCreator.create(item, in: directory,
                     templateDirectory: FinderNewFileTemplateStore.directory,
                     bundledTemplates: Bundle.main.resourceURL?.appendingPathComponent("FinderNewFileTemplates", isDirectory: true))
             } catch {
@@ -170,7 +165,7 @@ enum FinderNewFileService {
                 NSLog("Vorssaint Finder New File: creation failed: %@", error.localizedDescription)
                 FinderNewFileIO.onMain {
                     guard !quitting, io.isCurrent(ticket), enabled else { return }
-                    showCreationError(error, directory: request.directory)
+                    showCreationError(error, directory: directory)
                 }
             }
         }

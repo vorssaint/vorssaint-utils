@@ -282,6 +282,17 @@ struct FinderNewFileRequest: Codable, Equatable {
 /// extension but never grants the authority to write a file.
 /// Interpret the documented PlugInKit election markers for our exact identifier.
 enum FinderNewFileExtensionElection {
+    static func ensureIgnored(identifier: String,
+                              run: ([String]) -> (status: Int32, output: String)) -> Bool {
+        let query = ["-m", "-Av", "-i", identifier]
+        let initial = run(query)
+        guard initial.status == 0 else { return false }
+        if isIgnored(initial.output, identifier: identifier) { return true }
+        guard run(["-e", "ignore", "-i", identifier]).status == 0 else { return false }
+        let verified = run(query)
+        return verified.status == 0 && isIgnored(verified.output, identifier: identifier)
+    }
+
     static func isIgnored(_ output: String, identifier: String) -> Bool {
         let lines = output.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -291,7 +302,7 @@ enum FinderNewFileExtensionElection {
         }
         if matches.isEmpty {
             // A successful query with no registered copies needs no reset.
-            return lines.allSatisfy { $0.isEmpty || $0 == "(0 plug-ins)" }
+            return lines.allSatisfy { $0.isEmpty || $0 == "(0 plug-ins)" || $0 == "(no matches)" }
         }
         // Superseded copies aren't active; the selected copy must be ignored.
         return matches.contains { $0.hasPrefix("-") }

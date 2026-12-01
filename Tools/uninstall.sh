@@ -130,7 +130,7 @@ finder_extension_is_ignored() {
                 if (marker == "-") ignored++
                 else if (marker != "=") unsafe++
             }
-            if (line != "" && line != "(0 plug-ins)") nonempty++
+            if (line != "" && line != "(0 plug-ins)" && line != "(no matches)") nonempty++
         }
         END {
             if (matched) exit !(ignored && !unsafe)

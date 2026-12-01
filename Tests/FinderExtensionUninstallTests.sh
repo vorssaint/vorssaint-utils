@@ -55,6 +55,8 @@ disabled="-    $id(1.0)"
 superseded="=    $id(0.9)"
 wrong="-    $BUNDLE.dev.finder-new-file(1.0)"
 expect 'absent' 1 ' (0 plug-ins)' '' 0 0 0 0
+expect 'no matches' 1 '  (no matches)' '' 0 1 0 0
+expect 'failed query reporting no matches' 0 '  (no matches)' '' 1 0 0 0
 expect 'empty successful query' 1 '' '' 0 0 0 0
 expect 'already disabled' 1 "$disabled" '' 0 0 0 0
 expect 'disabled with superseded copy' 1 "$disabled"$'\n'"$superseded" '' 0 0 0 0
