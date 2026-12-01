@@ -3,6 +3,7 @@
 
 import AppKit
 import Combine
+import UniformTypeIdentifiers
 
 /// Explicit, text-only capture. No timer or pasteboard reads exist until start.
 final class ScratchpadClipboardCollector {
@@ -70,9 +71,7 @@ final class ScratchpadClipboardCollector {
             let types = (board.types ?? []).map(\.rawValue)
             let blocked = ClipboardHistorySensitiveText.isConcealed(types)
                 || ClipboardHistorySensitiveText.isTransient(types)
-                || types.contains(NSPasteboard.PasteboardType.fileURL.rawValue)
-                || types.contains(NSPasteboard.PasteboardType.png.rawValue)
-                || types.contains(NSPasteboard.PasteboardType.tiff.rawValue)
+                || Self.carriesImageOrFile(types)
             let text = blocked ? nil : board.string(forType: .string)
             let source = board.string(forType: .source)
             let remote = types.contains(NSPasteboard.PasteboardType.remoteClipboard.rawValue)
@@ -105,6 +104,16 @@ final class ScratchpadClipboardCollector {
                 self.lastChangeCount = result.count
             }
         }, didFinish: { [weak self] _ in self?.capture.finish() })
+    }
+
+    /// Text on an image or file copy is only its caption or filename, so any
+    /// image type, file URL, promised file or legacy filename list wins over it.
+    static func carriesImageOrFile(_ types: [String]) -> Bool {
+        types.contains { raw in
+            if raw == "NSFilenamesPboardType" || raw.hasPrefix("com.apple.pasteboard.promised-file") { return true }
+            guard let type = UTType(raw) else { return false }
+            return type.conforms(to: .image) || type.conforms(to: .fileURL)
+        }
     }
 
     private struct Snapshot {
