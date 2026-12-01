@@ -20,8 +20,9 @@ enum CommandBarCalculator {
         /// A round-trippable form to put back in the field: the number for a
         /// plain result, "value symbol" for a unit result, nil for a split.
         let reusableExpression: String?
-        /// A plain result without grouped thousands, for pasting into code,
-        /// terminals and strict number fields (issue #4558); nil otherwise.
+        /// The number shown without grouped thousands or a unit, for pasting
+        /// into code, terminals and strict number fields (issue #4558); nil
+        /// for a split, which has no single number.
         var plain: String? = nil
     }
 
@@ -69,7 +70,8 @@ enum CommandBarCalculator {
                               closingBrackets: parsed.closingBrackets,
                               reusableExpression: reusable(display, unit: unit, si: value.si,
                                                            decimalSeparator: decimalSeparator,
-                                                           groupingSeparator: groupingSeparator))
+                                                           groupingSeparator: groupingSeparator),
+                              plain: plainUnitNumber(display, unit: unit, locale: locale))
             }
             let display = significantRounded(value.si)
             guard display.isFinite, let formatted = format(display, locale: locale) else { return nil }
@@ -187,10 +189,45 @@ enum CommandBarCalculator {
                                  unit: CommandBarUnitCatalog.Unit,
                                  locale: Locale,
                                  maximumFractionDigits: Int?) -> String {
+        let number = unitNumberFormatter(for: value, unit: unit, locale: locale,
+                                         maximumFractionDigits: maximumFractionDigits)
+
+        guard let foundation = unit.foundation else {
+            let text = number.string(from: NSNumber(value: value == 0 ? 0 : value)) ?? String(value)
+            return "\(text) \(unit.symbol)"
+        }
+        let formatter = MeasurementFormatter()
+        formatter.locale = locale
+        // The unit asked for is the unit shown; nobody types "to mb" hoping for
+        // gigabytes.
+        formatter.unitOptions = .providedUnit
+        formatter.unitStyle = .medium
+        // Foundation here words the number from the system locale it carries
+        // itself, so the prepared formatter is handed over whole.
+        formatter.numberFormatter = number
+        return formatter.string(from: Measurement(value: value == 0 ? 0 : value, unit: foundation))
+    }
+
+    /// The number of a unit answer with the precision the answer shows, but
+    /// without grouping or the unit. Feet shown as feet and inches copy as
+    /// decimal feet, the one number that stands for the pair.
+    private static func plainUnitNumber(_ value: Double,
+                                        unit: CommandBarUnitCatalog.Unit,
+                                        locale: Locale) -> String? {
+        let number = unitNumberFormatter(for: value, unit: unit, locale: locale,
+                                         maximumFractionDigits: nil, grouped: false)
+        return number.string(from: NSNumber(value: value == 0 ? 0 : value))
+    }
+
+    private static func unitNumberFormatter(for value: Double,
+                                            unit: CommandBarUnitCatalog.Unit,
+                                            locale: Locale,
+                                            maximumFractionDigits: Int?,
+                                            grouped: Bool = true) -> NumberFormatter {
         let number = NumberFormatter()
         number.locale = locale
         number.minimumFractionDigits = 0
-        number.usesGroupingSeparator = true
+        number.usesGroupingSeparator = grouped
         let magnitude = abs(value)
         if let maximumFractionDigits {
             number.numberStyle = .decimal
@@ -207,21 +244,7 @@ enum CommandBarCalculator {
             number.numberStyle = .decimal
             number.maximumFractionDigits = fractionDigits(for: value)
         }
-
-        guard let foundation = unit.foundation else {
-            let text = number.string(from: NSNumber(value: value == 0 ? 0 : value)) ?? String(value)
-            return "\(text) \(unit.symbol)"
-        }
-        let formatter = MeasurementFormatter()
-        formatter.locale = locale
-        // The unit asked for is the unit shown; nobody types "to mb" hoping for
-        // gigabytes.
-        formatter.unitOptions = .providedUnit
-        formatter.unitStyle = .medium
-        // Foundation here words the number from the system locale it carries
-        // itself, so the prepared formatter is handed over whole.
-        formatter.numberFormatter = number
-        return formatter.string(from: Measurement(value: value == 0 ? 0 : value, unit: foundation))
+        return number
     }
 
     /// Small numbers keep their decimals, big ones lose the noise.

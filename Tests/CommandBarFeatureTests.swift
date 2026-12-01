@@ -434,8 +434,18 @@ enum CommandBarFeatureTests {
                 "the plain answer keeps the local decimal separator")
         suite.expect(calculate("2^56")?.plain == calculate("2^56")?.formatted,
                 "a scientific answer has no grouping to drop")
-        suite.expect(calculate("5 km to m")?.plain == nil && calculate("5ft 11in to cm")?.plain == nil,
-                "unit answers keep Return's copy alone")
+        suite.expect(calculate("1.5 km to m")?.formatted == "1,500 m"
+                        && calculate("1.5 km to m")?.plain == "1500",
+                "a unit answer's plain form is its number alone, ungrouped")
+        suite.expect(calculate("1500 m to km", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))?.plain == "1,5",
+                "a unit answer's plain number keeps the local decimal separator")
+        suite.expect(calculate("5.25 ft to ft")?.formatted == "5 ft 3 in"
+                        && calculate("5.25 ft to ft")?.plain == "5.25",
+                "feet shown as feet and inches copy as decimal feet")
+        suite.expect(calculate("1.75 m to feet and inches") != nil
+                        && calculate("1.75 m to feet and inches")?.plain == nil,
+                "a split answer has no single plain number")
         let usLocale = Locale(identifier: "en_US")
         let ruLocale = Locale(identifier: "ru_RU")
         suite.expect(calculate("1,234.5+1", decimal: ".", grouping: ",", locale: usLocale)?.formatted == "1,235.5",
@@ -1675,13 +1685,17 @@ enum CommandBarFeatureTests {
         let plainRow = CopyAnswerHost.answerEntry(for: "1250000.5*2", bar: englishBar)
         suite.expect(plainRow?.plainAnswer == CommandBarCalculator.evaluate("1250000.5*2")?.plain
                         && plainRow?.plainAnswer != nil
-                        && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.plainAnswer == nil,
-                     "a number answer row offers ⌥Return's plain copy and a conversion row does not")
+                        && CopyAnswerHost.answerEntry(for: "1.75 m to feet and inches", bar: englishBar)?.plainAnswer == nil,
+                     "a number answer row offers ⌥Return's plain copy and a split row does not")
+        let unitRow = CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)
+        suite.expect(unitRow?.plainAnswer == "12.7"
+                        && unitRow?.subtitle == englishBar.copyHint + " · " + englishBar.copyPlainHint,
+                     "a conversion row offers ⌥Return's number without the unit and names it")
         suite.expect(plainRow?.subtitle == englishBar.copyHint + " · " + englishBar.copyPlainHint,
                      "a grouped answer names ⌥Return in its hint")
         let ungroupedRow = CopyAnswerHost.answerEntry(for: "2+2", bar: englishBar)
         suite.expect(ungroupedRow?.plainAnswer == nil && ungroupedRow?.subtitle == englishBar.copyHint
-                        && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.subtitle == englishBar.copyHint,
+                        && CopyAnswerHost.answerEntry(for: "1.75 m to feet and inches", bar: englishBar)?.subtitle == englishBar.copyHint,
                      "an answer ⌥Return would copy unchanged keeps the Return-only hint")
         for language in AppLanguage.allCases {
             let bar = FeatureStrings.commandBar(language)
