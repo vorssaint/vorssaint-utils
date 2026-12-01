@@ -798,8 +798,11 @@ def main():
               "    func moveQuickSelection(", "    func removeSelectedQuickEntries(",
               "    private var quickBatchEntries:", "    private func quickEntriesForPrimaryAction(",
               "    private func selectedQuickIndex(", "    private func promote(",
-              "    private func insertPromoted("])
+              "    private func insertPromoted(", "    func createPinboard(named name: String, tint:",
+              "    func createPinboard(named name: String, filing", "    func file(_ entry:",
+              "    private func savePinboards("])
           + "func setEntries(_ values: [ClipboardHistoryEntry]) { entries = values }\n"
+          + "var pinboards: [ClipboardPinboard] = []\n"
           + "}\n}\n")
     write("CommandBarInputSource.swift", "import Foundation\n"
           + "extension CommandBarInputSourceContract {\nfinal class Service: Fixture {\n"
@@ -910,6 +913,10 @@ def main():
           + "extension ClipboardFeatureTests.QuickPasteHost {\n"
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)
+          + "".join(declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift", prefix)
+                    .replace("private func", "func", 1)
+                    for prefix in ["    private func afterShelfLeaves(", "    private func shelfDidLeave(",
+                                   "    private func pasteStillLands("])
           + "}\n")
     write("ClipboardPanelPlacement.swift", "import AppKit\n"
           + "extension ClipboardFeatureTests.PanelPlacementHost {\n"
