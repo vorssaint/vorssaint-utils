@@ -48,6 +48,9 @@ struct ClaudeApprovalStrings {
     let scopeSharedProject: String
     let scopeAllProjects: String
     let scopeSession: String
+    let next: String
+    let back: String
+    let stepFormat: String
 }
 
 extension FeatureStrings {
@@ -117,7 +120,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "this project, only you",
         scopeSharedProject: "this project, shared",
         scopeAllProjects: "all projects",
-        scopeSession: "this session")
+        scopeSession: "this session",
+        next: "Next",
+        back: "Back",
+        stepFormat: "%d of %d")
 
     static let ptBR = ClaudeApprovalStrings(
         title: "Aprovações de agentes",
@@ -163,7 +169,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "este projeto, só você",
         scopeSharedProject: "este projeto, compartilhado",
         scopeAllProjects: "todos os projetos",
-        scopeSession: "esta sessão")
+        scopeSession: "esta sessão",
+        next: "Avançar",
+        back: "Voltar",
+        stepFormat: "%d de %d")
 
     static let tr = ClaudeApprovalStrings(
         title: "Ajan Onayları",
@@ -209,7 +218,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "bu proje, yalnızca siz",
         scopeSharedProject: "bu proje, paylaşılan",
         scopeAllProjects: "tüm projeler",
-        scopeSession: "bu oturum")
+        scopeSession: "bu oturum",
+        next: "İleri",
+        back: "Geri",
+        stepFormat: "%d / %d")
 
     static let ru = ClaudeApprovalStrings(
         title: "Разрешения агентов",
@@ -255,7 +267,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "этот проект, только вы",
         scopeSharedProject: "этот проект, общий",
         scopeAllProjects: "все проекты",
-        scopeSession: "этот сеанс")
+        scopeSession: "этот сеанс",
+        next: "Далее",
+        back: "Назад",
+        stepFormat: "%d из %d")
 
     static let es = ClaudeApprovalStrings(
         title: "Aprobaciones de agentes",
@@ -301,7 +316,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "este proyecto, solo tú",
         scopeSharedProject: "este proyecto, compartido",
         scopeAllProjects: "todos los proyectos",
-        scopeSession: "esta sesión")
+        scopeSession: "esta sesión",
+        next: "Siguiente",
+        back: "Atrás",
+        stepFormat: "%d de %d")
 
     static let sk = ClaudeApprovalStrings(
         title: "Schválenia agentov",
@@ -347,7 +365,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "tento projekt, len vy",
         scopeSharedProject: "tento projekt, zdieľané",
         scopeAllProjects: "všetky projekty",
-        scopeSession: "táto relácia")
+        scopeSession: "táto relácia",
+        next: "Ďalej",
+        back: "Späť",
+        stepFormat: "%d z %d")
 
     static let de = ClaudeApprovalStrings(
         title: "Agent-Freigaben",
@@ -393,7 +414,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "dieses Projekt, nur du",
         scopeSharedProject: "dieses Projekt, geteilt",
         scopeAllProjects: "alle Projekte",
-        scopeSession: "diese Sitzung")
+        scopeSession: "diese Sitzung",
+        next: "Weiter",
+        back: "Zurück",
+        stepFormat: "%d von %d")
 
     static let fr = ClaudeApprovalStrings(
         title: "Autorisations des agents",
@@ -439,7 +463,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "ce projet, vous seul",
         scopeSharedProject: "ce projet, partagé",
         scopeAllProjects: "tous les projets",
-        scopeSession: "cette session")
+        scopeSession: "cette session",
+        next: "Suivant",
+        back: "Retour",
+        stepFormat: "%d sur %d")
 
     static let it = ClaudeApprovalStrings(
         title: "Approvazioni degli agenti",
@@ -485,7 +512,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "questo progetto, solo tu",
         scopeSharedProject: "questo progetto, condiviso",
         scopeAllProjects: "tutti i progetti",
-        scopeSession: "questa sessione")
+        scopeSession: "questa sessione",
+        next: "Avanti",
+        back: "Indietro",
+        stepFormat: "%d di %d")
 
     static let ja = ClaudeApprovalStrings(
         title: "エージェントの承認",
@@ -531,7 +561,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "このプロジェクト、自分のみ",
         scopeSharedProject: "このプロジェクト、共有",
         scopeAllProjects: "すべてのプロジェクト",
-        scopeSession: "このセッション")
+        scopeSession: "このセッション",
+        next: "次へ",
+        back: "戻る",
+        stepFormat: "%d / %d")
 
     static let ko = ClaudeApprovalStrings(
         title: "에이전트 승인",
@@ -577,7 +610,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "이 프로젝트, 나만",
         scopeSharedProject: "이 프로젝트, 공유",
         scopeAllProjects: "모든 프로젝트",
-        scopeSession: "이 세션")
+        scopeSession: "이 세션",
+        next: "다음",
+        back: "뒤로",
+        stepFormat: "%d / %d")
 
     static let uk = ClaudeApprovalStrings(
         title: "Дозволи агентів",
@@ -623,7 +659,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "цей проєкт, лише ви",
         scopeSharedProject: "цей проєкт, спільний",
         scopeAllProjects: "усі проєкти",
-        scopeSession: "цей сеанс")
+        scopeSession: "цей сеанс",
+        next: "Далі",
+        back: "Назад",
+        stepFormat: "%d з %d")
 
     static let zhHans = ClaudeApprovalStrings(
         title: "智能体授权",
@@ -669,7 +708,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "此项目，仅你",
         scopeSharedProject: "此项目，共享",
         scopeAllProjects: "所有项目",
-        scopeSession: "本次会话")
+        scopeSession: "本次会话",
+        next: "下一步",
+        back: "返回",
+        stepFormat: "%d / %d")
 
     static let zhTW = ClaudeApprovalStrings(
         title: "代理程式授權",
@@ -715,7 +757,10 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "此專案，僅限你",
         scopeSharedProject: "此專案，共用",
         scopeAllProjects: "所有專案",
-        scopeSession: "此工作階段")
+        scopeSession: "此工作階段",
+        next: "下一步",
+        back: "返回",
+        stepFormat: "%d / %d")
 
     static let zhHK = ClaudeApprovalStrings(
         title: "代理程式授權",
@@ -761,5 +806,8 @@ extension ClaudeApprovalStrings {
         scopeLocalProject: "此項目，僅限你",
         scopeSharedProject: "此項目，共用",
         scopeAllProjects: "所有項目",
-        scopeSession: "此工作階段")
+        scopeSession: "此工作階段",
+        next: "下一步",
+        back: "返回",
+        stepFormat: "%d / %d")
 }

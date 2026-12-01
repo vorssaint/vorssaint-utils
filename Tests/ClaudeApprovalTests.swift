@@ -540,13 +540,13 @@ enum ClaudeApprovalTests {
         }
         suite.run("approvalCardHeightByKind") {
             let bash = ClaudeApprovalSupport.parseRequest(Data(payload().utf8))!
-            suite.expect(NotchAgentSupport.approvalCardHeight(for: bash) == 110, "a tool card with Always has a line for its rule")
+            suite.expect(NotchAgentSupport.approvalCardHeight(for: bash) == 150, "a tool card with Always has a line for its rule")
             let plain = ClaudeApprovalSupport.parseRequest(Data(payload(suggestions: "[]").utf8))!
-            suite.expect(NotchAgentSupport.approvalCardHeight(for: plain) == 96, "and keeps its height without one")
-            suite.expect(NotchAgentSupport.approvalsHeight([bash, plain]) == 110 + 10 + 96 && NotchAgentSupport.approvalsHeight([]) == 0,
+            suite.expect(NotchAgentSupport.approvalCardHeight(for: plain) == 132, "and keeps its height without one")
+            suite.expect(NotchAgentSupport.approvalsHeight([bash, plain]) == 150 + 10 + 132 && NotchAgentSupport.approvalsHeight([]) == 0,
                          "waiting cards stack with the page's spacing")
-            suite.expect(plan.map(NotchAgentSupport.approvalCardHeight(for:)) == 240, "a plan has room to read")
-            suite.expect(ask.map(NotchAgentSupport.approvalCardHeight(for:)) == 300, "two questions of two options clamp at 300, and the middle scrolls")
+            suite.expect(plan.map(NotchAgentSupport.approvalCardHeight(for:)) == 300, "a plan has room to read")
+            suite.expect(ask.map(NotchAgentSupport.approvalCardHeight(for:)) == 276, "questions show one at a time, so two of two options take one question's room")
         }
         suite.run("serviceAnswersQuestions") {
             withService { service, _ in

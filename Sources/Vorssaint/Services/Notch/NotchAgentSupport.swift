@@ -326,11 +326,13 @@ enum NotchAgentSupport {
     static func approvalCardHeight(for request: ClaudeApprovalRequest) -> CGFloat {
         switch request.kind {
         // A line more for the rule "Always" would save.
-        case .tool: return request.canAlways ? 110 : 96
-        case .plan: return 240
-        // Per question: its text and the Other row, then a two-line row per option.
+        case .tool: return request.canAlways ? 150 : 132
+        case .plan: return 300
+        // One question shows at a time, so the tallest one sets the height:
+        // its text and the Other row, then a two-line row per option.
         case .questions(let questions):
-            return min(300, 72 + questions.reduce(0) { $0 + 48 + 38 * CGFloat($1.options.count) })
+            let options = questions.map(\.options.count).max() ?? 0
+            return min(380, 176 + 50 * CGFloat(options))
         }
     }
     /// Every waiting request's card, oldest first, above the page's own cards.
