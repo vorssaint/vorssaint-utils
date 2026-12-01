@@ -29,6 +29,18 @@ struct WallpaperFeatureStrings {
     let applyFailed: String
     let previousPage: String
     let nextPage: String
+    let pairToggle: String
+    let pairHint: String
+    let lightSlot: String
+    let darkSlot: String
+    let clearSlot: String
+    let switchToLight: String
+    let switchToDark: String
+    let chooseForLight: String
+    let chooseForDark: String
+    let shortcutTitle: String
+    let missingPairedWallpaper: String
+    let appearanceToggleFailed: String
 }
 
 extension FeatureStrings {
@@ -77,7 +89,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Could not download the wallpaper",
         applyFailed: "Could not set the wallpaper",
         previousPage: "Previous",
-        nextPage: "Next"
+        nextPage: "Next",
+        pairToggle: "Different light and dark wallpapers",
+        pairHint: "Pick a wallpaper below for the selected appearance.",
+        lightSlot: "Light",
+        darkSlot: "Dark",
+        clearSlot: "Clear",
+        switchToLight: "Switch to light mode",
+        switchToDark: "Switch to dark mode",
+        chooseForLight: "Choose a wallpaper for light mode",
+        chooseForDark: "Choose a wallpaper for dark mode",
+        shortcutTitle: "Switch between light and dark mode",
+        missingPairedWallpaper: "The wallpaper for this appearance is missing",
+        appearanceToggleFailed: "Could not switch appearance"
     )
 
     static let ptBR = WallpaperFeatureStrings(
@@ -103,7 +127,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Não foi possível baixar o papel de parede",
         applyFailed: "Não foi possível definir o papel de parede",
         previousPage: "Anterior",
-        nextPage: "Próximo"
+        nextPage: "Próximo",
+        pairToggle: "Papéis de parede claros e escuros diferentes",
+        pairHint: "Escolha um papel de parede abaixo para a aparência selecionada.",
+        lightSlot: "Claro",
+        darkSlot: "Escuro",
+        clearSlot: "Limpar",
+        switchToLight: "Mudar para o modo claro",
+        switchToDark: "Mudar para o modo escuro",
+        chooseForLight: "Escolher um papel de parede para o modo claro",
+        chooseForDark: "Escolher um papel de parede para o modo escuro",
+        shortcutTitle: "Alternar entre o modo claro e escuro",
+        missingPairedWallpaper: "O papel de parede desta aparência está ausente",
+        appearanceToggleFailed: "Não foi possível alternar a aparência"
     )
 
     static let tr = WallpaperFeatureStrings(
@@ -129,7 +165,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Duvar kağıdı indirilemedi",
         applyFailed: "Duvar kağıdı ayarlanamadı",
         previousPage: "Önceki",
-        nextPage: "Sonraki"
+        nextPage: "Sonraki",
+        pairToggle: "Farklı açık ve koyu duvar kağıtları",
+        pairHint: "Seçili görünüm için aşağıdan bir duvar kağıdı seçin.",
+        lightSlot: "Açık",
+        darkSlot: "Koyu",
+        clearSlot: "Temizle",
+        switchToLight: "Açık moda geç",
+        switchToDark: "Koyu moda geç",
+        chooseForLight: "Açık mod için duvar kağıdı seç",
+        chooseForDark: "Koyu mod için duvar kağıdı seç",
+        shortcutTitle: "Açık ve koyu mod arasında geçiş yap",
+        missingPairedWallpaper: "Bu görünümün duvar kağıdı eksik",
+        appearanceToggleFailed: "Görünüm değiştirilemedi"
     )
 
     static let ru = WallpaperFeatureStrings(
@@ -155,7 +203,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Не удалось загрузить обои",
         applyFailed: "Не удалось установить обои",
         previousPage: "Назад",
-        nextPage: "Далее"
+        nextPage: "Далее",
+        pairToggle: "Разные обои для светлого и тёмного режима",
+        pairHint: "Выберите обои ниже для выбранного оформления.",
+        lightSlot: "Светлое",
+        darkSlot: "Тёмное",
+        clearSlot: "Очистить",
+        switchToLight: "Переключить на светлый режим",
+        switchToDark: "Переключить на тёмный режим",
+        chooseForLight: "Выбрать обои для светлого режима",
+        chooseForDark: "Выбрать обои для тёмного режима",
+        shortcutTitle: "Переключать светлый и тёмный режим",
+        missingPairedWallpaper: "Обои для этого оформления не найдены",
+        appearanceToggleFailed: "Не удалось переключить оформление"
     )
 
     static let es = WallpaperFeatureStrings(
@@ -181,7 +241,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "No se pudo descargar el fondo",
         applyFailed: "No se pudo establecer el fondo",
         previousPage: "Anterior",
-        nextPage: "Siguiente"
+        nextPage: "Siguiente",
+        pairToggle: "Fondos claro y oscuro distintos",
+        pairHint: "Elige un fondo abajo para la apariencia seleccionada.",
+        lightSlot: "Claro",
+        darkSlot: "Oscuro",
+        clearSlot: "Borrar",
+        switchToLight: "Cambiar al modo claro",
+        switchToDark: "Cambiar al modo oscuro",
+        chooseForLight: "Elegir un fondo para el modo claro",
+        chooseForDark: "Elegir un fondo para el modo oscuro",
+        shortcutTitle: "Alternar entre modo claro y oscuro",
+        missingPairedWallpaper: "Falta el fondo de esta apariencia",
+        appearanceToggleFailed: "No se pudo cambiar la apariencia"
     )
     static let sk = WallpaperFeatureStrings(
         pageTitle: "Pozadie",
@@ -206,7 +278,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Pozadie sa nepodarilo stiahnuť",
         applyFailed: "Pozadie sa nepodarilo nastaviť",
         previousPage: "Predchádzajúca",
-        nextPage: "Ďalšia"
+        nextPage: "Ďalšia",
+        pairToggle: "Odlišné svetlé a tmavé pozadia",
+        pairHint: "Vyberte pozadie nižšie pre zvolený vzhľad.",
+        lightSlot: "Svetlý",
+        darkSlot: "Tmavý",
+        clearSlot: "Vymazať",
+        switchToLight: "Prepnúť na svetlý režim",
+        switchToDark: "Prepnúť na tmavý režim",
+        chooseForLight: "Vybrať pozadie pre svetlý režim",
+        chooseForDark: "Vybrať pozadie pre tmavý režim",
+        shortcutTitle: "Prepnúť medzi svetlým a tmavým režimom",
+        missingPairedWallpaper: "Pozadie pre tento vzhľad chýba",
+        appearanceToggleFailed: "Vzhľad sa nepodarilo prepnúť"
     )
 
     static let de = WallpaperFeatureStrings(
@@ -232,7 +316,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Hintergrundbild konnte nicht geladen werden",
         applyFailed: "Hintergrundbild konnte nicht gesetzt werden",
         previousPage: "Zurück",
-        nextPage: "Weiter"
+        nextPage: "Weiter",
+        pairToggle: "Verschiedene helle und dunkle Hintergründe",
+        pairHint: "Wähle unten ein Hintergrundbild für das gewählte Erscheinungsbild.",
+        lightSlot: "Hell",
+        darkSlot: "Dunkel",
+        clearSlot: "Entfernen",
+        switchToLight: "Zum Hellmodus wechseln",
+        switchToDark: "Zum Dunkelmodus wechseln",
+        chooseForLight: "Hintergrundbild für den Hellmodus wählen",
+        chooseForDark: "Hintergrundbild für den Dunkelmodus wählen",
+        shortcutTitle: "Zwischen Hell- und Dunkelmodus wechseln",
+        missingPairedWallpaper: "Das Hintergrundbild für dieses Erscheinungsbild fehlt",
+        appearanceToggleFailed: "Erscheinungsbild konnte nicht gewechselt werden"
     )
 
     static let fr = WallpaperFeatureStrings(
@@ -258,7 +354,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Impossible de télécharger le fond d’écran",
         applyFailed: "Impossible de définir le fond d’écran",
         previousPage: "Précédent",
-        nextPage: "Suivant"
+        nextPage: "Suivant",
+        pairToggle: "Fonds clair et sombre différents",
+        pairHint: "Choisissez un fond ci-dessous pour l’apparence sélectionnée.",
+        lightSlot: "Clair",
+        darkSlot: "Sombre",
+        clearSlot: "Effacer",
+        switchToLight: "Passer en mode clair",
+        switchToDark: "Passer en mode sombre",
+        chooseForLight: "Choisir un fond pour le mode clair",
+        chooseForDark: "Choisir un fond pour le mode sombre",
+        shortcutTitle: "Basculer entre le mode clair et sombre",
+        missingPairedWallpaper: "Le fond d’écran de cette apparence est introuvable",
+        appearanceToggleFailed: "Impossible de changer l’apparence"
     )
 
     static let it = WallpaperFeatureStrings(
@@ -284,7 +392,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Impossibile scaricare lo sfondo",
         applyFailed: "Impossibile impostare lo sfondo",
         previousPage: "Precedente",
-        nextPage: "Successiva"
+        nextPage: "Successiva",
+        pairToggle: "Sfondi chiaro e scuro diversi",
+        pairHint: "Scegli uno sfondo qui sotto per l’aspetto selezionato.",
+        lightSlot: "Chiara",
+        darkSlot: "Scura",
+        clearSlot: "Cancella",
+        switchToLight: "Passa alla modalità chiara",
+        switchToDark: "Passa alla modalità scura",
+        chooseForLight: "Scegli uno sfondo per la modalità chiara",
+        chooseForDark: "Scegli uno sfondo per la modalità scura",
+        shortcutTitle: "Passa tra modalità chiara e scura",
+        missingPairedWallpaper: "Manca lo sfondo per questo aspetto",
+        appearanceToggleFailed: "Impossibile cambiare l’aspetto"
     )
 
     static let ja = WallpaperFeatureStrings(
@@ -310,7 +430,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "壁紙をダウンロードできませんでした",
         applyFailed: "壁紙を設定できませんでした",
         previousPage: "前へ",
-        nextPage: "次へ"
+        nextPage: "次へ",
+        pairToggle: "ライトとダークで別の壁紙",
+        pairHint: "選択した外観の壁紙を下から選んでください。",
+        lightSlot: "ライト",
+        darkSlot: "ダーク",
+        clearSlot: "消去",
+        switchToLight: "ライトモードに切り替える",
+        switchToDark: "ダークモードに切り替える",
+        chooseForLight: "ライトモードの壁紙を選ぶ",
+        chooseForDark: "ダークモードの壁紙を選ぶ",
+        shortcutTitle: "ライトモードとダークモードを切り替える",
+        missingPairedWallpaper: "この外観の壁紙が見つかりません",
+        appearanceToggleFailed: "外観を切り替えられませんでした"
     )
 
     static let ko = WallpaperFeatureStrings(
@@ -336,7 +468,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "배경화면을 다운로드할 수 없습니다",
         applyFailed: "배경화면을 설정할 수 없습니다",
         previousPage: "이전",
-        nextPage: "다음"
+        nextPage: "다음",
+        pairToggle: "라이트/다크 배경화면 따로 사용",
+        pairHint: "선택한 모드에 사용할 배경화면을 아래에서 고르세요.",
+        lightSlot: "라이트",
+        darkSlot: "다크",
+        clearSlot: "지우기",
+        switchToLight: "라이트 모드로 전환",
+        switchToDark: "다크 모드로 전환",
+        chooseForLight: "라이트 모드 배경화면 고르기",
+        chooseForDark: "다크 모드 배경화면 고르기",
+        shortcutTitle: "라이트 모드와 다크 모드 전환",
+        missingPairedWallpaper: "이 모드의 배경화면이 없습니다",
+        appearanceToggleFailed: "모드를 전환할 수 없습니다"
     )
     static let uk = WallpaperFeatureStrings(
         pageTitle: "Шпалера",
@@ -361,7 +505,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "Не вдалося завантажити шпалеру",
         applyFailed: "Не вдалося встановити шпалеру",
         previousPage: "Назад",
-        nextPage: "Далі"
+        nextPage: "Далі",
+        pairToggle: "Різні шпалери для світлого й темного режиму",
+        pairHint: "Виберіть шпалеру нижче для вибраного оформлення.",
+        lightSlot: "Світле",
+        darkSlot: "Темне",
+        clearSlot: "Очистити",
+        switchToLight: "Перемкнути на світлий режим",
+        switchToDark: "Перемкнути на темний режим",
+        chooseForLight: "Вибрати шпалеру для світлого режиму",
+        chooseForDark: "Вибрати шпалеру для темного режиму",
+        shortcutTitle: "Перемикати світлий і темний режим",
+        missingPairedWallpaper: "Шпалери для цього оформлення відсутні",
+        appearanceToggleFailed: "Не вдалося перемкнути оформлення"
     )
 
     static let zhHans = WallpaperFeatureStrings(
@@ -387,7 +543,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "无法下载壁纸",
         applyFailed: "无法设置壁纸",
         previousPage: "上一页",
-        nextPage: "下一页"
+        nextPage: "下一页",
+        pairToggle: "浅色和深色模式使用不同壁纸",
+        pairHint: "在下方为所选外观挑选壁纸。",
+        lightSlot: "浅色",
+        darkSlot: "深色",
+        clearSlot: "清除",
+        switchToLight: "切换到浅色模式",
+        switchToDark: "切换到深色模式",
+        chooseForLight: "选择浅色模式壁纸",
+        chooseForDark: "选择深色模式壁纸",
+        shortcutTitle: "在浅色和深色模式之间切换",
+        missingPairedWallpaper: "此外观的壁纸缺失",
+        appearanceToggleFailed: "无法切换外观"
     )
 
     static let zhTW = WallpaperFeatureStrings(
@@ -413,7 +581,19 @@ extension WallpaperFeatureStrings {
         downloadFailed: "無法下載桌布",
         applyFailed: "無法設定桌布",
         previousPage: "上一頁",
-        nextPage: "下一頁"
+        nextPage: "下一頁",
+        pairToggle: "淺色和深色模式使用不同桌布",
+        pairHint: "在下方為所選外觀挑選桌布。",
+        lightSlot: "淺色",
+        darkSlot: "深色",
+        clearSlot: "清除",
+        switchToLight: "切換到淺色模式",
+        switchToDark: "切換到深色模式",
+        chooseForLight: "選擇淺色模式桌布",
+        chooseForDark: "選擇深色模式桌布",
+        shortcutTitle: "在淺色和深色模式之間切換",
+        missingPairedWallpaper: "此外觀的桌布已遺失",
+        appearanceToggleFailed: "無法切換外觀"
     )
 
     static let zhHK = WallpaperFeatureStrings(
@@ -439,6 +619,18 @@ extension WallpaperFeatureStrings {
         downloadFailed: "無法下載桌布",
         applyFailed: "無法設定桌布",
         previousPage: "上一頁",
-        nextPage: "下一頁"
+        nextPage: "下一頁",
+        pairToggle: "淺色和深色模式使用不同桌布",
+        pairHint: "在下方為所選外觀挑選桌布。",
+        lightSlot: "淺色",
+        darkSlot: "深色",
+        clearSlot: "清除",
+        switchToLight: "切換到淺色模式",
+        switchToDark: "切換到深色模式",
+        chooseForLight: "選擇淺色模式桌布",
+        chooseForDark: "選擇深色模式桌布",
+        shortcutTitle: "在淺色和深色模式之間切換",
+        missingPairedWallpaper: "此外觀的桌布已遺失",
+        appearanceToggleFailed: "無法切換外觀"
     )
 }

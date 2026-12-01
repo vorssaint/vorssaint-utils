@@ -29,6 +29,11 @@ final class WallpaperService: ObservableObject {
     @Published private(set) var isDownloading = false
     // bumps when thumb generation changes so cell .task restarts
     @Published private(set) var thumbEpoch = 0
+    @Published private(set) var pairedAppearanceEnabled = false
+    @Published private(set) var lightPath: String?
+    @Published private(set) var darkPath: String?
+    @Published private(set) var isDarkAppearance = SystemAppearance.isDark
+    @Published private(set) var shortcutRegistrationFailed = false
 
     private var ownBookmarks: [Data] = []
     // folder-child paths the user hid from the gallery (files stay on disk)
@@ -45,11 +50,24 @@ final class WallpaperService: ObservableObject {
     // lock-backed copy so detached apply-all can bail if a newer apply won
     private let applyGenerationLock = NSLock()
     private var applyGeneration = UUID()
+    private let appearanceHotkey = QuickToolHotkey(id: 64)
+    private var appearanceObserver: NSObjectProtocol?
 
     private init() {
         loadBookmarks()
         loadExclusions()
         loadFilter()
+        loadAppearancePair()
+        appearanceHotkey.onPress = { [weak self] in
+            self?.toggleAppearance()
+        }
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.appearanceDidChange()
+        }
     }
 
     var isAvailable: Bool { AppFeature.wallpaper.isAvailable }
@@ -91,6 +109,8 @@ final class WallpaperService: ObservableObject {
 
     func syncWithPreferences() {
         if !isAvailable {
+            appearanceHotkey.unregister()
+            shortcutRegistrationFailed = false
             galleryLifecycle.endAll()
             let cancelled = UUID()
             applyToken = cancelled
@@ -111,7 +131,19 @@ final class WallpaperService: ObservableObject {
             return
         }
         WallpaperStore.migrateLegacyBackupIfNeeded()
+        syncAppearanceShortcut()
+        isDarkAppearance = SystemAppearance.isDark
+        applyPairedWallpaperForCurrentAppearance()
         if galleryLifecycle.isVisible { refresh(forceAppleRescan: false) }
+    }
+
+    private func syncAppearanceShortcut() {
+        let defaults = UserDefaults.standard
+        shortcutRegistrationFailed = !appearanceHotkey.sync(
+            enabled: defaults.bool(forKey: DefaultsKey.wallpaperAppearanceShortcutEnabled),
+            shortcut: GlobalShortcut.saved(for: DefaultsKey.wallpaperAppearanceShortcut,
+                                           fallback: .wallpaperAppearanceDefault),
+            storageKey: DefaultsKey.wallpaperAppearanceShortcut)
     }
 
     func suspend() {
@@ -216,10 +248,100 @@ final class WallpaperService: ObservableObject {
         }
     }
 
+    // MARK: - Paired light and dark appearance
+
+    var currentAppearanceIsDark: Bool {
+        if let isDarkAppearance { return isDarkAppearance }
+        return NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    func path(for slot: WallpaperSupport.AppearanceSlot) -> String? {
+        slot == .light ? lightPath : darkPath
+    }
+
+    func setPairedAppearanceEnabled(_ enabled: Bool) {
+        guard pairedAppearanceEnabled != enabled else { return }
+        pairedAppearanceEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: DefaultsKey.wallpaperPairedAppearanceEnabled)
+        if enabled { applyPairedWallpaperForCurrentAppearance() }
+    }
+
+    /// Saves a picture for one appearance. It repaints right away only when
+    /// that appearance is the one on screen; otherwise it waits for the switch.
+    func assign(_ entry: WallpaperSupport.Entry,
+                to slot: WallpaperSupport.AppearanceSlot) {
+        guard isAvailable else { return }
+        let path = entry.imageURL.standardizedFileURL.path
+        switch slot {
+        case .light:
+            lightPath = path
+            UserDefaults.standard.set(path, forKey: DefaultsKey.wallpaperLightPath)
+        case .dark:
+            darkPath = path
+            UserDefaults.standard.set(path, forKey: DefaultsKey.wallpaperDarkPath)
+        }
+        if WallpaperSupport.shouldApply(slot, onCurrentAppearance: currentAppearanceIsDark) {
+            applyImage(at: entry.imageURL)
+        }
+    }
+
+    func clearPairedWallpaper(_ slot: WallpaperSupport.AppearanceSlot) {
+        switch slot {
+        case .light:
+            lightPath = nil
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.wallpaperLightPath)
+        case .dark:
+            darkPath = nil
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.wallpaperDarkPath)
+        }
+    }
+
+    func toggleAppearance() {
+        guard isAvailable else { return }
+        let strings = FeatureStrings.wallpaper(L10n.shared.language)
+        guard let dark = SystemAppearance.isDark, SystemAppearance.setDark(!dark) else {
+            lastError = strings.appearanceToggleFailed
+            return
+        }
+        isDarkAppearance = !dark
+        applyPairedWallpaperForCurrentAppearance()
+    }
+
+    private func appearanceDidChange() {
+        isDarkAppearance = SystemAppearance.isDark
+        applyPairedWallpaperForCurrentAppearance()
+    }
+
+    private func applyPairedWallpaperForCurrentAppearance() {
+        guard isAvailable, pairedAppearanceEnabled else { return }
+        let isDark = currentAppearanceIsDark
+        guard let path = WallpaperSupport.pairedPath(light: lightPath,
+                                                      dark: darkPath,
+                                                      isDark: isDark)
+        else { return }
+        guard FileManager.default.fileExists(atPath: path) else {
+            lastError = FeatureStrings.wallpaper(L10n.shared.language).missingPairedWallpaper
+            return
+        }
+        guard path != appliedPath else { return }
+        applyImage(at: URL(fileURLWithPath: path))
+    }
+
+    private func loadAppearancePair() {
+        let defaults = UserDefaults.standard
+        pairedAppearanceEnabled = defaults.bool(forKey: DefaultsKey.wallpaperPairedAppearanceEnabled)
+        lightPath = defaults.string(forKey: DefaultsKey.wallpaperLightPath)
+        darkPath = defaults.string(forKey: DefaultsKey.wallpaperDarkPath)
+    }
+
     func apply(_ entry: WallpaperSupport.Entry) {
+        applyImage(at: entry.imageURL)
+    }
+
+    private func applyImage(at imageURL: URL) {
         guard isAvailable else { return }
         lastError = nil
-        let url = entry.imageURL.standardizedFileURL
+        let url = imageURL.standardizedFileURL
         let chosen = targetScreens()
         guard !chosen.isEmpty else {
             lastError = FeatureStrings.wallpaper(L10n.shared.language).applyFailed

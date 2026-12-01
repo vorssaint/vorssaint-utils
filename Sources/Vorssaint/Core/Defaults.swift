@@ -645,6 +645,11 @@ enum DefaultsKey {
     static let wallpaperOwnBookmarks = "wallpaperOwnBookmarks"
     // paths hidden from folder scans (does not delete files)
     static let wallpaperExcludedOwnPaths = "wallpaperExcludedOwnPaths"
+    static let wallpaperPairedAppearanceEnabled = "wallpaperPairedAppearanceEnabled"
+    static let wallpaperLightPath = "wallpaperLightPath"
+    static let wallpaperDarkPath = "wallpaperDarkPath"
+    static let wallpaperAppearanceShortcutEnabled = "wallpaperAppearanceShortcutEnabled"
+    static let wallpaperAppearanceShortcut = "wallpaperAppearanceShortcut"
     static let scratchpadShortcutEnabled = "scratchpadShortcutEnabled"
     static let scratchpadShortcut = "scratchpadShortcut"
     static let commandBarShortcutEnabled = "commandBarShortcutEnabled"
@@ -1901,6 +1906,9 @@ enum Defaults {
         DefaultsKey.cameraPreviewShortcut: GlobalShortcut.cameraPreviewDefault.storageValue,
         DefaultsKey.wallpaperApplyAllDisplays: true,
         DefaultsKey.wallpaperFilter: "all",
+        DefaultsKey.wallpaperPairedAppearanceEnabled: false,
+        DefaultsKey.wallpaperAppearanceShortcutEnabled: true,
+        DefaultsKey.wallpaperAppearanceShortcut: GlobalShortcut.wallpaperAppearanceDefault.storageValue,
         DefaultsKey.scratchpadShortcutEnabled: false,
         DefaultsKey.scratchpadShortcut: GlobalShortcut.scratchpadDefault.storageValue,
         DefaultsKey.commandBarShortcutEnabled: false,
