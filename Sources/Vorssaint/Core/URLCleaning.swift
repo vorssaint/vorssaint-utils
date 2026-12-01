@@ -278,16 +278,16 @@ enum URLCleaning {
     private struct Matcher {
         let names: Set<String>
         let matchesUTMPrefix: Bool
+        /// What comes before the `*` of a site rule name such as `pd_rd_*`,
+        /// or an empty prefix for a lone `*`, for sites that change the
+        /// tracker's name on each share. Names saved for all sites never
+        /// land here, so a stray `*` there cannot empty every link.
+        let sitePrefixes: [String]
 
-        /// A listed name ending in `*` matches every name that starts with
-        /// what comes before it, and a lone `*` matches every name, for sites
-        /// that change the tracker's name on each share.
         func matches(_ name: String) -> Bool {
             let normalized = name.lowercased()
-            if names.contains(normalized) || (matchesUTMPrefix && normalized.hasPrefix("utm_")) {
-                return true
-            }
-            return names.contains { $0.hasSuffix("*") && normalized.hasPrefix(String($0.dropLast())) }
+            return names.contains(normalized) || (matchesUTMPrefix && normalized.hasPrefix("utm_"))
+                || sitePrefixes.contains { normalized.hasPrefix($0) }
         }
     }
 
@@ -297,12 +297,16 @@ enum URLCleaning {
             !$0.hasPrefix("utm_") && !disabledGlobally.contains($0)
         }
         names.formUnion((rules.added[allSites] ?? []).subtracting(disabledGlobally))
+        var sitePrefixes: [String] = []
         for site in siteKeys(matching: host, rules: rules) {
             let disabled = rules.disabled[site] ?? []
             names.formUnion((hostParameters[site] ?? []).filter { !disabled.contains($0) })
-            names.formUnion((rules.added[site] ?? []).subtracting(disabled))
+            let added = (rules.added[site] ?? []).subtracting(disabled)
+            names.formUnion(added)
+            sitePrefixes += added.filter { $0.hasSuffix("*") }.map { String($0.dropLast()) }
         }
-        return Matcher(names: names, matchesUTMPrefix: !disabledGlobally.contains(utmWildcard))
+        return Matcher(names: names, matchesUTMPrefix: !disabledGlobally.contains(utmWildcard),
+                       sitePrefixes: sitePrefixes)
     }
 
     /// Site rules are additive: `open.spotify.com` picks up the `spotify.com`
