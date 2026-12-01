@@ -754,6 +754,8 @@ struct NotchMascotTrack: Equatable {
     var size: CGFloat
     /// Its center while resting.
     var rest: CGFloat
+    /// The resting center in the opposite wing, when there is one.
+    var oppositeRest: CGFloat? = nil
     /// The camera: walking there, it is behind it.
     var hidden: ClosedRange<CGFloat>?
     /// The height of its center.
@@ -783,6 +785,7 @@ struct NotchMascotTrack: Equatable {
     /// so it stays sharp at any size.
     func scaled(by scale: CGFloat) -> NotchMascotTrack {
         NotchMascotTrack(width: width * scale, height: height * scale, size: size * scale, rest: rest * scale,
+                         oppositeRest: oppositeRest.map { $0 * scale },
                          hidden: hidden.map { ($0.lowerBound * scale)...($0.upperBound * scale) },
                          baseline: baseline * scale, ceiling: ceiling * scale, mirrored: mirrored,
                          scale: self.scale * scale)
@@ -793,15 +796,16 @@ struct NotchMascotTrack: Equatable {
         guard mirrored else { return self }
         var left = self
         left.mirrored = false
-        left.rest = width - rest
+        left.rest = oppositeRest ?? (width - rest)
+        left.oppositeRest = rest
         return left
     }
 
-    /// Where it says hello across the strip: past the camera, as far from it
-    /// as it rests, or toward a capsule's far end.
+    /// Where it says hello across the strip: at the other resting place,
+    /// or toward a capsule's far end.
     var farSpot: CGFloat {
         guard let hidden else { return min(width - size * 0.8, rest + width * 0.22) }
-        return hidden.upperBound + (hidden.lowerBound - rest)
+        return oppositeRest ?? (hidden.upperBound + (hidden.lowerBound - rest))
     }
 }
 
@@ -897,6 +901,8 @@ enum NotchMascotMotion {
         var left = track
         left.mirrored = false
         left.rest = track.width - track.rest
+        left.oppositeRest = track.oppositeRest.map { track.width - $0 }
+        left.hidden = track.hidden.map { (track.width - $0.upperBound)...(track.width - $0.lowerBound) }
         var path = self.path(for: kind, on: left)
         path.x = path.x.map { track.width - $0 }
         path.gaze = path.gaze.map { -$0 }
@@ -981,7 +987,7 @@ enum NotchMascotMotion {
                           start: -size, track: track, duration: duration)
         }
         // Just out of sight, so it shows the moment it moves and is gone as it lands.
-        let behind = track.behindCamera(hidden, margin: 1)
+        let behind = track.behindCamera(hidden, margin: 2)
         return sample([.stay(0.06), .hop(to: track.rest, cameoArrival - 0.06, height: track.hop(0.2)), .stay(hold),
                        .hop(to: behind, cameoExit, height: track.hop(0.16))],
                       start: behind, track: track, duration: duration)
@@ -995,7 +1001,7 @@ enum NotchMascotMotion {
             return sample([.stay(hold), .walk(to: track.width + track.size, cameoExit)],
                           start: track.rest, track: track, duration: duration)
         }
-        return sample([.stay(hold), .hop(to: track.behindCamera(hidden, margin: 1), cameoExit, height: track.hop(0.16))],
+        return sample([.stay(hold), .hop(to: track.behindCamera(hidden, margin: 2), cameoExit, height: track.hop(0.16))],
                       start: track.rest, track: track, duration: duration)
     }
 
@@ -1008,7 +1014,7 @@ enum NotchMascotMotion {
         guard let hidden = track.hidden else {
             return sample([.stay(duration)], start: -size, track: track, duration: duration)
         }
-        let behind = track.behindCamera(hidden, margin: 1)
+        let behind = track.behindCamera(hidden, margin: 2)
         var steps: [Step] = [.stay(0.06), .hop(to: track.rest, cameoArrival - 0.06, height: track.hop(0.2))]
         var time = cameoArrival
         // The reading changes on every whole second left; it hops just as it does.
@@ -1071,7 +1077,7 @@ enum NotchMascotMotion {
             return path
         }
         var path = sample([.stay(0.06), .hop(to: track.rest, 0.3, height: track.hop(0.22)), .stay(0.08),
-                           .hop(to: track.behindCamera(hidden, margin: 1), cameoExit, height: track.hop(0.16))],
+                           .hop(to: track.behindCamera(hidden, margin: 2), cameoExit, height: track.hop(0.16))],
                           start: track.rest, track: track, duration: farewellDuration)
         path.greeting = 0...0.48
         return path
@@ -1082,7 +1088,7 @@ enum NotchMascotMotion {
         guard let hidden = track.hidden else {
             return sample([.stay(cameoExit)], start: -track.size, track: track, duration: cameoExit)
         }
-        return sample([.hop(to: track.behindCamera(hidden, margin: 1), cameoExit, height: track.hop(0.16))],
+        return sample([.hop(to: track.behindCamera(hidden, margin: 2), cameoExit, height: track.hop(0.16))],
                       start: track.rest, track: track, duration: cameoExit)
     }
 
@@ -1336,16 +1342,24 @@ enum NotchMascotSupport {
                                     ceiling: max(0, (stripHeight - bodyHeight) / 2))
         }
         let size = self.size(stripHeight: stripHeight, floats: false)
-        let gap = max(4, min(8, wing - size - 6))
-        let cameraInset = side == .right ? cameraInsets.trailing : cameraInsets.leading
-        let rest = max(size / 2, wing - max(gap, cameraInset) - size / 2)
+        let gap = max(4, min(8, wing - size - restingEdgeClearance))
+        func restingCenter(inset: CGFloat) -> CGFloat {
+            max(size / 2, wing - max(gap, inset + landingClearance) - size / 2)
+        }
+        let leftRest = restingCenter(inset: cameraInsets.leading)
+        let rightRest = stripWidth - restingCenter(inset: cameraInsets.trailing)
         let hiddenStart = min(stripWidth, max(0, wing - cameraInsets.leading))
         let hiddenEnd = min(stripWidth, max(hiddenStart, wing + cameraWidth + cameraInsets.trailing))
         return NotchMascotTrack(width: stripWidth, height: stripHeight, size: size,
-                                rest: side == .right ? stripWidth - rest : rest,
+                                rest: side == .right ? rightRest : leftRest,
+                                oppositeRest: side == .right ? leftRest : rightRest,
                                 hidden: hiddenStart...hiddenEnd, baseline: stripHeight / 2 + 0.5,
                                 mirrored: side == .right)
     }
+
+    private static let restingEdgeClearance: CGFloat = 6
+    /// The horizontal expansion of a landing needs room beside the camera.
+    private static let landingClearance: CGFloat = 2
 
     /// Room a wing keeps beyond the companion for it to come out in, so it
     /// stays clear of the strip's rounded end.
@@ -1356,8 +1370,8 @@ enum NotchMascotSupport {
 
     /// Where it comes out over an activity's closed strip of `size`, drawn
     /// with `strip`: through a capsule, or in the wing on its side of the
-    /// camera. Nil when that wing has no room for it, as when the menus
-    /// leave none and the activity hangs below the camera instead.
+    /// camera. Both wings need room because it can cross the strip or
+    /// watch a countdown from the left.
     static func track(overActivity strip: NotchGeometry, size: CGSize,
                       side: NotchMascotSide = .left) -> NotchMascotTrack? {
         if strip.floats {
@@ -1367,8 +1381,8 @@ enum NotchMascotSupport {
         guard !strip.compactActivityUsesFooter else { return nil }
         let wing = strip.compactActivityWingWidth
         let insets = strip.compactActivityCameraInsets
-        let inset = side == .right ? insets.trailing : insets.leading
-        guard wing >= self.size(stripHeight: strip.stripHeight, floats: false) + max(wingRoom, inset + 6)
+        let clearance = max(wingRoom, insets.widest + landingClearance + restingEdgeClearance)
+        guard wing >= self.size(stripHeight: strip.stripHeight, floats: false) + clearance
         else { return nil }
         return track(stripWidth: strip.compactActivitySize.width, stripHeight: strip.stripHeight, wing: wing,
                      cameraWidth: strip.compactActivityCameraGap, floats: false, bodyHeight: strip.stripBodyHeight,
