@@ -2958,6 +2958,11 @@ def main():
           + declaration(self_uninstall, "    private static func removeSudoersRuleIfPresent(")
           + declaration(self_uninstall, "    private static func resetTCC(")
             .replace("private static", "@discardableResult static", 1)
+          + "}\n"
+          + "enum FanControlRemoval {\n"
+          + declaration(fan_control, "    static var hasRegisteredHelperForRemoval:")
+          + declaration(fan_control, "    static func restoreAndUnregisterForRemoval()")
+          + declaration(fan_control, "    private static func unregisterForRemoval(")
           + "}\n}\n")
 
     downloads = "Sources/Vorssaint/Services/Notch/NotchDownloadService.swift"
