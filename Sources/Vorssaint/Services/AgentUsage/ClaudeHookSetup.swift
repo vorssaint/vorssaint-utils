@@ -152,6 +152,11 @@ enum ClaudeHookSetup {
 
     /// Reads Claude Code's settings; an absent file reads as empty.
     static func readSettings(at url: URL) -> [String: Any]? {
+        // A pipe or device in its place is never read, so nothing can block.
+        if FileManager.default.fileExists(atPath: url.path),
+           (try? linkTarget(of: url).resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != true {
+            return nil
+        }
         guard let data = try? Data(contentsOf: url) else {
             return FileManager.default.fileExists(atPath: url.path) ? nil : [:]
         }
@@ -242,7 +247,18 @@ enum ClaudeHookSetup {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: url.path), !fileManager.fileExists(atPath: backup.path) else { return }
         // A copy of the contents, not of a link to them.
-        try fileManager.copyItem(at: url.resolvingSymlinksInPath(), to: backup)
+        try fileManager.copyItem(at: linkTarget(of: url), to: backup)
+    }
+
+    /// Where a settings file really lives: the file a link points to, even
+    /// one not created yet, so writing it keeps the link.
+    static func linkTarget(of url: URL) -> URL {
+        guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: url.path) else {
+            return url.resolvingSymlinksInPath()
+        }
+        let target = destination.hasPrefix("/") ? URL(fileURLWithPath: destination)
+            : url.deletingLastPathComponent().appending(path: destination)
+        return target.standardizedFileURL.resolvingSymlinksInPath()
     }
 
     private static func write(_ settings: [String: Any], to url: URL) throws {
@@ -250,7 +266,7 @@ enum ClaudeHookSetup {
                                               options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         // A settings file linked from elsewhere, as from a dotfiles folder,
         // is written where it lives, so the link stays.
-        let target = url.resolvingSymlinksInPath()
+        let target = linkTarget(of: url)
         try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (data + Data("\n".utf8)).write(to: target, options: .atomic)
     }
@@ -335,6 +351,7 @@ enum ClaudeHookSetup {
             KEY=$(by_input)
             FILE="$DIR/$SESSION.$KEY.json"
             COPY=1
+            CLAIMED=1
             until ( set -C; : > "$FILE" ) 2>/dev/null; do
               COPY=$((COPY + 1))
               [ "$COPY" -le 99 ] || exit 0
@@ -355,10 +372,11 @@ enum ClaudeHookSetup {
           && /usr/bin/plutil -insert app -string "${__CFBundleIdentifier:-}" "$TMP" \
           && /usr/bin/plutil -insert since -float "$(date +%s)" "$TMP" \
           && /usr/bin/plutil -convert json "$TMP" \
-          && mv -f "$TMP" "$FILE"
+          && mv -f "$TMP" "$FILE" && WROTE=1
         rm -f "$TMP"
-        # A claimed copy that could not be written is not a wait.
-        [ -s "$FILE" ] || rm -f "$FILE"
+        # A copy this run claimed but could not fill is not a wait. Only this
+        # run's own failure removes it: by now the name may hold another wait.
+        [ "${WROTE:-}" = 1 ] || [ -z "${CLAIMED:-}" ] || rm -f "$FILE"
         ;;
     esac
     exit 0
