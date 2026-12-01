@@ -55,6 +55,22 @@ enum PasswordVaultTests {
                 && !Lock.isOpen(unlockedAt: 100, now: 100 + Lock.unlockWindow)
                 && !Lock.isOpen(unlockedAt: 100, now: 50),
                "one unlock lasts five minutes and a clock that went back locks again")
+        let lock = Lock.shared
+        lock.lock()
+        var heard = 0
+        let listener = NotificationCenter.default.addObserver(forName: Lock.didLock, object: lock, queue: nil) { _ in heard += 1 }
+        let stale = lock.generation
+        lock.lock()
+        let staleOpened = lock.finish(attempt: stale, success: true)
+        suite.expect(!staleOpened && !lock.isUnlocked && heard == 1,
+               "a Touch ID answer that arrives after a lock opens nothing, and the lock is announced")
+        let fresh = lock.generation
+        let freshOpened = lock.finish(attempt: fresh, success: true)
+        suite.expect(freshOpened && lock.isUnlocked && !lock.finish(attempt: fresh, success: false),
+               "an answer with no lock in between opens the vault")
+        lock.lock()
+        NotificationCenter.default.removeObserver(listener)
+        suite.expect(!lock.isUnlocked && heard == 2, "locking closes the vault again")
 
         for language in AppLanguage.allCases {
             let strings = FeatureStrings.passwordVault(language)

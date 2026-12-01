@@ -20,11 +20,10 @@ enum PasswordVaultActions {
                      announces: Bool = true, done: ((Bool) -> Void)? = nil) {
         GeneralPasteboardAccess.shared.async({
             let pasteboard = NSPasteboard.general
+            // A password and its secret mark go out as one item in one write.
+            if secret { return ClipboardHistorySensitiveText.writeConcealed(value, to: pasteboard) }
             pasteboard.clearContents()
             pasteboard.declareVorssaintSource()
-            if secret {
-                pasteboard.setString("", forType: NSPasteboard.PasteboardType(ClipboardHistorySensitiveText.concealedPasteboardType))
-            }
             return pasteboard.setString(value, forType: .string)
         }, then: { copied in
             done?(copied)

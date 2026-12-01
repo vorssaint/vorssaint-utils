@@ -6,7 +6,8 @@ import LocalAuthentication
 
 /// Touch ID, or the Mac's password where there is no sensor, before any
 /// saved password is shown or copied. One success keeps the vault open for a
-/// few minutes, and locking the Mac or quitting closes it again.
+/// few minutes, and locking the Mac, the window running out or quitting
+/// closes it again.
 final class PasswordVaultLock {
     static let shared = PasswordVaultLock()
 
@@ -30,7 +31,22 @@ final class PasswordVaultLock {
 
     var isUnlocked: Bool { Self.isOpen(unlockedAt: unlockedAt, now: clock()) }
 
-    func lock() { unlockedAt = nil }
+    /// Posted on the main thread whenever the vault closes, by hand, by the
+    /// Mac locking, or by the unlock window running out, so a view that shows
+    /// a password can drop it.
+    static let didLock = Notification.Name("PasswordVaultLock.didLock")
+
+    /// Moves on with every lock. An answer from Touch ID that was asked for
+    /// before the latest lock is turned down when it arrives.
+    private(set) var generation = 0
+    private var expiry: DispatchWorkItem?
+
+    func lock() {
+        generation += 1
+        unlockedAt = nil
+        expiry?.cancel(); expiry = nil
+        NotificationCenter.default.post(name: Self.didLock, object: self)
+    }
 
     /// Runs `then` on the main thread with whether the person proved it is them.
     func unlock(reason: String, then: @escaping (Bool) -> Void) {
@@ -42,11 +58,27 @@ final class PasswordVaultLock {
             DispatchQueue.main.async { then(false) }
             return
         }
+        let attempt = generation
         context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { [weak self] success, _ in
             DispatchQueue.main.async {
-                if success { self?.unlockedAt = self?.clock() }
-                then(success)
+                then(self?.finish(attempt: attempt, success: success) ?? false)
             }
         }
+    }
+
+    /// Opens the vault for an attempt only when nothing locked it since the
+    /// attempt began, and closes it again once the window runs out.
+    func finish(attempt: Int, success: Bool) -> Bool {
+        guard success, attempt == generation else { return false }
+        unlockedAt = clock()
+        expiry?.cancel()
+        let opened = generation
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.generation == opened else { return }
+            self.lock()
+        }
+        expiry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.unlockWindow, execute: work)
+        return true
     }
 }

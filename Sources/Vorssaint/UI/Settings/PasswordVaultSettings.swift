@@ -58,6 +58,9 @@ struct PasswordVaultSettings: View {
         }
         .onAppear { vault.reload() }
         .onDisappear { revealed.removeAll() }
+        // A shown password goes when the vault closes: the Mac locking or the
+        // unlock window running out, even with the window still open.
+        .onReceive(NotificationCenter.default.publisher(for: PasswordVaultLock.didLock)) { _ in revealed.removeAll() }
         .sheet(isPresented: $creating) {
             PasswordVaultEditor(entry: nil, text: text) { creating = false }
         }
