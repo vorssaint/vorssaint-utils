@@ -108,12 +108,12 @@ struct ClaudeReader: AgentHarnessReader {
             let key = id.isEmpty && request.isEmpty
                 ? "claude:\(state.session):\(date.timeIntervalSince1970)" : "claude:\(id):\(request)"
             let priced = AgentPricing.cost(billable, model: model)
-            var skills = skills(in: message)
-            skills.merge(state.pendingSkills, uniquingKeysWith: +)
+            var skillCalls = skillCalls(in: message, response: key)
+            skillCalls.merge(AgentSkill.calls(state.pendingSkills, response: key)) { kept, _ in kept }
             state.pendingSkills = [:]
             entries.append(.usage(key: key, record: AgentUsageRecord(
                 provider: .claude, date: date, model: model, project: state.project, session: state.session,
-                tokens: billable.tokens, cost: priced.cost, savings: priced.savings, skills: skills), billable: billable))
+                tokens: billable.tokens, cost: priced.cost, savings: priced.savings, skillCalls: skillCalls), billable: billable))
         }
         // A subagent's own ending is not the end of the turn it serves.
         guard json["isSidechain"] as? Bool != true else { return entries }
@@ -190,13 +190,14 @@ struct ClaudeReader: AgentHarnessReader {
         if let cwd = json["cwd"] as? String, !cwd.isEmpty { state.project = AgentLogParser.projectName(cwd) }
     }
 
-    private func skills(in message: [String: Any]) -> [AgentSkill: Int] {
-        var found: [AgentSkill: Int] = [:]
-        for block in message["content"] as? [[String: Any]] ?? []
+    private func skillCalls(in message: [String: Any], response key: String) -> [String: AgentSkill] {
+        var found: [String: AgentSkill] = [:]
+        for (index, block) in (message["content"] as? [[String: Any]] ?? []).enumerated()
         where block["type"] as? String == "tool_use" && block["name"] as? String == "Skill" {
             guard let raw = (block["input"] as? [String: Any])?["skill"] as? String,
                   let name = skillName(raw) else { continue }
-            found[AgentSkill(name: name, byPerson: false), default: 0] += 1
+            let call = block["id"] as? String ?? "\(key):block:\(index)"
+            found[call] = AgentSkill(name: name, byPerson: false)
         }
         return found
     }

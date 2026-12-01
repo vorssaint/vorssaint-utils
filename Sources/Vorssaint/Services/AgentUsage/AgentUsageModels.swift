@@ -85,6 +85,16 @@ extension AgentTokens {
 struct AgentSkill: Hashable {
     let name: String
     let byPerson: Bool
+
+    /// Starts carried over to one response, keyed so a replay of that
+    /// response gives the same calls again.
+    static func calls(_ pending: [AgentSkill: Int], response key: String) -> [String: AgentSkill] {
+        var calls: [String: AgentSkill] = [:]
+        for (skill, count) in pending {
+            for index in 0..<count { calls["\(key):\(skill.byPerson ? "person" : "agent"):\(skill.name):\(index)"] = skill }
+        }
+        return calls
+    }
 }
 
 /// One billed model response.
@@ -102,14 +112,16 @@ struct AgentUsageRecord: Equatable {
     var cost: Double?
     /// What cache reads saved against paying the full input price.
     var savings: Double
-    /// Skills started or loaded before this response.
-    var skills: [AgentSkill: Int] = [:]
+    /// Skills started or loaded before this response, by call. Copies of a
+    /// response repeat a call's identifier; separate calls add up.
+    var skillCalls: [String: AgentSkill] = [:]
+    var skills: [AgentSkill: Int] { skillCalls.values.reduce(into: [:]) { $0[$1, default: 0] += 1 } }
     /// Whether cost was reported directly by the provider rather than derived from list pricing.
     var reportedCost: Bool = false
 
     init(provider: AgentProvider, date: Date, model: String, project: String, session: String,
          requests: Int = 1, tokens: AgentTokens, cost: Double?, savings: Double,
-         skills: [AgentSkill: Int] = [:], reportedCost: Bool = false) {
+         skillCalls: [String: AgentSkill] = [:], reportedCost: Bool = false) {
         self.provider = provider
         self.date = date
         self.model = model
@@ -119,7 +131,7 @@ struct AgentUsageRecord: Equatable {
         self.tokens = tokens
         self.cost = cost
         self.savings = savings
-        self.skills = skills
+        self.skillCalls = skillCalls
         self.reportedCost = reportedCost
     }
 }

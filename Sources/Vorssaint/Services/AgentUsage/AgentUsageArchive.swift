@@ -317,13 +317,11 @@ enum AgentUsageArchive {
             tokens(value.tokens)
             optional(value.cost) { $0.double($1) }
             double(value.savings)
-            count(value.skills.count)
-            for (skill, calls) in value.skills.sorted(by: {
-                $0.key.name == $1.key.name ? $0.key.byPerson && !$1.key.byPerson : $0.key.name < $1.key.name
-            }) {
+            count(value.skillCalls.count)
+            for (call, skill) in value.skillCalls.sorted(by: { $0.key < $1.key }) {
+                string(call)
                 string(skill.name)
                 bool(skill.byPerson)
-                int(calls)
             }
         }
 
@@ -526,14 +524,14 @@ enum AgentUsageArchive {
             let tokens = try tokens()
             let cost = try optional { try $0.double() }
             let savings = try double()
-            var skills: [AgentSkill: Int] = [:]
+            var skillCalls: [String: AgentSkill] = [:]
             for _ in 0..<(try count()) {
-                let skill = AgentSkill(name: try string(), byPerson: try bool())
-                skills[skill] = try amount()
+                let call = try string()
+                skillCalls[call] = AgentSkill(name: try string(), byPerson: try bool())
             }
             return AgentUsageRecord(provider: provider, date: date, model: model, project: project,
                                     session: session, requests: requests, tokens: tokens, cost: cost,
-                                    savings: savings, skills: skills)
+                                    savings: savings, skillCalls: skillCalls)
         }
 
         mutating func limits() throws -> AgentLimits {

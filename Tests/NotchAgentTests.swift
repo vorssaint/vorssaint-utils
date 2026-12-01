@@ -407,6 +407,12 @@ enum NotchAgentTests {
         }
         suite.expect(skills.records.count == 1 && skills.records.first?.skills == [AgentSkill(name: "grill-me", byPerson: false): 1],
                      "a skill called from a later block of the reply is counted once")
+        var another = AgentLogState()
+        skills.apply(AgentLogParser.parseClaude(claudeAssistant(output: 334, content: skill.replacingOccurrences(of: #""t1""#, with: #""t3""#)),
+                                                state: &another, now: now),
+                     file: "a", provider: .claude, tracksTurns: false, modified: now)
+        suite.expect(skills.records.first?.skills == [AgentSkill(name: "grill-me", byPerson: false): 2],
+                     "two calls to the same skill in separate blocks of one reply count separately")
 
         // A slash command loads its skill on a meta line; the model's own
         // call loads one too, but is counted from the call.

@@ -135,11 +135,11 @@ struct CodexReader: AgentHarnessReader {
         let billable = AgentBillable(tokens: tokens, serviceTier: tier ?? .standard, hasEventTimestamp: hasEventTimestamp,
                                      assumesStandardTier: tier == nil)
         let priced = AgentPricing.cost(billable, model: state.model, at: hasEventTimestamp ? date : nil)
-        let skills = state.pendingSkills
+        let skillCalls = AgentSkill.calls(state.pendingSkills, response: key)
         state.pendingSkills = [:]
         return .usage(key: key, record: AgentUsageRecord(
             provider: .codex, date: date, model: state.model, project: state.project, session: state.session,
-            tokens: tokens, cost: priced.cost, savings: priced.savings, skills: skills), billable: billable)
+            tokens: tokens, cost: priced.cost, savings: priced.savings, skillCalls: skillCalls), billable: billable)
     }
 
     private func codexSkills(_ payload: [String: Any]) -> [AgentSkill] {

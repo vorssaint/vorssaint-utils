@@ -19,7 +19,9 @@ enum AgentUsageSummaryCacheTests {
             let cost: Double? = index % 13 == 0 ? nil : Double(index % 11) / 8
             return AgentUsageRecord(provider: provider, date: date, model: model, project: "p\(index % 7)",
                                     session: "s", tokens: tokens, cost: cost, savings: 0.125,
-                                    skills: provider == .claude && index % 9 == 0 ? [AgentSkill(name: "grill-me", byPerson: index % 2 == 0): 1 + index % 2] : [:])
+                                    skillCalls: provider == .claude && index % 9 == 0
+                                        ? AgentSkill.calls([AgentSkill(name: "grill-me", byPerson: index % 2 == 0): 1 + index % 2],
+                                                           response: "r\(index)") : [:])
         }
         var providers = Set(AgentProvider.allCases)
         var live: [AgentLiveSession] = []
@@ -75,7 +77,7 @@ enum AgentUsageSummaryCacheTests {
         // A reply that calls a skill from a later block.
         cache.recordChanged(at: 18, previous: records[18])
         records[18].tokens.output += 3
-        records[18].skills[AgentSkill(name: "review", byPerson: false), default: 0] += 1
+        records[18].skillCalls["t-review"] = AgentSkill(name: "review", byPerson: false)
         check("streaming updates skill calls")
         breakdown(suite, records: records, now: now, calendar: calendar)
         now = now.addingTimeInterval(3_600)
