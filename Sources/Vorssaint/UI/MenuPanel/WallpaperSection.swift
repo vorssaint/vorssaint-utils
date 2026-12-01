@@ -391,8 +391,8 @@ struct WallpaperSection: View {
                 Label(text.openSystemSettings, systemImage: "arrow.up.right")
             }
         } label: {
-            Label(text.options, systemImage: "ellipsis.circle")
-                .labelStyle(.iconOnly)
+            // An inline symbol uses the same native control height as the interval text.
+            Text(Image(systemName: "ellipsis.circle"))
         }
         .menuIndicator(.hidden)
         .fixedSize()
@@ -579,11 +579,11 @@ private struct WallpaperShuffleControls<Options: View>: View {
                     .disabled(validDraft == nil)
 
                 Button(action: closeEditor) {
-                    Label(cancelLabel, systemImage: "xmark")
-                        .labelStyle(.iconOnly)
+                    Text(Image(systemName: "xmark"))
                 }
                 .buttonStyle(.bordered)
                 .help(cancelLabel)
+                .accessibilityLabel(cancelLabel)
             }
 
             if validDraft == nil {
