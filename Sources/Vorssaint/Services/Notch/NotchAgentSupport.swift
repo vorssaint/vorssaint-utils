@@ -30,7 +30,7 @@ enum NotchAgentCard: String, CaseIterable, Identifiable {
     var fullWidth: Bool { self == .trend || self == .activity }
 
     /// Cards that cover the period chosen in the island's top row.
-    var followsPeriod: Bool { self == .spend || self == .trend || self == .models || self == .projects }
+    var followsPeriod: Bool { [.spend, .trend, .models, .projects, .tokens, .skills].contains(self) }
 }
 
 /// What the closed island shows beside the camera while an agent works.
