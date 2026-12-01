@@ -89,11 +89,13 @@ struct NotchView: View {
                 HStack(spacing: 0) {
                     Image(systemName: options.selectedTool.systemImageName)
                         .notchCompactWing(width: 28, cameraInset: service.geometry.compactCameraInsets.leading,
-                                          leading: true, alignment: .center)
+                                          leading: true, height: service.geometry.stripHeight, alignment: .center,
+                                          center: service.geometry.nativeMenuBarHeight / 2)
                     Color.clear.frame(width: service.geometry.cameraWidth)
                     Image(systemName: "chevron.down")
                         .notchCompactWing(width: 28, cameraInset: service.geometry.compactCameraInsets.trailing,
-                                          leading: false, alignment: .center)
+                                          leading: false, height: service.geometry.stripHeight, alignment: .center,
+                                          center: service.geometry.nativeMenuBarHeight / 2)
                 }
                 .font(.system(size: 10, weight: .semibold))
                 .frame(maxHeight: .infinity)
@@ -121,7 +123,7 @@ struct NotchView: View {
                     Label(text.dropHint, systemImage: "tray.and.arrow.down")
                 }
             }
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+            .font(Font(NotchCompactTypography.title as CTFont)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -692,8 +694,8 @@ struct NotchRestingStrip: View {
             if leading {
                 Image(systemName: batterySymbol).font(.system(size: 12)).foregroundStyle(batteryTint)
             } else if let percent = service.power.chargePercent {
-                Text("\(percent)%").font(.system(size: NotchLayout.compactNumericSize, weight: .medium))
-                    .monospacedDigit().foregroundStyle(batteryTint).lineLimit(1).minimumScaleFactor(0.75)
+                Text(AgentFormat.percent(Double(percent) / 100)).font(Font(NotchCompactTypography.reading as CTFont))
+                    .foregroundStyle(batteryTint).lineLimit(1)
             }
         case .agents:
             NotchAgentRestingWing(leading: leading)
@@ -768,11 +770,43 @@ struct NotchRestingStrip: View {
 /// Keep the content frame clear of the camera while preserving the wing's
 /// outer position and hit area. Callers choose the content's alignment.
 extension View {
+    @ViewBuilder
     func notchCompactWing(width: CGFloat, cameraInset: CGFloat, leading: Bool,
-                          height: CGFloat? = nil, alignment: Alignment) -> some View {
-        frame(width: max(0, width - cameraInset), height: height, alignment: alignment)
-            .clipped()
-            .frame(width: width, height: height, alignment: leading ? .leading : .trailing)
+                          height: CGFloat? = nil, alignment: Alignment, center: CGFloat? = nil) -> some View {
+        let usableWidth = max(0, width - cameraInset)
+        Group {
+            if let height, let center {
+                NotchCompactWingContent(width: usableWidth, height: height, center: center,
+                                        horizontal: alignment.horizontal) { self }
+            } else {
+                frame(width: usableWidth, height: height, alignment: alignment)
+            }
+        }
+        .clipped()
+        .frame(width: width, height: height, alignment: leading ? .leading : .trailing)
+    }
+}
+
+/// Position the content within its wing without shifting the wing or its hit area.
+private struct NotchCompactWingContent: Layout {
+    let width: CGFloat
+    let height: CGFloat
+    let center: CGFloat
+    let horizontal: HorizontalAlignment
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        let available = ProposedViewSize(width: bounds.width, height: bounds.height)
+        let y = NotchCompactTypography.center(center, in: bounds.height,
+                                              contentHeight: content.sizeThatFits(available).height,
+                                              padding: NotchLayout.compactEdgeGap)
+        let x: CGFloat = horizontal == .leading ? 0 : horizontal == .trailing ? 1 : 0.5
+        content.place(at: CGPoint(x: bounds.minX + bounds.width * x, y: bounds.minY + y),
+                      anchor: UnitPoint(x: x, y: 0.5), proposal: available)
     }
 }
 
@@ -785,12 +819,12 @@ struct NotchRestingWingLayout<Content: View>: View {
     var body: some View {
         let insets = geometry.compactCameraInsets
         content()
-            .offset(y: -1)
             .frame(maxWidth: .infinity)
-            .padding(leading ? .leading : .trailing, NotchLayout.shoulder(height: geometry.stripHeight) + 1)
+            .padding(leading ? .leading : .trailing, geometry.restingWingOuterInset)
             .notchCompactWing(width: geometry.restingWingWidth,
                               cameraInset: leading ? insets.leading : insets.trailing,
-                              leading: leading, height: geometry.stripHeight, alignment: .center)
+                              leading: leading, height: geometry.stripHeight, alignment: .center,
+                              center: geometry.nativeMenuBarHeight / 2)
     }
 }
 
@@ -908,7 +942,7 @@ struct NotchActivityPicker: View {
                 } label: {
                     Label(combination?.title(language) ?? FeatureStrings.notch(language).combineActivities,
                           systemImage: combination == nil ? "plus" : "checkmark")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Font(NotchCompactTypography.title as CTFont))
                         .foregroundStyle(.white.opacity(combination == nil ? 0.75 : 1))
                         .frame(height: NotchActivityPickerLayout.combinationHeight)
                 }
@@ -927,9 +961,9 @@ struct NotchActivityPicker: View {
                 Button { select(activity) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: activity.symbol)
-                        Text(activity.title(language)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(activity.title(language)).lineLimit(1)
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(Font(NotchCompactTypography.title as CTFont))
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity)
                     .frame(height: NotchActivityPickerLayout.rowHeight)

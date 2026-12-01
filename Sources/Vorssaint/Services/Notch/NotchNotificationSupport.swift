@@ -215,6 +215,22 @@ enum NotchNotificationSupport {
     }
 }
 
+enum NotchNoticeTypography {
+    static func leadingFont(event: NotchEvent, hasLevel: Bool) -> NSFont {
+        guard hasLevel else { return NotchCompactTypography.title }
+        // An accessory's level notice pairs its percentage with a localized status.
+        return event == .accessory ? NotchCompactTypography.message : NotchCompactTypography.reading
+    }
+
+    static func trailingFont(event: NotchEvent) -> NSFont {
+        switch event {
+        case .battery: return NotchCompactTypography.reading
+        case .track: return NotchCompactTypography.secondary
+        default: return NotchCompactTypography.message
+        }
+    }
+}
+
 /// The banner beside the camera: the app's icon and title on one side, the
 /// message on the other. Both sides take the width the longer one needs, so
 /// a short message leaves no band of empty black at the ends, while a long
@@ -228,8 +244,8 @@ enum NotchNotificationBannerLayout {
     static let inset: CGFloat = 16
     static let air: CGFloat = 6
     /// The fonts the banner draws with, so it is measured in the same ones.
-    static let titleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
-    static let messageFont = NSFont.systemFont(ofSize: 11)
+    static let titleFont = NotchCompactTypography.title
+    static let messageFont = NotchCompactTypography.message
 
     /// A strip tall enough for two lines wraps a long message onto a second.
     static func messageLines(stripHeight: CGFloat) -> Int { stripHeight >= 30 ? 2 : 1 }

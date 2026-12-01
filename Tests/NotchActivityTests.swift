@@ -15,6 +15,7 @@ enum NotchActivityTests {
         modePickerContracts(suite)
         rulerContracts(suite)
         compactTimerContracts(suite)
+        compactTypographyContracts(suite)
         compactMarginContracts(suite)
         compactDownloadContracts(suite)
         keepAwakeContracts(suite)
@@ -812,6 +813,35 @@ enum NotchActivityTests {
     /// from a flat padding, so the promise is geometric: whatever a wing draws
     /// keeps the shared gap from the curve, and the download reading still
     /// fits the narrowest wing in every language.
+    private static func compactTypographyContracts(_ suite: TestSuite) {
+        suite.expect(NotchCompactTypography.reading.pointSize == 9
+                     && NotchCompactTypography.secondary.pointSize == 9
+                     && NotchCompactTypography.title.pointSize == 11
+                     && NotchCompactTypography.message.pointSize == 11,
+                     "closed readings and secondary text share 9 pt, while headings and messages use 11 pt")
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        for menuHeight: CGFloat in [24, 37, 42] {
+            for fitHeight: CGFloat in [-6, 0, 6] {
+                let base = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 185,
+                                         menuBarHeight: menuHeight, compactSideRoom: 80,
+                                         cameraFit: NotchCameraFit(width: 0, height: fitHeight), hideMenuBarGap: true)
+                let timer = base.compactTimerGeometry(showsDownloads: false)
+                suite.expect(timer.compactActivityCenter == menuHeight / 2,
+                             "resizing the camera fit keeps the original display menu bar's center")
+                let y = NotchCompactTypography.center(timer.compactActivityCenter,
+                    in: timer.compactActivityContentHeight, contentHeight: 12)
+                suite.expect(y >= 6 && y + 6 <= timer.compactActivityContentHeight,
+                             "the whole reading remains in the fitted strip")
+            }
+        }
+        suite.expect(NotchCompactTypography.center(19, in: 26, contentHeight: 12) == 19
+                     && NotchCompactTypography.center(21, in: 26, contentHeight: 12) == 20,
+                     "a shorter strip shifts the reading only when it would run past the edge")
+        suite.expect(NotchCompactTypography.center(19, in: 32, contentHeight: 22,
+                                                   padding: NotchLayout.compactEdgeGap) == 16,
+                     "artwork keeps its edge clearance when the native bar's center sits lower")
+    }
+
     private static func compactMarginContracts(_ suite: TestSuite) {
         let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
         let gap = NotchLayout.compactEdgeGap
@@ -823,12 +853,14 @@ enum NotchActivityTests {
                              (surface.width - shoulder * 2) / 2)
             let centre = CGPoint(x: shoulder + corner, y: surface.height - corner)
             let x = inset + geometry.compactActivityHorizontalPadding + radius
-            let y = surface.height - (geometry.compactActivityContentHeight - boxHeight) / 2 - radius
+            let contentCenter = NotchCompactTypography.center(geometry.compactActivityCenter,
+                in: geometry.compactActivityContentHeight, contentHeight: boxHeight, padding: gap)
+            let y = geometry.compactActivityTopPadding + contentCenter + boxHeight / 2 - radius
             if y <= centre.y { return x - radius - shoulder }
             if x >= centre.x { return surface.height - y - radius }
             return corner - hypot(x - centre.x, y - centre.y) - radius
         }
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NotchDownloadSupport.percentSize, weight: .medium)
+        let font = NotchCompactTypography.reading
         for barHeight: CGFloat in [24, 32, 37, 40, 44, 64] {
             for room: CGFloat in [44, 52, 56, 72, 100, 200] {
                 for notched in [true, false] {
@@ -842,7 +874,7 @@ enum NotchActivityTests {
                     // ink of a percentage. A box too tall for the strip has no
                     // inset that can clear the curve, and keeps the flat margin.
                     for (box, radius) in [(26.0, 26.0 * 0.28), (16.0, 0.9), (20.0, 10.0), (17.0, 8.5),
-                                          (NotchDownloadSupport.percentSize * 0.72, 0.0)] {
+                                          (font.capHeight, 0.0)] {
                         let side = min(box, geometry.compactActivityContentHeight - gap * 2)
                         guard side > 0 else { continue }
                         let corner = min(radius, side / 2)
@@ -850,13 +882,15 @@ enum NotchActivityTests {
                         suite.expect(clearance(geometry, inset: inset, boxHeight: side, radius: corner) >= gap - 0.01,
                                "compact strip content keeps its breathing room from the curved edge")
                     }
-                    guard wing >= 44 else { continue }
-                    let inset = NotchDownloadSupport.percentInset(in: geometry)
                     for language in AppLanguage.allCases {
+                        let minimum = NotchDownloadSupport.minimumProgressWing(in: geometry, language: language)
+                        let download = geometry.compactDownloadGeometry(minimumWing: minimum)
+                        guard download.compactActivityWingWidth > 0 else { continue }
+                        let room = download.compactActivityWingWidth - NotchDownloadSupport.percentInset(in: download)
+                            - download.compactActivityCameraInsets.trailing
                         let reading = (1.0).formatted(NotchDownloadSupport.percentFormat(language)) as NSString
                         let width = reading.size(withAttributes: [.font: font]).width
-                        suite.expect(wing - inset >= width * NotchDownloadSupport.percentMinimumScale,
-                               "a download reading its last percent keeps one whole line in every language")
+                        suite.expect(room >= width, "a visible download wing fits the full reading at 9 pt in every language")
                     }
                 }
             }
@@ -867,7 +901,6 @@ enum NotchActivityTests {
     /// the file again without reserving the same width for every filename.
     private static func compactDownloadContracts(_ suite: TestSuite) {
         let screen = CGRect(x: 0, y: 0, width: 1470, height: 956)
-        let font = NSFont.monospacedDigitSystemFont(ofSize: NotchDownloadSupport.percentSize, weight: .medium)
         for layout in NotchSize.allCases {
             for barHeight: CGFloat in [24, 32, 37, 44] {
                 for room: CGFloat in [0, 30, 44, 50, 56, 72, 200, 600] {
@@ -890,12 +923,12 @@ enum NotchActivityTests {
                         let iconSize = min(17, download.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2)
                         suite.expect(download.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2) + iconSize <= wing,
                                "the download arrow fits its wing past the curved edge")
-                        let inset = NotchDownloadSupport.percentInset(in: download)
                         for language in AppLanguage.allCases {
-                            let reading = (1.0).formatted(NotchDownloadSupport.percentFormat(language)) as NSString
-                            suite.expect(wing - inset >= reading.size(withAttributes: [.font: font]).width
-                                            * NotchDownloadSupport.percentMinimumScale,
-                                   "a download reading its last percent keeps one whole line in every language")
+                            let minimum = NotchDownloadSupport.minimumProgressWing(in: geometry, language: language)
+                            let fit = geometry.compactDownloadGeometry(minimumWing: minimum)
+                            suite.expect(fit.compactActivityWingWidth >= minimum
+                                         || (notched ? fit.compactActivityUsesFooter : fit.compactActivityWingWidth == 0),
+                                         "a download uses its full percent budget or the display's existing fallback")
                         }
                     }
                 }

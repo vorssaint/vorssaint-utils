@@ -45,21 +45,22 @@ enum NotchKeepAwakeSupport {
         let provisional = geometry.compactTimerGeometry(showsDownloads: false,
                                                         wing: NotchTimerSupport.stripWingRange.lowerBound)
         let height = provisional.compactActivityContentHeight
-        let textSize = end != nil && provisional.usesCompactNumericSize ? NotchLayout.compactNumericSize
-            : NotchTimerSupport.stripTextSize(height: height)
+        let font = NotchCompactTypography.reading
+        let symbolSize = openSymbolSize(height: height)
         let reading = end.map {
-            (NotchAgentSupport.readingShape(compactText(until: $0, now: now, locale: locale)) as NSString)
-                .size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: textSize, weight: .medium)])
-                .width.rounded(.up)
-        } ?? symbolWidth(openSymbol, size: textSize)
+            NotchCompactTypography.width(compactText(until: $0, now: now, locale: locale), font: font)
+        } ?? symbolWidth(openSymbol, size: symbolSize)
         let iconSize = NotchTimerSupport.stripIconSize(height: height)
         let mark = symbolWidth(symbol, size: iconSize)
             + provisional.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2)
         let insets = provisional.compactActivityCameraInsets
-        let textInset = provisional.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0)
+        let textInset = provisional.compactActivityEdgeInset(boxHeight: end == nil ? symbolSize * 0.72 : font.capHeight,
+                                                            radius: 0)
         return max(reading + textInset + max(NotchTimerSupport.stripCameraGap, insets.trailing),
                    mark + max(NotchTimerSupport.stripCameraGap, insets.leading))
     }
+
+    static func openSymbolSize(height: CGFloat) -> CGFloat { min(16, height - 6) }
 
     /// Symbols draw wider than their point size. The island asks for its
     /// geometry on every layout, so each one is measured once per size.

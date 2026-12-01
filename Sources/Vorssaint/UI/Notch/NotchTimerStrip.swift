@@ -24,11 +24,6 @@ struct NotchTimerStrip: View {
     private var geometry: NotchGeometry { displayGeometry ?? service.compactActivityGeometry }
     private var companion: NotchCompactActivity? { service.compactCompanion }
     private var iconSize: CGFloat { NotchTimerSupport.stripIconSize(height: geometry.compactActivityContentHeight) }
-    private var textSize: CGFloat {
-        geometry.isNotched && !geometry.compactActivityUsesFooter
-            ? NotchLayout.compactNumericSize
-            : NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight)
-    }
     private var iconInset: CGFloat {
         guard !geometry.compactActivityUsesFooter else { return 0 }
         if let companion { return NotchCompanionMark.inset(companion, geometry: geometry) }
@@ -36,8 +31,7 @@ struct NotchTimerStrip: View {
     }
     private var textInset: CGFloat {
         guard !geometry.compactActivityUsesFooter else { return 0 }
-        // Digits carry no descenders, so their ink is about the cap height.
-        return geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0)
+        return geometry.compactActivityEdgeInset(boxHeight: NotchCompactTypography.reading.capHeight, radius: 0)
     }
 
     var body: some View {
@@ -61,7 +55,8 @@ struct NotchTimerStrip: View {
                 .padding(.leading, iconInset)
                 .notchCompactWing(width: geometry.compactActivityWingWidth,
                                   cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
-                                  height: geometry.compactActivityContentHeight, alignment: .leading)
+                                  height: geometry.compactActivityContentHeight, alignment: .leading,
+                                  center: geometry.compactActivityCenter)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(companion.map { NotchCompanionMark.label($0, language: l10n.language) }
@@ -89,9 +84,9 @@ struct NotchTimerStrip: View {
             Group {
                 if geometry.compactActivityWingWidth >= 42 {
                     Text(text)
-                        .font(.system(size: textSize, weight: .medium)).monospacedDigit()
+                        .font(Font(NotchCompactTypography.reading as CTFont))
                         .foregroundStyle(.orange)
-                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .lineLimit(1)
                         .modifier(NotchRollingDigits(value: text, countsDown: !timer.session.countsUp, everySecond: false))
                         // A reading that gains or loses a character, like
                         // 10m becoming 9m, resizes the wings; the service
@@ -104,7 +99,8 @@ struct NotchTimerStrip: View {
             .padding(.trailing, textInset)
             .notchCompactWing(width: geometry.compactActivityWingWidth,
                               cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
-                              height: geometry.compactActivityContentHeight, alignment: .trailing)
+                              height: geometry.compactActivityContentHeight, alignment: .trailing,
+                              center: geometry.compactActivityCenter)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(FeatureStrings.notchActivities(l10n.language).phase(timer.session.phase))
@@ -145,7 +141,7 @@ struct NotchCompanionMark: View {
             if let countdown = calendar.countdown {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     NotchCalendarStrip.clockMark(countdown, remaining: NotchCalendarSupport.countdownText(
-                        until: countdown.target, now: context.date), size: NotchCalendarStrip.clockSize(in: geometry))
+                        until: countdown.target, now: context.date))
                 }
             }
         case .music:
@@ -184,8 +180,7 @@ struct NotchCompanionMark: View {
             if geometry.compactActivityWingWidth >= 80,
                let fraction = downloads.items.first(where: { $0.active && !$0.completed })?.fraction {
                 Text(fraction, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: besidePhysicalCamera ? NotchLayout.compactNumericSize : 10, weight: .medium))
-                    .monospacedDigit()
+                    .font(Font(NotchCompactTypography.reading as CTFont))
             }
         }
         .lineLimit(1)

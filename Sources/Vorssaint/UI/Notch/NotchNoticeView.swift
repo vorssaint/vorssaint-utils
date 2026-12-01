@@ -13,7 +13,6 @@ struct NotchNoticeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var wings: NotchNoticeWings { notice.wings(in: geometry) }
-    private var numericSize: CGFloat { geometry.isNotched ? NotchLayout.compactNumericSize : 11 }
     private var tint: Color {
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.
@@ -30,6 +29,7 @@ struct NotchNoticeView: View {
     private var companionReaction: NotchMascotReaction? {
         NotchMascotSupport.isEnabled() ? notice.mascot : nil
     }
+    private var menuBarCenter: CGFloat { geometry.nativeMenuBarHeight / 2 }
 
     var body: some View {
         let cameraInsets = geometry.compactCameraInsets
@@ -37,12 +37,14 @@ struct NotchNoticeView: View {
             leading
                 .padding(.leading, notice.inset(wing: wings.leading))
                 .notchCompactWing(width: wings.leading, cameraInset: max(notice.cameraGap, cameraInsets.leading),
-                                  leading: true, height: geometry.stripHeight, alignment: .center)
+                                  leading: true, height: geometry.stripHeight, alignment: .center,
+                                  center: menuBarCenter)
             Color.clear.frame(width: geometry.noticeCameraGap)
             trailing
                 .padding(.trailing, notice.inset(wing: wings.trailing))
                 .notchCompactWing(width: wings.trailing, cameraInset: max(notice.cameraGap, cameraInsets.trailing),
-                                  leading: false, height: geometry.stripHeight, alignment: .center)
+                                  leading: false, height: geometry.stripHeight, alignment: .center,
+                                  center: menuBarCenter)
         }
         .foregroundStyle(.white)
         .frame(height: geometry.stripHeight)
@@ -81,9 +83,11 @@ struct NotchNoticeView: View {
                         NotchMascotView(look: NotchMascotSupport.look(), mood: NotchService.shared.mascotRestingMood,
                                         size: size, reaction: NotchMascotSupport.reacts() ? reaction : nil)
                             .frame(width: size, height: size)
-                            // Half a point low, on the line it rests on beside
-                            // the camera, so it steps in and out with no jump.
-                            .offset(y: 0.5)
+                            // Keep the animation's existing resting line when
+                            // the notice's text moves with the menu bar band.
+                            .offset(y: geometry.stripHeight / 2 + 0.5
+                                    - NotchCompactTypography.center(menuBarCenter, in: geometry.stripHeight,
+                                                                    contentHeight: size, padding: NotchLayout.compactEdgeGap))
                             // One notice in place of another plays its own reaction,
                             // swapped at once: two of it crossfading in one place dimmed it.
                             .id("\(notice.event)|\(notice.title)|\(notice.detail)|\(reaction.rawValue)")
@@ -101,10 +105,10 @@ struct NotchNoticeView: View {
                     }
                 }
                 .frame(width: 18)
+                let font = NotchNoticeTypography.leadingFont(event: notice.event, hasLevel: notice.level != nil)
                 Text(notice.level == nil ? notice.title : notice.detail)
-                    .font(.system(size: notice.level == nil ? 11 : numericSize, weight: .medium))
+                    .font(Font(font as CTFont))
                     .foregroundStyle(textTint)
-                    .monospacedDigit()
                     .lineLimit(1)
                     .truncationMode(notice.event == .track ? .tail : .middle)
                     .contentTransition(.numericText())
@@ -132,7 +136,7 @@ struct NotchNoticeView: View {
                 .transaction { $0.disablesAnimations = false }
         } else {
             Text(notice.detail)
-                .font(.system(size: notice.event == .battery ? numericSize : 11, weight: .medium))
+                .font(Font(NotchNoticeTypography.trailingFont(event: notice.event) as CTFont))
                 .foregroundStyle(textTint.opacity(0.8))
                 .lineLimit(1)
                 .truncationMode(notice.event == .accessory ? .middle : .tail)

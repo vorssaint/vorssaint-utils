@@ -361,7 +361,6 @@ enum NotchLayout {
     static let mixerMinimumHeight: CGFloat = 104
     /// Breathing room every compact strip keeps from its silhouette.
     static let compactEdgeGap: CGFloat = 5
-    static let compactNumericSize: CGFloat = 9
     /// The compact player's equalizer, spaced by its own bar width.
     static let compactMusicBarCount = 7
     static let compactMusicBarWidth: CGFloat = 1.8
@@ -746,8 +745,8 @@ enum NotchMusicStripPart: Equatable {
 /// the island's curved end with the title and the artist, and the cover keeps
 /// its place beside the camera, as do the bars on the other side.
 enum NotchMusicStripLayout {
-    static let titleFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
-    static let artistFont = NSFont.systemFont(ofSize: 9, weight: .medium)
+    static let titleFont = NotchCompactTypography.title
+    static let artistFont = NotchCompactTypography.secondary
     /// From the island's curved end to the words, as a banner keeps it.
     static let endInset = NotchNotificationBannerLayout.inset
     /// Between the words and the cover.
@@ -968,12 +967,11 @@ enum NotchCapsuleLayout {
     static let downloadMeterWidth: CGFloat = 36
     /// A progress indicator waiting for a download's size.
     static let spinnerWidth: CGFloat = 16
-    static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    static let detailFont = NSFont.systemFont(ofSize: 12, weight: .medium)
-    /// A level's reading, with digits of one width, so it never jitters.
-    static let levelFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-    static let readingFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
-    static let smallFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    static let titleFont = NotchCompactTypography.title
+    static let detailFont = NotchCompactTypography.message
+    static let readingFont = NotchCompactTypography.reading
+    static let secondaryFont = NotchCompactTypography.secondary
+    static let infinitySymbolSize: CGFloat = 13
 
     /// The widest each kind of strip grows, in points of capsule.
     enum Maximum {
@@ -1037,6 +1035,12 @@ enum NotchCapsuleLayout {
     /// The capsule's side within its surface, as `capsuleBody` places it.
     static func side(_ geometry: NotchGeometry) -> CGFloat { NotchLayout.shoulder(height: geometry.stripHeight) }
 
+    /// The space offered to content after the round ends and row padding.
+    static func contentWidth(_ surface: CGFloat, geometry: NotchGeometry,
+                             leading: CGFloat = endPadding, trailing: CGFloat = endPadding) -> CGFloat {
+        max(0, surface - side(geometry) * 2 - leading - trailing)
+    }
+
     /// The widest surface the bar leaves: the display less its margins, and
     /// the menus' free space on both sides of the capsule's middle.
     static func availableWidth(_ geometry: NotchGeometry) -> CGFloat {
@@ -1067,12 +1071,13 @@ enum NotchCapsuleLayout {
 
     /// A level's reading keeps the room of its widest value, so its meter
     /// stays put while the value changes.
-    static func levelReadingWidth(_ detail: String) -> CGFloat {
-        max(width(detail, font: levelFont), width("100%", font: levelFont))
+    static func levelReadingWidth(_ detail: String, event: NotchEvent) -> CGFloat {
+        let font = NotchNoticeTypography.leadingFont(event: event, hasLevel: true)
+        return max(width(detail, font: font), width(AgentFormat.percent(1), font: font))
     }
 
     static func downloadPercentWidth(_ language: AppLanguage) -> CGFloat {
-        width((1.0).formatted(NotchDownloadSupport.percentFormat(language)), font: smallFont)
+        width((1.0).formatted(NotchDownloadSupport.percentFormat(language)), font: readingFont)
     }
 
     static func calendarTitle(_ countdown: NotchCalendarCountdown, language: AppLanguage) -> String {
@@ -1082,9 +1087,9 @@ enum NotchCapsuleLayout {
 
     /// The row a notice reads in: its mark, its title and its detail, or a
     /// level's mark, meter and reading.
-    static func noticeContent(title: String, detail: String, level: Bool) -> CGFloat {
-        if level { return symbolWidth + spacing + meterWidth + spacing + levelReadingWidth(detail) }
-        let detailWidth = width(detail, font: detailFont)
+    static func noticeContent(title: String, detail: String, level: Bool, event: NotchEvent = .volume) -> CGFloat {
+        if level { return symbolWidth + spacing + meterWidth + spacing + levelReadingWidth(detail, event: event) }
+        let detailWidth = width(detail, font: NotchNoticeTypography.trailingFont(event: event))
         return symbolWidth + spacing + width(title, font: titleFont) + (detailWidth > 0 ? groupSpacing + detailWidth : 0)
     }
 
@@ -1161,14 +1166,15 @@ enum NotchCapsuleLayout {
     static func keepAwakeSurface(reading: String?, geometry: NotchGeometry) -> CGSize {
         let cup = NotchKeepAwakeSupport.symbolWidth(NotchKeepAwakeSupport.symbol, size: symbolSize)
         let right = reading.map { width(NotchAgentSupport.readingShape($0), font: readingFont) }
-            ?? NotchKeepAwakeSupport.symbolWidth(NotchKeepAwakeSupport.openSymbol, size: readingFont.pointSize) + air
+            ?? NotchKeepAwakeSupport.symbolWidth(NotchKeepAwakeSupport.openSymbol, size: infinitySymbolSize) + air
         return surface(content: cup + spacing + right, maximum: Maximum.activity, geometry: geometry)
     }
 
     /// Working agents' marks and the reading the person chose.
-    static func agentSurface(reading: String, working: Int, geometry: NotchGeometry) -> CGSize {
+    static func agentSurface(reading: String, working: Int, geometry: NotchGeometry, showsLimit: Bool = false) -> CGSize {
+        let widthReference = showsLimit ? AgentFormat.percent(1) : NotchAgentSupport.readingShape(reading)
         let content = agentMarksWidth(working: working) + spacing
-            + width(NotchAgentSupport.readingShape(reading), font: readingFont)
+            + width(widthReference, font: readingFont)
         return surface(content: content, maximum: Maximum.activity, geometry: geometry)
     }
 
@@ -1177,7 +1183,7 @@ enum NotchCapsuleLayout {
     static func downloadSurface(name: String, hasProgress: Bool, geometry: NotchGeometry, language: AppLanguage) -> CGSize {
         let progress = hasProgress ? groupSpacing + downloadMeterWidth + spacing + downloadPercentWidth(language)
             : spacing + spinnerWidth
-        let content = symbolWidth + spacing + width(name, font: detailFont) + progress
+        let content = symbolWidth + spacing + width(name, font: titleFont) + progress
         return surface(content: content, maximum: Maximum.download, geometry: geometry)
     }
 
@@ -1187,7 +1193,7 @@ enum NotchCapsuleLayout {
                                 calendarLeadTime: TimeInterval = NotchCalendarSupport.timeLeftLeadTime) -> CGSize {
         let content = calendarDotSide + spacing + width(title, font: titleFont) + groupSpacing
             + width(NotchCalendarSupport.countdownShape(leadTime: calendarLeadTime), font: readingFont)
-            + markSpacing + width(time, font: smallFont)
+            + markSpacing + width(time, font: secondaryFont)
         return surface(content: content, maximum: Maximum.calendar, geometry: geometry)
     }
 
@@ -1195,7 +1201,7 @@ enum NotchCapsuleLayout {
     /// the first reading.
     static func watchSurface(reading: String, thumbnail: Bool, geometry: NotchGeometry) -> CGSize {
         let right = thumbnail ? NotchWatchSupport.thumbnailWidth
-            : reading.isEmpty ? spinnerWidth : width(reading, font: levelFont)
+            : reading.isEmpty ? spinnerWidth : width(reading, font: NotchCompactTypography.watchFont(reading))
         return surface(content: symbolWidth + spacing + right, maximum: Maximum.activity, geometry: geometry)
     }
 
@@ -2255,6 +2261,8 @@ struct NotchGeometry: Equatable {
     let customWidth: CGFloat
     let customHeight: CGFloat
     let menuBarHeight: CGFloat
+    /// The display's measured bar, before fitting the island's silhouette.
+    let nativeMenuBarHeight: CGFloat
     /// Nil hangs the island from the top edge. A capsule floats this far
     /// inside the menu bar, above and below its strips.
     let floatingGap: CGFloat?
@@ -2334,6 +2342,7 @@ struct NotchGeometry: Equatable {
         } else {
             cameraHeight = stripHeight
         }
+        self.nativeMenuBarHeight = barHeight
         self.menuBarHeight = max(cameraHeight, barHeight)
         self.compactSideRoom = compactSideRoom
     }
@@ -2343,6 +2352,7 @@ struct NotchGeometry: Equatable {
 
     func hasSameMenuBar(as other: NotchGeometry) -> Bool {
         screen == other.screen && cameraWidth == other.cameraWidth && physicalCamera == other.physicalCamera
+            && nativeMenuBarHeight == other.nativeMenuBarHeight
             && menuBarHeight == other.menuBarHeight && isNotched == other.isNotched
     }
 
@@ -2423,12 +2433,21 @@ struct NotchGeometry: Equatable {
     }
 
     var restingWingWidth: CGFloat {
-        let available = min(44, max(0, compactSideRoom ?? 0)).rounded(.down)
+        let preferred = isNotched ? max(44, agentLimitWingWidth) : 44
+        let available = min(preferred, max(0, compactSideRoom ?? 0)).rounded(.down)
         return available >= 44 ? available : 0
     }
 
+    var restingWingOuterInset: CGFloat { NotchLayout.shoulder(height: stripHeight) + 1 }
+
+    var agentLimitWingWidth: CGFloat {
+        let percent = AgentFormat.percent(1)
+        return (NotchCompactTypography.width(percent, font: NotchCompactTypography.reading)
+            + restingWingOuterInset + compactCameraInsets.trailing).rounded(.up)
+    }
+
     func canAlignAgentLimitWithRest(providerCount: Int) -> Bool {
-        isNotched && restingWingWidth > 0 && providerCount == 1
+        isNotched && restingWingWidth > 0 && restingWingWidth >= agentLimitWingWidth && providerCount == 1
     }
 
     /// Reserve what the physical cutout covers beyond the fitted gap on each side.
@@ -2543,11 +2562,13 @@ struct NotchGeometry: Equatable {
     }
     /// A download keeps its arrow and progress beside the camera. Where the
     /// menus leave room, its name can take a wider wing without a fixed band.
-    func compactDownloadGeometry(wing: CGFloat = 56) -> NotchGeometry {
+    func compactDownloadGeometry(wing: CGFloat = 56, minimumWing: CGFloat = 44) -> NotchGeometry {
         var compact = self
         let room = compactSideRoom ?? 0
-        compact.compactSideRoom = room.isFinite && room >= 44 ? min(wing, room) : 0
-        compact.minimumCompactWidth = cameraWidth + wing * 2
+        let requested = max(wing, minimumWing)
+        compact.minimumWing = minimumWing
+        compact.compactSideRoom = room.isFinite && room >= minimumWing ? min(requested, room) : 0
+        compact.minimumCompactWidth = cameraWidth + requested * 2
         return compact
     }
     static let calendarWingRange: ClosedRange<CGFloat> = 72...120
@@ -2609,13 +2630,17 @@ struct NotchGeometry: Equatable {
     /// of its compact activity stay within the real menu bar's height.
     var compactActivityUsesFooter: Bool { isNotched && allowsActivityFooter && musicWingWidth < 44 }
     var compactActivityContentHeight: CGFloat { compactActivityUsesFooter ? 32 : stripHeight }
+    /// Position attached content in the display's reserved menu bar band.
+    /// Footers and floating strips have their own content bands.
+    var compactActivityCenter: CGFloat {
+        floats || compactActivityUsesFooter ? compactActivityContentHeight / 2 : nativeMenuBarHeight / 2
+    }
     var compactActivityTopPadding: CGFloat {
         compactActivityUsesFooter ? max(stripHeight, physicalCamera?.height ?? 0) : 0
     }
     var compactActivityCameraInsets: NotchNoticeWings {
         compactActivityUsesFooter ? .zero : compactCameraInsets
     }
-    var usesCompactNumericSize: Bool { isNotched && !compactActivityUsesFooter }
     var compactActivityHorizontalPadding: CGFloat { compactActivityUsesFooter ? 4 : 0 }
     var compactActivityCameraGap: CGFloat { compactActivityUsesFooter ? 0 : musicCameraGap }
     var compactActivitySize: CGSize {
@@ -2642,7 +2667,9 @@ struct NotchGeometry: Equatable {
         let corner = min(NotchLayout.surfaceRadius(height: compactActivitySize.height),
                          (compactActivitySize.width - shoulder * 2) / 2)
         let flat = shoulder + gap - compactActivityHorizontalPadding
-        let below = (compactActivityContentHeight - boxHeight) / 2
+        let center = NotchCompactTypography.center(compactActivityCenter, in: compactActivityContentHeight,
+                                                   contentHeight: boxHeight, padding: NotchLayout.compactEdgeGap)
+        let below = compactActivityContentHeight - center - boxHeight / 2
         // Both corner centres, grown by the gap, decide the horizontal offset.
         let reach = corner - radius - gap
         let drop = corner - radius - below

@@ -1016,10 +1016,8 @@ enum NotchTests {
     }
 
     private static func noticeLayoutContracts(_ suite: TestSuite) {
-        func width(_ text: String, size: CGFloat = 11) -> CGFloat {
-            (text as NSString).size(withAttributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
-            ]).width
+        func width(_ text: String, font: NSFont = NotchCompactTypography.message) -> CGFloat {
+            (text as NSString).size(withAttributes: [.font: font]).width
         }
         let screen = CGRect(x: -1470, y: 100, width: 1470, height: 956)
         for language in AppLanguage.allCases {
@@ -1037,17 +1035,17 @@ enum NotchTests {
                     for notice in notices {
                         let wings = notice.wings(in: geometry)
                         let insets = geometry.compactCameraInsets
-                        let numberSize = physical ? NotchLayout.compactNumericSize : 11
                         let leading = notice.level == nil ? notice.title : notice.detail
-                        let leadingSize = notice.level == nil ? 11 : numberSize
+                        let leadingFont = NotchNoticeTypography.leadingFont(event: notice.event,
+                                                                         hasLevel: notice.level != nil)
                         let leadingRoom = wings.leading - notice.inset(wing: wings.leading)
                             - max(notice.cameraGap, insets.leading)
                         let trailingRoom = wings.trailing - notice.inset(wing: wings.trailing)
                             - max(notice.cameraGap, insets.trailing)
-                        suite.expect(width(leading, size: leadingSize) + 18 + 8 <= leadingRoom,
+                        suite.expect(width(leading, font: leadingFont) + 18 + 8 <= leadingRoom,
                                      "power labels and connection status fit beside their icon in \(language)")
-                        let trailingSize = notice.event == .battery ? numberSize : 11
-                        suite.expect(notice.level != nil || width(notice.detail, size: trailingSize) <= trailingRoom,
+                        let trailingFont = NotchNoticeTypography.trailingFont(event: notice.event)
+                        suite.expect(notice.level != nil || width(notice.detail, font: trailingFont) <= trailingRoom,
                                      "a device name and a charge percentage fit the opposite wing in \(language)")
                         let size = geometry.noticeSize(wings: wings)
                         var shifted = geometry
@@ -1068,7 +1066,7 @@ enum NotchTests {
                 let notice = NotchNotice(event: event, title: "Level", detail: "\(percent)%",
                                          symbol: "speaker.wave.2", level: Double(percent) / 100)
                 let wing = notice.preferredWingWidth
-                let content = width("100%") + 18 + 8
+                let content = width(AgentFormat.percent(1), font: NotchCompactTypography.reading) + 18 + 8
                 suite.expect(content + NotchNotice.levelInset <= wing && wing < content + NotchNotice.levelInset + 1
                              && notice.inset(wing: wing) == NotchNotice.levelInset,
                              "a level's wings fit its mark and widest reading, with no empty black at the end")

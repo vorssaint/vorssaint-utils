@@ -1825,7 +1825,8 @@ def main():
     music_visibility = music_visibility.replace("captureControls: captureControls != nil)",
                                                 "captureControls: captureControls != nil, in: ReviewDefaults.current)")
     music_visibility = music_visibility.replace(
-        "NotchDownloadService.shared.items.first { $0.active && !$0.completed }?.name", "downloadName")
+        "NotchDownloadService.shared.items.first { $0.active && !$0.completed }",
+        "downloadName.map { (name: $0, fraction: nil as Double?) }")
     music_visibility = music_visibility.replace("AppFeature.monitorDisk.isAvailable",
                                                 "AppFeature.monitorDisk.isAvailable(in: ReviewDefaults.current)")
     music_visibility = music_visibility.replace("AppFeature.fanControl.isAvailable",

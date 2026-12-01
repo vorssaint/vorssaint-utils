@@ -400,9 +400,20 @@ struct NotchWatchStrip: View {
         NotchTimerSupport.stripAgentMarkSize(height: geometry.compactActivityContentHeight, working: 1)
     }
     private var besidePhysicalCamera: Bool { geometry.isNotched && !geometry.compactActivityUsesFooter }
-    private var textSize: CGFloat { Self.textSize(for: watch.headline, in: geometry) }
+    private var textFont: NSFont { NotchCompactTypography.watchFont(watch.headline) }
     private var iconInset: CGFloat { geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2) }
-    private var textInset: CGFloat { geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0) }
+    private var readingInset: CGFloat {
+        Self.readingInset(in: geometry, font: textFont, thumbnail: watch.showsThumbnail && watch.preview != nil)
+    }
+
+    static func thumbnailHeight(in geometry: NotchGeometry) -> CGFloat {
+        max(8, geometry.compactActivityContentHeight - NotchLayout.compactEdgeGap * 2)
+    }
+
+    static func readingInset(in geometry: NotchGeometry, font: NSFont, thumbnail: Bool) -> CGFloat {
+        geometry.compactActivityEdgeInset(boxHeight: thumbnail ? thumbnailHeight(in: geometry) : font.capHeight,
+                                         radius: thumbnail ? 3 : 0)
+    }
 
     var body: some View {
         Button { service.openActivity(.watch) } label: {
@@ -411,14 +422,16 @@ struct NotchWatchStrip: View {
                     .padding(.leading, iconInset)
                     .notchCompactWing(width: geometry.compactActivityWingWidth,
                                       cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
-                                      alignment: .leading)
+                                      height: geometry.compactActivityContentHeight, alignment: .leading,
+                                      center: geometry.compactActivityCenter)
                     .opacity(geometry.compactActivityWingWidth >= 28 ? 1 : 0)
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 reading
-                    .padding(.trailing, textInset)
+                    .padding(.trailing, readingInset)
                     .notchCompactWing(width: geometry.compactActivityWingWidth,
                                       cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
-                                      alignment: .trailing)
+                                      height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                      center: geometry.compactActivityCenter)
                     .clipped()
             }
             .frame(height: geometry.compactActivityContentHeight)
@@ -436,10 +449,10 @@ struct NotchWatchStrip: View {
         if geometry.compactActivityWingWidth < 36 {
             EmptyView()
         } else if watch.showsThumbnail, let preview = watch.preview {
-            let height = max(8, geometry.compactActivityContentHeight - 6)
+            let height = Self.thumbnailHeight(in: geometry)
             let width = besidePhysicalCamera
                 ? min(NotchWatchSupport.thumbnailWidth,
-                      geometry.compactActivityWingWidth - geometry.compactActivityCameraInsets.trailing - textInset)
+                      geometry.compactActivityWingWidth - geometry.compactActivityCameraInsets.trailing - readingInset)
                 : NotchWatchSupport.thumbnailWidth
             if width >= 8 {
                 NotchWatchThumbnail(image: preview, height: height, width: width)
@@ -451,17 +464,10 @@ struct NotchWatchStrip: View {
             // A reading can change on every pass; rolling each change would
             // keep the closed island animating.
             Text(watch.headline)
-                .font(.system(size: textSize, weight: .medium)).monospacedDigit()
+                .font(Font(textFont as CTFont))
                 .foregroundStyle(Self.tint)
-                .lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
+                .lineLimit(1).truncationMode(.tail)
         }
     }
 
-    static func textSize(for headline: String, in geometry: NotchGeometry) -> CGFloat {
-        if geometry.isNotched && !geometry.compactActivityUsesFooter,
-           headline.contains(where: \.isNumber), !headline.contains(where: \.isLetter) {
-            return NotchLayout.compactNumericSize
-        }
-        return NotchTimerSupport.stripTextSize(height: geometry.compactActivityContentHeight)
-    }
 }

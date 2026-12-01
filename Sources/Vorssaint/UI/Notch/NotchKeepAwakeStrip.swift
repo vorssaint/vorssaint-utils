@@ -36,8 +36,8 @@ struct NotchKeepAwakeStrip: View {
         let height = geometry.compactActivityContentHeight
         let wing = geometry.compactActivityWingWidth
         let iconSize = NotchTimerSupport.stripIconSize(height: height)
-        let textSize = end != nil && geometry.isNotched && !geometry.compactActivityUsesFooter
-            ? NotchLayout.compactNumericSize : NotchTimerSupport.stripTextSize(height: height)
+        let symbolSize = NotchKeepAwakeSupport.openSymbolSize(height: height)
+        let readingHeight = end == nil ? symbolSize * 0.72 : NotchCompactTypography.reading.capHeight
         return Button { service.openActivity(NotchCompactActivity.keepAwake.module) } label: {
             HStack(spacing: 0) {
                 Group {
@@ -48,23 +48,22 @@ struct NotchKeepAwakeStrip: View {
                 }
                 .padding(.leading, geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2))
                 .notchCompactWing(width: wing, cameraInset: geometry.compactActivityCameraInsets.leading,
-                                  leading: true, height: height, alignment: .leading)
+                                  leading: true, height: height, alignment: .leading, center: geometry.compactActivityCenter)
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 Group {
                     if wing >= 42 {
                         if let end {
                             reading(NotchKeepAwakeSupport.compactText(
-                                until: end, now: now, locale: Locale(identifier: l10n.language.rawValue)), size: textSize)
+                                until: end, now: now, locale: Locale(identifier: l10n.language.rawValue)))
                         } else {
                             Image(systemName: NotchKeepAwakeSupport.openSymbol)
-                                .font(.system(size: textSize, weight: .medium))
+                                .font(.system(size: symbolSize, weight: .medium))
                         }
                     }
                 }
-                // Digits carry no descenders, so their ink is about the cap height.
-                .padding(.trailing, geometry.compactActivityEdgeInset(boxHeight: textSize * 0.72, radius: 0))
+                .padding(.trailing, geometry.compactActivityEdgeInset(boxHeight: readingHeight, radius: 0))
                 .notchCompactWing(width: wing, cameraInset: geometry.compactActivityCameraInsets.trailing,
-                                  leading: false, height: height, alignment: .trailing)
+                                  leading: false, height: height, alignment: .trailing, center: geometry.compactActivityCenter)
             }
             .foregroundStyle(.yellow)
             .frame(height: height)
@@ -80,10 +79,10 @@ struct NotchKeepAwakeStrip: View {
         .accessibilityIdentifier("notch.keepAwake")
     }
 
-    private func reading(_ text: String, size: CGFloat) -> some View {
+    private func reading(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: size, weight: .medium)).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.65)
+            .font(Font(NotchCompactTypography.reading as CTFont))
+            .lineLimit(1)
             // A reading that gains or loses a character, like 10m becoming
             // 9m, resizes the wings; the service measures the same reading.
             .onChange(of: NotchAgentSupport.readingShape(text)) { _, _ in

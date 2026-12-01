@@ -72,7 +72,7 @@ struct NotchCalendarStrip: View {
         HStack(spacing: 6) {
             Self.dot(countdown.event)
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(Font(NotchCompactTypography.title as CTFont))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Self.clock(remaining, ongoing: countdown.ongoing)
@@ -83,37 +83,38 @@ struct NotchCalendarStrip: View {
     private var rowInset: CGFloat { max(10, geometry.compactActivityEdgeInset(boxHeight: 9, radius: 0)) }
 
     private func wings(_ countdown: NotchCalendarCountdown, title: String, remaining: String) -> some View {
-        let inset = geometry.compactActivityEdgeInset(boxHeight: 9, radius: 0)
-        let size = Self.clockSize(in: geometry)
+        let inset = geometry.compactActivityEdgeInset(boxHeight: NotchCompactTypography.title.capHeight, radius: 0)
         return HStack(spacing: 0) {
             HStack(spacing: NotchCalendarSupport.stripTitleSpacing) {
                 Self.dot(countdown.event)
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(Font(NotchCompactTypography.title as CTFont))
                     .lineLimit(1).truncationMode(.tail)
             }
             .padding(.leading, inset)
             .notchCompactWing(width: geometry.compactActivityWingWidth,
                               cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
-                              alignment: .trailing)
+                              height: geometry.compactActivityContentHeight, alignment: .trailing,
+                              center: geometry.compactActivityCenter)
             .clipped()
             Color.clear.frame(width: geometry.compactActivityCameraGap)
             // The start or end time fills the side the clock alone left
             // mostly empty; a wing narrowed by the menus keeps just the clock.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: NotchCalendarSupport.stripClockSpacing) {
-                    Self.clock(remaining, ongoing: countdown.ongoing, size: size)
+                    Self.clock(remaining, ongoing: countdown.ongoing)
                     Text(NotchCalendarSupport.timeText(countdown, locale: l10n.language.formattingLocale()))
-                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .font(Font(NotchCompactTypography.reading as CTFont))
                         .foregroundStyle(.white.opacity(0.55))
                         .fixedSize()
                 }
-                Self.clock(remaining, ongoing: countdown.ongoing, size: size)
+                Self.clock(remaining, ongoing: countdown.ongoing)
             }
             .padding(.trailing, Self.clockInset(in: geometry))
             .notchCompactWing(width: geometry.compactActivityWingWidth,
                               cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
-                              alignment: .leading)
+                              height: geometry.compactActivityContentHeight, alignment: .leading,
+                              center: geometry.compactActivityCenter)
         }
     }
 
@@ -133,18 +134,20 @@ struct NotchCalendarStrip: View {
                 .padding(.leading, footer ? max(rowInset, markInset) : markInset)
                 .notchCompactWing(width: geometry.compactActivityWingWidth,
                                   cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
-                                  height: geometry.compactActivityContentHeight, alignment: .leading)
+                                  height: geometry.compactActivityContentHeight, alignment: .leading,
+                                  center: geometry.compactActivityCenter)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(NotchCompanionMark.label(companion, language: l10n.language))
             .accessibilityHint(FeatureStrings.notch(l10n.language).open)
             Color.clear.frame(width: geometry.compactActivityCameraGap)
             Button { service.openCountdownEvent() } label: {
-                Self.clockMark(countdown, remaining: remaining, size: Self.clockSize(in: geometry))
+                Self.clockMark(countdown, remaining: remaining)
                     .padding(.trailing, footer ? rowInset : Self.clockInset(in: geometry))
                     .notchCompactWing(width: geometry.compactActivityWingWidth,
                                       cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
-                                      height: geometry.compactActivityContentHeight, alignment: .trailing)
+                                      height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                      center: geometry.compactActivityCenter)
                     .contentShape(Rectangle())
             }
             .modifier(countdownAccessibility(countdown, title: title, now: now))
@@ -157,21 +160,15 @@ struct NotchCalendarStrip: View {
     }
 
     /// The event's dot and its clock, as the island draws them beside another activity.
-    static func clockMark(_ countdown: NotchCalendarCountdown, remaining: String, size: CGFloat) -> some View {
+    static func clockMark(_ countdown: NotchCalendarCountdown, remaining: String) -> some View {
         HStack(spacing: NotchCalendarSupport.stripClockSpacing) {
             dot(countdown.event)
-            clock(remaining, ongoing: countdown.ongoing, size: size)
+            clock(remaining, ongoing: countdown.ongoing)
         }
     }
 
-    static func clockSize(in geometry: NotchGeometry) -> CGFloat {
-        geometry.isNotched && !geometry.compactActivityUsesFooter ? NotchLayout.compactNumericSize : 13
-    }
-
     static func clockInset(in geometry: NotchGeometry) -> CGFloat {
-        let boxHeight = geometry.isNotched && !geometry.compactActivityUsesFooter
-            ? NotchLayout.compactNumericSize * 0.72 : 9
-        return geometry.compactActivityEdgeInset(boxHeight: boxHeight, radius: 0)
+        geometry.compactActivityEdgeInset(boxHeight: NotchCompactTypography.reading.capHeight, radius: 0)
     }
 
     private static func dot(_ event: NotchCalendarEvent) -> some View {
@@ -183,10 +180,10 @@ struct NotchCalendarStrip: View {
 
     /// Time left in an event under way takes the agenda's "happening now"
     /// color, so it never reads as a wait for the next one.
-    private static func clock(_ remaining: String, ongoing: Bool, size: CGFloat = 13) -> some View {
+    private static func clock(_ remaining: String, ongoing: Bool) -> some View {
         Text(remaining)
-            .font(.system(size: size, weight: .medium)).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.8)
+            .font(Font(NotchCompactTypography.reading as CTFont))
+            .lineLimit(1)
             .foregroundStyle(ongoing ? Color.mint : Color.white)
             .modifier(NotchRollingDigits(value: remaining, countsDown: true, everySecond: false))
     }

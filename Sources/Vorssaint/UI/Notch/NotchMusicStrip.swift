@@ -94,7 +94,8 @@ struct NotchMusicStrip: View {
                 .padding(.trailing, named == nil ? 0 : namedCoverInset)
                 .modifier(NotchMusicSwipeFeedback(enabled: swipesBesideCamera))
                 .notchCompactWing(width: named ?? wing, cameraInset: artworkCameraInset, leading: true,
-                                  height: height, alignment: named == nil ? .leading : .trailing)
+                                  height: height, alignment: named == nil ? .leading : .trailing,
+                                  center: geometry.compactActivityCenter)
                 .contentShape(Rectangle())
                 .onHover { if live { service.hoverMusicStrip(.cover, entered: $0) } }
                 Group {
@@ -108,7 +109,7 @@ struct NotchMusicStrip: View {
                 .padding(.trailing, barsInset)
                 .modifier(NotchMusicSwipeFeedback(enabled: swipesBesideCamera))
                 .notchCompactWing(width: wing, cameraInset: barsCameraInset, leading: false,
-                                  height: height, alignment: .trailing)
+                                  height: height, alignment: .trailing, center: geometry.compactActivityCenter)
                 .contentShape(Rectangle())
                 .onHover { if live { service.hoverMusicStrip(.bars, entered: $0) } }
             }
@@ -171,12 +172,12 @@ struct NotchMusicStrip: View {
     private var trackLabel: some View {
         VStack(spacing: 1) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(Font(Layout.titleFont as CTFont))
                 .lineLimit(1)
                 .truncationMode(.tail)
             if showsArtist, let artist {
                 Text(artist)
-                    .font(.system(size: 9, weight: .medium))
+                    .font(Font(Layout.artistFont as CTFont))
                     .foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1)
                     .truncationMode(.tail)

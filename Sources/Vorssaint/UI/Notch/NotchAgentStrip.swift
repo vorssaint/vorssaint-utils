@@ -37,10 +37,9 @@ struct NotchAgentStrip: View {
         let currentReading = reading(at: .now, live: live)
         let iconInset = !geometry.compactActivityUsesFooter
             ? geometry.compactActivityEdgeInset(boxHeight: iconSize + 4, radius: (iconSize + 4) / 2) : 0
-        let size = NotchAgentSupport.stripTextSize(height: geometry.compactActivityContentHeight,
-                                                   usesCompactSize: geometry.usesCompactNumericSize)
+        let font = NotchCompactTypography.reading
         let textInset = geometry.compactActivityUsesFooter ? 0
-            : geometry.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
+            : geometry.compactActivityEdgeInset(boxHeight: font.capHeight, radius: 0)
         let insets = geometry.compactActivityCameraInsets
         let wing = geometry.compactActivityWingWidth
         let canAlignWithRest = geometry.canAlignAgentLimitWithRest(providerCount: working.count)
@@ -64,7 +63,8 @@ struct NotchAgentStrip: View {
                             }
                             .padding(.leading, iconInset)
                             .notchCompactWing(width: wing, cameraInset: insets.leading, leading: true,
-                                              height: geometry.compactActivityContentHeight, alignment: .leading)
+                                              height: geometry.compactActivityContentHeight, alignment: .leading,
+                                              center: geometry.compactActivityCenter)
                         }
                     }
                     .contentShape(Rectangle())
@@ -72,8 +72,8 @@ struct NotchAgentStrip: View {
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 Button { service.openActivity(.agents) } label: {
                     let text = Text(reading.text)
-                        .font(.system(size: size, weight: .medium)).monospacedDigit()
-                        .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.6)
+                        .font(Font(font as CTFont))
+                        .foregroundStyle(tint).lineLimit(1)
                     Group {
                         if alignsWithRest {
                             NotchRestingWingLayout(geometry: geometry, leading: false) { text }
@@ -84,14 +84,15 @@ struct NotchAgentStrip: View {
                             }
                             .padding(.trailing, textInset)
                             .notchCompactWing(width: wing, cameraInset: insets.trailing, leading: false,
-                                              height: geometry.compactActivityContentHeight, alignment: .trailing)
+                                              height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                              center: geometry.compactActivityCenter)
                         }
                     }
                     .contentShape(Rectangle())
                 }
             }
             // The service measures readings with the same font as the view.
-            .onChange(of: NotchAgentSupport.readingShape(reading.text)) { _, _ in
+            .onChange(of: reading.showsLimit ? AgentFormat.percent(1) : NotchAgentSupport.readingShape(reading.text)) { _, _ in
                 DispatchQueue.main.async { service.refreshPresentation() }
             }
         }
@@ -168,20 +169,16 @@ struct NotchAgentRestingWing: View {
                     .frame(width: 11, height: 11)
             } else {
                 Text(AgentFormat.percent(used ? limit.window.usedFraction : limit.window.remainingFraction))
-                    .font(.system(size: NotchLayout.compactNumericSize, weight: .medium))
-                    .monospacedDigit()
+                    .font(Font(NotchCompactTypography.reading as CTFont))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
             }
         } else if let provider = AgentProvider.allCases.first(where: snapshot.seen.contains) {
             if leading {
                 NotchAgentMark(provider: provider, size: 10)
             } else {
                 Text(AgentFormat.cost(snapshot, for: .today))
-                    .font(.system(size: NotchLayout.compactNumericSize, weight: .medium))
-                    .monospacedDigit()
+                    .font(Font(NotchCompactTypography.reading as CTFont))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
             }
         }
     }

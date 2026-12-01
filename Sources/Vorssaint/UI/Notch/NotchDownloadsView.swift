@@ -247,14 +247,7 @@ struct NotchDownloadStrip: View {
     private var iconInset: CGFloat {
         geometry.compactActivityEdgeInset(boxHeight: iconSize, radius: iconSize / 2)
     }
-    private var besidePhysicalCamera: Bool { geometry.isNotched && !geometry.compactActivityUsesFooter }
-    private var percentSize: CGFloat {
-        besidePhysicalCamera ? NotchLayout.compactNumericSize : NotchDownloadSupport.percentSize
-    }
-    private var percentInset: CGFloat {
-        besidePhysicalCamera ? geometry.compactActivityEdgeInset(boxHeight: percentSize * 0.72, radius: 0)
-            : NotchDownloadSupport.percentInset(in: geometry)
-    }
+    private var percentInset: CGFloat { NotchDownloadSupport.percentInset(in: geometry) }
 
     var body: some View {
         let item = downloads.items.first { $0.active && !$0.completed }
@@ -266,7 +259,7 @@ struct NotchDownloadStrip: View {
                         Image(systemName: "arrow.down.circle.fill").font(.system(size: iconSize))
                         if NotchDownloadSupport.showsCompactName(in: geometry) {
                             Text(item?.name ?? FeatureStrings.notchFiles(l10n.language).downloadsTitle)
-                                .font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                                .font(Font(NotchCompactTypography.title as CTFont)).lineLimit(1).truncationMode(.middle)
                         }
                     }
                 }
@@ -275,7 +268,8 @@ struct NotchDownloadStrip: View {
                 // Each wing anchors to its own edge, so the silhouette's curve
                 // decides the margin instead of the content's own width.
                 .notchCompactWing(width: geometry.compactActivityWingWidth, cameraInset: cameraInsets.leading,
-                                  leading: true, alignment: .leading)
+                                  leading: true, height: geometry.compactActivityContentHeight, alignment: .leading,
+                                  center: geometry.compactActivityCenter)
                 .clipped()
                 Color.clear.frame(width: geometry.compactActivityCameraGap)
                 HStack(spacing: 6) {
@@ -287,9 +281,8 @@ struct NotchDownloadStrip: View {
                     if geometry.compactActivityWingWidth >= 36 {
                         if let fraction = item?.fraction {
                             Text(fraction, format: NotchDownloadSupport.percentFormat(l10n.language))
-                                .font(.system(size: percentSize, weight: .medium))
-                                .monospacedDigit()
-                                .lineLimit(1).minimumScaleFactor(NotchDownloadSupport.percentMinimumScale)
+                                .font(Font(NotchCompactTypography.reading as CTFont))
+                                .lineLimit(1)
                                 .layoutPriority(1)
                         } else {
                             ProgressView().controlSize(.mini)
@@ -298,7 +291,8 @@ struct NotchDownloadStrip: View {
                 }
                 .padding(.trailing, geometry.compactActivityWingWidth >= 36 ? percentInset : 0)
                 .notchCompactWing(width: geometry.compactActivityWingWidth, cameraInset: cameraInsets.trailing,
-                                  leading: false, alignment: .trailing)
+                                  leading: false, height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                  center: geometry.compactActivityCenter)
                 .clipped()
             }
             .frame(height: geometry.compactActivityContentHeight)
