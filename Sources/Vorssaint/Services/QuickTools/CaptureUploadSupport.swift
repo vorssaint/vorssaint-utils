@@ -363,7 +363,10 @@ enum CaptureUploadSupport {
     /// A restore on the Mac that wrote the backup keeps what is already here
     /// when the address still names the same server: the address takes back
     /// the query the backup left out, and a row left blank takes the local
-    /// value of the first row by the same name.
+    /// value of the row it was saved from, the one with its id and name.
+    /// A row without one, as in a file written by hand, takes the value of
+    /// the first free local row by its name. A local row fills one row at
+    /// most, and no other row while its own id is in the backup.
     static func restored(_ restored: Destination, local: Destination) -> Destination {
         let address = portableAddress(restored.url)
         guard endpoint(restored) != nil, address == portableAddress(local.url) else {
@@ -371,13 +374,24 @@ enum CaptureUploadSupport {
         }
         func filled(_ rows: [Field], from source: [Field]) -> [Field] {
             var remaining = source
-            return rows.map { row in
+            func take(_ matches: (Field) -> Bool) -> Field? {
+                remaining.firstIndex(where: matches).map { remaining.remove(at: $0) }
+            }
+            // Every row claims its own first, even one the backup gave a value,
+            // so a blank row by the same name cannot take that value instead.
+            var paired = rows.map { row in take { $0.id == row.id && $0.name == row.name } }
+            let ids = Set(rows.map(\.id))
+            remaining.removeAll { ids.contains($0.id) }
+            // Failing that, a row that carries a value sets aside the local row
+            // holding the same, for the same reason.
+            for (index, row) in rows.enumerated() where paired[index] == nil && !row.value.isEmpty {
+                paired[index] = take { $0.name == row.name && $0.value == row.value }
+            }
+            return zip(rows, paired).map { row, match in
                 guard row.value.isEmpty,
-                      let index = remaining.firstIndex(where: {
-                          $0.name == row.name && !$0.value.isEmpty
-                      })
+                      let match = match ?? take({ $0.name == row.name && !$0.value.isEmpty })
                 else { return row }
-                return Field(id: row.id, name: row.name, value: remaining.remove(at: index).value)
+                return Field(id: row.id, name: row.name, value: match.value)
             }
         }
         return Destination(url: restored.url == address ? local.url : restored.url,

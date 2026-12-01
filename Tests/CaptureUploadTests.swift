@@ -372,6 +372,42 @@ enum CaptureUploadTests {
         suite.expect(CaptureUploadSupport.restored(edited, local: destination)
                 .headers[0].value == "Bearer newer",
                "a value the backup does carry wins over the local one")
+        let twins = Destination(url: "https://example.com/u",
+                                queryItems: [Field(name: "key", value: "%filename%"),
+                                             Field(name: "key", value: "secret")],
+                                headers: [Field(name: "X-Key", value: "%filename%"),
+                                          Field(name: "X-Key", value: "secret")])
+        var moved = twins
+        moved.queryItems.reverse()
+        moved.headers.reverse()
+        suite.expect(CaptureUploadSupport.restored(CaptureUploadSupport.portable(twins), local: twins) == twins
+                && CaptureUploadSupport.restored(CaptureUploadSupport.portable(twins), local: moved) == twins,
+               "rows by one name each take back their own value, wherever they stand here")
+        let idless = Destination.decoded(#"{"url":"https://example.com/u","#
+            + #""queryItems":[{"name":"key","value":"%filename%"},{"name":"key"}],"#
+            + #""headers":[{"name":"X-Key","value":"%filename%"},{"name":"X-Key"}]}"#)
+        suite.expect([twins, moved].allSatisfy { local in
+                    let restored = CaptureUploadSupport.restored(idless, local: local)
+                    return restored.queryItems.map(\.value) == ["%filename%", "secret"]
+                        && restored.headers.map(\.value) == ["%filename%", "secret"]
+                },
+               "rows without ids pair by name, and one with a value sets aside the local row holding it")
+        func restoredValues(_ rows: [Field], local: [Field]) -> [String]? {
+            let restored = CaptureUploadSupport.restored(
+                Destination(url: "https://example.com/u", queryItems: rows, headers: rows),
+                local: Destination(url: "https://example.com/u", queryItems: local, headers: local))
+            let values = restored.queryItems.map(\.value)
+            return restored.headers.map(\.value) == values ? values : nil
+        }
+        let own = Field(name: "key", value: "a")
+        let added = Field(name: "key", value: "b")
+        let backedUp = [Field(name: "key"), Field(id: own.id, name: "key")]
+        suite.expect(restoredValues(backedUp, local: [own, added]) == ["b", "a"]
+                && restoredValues(backedUp, local: [own]) == ["", "a"],
+               "a row without its own here takes a free one by its name, never one another row owns")
+        suite.expect(restoredValues([Field(id: own.id, name: "renamed"), Field(name: "key")],
+                                    local: [own]) == ["", ""],
+               "a value stays with the name it was typed for, and its row keeps it from the others")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.captureUploadDestination),
                "the upload destination travels with settings backup")
         let payload = SettingsBackupSupport.payload(appVersion: "test") { key in
