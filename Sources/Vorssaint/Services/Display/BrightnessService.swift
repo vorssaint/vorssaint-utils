@@ -267,6 +267,8 @@ final class BrightnessService: ObservableObject {
     /// only on the work queue.
     private var ddcRetryAttempts: [String: Int] = [:]
     private var serviceDiscoveryRetries = BrightnessSupport.ServiceDiscoveryRetries()
+    /// Only published scans change system-route retry state. Main thread only.
+    private var systemRouteRechecks = BrightnessSupport.SystemRouteRechecks()
     /// The scan waiting to read a failed monitor again. Main thread only.
     private var ddcRetry: DispatchWorkItem?
     /// Uptime of the last rescan a volume key started. Main thread only.
@@ -687,6 +689,7 @@ final class BrightnessService: ObservableObject {
         displayBrightnessShortcutRegistrationFailed = false
         guard running else { return }
         running = false
+        systemRouteRechecks = .init()
         removeFunctionKeyTap()
         removeAudioOutputObserver()
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
@@ -2160,6 +2163,7 @@ final class BrightnessService: ObservableObject {
     /// write-only is read once more on the scans that follow, with a fresh
     /// retry budget.
     private func forgetWriteOnlyRechecks() {
+        systemRouteRechecks.resetDeadlines()
         workQueue.async { [weak self] in
             self?.recheckedWriteOnlyPaths = []
             self?.ddcRetryAttempts = [:]
@@ -2241,6 +2245,7 @@ final class BrightnessService: ObservableObject {
         var newAudioRoutes: [CGDirectDisplayID: AudioRoute] = [:]
         var externalNames: [(id: UInt32, name: String)] = []
         var virtualIDs = Set<CGDirectDisplayID>()
+        var systemResponses: [CGDirectDisplayID: Bool] = [:]
 
         for id in onlineIDs {
             let info = Self.displayInfoDictionary(id)
@@ -2299,6 +2304,7 @@ final class BrightnessService: ObservableObject {
                                                brightness: trusted, readable: !asleep))
                 newRoutes[id] = Route(method: .system, service: nil, maximum: 100,
                                       chipAddress: BrightnessSupport.chipAddress)
+                if !isBuiltIn { systemResponses[id] = true }
                 if !asleep {
                     stateLock.lock()
                     levelKnownAt[id] = Date()
@@ -2307,6 +2313,7 @@ final class BrightnessService: ObservableObject {
                 continue
             }
             guard let externalIdentity else { continue }
+            systemResponses[id] = false
             ddcCandidates.append((built.count, externalIdentity))
             // Placeholder; the DDC pass below fills brightness and route.
             built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: false,
@@ -2342,6 +2349,7 @@ final class BrightnessService: ObservableObject {
                                      fingerprints: fingerprints)
         }
         stateLock.unlock()
+
         for (id, display) in disabledSnapshots where !seenTopology.contains(id) {
             built.append(display)
         }
@@ -2685,7 +2693,9 @@ final class BrightnessService: ObservableObject {
             Self.log.log("display \(display.id) [\(Self.displayFingerprint(display.id), privacy: .public)] route \(route, privacy: .public) level \(display.brightness)")
         }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.running, generation == self.rebuildGeneration else { return }
+            guard let self, self.acceptRebuildForPublication(
+                generation: generation, online: seenTopology, fingerprints: fingerprints,
+                systemResponses: systemResponses, ddcRetryDelay: retryDelay) else { return }
             if !self.wantsMonitorVolume {
                 for index in resolved.indices { resolved[index].audio = nil }
             }
@@ -2703,8 +2713,22 @@ final class BrightnessService: ObservableObject {
             self.refreshKeyboardLight()
             AppVolumeMixer.shared.refreshMonitorOutput()
             self.syncKeyTap()
-            if let retryDelay { self.scheduleDDCRetry(after: retryDelay) }
         }
+    }
+
+    /// Commit retry state with the same generation that publishes the routes, on main.
+    private func acceptRebuildForPublication(generation: Int, online: Set<CGDirectDisplayID>,
+                                             fingerprints: [CGDirectDisplayID: String],
+                                             systemResponses: [CGDirectDisplayID: Bool],
+                                             ddcRetryDelay: TimeInterval?,
+                                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard running, generation == rebuildGeneration else { return false }
+        let systemDelay = systemRouteRechecks.record(online: online, fingerprints: fingerprints,
+                                                     responses: systemResponses, now: now)
+        if let delay = [ddcRetryDelay, systemDelay].compactMap({ $0 }).min() {
+            scheduleDDCRetry(after: delay)
+        }
+        return true
     }
 
     // MARK: - Writes (work queue)

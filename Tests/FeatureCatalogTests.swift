@@ -1197,6 +1197,22 @@ enum FeatureCatalogTests {
                 && FanControlPolicy.nextCurvePoint(for: iterativePoints) == nil
                 && FanControlPolicy.addingCurvePoint(to: iterativePoints) == nil,
                "adding fan curve points fills up to the maximum point limit with strictly valid curves")
+        let angledPoints: [FanControlCurvePoint] = [
+            .init(temperature: 40, coolingLevel: 20),
+            .init(temperature: 60, coolingLevel: 20),
+            .init(temperature: 80, coolingLevel: 90),
+        ]
+        let clickedPoints = FanControlPolicy.addingCurvePoint(to: angledPoints, at: 64)
+        suite.expect(clickedPoints == [angledPoints[0], angledPoints[1],
+                                       .init(temperature: 64, coolingLevel: 35), angledPoints[2]]
+                && FanControlPolicy.addingCurvePoint(to: angledPoints, at: 50) == [
+                    angledPoints[0], .init(temperature: 50, coolingLevel: 20), angledPoints[1], angledPoints[2],
+                ],
+               "clicking the curve inserts a point at the chosen temperature and follows the segment's slope")
+        suite.expect([39, 40, 60, 80, 81].allSatisfy {
+            FanControlPolicy.addingCurvePoint(to: angledPoints, at: $0) == nil
+        } && FanControlPolicy.addingCurvePoint(to: iterativePoints, at: 51) == nil,
+               "clicking the curve cannot duplicate a point, extend an endpoint or exceed the point limit")
         let secondCurve = FanControlCurve(sensor: .averageCPU,
                                           points: defaultCurve.points)
         var updatedCurves = [defaultCurve, secondCurve]
