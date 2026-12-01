@@ -57,6 +57,8 @@ final class NotchNotificationCardPresenter {
         return true
     }
 
+    /// Closes the card at once, hovered or not, and drops any pending move
+    /// or timeout, so nothing brings it back.
     func dismiss() {
         dismissWork?.cancel(); dismissWork = nil
         placeWork?.cancel(); placeWork = nil

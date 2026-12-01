@@ -1359,6 +1359,7 @@ final class NotchService: ObservableObject {
         NotchDownloadService.shared.stop()
         NotchCalendarService.shared.stop()
         NotchNotificationService.shared.stop()
+        NotchNotificationCardPresenter.shared.dismiss()
         AgentUsageService.shared.pause()
         settingsSignature = ""
         expanded = false
@@ -4338,21 +4339,32 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.systemNotification) {
             NotchNotificationService.shared.received.sink { [weak self] item in
                 guard let self else { return }
-                NotchNotificationSound.play(for: NotchNotificationService.shared.sourceBundleIdentifier(of: item.id))
+                let sound = NotchNotificationService.shared.sourceBundleIdentifier(of: item.id)
                 // A card below the island or in the corner stands in for the
-                // island's own banner; its original leaves the same way.
+                // island's own banner; its original leaves the same way. It
+                // obeys the island's own rules for showing anything, so in a
+                // full screen app where the island stays hidden the native
+                // banner is left alone.
                 let style = NotchNotificationStyle.current()
-                if style.showsCard, NotchNotificationCardPresenter.shared.show(
-                    item, style: style, on: self.geometry.screen, menuBarHeight: self.geometry.menuBarHeight) {
+                if style.showsCard {
+                    guard self.showsSystemFeedback, NotchNotificationCardPresenter.shared.show(
+                        item, style: style, on: self.geometry.screen, menuBarHeight: self.geometry.menuBarHeight) else { return }
+                    NotchNotificationSound.play(for: sound)
                     NotchNotificationService.shared.hideNative(item.id)
                     return
                 }
                 let shown = self.show(NotchNotice(event: .systemNotification, title: item.content.title,
                                                  detail: item.content.body, symbol: "bell.fill", notification: item.content, notificationID: item.id))
-                if shown, !self.expanded, self.captureControls == nil, !self.dragPlaceholder {
+                guard shown else { return }
+                NotchNotificationSound.play(for: sound)
+                if !self.expanded, self.captureControls == nil, !self.dragPlaceholder {
                     NotchNotificationService.shared.hideNative(item.id)
                 }
             }.store(in: &subscriptions)
+        } else {
+            // Mirroring was turned off: a card on screen goes too, even one
+            // held under the pointer.
+            NotchNotificationCardPresenter.shared.dismiss()
         }
         if NotchSupport.routes(.clipboard) {
             let history = ClipboardHistoryService.shared
