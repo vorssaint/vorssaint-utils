@@ -67,26 +67,20 @@ struct ShelfShortcutSelectionRequests {
     }
 }
 
-/// Opens the Shelf when Shift goes down during a content drag. One press opens
-/// it once: closing the Shelf while the key is still held does not bring it
-/// back, and releasing and pressing again does. Each gesture starts armed, so
-/// Shift held before the drag begins counts as well.
-struct ShelfShiftDragTrigger {
-    private var armed = true
+/// Shared by the mouse monitor and watchdog. A new gesture starts tracking
+/// even when its first observed event is a drag and its mouse-down was missed.
+enum ShelfDragGesture {
+    case idle, tracking, openedWithShift
 
-    mutating func reset() {
-        armed = true
-    }
-
-    /// `contentDrag` is only consulted while Shift is down and the trigger is
-    /// armed, so ordinary drags never pay for the pasteboard check.
-    mutating func shouldOpen(shiftDown: Bool, contentDrag: () -> Bool) -> Bool {
+    /// A press opens once. Check the pasteboard only for a pending press.
+    mutating func shouldOpenWithShift(shiftDown: Bool, contentDrag: () -> Bool) -> Bool {
+        guard self != .idle else { return false }
         guard shiftDown else {
-            armed = true
+            self = .tracking
             return false
         }
-        guard armed, contentDrag() else { return false }
-        armed = false
+        guard self == .tracking, contentDrag() else { return false }
+        self = .openedWithShift
         return true
     }
 }

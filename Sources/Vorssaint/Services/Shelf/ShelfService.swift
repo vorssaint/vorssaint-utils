@@ -167,7 +167,6 @@ final class ShelfService: ObservableObject {
     private var mouseMonitor: Any?
     private var shakeSamples: [(t: TimeInterval, x: CGFloat)] = []
     private var lastSummon: TimeInterval = 0
-    private var shiftTrigger = ShelfShiftDragTrigger()
     /// Screen frame of the app's menu bar icon, set by the AppDelegate. The
     /// docked shelf hangs right under it, so this service can anchor there
     /// without reaching into the app layer. It lives on the type, not the
@@ -227,7 +226,7 @@ final class ShelfService: ObservableObject {
     /// events still do. A gesture with an unseen start re-baselines on its
     /// first dragged event, so a stale baseline cannot misread a window move
     /// as a content drag (issue #240).
-    private var sawGestureStart = false
+    private var dragGesture = ShelfDragGesture.idle
     private var dragBeganInDock = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
@@ -470,14 +469,12 @@ final class ShelfService: ObservableObject {
             case .leftMouseDown:
                 self.beginDragGesture(with: event)
                 self.shakeSamples.removeAll()
-                self.shiftTrigger.reset()
             case .leftMouseUp:
                 self.closeDragGesture()
-                self.shiftTrigger.reset()
                 self.endDockedDrag()
                 self.endEdgePeekDrag()
             default:
-                if !self.sawGestureStart {
+                if self.dragGesture == .idle {
                     self.beginDragGesture(with: event)
                 }
                 self.dragBeganInDock = self.dragBeganInDock || self.eventBelongsToDock(event)
@@ -516,7 +513,7 @@ final class ShelfService: ObservableObject {
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
         mouseMonitor = nil
         shakeSamples.removeAll()
-        shiftTrigger.reset()
+        dragGesture = .idle
         dragSourceBundleIdentifier = nil
         dockedWatchdog?.invalidate()
         dockedWatchdog = nil
@@ -566,7 +563,7 @@ final class ShelfService: ObservableObject {
     /// carry the modifier state, so this needs no keyboard monitoring; with
     /// the pointer perfectly still it waits for the next drag event.
     private func handleShiftDrag(_ event: NSEvent) {
-        let opens = shiftTrigger.shouldOpen(shiftDown: event.modifierFlags.contains(.shift)) {
+        let opens = dragGesture.shouldOpenWithShift(shiftDown: event.modifierFlags.contains(.shift)) {
             isContentDragActive() && automaticOpenAllowed
         }
         guard opens else { return }
@@ -589,7 +586,7 @@ final class ShelfService: ObservableObject {
     /// reaches the global monitor, or the first dragged event when the window
     /// server consumed the down (window moves on macOS 27).
     private func beginDragGesture(with event: NSEvent) {
-        sawGestureStart = true
+        dragGesture = .tracking
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragBeganInDock = eventBelongsToDock(event)
         dragSourceBundleIdentifier = sourceBundleIdentifier(for: event)
@@ -600,7 +597,7 @@ final class ShelfService: ObservableObject {
     /// mistake it for fresh content.
     private func closeDragGesture() {
         if !isInternalDragActive { NotchService.shared.fileDragChanged(false) }
-        sawGestureStart = false
+        dragGesture = .idle
         dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
         dragRestingChangeCount = dragBaselineChangeCount
     }
@@ -784,7 +781,7 @@ final class ShelfService: ObservableObject {
             repeats: true
         ) { [weak self] _ in
             guard let self else { return }
-            guard self.dockedDragActive || self.sawGestureStart else {
+            guard self.dockedDragActive || self.dragGesture != .idle else {
                 self.dockedWatchdog?.invalidate()
                 self.dockedWatchdog = nil
                 return
