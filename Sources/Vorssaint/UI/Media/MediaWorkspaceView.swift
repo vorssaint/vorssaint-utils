@@ -1478,9 +1478,15 @@ struct MediaWorkspaceView: View {
         let request = UUID()
         workspace.pendingDrop = request
         ClipboardImportService.pasteInput(from: providers) { urls, stagedURLs in
-            guard workspace.pendingDrop == request else { return }
+            guard workspace.pendingDrop == request else {
+                removeStagedInputs(stagedURLs)
+                return
+            }
             workspace.pendingDrop = nil
-            guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
+            guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else {
+                removeStagedInputs(stagedURLs)
+                return
+            }
             acceptPaste(urls, stagedURLs: stagedURLs, tool: tool)
         }
     }
@@ -1492,14 +1498,18 @@ struct MediaWorkspaceView: View {
             allowsMultiple: tool == .imageCompressor,
             contentType: { try? $0.resourceValues(forKeys: [.contentTypeKey]).contentType }
         ) else {
-            for url in stagedURLs { try? FileManager.default.removeItem(at: url) }
+            removeStagedInputs(stagedURLs)
             media.rejectUnsupportedInput()
             return
         }
-        for url in stagedURLs.subtracting(inputs) {
-            try? FileManager.default.removeItem(at: url)
-        }
+        removeStagedInputs(stagedURLs.subtracting(inputs))
         setInputs(inputs, stagedInputs: stagedURLs.intersection(inputs))
+    }
+
+    /// Deletes temporary PNGs a paste just staged when they will not be
+    /// adopted by the workspace (early returns or rejected/unused inputs).
+    private func removeStagedInputs(_ stagedURLs: Set<URL>) {
+        for url in stagedURLs { try? FileManager.default.removeItem(at: url) }
     }
 
     private func setInputs(_ urls: [URL], resetsMedia: Bool = true, stagedInputs: Set<URL> = []) {
