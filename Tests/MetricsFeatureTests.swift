@@ -25,6 +25,8 @@ enum MetricsFeatureTests {
         // machine's region is only one of the ones the app ships for.
         MetricFormat.locale = Locale(identifier: "en_US_POSIX")
         expectEqual(MetricFormat.bytes(0), "0 B", "bytes zero")
+        expectEqual(MetricFormat.loadAverages([12.346, 1.2, 0]), "12.35 1.20 0.00",
+                    "load averages preserve 1-, 5-, and 15-minute order and use two decimal places")
         expectEqual(MetricFormat.bytes(512), "512 B", "bytes < 1K")
         expectEqual(MetricFormat.bytes(1024), "1.0 KB", "bytes 1K")
         expectEqual(MetricFormat.bytes(1536), "1.5 KB", "bytes 1.5K")
@@ -32,6 +34,8 @@ enum MetricsFeatureTests {
         // written with a comma, and the panel wrote a point at everyone.
         MetricFormat.locale = Locale(identifier: "pt_BR")
         expectEqual(MetricFormat.bytes(1536), "1,5 KB", "a comma region reads its own decimal")
+        expectEqual(MetricFormat.loadAverages([2.41, 1.83, 1.26]), "2,41 1,83 1,26",
+                    "load averages follow the regional decimal separator")
         expectEqual(MetricFormat.temperature(21.4, unit: .celsius), "21 °C",
                     "a whole number is untouched by the region")
         MetricFormat.locale = Locale(identifier: "en_US_POSIX")
