@@ -156,46 +156,41 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func copy(_ entry: ClipboardHistoryEntry, completion: @escaping (Bool) -> Void) {
-        writeToPasteboard([entry]) { [weak self] copied in
-            if copied {
-                self?.touch([entry.id])
-                self?.latestPasteboardEntry = entry
-            }
-            completion(copied)
-        }
+        copy([entry], completion: completion)
     }
 
     func copy(_ selectedEntries: [ClipboardHistoryEntry], completion: @escaping (Bool) -> Void) {
+        copyRecordingChangeCount(selectedEntries) { completion($0 != nil) }
+    }
+
+    private func copyRecordingChangeCount(_ selectedEntries: [ClipboardHistoryEntry],
+                                          completion: @escaping (Int?) -> Void) {
         guard !selectedEntries.isEmpty else {
-            completion(false)
+            completion(nil)
             return
         }
-        writeToPasteboard(selectedEntries) { [weak self] copied in
-            if copied {
+        writeToPasteboard(selectedEntries) { [weak self] changeCount in
+            if changeCount != nil {
                 self?.touch(selectedEntries.map(\.id))
-                // A single-entry selection mirrors the entry above; a real
-                // batch no longer matches any one saved entry's text, so the
-                // menu bar preview goes blank instead of keeping a stale
-                // single-entry snapshot on display.
                 self?.latestPasteboardEntry = selectedEntries.count == 1 ? selectedEntries[0] : nil
             }
-            completion(copied)
+            completion(changeCount)
         }
     }
 
     /// Failure includes an expired request. The lane remains serialized and
     /// admission stays occupied until the underlying operation actually ends.
     private func writeToPasteboard(_ list: [ClipboardHistoryEntry],
-                                   completion: @escaping (Bool) -> Void) {
+                                   completion: @escaping (Int?) -> Void) {
         guard !copyInFlight, let write = Self.plannedWrite(for: list) else {
-            completion(false)
+            completion(nil)
             return
         }
         copyInFlight = true
         GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { isExpired in
             write.write(to: NSPasteboard.general, isExpired: isExpired)
         }, then: { result in
-            completion(result?.succeeded == true)
+            completion(result?.succeeded == true ? result?.changeCount : nil)
         }, didFinish: { [weak self] result in
             guard let self else { return }
             self.copyInFlight = false
@@ -630,17 +625,7 @@ final class ClipboardHistoryService: ObservableObject {
     /// copied before. A stale entry leaves the clipboard untouched and pastes
     /// nothing at all.
     func copyQuickEntry(_ entry: ClipboardHistoryEntry) {
-        let target = pasteTargetApp
-        let presentation = quickWindowPresentationID
-        hideHistoryWindow()
-        pasteTargetApp = nil
-        copy(entry) { [weak self] copied in
-            guard copied else {
-                NSSound.beep()
-                return
-            }
-            self?.pasteIntoPreviousApp(target, presentation: presentation)
-        }
+        copyQuickEntries([entry])
     }
 
     func copyQuickEntries(_ selectedEntries: [ClipboardHistoryEntry]) {
@@ -648,12 +633,12 @@ final class ClipboardHistoryService: ObservableObject {
         let presentation = quickWindowPresentationID
         hideHistoryWindow()
         pasteTargetApp = nil
-        copy(selectedEntries) { [weak self] copied in
-            guard copied else {
+        copyRecordingChangeCount(selectedEntries) { [weak self] changeCount in
+            guard let changeCount else {
                 NSSound.beep()
                 return
             }
-            self?.pasteIntoPreviousApp(target, presentation: presentation)
+            self?.pasteIntoPreviousApp(target, presentation: presentation, changeCount: changeCount)
         }
     }
 
@@ -1158,7 +1143,7 @@ final class ClipboardHistoryService: ObservableObject {
             // round trip) would sit in the preferences plist forever.
             UserDefaults.standard.removeObject(forKey: DefaultsKey.clipboardHistoryEntries)
         }
-        entries = decoded
+        entries = ClipboardHistoryEntry.restoringUniqueIDs(decoded)
         normalizeEntryOrder()
         trimToLimit()
         // latestPasteboardEntry is deliberately left nil here rather than
@@ -1342,7 +1327,6 @@ final class ClipboardHistoryService: ObservableObject {
         let panel = ensurePanel()
         rememberPasteTarget()
         refreshQuickLayout()
-        quickWindowPresentationID = UUID()
         quickQuery = ""
         clearQuickBatchSelection()
         resetQuickSelection()
@@ -1444,6 +1428,7 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func rememberPasteTarget() {
+        quickWindowPresentationID = UUID()
         let ownBundleID = Bundle.main.bundleIdentifier
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.bundleIdentifier != ownBundleID,
@@ -1460,12 +1445,13 @@ final class ClipboardHistoryService: ObservableObject {
     /// says so the way Paste as Plain Text does (#186) instead of doing nothing.
     /// No target means the window opened over Vorssaint itself or an app
     /// without a Dock icon, where a pick is only a copy and stays silent.
-    private func pasteIntoPreviousApp(_ app: NSRunningApplication?, presentation: UUID) {
-        guard let app else { return }
+    private func pasteIntoPreviousApp(_ app: NSRunningApplication?, presentation: UUID, changeCount: Int) {
+        guard let app, presentation == quickWindowPresentationID else { return }
         guard !app.isTerminated else {
             NSSound.beep()
             return
         }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier else { return }
         app.activate(options: [])
         guard ClipboardHistoryPasteTarget.acceptsSyntheticPaste(bundleID: app.bundleIdentifier) else { return }
         guard AXIsProcessTrusted() else {
@@ -1480,7 +1466,10 @@ final class ClipboardHistoryService: ObservableObject {
         afterShelfLeaves { [weak self] in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
                 guard let self, self.pasteStillLands(in: app, presentation: presentation) else { return }
-                Self.postPasteShortcut()
+                self.readPasteboardChangeCount { count in
+                    guard count == changeCount, self.pasteStillLands(in: app, presentation: presentation) else { return }
+                    Self.postPasteShortcut()
+                }
             }
         }
     }
@@ -1494,6 +1483,12 @@ final class ClipboardHistoryService: ObservableObject {
         guard quickWindowPresentationID == presentation, panel?.isVisible != true, !app.isTerminated
         else { return false }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier
+    }
+
+    private func readPasteboardChangeCount(_ completion: @escaping (Int?) -> Void) {
+        GeneralPasteboardAccess.shared.async(timeout: Self.pasteboardTimeout, { _ in
+            NSPasteboard.general.changeCount
+        }, then: completion)
     }
 
     private static func postPasteShortcut() {

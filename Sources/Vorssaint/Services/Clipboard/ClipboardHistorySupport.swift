@@ -187,10 +187,13 @@ enum ClipboardHistoryEntryKind: String, Codable {
 }
 
 struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
-    let id: UUID
+    private(set) var id: UUID
     /// The content for text entries; empty for images and files, whose display
     /// strings are derived so they never go stale in storage.
-    var text: String
+    var text: String {
+        didSet { characterCount = text.count }
+    }
+    private(set) var characterCount: Int
     var copiedAt: Date
     var pinnedAt: Date?
     let kind: ClipboardHistoryEntryKind
@@ -220,6 +223,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
          imageHeight: Int? = nil) {
         self.id = id
         self.text = text
+        self.characterCount = text.count
         self.copiedAt = copiedAt
         self.pinnedAt = pinnedAt
         self.kind = kind
@@ -228,6 +232,17 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         self.imageHash = imageHash
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
+    }
+
+    /// Older or externally restored history can contain the same ID more than once.
+    /// Keep every entry and give only the later copies a new identity.
+    static func restoringUniqueIDs(_ entries: [Self]) -> [Self] {
+        var seen: Set<UUID> = []
+        return entries.map { original in
+            var entry = original
+            while !seen.insert(entry.id).inserted { entry.id = UUID() }
+            return entry
+        }
     }
 
     var isPinned: Bool {
@@ -280,7 +295,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
     /// The web address a text entry holds, if it holds nothing else, so a
     /// card can show it as a link. Only http and https with a host qualify.
     var linkURL: URL? {
-        guard kind == .text else { return nil }
+        guard kind == .text, text.utf8.count <= 16_384 else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 2048,
               trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
@@ -361,6 +376,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         text = try container.decode(String.self, forKey: .text)
+        characterCount = text.count
         copiedAt = try container.decodeIfPresent(Date.self, forKey: .copiedAt) ?? Date()
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         // Histories written before images and files existed decode as text.
@@ -1352,11 +1368,20 @@ enum ClipboardCardTint {
 
     /// Keeps white header text legible: a light color is darkened until its
     /// luminance sits below the threshold, its hue unchanged.
-    static func readable(_ color: RGB, maximumLuminance: Double = 0.62) -> RGB {
-        func luminance(_ c: RGB) -> Double { 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue }
-        let current = luminance(color)
-        guard current > maximumLuminance, current > 0 else { return color }
-        let factor = maximumLuminance / current
-        return RGB(red: color.red * factor, green: color.green * factor, blue: color.blue * factor)
+    static func readable(_ color: RGB) -> RGB {
+        // For white text, a linear luminance at most this high gives 4.5:1 contrast.
+        let maximum = 1.05 / 4.5 - 0.05
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let red = linear(color.red), green = linear(color.green), blue = linear(color.blue)
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        guard luminance > maximum else { return color }
+        let scale = maximum / luminance
+        func encoded(_ channel: Double) -> Double {
+            let value = channel * scale
+            return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+        }
+        return RGB(red: encoded(red), green: encoded(green), blue: encoded(blue))
     }
 }

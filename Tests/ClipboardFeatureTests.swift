@@ -105,7 +105,12 @@ enum ClipboardFeatureTests {
             delayedWork = []
             work.forEach { $0() }
         }
-        func paste(_ app: App?) { pasteIntoPreviousApp(app, presentation: quickWindowPresentationID) }
+        var clipboardCount = 12
+        func readPasteboardChangeCount(_ completion: @escaping (Int?) -> Void) { completion(clipboardCount) }
+        func paste(_ app: App?) {
+            frontmost = app
+            pasteIntoPreviousApp(app, presentation: quickWindowPresentationID, changeCount: clipboardCount)
+        }
         init() { Self.host = self }
         func AXIsProcessTrusted() -> Bool { trusted }
         static func postPasteShortcut() { host?.events.append("paste") }
@@ -665,6 +670,29 @@ enum ClipboardFeatureTests {
         let grayIcon = pixels(Array(repeating: (128, 128, 128, 255), count: 100))
         suite.expect(ClipboardCardTint.headerColor(rgba: grayIcon) == nil,
                "a gray icon has no color, so the card falls back to its kind's")
+        for color in [NSColor.green, .systemOrange, .systemPink, .systemBlue, .systemTeal] {
+            guard let rgb = color.usingColorSpace(.sRGB) else { continue }
+            let tint = ClipboardCardTint.readable(.init(red: Double(rgb.redComponent), green: Double(rgb.greenComponent),
+                                                       blue: Double(rgb.blueComponent)))
+            func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let luminance = 0.2126 * linear(tint.red) + 0.7152 * linear(tint.green) + 0.0722 * linear(tint.blue)
+            suite.expect(1.05 / (luminance + 0.05) >= 4.4999, "green and fallback headers contrast with white")
+        }
+        var longCard = ClipboardHistoryEntry(text: String(repeating: "界", count: 100_000))
+        suite.expect(longCard.characterCount == 100_000 && longCard.linkURL == nil, "a long card keeps its count")
+        longCard.text = "🧑🏽‍💻"
+        suite.expect(longCard.characterCount == 1, "a text edit refreshes the cached grapheme count")
+        let duplicate = ClipboardHistoryEntry(id: longCard.id, text: "another note")
+        if let data = try? JSONEncoder().encode([longCard, duplicate]),
+           let saved = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: data) {
+            let recovered = ClipboardHistoryEntry.restoringUniqueIDs(saved)
+            suite.expect(recovered.map(\.text) == [longCard.text, duplicate.text]
+                         && recovered.first?.id == longCard.id && Set(recovered.map(\.id)).count == 2
+                         && recovered.first?.characterCount == 1,
+                         "loading repeated ids preserves both notes and gives each card its own shortcut")
+        } else {
+            suite.expect(false, "the repeated-id fixture survives a history round trip")
+        }
         let yellow = ClipboardCardTint.readable(ClipboardCardTint.RGB(red: 1, green: 0.85, blue: 0.1))
         suite.expect(0.2126 * yellow.red + 0.7152 * yellow.green + 0.0722 * yellow.blue <= 0.6201
                 && yellow.red > yellow.green && yellow.green > yellow.blue,
@@ -2038,6 +2066,8 @@ enum ClipboardFeatureTests {
         let undisturbed = heldPaste { _ in }
         suite.expect(undisturbed == ["activate", "paste"],
                "a paste after the slide goes out when nothing changed, found \(undisturbed)")
+        let changedCopy = heldPaste { $0.clipboardCount += 1 }
+        suite.expect(changedCopy == ["activate"], "replacing the clipboard during the delay prevents a paste")
         let reopened = heldPaste { host in
             host.quickWindowPresentationID = UUID()
             host.panel?.isVisible = true
@@ -2069,9 +2099,15 @@ enum ClipboardFeatureTests {
         let latePick = QuickPasteHost()
         let pickedIn = latePick.quickWindowPresentationID
         latePick.quickWindowPresentationID = UUID()
-        latePick.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false), presentation: pickedIn)
-        suite.expect(latePick.events == ["activate"],
+        latePick.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false), presentation: pickedIn, changeCount: 12)
+        suite.expect(latePick.events.isEmpty,
                "a copy that lands after the shelf reopened pastes nothing, found \(latePick.events)")
+        let lateTarget = QuickPasteHost.App(isTerminated: false, processIdentifier: 501)
+        let currentApp = QuickPasteHost.App(isTerminated: false, processIdentifier: 502)
+        latePick.frontmost = currentApp
+        latePick.pasteIntoPreviousApp(lateTarget, presentation: latePick.quickWindowPresentationID, changeCount: 12)
+        suite.expect(latePick.events.isEmpty && latePick.frontmost === currentApp,
+                     "switching apps before the clipboard write completes preserves the new focus")
         for bundleID in ["com.microsoft.rdc.macos", "com.microsoft.rdc.mac"] {
             let host = QuickPasteHost()
             host.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: bundleID))
@@ -2120,8 +2156,8 @@ enum ClipboardPreviewContract {
         var deferredSearchWork: [ClipboardHistorySearchSurface: Task<Void, Never>] = [:]
         let objectWillChange = PassthroughSubject<Void, Never>()
         var pendingWrite: ((Bool) -> Void)?
-        func writeToPasteboard(_ list: [ClipboardHistoryEntry], completion: @escaping (Bool) -> Void) {
-            pendingWrite = completion
+        func writeToPasteboard(_ list: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
+            pendingWrite = { completion($0 ? 12 : nil) }
         }
         var encodedHistoryByteLimit = ClipboardHistoryEditing.maxEncodedHistoryBytes
         func trimToLimit() {}

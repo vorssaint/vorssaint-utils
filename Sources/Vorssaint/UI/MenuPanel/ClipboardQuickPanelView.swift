@@ -711,7 +711,6 @@ private struct QuickEntryView: View, Equatable {
                     .font(.system(size: 13.5, weight: .bold))
                 Text(Self.relativeTime(of: entry.copiedAt, language: language))
                     .font(.system(size: 10.5, weight: .medium))
-                    .opacity(0.85)
             }
             .lineLimit(1)
             Spacer(minLength: 4)
@@ -927,7 +926,7 @@ private struct QuickEntryView: View, Equatable {
     private var cardDetail: String {
         switch entry.kind {
         case .text:
-            return entry.color != nil ? "" : String(format: text.cardCharacterCountFormat, entry.text.count)
+            return entry.color != nil ? "" : String(format: text.cardCharacterCountFormat, entry.characterCount)
         case .image:
             return entry.imageDimensionsLabel
         case .files:
@@ -1348,12 +1347,21 @@ enum ClipboardCardAppearance {
                 return tint
             }
         }
-        if entry.linkURL != nil { return Color(nsColor: .systemTeal) }
-        switch entry.kind {
-        case .text: return Color(nsColor: .systemBlue)
-        case .image: return Color(nsColor: .systemPink)
-        case .files: return Color(nsColor: .systemOrange)
+        let fallback: NSColor
+        if entry.linkURL != nil {
+            fallback = .systemTeal
+        } else {
+            switch entry.kind {
+            case .text: fallback = .systemBlue
+            case .image: fallback = .systemPink
+            case .files: fallback = .systemOrange
+            }
         }
+        guard let rgb = fallback.usingColorSpace(.sRGB) else { return .black }
+        let tint = ClipboardCardTint.readable(.init(red: Double(rgb.redComponent),
+                                                   green: Double(rgb.greenComponent),
+                                                   blue: Double(rgb.blueComponent)))
+        return Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1)
     }
 
     static func kindTitle(for entry: ClipboardHistoryEntry, language: AppLanguage) -> String {
