@@ -10,11 +10,19 @@ enum ScreenLock {
     /// resolved lazily and guarded; when it is unavailable the screen saver
     /// path stands in (with a password required, it locks too).
     static func lock() {
-        if let lock = lockScreenFunction {
-            _ = lock()
-        } else {
-            startScreenSaver()
-        }
+        if requestLock() == nil { startScreenSaver() }
+    }
+
+    /// Asks the system to lock and returns its status, or nil when the symbol
+    /// is unavailable. Neither says the screen is locked; `isLocked` does.
+    static func requestLock() -> Int32? {
+        lockScreenFunction?()
+    }
+
+    /// The lock state the window server reports for this login session.
+    static var isLocked: Bool {
+        KeepAwakeAutomationSupport.isScreenLocked(
+            sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any])
     }
 
     static func startScreenSaver() {

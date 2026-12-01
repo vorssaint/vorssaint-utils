@@ -116,6 +116,10 @@ final class KeepAwakeManager: ObservableObject {
     private var savedDisplayBrightness: Double?
     /// The lid lock's last reading; nil while the lock does not apply.
     private var lidLeftUnattended: Bool?
+    /// The lid lock request still to be confirmed; nil once it is settled.
+    private var pendingLidLock: UUID?
+    /// A lid lock that never took, to be reported when someone is back.
+    private var lidLockFailed = false
     /// Whether dimming applied on the last sync, so its "already shut" check
     /// runs once when it starts to apply.
     private var lidDimmingWasArmed = false
@@ -124,6 +128,8 @@ final class KeepAwakeManager: ObservableObject {
     private static let screenUnlockNotification = Notification.Name("com.apple.screenIsUnlocked")
     /// AppKit reports a display change before the online display list settles.
     private static let displaySettleDelay: TimeInterval = 0.35
+    private static let lidLockConfirmDelay: TimeInterval = 0.5
+    private static let lidLockAttempts = 4
     /// Guards the closed-lid setup against an infinite retry loop: if `pmset
     /// disablesleep` keeps failing while the sudoers rule still checks out as
     /// installed, re-preparing would bounce here forever (and flicker the
@@ -1267,6 +1273,7 @@ final class KeepAwakeManager: ObservableObject {
     private func syncLidLockReading() {
         guard lidLockArmed else {
             lidLeftUnattended = nil
+            lidLockFailed = false
             return
         }
         if lidLeftUnattended == nil {
@@ -1283,9 +1290,59 @@ final class KeepAwakeManager: ObservableObject {
         let unattended = KeepAwakeAutomationSupport.lidLeftUnattended(
             lidClosed: lidClosed, externalDisplayConnected: Self.hasExternalDisplay())
         lidLeftUnattended = unattended
-        guard unattended, !wasUnattended else { return }
-        ScreenLock.lock()
-        Self.log.log("lid shut without an external display: locked the screen")
+        guard unattended else {
+            // Opening the lid can be followed by an unlock before the
+            // confirmation is due, so a lock that already took counts now.
+            if ScreenLock.isLocked { pendingLidLock = nil }
+            if lidLockFailed {
+                lidLockFailed = false
+                showLidLockFailure()
+            }
+            return
+        }
+        guard !wasUnattended else { return }
+        requestLidLock(attemptsLeft: Self.lidLockAttempts)
+    }
+
+    /// The system's status does not prove the screen locked, so the session's
+    /// own lock state is read once the request has had time to take.
+    private func requestLidLock(attemptsLeft: Int) {
+        let request = UUID()
+        pendingLidLock = request
+        let status = ScreenLock.requestLock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.lidLockConfirmDelay) { [weak self] in
+            self?.confirmLidLock(request, status: status, attemptsLeft: attemptsLeft - 1)
+        }
+    }
+
+    private func confirmLidLock(_ request: UUID, status: Int32?, attemptsLeft: Int) {
+        guard pendingLidLock == request, !isTerminating else { return }
+        pendingLidLock = nil
+        if ScreenLock.isLocked {
+            lidLockFailed = false
+            Self.log.log("lid shut without an external display: the screen is locked")
+            return
+        }
+        // The mode ended, so closing the lid sleeps the Mac and macOS locks it.
+        guard lidLockArmed else { return }
+        let result = status.map(String.init) ?? "unavailable"
+        Self.log.error("lid lock did not take (status \(result, privacy: .public)), \(attemptsLeft) retries left")
+        guard lidLeftUnattended == true else {
+            showLidLockFailure()
+            return
+        }
+        guard attemptsLeft > 0 else {
+            lidLockFailed = true
+            // Not a lock: the next display change may try again.
+            lidLeftUnattended = false
+            return
+        }
+        requestLidLock(attemptsLeft: attemptsLeft)
+    }
+
+    private func showLidLockFailure() {
+        let strings = FeatureStrings.keepAwakeLidLock(L10n.shared.language)
+        QuickToolHUD.show(icon: "lock.open.fill", message: strings.lockFailed, showsFullMessage: true)
     }
 
     /// Display changes matter to the lid lock alone: unplugging the last

@@ -186,5 +186,69 @@ enum KeepAwakeLidLockTests {
         persisted.lockScreenOnLidClose = false
         expect(savedOn && C.UserDefaults.standard.object(forKey: C.DefaultsKey.lockScreenOnLidClose) as? Bool == false,
                "the lid lock preference is saved whenever it is switched")
+
+        let confirmed = armed()
+        setLid(confirmed, closed: true)
+        C.DispatchQueue.main.advance()
+        setLid(confirmed, closed: false)
+        C.DispatchQueue.main.advance()
+        expect(C.ScreenLock.locks == 1 && confirmed.lidLockFailuresShown == 0 && confirmed.pendingLidLock == nil,
+               "a lock the session confirms is neither retried nor reported")
+
+        let refused = armed()
+        C.ScreenLock.takes = false
+        setLid(refused, closed: true)
+        for _ in 0..<6 { C.DispatchQueue.main.advance() }
+        expect(C.ScreenLock.locks == 4 && refused.lidLockFailed && refused.lidLockFailuresShown == 0,
+               "a lock that never takes is retried a bounded number of times and reported only on return")
+        setLid(refused, closed: false)
+        expect(refused.lidLockFailuresShown == 1 && !refused.lidLockFailed,
+               "opening the lid after a failed lock says so once")
+        setLid(refused, closed: true)
+        expect(C.ScreenLock.locks == 5, "a failed lock does not stop the next close from locking")
+
+        let recovered = armed()
+        C.ScreenLock.takes = false
+        setLid(recovered, closed: true)
+        C.ScreenLock.takes = true
+        for _ in 0..<3 { C.DispatchQueue.main.advance() }
+        setLid(recovered, closed: false)
+        expect(C.ScreenLock.locks == 2 && recovered.lidLockFailuresShown == 0,
+               "a lock that takes on a retry is not reported as a failure")
+
+        let later = armed()
+        C.ScreenLock.takes = false
+        setLid(later, closed: true)
+        for _ in 0..<6 { C.DispatchQueue.main.advance() }
+        C.ScreenLock.takes = true
+        displaysChanged(later, external: false)
+        C.DispatchQueue.main.advance()
+        setLid(later, closed: false)
+        expect(C.ScreenLock.locks == 5 && later.lidLockFailuresShown == 0,
+               "a display change after a failed lock tries again, and a lock that takes clears the failure")
+
+        let quick = armed()
+        setLid(quick, closed: true)
+        setLid(quick, closed: false)
+        C.ScreenLock.isLocked = false
+        C.DispatchQueue.main.advance()
+        expect(C.ScreenLock.locks == 1 && quick.lidLockFailuresShown == 0,
+               "unlocking before the confirmation is due is not mistaken for a failed lock")
+
+        let early = armed()
+        C.ScreenLock.takes = false
+        setLid(early, closed: true)
+        setLid(early, closed: false)
+        C.DispatchQueue.main.advance()
+        expect(C.ScreenLock.locks == 1 && early.lidLockFailuresShown == 1,
+               "a lid opened before a failed lock was noticed is reported without locking the open Mac")
+
+        let over = armed()
+        C.ScreenLock.takes = false
+        setLid(over, closed: true)
+        over.clamshellActive = false
+        for _ in 0..<3 { C.DispatchQueue.main.advance() }
+        expect(C.ScreenLock.locks == 1 && over.lidLockFailuresShown == 0,
+               "a closed-lid mode that ends stops retrying the lock")
     }
 }

@@ -76,7 +76,14 @@ enum KeepAwakeLidSleepContract {
     /// Counts the lid lock's requests instead of locking the screen.
     enum ScreenLock {
         static var locks = 0
-        static func lock() { locks += 1 }
+        /// Whether a request locks the screen, as the session would report.
+        static var takes = true
+        static var isLocked = false
+        static func requestLock() -> Int32? {
+            locks += 1
+            if takes { isLocked = true }
+            return takes ? 0 : -1
+        }
     }
     static let kIOMainPortDefault = 0
     static let kIOReturnSuccess = 0
@@ -132,7 +139,7 @@ enum KeepAwakeLidSleepContract {
         port = 1; results = [0]; calls = 0; closes = 0
         policy = true; assertions = []; externalDisplay = false; connectedToPower = true; BrightnessService.lid = true
         LidDisplayDimmer.reading = nil; LidDisplayDimmer.written = []; LidDisplayDimmer.writeSucceeds = true
-        ScreenLock.locks = 0
+        ScreenLock.locks = 0; ScreenLock.takes = true; ScreenLock.isLocked = false
         DimmingObserver.registrations = 0; DimmingObserver.releasedObjects = 0
         DimmingObserver.destroyedPorts = 0; DimmingObserver.callback = nil
         for queue in [DispatchQueue.main, DispatchQueue.background, DispatchQueue.native] {

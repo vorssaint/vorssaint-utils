@@ -397,7 +397,7 @@ MUTATIONS = [
      "a refused lid sleep retries until the system accepts it"),
     ("the lid lock locks again on every unattended reading", "keep-awake",
      "Sources/Vorssaint/Services/KeepAwakeManager.swift",
-     "guard unattended, !wasUnattended else { return }", "guard unattended else { return }",
+     "guard !wasUnattended else { return }", "guard true else { return }",
      "a display change while the shut lid stays undocked does not lock again"),
     ("match mode labels grow back into sentences", "preferences", "Sources/Vorssaint/Core/KeepAwakeStrings.swift",
      "        matchAny: \"L\u2019une\",\n        matchAll: \"Toutes\",\n",

@@ -2854,6 +2854,8 @@ def main():
         "    private func syncLidLockReading(",
         "    private func lockIfLidLeftUnattended(",
         "    private func lidLockDisplaysMayHaveChanged(",
+        "    private func requestLidLock(",
+        "    private func confirmLidLock(",
     ]
     # Supply only the native samples. The production matcher still decides
     # whether an incomplete source description counts as connected power.
@@ -2898,6 +2900,9 @@ def main():
           + "var lidClosedLastSeen: Bool?\nvar savedDisplayBrightness: Double?\nvar lidLeftUnattended: Bool?\n"
           + "var lidDimmingWasArmed = false\n"
           + "static let displaySettleDelay: TimeInterval = 0.35\n"
+          + "static let lidLockConfirmDelay: TimeInterval = 0.5\nstatic let lidLockAttempts = 4\n"
+          + "var pendingLidLock: UUID?\nvar lidLockFailed = false\n"
+          + "var lidLockFailuresShown = 0\nfunc showLidLockFailure() { lidLockFailuresShown += 1 }\n"
           + declaration(keep_awake, "    @Published private(set) var clamshellActive = false {")
                 .replace("@Published private(set) ", "", 1)
           + declaration(keep_awake, "    @Published var clamshellPreferred:").replace("@Published ", "", 1)
