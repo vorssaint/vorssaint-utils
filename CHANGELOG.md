@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 The volume mixer can control audio from apps such as the iOS Simulator. Clipboard history has larger cards for recognizing and pasting recent copies. This update also improves clipboard and window previews, screenshot copying, file actions in the Shelf, brightness after wake and fan helper removal.
 
 ### Added
+- The Command Bar opens an emoji grid with configurable tile sizes and its own global shortcut. On first use it offers to take the combination over from the system emoji picker; declining leaves the system picker alone.
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
 
 ### Changed
