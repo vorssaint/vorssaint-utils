@@ -99,8 +99,11 @@ enum AgentAntigravityServer {
                 guard let remaining = bucket["remaining_fraction"] as? NSNumber,
                       CFGetTypeID(remaining) != CFBooleanGetTypeID(), remaining.doubleValue.isFinite else { continue }
                 let resets = bucket["reset_time"].flatMap { $0 is NSNull ? nil : $0 }
-                let end = (resets as? String).flatMap(AgentTimestamp.parse)
-                guard resets == nil || end.map({ $0 > observed }) == true else { continue }
+                let parsed = (resets as? String).flatMap(AgentTimestamp.parse)
+                // An unused pool reports the Unix epoch: no reset is scheduled yet
+                let unscheduled = parsed.map { $0.timeIntervalSince1970 <= 0 } == true
+                let end = unscheduled ? nil : parsed
+                guard resets == nil || unscheduled || end.map({ $0 > observed }) == true else { continue }
 
                 let windowName = bucket["window"] as? String ?? ""
                 let (kind, minutes) = windowSpec(windowName)
