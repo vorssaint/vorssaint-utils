@@ -233,17 +233,33 @@ enum NotchCapsuleTests {
                          "a reading keeps its capsule while its digits change: \(first) and \(second)")
         }
         let narrow = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
-                                   compactSideRoom: 0, silhouette: .capsule,
-                                   capsuleFit: NotchCapsuleFit(width: -40, height: 0, drop: 0))
-        let fullLimit = Layout.agentSurface(reading: AgentFormat.percent(1), working: 1,
-                                           geometry: narrow, showsLimit: true)
-        let secondLimit = Layout.agentSurface(reading: AgentFormat.percent(0.85), working: 1,
-                                             geometry: narrow, showsLimit: true)
-        suite.expect(fullLimit == secondLimit
+                                   compactSideRoom: 100, silhouette: .capsule,
+                                   capsuleFit: NotchCapsuleFit(width: -40, height: -4, drop: 0))
+        let english = Locale(identifier: "en_US")
+        let full = AgentFormat.percent(1, locale: english)
+        let partial = AgentFormat.percent(0.85, locale: english)
+        let fullLimit = Layout.agentSurface(reading: full, working: 1, geometry: narrow)
+        let secondLimit = Layout.agentSurface(reading: partial, working: 1, geometry: narrow)
+        suite.expect(fullLimit.width > secondLimit.width
+                       && secondLimit.width >= narrow.restingSize(showsContent: false).width
                        && Layout.contentWidth(fullLimit.width, geometry: narrow)
                            >= Layout.agentMarksWidth(working: 1) + Layout.spacing
-                               + Layout.width(AgentFormat.percent(1), font: Layout.readingFont),
-                     "a narrow single-agent capsule reserves its complete percentage across the renewal")
+                               + Layout.width(full, font: Layout.readingFont),
+                     "a narrow single-agent capsule grows from the displayed 85% to the complete 100%")
+        let wide = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24,
+                                 compactSideRoom: 100, silhouette: .capsule,
+                                 capsuleFit: NotchCapsuleFit(width: 40, height: -4, drop: 0))
+        suite.expect(Layout.agentSurface(reading: partial, working: 1, geometry: wide)
+                        == wide.restingSize(showsContent: false),
+                     "a wider manual capsule already has room for its actual content")
+        for identifier in ["en_US", "fr_FR", "ar_SA", "fa_IR"] {
+            let text = AgentFormat.percent(1, locale: Locale(identifier: identifier))
+            let readout = NotchAgentSupport.RestingReadout(provider: .codex, text: text, ring: (1, 0))
+            let idle = Layout.restingAgentSurface(readout, geometry: narrow)
+            suite.expect(Layout.contentWidth(idle.width, geometry: narrow)
+                            >= readout.markWidth + Layout.restingAgentSpacing + Layout.width(text, font: Layout.readingFont),
+                         "the narrow resting capsule fits the actual localized digits in \(identifier)")
+        }
         let music = Layout.musicSurface(title: "Song", geometry: geometry)
         let unnamed = Layout.musicSurface(title: nil, geometry: geometry)
         suite.expect(unnamed.width == geometry.restingSize(showsContent: false).width

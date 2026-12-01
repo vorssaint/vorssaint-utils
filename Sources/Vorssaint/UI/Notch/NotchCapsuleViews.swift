@@ -227,7 +227,7 @@ struct NotchCapsuleRestingView: View {
 
     private var resting: some View {
         NotchCapsuleRow(size: size, geometry: geometry) {
-            HStack(spacing: 5) {
+            HStack(spacing: CapsuleLayout.restingAgentSpacing) {
                 switch service.idleContent {
                 case .battery:
                     let symbol = NotchRestingBattery.symbol(for: service.power)
@@ -243,8 +243,15 @@ struct NotchCapsuleRestingView: View {
                             .foregroundStyle(tint)
                     }
                 case .agents:
-                    NotchAgentRestingWing(leading: true)
-                    NotchAgentRestingWing(leading: false)
+                    let room = CapsuleLayout.contentWidth(size.width, geometry: geometry)
+                    if let readout = service.restingAgentReadout {
+                        let textWidth = CapsuleLayout.width(readout.text, font: CapsuleLayout.readingFont)
+                        let markRoom = room - textWidth - CapsuleLayout.restingAgentSpacing
+                        if readout.markWidth <= markRoom {
+                            NotchAgentRestingWing(leading: true, availableWidth: markRoom)
+                        }
+                        NotchAgentRestingWing(leading: false, availableWidth: room)
+                    }
                 case .music:
                     if let artwork = music.artwork {
                         NotchMusicCover(artwork: artwork, side: CapsuleLayout.artworkSide(geometry),
@@ -498,22 +505,30 @@ struct NotchCapsuleAgentStrip: View {
 
     @ViewBuilder private func row(live: [AgentLiveSession]) -> some View {
         let working = working(live)
-        NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
-            HStack(spacing: CapsuleLayout.spacing) {
-                NotchCapsuleAgentMarks(providers: working)
-                NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
-                    let reading = reading(at: date, live: live)
-                    Text(reading.text)
-                        .font(Font(CapsuleLayout.readingFont as CTFont))
-                        .foregroundStyle(working.first?.tint ?? .white)
-                        .lineLimit(1).fixedSize()
-                        // A reading that gains a digit, like an hour passing,
-                        // widens the capsule; the service measures the same.
-                        .onChange(of: reading.showsLimit ? AgentFormat.percent(1) : NotchAgentSupport.readingShape(reading.text)) { _, _ in
-                            DispatchQueue.main.async { service.refreshPresentation() }
-                        }
+        let geometry = displayGeometry ?? service.geometry
+        let room = CapsuleLayout.contentWidth(size.width, geometry: geometry)
+        NotchCapsuleRow(size: size, geometry: geometry) {
+            NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                let reading = reading(at: date, live: live)
+                let width = CapsuleLayout.width(reading.text, font: CapsuleLayout.readingFont)
+                let markRoom = room - width - CapsuleLayout.spacing
+                let minimumMark = NotchAgentSupport.stripMarksWidth(working: 1, size: 8)
+                HStack(spacing: CapsuleLayout.spacing) {
+                    // Omit the optional mark (and its spacing) before a reading.
+                    if !working.isEmpty, markRoom >= minimumMark {
+                        NotchCapsuleAgentMarks(providers: working)
+                    }
+                    if width <= room {
+                        Text(reading.text)
+                            .font(Font(CapsuleLayout.readingFont as CTFont))
+                            .foregroundStyle(working.first?.tint ?? .white)
+                            .lineLimit(1).fixedSize()
+                            .layoutPriority(1)
+                    }
                 }
-                .layoutPriority(1)
+                .onChange(of: width) { _, _ in
+                    DispatchQueue.main.async { service.refreshPresentation(animated: false) }
+                }
             }
         }
         .accessibilityElement(children: .ignore)

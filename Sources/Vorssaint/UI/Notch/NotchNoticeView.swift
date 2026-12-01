@@ -29,7 +29,7 @@ struct NotchNoticeView: View {
     private var companionReaction: NotchMascotReaction? {
         NotchMascotSupport.isEnabled() ? notice.mascot : nil
     }
-    private var menuBarCenter: CGFloat { geometry.nativeMenuBarHeight / 2 }
+    private var stripCenter: CGFloat { geometry.stripHeight / 2 }
 
     var body: some View {
         let cameraInsets = geometry.compactCameraInsets
@@ -38,13 +38,13 @@ struct NotchNoticeView: View {
                 .padding(.leading, notice.inset(wing: wings.leading))
                 .notchCompactWing(width: wings.leading, cameraInset: max(notice.cameraGap, cameraInsets.leading),
                                   leading: true, height: geometry.stripHeight, alignment: .center,
-                                  center: menuBarCenter)
+                                  center: stripCenter)
             Color.clear.frame(width: geometry.noticeCameraGap)
             trailing
                 .padding(.trailing, notice.inset(wing: wings.trailing))
                 .notchCompactWing(width: wings.trailing, cameraInset: max(notice.cameraGap, cameraInsets.trailing),
                                   leading: false, height: geometry.stripHeight, alignment: .center,
-                                  center: menuBarCenter)
+                                  center: stripCenter)
         }
         .foregroundStyle(.white)
         .frame(height: geometry.stripHeight)
@@ -83,11 +83,8 @@ struct NotchNoticeView: View {
                         NotchMascotView(look: NotchMascotSupport.look(), mood: NotchService.shared.mascotRestingMood,
                                         size: size, reaction: NotchMascotSupport.reacts() ? reaction : nil)
                             .frame(width: size, height: size)
-                            // Keep the animation's existing resting line when
-                            // the notice's text moves with the menu bar band.
-                            .offset(y: geometry.stripHeight / 2 + 0.5
-                                    - NotchCompactTypography.center(menuBarCenter, in: geometry.stripHeight,
-                                                                    contentHeight: size, padding: NotchLayout.compactEdgeGap))
+                            // Match the companion's resting line in the other strips.
+                            .offset(y: 0.5)
                             // One notice in place of another plays its own reaction,
                             // swapped at once: two of it crossfading in one place dimmed it.
                             .id("\(notice.event)|\(notice.title)|\(notice.detail)|\(reaction.rawValue)")

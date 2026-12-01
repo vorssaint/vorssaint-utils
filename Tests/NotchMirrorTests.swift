@@ -119,6 +119,8 @@ enum NotchMirrorContract {
                              base: NotchGeometry?) -> NotchGeometry {
             base!.compactTimerGeometry(showsDownloads: false, wing: 60)
         }
+        func restingGeometry(for base: NotchGeometry) -> NotchGeometry { base }
+        func capsuleRestingSize(in base: NotchGeometry) -> CGSize { base.restingSize(showsContent: false) }
         func makeMirror(geometry: NotchGeometry, size: CGSize) -> NotchMirror {
             let host = Host()
             made.append(host)

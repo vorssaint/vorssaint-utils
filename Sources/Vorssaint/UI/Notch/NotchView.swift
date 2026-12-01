@@ -90,12 +90,12 @@ struct NotchView: View {
                     Image(systemName: options.selectedTool.systemImageName)
                         .notchCompactWing(width: 28, cameraInset: service.geometry.compactCameraInsets.leading,
                                           leading: true, height: service.geometry.stripHeight, alignment: .center,
-                                          center: service.geometry.nativeMenuBarHeight / 2)
+                                          center: service.geometry.stripHeight / 2)
                     Color.clear.frame(width: service.geometry.cameraWidth)
                     Image(systemName: "chevron.down")
                         .notchCompactWing(width: 28, cameraInset: service.geometry.compactCameraInsets.trailing,
                                           leading: false, height: service.geometry.stripHeight, alignment: .center,
-                                          center: service.geometry.nativeMenuBarHeight / 2)
+                                          center: service.geometry.stripHeight / 2)
                 }
                 .font(.system(size: 10, weight: .semibold))
                 .frame(maxHeight: .infinity)
@@ -669,7 +669,7 @@ struct NotchRestingStrip: View {
     @AppStorage(DefaultsKey.notchLowBatteryEarlyThreshold) private var earlyBatteryThreshold = NotchSupport.defaultEarlyBatteryThreshold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var geometry: NotchGeometry { displayGeometry ?? service.geometry }
+    private var geometry: NotchGeometry { displayGeometry ?? service.restingGeometry(for: service.geometry) }
 
     private var batteryTint: Color {
         NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint, threshold: lowBatteryThreshold,
@@ -706,7 +706,17 @@ struct NotchRestingStrip: View {
 
     @ViewBuilder private func wing(leading: Bool) -> some View {
         if geometry.isNotched {
-            NotchRestingWingLayout(geometry: geometry, leading: leading) { content(leading: leading) }
+            if service.idleContent == .agents {
+                let height = leading ? service.restingAgentReadout?.markWidth ?? 0 : NotchCompactTypography.reading.capHeight
+                let radius = leading ? height / 2 : 0
+                let outer = geometry.agentOuterInset(height: height, radius: radius)
+                let inner = geometry.agentCameraInset(leading: leading)
+                NotchAgentRestingWing(leading: leading, availableWidth: geometry.restingWingWidth - outer - inner)
+                    .notchAgentWing(geometry: geometry, width: geometry.restingWingWidth, leading: leading,
+                                    boxHeight: height, radius: radius)
+            } else {
+                NotchRestingWingLayout(geometry: geometry, leading: leading) { content(leading: leading) }
+            }
         } else {
             let inset = service.idleContent == .music ? 0
                 : min(16, NotchLayout.shoulder(height: geometry.stripHeight) + NotchLayout.compactEdgeGap)
@@ -824,7 +834,7 @@ struct NotchRestingWingLayout<Content: View>: View {
             .notchCompactWing(width: geometry.restingWingWidth,
                               cameraInset: leading ? insets.leading : insets.trailing,
                               leading: leading, height: geometry.stripHeight, alignment: .center,
-                              center: geometry.nativeMenuBarHeight / 2)
+                              center: geometry.stripHeight / 2)
     }
 }
 

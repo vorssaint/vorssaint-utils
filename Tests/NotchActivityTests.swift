@@ -826,8 +826,8 @@ enum NotchActivityTests {
                                          menuBarHeight: menuHeight, compactSideRoom: 80,
                                          cameraFit: NotchCameraFit(width: 0, height: fitHeight), hideMenuBarGap: true)
                 let timer = base.compactTimerGeometry(showsDownloads: false)
-                suite.expect(timer.compactActivityCenter == menuHeight / 2,
-                             "resizing the camera fit keeps the original display menu bar's center")
+                suite.expect(timer.compactActivityCenter == timer.stripHeight / 2,
+                             "resizing the camera fit centers the reading in the final visible row")
                 let y = NotchCompactTypography.center(timer.compactActivityCenter,
                     in: timer.compactActivityContentHeight, contentHeight: 12)
                 suite.expect(y >= 6 && y + 6 <= timer.compactActivityContentHeight,
@@ -839,7 +839,7 @@ enum NotchActivityTests {
                      "a shorter strip shifts the reading only when it would run past the edge")
         suite.expect(NotchCompactTypography.center(19, in: 32, contentHeight: 22,
                                                    padding: NotchLayout.compactEdgeGap) == 16,
-                     "artwork keeps its edge clearance when the native bar's center sits lower")
+                     "artwork keeps its edge clearance when a proposed center sits lower")
     }
 
     private static func compactMarginContracts(_ suite: TestSuite) {

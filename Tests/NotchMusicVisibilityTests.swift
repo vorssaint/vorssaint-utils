@@ -123,6 +123,7 @@ enum NotchMusicVisibilityTests {
                                      safeAreaTop: 32, cameraWidth: 180, compactSideRoom: 100)
         var expandedSize: CGSize { geometry.expanded }
         var capsuleSurfaceSize: CGSize? { nil }
+        func restingGeometry(for base: NotchGeometry) -> NotchGeometry { base }
         var namedMusicWings: NotchNoticeWings?
         var musicStripHeldSong: NotchPlaybackContext?
         var showsCopies = false

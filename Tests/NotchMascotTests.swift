@@ -729,7 +729,7 @@ enum NotchMascotTests {
             }
         }
         func checkPhysical(fit: Double, offset: CGFloat, room: CGFloat = 300) {
-            let strip = geometry(fit: fit, offset: offset, room: room).compactAgentGeometry(wing: 57.2)
+            let strip = geometry(fit: fit, offset: offset, room: room).compactAgentGeometry(wing: min(57.2, room))
             // Compute the mask in screen coordinates from the supplied
             // physical housing and the fitted gap, then convert to the strip.
             let fittedHalf = (cameraWidth + CGFloat(fit)) / 2
@@ -746,7 +746,7 @@ enum NotchMascotTests {
         checkPhysical(fit: 4, offset: 0)
         for offset: CGFloat in [-10, 10] {
             checkPhysical(fit: -10, offset: offset, room: 45)
-            let tight = geometry(fit: -10, offset: offset, room: 44).compactAgentGeometry(wing: 57.2)
+            let tight = geometry(fit: -10, offset: offset, room: 44).compactAgentGeometry(wing: 44)
             suite.expect([NotchMascotSide.left, .right].allSatisfy {
                 NotchMascotSupport.track(overActivity: tight, size: tight.compactActivitySize, side: $0) == nil
             }, "an activity keeps both wings when either one is too narrow for a whole visit")

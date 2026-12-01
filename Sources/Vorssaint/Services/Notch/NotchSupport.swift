@@ -1170,11 +1170,16 @@ enum NotchCapsuleLayout {
         return surface(content: cup + spacing + right, maximum: Maximum.activity, geometry: geometry)
     }
 
-    /// Working agents' marks and the reading the person chose.
-    static func agentSurface(reading: String, working: Int, geometry: NotchGeometry, showsLimit: Bool = false) -> CGSize {
-        let widthReference = showsLimit ? AgentFormat.percent(1) : NotchAgentSupport.readingShape(reading)
-        let content = agentMarksWidth(working: working) + spacing
-            + width(widthReference, font: readingFont)
+    /// Give the current reading room to change without changing the resting fit.
+    static func agentSurface(reading: String, working: Int, geometry: NotchGeometry) -> CGSize {
+        let content = agentMarksWidth(working: working) + spacing + width(reading, font: readingFont)
+        return surface(content: content, maximum: Maximum.activity, geometry: geometry)
+    }
+
+    static let restingAgentSpacing: CGFloat = 5
+
+    static func restingAgentSurface(_ readout: NotchAgentSupport.RestingReadout, geometry: NotchGeometry) -> CGSize {
+        let content = readout.markWidth + restingAgentSpacing + width(readout.text, font: readingFont)
         return surface(content: content, maximum: Maximum.activity, geometry: geometry)
     }
 
@@ -2246,6 +2251,21 @@ struct NotchNoticeWings: Equatable {
     var widest: CGFloat { max(leading, trailing) }
 }
 
+/// Horizontal distances from the fitted gap's edge, increasing outward.
+struct NotchAgentWingBand {
+    let midpoint: CGFloat
+    let safeInner: CGFloat
+    let safeOuter: CGFloat
+
+    var width: CGFloat { max(0, safeOuter - safeInner) }
+
+    func center(for itemWidth: CGFloat) -> CGFloat? {
+        guard itemWidth >= 0, itemWidth <= width else { return nil }
+        let half = itemWidth / 2
+        return min(max(midpoint, safeInner + half), safeOuter - half)
+    }
+}
+
 struct NotchGeometry: Equatable {
     let screen: CGRect
     /// How far the island's centre sits right of the camera's: a closed
@@ -2292,6 +2312,7 @@ struct NotchGeometry: Equatable {
     private var minimumCompactWidth: CGFloat = 0
     /// Narrower wings than this are dropped rather than drawn cramped.
     private var minimumWing: CGFloat = 44
+    private var fittedRestingWing: CGFloat?
 
     init(screen: CGRect, safeAreaTop: CGFloat, cameraWidth: CGFloat, physicalCameraX: CGFloat? = nil, layout: NotchSize = .compact,
          menuBarHeight: CGFloat = 24, compactSideRoom: CGFloat? = nil,
@@ -2433,33 +2454,88 @@ struct NotchGeometry: Equatable {
     }
 
     var restingWingWidth: CGFloat {
-        let preferred = isNotched ? max(44, agentLimitWingWidth) : 44
-        let available = min(preferred, max(0, compactSideRoom ?? 0)).rounded(.down)
-        return available >= 44 ? available : 0
+        fittedRestingWing ?? restingIndicatorWingWidth(locale: .autoupdatingCurrent)
+    }
+
+    /// At rest, the battery reading must fit a localized full charge beside the camera.
+    func restingIndicatorWingWidth(locale: Locale) -> CGFloat {
+        let minimum: CGFloat = 44
+        let room = safeAgentWingRoom
+        guard room >= minimum else { return 0 }
+        guard isNotched else { return minimum }
+        let reading = NotchCompactTypography.width(AgentFormat.percent(1, locale: locale),
+                                                   font: NotchCompactTypography.reading)
+        let preferred = (reading + restingWingOuterInset + compactCameraInsets.trailing).rounded(.up)
+        return min(room, max(minimum, preferred))
     }
 
     var restingWingOuterInset: CGFloat { NotchLayout.shoulder(height: stripHeight) + 1 }
 
-    var agentLimitWingWidth: CGFloat {
-        let percent = AgentFormat.percent(1)
-        return (NotchCompactTypography.width(percent, font: NotchCompactTypography.reading)
-            + restingWingOuterInset + compactCameraInsets.trailing).rounded(.up)
+    private var safeAgentWingRoom: CGFloat {
+        let room = compactSideRoom ?? 0
+        guard room.isFinite else { return 0 }
+        return max(0, min(room, (screen.width - 24 - cameraWidth) / 2)).rounded(.down)
     }
 
-    func canAlignAgentLimitWithRest(providerCount: Int) -> Bool {
-        isNotched && restingWingWidth > 0 && restingWingWidth >= agentLimitWingWidth && providerCount == 1
+    func agentCameraInset(leading: Bool) -> CGFloat {
+        let insets = compactCameraInsets
+        return max(NotchAgentSupport.stripCameraGap, leading ? insets.leading : insets.trailing)
     }
 
-    /// Reserve what the physical cutout covers beyond the fitted gap on each side.
+    func agentOuterInset(height: CGFloat, radius: CGFloat = 0,
+                         gap: CGFloat = NotchLayout.compactEdgeGap) -> CGFloat {
+        var row = self
+        row.allowsActivityFooter = false
+        return row.compactActivityEdgeInset(boxHeight: height, radius: radius, gap: gap)
+    }
+
+    /// Use the painted edge at the row's center and the actual camera edge.
+    /// The latter can be inside the fitted gap when the fit is widened.
+    func physicalAgentWingBand(width: CGFloat, leading: Bool, boxHeight: CGFloat,
+                               radius: CGFloat = 0) -> NotchAgentWingBand? {
+        guard let edges = physicalCameraWingEdges else { return nil }
+        let cameraEdge = leading ? edges.leading : edges.trailing
+        let paintedEdge = width - NotchLayout.shoulder(height: stripHeight)
+        return NotchAgentWingBand(midpoint: (cameraEdge + paintedEdge) / 2,
+                                 safeInner: cameraEdge + Self.cameraEdgeClearance,
+                                 safeOuter: width - agentOuterInset(height: boxHeight, radius: radius, gap: 0))
+    }
+
+    /// Each side keeps its own camera and corner clearance. Two equal wings
+    /// can only reach as far as the smaller space left by the native menus.
+    func agentWingWidth(readingWidth: CGFloat, readingHeight: CGFloat, markWidth: CGFloat,
+                        markHeight: CGFloat, fallbackMarkWidth: CGFloat = 0) -> CGFloat {
+        let reading = readingWidth + agentOuterInset(height: readingHeight) + agentCameraInset(leading: false)
+        let markInsets = agentOuterInset(height: markHeight, radius: markHeight / 2) + agentCameraInset(leading: true)
+        let required = max(reading, markWidth > 0 ? markWidth + markInsets : 0).rounded(.up)
+        if required <= safeAgentWingRoom { return required }
+        let fallback = max(reading, fallbackMarkWidth > 0 ? fallbackMarkWidth + markInsets : 0).rounded(.up)
+        return fallback <= safeAgentWingRoom ? fallback : reading.rounded(.up)
+    }
+
+    func restingAgentGeometry(wing: CGFloat) -> NotchGeometry {
+        var resting = self
+        let fitted = wing.isFinite ? max(0, wing.rounded(.up)) : 0
+        resting.fittedRestingWing = fitted <= safeAgentWingRoom ? fitted : 0
+        return resting
+    }
+
     /// The gap stays at the screen center even when a notice extends asymmetrically.
-    var compactCameraInsets: NotchNoticeWings {
-        guard let physicalCamera else { return .zero }
+    private var physicalCameraWingEdges: NotchNoticeWings? {
+        guard let physicalCamera else { return nil }
         let gapStart = screen.midX - cameraWidth / 2
         let gapEnd = screen.midX + cameraWidth / 2
-        // Account for stroke overhang and pixel rounding at the camera's edge.
-        let clearance: CGFloat = 1.5
-        return NotchNoticeWings(leading: max(0, gapStart - physicalCamera.minX + clearance),
-                                trailing: max(0, physicalCamera.maxX - gapEnd + clearance))
+        return NotchNoticeWings(leading: gapStart - physicalCamera.minX, trailing: physicalCamera.maxX - gapEnd)
+    }
+
+    /// Account for stroke overhang and pixel rounding at the camera's edge.
+    private static let cameraEdgeClearance: CGFloat = 1.5
+
+    /// Reserve what the physical cutout covers beyond the fitted gap.
+    var compactCameraInsets: NotchNoticeWings {
+        guard let edges = physicalCameraWingEdges else { return .zero }
+        return NotchNoticeWings(leading: max(0, edges.leading + Self.cameraEdgeClearance),
+                                trailing: max(0, edges.trailing + Self.cameraEdgeClearance))
     }
 
     var collapsed: CGSize {
@@ -2597,10 +2673,17 @@ struct NotchGeometry: Equatable {
     /// needs, so a short one leaves no band of empty black at the ends.
     func compactAgentGeometry(wing: CGFloat) -> NotchGeometry {
         var compact = self
-        let room = compactSideRoom ?? 0
-        let fitted = min(NotchAgentSupport.stripWingRange.upperBound,
-                         max(NotchAgentSupport.stripWingRange.lowerBound, wing.isFinite ? wing.rounded(.up) : 0))
-        compact.compactSideRoom = room.isFinite && room >= NotchAgentSupport.stripWingRange.lowerBound ? min(fitted, room) : 0
+        let requested = wing.isFinite ? max(0, wing.rounded(.up)) : 0
+        let fitted: CGFloat
+        if isNotched {
+            fitted = requested <= safeAgentWingRoom ? requested : 0
+            compact.minimumWing = fitted
+        } else {
+            let range = NotchAgentSupport.stripWingRange
+            fitted = safeAgentWingRoom >= range.lowerBound
+                ? min(safeAgentWingRoom, min(range.upperBound, max(range.lowerBound, requested))) : 0
+        }
+        compact.compactSideRoom = fitted
         compact.minimumCompactWidth = cameraWidth + fitted * 2
         compact.allowsActivityFooter = false
         return compact
@@ -2630,11 +2713,8 @@ struct NotchGeometry: Equatable {
     /// of its compact activity stay within the real menu bar's height.
     var compactActivityUsesFooter: Bool { isNotched && allowsActivityFooter && musicWingWidth < 44 }
     var compactActivityContentHeight: CGFloat { compactActivityUsesFooter ? 32 : stripHeight }
-    /// Position attached content in the display's reserved menu bar band.
-    /// Footers and floating strips have their own content bands.
-    var compactActivityCenter: CGFloat {
-        floats || compactActivityUsesFooter ? compactActivityContentHeight / 2 : nativeMenuBarHeight / 2
-    }
+    /// Center the content in its final row, including a fitted strip or footer.
+    var compactActivityCenter: CGFloat { compactActivityContentHeight / 2 }
     var compactActivityTopPadding: CGFloat {
         compactActivityUsesFooter ? max(stripHeight, physicalCamera?.height ?? 0) : 0
     }
