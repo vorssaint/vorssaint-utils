@@ -154,6 +154,7 @@ struct MetricsTests {
                 QuickTogglesQuitAllTests.run(suite)
                 QuitAppsRuntimeTests.run(suite)
                 PortManagerRefreshTests.run(suite)
+                AIBarTests.run(suite)
             }),
             ("settings", {
                 SettingsFeatureTests.run(suite)
@@ -204,6 +205,7 @@ struct MetricsTests {
             ("network", {
                 NetworkFeatureTests.run(suite)
                 SpeedTestTests.run(suite)
+                AIBarRedirectTests.run(suite)
                 NetworkAddressTests.run { suite.expect($0, $1) }
             }),
             ("app-updates", {
