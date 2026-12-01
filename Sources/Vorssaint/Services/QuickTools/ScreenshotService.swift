@@ -428,10 +428,12 @@ final class ScreenshotService: ObservableObject {
 
     /// The editor decides what is kept, and its Add to Shelf puts the
     /// finished picture there, so the raw capture leaves the Shelf as it
-    /// does when captures open straight in the editor.
-    private func editFromPreview(_ capture: ScreenshotSelectionController.Capture, latestCapture: UUID?) {
+    /// does when captures open straight in the editor. An upload the preview
+    /// started goes along, so throwing the capture away there stops it too.
+    private func editFromPreview(_ capture: ScreenshotSelectionController.Capture, latestCapture: UUID?,
+                                 upload: Task<Void, Never>? = nil) {
         unshelve(latestCapture)
-        openEditor(with: capture)
+        openEditor(with: capture, previewUpload: upload)
     }
 
     private func cancelAutoShelf() {
@@ -479,6 +481,7 @@ final class ScreenshotService: ObservableObject {
                                 dismissInterval: TimeInterval?,
                                 latestCapture: UUID?) {
         var saved = initialSaved
+        var upload: Task<Void, Never>?
         let controller = ScreenshotQuickPreviewController(
             capture: capture,
             strings: strings,
@@ -489,7 +492,7 @@ final class ScreenshotService: ObservableObject {
                 guard let self else { return [] }
                 switch action {
                 case .edit:
-                    self.editFromPreview(capture, latestCapture: latestCapture)
+                    self.editFromPreview(capture, latestCapture: latestCapture, upload: upload)
                     return [.edit]
                 case .pin:
                     ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale)
@@ -539,7 +542,8 @@ final class ScreenshotService: ObservableObject {
                     completion()
                     return nil
                 }
-                return self.uploadDirect(capture, completion: completion)
+                upload = self.uploadDirect(capture, completion: completion)
+                return upload
             },
             onClose: { [weak self] in self?.preview = nil })
         preview = controller
@@ -571,13 +575,14 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    func openEditor(with capture: ScreenshotSelectionController.Capture) {
+    func openEditor(with capture: ScreenshotSelectionController.Capture,
+                    previewUpload: Task<Void, Never>? = nil) {
         WindowActivationPolicy.retain()
         // Any editor may be showing the latest capture, and what it exports
         // is no longer the stored original, so the shortcut keeps that
         // original back until a newer capture arrives.
         withholdLatestCapture()
-        let editor = ScreenshotEditorController(capture: capture)
+        let editor = ScreenshotEditorController(capture: capture, previewUpload: previewUpload)
         editors.append(editor)
         editor.show()
     }

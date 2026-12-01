@@ -1457,6 +1457,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     /// One upload at a time; discarding the edits stops it.
     private var uploadTask: Task<Void, Never>?
+    /// An upload the quick preview started before Edit opened this editor.
+    /// It sends the same capture, so discarding it here stops that one too,
+    /// as Trash in the preview would have.
+    private let previewUpload: Task<Void, Never>?
     private var scrollMonitor: Any?
     private var pointerMonitor: Any?
 
@@ -1468,9 +1472,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         FeatureStrings.screenshot(L10n.shared.language)
     }
 
-    init(capture: ScreenshotSelectionController.Capture) {
+    init(capture: ScreenshotSelectionController.Capture, previewUpload: Task<Void, Never>? = nil) {
         model = ScreenshotEditorModel(image: capture.image, scale: capture.scale)
         sourceFormat = capture.sourceFormat
+        self.previewUpload = previewUpload
         super.init()
     }
 
@@ -1529,6 +1534,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// What was discarded is not sent, so an upload on its way stops.
     func discardAndClose() {
         uploadTask?.cancel()
+        previewUpload?.cancel()
         window?.close()
     }
 
@@ -1975,6 +1981,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         // What was discarded is not sent, as with Trash. A close with nothing
         // to discard lets an upload finish, as Esc does in the preview.
         uploadTask?.cancel()
+        previewUpload?.cancel()
         return true
     }
 

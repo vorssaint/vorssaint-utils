@@ -94,6 +94,7 @@ enum ScreenshotCanvasModelTests {
         let model: Host
         let strings = FeatureStrings.screenshot(.enUS)
         var uploadTask: Task<Void, Never>? = nil
+        var previewUpload: Task<Void, Never>? = nil
         var window: NSWindow? = NSWindow()
     }
 
@@ -248,32 +249,37 @@ enum ScreenshotCanvasModelTests {
         func uploading() -> Task<Void, Never> { Task { try? await Task.sleep(for: .seconds(60)) } }
         Alert.shown = 0
 
-        let clean = uploading()
-        suite.expect(CloseController(model: model, uploadTask: clean).windowShouldClose(window)
-                     && Alert.shown == 0 && !clean.isCancelled,
-                     "a close with nothing to discard lets the upload finish")
+        // Each case also carries an upload the quick preview started before
+        // Edit opened the editor: it goes or stays with the editor's own.
+        let clean = uploading(), cleanPreview = uploading()
+        suite.expect(CloseController(model: model, uploadTask: clean, previewUpload: cleanPreview)
+                        .windowShouldClose(window)
+                     && Alert.shown == 0 && !clean.isCancelled && !cleanPreview.isCancelled,
+                     "a close with nothing to discard lets the uploads finish")
 
         suite.expect(model.pasteImage(ScreenshotCanvasSupportTests.image(width: 20, height: 10))
                      && model.isDirty, "a paste leaves an edit to discard")
-        let kept = uploading()
+        let kept = uploading(), keptPreview = uploading()
         Alert.response = .alertSecondButtonReturn
-        suite.expect(!CloseController(model: model, uploadTask: kept).windowShouldClose(window)
-                     && Alert.shown == 1 && !kept.isCancelled,
-                     "staying in the editor keeps the upload going")
+        suite.expect(!CloseController(model: model, uploadTask: kept, previewUpload: keptPreview)
+                        .windowShouldClose(window)
+                     && Alert.shown == 1 && !kept.isCancelled && !keptPreview.isCancelled,
+                     "staying in the editor keeps the uploads going")
 
-        let discarded = uploading()
+        let discarded = uploading(), discardedPreview = uploading()
         Alert.response = .alertFirstButtonReturn
-        suite.expect(CloseController(model: model, uploadTask: discarded).windowShouldClose(window)
-                     && Alert.shown == 2 && discarded.isCancelled,
-                     "confirming Discard stops the upload")
+        suite.expect(CloseController(model: model, uploadTask: discarded, previewUpload: discardedPreview)
+                        .windowShouldClose(window)
+                     && Alert.shown == 2 && discarded.isCancelled && discardedPreview.isCancelled,
+                     "confirming Discard stops the editor's upload and the preview's")
 
-        let trashed = uploading()
+        let trashed = uploading(), trashedPreview = uploading()
         CloseController.NSWindow.closes = 0
-        CloseController(model: model, uploadTask: trashed).discardAndClose()
-        suite.expect(trashed.isCancelled && CloseController.NSWindow.closes == 1 && Alert.shown == 2,
-                     "Trash stops the upload and closes without asking")
-        clean.cancel()
-        kept.cancel()
+        CloseController(model: model, uploadTask: trashed, previewUpload: trashedPreview).discardAndClose()
+        suite.expect(trashed.isCancelled && trashedPreview.isCancelled
+                     && CloseController.NSWindow.closes == 1 && Alert.shown == 2,
+                     "Trash stops the editor's upload and the preview's and closes without asking")
+        for task in [clean, cleanPreview, kept, keptPreview] { task.cancel() }
     }
 
     /// A frame of `width`×`height` from a plain context, cheap to fill.

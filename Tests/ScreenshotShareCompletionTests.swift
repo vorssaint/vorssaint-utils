@@ -218,7 +218,7 @@ enum ScreenshotShareCompletionTests {
     final class ScreenshotEditorController {
         let capture: Int
         var shown = false
-        init(capture: Int) { self.capture = capture }
+        init(capture: Int, previewUpload: Task<Void, Never>? = nil) { self.capture = capture }
         func show() { shown = true }
     }
 
