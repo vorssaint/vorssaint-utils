@@ -260,6 +260,8 @@ if (( TEST )); then
     TEST_OBJECT_DIR="build/objects/tests"
     mkdir -p "$TEST_OBJECT_DIR"
     TEST_SOURCES=(
+        Sources/Vorssaint/Core/MediaDownloaderSupport.swift
+        Sources/Vorssaint/Core/MediaDownloaderStrings.swift
         Sources/Vorssaint/Services/Media/MediaSupport.swift
         Sources/Vorssaint/Services/EventTapSupport.swift
         Sources/Vorssaint/Services/EventTap.swift
