@@ -104,6 +104,9 @@ final class CaptureUploadService {
            UserDefaults.standard.bool(forKey: outcome.kind.copyLinkDefaultsKey) {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
+            // As the sharing actions do: clipboard history credits the link
+            // to Vorssaint, not to whichever app is in front when it lands.
+            pasteboard.declareVorssaintSource()
             if pasteboard.setString(link.absoluteString, forType: .string) {
                 QuickToolHUD.show(icon: "link",
                                   message: FeatureStrings.screenshot(L10n.shared.language).sharedHUD)
