@@ -11,6 +11,9 @@ struct NotchPasswordsView: View {
     let size: CGSize
     @ObservedObject private var vault = PasswordVault.shared
     @ObservedObject private var l10n = L10n.shared
+    /// The button just used turns into a check for a moment: the HUD sits
+    /// under the open island, so the page answers in place.
+    @State private var copied: String?
     private var text: PasswordVaultStrings { FeatureStrings.passwordVault(l10n.language) }
 
     var body: some View {
@@ -59,22 +62,35 @@ struct NotchPasswordsView: View {
             }
             Spacer(minLength: 6)
             if !entry.username.isEmpty {
-                iconButton("person.crop.circle", text.copyUsername) {
-                    PasswordVaultActions.copy(entry.username, secret: false, confirmation: text.usernameCopied)
+                iconButton(copied == "user" + entry.id.uuidString ? "checkmark" : "person.crop.circle", text.copyUsername) {
+                    PasswordVaultActions.copy(entry.username, secret: false, confirmation: text.usernameCopied,
+                                              announces: false) { if $0 { flash("user" + entry.id.uuidString) } }
                 }
             }
-            iconButton("key.horizontal", text.copyPassword) { PasswordVaultActions.copyPassword(of: entry, text: text) }
+            iconButton(copied == "pass" + entry.id.uuidString ? "checkmark" : "key.horizontal", text.copyPassword) {
+                PasswordVaultActions.copyPassword(of: entry, text: text, announces: false) {
+                    if $0 { flash("pass" + entry.id.uuidString) }
+                }
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
+    private func flash(_ key: String) {
+        withAnimation(.easeOut(duration: 0.15)) { copied = key }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+            if copied == key { withAnimation(.easeOut(duration: 0.2)) { copied = nil } }
+        }
+    }
+
     private func iconButton(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(symbol == "checkmark" ? Color.green : .white.opacity(0.85))
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 30, height: 30)
                 .background(.white.opacity(0.08), in: Circle())
         }
