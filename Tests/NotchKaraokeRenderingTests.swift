@@ -85,10 +85,12 @@ enum NotchKaraokeRenderingTests {
         ], plain: "", instrumental: false, writers: ["Demo Writer"])
         let track = RadialNowPlayingSnapshot(title: "Handoff", artist: nil, album: nil, artworkData: nil,
                                              appBundleIdentifier: nil, appPID: nil)
+        // Headless CI macOS runners enable system Reduce Motion by default;
+        // opt into animated motion explicitly so multi-frame assertions are deterministic.
         func view(_ time: Double) -> some View {
             let playback = NotchPlayback(track: track, isPlaying: false, elapsed: time, duration: 40, rate: 1, sampledAt: .now, canSeek: false)
             return NotchSyncedLyricsView(lyrics: lyrics, playback: playback, offset: 0,
-                                         waiting: "Waiting", instrumental: "Instrumental")
+                                         waiting: "Waiting", instrumental: "Instrumental", reduceMotionOverride: false)
                 .frame(width: 260, height: 160)
         }
         let host = NSHostingView(rootView: view(11.5))
@@ -139,7 +141,7 @@ enum NotchKaraokeRenderingTests {
         let live = NotchPlayback(track: track, isPlaying: true, elapsed: 11.5, duration: 40,
                                  rate: 1, sampledAt: .now, canSeek: false)
         let liveHost = NSHostingView(rootView: NotchSyncedLyricsView(lyrics: lyrics, playback: live, offset: 0,
-            waiting: "Waiting", instrumental: "Instrumental").frame(width: 260, height: 160))
+            waiting: "Waiting", instrumental: "Instrumental", reduceMotionOverride: false).frame(width: 260, height: 160))
         window.contentView = liveHost
         let deadline = Date().addingTimeInterval(1.7)
         var liveHeights: [Double] = []
@@ -164,7 +166,7 @@ enum NotchKaraokeRenderingTests {
         let ordinaryPlayback = NotchPlayback(track: track, isPlaying: true, elapsed: 0.8, duration: 30,
             rate: 1, sampledAt: .now, canSeek: false)
         let ordinaryHost = NSHostingView(rootView: NotchSyncedLyricsView(lyrics: ordinary, playback: ordinaryPlayback,
-            offset: 0, waiting: "Waiting", instrumental: "Instrumental")
+            offset: 0, waiting: "Waiting", instrumental: "Instrumental", reduceMotionOverride: false)
             .frame(width: 260, height: 160).background(Color.blue))
         window.contentView = ordinaryHost
         let ordinaryDeadline = Date().addingTimeInterval(3.0)

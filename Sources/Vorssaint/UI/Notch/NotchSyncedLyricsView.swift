@@ -25,7 +25,9 @@ struct NotchSyncedLyricsView: View {
     let waiting: String
     let instrumental: String
     var writtenBy = "Written By"
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var reduceMotionOverride: Bool? = nil
+    @Environment(\.accessibilityReduceMotion) private var environmentReduceMotion
+    private var reduceMotion: Bool { reduceMotionOverride ?? environmentReduceMotion }
 
     var body: some View {
         TimelineView(.explicit(lyrics.changeDates(for: playback, offset: offset, from: .now))) { context in
@@ -47,6 +49,7 @@ private struct LyricRows: View {
     let waiting: String
     let instrumental: String
     let writtenBy: String
+    let reduceMotion: Bool
     let width: Double
     let bottomSpace: Double
     let framesChanged: ([NotchLyricScrollTarget: CGRect]) -> Void
@@ -62,7 +65,8 @@ private struct LyricRows: View {
             ForEach(visible, id: \.element.id) { index, line in
                 if let gap, gap.nextIndex == index {
                     LyricGapSlot(gap: gap, playback: playback, offset: offset, label: instrumental,
-                                 side: line.voices.first?.side ?? line.side, position: position).lyricAnchor(.gap(gap.begin))
+                                 side: line.voices.first?.side ?? line.side, position: position, reduceMotion: reduceMotion)
+                        .lyricAnchor(.gap(gap.begin))
                 }
                 VStack(spacing: 2) {
                     if line.voices.isEmpty {
@@ -79,7 +83,8 @@ private struct LyricRows: View {
                 }.padding(.bottom, 12).lyricAnchor(.line(index))
             }
             if let gap, gap.nextIndex == nil {
-                LyricGapSlot(gap: gap, playback: playback, offset: offset, label: instrumental, side: .leading, position: position)
+                LyricGapSlot(gap: gap, playback: playback, offset: offset, label: instrumental, side: .leading,
+                             position: position, reduceMotion: reduceMotion)
                     .lyricAnchor(.gap(gap.begin))
             }
             if !lyrics.writers.isEmpty {
@@ -102,7 +107,7 @@ private struct LyricGapSlot: View {
     let label: String
     let side: NotchLyricSide
     let position: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let reduceMotion: Bool
     var body: some View {
         let height = NotchKaraokeMotion.gapSlotHeight(at: position - offset, begin: gap.begin, end: gap.end, discrete: reduceMotion)
         NotchLyricGapView(gap: gap, playback: playback, offset: offset, label: label, side: side)
@@ -180,7 +185,7 @@ private final class LyricScrollView: NSScrollView {
         let position = max(input.position, input.playback.position(at: .now))
         host.rootView = AnyView(LyricRows(lyrics: input.lyrics, playback: input.playback, offset: input.offset,
             position: position, gap: input.gap, waiting: input.waiting, instrumental: input.instrumental,
-            writtenBy: input.writtenBy, width: lastWidth, bottomSpace: max(30, lastViewportHeight * 0.6),
+            writtenBy: input.writtenBy, reduceMotion: input.reduceMotion, width: lastWidth, bottomSpace: max(30, lastViewportHeight * 0.6),
             framesChanged: { [weak self] frames in
                 DispatchQueue.main.async { self?.received(frames) }
             }).environment(\.colorScheme, .dark))
