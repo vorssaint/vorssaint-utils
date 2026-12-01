@@ -66,7 +66,7 @@ struct PanelPasswordGeneratorView: View {
                 Text(text.length).font(.system(size: 12))
                 Slider(value: Binding(get: { Double(CommandBarPasswords.clampedLength(length)) },
                                       set: { length = Int($0.rounded()) }),
-                       in: 8...64, step: 1)
+                       in: Double(CommandBarPasswords.lengthRange.lowerBound)...Double(CommandBarPasswords.lengthRange.upperBound), step: 1)
                 Text("\(CommandBarPasswords.clampedLength(length))")
                     .font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 26, alignment: .trailing)
             }
