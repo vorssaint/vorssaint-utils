@@ -641,7 +641,9 @@ struct AgentLogRoot: Equatable {
         } : []
         return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
          (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+         (.cursor, ".cursor/projects"),
+         (.lmstudio, ".lmstudio/server-logs"), (.lmstudio, ".lmstudio/conversations"),
+         (.ollama, ".ollama")].compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -666,6 +668,12 @@ struct AgentLogRoot: Equatable {
         let prefix = url.path + "/"
         guard path.hasPrefix(prefix) else { return false }
         if provider == .opencode { return path == url.appending(path: AgentOpenCodeReader.database).path }
+        if provider == .lmstudio {
+            return path.hasSuffix(".log") || path.hasSuffix(".conversation.json")
+        }
+        if provider == .ollama {
+            return path == url.appending(path: "usage.jsonl").path
+        }
         guard path.hasSuffix(".jsonl") else { return false }
         let parts = path.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
         if provider == .copilot {
@@ -978,7 +986,7 @@ enum AgentLogReader {
     static func isLog(_ path: String) -> Bool {
         let name = (path as NSString).lastPathComponent
         if name == AgentOpenCodeReader.database || name == AgentOpenCodeReader.database + "-wal" { return true }
-        return path.hasSuffix(".jsonl")
+        return path.hasSuffix(".jsonl") || path.hasSuffix(".log") || path.hasSuffix(".conversation.json")
     }
 
     /// Cursor can replace a transcript at the end of a turn. During a replay,
@@ -1160,9 +1168,13 @@ enum AgentLogReader {
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
                 continue
             }
+            if root.provider == .ollama {
+                include(root.url.appending(path: "usage.jsonl"), from: root)
+                continue
+            }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,
                                                                   options: [.skipsPackageDescendants]) else { continue }
-            for case let url as URL in enumerator where url.path.hasSuffix(".jsonl") {
+            for case let url as URL in enumerator where root.accepts(url.path) {
                 include(url, from: root)
             }
         }
@@ -1180,6 +1192,10 @@ enum AgentLogReader {
         guard shouldContinue() else { return }
         if cursor.provider == .opencode {
             AgentOpenCodeReader.readAppended(cursor, since: horizon, shouldContinue: shouldContinue, line: line)
+            return
+        }
+        if cursor.provider == .lmstudio, cursor.path.hasSuffix(".conversation.json") {
+            LMStudioReader.readConversation(cursor, since: horizon, shouldContinue: shouldContinue, line: line)
             return
         }
         if cursor.provider == .cursor {

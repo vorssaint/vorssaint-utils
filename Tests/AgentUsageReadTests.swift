@@ -152,6 +152,8 @@ enum AgentUsageReadTests {
                 case .opencode: entries += AgentLogParser.parseOpenCode(line, state: &cursor.state, now: now)
                 case .copilot: entries += AgentLogParser.parseCopilot(line, state: &cursor.state, now: now)
                 case .cursor: entries += AgentLogParser.parseCursor(line, state: &cursor.state, now: now)
+                case .lmstudio: entries += AgentLogParser.parseLMStudio(line, state: &cursor.state, now: now)
+                case .ollama: entries += AgentLogParser.parseOllama(line, state: &cursor.state, now: now)
                 }
             }
             if provider == .copilot {
