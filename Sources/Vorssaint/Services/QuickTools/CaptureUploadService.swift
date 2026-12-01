@@ -78,6 +78,7 @@ final class CaptureUploadService {
     }
 
     func upload(recordingAt file: URL,
+                format: RecorderSupport.ExportFormat,
                 to destination: CaptureUploadSupport.Destination) async throws -> Outcome {
         guard let values = try? file.resourceValues(
             forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
@@ -86,15 +87,17 @@ final class CaptureUploadService {
               let bytes = values.fileSize,
               bytes > 0
         else { throw Failure.invalidArtifact }
+        let type = CaptureUploadSupport.recordingFile(format)
         guard isEnabled,
               let host = CaptureUploadSupport.host(destination),
               let request = CaptureUploadSupport.request(
                   destination: destination,
                   kind: .recording,
+                  contentType: type.contentType,
                   contentLength: bytes,
                   fileName: ScreenshotSupport.fileName(
                       prefix: FeatureStrings.recorder(L10n.shared.language).fileNamePrefix,
-                      date: Date(), fileExtension: "mp4"))
+                      date: Date(), fileExtension: type.fileExtension))
         else { throw Failure.invalidDestination }
         let (data, response) = try await CaptureUploadTransfer.send(
             request, body: .file(file), configuration: configuration)

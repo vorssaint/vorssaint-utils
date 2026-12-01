@@ -1457,10 +1457,12 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         }
     }
 
-    /// Compressed the way a temporary link is, so a recording never lands on
-    /// a server as gigabytes when tens of megabytes would do. The staged copy
-    /// goes as soon as the transfer ends either way.
-    func upload(completion: @escaping (UploadOutcome) -> Void) {
+    /// Sent in the format picked in the editor. A video is compressed the way
+    /// a temporary link is, so a recording never lands on a server as
+    /// gigabytes when tens of megabytes would do. The staged copy goes as
+    /// soon as the transfer ends either way.
+    func upload(_ selection: RecorderEditorExportSelection,
+                completion: @escaping (UploadOutcome) -> Void) {
         guard !isExporting else { return }
         let destination = CaptureUploadService.shared.destination
         pause()
@@ -1472,9 +1474,10 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         let document = document
         let take = take
         shareTask = Task { @MainActor [weak self] in
-            let result = await exporter.exportForSharing(
+            let result = await exporter.exportForUpload(
                 take: take,
-                document: document) { value in
+                document: document,
+                output: selection.output) { value in
                     DispatchQueue.main.async { [weak self] in
                         self?.exportProgress = value
                     }
@@ -1512,6 +1515,7 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
             do {
                 let uploaded = try await CaptureUploadService.shared.upload(
                     recordingAt: artifact.fileURL,
+                    format: selection.format,
                     to: destination)
                 // The transfer can finish just before a cancel or a discard
                 // reaches it. That upload no longer counts as saved, and its
@@ -1727,7 +1731,7 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     }
 
     func upload() {
-        model.upload { [weak self] outcome in
+        model.upload(selectedExport) { [weak self] outcome in
             guard let self else { return }
             switch outcome {
             case let .uploaded(result):

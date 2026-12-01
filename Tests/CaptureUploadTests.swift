@@ -103,6 +103,25 @@ enum CaptureUploadTests {
                                                 contentLength: 1, fileName: "a.mp4")?
                 .value(forHTTPHeaderField: "Content-Type") == "video/mp4",
                "a screenshot is sent as a PNG and a recording as an MP4")
+        let gif = CaptureUploadSupport.recordingFile(.gif)
+        let video = CaptureUploadSupport.recordingFile(.video)
+        suite.expect(gif.contentType == "image/gif" && gif.fileExtension == "gif"
+                && video.contentType == "video/mp4" && video.fileExtension == "mp4",
+               "a recording is typed and named as the format picked in its editor")
+        let gifRequest = CaptureUploadSupport.request(destination: fresh, kind: .recording,
+                                                      contentType: gif.contentType,
+                                                      contentLength: 1, fileName: "Recording 1.gif")
+        suite.expect(gifRequest?.value(forHTTPHeaderField: "Content-Type") == "image/gif"
+                && gifRequest?.value(forHTTPHeaderField: "X-File-Name") == "Recording 1.gif",
+               "a recording's GIF goes as image/gif under its .gif name")
+        suite.expect(CaptureUploadSupport.request(
+                    destination: Destination(url: "https://example.com/u",
+                                             headers: [Field(name: "Content-Type",
+                                                             value: "application/octet-stream")]),
+                    kind: .recording, contentType: gif.contentType,
+                    contentLength: 1, fileName: "a.gif")?
+                .value(forHTTPHeaderField: "Content-Type") == "application/octet-stream",
+               "a header row still replaces the type a GIF is sent as")
         suite.expect(CaptureUploadSupport.request(destination: Destination(url: "https://example.com"),
                                                   kind: .screenshot, contentLength: 1,
                                                   fileName: "a.png")?

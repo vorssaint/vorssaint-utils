@@ -100,6 +100,17 @@ enum CaptureUploadSupport {
         }
     }
 
+    /// A recording goes in the format picked in its editor, typed and named
+    /// as that file. It is still a recording for everything else, the
+    /// copy-link choice included.
+    static func recordingFile(_ format: RecorderSupport.ExportFormat)
+        -> (contentType: String, fileExtension: String) {
+        switch format {
+        case .video: (Kind.recording.contentType, "mp4")
+        case .gif: ("image/gif", "gif")
+        }
+    }
+
     static let maximumFields = 20
     static let maximumResponseBytes = 64 * 1_024
     static let linkKeys = ["url", "link"]
@@ -243,15 +254,17 @@ enum CaptureUploadSupport {
 
     /// The person's headers come after the transport's own, so a row can
     /// replace Content-Type when a server insists on another, or the
-    /// Authorization the address's user name and password make.
+    /// Authorization the address's user name and password make. A content
+    /// type given here stands in for the kind's, as for a recording's GIF.
     static func request(destination: Destination,
                         kind: Kind,
+                        contentType: String? = nil,
                         contentLength: Int,
                         fileName: String) -> URLRequest? {
         guard let url = uploadURL(destination: destination, fileName: fileName) else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue(kind.contentType, forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType ?? kind.contentType, forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue(String(contentLength), forHTTPHeaderField: "Content-Length")
