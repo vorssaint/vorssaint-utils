@@ -129,7 +129,7 @@ struct NotchSectionsView: View {
                 shape.strokeBorder(.white.opacity(highlighted ? 0.55 : contrast == .increased ? 0.4 : 0.04), lineWidth: 1)
             }
             .overlay(alignment: .topLeading) {
-                if module == .agents, ClaudeApprovalService.shared.pending != nil {
+                if module == .agents, !ClaudeApprovalService.shared.pending.isEmpty {
                     Circle().fill(.orange).frame(width: 7, height: 7).padding(8)
                 }
             }

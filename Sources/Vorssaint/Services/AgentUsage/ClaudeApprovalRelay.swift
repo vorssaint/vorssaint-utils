@@ -17,7 +17,6 @@ enum ClaudeApprovalRelay {
     static let codexPrefix = "codex "
     private static let inputLimit = 4 << 20
     private static let replyLimit = 64 << 10
-    private static let deadlineSeconds = 115
 
     static func runIfRequestedAndExit() {
         let arguments = CommandLine.arguments
@@ -59,14 +58,14 @@ enum ClaudeApprovalRelay {
         // Claude Code killed this process, which clears the card.
         guard writeAll(fd, payload) else { return }
 
-        let deadline = time(nil) + deadlineSeconds
+        // No deadline of its own: the request waits until it is answered in the
+        // island or the terminal, the app lets it go, or the agent ends this
+        // process at the hook's timeout.
         var reply: [UInt8] = []
         var buffer = [UInt8](repeating: 0, count: 16 << 10)
         while reply.count <= replyLimit {
-            let remaining = deadline - time(nil)
-            guard remaining > 0 else { return }
             var pollFD = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&pollFD, 1, Int32(remaining) * 1000)
+            let ready = poll(&pollFD, 1, -1)
             if ready < 0, errno == EINTR { continue }
             guard ready > 0 else { return }
             let count = read(fd, &buffer, buffer.count)

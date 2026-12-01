@@ -154,7 +154,7 @@ struct NotchQuickAccessView: View {
                 }
                 .overlay(alignment: .topTrailing) {
                     // A Claude Code request is waiting on the AI page.
-                    if action == .module(.agents), ClaudeApprovalService.shared.pending != nil {
+                    if action == .module(.agents), !ClaudeApprovalService.shared.pending.isEmpty {
                         Circle().fill(.orange).frame(width: 8, height: 8).allowsHitTesting(false)
                     }
                 }

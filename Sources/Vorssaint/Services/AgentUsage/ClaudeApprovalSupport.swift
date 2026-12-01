@@ -59,7 +59,8 @@ enum ClaudeApprovalDecision: Equatable {
     case allowAcceptingEdits
 }
 
-enum ClaudeHookStatus: Equatable { case notInstalled, installed, otherCopy, unreadable }
+/// `outdated`: our hook, written by an earlier build with a shorter timeout.
+enum ClaudeHookStatus: Equatable { case notInstalled, installed, outdated, otherCopy, unreadable }
 
 struct ClaudeSettingsDiffLine: Equatable {
     enum Kind { case same, added, removed }
@@ -68,10 +69,10 @@ struct ClaudeSettingsDiffLine: Equatable {
 }
 
 enum ClaudeApprovalSupport {
-    /// Claude Code waits up to the hook timeout (120 s) and the relay up to
-    /// 115 s; releasing first keeps Claude Code's own prompt in charge.
-    static let pendingSeconds: TimeInterval = 110
-    static let hookTimeout = 120
+    /// A request has no deadline of its own; this is only the agent's upper
+    /// bound for the hook (a day). Claude Code keeps its own prompt live
+    /// meanwhile, and Codex gets its prompt back through "Answer in terminal".
+    static let hookTimeout = 86_400
     static let denyMessage = "Denied in Vorssaint"
     static let keepPlanningMessage = "Not approved in Vorssaint. Keep planning."
     /// `sun_path` holds 104 bytes including the terminator.
@@ -230,6 +231,34 @@ enum ClaudeApprovalSupport {
         return (try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys])) ?? Data()
     }
 
+    // MARK: Always
+
+    /// Where an "Always" rule is saved, as Claude Code names it.
+    enum RuleScope: Equatable { case localProject, sharedProject, allProjects, session, other }
+
+    static func scope(_ destination: String?) -> RuleScope {
+        switch destination {
+        case "localSettings": return .localProject
+        case "projectSettings": return .sharedProject
+        case "userSettings": return .allProjects
+        case "session": return .session
+        default: return .other
+        }
+    }
+
+    /// Each rule "Always" would add, as Claude Code writes it, `Bash(npm test)`,
+    /// with where it is saved, so the card can show exactly what is granted.
+    static func alwaysRules(_ updates: NSArray?) -> [(rule: String, scope: RuleScope)] {
+        (updates as? [[String: Any]] ?? []).flatMap { update -> [(rule: String, scope: RuleScope)] in
+            let scope = scope(update["destination"] as? String)
+            return (update["rules"] as? [[String: Any]] ?? []).compactMap { rule in
+                guard let tool = rule["toolName"] as? String, !tool.isEmpty else { return nil }
+                let content = (rule["ruleContent"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                return (content.map { "\(tool)(\($0))" } ?? tool, scope)
+            }
+        }
+    }
+
     // MARK: Transcript
 
     /// Claude Code shows its own prompt alongside the hook and keeps the hook
@@ -276,9 +305,13 @@ enum ClaudeApprovalSupport {
         command.contains(ClaudeApprovalRelay.argument) || command.contains(ClaudeApprovalRelay.codexArgument)
     }
 
-    private static func permissionCommands(in settings: [String: Any]) -> [String] {
+    private static func permissionEntries(in settings: [String: Any]) -> [[String: Any]] {
         let groups = (settings["hooks"] as? [String: Any])?["PermissionRequest"] as? [[String: Any]] ?? []
-        return groups.flatMap { ($0["hooks"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String } }
+        return groups.flatMap { $0["hooks"] as? [[String: Any]] ?? [] }
+    }
+
+    private static func permissionCommands(in settings: [String: Any]) -> [String] {
+        permissionEntries(in: settings).compactMap { $0["command"] as? String }
     }
 
     static func installedCommand(in settings: [String: Any]) -> String? {
@@ -298,11 +331,10 @@ enum ClaudeApprovalSupport {
 
     static func status(of data: Data?, command: String) -> ClaudeHookStatus {
         guard let settings = parseSettings(data) else { return .unreadable }
-        switch installedCommand(in: settings) {
-        case nil: return .notInstalled
-        case command: return .installed
-        default: return .otherCopy
-        }
+        guard let entry = permissionEntries(in: settings)
+            .first(where: { isVorssaintHook($0["command"] as? String ?? "") }) else { return .notInstalled }
+        guard entry["command"] as? String == command else { return .otherCopy }
+        return entry["timeout"] as? Int == hookTimeout ? .installed : .outdated
     }
 
     /// Any earlier Vorssaint entry (another build, a moved app) is removed

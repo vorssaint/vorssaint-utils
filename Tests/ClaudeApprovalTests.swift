@@ -44,6 +44,20 @@ enum ClaudeApprovalTests {
             suite.expect(request?.project == "proj" && request?.transcriptPath == "/tmp/t.jsonl",
                          "the project comes from cwd and the transcript path is kept")
             suite.expect(request?.canAlways == true, "addRules suggestions make Always available")
+            let rules = ClaudeApprovalSupport.alwaysRules(request?.alwaysRules)
+            suite.expect(rules.map(\.rule) == ["Bash(python3 -c 'print(42)')"] && rules.map(\.scope) == [.localProject],
+                         "the card can name the exact rule Always saves and where")
+        }
+        suite.run("alwaysRulesNameEveryScope") {
+            let updates: NSArray = [
+                ["type": "addRules", "destination": "userSettings", "rules": [["toolName": "WebFetch"]]],
+                ["type": "addRules", "destination": "projectSettings", "rules": [["toolName": "Bash", "ruleContent": "npm test:*"]]],
+                ["type": "addRules", "destination": "session", "rules": [["toolName": "Read", "ruleContent": ""]]],
+                ["type": "addRules", "destination": "somewhereNew", "rules": [["ruleContent": "no tool"]]],
+            ]
+            let rules = ClaudeApprovalSupport.alwaysRules(updates)
+            suite.expect(rules.map(\.rule) == ["WebFetch", "Bash(npm test:*)", "Read"], "a rule without content is the bare tool; one without a tool is skipped")
+            suite.expect(rules.map(\.scope) == [.allProjects, .sharedProject, .session], "each destination maps to its scope")
         }
         suite.run("parsesFileToolSummary") {
             let edit = #"{"hook_event_name":"PermissionRequest","cwd":"/a/b","tool_name":"Edit","tool_input":{"file_path":"/a/b/main.swift","old_string":"x","new_string":"y"}}"#
@@ -211,45 +225,58 @@ enum ClaudeApprovalTests {
             withService { service, _ in
                 guard let client = Client(path: service.socketPath!) else { return suite.expect(false, "client connects") }
                 client.send(payload() + "\n")
-                suite.expect(waitFor { service.pending?.summary == "python3 -c 'print(42)'" }, "the request becomes the card")
-                service.answer(.allow, to: service.pending!)
+                suite.expect(waitFor { service.pending.first?.summary == "python3 -c 'print(42)'" }, "the request becomes the card")
+                service.answer(.allow, to: service.pending[0])
                 let reply = client.reply(within: 2).map(json)
                 suite.expect(((reply?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])?["behavior"] as? String == "allow",
                              "the answer reaches the relay and the connection closes")
-                suite.expect(waitFor { service.pending == nil }, "answering clears the card")
+                suite.expect(waitFor { service.pending.isEmpty }, "answering clears the card")
             }
         }
-        suite.run("serviceReleasesOnTimeout") {
+        suite.run("serviceWaitsWithoutDeadline") {
             withService { service, _ in
-                service.pendingSeconds = 0.2
                 let client = Client(path: service.socketPath!)
                 client?.send(payload() + "\n")
-                suite.expect(waitFor { service.pending != nil }, "the request is shown")
-                suite.expect(client?.reply(within: 2) == Data(), "the deadline closes without a decision")
-                suite.expect(waitFor { service.pending == nil }, "and clears the card")
+                suite.expect(waitFor { !service.pending.isEmpty }, "the request is shown")
+                suite.expect(client?.reply(within: 1) == nil, "nothing hands it back on a timer")
+                suite.expect(service.pending.count == 1, "and the card stays")
             }
         }
-        suite.run("serviceReplacesPendingAndReleasesOld") {
+        suite.run("serviceQueuesRequestsInOrder") {
             withService { service, _ in
                 let first = Client(path: service.socketPath!)
                 first?.send(payload(command: "one") + "\n")
-                suite.expect(waitFor { service.pending?.summary == "one" }, "the first request is shown")
-                let stale = service.pending!
+                suite.expect(waitFor { service.pending.map(\.summary) == ["one"] }, "the first request is shown")
                 let second = Client(path: service.socketPath!)
                 second?.send(payload(command: "two") + "\n")
-                suite.expect(first?.reply(within: 2) == Data(), "the first goes back to its terminal at once")
-                suite.expect(waitFor { service.pending?.summary == "two" }, "the second replaces it")
-                service.answer(.allow, to: stale)
-                suite.expect(second?.reply(within: 0.3) == nil, "an answer to the replaced card never reaches the new one")
+                suite.expect(waitFor { service.pending.map(\.summary) == ["one", "two"] }, "a second request joins the queue")
+                suite.expect(first?.reply(within: 0.3) == nil, "and the first keeps waiting")
+                service.answer(.deny, to: service.pending[1])
+                let reply = second?.reply(within: 2).map(json)
+                suite.expect(((reply?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])?["behavior"] as? String == "deny",
+                             "an answer reaches only its own relay")
+                suite.expect(waitFor { service.pending.map(\.summary) == ["one"] }, "and leaves the others queued")
+                service.answer(.allow, to: service.pending[0])
+                suite.expect(first?.reply(within: 2).map(json) != nil && waitFor { service.pending.isEmpty }, "the first is answered too")
+            }
+        }
+        suite.run("serviceHandsBackToTerminal") {
+            withService { service, _ in
+                let client = Client(path: service.socketPath!)
+                client?.send(payload() + "\n")
+                suite.expect(waitFor { !service.pending.isEmpty }, "the request is shown")
+                service.handBack(service.pending[0])
+                suite.expect(client?.reply(within: 2) == Data(), "handing back closes without a decision")
+                suite.expect(waitFor { service.pending.isEmpty }, "and clears the card")
             }
         }
         suite.run("serviceClearsPendingWhenClientCloses") {
             withService { service, _ in
                 var client = Client(path: service.socketPath!)
                 client?.send(payload() + "\n")
-                suite.expect(waitFor { service.pending != nil }, "the request is shown")
+                suite.expect(waitFor { !service.pending.isEmpty }, "the request is shown")
                 client = nil
-                suite.expect(waitFor { service.pending == nil }, "a relay that exits clears the card")
+                suite.expect(waitFor { service.pending.isEmpty }, "a relay that exits clears the card")
             }
         }
         suite.run("serviceDropsOversizedPayload") {
@@ -258,7 +285,7 @@ enum ClaudeApprovalTests {
                 let big = String(repeating: "x", count: (4 << 20) + 1024)
                 DispatchQueue.global().async { client?.send(big) }
                 suite.expect(client?.reply(within: 5) == Data(), "a payload past the limit is closed unanswered")
-                suite.expect(service.pending == nil, "and never shown")
+                suite.expect(service.pending.isEmpty, "and never shown")
                 let junk = Client(path: service.socketPath!)
                 junk?.send("not json\n")
                 suite.expect(junk?.reply(within: 2) == Data(), "a malformed line is closed unanswered")
@@ -268,10 +295,10 @@ enum ClaudeApprovalTests {
             withService { service, _ in
                 let client = Client(path: service.socketPath!)
                 client?.send(payload() + "\n")
-                suite.expect(waitFor { service.pending != nil }, "the request is shown")
+                suite.expect(waitFor { !service.pending.isEmpty }, "the request is shown")
                 service.stop()
                 suite.expect(client?.reply(within: 2) == Data(), "stopping hands the request back")
-                suite.expect(waitFor { service.pending == nil }, "and clears the card")
+                suite.expect(waitFor { service.pending.isEmpty }, "and clears the card")
                 suite.expect(Client(path: service.socketPath!) == nil, "the socket is gone")
             }
         }
@@ -282,16 +309,16 @@ enum ClaudeApprovalTests {
                 try? Data((toolUse("old") + "\n" + toolResult("old") + "\n").utf8).write(to: transcript)
                 let client = Client(path: service.socketPath!)
                 client?.send(payload(transcript: transcript.path) + "\n")
-                suite.expect(waitFor { service.pending != nil }, "the request is shown")
+                suite.expect(waitFor { !service.pending.isEmpty }, "the request is shown")
                 let handle = try? FileHandle(forWritingTo: transcript)
                 _ = try? handle?.seekToEnd()
                 handle?.write(Data((toolUse("new") + "\n").utf8))
                 RunLoop.main.run(until: Date().addingTimeInterval(0.2))
-                suite.expect(service.pending != nil, "the tool_use alone keeps the card")
+                suite.expect(!service.pending.isEmpty, "the tool_use alone keeps the card")
                 handle?.write(Data((toolResult("new") + "\n").utf8))
                 try? handle?.close()
                 suite.expect(client?.reply(within: 2) == Data(), "the terminal's answer releases the relay")
-                suite.expect(waitFor { service.pending == nil }, "and clears the card")
+                suite.expect(waitFor { service.pending.isEmpty }, "and clears the card")
             }
         }
     }
@@ -321,8 +348,8 @@ enum ClaudeApprovalTests {
             let installed = ClaudeApprovalSupport.installing(settings("{}"), command: command)
             suite.expect(ClaudeApprovalSupport.installedCommand(in: installed) == command, "the entry is added")
             let entry = (((installed["hooks"] as? [String: Any])?["PermissionRequest"] as? [[String: Any]])?.first?["hooks"] as? [[String: Any]])?.first
-            suite.expect(entry?["timeout"] as? Int == 120 && entry?["type"] as? String == "command" && (installed["hooks"] as? [String: Any])?.count == 1,
-                         "with the 120 s timeout and no matcher")
+            suite.expect(entry?["timeout"] as? Int == ClaudeApprovalSupport.hookTimeout && entry?["type"] as? String == "command"
+                         && (installed["hooks"] as? [String: Any])?.count == 1, "with the day-long timeout and no matcher")
         }
         suite.run("installIntoMissingFile") {
             suite.expect(ClaudeApprovalSupport.parseSettings(nil)?.isEmpty == true, "a missing file reads as empty")
@@ -345,6 +372,14 @@ enum ClaudeApprovalTests {
             suite.expect(commands?.filter(ClaudeApprovalSupport.isVorssaintHook) == [command], "only the current entry remains")
             suite.expect(ClaudeApprovalSupport.status(of: ClaudeApprovalSupport.render(installed), command: command) == .installed,
                          "and reads as installed")
+        }
+        suite.run("shortTimeoutReadsAsOutdated") {
+            let earlier = ClaudeApprovalSupport.render(["hooks": ["PermissionRequest": [["hooks": [["type": "command", "command": command, "timeout": 120]]]]]])
+            suite.expect(ClaudeApprovalSupport.status(of: earlier, command: command) == .outdated,
+                         "our hook with the earlier 120 s timeout asks to be updated")
+            let updated = ClaudeApprovalSupport.installing(settings(String(decoding: earlier, as: UTF8.self)), command: command)
+            suite.expect(ClaudeApprovalSupport.status(of: ClaudeApprovalSupport.render(updated), command: command) == .installed,
+                         "and installing again brings it current")
         }
         suite.run("uninstallLeavesOthersEquivalent") {
             let original = settings(coucou)
@@ -505,7 +540,11 @@ enum ClaudeApprovalTests {
         }
         suite.run("approvalCardHeightByKind") {
             let bash = ClaudeApprovalSupport.parseRequest(Data(payload().utf8))!
-            suite.expect(NotchAgentSupport.approvalCardHeight(for: bash) == 96, "a tool card keeps its height")
+            suite.expect(NotchAgentSupport.approvalCardHeight(for: bash) == 110, "a tool card with Always has a line for its rule")
+            let plain = ClaudeApprovalSupport.parseRequest(Data(payload(suggestions: "[]").utf8))!
+            suite.expect(NotchAgentSupport.approvalCardHeight(for: plain) == 96, "and keeps its height without one")
+            suite.expect(NotchAgentSupport.approvalsHeight([bash, plain]) == 110 + 10 + 96 && NotchAgentSupport.approvalsHeight([]) == 0,
+                         "waiting cards stack with the page's spacing")
             suite.expect(plan.map(NotchAgentSupport.approvalCardHeight(for:)) == 240, "a plan has room to read")
             suite.expect(ask.map(NotchAgentSupport.approvalCardHeight(for:)) == 300, "two questions of two options clamp at 300, and the middle scrolls")
         }
@@ -513,8 +552,8 @@ enum ClaudeApprovalTests {
             withService { service, _ in
                 let client = Client(path: service.socketPath!)
                 client?.send(askPayload + "\n")
-                suite.expect(waitFor { service.pending != nil }, "the question is shown")
-                service.answer(.answers(["Which color?": "Red", "Which sizes?": "Large"]), to: service.pending!)
+                suite.expect(waitFor { !service.pending.isEmpty }, "the question is shown")
+                service.answer(.answers(["Which color?": "Red", "Which sizes?": "Large"]), to: service.pending[0])
                 let reply = client?.reply(within: 2).map(json)
                 let decision = (reply?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any]
                 suite.expect((decision?["updatedInput"] as? [String: Any])?["answers"] as? [String: String]
@@ -525,10 +564,10 @@ enum ClaudeApprovalTests {
             withService { service, _ in
                 let client = Client(path: service.socketPath!)
                 client?.send(payload() + "\n")
-                suite.expect(waitFor { service.pending != nil }, "the request is shown")
-                service.answer(.answers(["x": "y"]), to: service.pending!)
-                service.answer(.allowAcceptingEdits, to: service.pending!)
-                suite.expect(client?.reply(within: 0.3) == nil && service.pending != nil,
+                suite.expect(waitFor { !service.pending.isEmpty }, "the request is shown")
+                service.answer(.answers(["x": "y"]), to: service.pending[0])
+                service.answer(.allowAcceptingEdits, to: service.pending[0])
+                suite.expect(client?.reply(within: 0.3) == nil && !service.pending.isEmpty,
                              "an answer meant for another card leaves this one up")
             }
         }
@@ -558,14 +597,14 @@ enum ClaudeApprovalTests {
             withService { service, _ in
                 let client = Client(path: service.socketPath!)
                 client?.send("codex " + codexPayload + "\n")
-                suite.expect(waitFor { service.pending?.agent == .codex }, "the prefix marks a Codex request")
-                service.answer(.always, to: service.pending!)
+                suite.expect(waitFor { service.pending.first?.agent == .codex }, "the prefix marks a Codex request")
+                service.answer(.always, to: service.pending[0])
                 suite.expect(client?.reply(within: 0.3) == nil, "Always never reaches Codex")
-                service.answer(.allow, to: service.pending!)
+                service.answer(.allow, to: service.pending[0])
                 let reply = client?.reply(within: 2).map(json)
                 suite.expect(((reply?["hookSpecificOutput"] as? [String: Any])?["decision"] as? [String: Any])?["behavior"] as? String == "allow",
                              "Allow reaches the relay")
-                suite.expect(waitFor { service.pending == nil }, "and clears the card")
+                suite.expect(waitFor { service.pending.isEmpty }, "and clears the card")
             }
         }
         let codexCommand = ClaudeApprovalSupport.hookCommand(executable: "/Applications/Vorssaint.app/Contents/MacOS/Vorssaint",
@@ -582,7 +621,7 @@ enum ClaudeApprovalTests {
             let installed = ClaudeApprovalSupport.installing(original, command: codexCommand)
             suite.expect(ClaudeApprovalSupport.installedCommand(in: installed) == codexCommand, "the entry is added")
             let entry = (((installed["hooks"] as? [String: Any])?["PermissionRequest"] as? [[String: Any]])?.first?["hooks"] as? [[String: Any]])?.first
-            suite.expect(entry?["timeout"] as? Int == 120, "with the 120 s timeout")
+            suite.expect(entry?["timeout"] as? Int == ClaudeApprovalSupport.hookTimeout, "with the day-long timeout")
             suite.expect(ClaudeApprovalSupport.uninstalling(installed) as NSDictionary == original as NSDictionary,
                          "removing gives back the same content")
         }

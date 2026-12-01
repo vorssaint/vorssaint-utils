@@ -48,6 +48,16 @@ struct NotchAgentApprovalCard: View {
             .lineLimit(2)
             .truncationMode(.middle)
             .help(request.summary)
+        // "Always" saves a rule; the card names it and where it goes before
+        // anyone presses the button.
+        if let grant = alwaysGrant {
+            Text(grant)
+                .font(.system(size: 9.5))
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(grant)
+        }
         Spacer(minLength: 0)
         buttons {
             notchAgentPill(text.deny, prominent: false, tint: .orange) { answer(.deny) }
@@ -221,10 +231,45 @@ struct NotchAgentApprovalCard: View {
         }
     }
 
+    /// Every action row leads with the way back to the agent's own prompt.
     private func buttons<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 6) {
+            Button { ClaudeApprovalService.shared.handBack(request) } label: {
+                Image(systemName: "terminal")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .frame(width: 26, height: 20)
+                    .background(.white.opacity(0.1), in: Capsule(style: .continuous))
+                    .contentShape(Capsule(style: .continuous))
+            }
+            .buttonStyle(NotchButtonStyle(cornerRadius: 10))
+            .help(text.answerInTerminal)
+            .accessibilityLabel(text.answerInTerminal)
             Spacer(minLength: 0)
             content()
+        }
+    }
+
+    /// "Always adds Bash(npm test) · this project, only you", or nil without "Always".
+    private var alwaysGrant: String? {
+        let rules = ClaudeApprovalSupport.alwaysRules(request.alwaysRules)
+        guard request.canAlways, !rules.isEmpty else { return nil }
+        var scopes: [String] = []
+        for scope in rules.map(\.scope) {
+            let name = scopeName(scope)
+            if !name.isEmpty, !scopes.contains(name) { scopes.append(name) }
+        }
+        return String(format: text.alwaysGrantsFormat, rules.map(\.rule).joined(separator: ", "),
+                      scopes.joined(separator: ", "))
+    }
+
+    private func scopeName(_ scope: ClaudeApprovalSupport.RuleScope) -> String {
+        switch scope {
+        case .localProject: return text.scopeLocalProject
+        case .sharedProject: return text.scopeSharedProject
+        case .allProjects: return text.scopeAllProjects
+        case .session: return text.scopeSession
+        case .other: return ""
         }
     }
 
