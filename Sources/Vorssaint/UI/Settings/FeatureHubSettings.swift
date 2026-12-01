@@ -1203,6 +1203,7 @@ extension AppFeature {
         case .radialMenu: return FeatureStrings.radialMenu(language).pageTitle
         case .scratchpad: return FeatureStrings.scratchpad(language).pageTitle
         case .commandBar: return FeatureStrings.commandBar(language).pageTitle
+        case .appShortcuts: return FeatureStrings.commandBar(language).appCenterTitle
         case .cleaningMode: return s.cleaningMenuItem
         case .mediaTools: return s.mediaName
         case .cleaner: return s.cleanerName
@@ -1290,6 +1291,7 @@ extension AppFeature {
         case .radialMenu: return FeatureStrings.radialMenu(L10n.shared.language).hubDescription
         case .scratchpad: return FeatureStrings.scratchpad(L10n.shared.language).hubDescription
         case .commandBar: return FeatureStrings.commandBar(L10n.shared.language).hubDescription
+        case .appShortcuts: return FeatureStrings.commandBar(L10n.shared.language).appShortcutsCaption
         case .cleaningMode: return hub.descCleaningMode
         case .mediaTools: return hub.descMediaTools
         case .cleaner:

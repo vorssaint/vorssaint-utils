@@ -513,11 +513,13 @@ struct RadialMenuSettings: View {
         if let title = WindowLayoutService.shared.shortcutConflictTitle(shortcut) {
             return title
         }
-        guard AppFeature.commandBar.isAvailable,
-              let row = CommandBarRowShortcuts.key(for: shortcut, in: CommandBarService.shared.rowShortcuts)
+        guard AppFeature.commandBar.isAvailable || AppFeature.appShortcuts.isAvailable,
+              let row = CommandBarRowShortcuts.key(for: shortcut, in: CommandBarService.shared.availableRowShortcuts)
         else { return nil }
         return CommandBarService.shared.entryTitle(forStableKey: row)
-            ?? FeatureStrings.commandBar(l10n.language).namedTitle
+            ?? (CommandBarPreferences.source(ofRowID: row) == .apps
+                ? FeatureStrings.commandBar(l10n.language).appCenterTitle
+                : FeatureStrings.commandBar(l10n.language).namedTitle)
     }
 
     private func requestAccessibilityIfNeeded(_ on: Bool) {

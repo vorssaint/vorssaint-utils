@@ -2375,18 +2375,18 @@ enum CommandBarFeatureTests {
                     in: [listedWindow(pid: 1002, layer: 0, alpha: 0),
                          listedWindow(pid: finderPID, layer: 0)]) == finderPID,
                "a fully transparent window is in front of nothing")
-        let runRowCode = commandBarServiceSource
-            .components(separatedBy: "private func runRow(withStableKey").dropFirst().first?
+        let runAppShortcutCode = commandBarServiceSource
+            .components(separatedBy: "private func runAppShortcut(for").dropFirst().first?
             .components(separatedBy: "private var storedHiddenKeys").first ?? ""
-        suite.expect(runRowCode.contains("!isVisible, let app = installedApp(for: entry)")
-                && runRowCode.contains("CommandBarRowShortcuts.hidesAppInFront(")
-                && runRowCode.contains("running.hide()\n            return")
-                && !runRowCode.contains("running.hide() {"),
+        suite.expect(runAppShortcutCode.contains("!isVisible, let running = runningApplication(for: app)")
+                && runAppShortcutCode.contains("CommandBarRowShortcuts.hidesAppInFront(")
+                && runAppShortcutCode.contains("running.hide()\n            return")
+                && !runAppShortcutCode.contains("running.hide() {"),
                "only a closed bar hides an app row, through the shared rule, whatever hide() returns")
-        suite.expect(runRowCode.contains(
+        suite.expect(runAppShortcutCode.contains(
                     "NSWorkspace.shared.frontmostApplication?.processIdentifier == running.processIdentifier")
-                && runRowCode.contains("ownsFrontWindow: WindowServerSupport.frontWindowOwner(")
-                && runRowCode.contains("in: WindowServerSupport.onScreenWindowInfo()) == running.processIdentifier"),
+                && runAppShortcutCode.contains("ownsFrontWindow: WindowServerSupport.frontWindowOwner(")
+                && runAppShortcutCode.contains("in: WindowServerSupport.onScreenWindowInfo()) == running.processIdentifier"),
                "an app shortcut hides only the app in front whose window is the one in front")
 
         suite.expect(CommandBarRowShortcuts.appKey(bundleID: "com.apple.mail", path: "/Applications/Mail.app")

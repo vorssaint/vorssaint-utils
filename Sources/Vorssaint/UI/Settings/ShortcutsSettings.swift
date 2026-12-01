@@ -58,15 +58,16 @@ struct ShortcutsSettings: View {
                 }
             }
 
-            if AppFeature.commandBar.isAvailable {
+            if AppFeature.appShortcuts.isAvailable {
                 Section {
                     Button {
                         showsAppShortcuts = true
                     } label: {
                         Label(FeatureStrings.commandBar(l10n.language).appCenterTitle,
-                              systemImage: "app.badge")
+                              systemImage: AppFeature.appShortcuts.symbolName)
                     }
-                    Text(FeatureStrings.commandBar(l10n.language).appCenterCaption)
+                    .settingsSectionAnchor(.appShortcuts)
+                    Text(FeatureStrings.commandBar(l10n.language).appShortcutsCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

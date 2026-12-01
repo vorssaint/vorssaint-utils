@@ -2087,6 +2087,7 @@ enum Defaults {
         migrateSwitcherPreviewSize(in: defaults)
         migrateSwitcherPreviewExcludedApps(in: defaults)
         migrateNotchWatchAvailability(in: defaults)
+        migrateAppShortcutsAvailability(in: defaults)
         defaults.register(defaults: registeredDefaults)
         defaults.register(defaults: AppFeature.availabilityDefaults)
         activateBetaChannelIfRunningBeta(in: defaults)
@@ -2355,6 +2356,16 @@ enum Defaults {
               defaults.object(forKey: AppFeature.notch.availabilityKey) as? Bool == false
         else { return }
         defaults.set(false, forKey: AppFeature.notchWatch.availabilityKey)
+    }
+
+    /// App shortcuts used to follow the Command Bar. Save the inherited
+    /// choice once, so later changes to either feature stay independent.
+    static func migrateAppShortcutsAvailability(in defaults: UserDefaults) {
+        let key = AppFeature.appShortcuts.availabilityKey
+        guard defaults.object(forKey: key) == nil else { return }
+        let wasAvailable = defaults.object(forKey: AppFeature.commandBar.availabilityKey) as? Bool
+            ?? AppFeature.commandBar.installedByDefault
+        defaults.set(wasAvailable, forKey: key)
     }
 
     /// Linear scrolling reached development builds installed, before new

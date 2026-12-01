@@ -1101,6 +1101,7 @@ def main():
                     .replace("private func", "func", 1) for prefix in [
                         "    var rowShortcuts:", "    private var storedAliases:",
                         "    private var storedPins:", "    private var storedHiddenKeys:",
+                        "    func rowShortcutIsAvailable(", "    var availableRowShortcuts:",
                         "    private func syncRowHotkeys(", "    private var needsPreparedPanel:",
                         "    func hasStoredApplicationState(",
                         "    func removeApplicationState("])
