@@ -700,11 +700,13 @@ final class AppVolumeMixer: ObservableObject {
     /// A key reads the output before stepping. Keys wait for the previous
     /// write and its readback, so a USB device's rounded level becomes the
     /// starting point for the next press. `level` receives zero while muted.
+    /// Explicit UI actions can opt out of the monitor keyboard routing gate.
     func requestOutputStep(level: @escaping (Double) -> Double, raises: Bool = false,
+                           requiresMonitorKeys: Bool = true,
                            completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
             BrightnessService.shared.requestSpeakers(.step(levels: [level], raises: raises),
-                                                     target: monitor.target, requiresKeys: true) {
+                                                     target: monitor.target, requiresKeys: requiresMonitorKeys) {
                 completion($0 ? .applied : .unconfirmed)
             }
             return
@@ -716,10 +718,12 @@ final class AppVolumeMixer: ObservableObject {
     /// The mute key rides the same read and queue as the volume keys, so it
     /// toggles the state the output reports now. A following volume key waits
     /// for that toggle and then reads the resulting audible level.
-    func requestOutputMuteToggle(completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
+    func requestOutputMuteToggle(requiresMonitorKeys: Bool = true,
+                                 completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
             guard monitor.canToggleMute else { completion(.fallback); return }
-            BrightnessService.shared.requestSpeakers(.toggleMute, target: monitor.target, requiresKeys: true) {
+            BrightnessService.shared.requestSpeakers(.toggleMute, target: monitor.target,
+                                                     requiresKeys: requiresMonitorKeys) {
                 completion($0 ? .applied : .unconfirmed)
             }
             return

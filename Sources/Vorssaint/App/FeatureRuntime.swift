@@ -295,6 +295,7 @@ final class FeatureRuntime: ObservableObject {
         .urlCleaner: { URLCleanerService.shared.syncWithPreferences() },
         .diskImageInstaller: { DiskImageInstallerService.shared.syncWithPreferences() },
         .mixer: {
+            if !AppFeature.mixer.isAvailable { RadialVolumeMixerPanel.shared.dismiss() }
             PreciseVolumeRollerService.shared.syncWithPreferences()
             AppVolumeMixer.shared.syncWithPreferences()
             AudioInputDeviceManager.shared.syncWithPreferences()

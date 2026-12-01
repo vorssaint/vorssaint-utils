@@ -84,7 +84,10 @@ final class RadialMenuService: ObservableObject {
         // held summoner released, so a wheel still up when the tap is handed
         // back would come back stuck in hold phase with no release coming.
         SessionActivity.shared.onChange { [weak self] active in
-            if !active { self?.endSession() }
+            if !active {
+                self?.endSession()
+                RadialVolumeMixerPanel.shared.dismiss()
+            }
             self?.syncMouseTap()
         }
     }
@@ -106,7 +109,6 @@ final class RadialMenuService: ObservableObject {
             registrationFailed = false
             return
         }
-
         let profiles = RadialMenuSupport.decodeProfiles(
             defaults.data(forKey: DefaultsKey.radialMenuProfiles),
             defaults: defaults
@@ -142,6 +144,7 @@ final class RadialMenuService: ObservableObject {
         hotkeys.removeAll()
         tearDownMouseTap()
         endSession()
+        RadialVolumeMixerPanel.shared.dismiss()
         panel = nil
     }
 
@@ -361,6 +364,7 @@ final class RadialMenuService: ObservableObject {
         // Summoned again mid-close, the wheel is taken back rather than left
         // to be emptied by the closing it was already in the middle of.
         dismissal.cancel { forgetSession() }
+        RadialVolumeMixerPanel.shared.dismiss()
         // Small and clear until the panel is placed, so the wheel has somewhere
         // to grow from.
         visible = false
@@ -482,6 +486,7 @@ final class RadialMenuService: ObservableObject {
             if item.kind == .quickToggle,
                !(item.quickToggle?.feature ?? .quickToggles).isAvailable { return nil }
             if item.kind == .windowLayout, !AppFeature.windowLayout.isAvailable { return nil }
+            if item.mediaKey?.usesMixer == true, !AppFeature.mixer.isAvailable { return nil }
             if item.kind == .submenu {
                 item.children = availableItems(item.children)
                 if item.children.isEmpty { return nil }
@@ -746,13 +751,7 @@ final class RadialMenuService: ObservableObject {
                 postWhenModifiersReleased(attempt: 0) { Self.postShortcut(shortcut) }
             }
         case .media:
-            if let key = item.mediaKey {
-                if key == .nowPlaying {
-                    RadialNowPlayingService.shared.presentDetails(at: wheelCenter)
-                } else {
-                    postWhenModifiersReleased(attempt: 0) { Self.postMediaKey(key) }
-                }
-            }
+            if let action = item.mediaKey { run(action) }
         case .tool:
             if let tool = item.tool { run(tool) }
         case .quickToggle:
@@ -761,6 +760,30 @@ final class RadialMenuService: ObservableObject {
             if let action = item.windowLayoutAction { run(action) }
         case .submenu:
             break
+        }
+    }
+
+    private func run(_ action: RadialMenuMediaKey) {
+        if action.usesMixer, !AppFeature.mixer.isAvailable { return }
+
+        func outputResult(_ result: AppVolumeMixer.OutputKeyResult) {
+            if result == .fallback { NSSound.beep() }
+        }
+
+        switch action {
+        case .playPause, .previousTrack, .nextTrack:
+            postWhenModifiersReleased(attempt: 0) { Self.postMediaKey(action) }
+        case .nowPlaying:
+            RadialNowPlayingService.shared.presentDetails(at: wheelCenter)
+        case .volumeMixer:
+            RadialVolumeMixerPanel.shared.show()
+        case .volumeUp, .volumeDown:
+            let direction = action == .volumeUp ? 1 : -1
+            AppVolumeMixer.shared.requestOutputStep(level: {
+                NotchSupport.volumeLevel(current: $0, direction: direction, fine: false)
+            }, raises: direction > 0, requiresMonitorKeys: false, completion: outputResult)
+        case .toggleOutputMute:
+            AppVolumeMixer.shared.requestOutputMuteToggle(requiresMonitorKeys: false, completion: outputResult)
         }
     }
 
