@@ -297,12 +297,16 @@ enum ClaudeHookSetup {
           exit 0
         fi
         # Identical permission requests each hold a copy; one call ends one.
+        # A rename succeeds for one run only, so two calls finishing together
+        # each take a different copy.
         KEY=$(by_input)
-        LAST=""
-        for copy in "$DIR/$SESSION.$KEY.json" "$DIR/$SESSION.$KEY"-*.json; do
-          [ -e "$copy" ] && LAST="$copy"
+        GONE="$DIR/.$SESSION.$$.gone"
+        for copy in "$DIR/$SESSION.$KEY"-*.json "$DIR/$SESSION.$KEY.json"; do
+          if mv "$copy" "$GONE" 2>/dev/null; then
+            rm -f "$GONE"
+            break
+          fi
         done
-        [ -n "$LAST" ] && rm -f "$LAST"
         ;;
       set)
         EVENT=$(field hook_event_name)

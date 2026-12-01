@@ -315,6 +315,29 @@ enum ClaudeHookSetupContract {
         hook("done", makeDone)
         suite.expect(copies && afterOne && !waiting(),
                      "two identical requests keep two copies, and finishing one leaves the other waiting")
+        var raced = true
+        for _ in 0..<10 {
+            hook("set", make)
+            hook("set", make)
+            let together = [Process(), Process()]
+            for process in together {
+                process.executableURL = URL(fileURLWithPath: scriptPath)
+                process.arguments = ["done"]
+                var environment = ProcessInfo.processInfo.environment
+                environment["HOME"] = home.path
+                process.environment = environment
+                let input = Pipe()
+                process.standardInput = input
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                try? process.run()
+                input.fileHandleForWriting.write(Data(makeDone.utf8))
+                try? input.fileHandleForWriting.close()
+            }
+            together.forEach { $0.waitUntilExit() }
+            if waiting() { raced = false; hook("clear", #"{"session_id":"\#(session)"}"#) }
+        }
+        suite.expect(raced, "two identical calls finishing together each end one copy")
 
         // A question's own permission prompt is the same wait
         hook("set", ask)
