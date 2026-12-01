@@ -410,8 +410,51 @@ enum HarnessReaderContractTests {
             suite.expect(largeMetadata?["session_id"] as? String == "other" && largeMetadata?["start_time"] == nil
                             && largeMetadata?["tokenUsage"] != nil,
                          "Vibe metadata past the size limit is not loaded and the session still counts")
+            let fifoMetadata = try other("fifo-metadata") { folder in
+                try ownGeneration(folder)
+                guard mkfifo(folder.appending(path: VibeReader.metadata).path, 0o600) == 0 else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+            }
+            suite.expect(fifoMetadata?["session_id"] as? String == "other" && fifoMetadata?["start_time"] == nil
+                            && fifoMetadata?["tokenUsage"] != nil,
+                         "Vibe metadata that is not a regular file is ignored without blocking and the session still counts")
+            let generationPath = "generations/0000000000000009/projection-state.json"
+            let directoryProjection = try other("directory-projection") { folder in
+                try FileManager.default.createDirectory(at: folder.appending(path: generationPath),
+                                                        withIntermediateDirectories: true)
+            }
+            suite.expect(directoryProjection == nil, "a Vibe projection that is not a regular file is not read")
+            let largeProjection = try other("large-projection") { folder in
+                try FileManager.default.createDirectory(at: folder.appending(path: "generations/0000000000000009"),
+                                                        withIntermediateDirectories: true)
+                var large = try Data(contentsOf: projection)
+                large.append(Data(repeating: 0x20, count: AgentLogReader.maximumLine))
+                try large.write(to: folder.appending(path: generationPath))
+            }
+            suite.expect(largeProjection == nil, "a Vibe projection past the size limit is not loaded")
+            let linkedProjection = try other("linked-projection") { folder in
+                try FileManager.default.createDirectory(at: folder.appending(path: "generations/0000000000000009"),
+                                                        withIntermediateDirectories: true)
+                try FileManager.default.createSymbolicLink(at: folder.appending(path: generationPath),
+                                                           withDestinationURL: projection)
+            }
+            suite.expect(linkedProjection == nil, "a Vibe projection file reached through a link is not followed")
         } catch {
             suite.expect(false, "the linked Vibe fixtures write their sessions: \(error)")
+        }
+
+        // The bounded read itself stays inside its root, whatever path it is handed.
+        let files = CursorTranscriptAccess(root: resolved)
+        let limit = AgentLogReader.maximumLine
+        suite.expect(files.contents(of: VibeReader.metadata, limit: limit) != nil,
+                     "a session's own metadata is read through the bounded read")
+        for (path, why) in [
+            ("../\(resolved.lastPathComponent)/\(VibeReader.metadata)", "climbs out of its root"),
+            (resolved.appending(path: VibeReader.metadata).path, "is absolute"),
+            ("generations//0000000000000009/projection-state.json", "has an empty component")
+        ] {
+            suite.expect(files.contents(of: path, limit: limit) == nil, "a bounded read whose path \(why) is refused")
         }
     }
 

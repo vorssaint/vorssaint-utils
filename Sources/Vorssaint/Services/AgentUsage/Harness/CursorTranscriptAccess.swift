@@ -69,9 +69,12 @@ struct CursorTranscriptAccess {
     }
 
     /// A regular file at `relative` under the root, read whole; nil past
-    /// `limit` bytes or through a link. Vibe reads a session's files this way.
+    /// `limit` bytes, through a link, or for a path that is absolute or has
+    /// an empty or dot-led component. Vibe reads a session's files this way.
     func contents(of relative: String, limit: Int) -> Data? {
-        guard !relative.isEmpty, !relative.utf8.contains(0) else { return nil }
+        guard !relative.utf8.contains(0),
+              relative.split(separator: "/", omittingEmptySubsequences: false)
+                  .allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }) else { return nil }
         let fd = descriptor(for: relative, flags: O_RDONLY)
         guard fd >= 0 else { return nil }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
