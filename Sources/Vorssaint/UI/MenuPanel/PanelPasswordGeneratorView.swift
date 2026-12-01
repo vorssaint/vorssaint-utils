@@ -12,6 +12,8 @@ struct PanelPasswordGeneratorView: View {
     @AppStorage(DefaultsKey.commandBarPasswordDigits) private var digits = true
     @AppStorage(DefaultsKey.commandBarPasswordSymbols) private var symbols = true
     @State private var password = ""
+    /// Copy turns into a confirmation for a moment, right where it was clicked.
+    @State private var copied = false
 
     var onClose: () -> Void
     private var text: CommandBarPasswordStrings { FeatureStrings.commandBarPasswords(l10n.language) }
@@ -45,10 +47,18 @@ struct PanelPasswordGeneratorView: View {
                 Button { password = CommandBarPasswords.generate(options) } label: {
                     Label(text.regenerate, systemImage: "arrow.clockwise")
                 }
-                Button { PasswordGeneratorAction.copy(password) } label: {
-                    Label(text.copy, systemImage: "doc.on.doc")
+                Button {
+                    PasswordGeneratorAction.copy(password, announces: false)
+                    withAnimation(.easeOut(duration: 0.15)) { copied = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                        withAnimation(.easeOut(duration: 0.2)) { copied = false }
+                    }
+                } label: {
+                    Label(copied ? text.copied : text.copy, systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(copied ? .green : .accentColor)
                 Spacer()
             }
             .controlSize(.regular)
@@ -69,8 +79,7 @@ struct PanelPasswordGeneratorView: View {
             .font(.system(size: 12))
         }
         .onAppear { password = CommandBarPasswords.generate(options) }
-        .onChange(of: options) { _, new in password = CommandBarPasswords.generate(new) }
-        .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
-        .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
+        .onChange(of: options) { _, new in password = CommandBarPasswords.generate(new); copied = false }
+        .onChange(of: password) { _, _ in copied = false }
     }
 }
