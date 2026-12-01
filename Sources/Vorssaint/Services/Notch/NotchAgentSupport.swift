@@ -300,6 +300,25 @@ enum NotchAgentSupport {
     // MARK: Layout
 
     static let spacing: CGFloat = 10
+    /// A request shows alone, so the page is only as tall as its card. The
+    /// layout clamps it to the island and the card's middle scrolls.
+    static func approvalCardHeight(for request: ClaudeApprovalRequest) -> CGFloat {
+        switch request.kind {
+        // A line more for the rule "Always" would save.
+        case .tool: return request.canAlways ? 150 : 132
+        case .plan: return 300
+        // One question shows at a time, so the tallest one sets the height:
+        // its text and the Other row, then a two-line row per option.
+        case .questions(let questions):
+            let options = questions.map(\.options.count).max() ?? 0
+            return min(380, 176 + 50 * CGFloat(options))
+        }
+    }
+    /// Every waiting request's card, oldest first, above the page's own cards.
+    static func approvalsHeight(_ requests: [ClaudeApprovalRequest]) -> CGFloat {
+        guard !requests.isEmpty else { return 0 }
+        return requests.map(approvalCardHeight).reduce(0, +) + spacing * CGFloat(requests.count - 1)
+    }
     static let cardHeight: CGFloat = 96
     static let chartHeight: CGFloat = 118
     /// An account card also says when it was checked, and the Resets card

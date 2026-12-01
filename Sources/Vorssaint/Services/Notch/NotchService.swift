@@ -908,6 +908,15 @@ final class NotchService: ObservableObject {
     /// The AI page is as tall as the cards it shows; nil while the logs are
     /// first read, when the page fills the island with its progress.
     private func agentsContentHeight(width: CGFloat) -> CGFloat? {
+        // Waiting requests sit above the page's cards and add to its height.
+        let pending = ClaudeApprovalService.shared.pending
+        let waiting = NotchAgentSupport.approvalsHeight(pending)
+        guard let cards = agentCardsHeight(width: width) else { return pending.isEmpty ? nil : waiting }
+        guard !pending.isEmpty else { return cards }
+        return cards > 0 ? waiting + NotchAgentSupport.spacing + cards : waiting
+    }
+
+    private func agentCardsHeight(width: CGFloat) -> CGFloat? {
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
@@ -1184,6 +1193,9 @@ final class NotchService: ObservableObject {
         // Paused while the island is away, the section still stops at once
         // when it is turned off.
         if !NotchAgentSupport.isEnabled() { AgentUsageService.shared.stop() }
+        // Not paused with the island: a waiting session should not depend on
+        // the display being awake to get its terminal prompt back.
+        ClaudeApprovalService.shared.syncWithPreferences()
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
@@ -1290,6 +1302,7 @@ final class NotchService: ObservableObject {
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
         AgentUsageService.shared.stop()
+        ClaudeApprovalService.shared.stop()
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
@@ -2015,6 +2028,7 @@ final class NotchService: ObservableObject {
     /// button does, a page closes the layer it shows, and the island closes
     /// once nothing lies behind.
     private func stepBack() {
+        // Escape is never a Deny.
         guard captureControls == nil, !heldDrag else { return }
         if showingAppPanel || selectedMetric != nil {
             if detailHasPage { goBack() } else { collapse() }
@@ -4282,6 +4296,18 @@ final class NotchService: ObservableObject {
                     self.objectWillChange.send()
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
+            // A new request announces itself and then waits on the AI page; the
+            // island never opens on its own, so the terminal keeps the keyboard.
+            ClaudeApprovalService.shared.$pending
+                .scan(([ClaudeApprovalRequest](), [ClaudeApprovalRequest]())) { ($0.1, $1) }
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] previous, current in
+                    guard let self else { return }
+                    let shown = Set(previous.map(\.id))
+                    if let request = current.last(where: { !shown.contains($0.id) }) { self.announceApproval(request) }
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
+                }.store(in: &subscriptions)
         }
         if modules.contains(.calendar) {
             NotchCalendarService.shared.$countdown.removeDuplicates()
@@ -4351,6 +4377,14 @@ final class NotchService: ObservableObject {
         }
         // The companion loves being plugged in, so it listens for the charger too.
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
+    }
+
+    private func announceApproval(_ request: ClaudeApprovalRequest) {
+        let text = FeatureStrings.claudeApprovals(L10n.shared.language)
+        show(NotchNotice(event: .agents,
+                         title: String(format: text.noticeTitleFormat, ClaudeApprovalSupport.productName(request.agent)),
+                         detail: [request.project, request.toolName].filter { !$0.isEmpty }.joined(separator: " · "),
+                         symbol: "checkmark.shield", agent: request.agent))
     }
 
     private func showAgentEvent(_ event: AgentUsageEvent) {
