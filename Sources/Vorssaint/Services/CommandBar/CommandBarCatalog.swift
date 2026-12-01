@@ -1786,9 +1786,13 @@ enum CommandBarCatalog {
     /// pinned like a sum's answer. Return copies it marked as a secret, so
     /// no clipboard history keeps it, and remembers a length that was typed.
     static func passwordEntry(for query: String, enabled: Bool) -> CommandBarEntry? {
-        guard enabled else { return nil }
         let text = FeatureStrings.commandBarPasswords(L10n.shared.language)
-        guard let typed = CommandBarPasswords.requestedLength(in: query, keywords: text.keywords) else { return nil }
+        guard enabled, let typed = CommandBarPasswords.requestedLength(in: query, keywords: text.keywords) else {
+            // Leaving the password row drops its secret, so typing the same
+            // query again later offers a new one.
+            CommandBarPasswords.forgetShown()
+            return nil
+        }
         var options = CommandBarPasswords.options()
         if typed > 0 { options.length = CommandBarPasswords.clampedLength(typed) }
         let password = CommandBarPasswords.password(for: query, options: options)

@@ -48,10 +48,14 @@ struct PanelPasswordGeneratorView: View {
                     Label(text.regenerate, systemImage: "arrow.clockwise")
                 }
                 Button {
-                    PasswordGeneratorAction.copy(password, announces: false)
-                    withAnimation(.easeOut(duration: 0.15)) { copied = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-                        withAnimation(.easeOut(duration: 0.2)) { copied = false }
+                    let shown = password
+                    PasswordGeneratorAction.copy(shown, announces: false) { didCopy in
+                        // A failed copy shows only the failure, never the check.
+                        guard didCopy, password == shown else { return }
+                        withAnimation(.easeOut(duration: 0.15)) { copied = true }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                            withAnimation(.easeOut(duration: 0.2)) { copied = false }
+                        }
                     }
                 } label: {
                     Label(copied ? text.copied : text.copy, systemImage: copied ? "checkmark" : "doc.on.doc")

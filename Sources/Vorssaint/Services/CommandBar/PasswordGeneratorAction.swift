@@ -13,16 +13,15 @@ enum PasswordGeneratorAction {
         copy(CommandBarPasswords.generate(CommandBarPasswords.options()))
     }
 
-    /// `announces` shows the HUD; a surface that confirms in place skips it.
-    static func copy(_ password: String, announces: Bool = true) {
+    /// `announces` shows the HUD; a surface that confirms in place skips it
+    /// and learns the outcome from `done`, on the main thread, so it shows a
+    /// confirmation only for a copy that happened.
+    static func copy(_ password: String, announces: Bool = true, done: ((Bool) -> Void)? = nil) {
         let confirmation = FeatureStrings.commandBarPasswords(L10n.shared.language).copied
         GeneralPasteboardAccess.shared.async({
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.declareVorssaintSource()
-            pasteboard.setString("", forType: NSPasteboard.PasteboardType(ClipboardHistorySensitiveText.concealedPasteboardType))
-            return pasteboard.setString(password, forType: .string)
+            ClipboardHistorySensitiveText.writeConcealed(password, to: NSPasteboard.general)
         }, then: { copied in
+            done?(copied)
             guard announces || !copied else { return }
             QuickToolHUD.show(icon: copied ? "key.horizontal" : "exclamationmark.circle",
                               message: copied ? confirmation : FeatureStrings.commandBar(L10n.shared.language).copyFailed)
