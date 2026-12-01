@@ -361,6 +361,28 @@ enum ScreenshotInspectionTests {
         suite.expect(!keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false) && keys.copied.count == 1,
                      "after focus moved on, Tab over the capture keeps moving it")
 
+        // A click on the capture, then on a toolbar button, which may take
+        // the focus, then the pointer back over the capture.
+        inspector.pressBegan()
+        inspector.canvasPressed()
+        suite.expect(keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false) && keys.copied.count == 2,
+                     "a click on the capture gives the canvas the keyboard")
+        inspector.pointer = nil
+        inspector.pressBegan()
+        inspector.pointer = CGPoint(x: 3, y: 3)
+        suite.expect(!inspector.keyboardOnCanvas
+                     && !keys.handleInspectionKey(kVK_Tab, shift: false, isRepeat: false)
+                     && !keys.handleInspectionKey(kVK_Tab, shift: true, isRepeat: false)
+                     && keys.copied.count == 2,
+                     "after a click on a toolbar button, Tab over the capture is the button's, not a color copy")
+        let controller = (try? String(contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift",
+                                      encoding: .utf8)) ?? ""
+        let view = (try? String(contentsOfFile: "Sources/Vorssaint/UI/Screenshot/ScreenshotEditorView.swift",
+                                encoding: .utf8)) ?? ""
+        suite.expect(controller.contains("if event.type == .leftMouseDown { self.model.inspector.pressBegan() }")
+                     && view.contains("model.inspector.canvasPressed()"),
+                     "every press in the editor reaches the inspector, and the canvas's own press follows it")
+
         // C copies only the reading of the crop as it is now.
         keys.model.tool = .crop
         let first = CGRect(x: 0, y: 0, width: 10, height: 10)
