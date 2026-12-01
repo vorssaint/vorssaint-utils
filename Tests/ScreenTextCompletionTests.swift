@@ -61,7 +61,7 @@ enum ScreenTextCompletionTests {
     final class QRResultController {
         static let shared = QRResultController()
         var readings: [String] = []
-        func show(reading: String) { readings.append(reading) }
+        func handle(reading: String) { readings.append(reading) }
     }
     class State {
         var recognitionGeneration = 0
@@ -219,6 +219,6 @@ enum ScreenTextCompletionTests {
         suite.expect(State.requests.first?.qr == true
                      && QRResultController.shared.readings == ["https://example.com"]
                      && NSPasteboard.general.value == "original",
-                     "unified OCR still honors QR detection and presents its result without copying")
+                     "unified OCR still honors QR detection and hands its result to the QR handler without copying")
     }
 }
