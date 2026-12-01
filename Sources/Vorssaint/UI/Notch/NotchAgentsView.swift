@@ -1103,6 +1103,7 @@ private struct NotchAgentResetsCard: View {
 }
 
 func notchAgentPill(_ title: String, symbol: String? = nil, prominent: Bool = true, tint: Color,
+                    fontSize: CGFloat = 10.5, height: CGFloat = 20,
                     action: @escaping () -> Void) -> some View {
     Button(action: action) {
         HStack(spacing: 3) {
@@ -1110,10 +1111,10 @@ func notchAgentPill(_ title: String, symbol: String? = nil, prominent: Bool = tr
             // A narrow island shrinks a long label before cutting it.
             Text(title).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .font(.system(size: 10.5, weight: .semibold))
+        .font(.system(size: fontSize, weight: .semibold))
         .foregroundStyle(prominent ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.85)))
-        .padding(.horizontal, 9)
-        .frame(height: 20)
+        .padding(.horizontal, height * 0.45)
+        .frame(height: height)
         .background(prominent ? tint.opacity(0.2) : .white.opacity(0.1), in: Capsule(style: .continuous))
         .contentShape(Capsule(style: .continuous))
     }

@@ -13,13 +13,25 @@ struct NotchAgentApprovalCard: View {
     @State private var chosen: [Set<Int>] = []
     @State private var otherOpen: [Bool] = []
     @State private var other: [String] = []
+    /// The question on screen; questions are answered one at a time.
+    @State private var step = 0
+    @State private var advanceWork: DispatchWorkItem?
 
     private var text: ClaudeApprovalStrings { FeatureStrings.claudeApprovals(l10n.language) }
     private var product: String { ClaudeApprovalSupport.productName(request.agent) }
 
+    /// The card reads at a glance from arm's length, a step above the page's own cards.
+    private enum Size {
+        static let body: CGFloat = 12.5
+        static let detail: CGFloat = 11
+        static let title: CGFloat = 13.5
+        static let pill: CGFloat = 12.5
+        static let pillHeight: CGFloat = 28
+    }
+
     var body: some View {
         NotchAgentCardChrome {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 NotchAgentCardHeader(title: [request.project, request.toolName].filter { !$0.isEmpty }.joined(separator: " · "),
                                      symbol: "checkmark.shield", tint: .orange, provider: request.agent) { EmptyView() }
                 switch request.kind {
@@ -43,59 +55,70 @@ struct NotchAgentApprovalCard: View {
 
     @ViewBuilder private var tool: some View {
         Text(request.summary)
-            .font(.system(size: 10, design: .monospaced))
-            .foregroundStyle(.white.opacity(0.85))
+            .font(.system(size: Size.body, design: .monospaced))
+            .foregroundStyle(.white.opacity(0.9))
             .lineLimit(2)
             .truncationMode(.middle)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .help(request.summary)
         // "Always" saves a rule; the card names it and where it goes before
         // anyone presses the button.
         if let grant = alwaysGrant {
             Text(grant)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.white.opacity(0.55))
+                .font(.system(size: Size.detail))
+                .foregroundStyle(.white.opacity(0.6))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(grant)
         }
         Spacer(minLength: 0)
         buttons {
-            notchAgentPill(text.deny, prominent: false, tint: .orange) { answer(.deny) }
+            pill(text.deny, prominent: false) { answer(.deny) }
             if request.canAlways {
-                notchAgentPill(text.always, prominent: false, tint: .orange) { answer(.always) }
+                pill(text.always, prominent: false) { answer(.always) }
                     .help(text.alwaysHelp)
             }
-            notchAgentPill(text.allow, tint: .orange) { answer(.allow) }
+            pill(text.allow) { answer(.allow) }
         }
     }
 
     // MARK: Questions
 
-    /// No Deny: the terminal picker stays the way out of a question.
+    /// One question at a time, like a short form: a single choice moves on by
+    /// itself, a multiple choice or typed answer moves on with Next, and the
+    /// last one sends every answer. No Deny: the terminal stays the way out.
     @ViewBuilder private func ask(_ questions: [ClaudeApprovalQuestion]) -> some View {
         let answers = ClaudeApprovalSupport.answers(for: questions, chosen: chosen, other: typedOther)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            if let header = question.header, !header.isEmpty {
-                                Text(header)
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(.white.opacity(0.7))
-                                    .padding(.horizontal, 6)
-                                    .frame(height: 15)
-                                    .background(.white.opacity(0.1), in: Capsule(style: .continuous))
-                            }
-                            Text(question.text)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.9))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+        let index = min(step, max(questions.count - 1, 0))
+        let isLast = index == questions.count - 1
+        if questions.indices.contains(index) {
+            let question = questions[index]
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let header = question.header, !header.isEmpty {
+                        Text(header)
+                            .font(.system(size: Size.detail, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.horizontal, 7)
+                            .frame(height: 18)
+                            .background(.white.opacity(0.1), in: Capsule(style: .continuous))
+                    }
+                    Spacer(minLength: 0)
+                    if questions.count > 1 { progress(index, of: questions.count) }
+                }
+                Text(question.text)
+                    .font(.system(size: Size.title, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.95))
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(question.options.enumerated()), id: \.offset) { option, item in
                             optionRow(item.title, description: item.description, recommended: item.isRecommended,
                                       chosen: isChosen(index, option), multiSelect: question.multiSelect) {
-                                toggle(index, option, in: question)
+                                toggle(index, option, in: question, questions: questions)
                             }
                         }
                         optionRow(text.other, description: nil, recommended: false,
@@ -105,24 +128,54 @@ struct NotchAgentApprovalCard: View {
                         if isOtherOpen(index) {
                             TextField(text.otherPlaceholder, text: otherBinding(index))
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 11))
-                                .padding(.horizontal, 8)
-                                .frame(height: 22)
+                                .font(.system(size: Size.body))
+                                .padding(.horizontal, 10)
+                                .frame(height: 28)
                                 .background(.white.opacity(0.08), in: Capsule(style: .continuous))
-                                .onSubmit { if let answers { answer(.answers(answers)) } }
+                                .onSubmit { forward(questions, answers: answers) }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollIndicators(.automatic)
+            }
+            .id(index)
+            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
+                                    removal: .move(edge: .leading).combined(with: .opacity)))
+            .onAppear { reset(questions) }
+            buttons {
+                if index > 0 {
+                    pill(text.back, prominent: false) { go(to: index - 1) }
+                }
+                if isLast {
+                    pill(text.answer) { forward(questions, answers: answers) }
+                        .disabled(answers == nil)
+                        .opacity(answers == nil ? 0.45 : 1)
+                } else {
+                    pill(text.next) { forward(questions, answers: answers) }
+                        .disabled(!isAnswered(index, questions[index]))
+                        .opacity(isAnswered(index, questions[index]) ? 1 : 0.45)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.automatic)
-        .onAppear { reset(questions) }
-        buttons {
-            notchAgentPill(text.answer, tint: .orange) { if let answers { answer(.answers(answers)) } }
-                .disabled(answers == nil)
-                .opacity(answers == nil ? 0.45 : 1)
+    }
+
+    /// "2 of 3" beside a dot per question, the answered ones filled.
+    private func progress(_ index: Int, of count: Int) -> some View {
+        HStack(spacing: 4) {
+            ForEach(0..<count, id: \.self) { position in
+                Capsule(style: .continuous)
+                    .fill(position == index ? AnyShapeStyle(.orange)
+                          : position < index ? AnyShapeStyle(.orange.opacity(0.45)) : AnyShapeStyle(.white.opacity(0.2)))
+                    .frame(width: position == index ? 14 : 6, height: 6)
+            }
+            Text(String(format: text.stepFormat, index + 1, count))
+                .font(.system(size: Size.detail, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.6))
+                .padding(.leading, 2)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(format: text.stepFormat, index + 1, count))
     }
 
     /// A full-width choice like Claude Code's picker: radio or checkbox, the
@@ -132,37 +185,37 @@ struct NotchAgentApprovalCard: View {
         let indicator = multiSelect ? (chosen ? "checkmark.square.fill" : "square")
                                     : (chosen ? "largecircle.fill.circle" : "circle")
         return Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
                 Image(systemName: indicator)
-                    .font(.system(size: 10))
-                    .foregroundStyle(chosen ? AnyShapeStyle(.orange) : AnyShapeStyle(.white.opacity(0.4)))
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
+                    .font(.system(size: Size.body))
+                    .foregroundStyle(chosen ? AnyShapeStyle(.orange) : AnyShapeStyle(.white.opacity(0.45)))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
                         Text(title)
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(chosen ? AnyShapeStyle(.orange) : AnyShapeStyle(.white.opacity(0.9)))
+                            .font(.system(size: Size.body, weight: .semibold))
+                            .foregroundStyle(chosen ? AnyShapeStyle(.orange) : AnyShapeStyle(.white.opacity(0.95)))
                         if recommended {
-                            Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(.orange)
+                            Image(systemName: "star.fill").font(.system(size: 9.5)).foregroundStyle(.orange)
                         }
                     }
                     if let description, !description.isEmpty {
                         Text(description)
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .font(.system(size: Size.detail))
+                            .foregroundStyle(.white.opacity(0.6))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(chosen ? AnyShapeStyle(.orange.opacity(0.14)) : AnyShapeStyle(.white.opacity(0.05)),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(chosen ? AnyShapeStyle(.orange.opacity(0.16)) : AnyShapeStyle(.white.opacity(0.06)),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 8))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 10))
     }
 
     private var typedOther: [String] {
@@ -175,6 +228,7 @@ struct NotchAgentApprovalCard: View {
         chosen = Array(repeating: [], count: count)
         otherOpen = Array(repeating: false, count: count)
         other = Array(repeating: "", count: count)
+        step = 0
     }
 
     private func isChosen(_ index: Int, _ option: Int) -> Bool {
@@ -185,21 +239,53 @@ struct NotchAgentApprovalCard: View {
         otherOpen.indices.contains(index) && otherOpen[index]
     }
 
-    /// Multi-select toggles membership; single select replaces, and closes "Other".
-    private func toggle(_ index: Int, _ option: Int, in question: ClaudeApprovalQuestion) {
+    /// A question counts as answered with a choice or non-blank typed text.
+    private func isAnswered(_ index: Int, _ question: ClaudeApprovalQuestion) -> Bool {
+        let typed = isOtherOpen(index) && other.indices.contains(index)
+            && !other[index].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return typed || (chosen.indices.contains(index) && !chosen[index].isEmpty)
+    }
+
+    /// Multi-select toggles membership; single select replaces, closes
+    /// "Other", and moves on to the next question once the pick shows.
+    private func toggle(_ index: Int, _ option: Int, in question: ClaudeApprovalQuestion,
+                        questions: [ClaudeApprovalQuestion]) {
         guard chosen.indices.contains(index) else { return }
         if question.multiSelect {
             if chosen[index].contains(option) { chosen[index].remove(option) } else { chosen[index].insert(option) }
-        } else {
-            chosen[index] = chosen[index] == [option] ? [] : [option]
-            otherOpen[index] = false
+            return
         }
+        let picked = chosen[index] != [option]
+        chosen[index] = picked ? [option] : []
+        otherOpen[index] = false
+        guard picked, index < questions.count - 1 else { return }
+        advanceWork?.cancel()
+        let work = DispatchWorkItem { if step == index { go(to: index + 1) } }
+        advanceWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: work)
     }
 
     private func toggleOther(_ index: Int, in question: ClaudeApprovalQuestion) {
         guard otherOpen.indices.contains(index) else { return }
+        advanceWork?.cancel()
         otherOpen[index].toggle()
         if otherOpen[index], !question.multiSelect { chosen[index] = [] }
+    }
+
+    /// Next on every question but the last, which sends the answers.
+    private func forward(_ questions: [ClaudeApprovalQuestion], answers: [String: String]?) {
+        let index = min(step, questions.count - 1)
+        guard index >= 0 else { return }
+        if index < questions.count - 1 {
+            if isAnswered(index, questions[index]) { go(to: index + 1) }
+        } else if let answers {
+            answer(.answers(answers))
+        }
+    }
+
+    private func go(to index: Int) {
+        advanceWork?.cancel(); advanceWork = nil
+        withAnimation(.snappy(duration: 0.25)) { step = index }
     }
 
     private func otherBinding(_ index: Int) -> Binding<String> {
@@ -211,38 +297,43 @@ struct NotchAgentApprovalCard: View {
 
     @ViewBuilder private func review(_ plan: String) -> some View {
         Text(ClaudeApprovalSupport.planTitle(plan) ?? text.planFallbackTitle)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(.white.opacity(0.9))
+            .font(.system(size: Size.title, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.95))
             .lineLimit(1)
         // Plain text: the island has no room for rendered headings and lists.
         ScrollView {
             Text(plan)
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.8))
+                .font(.system(size: Size.body))
+                .foregroundStyle(.white.opacity(0.85))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollIndicators(.automatic)
         buttons {
-            notchAgentPill(text.keepPlanning, prominent: false, tint: .orange) { answer(.deny) }
-            notchAgentPill(text.approveAcceptEdits, prominent: false, tint: .orange) { answer(.allowAcceptingEdits) }
+            pill(text.keepPlanning, prominent: false) { answer(.deny) }
+            pill(text.approveAcceptEdits, prominent: false) { answer(.allowAcceptingEdits) }
                 .help(text.approveAcceptEditsHelp)
-            notchAgentPill(text.approve, tint: .orange) { answer(.allow) }
+            pill(text.approve) { answer(.allow) }
         }
+    }
+
+    private func pill(_ title: String, prominent: Bool = true, action: @escaping () -> Void) -> some View {
+        notchAgentPill(title, prominent: prominent, tint: .orange,
+                       fontSize: Size.pill, height: Size.pillHeight, action: action)
     }
 
     /// Every action row leads with the way back to the agent's own prompt.
     private func buttons<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Button { ClaudeApprovalService.shared.handBack(request) } label: {
                 Image(systemName: "terminal")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 26, height: 20)
+                    .font(.system(size: Size.body, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .frame(width: 36, height: Size.pillHeight)
                     .background(.white.opacity(0.1), in: Capsule(style: .continuous))
                     .contentShape(Capsule(style: .continuous))
             }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 10))
+            .buttonStyle(NotchButtonStyle(cornerRadius: 14))
             .help(text.answerInTerminal)
             .accessibilityLabel(text.answerInTerminal)
             Spacer(minLength: 0)
