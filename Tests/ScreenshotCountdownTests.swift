@@ -29,7 +29,8 @@ enum ScreenshotCountdownTests {
     enum ScreenshotSelectionController { static let isSessionOnScreen = false }
     final class ScreenRecorderService {
         static let shared = ScreenRecorderService()
-        let hasActiveCapture = false
+        var countdownIsPending = false
+        var hasActiveCapture: Bool { countdownIsPending }
         func stopOrCancelActiveCapture() -> Bool { false }
         func prepareForSelection() -> Bool { true }
     }
@@ -106,5 +107,23 @@ enum ScreenshotCountdownTests {
         QuickToolHUD.cancel?()
         suite.expect(screenshot.captures == 1 && screenshot.countdownEndsAtCapture == [2] && QuickToolHUD.ends == 2,
                      "a countdown that runs out leaves the screen before its capture, and a late cancel does nothing")
+
+        let recorder = ScreenRecorderService.shared
+        recorder.countdownIsPending = true
+        defer { recorder.countdownIsPending = false }
+        screenshot.captures = 0
+        chooser.selections = []
+        QuickToolHUD.ticks = []
+        QuickToolHUD.ends = 0
+        screenshot.captureFullScreen()
+        chooser.capture(initial: .scrolling, fromShortcut: true)
+        for _ in 0..<3 { Clock.main.advance() }
+        suite.expect(screenshot.captures == 0 && chooser.selections.isEmpty && chooser.countdown == nil
+                     && QuickToolHUD.ticks.isEmpty && QuickToolHUD.ends == 0,
+                     "a delayed capture neither starts over a recording's countdown nor touches its panel")
+        defaults.set(0, forKey: DefaultsKey.screenshotDelay)
+        screenshot.captureFullScreen()
+        suite.expect(screenshot.captures == 1 && QuickToolHUD.ticks.isEmpty,
+                     "a capture with no delay still runs during a recording's countdown")
     }
 }

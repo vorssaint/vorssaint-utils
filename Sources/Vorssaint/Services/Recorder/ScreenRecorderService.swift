@@ -367,6 +367,12 @@ final class ScreenRecorderService: ObservableObject {
             || isPreparingRecording || isFinishing
     }
 
+    /// A start that is counting down, or will once the microphone prompt is
+    /// answered. Capture countdowns share one panel, so no other may begin.
+    var countdownIsPending: Bool {
+        countdown != nil || isAwaitingMicrophone
+    }
+
     func stopOrCancelActiveCapture() -> Bool {
         if isRecording || session != nil {
             stop()
