@@ -15,8 +15,8 @@ final class TrackpadGuardWatchdog: TrackpadGuardLeaseHandle {
     private let token = UUID()
     private var stopped = false
 
-    init?() {
-        guard let executable = Bundle.main.executableURL else { return nil }
+    init?(isCancelled: @escaping () -> Bool = { false }) {
+        guard !isCancelled(), let executable = Bundle.main.executableURL else { return nil }
         let process = Process()
         let input = Pipe()
         let ready = Pipe()
@@ -38,10 +38,25 @@ final class TrackpadGuardWatchdog: TrackpadGuardLeaseHandle {
             stopped = true
             return nil
         }
-        var descriptor = pollfd(fd: ready.fileHandleForReading.fileDescriptor,
-                                events: Int16(POLLIN), revents: 0)
-        guard poll(&descriptor, 1, 2000) > 0,
-              (try? ready.fileHandleForReading.read(upToCount: 1)) == Data([1]) else {
+        var readyByte: Data?
+        let deadline = DispatchTime.now().uptimeNanoseconds + 2_000_000_000
+        while !isCancelled() {
+            let now = DispatchTime.now().uptimeNanoseconds
+            if now >= deadline { break }
+            let remainingMs = Int32(min(50, max(1, (deadline - now) / 1_000_000)))
+            var descriptor = pollfd(fd: ready.fileHandleForReading.fileDescriptor,
+                                    events: Int16(POLLIN), revents: 0)
+            let polled = poll(&descriptor, 1, remainingMs)
+            if polled < 0 {
+                if errno == EINTR { continue }
+                break
+            }
+            if polled > 0 {
+                readyByte = try? ready.fileHandleForReading.read(upToCount: 1)
+                break
+            }
+        }
+        guard readyByte == Data([1]) else {
             _ = stop()
             return nil
         }

@@ -15,7 +15,11 @@ final class TrackpadGuardService: ObservableObject {
     @Published private(set) var apps: [String]
     @Published private(set) var status: Status = .off
     private let defaults: UserDefaults
-    private let session = TrackpadGuardSession { TrackpadGuardWatchdog() }
+    private lazy var session = TrackpadGuardSession(
+        recover: { TrackpadGuardRecovery.restorePending() },
+        onChange: { [weak self] in self?.syncRuntimeState() },
+        acquire: { isCancelled in TrackpadGuardWatchdog(isCancelled: isCancelled) }
+    )
     private var workspaceObservers: [NSObjectProtocol] = []
     private var lockObservers: [NSObjectProtocol] = []
     private var manager: IOHIDManager?
@@ -26,6 +30,7 @@ final class TrackpadGuardService: ObservableObject {
     private var screenLocked = false
     private var awake = true
     private var configuration = ""
+    private var observationFailed = false
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -36,25 +41,32 @@ final class TrackpadGuardService: ObservableObject {
         let enabled = featureWanted
         apps = Defaults.sanitizedBundleIdentifierList(defaults.stringArray(forKey: DefaultsKey.trackpadGuardApps) ?? [])
         let next = "\(enabled):\(apps)"
+        var queuedRecovery = false
         if next != configuration {
             configuration = next
-            if !session.isIgnoring, TrackpadGuardRecovery.restorePending() { session.retry() }
+            observationFailed = false
+            if !session.isIgnoring {
+                session.retry()
+                session.recoverPending()
+                queuedRecovery = true
+            }
         }
         guard enabled, !apps.isEmpty else {
-            stop()
-            status = session.failed ? .unavailable : enabled ? .chooseApps : .off
+            deactivate()
             return
         }
-        guard !session.failed else { status = .unavailable; return }
+        guard !session.failed, !observationFailed else { status = .unavailable; return }
         if workspaceObservers.isEmpty {
-            guard TrackpadGuardRecovery.restorePending() else { status = .unavailable; return }
             installObservers()
             guard startDeviceObservation() else {
-                stop()
+                observationFailed = true
+                deactivate()
                 status = .unavailable
                 return
             }
+            if !queuedRecovery { session.recoverPending() }
             refreshMousePresence()
+            return
         }
         evaluate()
     }
@@ -73,6 +85,23 @@ final class TrackpadGuardService: ObservableObject {
 
     @discardableResult
     func stop() -> Bool {
+        observationFailed = false
+        teardownObservers()
+        let restored = session.stopAndWait()
+        let recovered = restored || TrackpadGuardRecovery.restorePending()
+        TrackpadGuardInputGate.setActive(false)
+        status = session.failed ? .unavailable : .off
+        return recovered
+    }
+
+    private func deactivate() {
+        teardownObservers()
+        session.stopAsync()
+        TrackpadGuardInputGate.setActive(false)
+        status = (session.failed || observationFailed) ? .unavailable : featureWanted ? .chooseApps : .off
+    }
+
+    private func teardownObservers() {
         heartbeatTimer?.invalidate()
         heartbeatTimer = nil
         deviceRefresh?.cancel()
@@ -89,11 +118,6 @@ final class TrackpadGuardService: ObservableObject {
         lockObservers.forEach(distributed.removeObserver)
         lockObservers.removeAll()
         mousePresent = false
-        let restored = session.stop()
-        let recovered = restored || TrackpadGuardRecovery.restorePending()
-        TrackpadGuardInputGate.setActive(false)
-        status = session.failed ? .unavailable : .off
-        return recovered
     }
 
     private var featureWanted: Bool {
@@ -102,8 +126,7 @@ final class TrackpadGuardService: ObservableObject {
 
     private func evaluate() {
         guard featureWanted, !apps.isEmpty else {
-            stop()
-            status = session.failed ? .unavailable : featureWanted ? .chooseApps : .off
+            deactivate()
             return
         }
         let app = NSWorkspace.shared.frontmostApplication
@@ -116,8 +139,20 @@ final class TrackpadGuardService: ObservableObject {
             enabled: featureWanted, selectedAppInFront: selected, mousePresent: mousePresent,
             sessionActive: consoleActive && !screenLocked, awake: awake)
         session.update(shouldIgnore: wanted)
-        TrackpadGuardInputGate.setActive(session.isIgnoring)
-        if session.isIgnoring {
+        syncRuntimeState()
+    }
+
+    private func syncRuntimeState() {
+        guard !workspaceObservers.isEmpty else {
+            TrackpadGuardInputGate.setActive(false)
+            heartbeatTimer?.invalidate()
+            heartbeatTimer = nil
+            if session.failed || observationFailed { status = .unavailable }
+            return
+        }
+        let ignoring = session.isIgnoring
+        TrackpadGuardInputGate.setActive(ignoring)
+        if ignoring {
             if heartbeatTimer == nil {
                 let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
                     guard let self else { return }
@@ -131,7 +166,7 @@ final class TrackpadGuardService: ObservableObject {
             heartbeatTimer?.invalidate()
             heartbeatTimer = nil
         }
-        status = session.failed ? .unavailable : session.isIgnoring ? .ignoring : .waiting
+        status = session.failed ? .unavailable : ignoring ? .ignoring : .waiting
     }
 
     private func installObservers() {

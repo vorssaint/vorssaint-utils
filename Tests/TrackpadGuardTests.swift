@@ -5,12 +5,36 @@ import Foundation
 
 enum TrackpadGuardTests {
     private final class Lease: TrackpadGuardLeaseHandle {
-        var alive = true
-        var restores = true
-        var stopCount = 0
-        var beats = 0
-        func heartbeat() -> Bool { beats += 1; return alive }
-        func stop() -> Bool { stopCount += 1; return restores }
+        private let lock = NSLock()
+        private var _alive = true
+        private var _restores = true
+        private var _stopCount = 0
+        private var _beats = 0
+        var onStop: (() -> Void)?
+
+        var alive: Bool {
+            get { lock.withLock { _alive } }
+            set { lock.withLock { _alive = newValue } }
+        }
+        var restores: Bool {
+            get { lock.withLock { _restores } }
+            set { lock.withLock { _restores = newValue } }
+        }
+        var stopCount: Int { lock.withLock { _stopCount } }
+        var beats: Int { lock.withLock { _beats } }
+
+        func heartbeat() -> Bool {
+            lock.withLock { _beats += 1; return _alive }
+        }
+
+        func stop() -> Bool {
+            let (callback, result) = lock.withLock { () -> ((() -> Void)?, Bool) in
+                _stopCount += 1
+                return (onStop, _restores)
+            }
+            callback?()
+            return result
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -100,37 +124,206 @@ enum TrackpadGuardTests {
                      savedAtCapture: 1, savedNow: 1) == nil,
                      "input already restored by another runtime change is never disabled again on release")
         let lease = Lease()
+        let countLock = NSLock()
         var acquisitions = 0
-        let session = TrackpadGuardSession { acquisitions += 1; return lease }
+        let notifyQueue = DispatchQueue(label: "test.trackpad-guard.notify")
+        let workQueue = DispatchQueue(label: "test.trackpad-guard.work")
+        let session = TrackpadGuardSession(workQueue: workQueue, notifyQueue: notifyQueue) { _ in
+            countLock.withLock { acquisitions += 1 }
+            return lease
+        }
         session.update(shouldIgnore: false)
-        suite.expect(acquisitions == 0 && !session.isIgnoring, "idle notifications do not acquire a lease")
+        session.waitForIdle()
+        suite.expect(countLock.withLock { acquisitions } == 0 && !session.isIgnoring,
+                     "idle notifications do not acquire a lease")
         session.update(shouldIgnore: true)
         session.update(shouldIgnore: true)
+        session.waitForIdle()
         session.heartbeat()
-        suite.expect(acquisitions == 1 && lease.beats == 1 && session.isIgnoring,
+        session.waitForIdle()
+        suite.expect(countLock.withLock { acquisitions } == 1 && lease.beats == 1 && session.isIgnoring,
                      "repeated app/device events share one active lease and heartbeat")
         session.update(shouldIgnore: false)
         session.update(shouldIgnore: false)
+        session.waitForIdle()
         suite.expect(lease.stopCount == 1 && !session.isIgnoring,
                      "leaving any activation condition restores once and tears down the lease")
         session.update(shouldIgnore: true)
+        session.waitForIdle()
         lease.alive = false
         session.heartbeat()
+        session.waitForIdle()
         session.update(shouldIgnore: true)
-        suite.expect(session.failed && !session.isIgnoring && acquisitions == 2 && lease.stopCount == 2,
+        session.waitForIdle()
+        suite.expect(session.failed && !session.isIgnoring
+                     && countLock.withLock { acquisitions } == 2 && lease.stopCount == 2,
                      "a watchdog failure restores and latches instead of immediately disabling input again")
         session.retry()
         lease.alive = true
         session.update(shouldIgnore: true)
-        suite.expect(!session.failed && session.isIgnoring && acquisitions == 3,
+        session.waitForIdle()
+        suite.expect(!session.failed && session.isIgnoring && countLock.withLock { acquisitions } == 3,
                      "an explicit retry can acquire a fresh lease")
         lease.restores = false
-        suite.expect(!session.stop() && session.failed && !session.isIgnoring,
+        suite.expect(!session.stopAndWait() && session.failed && !session.isIgnoring,
                      "a failed restoration cannot be reported as a successful stop")
-        let refused = TrackpadGuardSession { nil }
+        let refused = TrackpadGuardSession(workQueue: DispatchQueue(label: "test.trackpad-guard.refused"),
+                                           notifyQueue: notifyQueue) { _ in nil }
         refused.update(shouldIgnore: true)
+        refused.waitForIdle()
         suite.expect(refused.failed && !refused.isIgnoring, "an unavailable or occupied backend stays hands off")
-        suite.expect(refused.stop(), "a backend that never acquired input does not block app teardown")
+        suite.expect(refused.stopAndWait(), "a backend that never acquired input does not block app teardown")
+
+        // Stale start discarded before readiness: main-thread caller does not block,
+        // and the late lease is torn down off-main without ever activating.
+        let started = DispatchSemaphore(value: 0)
+        let releaseAcquire = DispatchSemaphore(value: 0)
+        let staleLease = Lease()
+        var sawIgnoringDuringStale = false
+        var sawCancelledDuringStale = false
+        var staleAcquireOnMain = true
+        weak var staleSessionRef: TrackpadGuardSession?
+        let staleSession = TrackpadGuardSession(
+            workQueue: DispatchQueue(label: "test.trackpad-guard.stale"),
+            notifyQueue: notifyQueue,
+            onChange: {
+                if staleSessionRef?.isIgnoring == true { sawIgnoringDuringStale = true }
+            }
+        ) { isCancelled in
+            staleAcquireOnMain = Thread.isMainThread
+            started.signal()
+            _ = releaseAcquire.wait(timeout: .now() + 2)
+            sawCancelledDuringStale = isCancelled()
+            return staleLease
+        }
+        staleSessionRef = staleSession
+        staleSession.update(shouldIgnore: true)
+        suite.expect(started.wait(timeout: .now() + 2) == .success,
+                     "lease startup runs asynchronously on the worker queue")
+        suite.expect(!staleAcquireOnMain && !staleSession.isIgnoring,
+                     "lease handshake stays off the main thread and is not active before readiness")
+        // Frontmost app changes away before readiness.
+        staleSession.update(shouldIgnore: false)
+        releaseAcquire.signal()
+        staleSession.waitForIdle()
+        notifyQueue.sync {}
+        suite.expect(!staleSession.isIgnoring && !staleSession.failed
+                     && staleLease.stopCount == 1 && sawCancelledDuringStale && !sawIgnoringDuringStale,
+                     "a stale start is cancelled and torn down without activating or latching failure")
+
+        // Cancelled start returning nil does not latch failure.
+        let cancelStarted = DispatchSemaphore(value: 0)
+        let cancelRelease = DispatchSemaphore(value: 0)
+        let cancelSession = TrackpadGuardSession(
+            workQueue: DispatchQueue(label: "test.trackpad-guard.cancel"),
+            notifyQueue: notifyQueue
+        ) { isCancelled in
+            cancelStarted.signal()
+            _ = cancelRelease.wait(timeout: .now() + 2)
+            return isCancelled() ? nil : Lease()
+        }
+        cancelSession.update(shouldIgnore: true)
+        _ = cancelStarted.wait(timeout: .now() + 2)
+        cancelSession.update(shouldIgnore: false)
+        cancelRelease.signal()
+        cancelSession.waitForIdle()
+        suite.expect(!cancelSession.failed && !cancelSession.isIgnoring,
+                     "aborting a stale handshake before readiness does not latch failure")
+
+        // Rapid true -> false -> true while the first start is still in flight
+        // discards the first lease and activates the fresh one.
+        let firstStarted = DispatchSemaphore(value: 0)
+        let firstRelease = DispatchSemaphore(value: 0)
+        let firstLease = Lease()
+        let secondLease = Lease()
+        var rapidCalls = 0
+        let rapidSession = TrackpadGuardSession(
+            workQueue: DispatchQueue(label: "test.trackpad-guard.rapid"),
+            notifyQueue: notifyQueue
+        ) { _ in
+            rapidCalls += 1
+            if rapidCalls == 1 {
+                firstStarted.signal()
+                _ = firstRelease.wait(timeout: .now() + 2)
+                return firstLease
+            }
+            return secondLease
+        }
+        rapidSession.update(shouldIgnore: true)
+        _ = firstStarted.wait(timeout: .now() + 2)
+        rapidSession.update(shouldIgnore: false)
+        rapidSession.update(shouldIgnore: true)
+        firstRelease.signal()
+        rapidSession.waitForIdle()
+        suite.expect(rapidSession.isIgnoring && !rapidSession.failed
+                     && firstLease.stopCount == 1 && secondLease.stopCount == 0,
+                     "leaving and re-entering before readiness discards the stale lease and activates a fresh one")
+        suite.expect(rapidSession.stopAndWait() && secondLease.stopCount == 1 && !rapidSession.isIgnoring,
+                     "synchronous teardown stops the active lease before returning")
+
+        // Asynchronous teardown does not block the caller while stop() is slow.
+        let stopEntered = DispatchSemaphore(value: 0)
+        let stopRelease = DispatchSemaphore(value: 0)
+        var stopOnMain = true
+        let slowStopLease = Lease()
+        slowStopLease.onStop = {
+            stopOnMain = Thread.isMainThread
+            stopEntered.signal()
+            _ = stopRelease.wait(timeout: .now() + 2)
+        }
+        let slowStopSession = TrackpadGuardSession(
+            workQueue: DispatchQueue(label: "test.trackpad-guard.slow-stop"),
+            notifyQueue: notifyQueue
+        ) { _ in slowStopLease }
+        slowStopSession.update(shouldIgnore: true)
+        slowStopSession.waitForIdle()
+        slowStopSession.update(shouldIgnore: false)
+        suite.expect(!slowStopSession.isIgnoring && stopEntered.wait(timeout: .now() + 2) == .success,
+                     "normal teardown returns immediately and stops the lease on the worker queue")
+        suite.expect(!stopOnMain, "normal lease teardown runs off the main thread")
+        stopRelease.signal()
+        slowStopSession.waitForIdle()
+
+        // Failed teardown of a discarded stale lease latches failure and blocks a queued fresh start.
+        let failedStaleStarted = DispatchSemaphore(value: 0)
+        let failedStaleRelease = DispatchSemaphore(value: 0)
+        let badStaleLease = Lease()
+        badStaleLease.restores = false
+        var failedStaleCalls = 0
+        let failedStaleSession = TrackpadGuardSession(
+            workQueue: DispatchQueue(label: "test.trackpad-guard.failed-stale"),
+            notifyQueue: notifyQueue
+        ) { _ in
+            failedStaleCalls += 1
+            if failedStaleCalls == 1 {
+                failedStaleStarted.signal()
+                _ = failedStaleRelease.wait(timeout: .now() + 2)
+                return badStaleLease
+            }
+            return Lease()
+        }
+        failedStaleSession.update(shouldIgnore: true)
+        _ = failedStaleStarted.wait(timeout: .now() + 2)
+        failedStaleSession.update(shouldIgnore: false)
+        failedStaleSession.update(shouldIgnore: true)
+        failedStaleRelease.signal()
+        failedStaleSession.waitForIdle()
+        suite.expect(failedStaleSession.failed && !failedStaleSession.isIgnoring
+                     && failedStaleCalls == 1 && badStaleLease.stopCount == 1
+                     && !failedStaleSession.stopAndWait(),
+                     "a failed stale-lease teardown latches failure and blocks a queued fresh start")
+
+        // Failed recovery on the worker queue latches unavailable state even if followed by an idle stopAsync.
+        let unrecovered = TrackpadGuardSession(
+            workQueue: DispatchQueue(label: "test.trackpad-guard.recover"),
+            notifyQueue: notifyQueue,
+            recover: { false }
+        ) { _ in Lease() }
+        unrecovered.recoverPending()
+        unrecovered.update(shouldIgnore: false)
+        unrecovered.waitForIdle()
+        suite.expect(unrecovered.failed && !unrecovered.isIgnoring,
+                     "a failed background recovery check survives an idle stop and latches unavailable state")
 
         suite.expect(AppFeature.trackpadGuard.group == .mouseKeyboard
                      && !AppFeature.trackpadGuard.installedByDefault
