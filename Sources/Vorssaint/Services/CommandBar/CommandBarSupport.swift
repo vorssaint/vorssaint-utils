@@ -114,6 +114,42 @@ struct CommandBarDeferredRowShortcut {
     }
 }
 
+/// The app scan whose answer counts. Each scan reads the added folders as
+/// they were when it started, so a change to them starts a new one at once
+/// and the older answer is dropped when it lands: it must not be shown, nor
+/// run an app shortcut that waits for the list. Not waiting for it also means
+/// a slow folder that was just removed holds nothing up.
+struct CommandBarAppScan {
+    enum Outcome: Equatable {
+        /// The latest scan, of the folders still saved: its list is the one.
+        case current
+        /// A newer scan is running and answers instead.
+        case superseded
+        /// The latest scan, but the saved folders changed without a new scan
+        /// being asked for; one should start now.
+        case foldersChanged
+    }
+
+    private var running: (id: Int, folders: String)?
+    private var lastID = 0
+
+    /// The id of a scan of `folders` to start now, or nil when one of the
+    /// same folders is already running and will answer.
+    mutating func start(folders: String) -> Int? {
+        if let running, running.folders == folders { return nil }
+        lastID += 1
+        running = (lastID, folders)
+        return lastID
+    }
+
+    /// What to do with the answer of scan `id` now that it has landed.
+    mutating func finish(_ id: Int, currentFolders: String) -> Outcome {
+        guard let running, running.id == id else { return .superseded }
+        self.running = nil
+        return running.folders == currentFolders ? .current : .foldersChanged
+    }
+}
+
 private extension CommandBarPresentationLifecycle.Surface {
     var isLoadingHome: Bool {
         if case .loadingHome = self { return true }

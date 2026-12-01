@@ -68,6 +68,21 @@ enum CommandBarRowShortcuts {
         bundleID.map { "app.bundle.\($0)" } ?? "app.\(path)"
     }
 
+    /// An app found in a folder added for the bar, such as one on an
+    /// external disk, is keyed by where it lives. A backup copy then never
+    /// takes the installed copy's shortcut, alias or pin, two copies on two
+    /// disks stay two rows, and no row changes key when another copy of the
+    /// app comes or goes.
+    static func appKey(for app: InstalledApps.InstalledApp) -> String {
+        appKey(bundleID: app.addedFolder == nil ? app.bundleID : nil, path: app.id)
+    }
+
+    /// The same rule for the app's uninstall row.
+    static func uninstallKey(for app: InstalledApps.InstalledApp) -> String {
+        let bundleID = app.addedFolder == nil ? app.bundleID : nil
+        return bundleID.map { "uninstall.bundle.\($0)" } ?? "uninstall.\(app.id)"
+    }
+
     /// The name a row's hotkey is claimed under, and so the name its take-over
     /// choice is kept under. Row combinations live inside one dictionary, so a
     /// claim is named by the row it belongs to.

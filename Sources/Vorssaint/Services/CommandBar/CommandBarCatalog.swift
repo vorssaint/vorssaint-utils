@@ -1059,8 +1059,9 @@ enum CommandBarCatalog {
             return CommandBarEntry(
                 id: "app.\(app.id)",
                 // Two copies of one app need two rows, so the row is keyed by
-                // where it lives; what the person named stays with the app.
-                stableKey: CommandBarRowShortcuts.appKey(bundleID: app.bundleID, path: app.id),
+                // where it lives; what the person named stays with the app,
+                // unless only an added folder holds that copy (`appKey(for:)`).
+                stableKey: CommandBarRowShortcuts.appKey(for: app),
                 title: app.name,
                 subtitle: bar.kindApp,
                 keywords: keywords,
@@ -1184,7 +1185,7 @@ enum CommandBarCatalog {
         }.map { app in
             CommandBarEntry(
                 id: "uninstall.\(app.id)",
-                stableKey: app.bundleID.map { "uninstall.bundle.\($0)" } ?? "uninstall.\(app.id)",
+                stableKey: CommandBarRowShortcuts.uninstallKey(for: app),
                 title: app.name,
                 subtitle: bar.kindApp,
                 keywords: app.alternateNames.joined(separator: " "),
