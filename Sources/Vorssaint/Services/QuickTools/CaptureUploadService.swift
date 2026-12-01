@@ -22,6 +22,10 @@ final class CaptureUploadService {
         let kind: CaptureUploadSupport.Kind
         let host: String
         let link: URL?
+        /// Whether the server says it has the file now. 202 Accepted only
+        /// promises to process it later, which can still fail, so the capture
+        /// does not count as saved and closing it still asks first.
+        let stored: Bool
     }
 
     private let configuration: URLSessionConfiguration
@@ -142,7 +146,8 @@ final class CaptureUploadService {
         guard (200...299).contains(response.statusCode) else {
             throw Failure.rejected(response.statusCode)
         }
-        return Outcome(kind: kind, host: host, link: CaptureUploadSupport.link(in: data))
+        return Outcome(kind: kind, host: host, link: CaptureUploadSupport.link(in: data),
+                       stored: response.statusCode != 202)
     }
 }
 

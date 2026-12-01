@@ -1768,7 +1768,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             do {
                 let outcome = try await CaptureUploadService.shared.upload(pngData: data,
                                                                            to: destination)
-                self?.model.markExported(snapshot)
+                // A 202 only promises to keep it, so closing still asks first.
+                if outcome.stored { self?.model.markExported(snapshot) }
                 CaptureUploadService.shared.announce(outcome)
             } catch is CancellationError {
             } catch let failure as CaptureUploadService.Failure {

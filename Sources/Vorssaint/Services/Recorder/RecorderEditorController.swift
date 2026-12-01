@@ -1547,9 +1547,10 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     private let model: RecorderEditorModel
     private var window: NSWindow?
     private var keyMonitor: Any?
-    /// True once at least one file has been written from this recording. A
-    /// recording that produced something can be closed without a question; one
-    /// that produced nothing asks first, because closing throws it away.
+    /// True once at least one file has been written from this recording, or a
+    /// server has said it keeps one. A recording that produced something can
+    /// be closed without a question; one that produced nothing asks first,
+    /// because closing throws it away.
     private var exported = false
     private var confirmedClose = false
 
@@ -1726,9 +1727,11 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
             guard let self else { return }
             switch outcome {
             case let .uploaded(result):
-                // Unlike a temporary link, the server keeps the video, so it
-                // counts as saved the way a written file does.
-                self.exported = true
+                // Unlike a temporary link, the server keeps the recording, so
+                // it counts as saved the way a written file does. A 202 only
+                // promises to process it later, which can still fail, so
+                // closing keeps asking until a copy is known to be kept.
+                if result.stored { self.exported = true }
                 CaptureUploadService.shared.announce(result)
             case let .failed(failure):
                 CaptureUploadService.shared.announce(failure: failure)
