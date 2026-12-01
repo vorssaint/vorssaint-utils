@@ -3007,52 +3007,96 @@ final class CommandBarService: ObservableObject {
         loadAppsIfNeeded(for: presentationID)
     }
 
+    /// Settings changed the added folders. An app that only a removed folder
+    /// listed goes at once, unless a remaining folder's walk still reaches
+    /// it, so its shortcut stops opening it before the new scan lands; that
+    /// scan replaces any still running.
+    func appFoldersChanged() {
+        guard AppFeature.commandBar.isAvailable else { return }
+        let folders = Self.addedApplicationFolders().map(\.standardizedFileURL.path)
+        let kept = cachedApps.filter { app in
+            app.addedFolder == nil || folders.contains { InstalledApps.addedFolderWalk(from: $0, reaches: app.id) }
+        }
+        if kept.count != cachedApps.count {
+            cachedApps = kept
+            uninstallableAppIDs.formIntersection(kept.map(\.id))
+            rebuildRunningEntries()
+        }
+        refreshApplications()
+    }
+
+    /// The folders the person added for apps, as the walk reads them.
+    static func addedApplicationFolders() -> [URL] {
+        addedApplicationFolders(UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? "")
+    }
+
+    static func addedApplicationFolders(_ raw: String) -> [URL] {
+        CommandBarFileSearchSupport.decodeList(raw)
+            .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+    }
+
     private func loadAppsIfNeeded(for id: UUID) {
         let foldersRaw = UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? ""
-        guard AppFeature.commandBar.isAvailable, appScan.start(folders: foldersRaw) else { return }
+        guard AppFeature.commandBar.isAvailable, let scan = appScan.start(folders: foldersRaw) else { return }
         appsLoading = true
         let listsUninstallable = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerCommandBarEnabled)
-        let appFolders = CommandBarFileSearchSupport.decodeList(foldersRaw)
-            .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
-                includeSystemApplications: true,
-                includeBundledApplications: true,
-                spotlightPaths: Self.spotlightApplicationPaths(),
-                addedFolders: appFolders))
-            // The uninstall browse offers only what the uninstaller will
-            // take, and its check reads the disk for every app.
-            let uninstallable = listsUninstallable
-                ? UninstallerSupport.acceptedApplicationIDs(apps) : []
+            let (apps, uninstallable) = Self.scanApplications(folders: foldersRaw,
+                                                              listsUninstallable: listsUninstallable)
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.appsLoading = false
-                // Folders added or removed while this scan ran: its list is
-                // already behind, so another starts once this one is in.
-                let rescans = self.appScan.finish(currentFolders:
-                    UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? "")
-                defer { if rescans { self.loadAppsIfNeeded(for: self.presentationID) } }
-                guard AppFeature.commandBar.isAvailable else { return }
-                // Each open rescans the disk, and the answer is nearly always
-                // the list the bar is already showing. Rebuilding and ranking
-                // it again lands half a second in, mid-typing, for nothing.
-                let unchanged = apps == self.cachedApps
-                    && uninstallable == self.uninstallableAppIDs
-                self.cachedApps = apps
-                self.uninstallableAppIDs = uninstallable
-                if !unchanged { self.rebuildRunningEntries() }
-                if let key = self.pendingAppShortcut.take(in: self.rowShortcuts,
-                                                          isAvailable: AppFeature.commandBar.isAvailable) {
-                    self.runRow(withStableKey: key, refreshAppsIfMissing: false)
-                }
-                guard !unchanged,
-                      self.presentationLifecycle.acceptsSharedCacheCompletion(
-                    startedBy: id, currentID: self.presentationID,
-                    isVisible: self.isVisible) else { return }
-                self.refreshResults()
+                self?.finishAppScan(scan, apps: apps, uninstallable: uninstallable, startedBy: id)
             }
         }
+    }
+
+    private static func scanApplications(folders: String, listsUninstallable: Bool)
+        -> ([InstalledApps.InstalledApp], Set<String>) {
+        let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
+            includeSystemApplications: true,
+            includeBundledApplications: true,
+            spotlightPaths: spotlightApplicationPaths(),
+            addedFolders: addedApplicationFolders(folders)))
+        // The uninstall browse offers only what the uninstaller will
+        // take, and its check reads the disk for every app.
+        return (apps, listsUninstallable ? UninstallerSupport.acceptedApplicationIDs(apps) : [])
+    }
+
+    private func finishAppScan(_ scan: Int, apps: [InstalledApps.InstalledApp],
+                               uninstallable: Set<String>, startedBy id: UUID) {
+        switch appScan.finish(scan, currentFolders:
+            UserDefaults.standard.string(forKey: DefaultsKey.commandBarAppFolders) ?? "") {
+        case .superseded:
+            // A newer scan of the folders now saved is running. This list is
+            // behind it: showing it, or running a waiting app shortcut on it,
+            // could drop an app just added or open one just taken off.
+            return
+        case .foldersChanged:
+            appsLoading = false
+            loadAppsIfNeeded(for: presentationID)
+            return
+        case .current:
+            break
+        }
+        appsLoading = false
+        guard AppFeature.commandBar.isAvailable else { return }
+        // Each open rescans the disk, and the answer is nearly always
+        // the list the bar is already showing. Rebuilding and ranking
+        // it again lands half a second in, mid-typing, for nothing.
+        let unchanged = apps == cachedApps
+            && uninstallable == uninstallableAppIDs
+        cachedApps = apps
+        uninstallableAppIDs = uninstallable
+        if !unchanged { rebuildRunningEntries() }
+        if let key = pendingAppShortcut.take(in: rowShortcuts,
+                                             isAvailable: AppFeature.commandBar.isAvailable) {
+            runRow(withStableKey: key, refreshAppsIfMissing: false)
+        }
+        guard !unchanged,
+              presentationLifecycle.acceptsSharedCacheCompletion(
+            startedBy: id, currentID: presentationID,
+            isVisible: isVisible) else { return }
+        refreshResults()
     }
 
     /// The Mac's own Settings panes, read off the main thread the first time

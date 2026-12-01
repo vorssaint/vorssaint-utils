@@ -527,7 +527,7 @@ struct CommandBarSettings: View {
 
     private func writeAppFolders(_ folders: [String]) {
         appFoldersRaw = CommandBarFileSearchSupport.encodeList(folders)
-        CommandBarService.shared.refreshApplications()
+        CommandBarService.shared.appFoldersChanged()
     }
 
     // MARK: - The folders a file search looks in

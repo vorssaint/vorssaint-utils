@@ -668,9 +668,51 @@ enum AppManagementFeatureTests {
             try? FileManager.default.createDirectory(at: addedRoot.appendingPathComponent(path, isDirectory: true),
                                                      withIntermediateDirectories: true)
         }
-        suite.expect(InstalledApps.installedApplications(roots: [], addedFolders: [addedRoot]).map(\.name)
-                == ["Direct", "Nested"],
+        let addedApps = InstalledApps.installedApplications(roots: [], addedFolders: [addedRoot])
+        suite.expect(addedApps.map(\.name) == ["Direct", "Nested"],
                "an added folder lists its apps and those one folder down, but not a deep build product")
+        let addedTags: [String?] = addedApps.map(\.addedFolder)
+        let rootTags: [String?] = InstalledApps.installedApplications(roots: [addedRoot]).map(\.addedFolder)
+        suite.expect(addedTags == [addedRoot.path, addedRoot.path] && rootTags.compactMap { $0 }.isEmpty,
+               "an app knows the added folder it came from, so taking the folder off can drop it")
+        suite.expect(InstalledApps.installedApplications(roots: [addedRoot], addedFolders: [addedRoot])
+                .allSatisfy { $0.addedFolder == nil },
+               "an app an application folder already lists stays listed, and keyed, as before its folder was added")
+        suite.expect(InstalledApps.installedApplications(roots: [], addedFolders: [addedRoot],
+                                                         homeDirectory: selectionFixture.path)
+                .allSatisfy { $0.addedFolder == nil },
+               "an app the Spotlight home pass covers keeps its key whether or not Spotlight answered")
+        let home = "/Users/someone"
+        let shallow: [String] = [home + "/Apps/Tool.app", home + "/a/b/c/Tool.app", "/Volumes/Disk/Apps/Tool.app"]
+        let covered: [Bool] = shallow.map { InstalledApps.spotlightPassCovers($0, homeDirectory: home) }
+        suite.expect(covered == [true, false, false],
+               "the Spotlight home pass covers shallow home paths only")
+        // A tool an app ships, as Xcode ships Instruments, goes with that app.
+        let hostRoot = selectionFixture.appendingPathComponent("AddedHost", isDirectory: true)
+        try? FileManager.default.createDirectory(
+            at: hostRoot.appendingPathComponent("Host.app/Contents/Applications/Tool.app", isDirectory: true),
+            withIntermediateDirectories: true)
+        let shipped = InstalledApps.installedApplications(includeBundledApplications: true, roots: [],
+                                                          addedFolders: [hostRoot], homeDirectory: selectionFixture.path)
+        let shippedAway = InstalledApps.installedApplications(includeBundledApplications: true, roots: [],
+                                                              addedFolders: [hostRoot])
+        let shippedNames: [String] = shipped.map(\.name).sorted()
+        let shippedTags: [String?] = shipped.map(\.addedFolder)
+        let shippedAwayTags: [String?] = shippedAway.map(\.addedFolder)
+        suite.expect(shippedNames == ["Host", "Tool"] && shippedTags == [nil, nil]
+                && shippedAwayTags == [hostRoot.path, hostRoot.path],
+               "a tool an app ships is tagged as its app is, so neither changes key between scans")
+        // Taking a folder off keeps only what a remaining folder's walk reaches.
+        func reached(_ app: InstalledApps.InstalledApp) -> Bool {
+            guard let tag = app.addedFolder else { return false }
+            return InstalledApps.addedFolderWalk(from: URL(fileURLWithPath: tag).standardizedFileURL.path, reaches: app.id)
+        }
+        let deepProduct = addedRoot.appendingPathComponent("Projects/build/Release/Deep.app").standardizedFileURL.path
+        suite.expect((addedApps + shippedAway).allSatisfy(reached)
+                && !InstalledApps.addedFolderWalk(from: addedRoot.standardizedFileURL.path, reaches: deepProduct),
+               "removing a folder drops exactly the apps its walk can no longer reach")
+        suite.expect(InstalledApps.addedFolderWalk(from: "/", reaches: "/Volumes/Tool.app"),
+               "an added folder at the root of the disk still reaches its apps")
         suite.expect(InstalledApps.installedApplications(
                 roots: [], addedFolders: [selectionFixture.appendingPathComponent("Unplugged", isDirectory: true)]).isEmpty,
                "an added folder on a disk that is not connected lists nothing")

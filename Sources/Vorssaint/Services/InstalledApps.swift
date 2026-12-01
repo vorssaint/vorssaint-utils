@@ -21,6 +21,9 @@ enum InstalledApps {
         /// process rather than a bundle on disk, so the picker stores exactly
         /// what the taps will compare against.
         var explicitIdentity: String? = nil
+        /// The folder the person added for the Command Bar that this app was
+        /// found in, or nil when an application folder or Spotlight found it.
+        var addedFolder: String? = nil
 
         var identity: String? {
             explicitIdentity ?? bundleID
@@ -133,20 +136,33 @@ enum InstalledApps {
     /// added as one folder would otherwise be read in full on every walk.
     static let addedFolderDepth = 2
 
+    /// Whether the walk of an added folder reaches the app at `path`: under
+    /// it and no deeper than `addedFolderDepth`, counted to the first bundle
+    /// so a tool an app ships goes with its app.
+    static func addedFolderWalk(from folder: String, reaches path: String) -> Bool {
+        let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+        guard path.hasPrefix(prefix) else { return false }
+        let below = path.dropFirst(prefix.count).split(separator: "/")
+        guard let bundle = below.firstIndex(where: { $0.hasSuffix(".app") }) else { return false }
+        return bundle < addedFolderDepth
+    }
+
     /// `includeBundledApplications` adds the tools apps ship for people, for
     /// a search that should find them. Pickers that act on whole apps, such as
     /// the uninstaller's, leave them out. `roots` replaces the application
     /// folders, so a test can walk a fixture instead of this Mac.
-    /// `addedFolders` are walked as well, to `addedFolderDepth`.
+    /// `addedFolders` are walked as well, to `addedFolderDepth`, after
+    /// everything else.
     static func installedApplications(includeSystemApplications: Bool = false,
                                       includeBundledApplications: Bool = false,
                                       spotlightPaths: [String] = [],
                                       roots folders: [URL]? = nil,
-                                      addedFolders: [URL] = []) -> [InstalledApp] {
+                                      addedFolders: [URL] = [],
+                                      homeDirectory: String = NSHomeDirectory()) -> [InstalledApp] {
         let fm = FileManager.default
         var roots = folders ?? [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true),
+            URL(fileURLWithPath: homeDirectory).appendingPathComponent("Applications", isDirectory: true),
         ]
         if includeSystemApplications, folders == nil {
             roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
@@ -155,8 +171,8 @@ enum InstalledApps {
         var seen = Set<String>()
         var apps: [InstalledApp] = []
 
-        let walks = roots.map { ($0, Int?.none) } + addedFolders.map { ($0, Optional(addedFolderDepth)) }
-        for (root, depth) in walks where fm.fileExists(atPath: root.path) {
+        func walk(_ root: URL, depth: Int?, addedFolder: String?) {
+            guard fm.fileExists(atPath: root.path) else { return }
             // Hidden entries are deliberately NOT skipped: the browser that
             // ships with macOS lives on the system volume and is exposed in
             // /Applications as a hidden symlink, so skipping them left it out
@@ -164,7 +180,7 @@ enum InstalledApps {
             guard let enumerator = fm.enumerator(at: root,
                                                 includingPropertiesForKeys: keys,
                                                 options: [.skipsPackageDescendants]) else {
-                continue
+                return
             }
             for case let found as URL in enumerator {
                 guard found.pathExtension == "app" else {
@@ -172,6 +188,9 @@ enum InstalledApps {
                     continue
                 }
                 let shipped = includeBundledApplications ? bundledApplications(in: found, fileManager: fm) : []
+                // A tool an app ships goes with that app, as in the Spotlight pass.
+                var tag = addedFolder
+                if tag != nil, spotlightPassCovers(found.path, homeDirectory: homeDirectory) { tag = nil }
                 for url in [found] + shipped {
                     // A link's target decides whether the app is the system's:
                     // the path inside the application folder says nothing.
@@ -179,10 +198,16 @@ enum InstalledApps {
                     let isSystemApp = isSystemApplication(at: url)
                     guard includeSystemApplications || !isSystemApp else { continue }
                     guard seen.insert(resolved.standardizedFileURL.path).inserted else { continue }
-                    apps.append(app(at: url, fileManager: fm))
+                    var listed = app(at: url, fileManager: fm)
+                    // Decided by where the app lives, never by whether
+                    // Spotlight answered this time, so its row keeps one key.
+                    listed.addedFolder = tag
+                    apps.append(listed)
                 }
             }
         }
+
+        for root in roots { walk(root, depth: nil, addedFolder: nil) }
 
         if includeSystemApplications {
             for bundleID in systemBundleIDsOutsideFolders {
@@ -196,7 +221,7 @@ enum InstalledApps {
 
         for path in applicationScanPaths(folderPaths: [],
                                          spotlightPaths: spotlightPaths,
-                                         homeDirectory: NSHomeDirectory()) {
+                                         homeDirectory: homeDirectory) {
             let url = URL(fileURLWithPath: path)
             guard fm.fileExists(atPath: path),
                   seen.insert(url.standardizedFileURL.path).inserted else { continue }
@@ -210,9 +235,19 @@ enum InstalledApps {
             }
         }
 
+        // Last, so an app something else already lists keeps being listed,
+        // and keyed, as before the folder was added.
+        for folder in addedFolders { walk(folder, depth: addedFolderDepth, addedFolder: folder.path) }
+
         return apps.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
+    }
+
+    /// Whether the shallow Spotlight pass over the home folder would list an
+    /// app at `path`. Such an app is not one only an added folder holds.
+    static func spotlightPassCovers(_ path: String, homeDirectory: String) -> Bool {
+        !applicationScanPaths(folderPaths: [], spotlightPaths: [path], homeDirectory: homeDirectory).isEmpty
     }
 
     /// Merges the normal Applications folders with shallow Spotlight results

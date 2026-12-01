@@ -828,6 +828,14 @@ def main():
           + declaration("Sources/Vorssaint/Services/KillProcess/KillProcessService.swift",
                         "    var sortedEntries:")
           + "}\n")
+    write("CommandBarAppScan.swift", "import Foundation\n"
+          + "extension CommandBarAppScanContract {\nfinal class Service: Fixture {\n"
+          + declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
+                        "    func appFoldersChanged(")
+          + "".join(declaration("Sources/Vorssaint/Services/CommandBar/CommandBarService.swift", prefix)
+                    .replace("private func", "func", 1) for prefix in [
+                        "    private func loadAppsIfNeeded(", "    private func finishAppScan("])
+          + "}\n}\n")
     write("CommandBarTermination.swift", "import AppKit\nimport Foundation\n"
           + "extension CommandBarTerminationContract {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/App/AppDelegate.swift", "    func applicationShouldTerminate(")

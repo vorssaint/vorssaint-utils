@@ -173,6 +173,7 @@ enum CommandBarFeatureTests {
         CommandBarTerminationContract.run(suite)
         CommandBarAppSortContract.run(suite)
         CommandBarKillProcessOrderContract.run(suite)
+        CommandBarAppScanContract.run(suite)
         CommandBarDropletContract.run(suite)
         let isCodeLine: (String) -> Bool = {
             !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
@@ -2096,18 +2097,54 @@ enum CommandBarFeatureTests {
         // A slow external folder can still be scanning when the list of
         // added folders changes; that scan's answer is then already stale.
         var appScan = CommandBarAppScan()
-        suite.expect(appScan.start(folders: "~/Apps") && !appScan.start(folders: "~/Apps\n/Volumes/Disk/Apps"),
-               "one app scan runs at a time")
-        suite.expect(appScan.finish(currentFolders: "~/Apps\n/Volumes/Disk/Apps")
-                && appScan.start(folders: "~/Apps\n/Volumes/Disk/Apps"),
-               "folders changed during a scan ask for another, which may start at once")
-        suite.expect(!appScan.finish(currentFolders: "~/Apps\n/Volumes/Disk/Apps"),
-               "a scan of the current folders asks for nothing more")
-        suite.expect(appScan.start(folders: "") && appScan.finish(currentFolders: "~/Apps"),
-               "adding the first folder during a scan also asks for another")
+        let savedFolders = "~/Apps\n/Volumes/Disk/Apps"
+        let first: Int? = appScan.start(folders: "~/Apps")
+        let repeated: Int? = appScan.start(folders: "~/Apps")
+        suite.expect(first != nil && repeated == nil,
+               "an opening during a scan of the same folders waits for that scan")
+        let second: Int? = appScan.start(folders: savedFolders)
+        suite.expect(second != nil && second != first,
+               "a change to the folders starts a new scan at once, without waiting for the old one")
+        let older: CommandBarAppScan.Outcome = appScan.finish(first ?? 0, currentFolders: savedFolders)
+        suite.expect(older == .superseded,
+               "the older scan's answer is dropped when it lands after the newer one started")
+        let shown: CommandBarAppScan.Outcome = appScan.finish(second ?? 0, currentFolders: savedFolders)
+        let shownAgain: CommandBarAppScan.Outcome = appScan.finish(second ?? 0, currentFolders: savedFolders)
+        suite.expect(shown == .current && shownAgain == .superseded,
+               "the scan of the saved folders is the one shown, once")
+        let unasked: Int? = appScan.start(folders: "")
+        let unaskedOutcome: CommandBarAppScan.Outcome = appScan.finish(unasked ?? 0, currentFolders: "~/Apps")
+        suite.expect(unaskedOutcome == .foldersChanged,
+               "folders saved without a new scan being asked for send the latest scan round again")
         var idleScan = CommandBarAppScan()
-        suite.expect(!idleScan.finish(currentFolders: "~/Apps"),
-               "with no scan running there is nothing to repeat")
+        let idleOutcome: CommandBarAppScan.Outcome = idleScan.finish(1, currentFolders: "~/Apps")
+        suite.expect(idleOutcome == .superseded,
+               "an answer nobody is waiting for is dropped")
+        // The same app installed and kept as a backup in an added folder.
+        func app(_ path: String, _ bundleID: String?, added: String? = nil) -> InstalledApps.InstalledApp {
+            var app = InstalledApps.InstalledApp(id: path, name: "Tool", bundleID: bundleID,
+                                                 url: URL(fileURLWithPath: path), isSystem: false)
+            app.addedFolder = added
+            return app
+        }
+        let installed = app("/Applications/Tool.app", "com.example.Tool")
+        let backup = app("/Volumes/Disk/Apps/Tool.app", "com.example.Tool", added: "/Volumes/Disk/Apps")
+        let secondBackup = app("/Volumes/Other/Apps/Tool.app", "com.example.Tool", added: "/Volumes/Other/Apps")
+        let unsigned = app("/Volumes/Disk/Apps/Plain.app", nil, added: "/Volumes/Disk/Apps")
+        let appKeys: [String] = [installed, backup, secondBackup, unsigned].map(CommandBarRowShortcuts.appKey(for:))
+        suite.expect(appKeys == ["app.bundle.com.example.Tool", "app./Volumes/Disk/Apps/Tool.app",
+                                 "app./Volumes/Other/Apps/Tool.app", "app./Volumes/Disk/Apps/Plain.app"],
+               "an app from an added folder is keyed by where it lives, so a backup never takes the installed copy's shortcut")
+        let uninstallKeys: [String] = [installed, backup].map(CommandBarRowShortcuts.uninstallKey(for:))
+        suite.expect(uninstallKeys == ["uninstall.bundle.com.example.Tool", "uninstall./Volumes/Disk/Apps/Tool.app"],
+               "its uninstall row follows the same rule")
+        let freedByBackup: Set<String> = CommandBarRowShortcuts.applicationStableKeys(bundleIDs: [], paths: [backup.id])
+        let freedByInstalled: Set<String> = CommandBarRowShortcuts.applicationStableKeys(
+            bundleIDs: ["com.example.Tool"], paths: [])
+        let backupRows: Set<String> = [appKeys[1], uninstallKeys[1]]
+        let installedRows: Set<String> = [appKeys[0], uninstallKeys[0]]
+        suite.expect(freedByBackup == backupRows && freedByInstalled == installedRows,
+               "uninstalling either copy frees exactly its own rows' shortcuts, aliases and pins")
         var deferredShortcut = CommandBarDeferredRowShortcut()
         deferredShortcut.schedule("action.trash", for: firstBarPresentation)
         suite.expect(deferredShortcut.key(for: secondBarPresentation) == nil
@@ -2411,9 +2448,13 @@ enum CommandBarFeatureTests {
                 == "app.bundle.com.apple.mail",
                "an app with a bundle ID is listed by it, not by where it lives")
         suite.expect(commandBarCatalogLines.contains {
-                    $0.contains("stableKey: CommandBarRowShortcuts.appKey(bundleID: app.bundleID, path: app.id)")
+                    $0.contains("stableKey: CommandBarRowShortcuts.appKey(for: app)")
                 },
                "an app row is keyed by the same seam the uninstaller frees it under")
+        suite.expect(commandBarCatalogLines.contains {
+                    $0.contains("stableKey: CommandBarRowShortcuts.uninstallKey(for: app)")
+                },
+               "an uninstall row is keyed through the same rule as its app row")
 
         // ⌃⌘D is Look Up (symbolic hotkey 70), which System Settings does not
         // list: an app row must offer to take it over, as a window layout row
@@ -3558,6 +3599,174 @@ enum CommandBarKillProcessOrderContract {
             suite.expect(service.killProcessEntries == expected,
                          "the Command Bar lists processes in the Kill Process page's \(sort) order, found \(service.killProcessEntries)")
         }
+    }
+}
+
+/// The app list read from folders the person added, while those folders
+/// change under a slow scan: only the scan of the folders now saved may show
+/// its list or run the app shortcut that waits for it.
+enum CommandBarAppScanContract {
+    enum Preferences {
+        static var standard: Preferences.Type { Self.self }
+        static var folders = ""
+        static func string(forKey key: String) -> String? { key == DefaultsKey.commandBarAppFolders ? folders : nil }
+        static func bool(forKey: String) -> Bool { false }
+    }
+    enum Feature {
+        case commandBar, uninstaller
+        static var enabled = true
+        var isAvailable: Bool { Feature.enabled }
+    }
+    enum Background {
+        static func async(execute work: @escaping () -> Void) { work() }
+    }
+    /// Scans finish in whatever order a test lands them.
+    enum Queue {
+        static var main: Queue.Type { Self.self }
+        static var landings: [() -> Void] = []
+        static func global(qos: DispatchQoS.QoSClass) -> Background.Type { Background.self }
+        static func async(execute work: @escaping () -> Void) { landings.append(work) }
+    }
+    struct Lifecycle {
+        func acceptsSharedCacheCompletion(startedBy _: UUID, currentID: UUID, isVisible: Bool) -> Bool { true }
+    }
+    static let mail = InstalledApps.InstalledApp(id: "/Applications/Mail.app", name: "Mail", bundleID: "com.apple.mail",
+                                                 url: URL(fileURLWithPath: "/Applications/Mail.app"), isSystem: false)
+    /// Where Tool lives decides its key, as for any app only an added folder holds.
+    static let toolKey = "app./Volumes/Disk/Apps/Tool.app"
+    class Fixture {
+        typealias UserDefaults = Preferences
+        typealias AppFeature = Feature
+        typealias DispatchQueue = Queue
+        var appScan = CommandBarAppScan()
+        var appsLoading = false
+        var cachedApps: [InstalledApps.InstalledApp] = []
+        var uninstallableAppIDs = Set<String>()
+        var pendingAppShortcut = CommandBarRowShortcuts.PendingAppLaunch()
+        var rowShortcuts = [CommandBarAppScanContract.toolKey: GlobalShortcut(keyCode: 17, modifiers: [.command, .option])]
+        var presentationLifecycle = Lifecycle()
+        var presentationID = UUID()
+        var isVisible = true
+        var rebuilds = 0
+        /// What each run found: the key, and whether the list then held the tool.
+        var runs: [(key: String, listed: Bool)] = []
+        /// Each added folder holds one app, Tool.
+        static func scanApplications(folders: String, listsUninstallable: Bool)
+            -> ([InstalledApps.InstalledApp], Set<String>) {
+            ([mail] + addedApplicationFolders(folders).map { folder in
+                var tool = InstalledApps.InstalledApp(
+                    id: folder.path + "/Tool.app", name: "Tool", bundleID: "com.example.Tool",
+                    url: folder.appendingPathComponent("Tool.app"), isSystem: false)
+                tool.addedFolder = folder.path
+                return tool
+            }, [])
+        }
+        static func addedApplicationFolders() -> [URL] { addedApplicationFolders(Preferences.folders) }
+        static func addedApplicationFolders(_ raw: String) -> [URL] {
+            raw.split(separator: "\n").map { URL(fileURLWithPath: String($0), isDirectory: true) }
+        }
+        func refreshApplications() { (self as? Service)?.loadAppsIfNeeded(for: presentationID) }
+        func rebuildRunningEntries() { rebuilds += 1 }
+        func refreshResults() {}
+        func runRow(withStableKey key: String, refreshAppsIfMissing: Bool) {
+            runs.append((key, cachedApps.contains { CommandBarRowShortcuts.appKey(for: $0) == key }))
+        }
+    }
+    static func run(_ suite: TestSuite) {
+        defer { Queue.landings = []; Preferences.folders = ""; Feature.enabled = true }
+        func land() { if !Queue.landings.isEmpty { Queue.landings.removeFirst()() } }
+
+        // A shortcut for an app in a folder added while the first scan ran.
+        Preferences.folders = ""
+        let adding = Service()
+        adding.pendingAppShortcut.schedule(toolKey, in: adding.rowShortcuts)
+        adding.refreshApplications()
+        Preferences.folders = "/Volumes/Disk/Apps"
+        adding.appFoldersChanged()
+        suite.expect(Queue.landings.count == 2, "a change to the folders starts its scan without waiting")
+        land()
+        suite.expect(adding.cachedApps.isEmpty && adding.runs.isEmpty && adding.appsLoading,
+                     "the scan of the old folders lands unseen and leaves the waiting shortcut alone")
+        land()
+        suite.expect(adding.runs.map(\.key) == [toolKey] && adding.runs.allSatisfy(\.listed) && !adding.appsLoading,
+                     "the scan of the saved folders runs the shortcut with the new folder's app listed")
+
+        // A shortcut for an app in a folder removed while a scan ran.
+        Queue.landings = []
+        Preferences.folders = "/Volumes/Disk/Apps"
+        let removing = Service()
+        removing.refreshApplications()
+        land()
+        suite.expect(removing.cachedApps.count == 2, "an added folder's app is listed")
+        removing.refreshApplications()
+        removing.pendingAppShortcut.schedule(toolKey, in: removing.rowShortcuts)
+        Preferences.folders = ""
+        removing.appFoldersChanged()
+        suite.expect(removing.cachedApps.map(\.name) == ["Mail"],
+                     "taking a folder off drops its apps at once, before any scan lands")
+        land()
+        suite.expect(removing.runs.isEmpty && removing.cachedApps.map(\.name) == ["Mail"],
+                     "the scan that still read the removed folder neither lists its app again nor runs it")
+        land()
+        suite.expect(removing.runs.map(\.key) == [toolKey] && !removing.runs.contains(where: \.listed),
+                     "the waiting shortcut is tried on the current list, where the removed app is gone")
+
+        // Nested folders: an app the outer one brought in is still under the inner one.
+        Queue.landings = []
+        Preferences.folders = "/Volumes/Ext/Apps"
+        let nested = Service()
+        var inner = InstalledApps.InstalledApp(id: "/Volumes/Ext/Apps/Tool.app", name: "Tool", bundleID: nil,
+                                               url: URL(fileURLWithPath: "/Volumes/Ext/Apps/Tool.app"), isSystem: false)
+        inner.addedFolder = "/Volumes/Ext"
+        var outer = InstalledApps.InstalledApp(id: "/Volumes/Ext/Old.app", name: "Old", bundleID: nil,
+                                               url: URL(fileURLWithPath: "/Volumes/Ext/Old.app"), isSystem: false)
+        outer.addedFolder = "/Volumes/Ext"
+        nested.cachedApps = [mail, inner, outer]
+        nested.appFoldersChanged()
+        suite.expect(nested.cachedApps.map(\.name) == ["Mail", "Tool"],
+                     "taking off an outer folder keeps an app a remaining folder still holds")
+
+        // The other way round: the outer folder's walk stops two levels down.
+        Queue.landings = []
+        Preferences.folders = "/Volumes/Ext"
+        let deep = Service()
+        var vendor = InstalledApps.InstalledApp(id: "/Volumes/Ext/Apps/Vendor/Tool.app", name: "Tool", bundleID: nil,
+                                                url: URL(fileURLWithPath: "/Volumes/Ext/Apps/Vendor/Tool.app"),
+                                                isSystem: false)
+        vendor.addedFolder = "/Volumes/Ext/Apps"
+        var near = InstalledApps.InstalledApp(id: "/Volumes/Ext/Apps/Near.app", name: "Near", bundleID: nil,
+                                              url: URL(fileURLWithPath: "/Volumes/Ext/Apps/Near.app"), isSystem: false)
+        near.addedFolder = "/Volumes/Ext/Apps"
+        deep.cachedApps = [mail, vendor, near]
+        deep.appFoldersChanged()
+        suite.expect(deep.cachedApps.map(\.name) == ["Mail", "Near"],
+                     "taking off an inner folder drops an app the outer folder's walk can't reach")
+
+        // Folders saved without a refresh being asked for.
+        Queue.landings = []
+        Preferences.folders = ""
+        let quiet = Service()
+        quiet.pendingAppShortcut.schedule(toolKey, in: quiet.rowShortcuts)
+        quiet.refreshApplications()
+        Preferences.folders = "/Volumes/Disk/Apps"
+        land()
+        suite.expect(quiet.cachedApps.isEmpty && quiet.runs.isEmpty && Queue.landings.count == 1 && quiet.appsLoading,
+                     "a scan whose folders were changed behind it scans again instead of showing its list")
+        land()
+        suite.expect(quiet.cachedApps.count == 2 && !quiet.appsLoading, "and the scan after it is shown")
+        suite.expect(quiet.runs.map(\.key) == [toolKey] && quiet.runs.allSatisfy(\.listed),
+                     "a shortcut waiting through that rescan runs once the scan of the saved folders lands")
+
+        // The bar turned off while a scan ran.
+        Queue.landings = []
+        let off = Service()
+        off.pendingAppShortcut.schedule(toolKey, in: off.rowShortcuts)
+        off.refreshApplications()
+        Feature.enabled = false
+        land()
+        Feature.enabled = true
+        suite.expect(off.cachedApps.isEmpty && off.runs.isEmpty && !off.appsLoading,
+                     "a scan landing after the bar was turned off shows nothing, runs nothing and stops loading")
     }
 }
 
