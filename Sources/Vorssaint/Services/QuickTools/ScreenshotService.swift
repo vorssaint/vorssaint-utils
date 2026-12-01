@@ -283,7 +283,8 @@ final class ScreenshotService: ObservableObject {
             self.route(ScreenshotSelectionController.Capture(
                 image: image,
                 scale: scale,
-                anchorRect: frame))
+                anchorRect: frame,
+                displayID: displayID))
         }
     }
 
@@ -492,7 +493,8 @@ final class ScreenshotService: ObservableObject {
                     self.editFromPreview(capture, latestCapture: latestCapture)
                     return [.edit]
                 case .pin:
-                    ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale)
+                    ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale,
+                                                       anchor: capture.pinAnchor)
                     return [.pin]
                 case .copy:
                     return self.copyDirect(capture) ? [.copy] : []
@@ -564,15 +566,17 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    func openEditor(with capture: ScreenshotSelectionController.Capture) {
+    @discardableResult
+    func openEditor(with capture: ScreenshotSelectionController.Capture,
+                    saveToPin: ((ScreenshotRenderer.Export) -> Bool)? = nil) -> ScreenshotEditorController {
         WindowActivationPolicy.retain()
-        // Any editor may be showing the latest capture, and what it exports
-        // is no longer the stored original, so the shortcut keeps that
-        // original back until a newer capture arrives.
-        withholdLatestCapture()
-        let editor = ScreenshotEditorController(capture: capture)
+        // The latest capture shortcut keeps back the original once it enters
+        // the editor. Reopening a pin is independent of that capture.
+        if saveToPin == nil { withholdLatestCapture() }
+        let editor = ScreenshotEditorController(capture: capture, saveToPin: saveToPin)
         editors.append(editor)
         editor.show()
+        return editor
     }
 
     @MainActor
@@ -1153,8 +1157,11 @@ enum ScreenshotLastCaptureStore {
         stateLock.unlock()
 
         writeQueue.async {
+            // Keep the location with the image in the same atomic cache write.
+            let description = capture.pinAnchor.flatMap { try? JSONEncoder().encode($0) }
+                .map { String(decoding: $0, as: UTF8.self) }
             guard let data = ScreenshotRenderer.pngData(
-                from: capture.image, scale: capture.scale)
+                from: capture.image, scale: capture.scale, description: description)
             else {
                 finish(operation, fileURL: fileURL, removeFile: true)
                 return
@@ -1191,7 +1198,14 @@ enum ScreenshotLastCaptureStore {
         else { return nil }
         let imageOptions = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, imageOptions) else { return nil }
-        return ScreenshotSelectionController.Capture(image: image, scale: scale, anchorRect: .zero)
+        let png = properties[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        let description = png?[kCGImagePropertyPNGDescription] as? String
+        let anchor = description.flatMap {
+            try? JSONDecoder().decode(ScreenshotSupport.PinAnchor.self, from: Data($0.utf8))
+        }
+        return ScreenshotSelectionController.Capture(image: image, scale: scale,
+                                                     anchorRect: anchor?.rect ?? .zero,
+                                                     displayID: anchor?.displayID)
     }
 
     static func clear() {

@@ -252,7 +252,7 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         CGSize(width: CGFloat(baseImage.width) / scale, height: CGFloat(baseImage.height) / scale)
     }
 
-    init(image: CGImage, scale: CGFloat) {
+    init(image: CGImage, scale: CGFloat, editingPin: Bool = false) {
         baseImage = image
         self.scale = scale
         let defaults = UserDefaults.standard
@@ -278,10 +278,10 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         annotationShadowsEnabled = defaults.bool(
             forKey: DefaultsKey.screenshotAnnotationShadows)
         let rawStyle = defaults.string(forKey: DefaultsKey.screenshotBackdropStyle) ?? ""
-        backdropStyle = ScreenshotSupport.BackdropStyle.decoded(rawStyle)
+        backdropStyle = editingPin ? .init() : ScreenshotSupport.BackdropStyle.decoded(rawStyle)
         backdropPresets = ScreenshotSupport.decodedBackdropPresets(
             defaults.string(forKey: DefaultsKey.screenshotBackdropPresets))
-        watermarkStyle = ScreenshotSupport.WatermarkStyle.decoded(
+        watermarkStyle = editingPin ? .init() : ScreenshotSupport.WatermarkStyle.decoded(
             defaults.string(forKey: DefaultsKey.screenshotWatermarkStyle))
         watermarkPresets = ScreenshotSupport.decodedWatermarkPresets(
             defaults.string(forKey: DefaultsKey.screenshotWatermarkPresets))
@@ -1367,9 +1367,9 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 
     // MARK: - Output
 
-    func exportImage(withBackdrop: Bool = true) -> ScreenshotRenderer.Export? {
+    func exportImage(withBackdrop: Bool = true, downscale: Bool? = nil) -> ScreenshotRenderer.Export? {
         ensureBlurSamplesForAnnotations()
-        let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
+        let downscale = downscale ?? UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
         return ScreenshotRenderer.renderExport(
             baseImage: baseImage,
             annotations: annotations,
@@ -1422,6 +1422,8 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
 final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     let model: ScreenshotEditorModel
     let sourceFormat: MediaImageFormat
+    private let pinAnchor: ScreenshotSupport.PinAnchor?
+    private let saveToPin: ((ScreenshotRenderer.Export) -> Bool)?
     private var window: NSWindow?
     private var keyMonitor: Any?
     private var scrollMonitor: Any?
@@ -1435,9 +1437,15 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         FeatureStrings.screenshot(L10n.shared.language)
     }
 
-    init(capture: ScreenshotSelectionController.Capture) {
-        model = ScreenshotEditorModel(image: capture.image, scale: capture.scale)
+    var isEditingPin: Bool { saveToPin != nil }
+
+    init(capture: ScreenshotSelectionController.Capture,
+         saveToPin: ((ScreenshotRenderer.Export) -> Bool)? = nil) {
+        model = ScreenshotEditorModel(image: capture.image, scale: capture.scale,
+                                      editingPin: saveToPin != nil)
         sourceFormat = capture.sourceFormat
+        pinAnchor = capture.pinAnchor
+        self.saveToPin = saveToPin
         super.init()
     }
 
@@ -1466,6 +1474,10 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        if isEditingPin {
+            window.level = .floating
+            window.hidesOnDeactivate = true
+        }
 
         // Chrome must equal the view's designed margins exactly (rail 64 +
         // sides, action band above, style band below), so a fresh window
@@ -1478,14 +1490,18 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
 
         self.window = window
         installKeyMonitor()
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        bringToFront()
         // Let the window appear before starting competing Vision workloads.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window?.isVisible == true else { return }
             self.model.recognizeText()
             self.model.recognizeQRCodes()
         }
+    }
+
+    func bringToFront() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     func close() {
@@ -1569,12 +1585,20 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             return true
         }
 
+        let modifiers = GlobalShortcutModifiers(eventFlags: flags)
+        if !isEditingPin,
+           GlobalShortcutRole.screenshotPin.assignedShortcut()?.matches(
+                keyCode: Int64(key), modifiers: modifiers) == true {
+            if !event.isARepeat { pin() }
+            return true
+        }
+
         let orderRaw = UserDefaults.standard.string(forKey: DefaultsKey.screenshotToolOrder)
         let bindingsRaw = UserDefaults.standard.string(forKey: DefaultsKey.screenshotToolShortcuts)
         let enabled = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotToolShortcutsEnabled)
         let number = event.characters?.first.flatMap { Int(String($0)) }
         if let tool = ScreenshotSupport.Tool.shortcutTool(
-            keyCode: Int64(key), modifiers: GlobalShortcutModifiers(eventFlags: flags),
+            keyCode: Int64(key), modifiers: modifiers,
             number: number, orderRaw: orderRaw, bindingsRaw: bindingsRaw, enabled: enabled,
             capsLockOn: flags.contains(.capsLock)) {
             model.tool = tool
@@ -1603,7 +1627,6 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
             case kVK_ANSI_Z:
                 if flags.contains(.shift) { model.redo() } else { model.undo() }
                 return true
-            case kVK_ANSI_P: pin(); return true
             case kVK_Delete, kVK_ForwardDelete:
                 discardAndClose()
                 return true
@@ -1799,6 +1822,18 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     }
 
     func save() {
+        if let saveToPin {
+            guard let export = model.exportImage(downscale: false) else { return }
+            if saveToPin(export) {
+                model.markExported()
+                window?.close()
+            } else {
+                // The pin was closed while its editor was open. Keep the edits
+                // available as a file.
+                saveAs()
+            }
+            return
+        }
         guard let export = model.exportImage(),
               let file = ScreenshotImageFile.encode(export, preferredFormat: sourceFormat)
         else { return }
@@ -1859,7 +1894,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     /// Pinning snapshots the current export and leaves the editor open.
     func pin() {
         guard let export = model.exportImage(withBackdrop: false) else { return }
-        ScreenshotPinController.shared.pin(image: export.image, scale: export.scale)
+        ScreenshotPinController.shared.pin(image: export.image, scale: export.scale, anchor: pinAnchor)
         model.markExported()
     }
 

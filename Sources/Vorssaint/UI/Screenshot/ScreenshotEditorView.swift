@@ -29,6 +29,7 @@ struct ScreenshotEditorView: View {
     @State private var shareAnchor = ShelfSharePickerAnchor.Anchor()
     @AppStorage(DefaultsKey.screenshotToolOrder) private var toolOrderRaw =
         ScreenshotSupport.Tool.defaultOrderStorage
+    @AppStorage(DefaultsKey.screenshotPinShortcut) private var pinShortcutRaw = ""
     @AppStorage(DefaultsKey.screenshotToolShortcuts) private var bindingsRaw = ""
     @AppStorage(DefaultsKey.screenshotToolShortcutsEnabled) private var toolShortcutsEnabled = true
     @AppStorage(DefaultsKey.screenshotSharingEnabled) private var sharingEnabled = true
@@ -877,18 +878,21 @@ struct ScreenshotEditorView: View {
                     .transition(.scale.combined(with: .opacity))
             }
 
-            Divider().frame(height: 16).padding(.horizontal, 3)
+            if !controller.isEditingPin {
+                Divider().frame(height: 16).padding(.horizontal, 3)
 
-            Button {
-                commitEditingTextIfNeeded()
-                controller.pin()
-            } label: {
-                Image(systemName: "pin")
-                    .frame(width: 24, height: 24)
+                Button {
+                    commitEditingTextIfNeeded()
+                    controller.pin()
+                } label: {
+                    Image(systemName: "pin")
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.borderless)
+                .screenshotSafeHelp(strings.pinButton + "  ("
+                    + ScreenshotSupport.pinShortcut(storedValue: pinShortcutRaw).displayString + ")")
+                .accessibilityLabel(strings.pinButton)
             }
-            .buttonStyle(.borderless)
-            .screenshotSafeHelp(strings.pinButton + "  (⌘P)")
-            .accessibilityLabel(strings.pinButton)
 
             Divider().frame(height: 16).padding(.horizontal, 3)
 

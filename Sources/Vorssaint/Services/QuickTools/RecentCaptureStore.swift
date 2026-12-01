@@ -20,6 +20,7 @@ struct RecentCaptureEntry: Codable, Equatable, Identifiable {
     let anchorY: Double?
     let anchorWidth: Double?
     let anchorHeight: Double?
+    var displayID: UInt32? = nil
 
     var recordingURL: URL? {
         guard let recordingPath else { return nil }

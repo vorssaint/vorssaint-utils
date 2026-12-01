@@ -996,6 +996,38 @@ enum ScreenshotSupport {
                height: rect.height)
     }
 
+    struct PinAnchor: Codable, Equatable {
+        let rect: CGRect
+        let displayID: CGDirectDisplayID
+    }
+
+    /// Anchor the picture's top-left corner to the capture. Scrolling and
+    /// editor changes can give it a different aspect ratio from that region.
+    static func anchoredPinFrame(anchor: CGRect, imageSize: CGSize, screenFrame: CGRect,
+                                 visibleFrame: CGRect, occupiedFrames: [CGRect]) -> CGRect? {
+        guard !anchor.isEmpty, !anchor.isInfinite, anchor.intersects(screenFrame),
+              visibleFrame.width > 0, visibleFrame.height > 0,
+              imageSize.width > 0, imageSize.height > 0 else { return nil }
+        // Ordinary captures can differ by a backing pixel from the selection.
+        let size = abs(anchor.width - imageSize.width) <= 1
+            && abs(anchor.height - imageSize.height) <= 1 ? anchor.size : imageSize
+        let scale = min(1, visibleFrame.width / size.width, visibleFrame.height / size.height)
+        let width = size.width * scale
+        let height = size.height * scale
+        func frame(offset: CGFloat) -> CGRect {
+            CGRect(x: min(max(anchor.minX + offset, visibleFrame.minX), visibleFrame.maxX - width),
+                   y: min(max(anchor.maxY - height - offset, visibleFrame.minY), visibleFrame.maxY - height),
+                   width: width, height: height)
+        }
+        let original = frame(offset: 0)
+        guard occupiedFrames.contains(original) else { return original }
+        for offset: CGFloat in [26, -26, 52, -52, 78, -78, 104, -104] {
+            let candidate = frame(offset: offset)
+            if !occupiedFrames.contains(candidate) { return candidate }
+        }
+        return original
+    }
+
     /// A Cocoa global rectangle into the coordinates of a top-left-origin
     /// (flipped) view that covers `screenFrame` exactly.
     static func flippedViewRect(fromCocoa rect: CGRect, screenFrame: CGRect) -> CGRect {
@@ -1224,6 +1256,12 @@ enum ScreenshotSupport {
     static func editorIgnoresRepeatedOutputKey(keyCode: Int, command: Bool, isRepeat: Bool) -> Bool {
         isRepeat && (keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter
             || (command && (keyCode == kVK_ANSI_C || keyCode == kVK_ANSI_V)))
+    }
+
+    static func pinShortcut(storedValue: String?) -> GlobalShortcut {
+        guard let shortcut = storedValue.flatMap(GlobalShortcut.init(storageValue:)),
+              !Tool.isReservedEditorKey(shortcut) else { return .screenshotPinDefault }
+        return shortcut
     }
 
     /// Local key monitors normally receive the editor's window number, but
@@ -1675,7 +1713,7 @@ enum ScreenshotSupport {
             let key = Int(shortcut.keyCode)
             if shortcut.modifiers.contains(.command) {
                 // The editor's Command branch also accepts extra modifiers.
-                return [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_S, kVK_ANSI_Z, kVK_ANSI_P,
+                return [kVK_ANSI_C, kVK_ANSI_V, kVK_ANSI_S, kVK_ANSI_Z,
                         kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_Equal, kVK_ANSI_Minus,
                         kVK_Delete, kVK_ForwardDelete, kVK_ANSI_W, kVK_ANSI_Q].contains(key)
             }

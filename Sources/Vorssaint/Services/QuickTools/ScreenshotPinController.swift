@@ -22,16 +22,31 @@ final class ScreenshotPinController {
         Set(pins.compactMap { $0.isVisible && $0.windowNumber > 0 ? CGWindowID($0.windowNumber) : nil })
     }
 
-    func pin(image: CGImage, scale: CGFloat) {
-        let window = ScreenshotPinWindow(image: image, scale: scale, controller: self)
+    func pin(image: CGImage, scale: CGFloat, anchor: ScreenshotSupport.PinAnchor?) {
+        let size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+        let anchoredFrame = anchor.flatMap { anchor -> CGRect? in
+            guard let screen = NSScreen.screens.first(where: { $0.displayID == anchor.displayID })
+            else { return nil }
+            return ScreenshotSupport.anchoredPinFrame(
+                anchor: anchor.rect, imageSize: size, screenFrame: screen.frame,
+                visibleFrame: screen.visibleFrame, occupiedFrames: pins.map(\.frame))
+        }
+        let frame = anchoredFrame ?? centeredFrame(imageSize: size)
+        let window = ScreenshotPinWindow(image: image, scale: scale, frame: frame, controller: self)
         pins.append(window)
-        // Cascade so consecutive pins never stack invisibly.
-        let offset = CGFloat((pins.count - 1) % 5) * 26
-        var origin = window.frame.origin
-        origin.x += offset
-        origin.y -= offset
-        window.setFrameOrigin(origin)
         window.orderFrontRegardless()
+    }
+
+    private func centeredFrame(imageSize: CGSize) -> CGRect {
+        let screen = NSScreen.pointerVisibleFrame
+        let cap = min(screen.width, screen.height) * 0.55
+        let ratio = min(1, cap / max(imageSize.width, imageSize.height, 1))
+        let width = max(90, imageSize.width * ratio)
+        let height = max(60, imageSize.height * ratio)
+        let offset = CGFloat(pins.count % 5) * 26
+        return CGRect(x: screen.midX - width / 2 + offset,
+                      y: screen.midY - height / 2 - offset,
+                      width: width, height: height)
     }
 
     func closeAll() {
@@ -70,30 +85,19 @@ final class ScreenshotPinController {
 
 /// One pinned capture.
 private final class ScreenshotPinWindow: OverlayPanel {
-    private let image: CGImage
-    private let scale: CGFloat
+    private var image: CGImage
+    private var scale: CGFloat
     private unowned let controller: ScreenshotPinController
+    private weak var editor: ScreenshotEditorController?
     private var strings: ScreenshotFeatureStrings {
         FeatureStrings.screenshot(L10n.shared.language)
     }
 
-    init(image: CGImage, scale: CGFloat, controller: ScreenshotPinController) {
+    init(image: CGImage, scale: CGFloat, frame: CGRect, controller: ScreenshotPinController) {
         self.image = image
         self.scale = scale
         self.controller = controller
-
-        let screen = NSScreen.pointerVisibleFrame
-        var size = CGSize(width: CGFloat(image.width) / scale,
-                          height: CGFloat(image.height) / scale)
-        let cap = min(screen.width, screen.height) * 0.55
-        let ratio = min(1, min(cap / max(size.width, 1), cap / max(size.height, 1)))
-        size = CGSize(width: max(90, size.width * ratio), height: max(60, size.height * ratio))
-        let rect = CGRect(x: screen.midX - size.width / 2,
-                          y: screen.midY - size.height / 2,
-                          width: size.width,
-                          height: size.height)
-
-        super.init(contentRect: rect,
+        super.init(contentRect: frame,
                    styleMask: [.borderless, .nonactivatingPanel, .resizable],
                    backing: .buffered,
                    defer: false)
@@ -105,9 +109,8 @@ private final class ScreenshotPinWindow: OverlayPanel {
         hasShadow = true
         isMovableByWindowBackground = true
         hidesOnDeactivate = false
-        contentAspectRatio = CGSize(width: CGFloat(max(1, image.width)),
-                                    height: CGFloat(max(1, image.height)))
-        minSize = CGSize(width: 90, height: 60)
+        contentAspectRatio = CGSize(width: image.width, height: image.height)
+        minSize = CGSize(width: min(90, frame.width), height: min(60, frame.height))
 
         let view = PinContentView(image: image, window: self)
         contentView = view
@@ -116,6 +119,25 @@ private final class ScreenshotPinWindow: OverlayPanel {
     override var canBecomeKey: Bool { true }
 
     // MARK: Actions
+
+    func editImage() {
+        guard isVisible else { return }
+        if let editor {
+            editor.bringToFront()
+            return
+        }
+        let capture = ScreenshotSelectionController.Capture(image: image, scale: scale, anchorRect: .zero)
+        editor = ScreenshotService.shared.openEditor(with: capture) { [weak self] export in
+            guard let self, self.isVisible else { return false }
+            let frame = self.frame
+            self.image = export.image
+            self.scale = export.scale
+            self.contentView?.layer?.contents = export.image
+            self.contentAspectRatio = CGSize(width: export.image.width, height: export.image.height)
+            if self.frame != frame { self.setFrame(frame, display: true) }
+            return true
+        }
+    }
 
     func copyImage() {
         guard ScreenshotEditorController.copyImage(
@@ -224,6 +246,8 @@ private final class ScreenshotPinWindow: OverlayPanel {
         override func menu(for event: NSEvent) -> NSMenu? {
             guard let pinWindow else { return nil }
             let menu = NSMenu()
+            menu.addItem(withTitle: strings.pinEditButton,
+                         action: #selector(menuEdit), keyEquivalent: "").target = self
             menu.addItem(withTitle: strings.copyButton,
                          action: #selector(menuCopy), keyEquivalent: "").target = self
             menu.addItem(withTitle: strings.saveAsButton,
@@ -257,6 +281,10 @@ private final class ScreenshotPinWindow: OverlayPanel {
             menu.addItem(withTitle: strings.pinCloseAll,
                          action: #selector(menuCloseAll), keyEquivalent: "").target = self
             return menu
+        }
+
+        @objc private func menuEdit() {
+            DispatchQueue.main.async { [weak pinWindow] in pinWindow?.editImage() }
         }
 
         @objc private func menuCopy() { pinWindow?.copyImage() }

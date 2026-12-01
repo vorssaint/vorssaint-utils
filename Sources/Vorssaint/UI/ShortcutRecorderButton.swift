@@ -442,7 +442,7 @@ struct ShortcutPreferenceRow: View {
     }
 
     private var shortcut: GlobalShortcut {
-        GlobalShortcut(storageValue: rawValue) ?? role.defaultShortcut
+        assignedShortcut ?? role.defaultShortcut
     }
 
     private var assignedShortcut: GlobalShortcut? {
