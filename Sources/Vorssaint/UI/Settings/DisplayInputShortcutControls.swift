@@ -47,7 +47,7 @@ struct DisplayInputShortcutControls: View {
 
     private func monitorInputs(_ display: BrightnessDisplay) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(display.name)
+            Text(display.label)
                 .font(.subheadline.weight(.medium))
             if let state = brightness.inputStates[display.id] {
                 let excluded = brightness.inputCycleExclusions(for: display.id)

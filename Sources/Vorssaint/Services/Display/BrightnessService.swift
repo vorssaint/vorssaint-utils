@@ -28,6 +28,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
 
     let id: CGDirectDisplayID
     let name: String
+    var nameKey: String?
+    var customName: String?
+    var label: String { customName ?? name }
     let isBuiltIn: Bool
     /// Nil while the display is off, or when it can be switched but does not
     /// expose a brightness route of its own.
@@ -807,7 +810,7 @@ final class BrightnessService: ObservableObject {
                 }
                 if self.running {
                     let name = DisplayInputSupport.label(of: next)
-                    let monitor = self.displays.first { $0.id == id }?.name ?? ""
+                    let monitor = self.displays.first { $0.id == id }?.label ?? ""
                     // The island usually sits on another screen, so it stays
                     // in sight when the monitor leaves this Mac.
                     if !(NotchSupport.routes(.brightness)
@@ -981,6 +984,27 @@ final class BrightnessService: ObservableObject {
                 }
             }
         }
+    }
+
+    private func publishDisplayNames(_ rows: [BrightnessDisplay], keys: [UInt32: String]) {
+        let names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        let updated = rows.map { row in
+            var row = row
+            row.nameKey = row.isBuiltIn ? nil : keys[row.id]
+            row.customName = row.nameKey.flatMap { names[$0] }
+            return row
+        }
+        if displays != updated { displays = updated }
+    }
+
+    func renameDisplay(_ display: BrightnessDisplay, to input: String) {
+        guard let key = display.nameKey,
+              let index = displays.firstIndex(where: { $0.id == display.id && $0.nameKey == key }) else { return }
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var names = UserDefaults.standard.dictionary(forKey: DefaultsKey.brightnessDisplayNames) as? [String: String] ?? [:]
+        names[key] = name.isEmpty ? nil : name
+        UserDefaults.standard.set(names, forKey: DefaultsKey.brightnessDisplayNames)
+        displays[index].customName = names[key]
     }
 
     /// Re-reads every display. Called when the panel section or the Settings
@@ -2588,9 +2612,10 @@ final class BrightnessService: ObservableObject {
         }
         stateLock.unlock()
 
-        for (id, display) in disabledSnapshots where !seenTopology.contains(id) {
-            built.append(display)
-        }
+        let offline = disabledSnapshots.filter { !seenTopology.contains($0.key) }
+        built.append(contentsOf: offline.values)
+        let nameKeys = BrightnessSupport.renameableDisplays(
+            fingerprints, offline: offline.compactMapValues(\.restorationFingerprint))
 
         if canPublishDiscovery {
             let previousByID = Dictionary(uniqueKeysWithValues: previousDisplays.map { ($0.id, $0) })
@@ -2611,7 +2636,7 @@ final class BrightnessService: ObservableObject {
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
-                if self.displays != discovered { self.displays = discovered }
+                self.publishDisplayNames(discovered, keys: nameKeys)
                 self.forgetInputStates(keeping: discovered)
                 if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
             }
@@ -2944,7 +2969,7 @@ final class BrightnessService: ObservableObject {
             if !self.wantsMonitorVolume {
                 for index in resolved.indices { resolved[index].audio = nil }
             }
-            if self.displays != resolved { self.displays = resolved }
+            self.publishDisplayNames(resolved, keys: nameKeys)
             self.forgetInputStates(keeping: resolved)
             if self.softwareDimmingPreferred != forcedSoftwareIDs {
                 self.softwareDimmingPreferred = forcedSoftwareIDs
