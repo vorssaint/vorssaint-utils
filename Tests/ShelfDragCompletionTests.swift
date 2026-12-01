@@ -498,14 +498,25 @@ enum ShelfDragCompletionTests {
                 suite.expect(staleActions == 0 && freshURLs.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
                              "a reopened toolbar can share, while its earlier share and media requests expire")
                 service.replacements.removeAll()
-                var menuOpened = false
+                var menuPresentations = 0
                 service.resolveTileMenu(startingAt: saved, from: reopened, event: Context.NSEvent()) { urls, _, _ in
-                    menuOpened = urls.map(\.standardizedFileURL) == [recovered.standardizedFileURL]
-                        && reopened.isCurrent && service.replacements.isEmpty
+                    menuPresentations += 1
+                    suite.expect(urls.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
+                                 "the menu receives the bookmarked file at its new location")
+                    suite.expect(reopened.isCurrent && service.replacements.isEmpty,
+                                 "the original menu anchor remains valid until presentation finishes")
                 }
                 drain { !service.replacements.isEmpty }
-                suite.expect(menuOpened && service.replacements.first?.payload == .file(recovered),
-                             "a renamed file opens its menu before its healed tile replaces the anchor")
+                suite.expect(menuPresentations == 1, "a single click on the renamed file presents one menu")
+                // A bookmark resolves /var/folders through /private/var/folders.
+                // Compare both URLs in their standardized form, just as for the drag below.
+                if let replacement = service.replacements.first, case let .file(url) = replacement.payload {
+                    suite.expect(service.replacements.count == 1 && replacement.id == saved.id
+                                 && url.standardizedFileURL == recovered.standardizedFileURL,
+                                 "after its menu, the same tile is healed to the renamed file exactly once")
+                } else {
+                    suite.expect(false, "the menu completion replaces the tile with its healed file")
+                }
                 service.replacements.removeAll()
             } else {
                 suite.expect(false, "the renamed file has a menu anchor")
