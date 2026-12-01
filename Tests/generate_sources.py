@@ -397,6 +397,7 @@ def main():
           + declaration(editor, "    private func continueSelectDrag(").replace("private func", "func", 1)
           + "}\n}\nextension ScreenshotCanvasModelTests.CloseController {\n"
           + declaration(editor, "    func windowShouldClose(")
+          + declaration(editor, "    func discardAndClose()")
           + "}\n")
     write("ScreenshotEditorPaste.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests.Paste {\nfinal class Host: Fixture {\n"

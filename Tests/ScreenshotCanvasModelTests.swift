@@ -74,7 +74,10 @@ enum ScreenshotCanvasModelTests {
     }
 
     struct CloseController {
-        struct NSWindow {}
+        struct NSWindow {
+            static var closes = 0
+            func close() { Self.closes += 1 }
+        }
 
         final class NSAlert {
             static var response = NSApplication.ModalResponse.alertSecondButtonReturn
@@ -91,6 +94,7 @@ enum ScreenshotCanvasModelTests {
         let model: Host
         let strings = FeatureStrings.screenshot(.enUS)
         var uploadTask: Task<Void, Never>? = nil
+        var window: NSWindow? = NSWindow()
     }
 
     /// Command-V with a pasteboard lane that waits until the test runs it
@@ -231,6 +235,45 @@ enum ScreenshotCanvasModelTests {
         suite.expect(controller.windowShouldClose(window) && Alert.shown == 3
                      && model.annotations.first?.text == "First caption",
                      "confirming discard allows closing with a pending deletion of an exported caption")
+    }
+
+    /// An upload on its way stops only with the edits it carries: when the
+    /// person confirms Discard or uses Trash, not when they stay or when
+    /// there is nothing to discard.
+    private static func closingDuringUpload(_ suite: TestSuite) {
+        typealias Alert = CloseController.NSAlert
+        let model = Host(image: frame(width: 240, height: 100))
+        model.markExported()
+        let window = CloseController.NSWindow()
+        func uploading() -> Task<Void, Never> { Task { try? await Task.sleep(for: .seconds(60)) } }
+        Alert.shown = 0
+
+        let clean = uploading()
+        suite.expect(CloseController(model: model, uploadTask: clean).windowShouldClose(window)
+                     && Alert.shown == 0 && !clean.isCancelled,
+                     "a close with nothing to discard lets the upload finish")
+
+        suite.expect(model.pasteImage(ScreenshotCanvasSupportTests.image(width: 20, height: 10))
+                     && model.isDirty, "a paste leaves an edit to discard")
+        let kept = uploading()
+        Alert.response = .alertSecondButtonReturn
+        suite.expect(!CloseController(model: model, uploadTask: kept).windowShouldClose(window)
+                     && Alert.shown == 1 && !kept.isCancelled,
+                     "staying in the editor keeps the upload going")
+
+        let discarded = uploading()
+        Alert.response = .alertFirstButtonReturn
+        suite.expect(CloseController(model: model, uploadTask: discarded).windowShouldClose(window)
+                     && Alert.shown == 2 && discarded.isCancelled,
+                     "confirming Discard stops the upload")
+
+        let trashed = uploading()
+        CloseController.NSWindow.closes = 0
+        CloseController(model: model, uploadTask: trashed).discardAndClose()
+        suite.expect(trashed.isCancelled && CloseController.NSWindow.closes == 1 && Alert.shown == 2,
+                     "Trash stops the upload and closes without asking")
+        clean.cancel()
+        kept.cancel()
     }
 
     /// A frame of `width`×`height` from a plain context, cheap to fill.
@@ -436,6 +479,7 @@ enum ScreenshotCanvasModelTests {
     static func run(_ suite: TestSuite) {
         historyStopsByBytes(suite)
         closingWithInlineText(suite)
+        closingDuringUpload(suite)
         if ProcessInfo.processInfo.environment["VORSSAINT_SCREENSHOT_MEMORY_SMOKE"] == "1" {
             largeCanvasHistory(suite)
         }
