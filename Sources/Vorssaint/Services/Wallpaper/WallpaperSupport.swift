@@ -164,10 +164,50 @@ enum WallpaperSupport {
 
     enum Filter: String, CaseIterable, Identifiable {
         case all
-        case own
+        case gallery = "own" // Keep the stored value used before the tab was renamed.
+        case light
+        case dark
         case apple
 
         var id: String { rawValue }
+
+        var appearance: WallpaperAppearance? {
+            switch self {
+            case .light: return .light
+            case .dark: return .dark
+            case .all, .gallery, .apple: return nil
+            }
+        }
+    }
+
+    struct CollectionSelection {
+        private(set) var selected: Filter
+        private(set) var fallback: Filter
+
+        init(savedCollection: String?, savedAppearance: String?) {
+            let collection = savedCollection.flatMap(Filter.init(rawValue:)) ?? .all
+            fallback = collection.appearance == nil ? collection : .all
+            if let appearance = savedAppearance.flatMap(Filter.init(rawValue:)), appearance.appearance != nil {
+                selected = appearance
+            } else {
+                selected = fallback
+            }
+        }
+
+        mutating func select(_ filter: Filter) {
+            selected = filter
+            if filter.appearance == nil { fallback = filter }
+        }
+    }
+
+    struct Catalog {
+        var standard: [Entry] = []
+        var appearance: [WallpaperAppearance: [Entry]] = [:]
+
+        func entries(for filter: Filter) -> [Entry] {
+            if let mode = filter.appearance { return appearance[mode] ?? [] }
+            return WallpaperSupport.filtered(standard, by: filter)
+        }
     }
 
     struct Entry: Equatable, Identifiable {
@@ -323,14 +363,43 @@ enum WallpaperSupport {
     static func ownEntries(in roots: [URL], excluding excludedPaths: Set<String>,
                            foldersOnly: Bool = false,
                            shouldContinue: () -> Bool) -> [Entry] {
+        var folderImages: [String: [URL]] = [:]
+        return ownEntries(in: roots, excluding: excludedPaths, foldersOnly: foldersOnly,
+                          folderImages: &folderImages, shouldContinue: shouldContinue)
+    }
+
+    static func catalog(apple: [Entry], roots: [WallpaperFolderRole: [URL]],
+                        galleryExclusions: Set<String>, shouldContinue: () -> Bool) -> Catalog {
+        var folderImages: [String: [URL]] = [:]
+        let gallery = ownEntries(in: roots[.gallery] ?? [], excluding: galleryExclusions, foldersOnly: false,
+                                 folderImages: &folderImages, shouldContinue: shouldContinue)
+        var appearanceEntries: [WallpaperAppearance: [Entry]] = [:]
+        for appearance in WallpaperAppearance.allCases {
+            let entries = ownEntries(in: roots[WallpaperFolderRole(appearance)] ?? [], excluding: [], foldersOnly: true,
+                                     folderImages: &folderImages, shouldContinue: shouldContinue)
+            appearanceEntries[appearance] = merge(apple: [], own: entries)
+        }
+        return Catalog(standard: merge(apple: apple, own: gallery), appearance: appearanceEntries)
+    }
+
+    private static func ownEntries(in roots: [URL], excluding excludedPaths: Set<String>,
+                                   foldersOnly: Bool, folderImages: inout [String: [URL]],
+                                   shouldContinue: () -> Bool) -> [Entry] {
         var images: [URL] = []
         for root in roots {
             guard shouldContinue() else { return [] }
+            let path = root.standardizedFileURL.path
+            if let cached = folderImages[path] {
+                images.append(contentsOf: cached)
+                continue
+            }
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory)
             else { continue }
             if isDirectory.boolValue {
-                images.append(contentsOf: Self.images(inFolder: root, shouldContinue: shouldContinue))
+                let contents = Self.images(inFolder: root, shouldContinue: shouldContinue)
+                folderImages[path] = contents
+                images.append(contentsOf: contents)
             } else if !foldersOnly && isStillImageURL(root) {
                 images.append(root)
             }
@@ -353,8 +422,9 @@ enum WallpaperSupport {
     static func filtered(_ entries: [Entry], by filter: Filter) -> [Entry] {
         switch filter {
         case .all: return entries
-        case .own: return entries.filter { $0.source == .own }
+        case .gallery: return entries.filter { $0.source == .own }
         case .apple: return entries.filter { $0.source == .apple }
+        case .light, .dark: return []
         }
     }
 

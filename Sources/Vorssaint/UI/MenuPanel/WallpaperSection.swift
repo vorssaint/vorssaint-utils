@@ -12,7 +12,7 @@ struct WallpaperSection: View {
     @State private var page = 1
     @State private var removalPage = 1
     @State private var isRemovingSources = false
-    @State private var showsAppearanceFolders = false
+    @State private var showsFolderEditor = false
     @State private var viewerID = UUID()
     var collapsible = true
 
@@ -30,10 +30,10 @@ struct WallpaperSection: View {
         FeatureStrings.wallpaper(l10n.language)
     }
 
-    private var galleryFilter: Filter { isRemovingSources ? .own : service.filter }
+    private var galleryFilter: Filter { isRemovingSources ? .gallery : service.filter }
 
     private var allItems: [WallpaperSupport.Entry] {
-        isRemovingSources ? WallpaperSupport.filtered(service.entries, by: .own) : service.visibleEntries
+        service.entries(for: galleryFilter)
     }
 
     private var pageCount: Int {
@@ -59,34 +59,39 @@ struct WallpaperSection: View {
     var body: some View {
         PanelSection(.wallpaper, title: text.pageTitle, collapsible: collapsible) {
             VStack(alignment: .leading, spacing: 8) {
-                if isRemovingSources {
-                    removalControls
+                if showsFolderEditor {
+                    WallpaperFolderEditor(
+                        service: service, text: text,
+                        addRole: galleryFilter.appearance.map(WallpaperFolderRole.init) ?? .gallery,
+                        inNotch: inNotch, done: { showsFolderEditor = false }
+                    )
                 } else {
-                    galleryToolbar
-                }
+                    if isRemovingSources {
+                        removalControls
+                    } else {
+                        galleryToolbar
+                    }
 
-                status
-                gallery
+                    status
+                    gallery
 
-                if pageCount > 1 {
-                    pager
-                }
+                    if pageCount > 1 {
+                        pager
+                    }
 
-                if !isRemovingSources {
-                    Divider()
-                    wallpaperControls
-                    appearanceControls
+                    if !isRemovingSources {
+                        Divider()
+                        wallpaperControls
+                    }
                 }
             }
             .controlSize(.small)
             // Keep the last control clear of the scroll view's lower edge.
             .padding(.bottom, 8)
             .onAppear { service.beginViewing(viewerID) }
-            .onChange(of: showsAppearanceFolders) { _, isExpanded in
-                if isExpanded { service.refreshAppearanceSources() }
-            }
             .onDisappear {
                 isRemovingSources = false
+                showsFolderEditor = false
                 service.endViewing(viewerID)
             }
             .onChange(of: galleryPosition) { _, position in
@@ -104,7 +109,11 @@ struct WallpaperSection: View {
     private var galleryToolbar: some View {
         HStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                collectionPicker.pickerStyle(.segmented).fixedSize()
+                WallpaperCollectionSegments(
+                    selection: collectionSelection, title: text.collection,
+                    labels: Filter.allCases.map(text.collectionTitle)
+                )
+                .id(l10n.language)
                 collectionPicker.pickerStyle(.menu).fixedSize()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,17 +124,21 @@ struct WallpaperSection: View {
         }
     }
 
-    private var collectionPicker: some View {
-        Picker(text.collection, selection: Binding(
+    private var collectionSelection: Binding<Filter> {
+        Binding(
             get: { service.filter },
             set: { filter in
                 page = 1
                 service.setFilter(filter)
             }
-        )) {
-            Text(text.filterAll).tag(Filter.all)
-            Text(text.filterOwn).tag(Filter.own)
-            Text(text.filterApple).tag(Filter.apple)
+        )
+    }
+
+    private var collectionPicker: some View {
+        Picker(text.collection, selection: collectionSelection) {
+            ForEach(Filter.allCases) { filter in
+                Text(text.collectionTitle(filter)).tag(filter)
+            }
         }
         .labelsHidden()
         .accessibilityLabel(text.collection)
@@ -133,15 +146,17 @@ struct WallpaperSection: View {
 
     private func addMenu(titled: Bool) -> some View {
         Menu {
-            Button {
-                service.addImages(inNotch: inNotch)
-            } label: {
-                Label(text.addImage + "…", systemImage: "photo")
+            if galleryFilter.appearance == nil {
+                Button {
+                    service.addImages(inNotch: inNotch)
+                } label: {
+                    Label(text.addImage + "…", systemImage: "photo")
+                }
             }
             Button {
-                service.addFolder(inNotch: inNotch)
+                service.addFolder(inNotch: inNotch, for: galleryFilter.appearance.map(WallpaperFolderRole.init) ?? .gallery)
             } label: {
-                Label(text.addFolder + "…", systemImage: "folder")
+                Label(text.addAppearanceFolders, systemImage: "folder")
             }
         } label: {
             if titled {
@@ -201,6 +216,17 @@ struct WallpaperSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        } else if service.folderAddFailed {
+            Label(text.couldNotAddFolders, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let unavailable = service.unavailableAppearance, galleryFilter.appearance == unavailable,
+                  !allItems.isEmpty {
+            Label(text.noAppearancePictures, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -219,8 +245,24 @@ struct WallpaperSection: View {
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
 
+                    if let unavailable = service.unavailableAppearance, galleryFilter.appearance == unavailable {
+                        Text(text.keepsCurrentWallpaper)
+                            .font(.caption)
+                            .multilineTextAlignment(.center)
+                    }
+
                     if showsEmptyAddAction && !isRemovingSources {
-                        addMenu(titled: true)
+                        if let appearance = galleryFilter.appearance {
+                            if service.hasFolders(for: appearance) {
+                                Button(text.manageFolders) { showsFolderEditor = true }
+                            } else {
+                                Button(text.addAppearanceFolders) {
+                                    service.addFolder(inNotch: inNotch, for: WallpaperFolderRole(appearance))
+                                }
+                            }
+                        } else {
+                            addMenu(titled: true)
+                        }
                     }
                 }
             }
@@ -242,7 +284,8 @@ struct WallpaperSection: View {
                         isApplied: service.appliedPath == entry.imageURL.standardizedFileURL.path,
                         thumbEpoch: service.thumbEpoch,
                         isRemoving: isRemovingSources,
-                        appliesEnabled: !service.isApplying,
+                        canRemove: galleryFilter.appearance == nil && entry.source == .own,
+                        appliesEnabled: !service.isApplying && !service.isLoading,
                         removeLabel: text.removeAdded,
                         action: { service.apply(entry) },
                         onRemove: { service.removeOwnEntry(entry) }
@@ -294,6 +337,11 @@ struct WallpaperSection: View {
             minutes: Binding(get: { service.shuffleMinutes }, set: service.setShuffleMinutes),
             text: text,
             shuffleHelp: service.followsSystemAppearance ? text.appearanceShuffleHelp : text.shuffleHelp,
+            shuffleCollection: shuffleCollection,
+            followingAppearance: service.systemAppearance.flatMap { appearance in
+                service.hasFolders(for: appearance) && service.unavailableAppearance != appearance
+                    ? text.appearanceTitle(appearance) : nil
+            },
             locale: l10n.language.formattingLocale(),
             cancelLabel: l10n.s.uninstallerCancel
         ) {
@@ -301,88 +349,10 @@ struct WallpaperSection: View {
         }
     }
 
-    private var appearanceControls: some View {
-        DisclosureGroup(isExpanded: $showsAppearanceFolders) {
-            VStack(alignment: .leading, spacing: 8) {
-                Toggle(text.followSystemAppearance, isOn: Binding(
-                    get: { service.followsSystemAppearance },
-                    set: service.setFollowsSystemAppearance
-                ))
-                .toggleStyle(.switch)
-
-                ForEach(WallpaperAppearance.allCases, id: \.self) { appearance in
-                    appearanceFolderControls(for: appearance)
-                }
-
-                if service.followsSystemAppearance && service.shuffleEnabled {
-                    Text(text.appearanceShuffleHelp)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 8)
-        } label: {
-            Label(text.lightAndDark, systemImage: "circle.lefthalf.filled")
-                .font(.subheadline)
-        }
-    }
-
-    private func appearanceFolderControls(for appearance: WallpaperAppearance) -> some View {
-        let title = text.appearanceTitle(appearance)
-        let isActive = service.systemAppearance == appearance
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Label(title, systemImage: appearance == .light ? "sun.max" : "moon")
-                    .accessibilityValue(isActive ? text.activeAppearance : "")
-                if isActive {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .help(text.activeAppearance)
-                        .accessibilityHidden(true)
-                }
-                Spacer(minLength: 0)
-                Button(text.addAppearanceFolders) {
-                    service.addFolder(inNotch: inNotch, for: appearance)
-                }
-                .fixedSize()
-                .accessibilityLabel(Text("\(text.addAppearanceFolders) \(title)"))
-            }
-            ForEach(service.appearanceSources[appearance] ?? []) { source in
-                HStack(spacing: 8) {
-                    Label(source.title, systemImage: source.isReachable ? "folder" : "exclamationmark.triangle")
-                        .lineLimit(1)
-                        .help(source.isReachable ? source.title : "\(source.title) (\(text.sourceUnavailable))")
-                        .accessibilityValue(source.isReachable ? "" : text.sourceUnavailable)
-                    Spacer(minLength: 0)
-                    Button(role: .destructive) {
-                        service.removeAppearanceFolder(source, for: appearance)
-                    } label: {
-                        Label(text.removeAdded, systemImage: "minus.circle")
-                            .labelStyle(.iconOnly)
-                    }
-                    .buttonStyle(.borderless)
-                    .help(text.removeSource)
-                    .accessibilityLabel(Text("\(text.removeAdded) \(source.title)"))
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            }
-            if service.appearanceFolderAddFailed == appearance {
-                appearanceFolderMessage(text.couldNotAddFolders)
-            }
-            if service.unavailableAppearance == appearance {
-                appearanceFolderMessage(text.noAppearancePictures)
-            }
-        }
-    }
-
-    private func appearanceFolderMessage(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.triangle")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private var shuffleCollection: String? {
+        let source = service.shuffleFilter
+        if let appearance = source.appearance, service.unavailableAppearance == appearance { return nil }
+        return service.followsSystemAppearance || service.filter.appearance != nil ? text.collectionTitle(source) : nil
     }
 
     private var optionsMenu: some View {
@@ -391,11 +361,12 @@ struct WallpaperSection: View {
                 get: { service.applyAllDisplays },
                 set: { service.applyAllDisplays = $0 }
             ))
+            Button(text.manageFolders) { showsFolderEditor = true }
             Button(text.managePictures) {
                 removalPage = 1
                 isRemovingSources = true
             }
-            .disabled(service.ownSources.isEmpty)
+            .disabled(service.entries(for: .gallery).isEmpty && service.removableChipSources.isEmpty)
 
             Divider()
             Button {
@@ -416,8 +387,53 @@ struct WallpaperSection: View {
     private var emptyMessage: String {
         switch galleryFilter {
         case .all: return text.emptyAll
-        case .own: return text.emptyOwn
+        case .gallery: return text.emptyOwn
+        case .light, .dark:
+            if let appearance = galleryFilter.appearance, service.hasFolders(for: appearance) {
+                return text.noAppearancePictures
+            }
+            return text.emptyAll
         case .apple: return text.emptyApple
+        }
+    }
+}
+
+private struct WallpaperCollectionSegments: NSViewRepresentable {
+    typealias Filter = WallpaperSupport.Filter
+
+    @Binding var selection: Filter
+    let title: String
+    let labels: [String]
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(labels: labels, trackingMode: .selectOne, target: context.coordinator,
+                                         action: #selector(Coordinator.choose(_:)))
+        control.controlSize = .small
+        control.segmentDistribution = .fit
+        control.setAccessibilityLabel(title)
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.selection = $selection
+        control.selectedSegment = Filter.allCases.firstIndex(of: selection) ?? 0
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSegmentedControl, context: Context) -> CGSize? {
+        nsView.intrinsicContentSize
+    }
+
+    final class Coordinator: NSObject {
+        var selection: Binding<Filter>
+
+        init(selection: Binding<Filter>) { self.selection = selection }
+
+        @objc func choose(_ control: NSSegmentedControl) {
+            let cases = Filter.allCases
+            guard cases.indices.contains(control.selectedSegment) else { return }
+            selection.wrappedValue = cases[control.selectedSegment]
         }
     }
 }
@@ -427,6 +443,8 @@ private struct WallpaperShuffleControls<Options: View>: View {
     @Binding var minutes: Int
     let text: WallpaperFeatureStrings
     let shuffleHelp: String
+    let shuffleCollection: String?
+    let followingAppearance: String?
     let locale: Locale
     let cancelLabel: String
     @ViewBuilder let options: () -> Options
@@ -451,7 +469,7 @@ private struct WallpaperShuffleControls<Options: View>: View {
                 controlsRow(showsInterval: true)
                 VStack(alignment: .trailing, spacing: 8) {
                     controlsRow(showsInterval: false)
-                    if enabled { intervalMenu }
+                    if enabled || followingAppearance != nil { shuffleDetails }
                 }
             }
 
@@ -475,8 +493,8 @@ private struct WallpaperShuffleControls<Options: View>: View {
 
             Spacer(minLength: 0)
 
-            if showsInterval && enabled {
-                intervalMenu
+            if showsInterval {
+                shuffleDetails
             }
 
             options()
@@ -505,12 +523,29 @@ private struct WallpaperShuffleControls<Options: View>: View {
                 editsCustomInterval = true
             }
         } label: {
-            Text(durationLabel(minutes))
+            Text(intervalLabel)
         }
         .fixedSize()
         .help(text.shuffleInterval)
         .accessibilityLabel(text.shuffleInterval)
-        .accessibilityValue(durationLabel(minutes))
+        .accessibilityValue(intervalLabel)
+    }
+
+    private var intervalLabel: String {
+        let duration = durationLabel(minutes)
+        return shuffleCollection.map { "\($0) · \(duration)" } ?? duration
+    }
+
+    @ViewBuilder
+    private var shuffleDetails: some View {
+        if enabled {
+            intervalMenu
+        } else if let followingAppearance {
+            Text(String(format: text.followingAppearance, followingAppearance))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
     }
 
     private var customEditor: some View {
@@ -570,6 +605,7 @@ private struct WallpaperThumbButton: View {
     let isApplied: Bool
     let thumbEpoch: Int
     let isRemoving: Bool
+    let canRemove: Bool
     let appliesEnabled: Bool
     let removeLabel: String
     let action: () -> Void
@@ -597,7 +633,7 @@ private struct WallpaperThumbButton: View {
                 .accessibilityLabel(entry.title)
                 .accessibilityAddTraits(isApplied ? .isSelected : [])
                 .contextMenu {
-                    if entry.source == .own {
+                    if canRemove {
                         Button(removeLabel, role: .destructive, action: onRemove)
                     }
                 }

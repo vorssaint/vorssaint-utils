@@ -2,10 +2,10 @@
 
 ## Wallpaper
 
-- **Wallpaper collection** is the set of pictures shown in the Wallpaper gallery under **All**, **Yours**, or **Apple**.
+- **Gallery** contains individually added pictures and folders assigned to **Gallery**. **All** includes Gallery and Apple wallpapers.
 
-- **Appearance folders** are folders assigned to Light Mode or Dark Mode under **Light & Dark**. The same folder can belong to both modes.
+- **Folder assignment** connects a folder to **Gallery**, **Light**, or **Dark** in **Manage Folders**. A folder can belong to several collections.
 
-- **Follow System Appearance** is the Wallpaper setting that switches to the matching **appearance folders** when macOS changes between light and dark.
+- **Follow System Appearance** switches the wallpaper when macOS changes appearance and the matching collection has a usable picture.
 
-- **Shuffle** changes wallpapers on a timer. It uses the active **appearance folders** when **Follow System Appearance** is on. A mode with no assigned folders uses the selected **wallpaper collection**.
+- **Shuffle** changes wallpapers on a timer. With **Follow System Appearance** on, it uses the active mode's assigned folders. Otherwise it uses the most recently viewed **All**, **Gallery**, or **Apple** collection. A mode with no assigned folders uses that same collection.

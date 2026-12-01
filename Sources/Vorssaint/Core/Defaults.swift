@@ -642,6 +642,7 @@ enum DefaultsKey {
     static let cameraPreviewShortcut = "cameraPreviewShortcut"
     static let wallpaperApplyAllDisplays = "wallpaperApplyAllDisplays"
     static let wallpaperFilter = "wallpaperFilter"
+    static let wallpaperBrowseAppearance = "wallpaperBrowseAppearance"
     static let wallpaperShuffleEnabled = "wallpaperShuffleEnabled"
     static let wallpaperShuffleMinutes = "wallpaperShuffleMinutes"
     static let wallpaperFollowsSystemAppearance = "wallpaperFollowsSystemAppearance"
@@ -1906,6 +1907,7 @@ enum Defaults {
         DefaultsKey.cameraPreviewShortcut: GlobalShortcut.cameraPreviewDefault.storageValue,
         DefaultsKey.wallpaperApplyAllDisplays: true,
         DefaultsKey.wallpaperFilter: "all",
+        DefaultsKey.wallpaperBrowseAppearance: "",
         DefaultsKey.wallpaperShuffleEnabled: false,
         DefaultsKey.wallpaperShuffleMinutes: WallpaperShuffle.defaultMinutes,
         DefaultsKey.wallpaperFollowsSystemAppearance: false,
