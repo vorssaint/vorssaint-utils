@@ -126,6 +126,20 @@ enum BrowserPickerTests {
                 && matched("https://example.com/ab?tab=2", [patternRule("example.com/a\\?tab=*")]) == nil
                 && matched("https://example.com/a#top", [patternRule("example.com/a#to?")]) == work,
             "a query or fragment pattern is matched against its own part of the link")
+        suite.expect(matched("https://example.com/a", [patternRule("example.com/a\\?*")]) == nil
+                && matched("https://example.com/a?", [patternRule("example.com/a\\?*")]) == work
+                && matched("https://example.com/a?tab=2", [patternRule("example.com/a\\?*")]) == work
+                && matched("https://example.com/a", [patternRule("example.com/a\\?")]) == nil
+                && matched("https://example.com/a?", [patternRule("example.com/a\\?")]) == work
+                && matched("https://example.com/a?tab=2", [patternRule("example.com/a\\?")]) == nil,
+            "an explicit query delimiter requires a query, empty or not")
+        suite.expect(matched("https://example.com/a", [patternRule("example.com/a#*")]) == nil
+                && matched("https://example.com/a#", [patternRule("example.com/a#*")]) == work
+                && matched("https://example.com/a#top", [patternRule("example.com/a#*")]) == work
+                && matched("https://example.com/a", [patternRule("example.com/a#")]) == nil
+                && matched("https://example.com/a#", [patternRule("example.com/a#")]) == work
+                && matched("https://example.com/a#top", [patternRule("example.com/a#")]) == nil,
+            "an explicit fragment delimiter requires a fragment, empty or not")
 
         let figma = #"^https://([a-z0-9-]+\.)?figma\.com/(file|design)/"#
         suite.expect(matched("https://www.figma.com/design/x", [patternRule(figma, .regularExpression)]) == work

@@ -106,8 +106,10 @@ struct BrowserPickerPattern: Codable, Hashable {
     ///   never breaks `example.com/p?ge` matching `/page?ref=mail`.
     /// - `\?` is a literal query delimiter and starts a query pattern, such as
     ///   `example.com/a\?tab=*`. `#` starts a fragment pattern. Both are
-    ///   matched against their own part of the link; `*` and `?` remain
-    ///   wildcards there. A backslash escapes the next character everywhere.
+    ///   matched against their own part of the link and require that part to
+    ///   be present, so `example.com/a\?*` takes `a?` but not `a`; `*` and `?`
+    ///   remain wildcards there. A backslash escapes the next character
+    ///   everywhere.
     static func wildcardMatches(_ text: String, _ link: Link) -> Bool {
         let parts = wildcardParts(text)
         guard !parts.host.isEmpty else { return false }
@@ -118,10 +120,12 @@ struct BrowserPickerPattern: Codable, Hashable {
         let suffixes = wildcardSuffixes(parts.rest)
         guard glob(suffixes.path, link.path, ignoringCase: false) else { return false }
         if let query = suffixes.query {
-            guard glob(query, link.query ?? "", ignoringCase: false) else { return false }
+            guard let linkQuery = link.query,
+                  glob(query, linkQuery, ignoringCase: false) else { return false }
         }
         if let fragment = suffixes.fragment {
-            guard glob(fragment, link.fragment ?? "", ignoringCase: false) else { return false }
+            guard let linkFragment = link.fragment,
+                  glob(fragment, linkFragment, ignoringCase: false) else { return false }
         }
         return true
     }
