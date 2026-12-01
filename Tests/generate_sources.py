@@ -833,6 +833,12 @@ def main():
           + "extension CommandBarTerminationContract {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/App/AppDelegate.swift", "    func applicationShouldTerminate(")
           + "}\n}\n")
+    feature_runtime = "Sources/Vorssaint/App/FeatureRuntime.swift"
+    write("FinderRelaunch.swift", "import Foundation\n"
+          + "extension CommandBarTerminationContract {\nfinal class RelaunchHost: RelaunchFixture {\n"
+          + declaration(feature_runtime, "    func relaunchApp(")
+          + declaration(feature_runtime, "    func prepareRelaunchIfRequested(")
+          + "}\n}\n")
     ports = "Sources/Vorssaint/Services/PortManager/PortManagerService.swift"
     write("PortManagerRefresh.swift", "import Darwin\nimport Foundation\n"
           + "extension PortManagerRefreshTests {\nfinal class Service: Fixture {\n"

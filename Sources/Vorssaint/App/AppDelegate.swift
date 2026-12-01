@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var metricAnchorSwitchSerial = 0
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
-    private var inputSourceRestorationPending = false
+    private var terminationPreparationPending = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
@@ -68,6 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var settingsFloatsForWhatsNew = false
 
     // MARK: - Lifecycle
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        FinderNewFileService.handleOpenURLs(urls)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -178,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // One binding per feature: only available features are touched, so a
         // feature switched off in the hub never even instantiates here.
         FeatureRuntime.shared.syncAtLaunch()
+        if !AppFeature.finderNewFile.isAvailable { FinderNewFileService.suspend() }
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
         }
@@ -220,7 +225,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         L10n.shared.$language
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.installMainMenu() }
+            .sink { [weak self] _ in
+                self?.installMainMenu()
+                FeatureRuntime.shared.sync([.finderNewFile])
+            }
             .store(in: &cancellables)
 
         let defaults = UserDefaults.standard
@@ -310,15 +318,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if inputSourceRestorationPending { return .terminateLater }
-        guard CommandBarService.shared.hasBorrowedInputSource else { return .terminateNow }
-        inputSourceRestorationPending = true
+        if terminationPreparationPending { return .terminateLater }
+        let finderPending = FinderNewFileService.beginTermination()
+        if !finderPending && !CommandBarService.shared.hasBorrowedInputSource {
+            guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
+                FinderNewFileService.cancelTermination()
+                return .terminateCancel
+            }
+            return .terminateNow
+        }
+        terminationPreparationPending = true
         // Terminate-later runs a modal loop, which may be nested inside a
-        // main-queue callback. Schedule in both modes before approving quit.
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
+        // main-queue callback. Finder's barrier and preflight are serviced
+        // in both run-loop modes, not by blocking the main queue.
+        FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
             CommandBarService.shared.restoreBorrowedInputSource()
-            self?.inputSourceRestorationPending = false
-            sender.reply(toApplicationShouldTerminate: true)
+            let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
+            if !accepted { FinderNewFileService.cancelTermination() }
+            self?.terminationPreparationPending = false
+            sender.reply(toApplicationShouldTerminate: accepted)
         }
         return .terminateLater
     }
