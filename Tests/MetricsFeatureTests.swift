@@ -787,24 +787,42 @@ enum MetricsFeatureTests {
                "an Intel package reads its own sensor family")
         suite.expect(TemperatureSensorSelector.isCPUTemperatureKey("TC0P", platform: .intel)
                 && TemperatureSensorSelector.isCPUTemperatureKey("TC1C", platform: .intel)
+                && TemperatureSensorSelector.isCPUTemperatureKey("TCXC", platform: .intel)
                 && !TemperatureSensorSelector.isCPUTemperatureKey("TG0P", platform: .intel)
                 && !TemperatureSensorSelector.isCPUTemperatureKey("Tp01", platform: .intel),
                "Intel discovers its TC sensors and keeps the GPU and Apple families out")
-        suite.expect(TemperatureSensorSelector.isGPUTemperatureKey("TG0P")
-                && TemperatureSensorSelector.isGPUTemperatureKey("Tg0D")
-                && !TemperatureSensorSelector.isGPUTemperatureKey("TC0P"),
-               "GPU sensors answer under both the Intel and the Apple spelling")
+        suite.expect(!TemperatureSensorSelector.isCPUTemperatureKey("TCGC", platform: .intel)
+                && !TemperatureSensorSelector.isCPUTemperatureKey("TCSA", platform: .intel),
+               "the integrated graphics and the system agent are not CPU temperatures")
+        suite.expect(TemperatureSensorSelector.isGPUTemperatureKey("TG0P", platform: .intel)
+                && TemperatureSensorSelector.isGPUTemperatureKey("TG0D", platform: .intel)
+                && !TemperatureSensorSelector.isGPUTemperatureKey("TG0V", platform: .intel)
+                && !TemperatureSensorSelector.isGPUTemperatureKey("TC0P", platform: .intel),
+               "an Intel package reads only the confirmed TG temperatures")
+        suite.expect(TemperatureSensorSelector.isGPUTemperatureKey("Tg0D", platform: .appleM4Family)
+                && TemperatureSensorSelector.isGPUTemperatureKey("Tg05", platform: .unmappedAppleSilicon)
+                && !TemperatureSensorSelector.isGPUTemperatureKey("TG0D", platform: .appleM4Family),
+               "the Apple Silicon sensor set stays exactly the lowercase Tg readings")
         suite.expect(macBookPro16_1IntelSensors.filter {
             TemperatureSensorSelector.isCPUCoreKey($0.key, platform: .intel)
-        }.map(\.key) == ["TC0P", "TC0E", "TC0F", "TC1C", "TC2C", "TC3C", "TC4C",
-                         "TC5C", "TC6C", "TC7C", "TC8C"],
-               "this Intel layout maps its package sensors and one key per core")
+        }.map(\.key) == ["TC1C", "TC2C", "TC3C", "TC4C", "TC5C", "TC6C", "TC7C", "TC8C"],
+               "this Intel layout maps one key per physical core and keeps the package out")
         suite.expectClose(TemperatureSensorSelector.displayedCPUTemperature(
             readings: macBookPro16_1IntelSensors, platform: .intel
-        ) ?? -1, 86.19, "an Intel package shows its hottest die sensor")
+        ) ?? -1, 79.00, "an Intel package shows its hottest core")
         suite.expectClose(TemperatureSensorSelector.displayedCPUTemperature(
-            readings: [("TCXC", 79.00), ("TCMX", 78.00), ("TCSA", 73.00)], platform: .intel
+            readings: [("TCXC", 79.00), ("TCMX", 78.00)], platform: .intel
         ) ?? -1, 79.00, "an Intel package whose cores stay silent still reads its aggregates")
+        // The monitor displays what its discovery accepted, so a package with
+        // none of those keys must reach the display as nothing at all.
+        let unrelatedIntelTC: [(key: String, value: Double)] = [("TCGC", 71.00), ("TCSA", 73.00)]
+        let unrelatedCPUReadings = unrelatedIntelTC.filter {
+            TemperatureSensorSelector.isCPUTemperatureKey($0.key, platform: .intel)
+        }
+        suite.expect(unrelatedCPUReadings.isEmpty
+                && TemperatureSensorSelector.displayedCPUTemperature(
+                    readings: unrelatedCPUReadings, platform: .intel) == nil,
+               "an Intel package with no CPU reading does not show its graphics or system agent")
         suite.expect(TemperatureSensorSelector.isCPUTemperatureKey("Tf4E", platform: .appleM3Family)
                 && !TemperatureSensorSelector.isCPUTemperatureKey("Tf4E", platform: .appleM4Family)
                 && TemperatureSensorSelector.isCPUTemperatureKey("Tp01", platform: .appleM4Family),

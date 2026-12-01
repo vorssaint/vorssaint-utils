@@ -71,9 +71,12 @@ enum TemperatureSensorSelector {
     // Intel package and die sensors. On a MacBookPro16,1 (i9-9980HK, macOS 26)
     // TC0P is the package proximity and TC0E/TC0F are the die sensors; TC0D is
     // named on other Intel SMCs and simply never answers where it does not
-    // exist. TC1C…TC8C are one key per physical core, while TCXC, TCMX, TCGC
-    // and TCSA are the SMC's own aggregates and stay auxiliary.
+    // exist. TC1C…TC8C are one key per physical core, while TCXC and TCMX are
+    // the SMC's own aggregates of them. The package and aggregate readings are
+    // identified fallbacks: they are CPU temperatures, but not one per core, so
+    // the fan helper never averages them with the cores.
     private static let intelCPUPackageKeys: Set<String> = ["TC0P", "TC0D", "TC0E", "TC0F"]
+    private static let intelCPUAggregateKeys: Set<String> = ["TCXC", "TCMX"]
 
     private static let appleM5CPUCoreKeys: Set<String> = [
         "Tp00", "Tp04", "Tp08", "Tp0C",
@@ -184,10 +187,10 @@ enum TemperatureSensorSelector {
         case .appleM5Family:
             return appleM5CPUCoreKeys.contains(key)
         case .intel:
-            if intelCPUPackageKeys.contains(key) { return true }
-            // TC<n>C carries one key per physical core.
-            guard key.count == 4, key.hasPrefix("TC"), key.hasSuffix("C") else { return false }
-            return key.dropFirst(2).first?.isNumber ?? false
+            // Only TC<n>C is a physical core. The package, die and aggregate
+            // readings stay identified fallbacks, so the helper's CPU average
+            // is taken over the cores alone instead of all eleven readings.
+            return isIntelCPUCoreKey(key)
         case .unmappedAppleSilicon, .generic:
             return false
         }
@@ -195,15 +198,38 @@ enum TemperatureSensorSelector {
 
     static func isCPUTemperatureKey(_ key: String,
                                     platform: CPUTemperaturePlatform) -> Bool {
-        if platform == .intel { return key.hasPrefix("TC") }
+        if platform == .intel {
+            // The TC family also carries adjustment and error values, TCGC
+            // measures the integrated graphics and TCSA the system agent.
+            // Accepting the whole prefix let the fallback below show either of
+            // them as the CPU temperature, so only the readings above count.
+            return intelCPUPackageKeys.contains(key)
+                || intelCPUAggregateKeys.contains(key)
+                || isIntelCPUCoreKey(key)
+        }
         if key.hasPrefix("Tp") || key.hasPrefix("Te") { return true }
         return platform == .appleM3Family && key.hasPrefix("Tf")
     }
 
-    /// Intel names its GPU sensors with a capital G (TG0P, TG0D, TG0E, TG0F),
-    /// the Apple Silicon family with a lowercase one.
-    static func isGPUTemperatureKey(_ key: String) -> Bool {
-        key.hasPrefix("Tg") || key.hasPrefix("TG")
+    /// TC<n>C carries one key per physical core, where n is a hex index, so a
+    /// sixteen-core Xeon still maps its own keys.
+    private static func isIntelCPUCoreKey(_ key: String) -> Bool {
+        guard key.count == 4, key.hasPrefix("TC"), key.hasSuffix("C") else { return false }
+        return key.dropFirst(2).first?.isHexDigit ?? false
+    }
+
+    // Intel names its GPU sensors with a capital G. Only the die and proximity
+    // readings are temperatures; the rest of the TG family is not, and handing
+    // it to the fan helper gave the GPU curve readings it cannot use.
+    private static let intelGPUTemperatureKeys: Set<String> = ["TG0P", "TG0D"]
+
+    /// The Apple Silicon family spells its GPU sensors with a lowercase G and
+    /// keeps exactly the Tg readings FanControlPolicy's GPU sleep detector was
+    /// written against; Intel uses the capital spelling mapped above.
+    static func isGPUTemperatureKey(_ key: String,
+                                    platform: CPUTemperaturePlatform) -> Bool {
+        if platform == .intel { return intelGPUTemperatureKeys.contains(key) }
+        return key.hasPrefix("Tg")
     }
 
     static func stabilizedTemperature(_ reading: Double?,

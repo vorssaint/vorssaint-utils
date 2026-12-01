@@ -47,7 +47,7 @@ enum SelfTest {
             let platform = TemperatureSensorSelector.currentPlatform()
             let keys = smc.keys {
                 TemperatureSensorSelector.isCPUTemperatureKey($0, platform: platform)
-                    || TemperatureSensorSelector.isGPUTemperatureKey($0)
+                    || TemperatureSensorSelector.isGPUTemperatureKey($0, platform: platform)
             }
             if keys.isEmpty {
                 warnings.append("no SMC temperature keys")
@@ -207,7 +207,7 @@ enum SensorDump {
         let cpuPlatform = TemperatureSensorSelector.currentPlatform()
         let keys = smc.keys { name in
             TemperatureSensorSelector.isCPUTemperatureKey(name, platform: cpuPlatform)
-                || TemperatureSensorSelector.isGPUTemperatureKey(name)
+                || TemperatureSensorSelector.isGPUTemperatureKey(name, platform: cpuPlatform)
                 || name.range(of: "^TB[0-9]T$", options: .regularExpression) != nil
         }
         let hasCPUCoreSet = TemperatureSensorSelector.hasCPUCoreSet(platform: cpuPlatform)
@@ -217,7 +217,7 @@ enum SensorDump {
             let component: String
             if key.name.hasPrefix("TB") {
                 component = "battery"
-            } else if TemperatureSensorSelector.isGPUTemperatureKey(key.name) {
+            } else if TemperatureSensorSelector.isGPUTemperatureKey(key.name, platform: cpuPlatform) {
                 component = "gpu"
             } else if hasCPUCoreSet {
                 component = TemperatureSensorSelector.isCPUCoreKey(key.name, platform: cpuPlatform) ? "cpu-core" : "cpu-aux"

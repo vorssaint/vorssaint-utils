@@ -22,13 +22,23 @@ enum FanControlHardwareContract {
 
     enum TemperatureSensorSelector {
         static let minimumChipTemperature = 10.0
+        /// The fixture platform the next hardware instance will discover its
+        /// keys for. FanControlHardware reads it once, at init.
+        static var platform: CPUTemperaturePlatform = .generic
         static var modelIdentifier: String? { SMCClient.current.modelIdentifier }
-        static func currentPlatform() -> CPUTemperaturePlatform { .generic }
+        static func currentPlatform() -> CPUTemperaturePlatform { platform }
         static func isCPUTemperatureKey(_ name: String, platform: CPUTemperaturePlatform) -> Bool {
-            name.hasPrefix("TC")
+            guard platform == .intel else { return name.hasPrefix("TC") }
+            return ["TC0P", "TC0D", "TC0E", "TC0F", "TCXC", "TCMX"].contains(name)
+                || isIntelCPUCore(name)
         }
-        static func isGPUTemperatureKey(_ name: String) -> Bool {
-            name.hasPrefix("Tg")
+        static func isGPUTemperatureKey(_ name: String,
+                                        platform: CPUTemperaturePlatform) -> Bool {
+            platform == .intel ? ["TG0P", "TG0D"].contains(name) : name.hasPrefix("Tg")
+        }
+        private static func isIntelCPUCore(_ name: String) -> Bool {
+            name.count == 4 && name.hasPrefix("TC") && name.hasSuffix("C")
+                && (name.dropFirst(2).first?.isHexDigit ?? false)
         }
     }
 
@@ -167,8 +177,67 @@ enum FanControlHardwareContract {
                      "a missing GPU reading and a reclaimed fan restore both fans on the first tick without any manual write")
     }
 
+    /// MacBook Pro 16-inch, MacBookPro16,1 (Core i9-9980HK, macOS 26), read
+    /// with --sensors: package and die readings, one key per physical core, the
+    /// SMC's own aggregates, the integrated graphics under TCGC and the GPU
+    /// under a capital G. The default curve follows the hottest SoC.
+    private static func intelSensorLayout(_ suite: TestSuite) {
+        let cores: [(key: String, value: Double)] = [
+            ("TC1C", 78), ("TC2C", 77), ("TC3C", 78), ("TC4C", 79),
+            ("TC5C", 77), ("TC6C", 78), ("TC7C", 76), ("TC8C", 78),
+        ]
+        TemperatureSensorSelector.platform = .intel
+        defer { TemperatureSensorSelector.platform = .generic }
+
+        let (intel, intelState) = fresh()
+        intelState.values["TC0P"] = 80.5
+        intelState.values["TC0E"] = 84.63
+        intelState.values["TC0F"] = 86.19
+        for (key, value) in cores { intelState.values[key] = value }
+        intelState.values["TCXC"] = 79
+        intelState.values["TCMX"] = 79
+        intelState.values["TCGC"] = 71
+        intelState.values["TCSA"] = 73
+        intelState.values["TG0P"] = 67.31
+        let sample = intel.readTemperatures()
+        suite.expectClose(sample.readings.first { $0.source == .averageCPU }?.celsius ?? -1,
+                          77.625,
+                          "the Intel CPU average covers the eight physical cores, not the eleven TC readings")
+        suite.expectClose(sample.readings.first { $0.source == .hottestCPU }?.celsius ?? -1, 79,
+                          "the Intel CPU reading stays on the cores instead of the hotter die sensors")
+        suite.expectClose(sample.readings.first { $0.source == .hottestGPU }?.celsius ?? -1, 67.31,
+                          "the Intel GPU reading comes from the capital TG spelling")
+        suite.expect(FanControlPolicy.curveCoolingLevel(
+            curves: [FanControlConfiguration.defaultCurve], temperatures: sample.readings,
+            gpuPoweredDown: sample.gpuPoweredDown) == 100,
+                     "an Intel package at these readings drives the default curve to full cooling")
+
+        let (packageOnly, packageState) = fresh()
+        packageState.values["TC0P"] = 80.5
+        packageState.values["TC0E"] = 84.63
+        packageState.values["TC0F"] = 86.19
+        packageState.values["TCXC"] = 79
+        packageState.values["TCGC"] = 71
+        packageState.values["TCSA"] = 73
+        packageState.values["TG0P"] = 67.31
+        let fallback = packageOnly.readTemperatures()
+        suite.expect(!fallback.readings.contains { $0.source == .averageCPU || $0.source == .hottestCPU },
+                     "package, aggregate and graphics readings never reach the CPU curve when every core is silent")
+        suite.expect(FanControlPolicy.curveCoolingLevel(
+            curves: [FanControlConfiguration.defaultCurve], temperatures: fallback.readings,
+            gpuPoweredDown: fallback.gpuPoweredDown) == 90,
+                     "with the cores silent the default curve follows the measured GPU")
+        packageState.values.removeValue(forKey: "TG0P")
+        let noChipReading = packageOnly.readTemperatures()
+        suite.expect(FanControlPolicy.curveCoolingLevel(
+            curves: [FanControlConfiguration.defaultCurve], temperatures: noChipReading.readings,
+            gpuPoweredDown: noChipReading.gpuPoweredDown) == nil,
+                     "package, aggregate and graphics readings alone cannot start the default curve")
+    }
+
     static func run(_ suite: TestSuite) {
         sensorLossDuringReclaim(suite)
+        intelSensorLayout(suite)
         let (healthy, healthyState) = fresh()
         let started = try? healthy.startCooling(level: 50)
         suite.expect(started?.count == 2 && started?.allSatisfy(\.isManuallyControlled) == true
