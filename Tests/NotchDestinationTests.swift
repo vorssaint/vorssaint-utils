@@ -385,6 +385,22 @@ enum NotchDestinationContract {
         ReviewDefaults.current.set(false, forKey: DefaultsKey.notchCameraOpensDirectly)
         suite.expect(hoverWaited && camera.selected == .camera && CameraPreviewService.shared.starts == 2,
                      "reopening the island by a click starts the camera page's mirror, opening under the pointer waits")
+        // Even with the camera opening directly, asking again for the page it
+        // shows leaves a stopped mirror off, and so does anything shown over it.
+        ReviewDefaults.current.set(true, forKey: DefaultsKey.notchCameraOpensDirectly)
+        CameraPreviewService.shared.starts = 0
+        let chosen = Service()
+        chosen.open(.camera)
+        chosen.open(.camera)
+        suite.expect(CameraPreviewService.shared.starts == 1,
+                     "asking for the page it already shows does not restart a stopped mirror")
+        CameraPreviewService.shared.starts = 0
+        let detour = Service()
+        detour.open(.camera, appPanel: true)
+        detour.open(.camera, metric: .cpu)
+        ReviewDefaults.current.set(false, forKey: DefaultsKey.notchCameraOpensDirectly)
+        suite.expect(CameraPreviewService.shared.starts == 0,
+                     "the app panel or a detail shown over the camera page leaves it off")
 
         let reopened = Service()
         reopened.open(.system)
