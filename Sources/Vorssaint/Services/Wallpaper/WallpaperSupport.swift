@@ -79,8 +79,6 @@ enum WallpaperShuffle {
             if currentIsInSource { return .keepCurrent }
         }
 
-        // A mode change can reuse a wallpaper across displays. A timer tick
-        // keeps the normal shuffle rule of skipping wallpapers already in use.
         let choices = scheduled ? candidates(in: entries, filter: .all, currentPaths: paths) : entries
         if let entry = firstDecodableCandidate(in: shuffle ? choices.shuffled() : choices) {
             return .apply(entry)

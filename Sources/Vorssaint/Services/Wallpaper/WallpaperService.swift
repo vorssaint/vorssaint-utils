@@ -88,7 +88,6 @@ final class WallpaperService: ObservableObject {
 
     var isAvailable: Bool { AppFeature.wallpaper.isAvailable }
 
-    // Unreachable images and image bookmarks without a gallery cell.
     var removableChipSources: [OwnSource] {
         let files = ownSources.filter { !$0.isFolder }
         if isLoading {
@@ -302,8 +301,6 @@ final class WallpaperService: ObservableObject {
     private func changeWallpaper(_ change: AutomaticChange) async {
         let scheduled = change == .shuffle
         guard isAvailable, !isApplying, !Task.isCancelled, !scheduled || shuffleEnabled else { return }
-        // Automatic changes cover the visible Space on every display. The
-        // existing toggle also applies the image to the remaining Spaces.
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return }
         let currentPaths = screens.map {
@@ -322,8 +319,6 @@ final class WallpaperService: ObservableObject {
         let exclusions = bookmarks[.gallery] != nil ? excludedOwnPaths : []
         let rememberedPath = appearance.flatMap { lastAppearancePaths[$0.rawValue] }
 
-        // Use the gallery's file rules without opening a viewer or generating
-        // thumbnails. Resolve folders on demand to pick up disk changes.
         let appleCache = cachedApple
         let shouldShuffle = shuffleEnabled
         let scan = Task.detached(priority: .utility) {

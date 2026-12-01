@@ -87,7 +87,6 @@ struct WallpaperSection: View {
                 }
             }
             .controlSize(.small)
-            // Keep the last control clear of the scroll view's lower edge.
             .padding(.bottom, 8)
             .onAppear { service.beginViewing(viewerID) }
             .onDisappear {

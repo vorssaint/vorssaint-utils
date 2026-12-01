@@ -84,7 +84,6 @@ struct WallpaperFolderAssignment: Equatable, Identifiable {
             }
         }
         for source in retained { insert(source, role: nil) }
-        // Keep a folder in the same position while its assignments change.
         return rows.sorted { first, second in
             guard let firstURL = first.url else { return false }
             guard let secondURL = second.url else { return true }
