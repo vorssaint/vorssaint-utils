@@ -909,6 +909,9 @@ def main():
               + "}\n")
     write("QuickPaste.swift", "import Foundation\n"
           + "extension ClipboardFeatureTests.QuickPasteHost {\n"
+          + "".join(declaration(clipboard, prefix) for prefix in [
+              "    func activateQuickCard(", "    private func selectQuickEntry(",
+              "    func copyQuickEntry(_ entry:", "    func copyQuickEntries("])
           + declaration(clipboard, "    private var anotherWindowHasKeys:").replace("private var", "var", 1)
           + declaration("Sources/Vorssaint/Services/Clipboard/ClipboardHistoryService.swift",
                         "    private func pasteIntoPreviousApp(").replace("private func", "func", 1)

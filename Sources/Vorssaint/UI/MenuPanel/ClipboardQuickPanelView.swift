@@ -621,9 +621,7 @@ private struct QuickEntryView: View, Equatable {
                                          onClose: { history.setQuickPreviewPresented(false) })
                 .frame(width: 520, height: 420)
         }
-        .modifier(EntryClicks(pastesOnDoubleClick: !isRow,
-                              onClick: { activate(entry) },
-                              onDoubleClick: { history.copyQuickEntry(entry) }))
+        .onTapGesture { activate(entry) }
     }
 
     private var row: some View {
@@ -1111,14 +1109,13 @@ private struct QuickEntryView: View, Equatable {
     }
 
     private func activate(_ entry: ClipboardHistoryEntry) {
-        // A card of the shelf is chosen alone; a double click pastes it.
+        let modifiers = NSEvent.modifierFlags.intersection([.command, .shift, .option, .control])
         if !isRow {
-            history.selectQuickEntry(entry)
+            history.activateQuickCard(entry, selectingOnly: !modifiers.isEmpty)
             return
         }
         // Finder muscle memory: ⌘-click and ⇧-click build a selection.
         // A plain click pastes; on a selected row it pastes the selection.
-        let modifiers = NSEvent.modifierFlags.intersection([.command, .shift])
         if modifiers.contains(.command) {
             history.toggleQuickBatchSelection(entry)
         } else if modifiers.contains(.shift) {
@@ -1257,28 +1254,6 @@ private struct ScrollBounceDisabler: NSViewRepresentable {
                 guard let scrollView = self?.enclosingScrollView else { return }
                 scrollView.verticalScrollElasticity = .none
                 scrollView.horizontalScrollElasticity = .none
-            }
-        }
-    }
-}
-
-/// A row pastes on a click. A card of the shelf is chosen by a click and
-/// pasted by a double click, so a stray click never pastes. The click is
-/// answered the moment it lands: a separate double-tap gesture
-/// would hold every single click back for the double-click interval, which
-/// made choosing a card feel late. The system's click count tells the second
-/// click of a double click instead.
-private struct EntryClicks: ViewModifier {
-    let pastesOnDoubleClick: Bool
-    let onClick: () -> Void
-    let onDoubleClick: () -> Void
-
-    func body(content: Content) -> some View {
-        content.onTapGesture {
-            if pastesOnDoubleClick, (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
-                onDoubleClick()
-            } else {
-                onClick()
             }
         }
     }

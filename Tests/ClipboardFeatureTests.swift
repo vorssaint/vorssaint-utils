@@ -100,6 +100,16 @@ enum ClipboardFeatureTests {
         var shelfIsSlidingOut = false
         var shelfDepartureWork: [() -> Void] = []
         var quickWindowPresentationID = UUID()
+        var quickSelectionID: UUID?
+        var quickSelectionIsVisible = false
+        var pasteTargetApp: App?
+        var copiedCardIDs: [UUID] = []
+        func hideHistoryWindow() { shelfIsSlidingOut = true }
+        func copyRecordingChangeCount(_ entries: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
+            copiedCardIDs.append(contentsOf: entries.map(\.id))
+            clipboardCount += 1
+            completion(clipboardCount)
+        }
         var panel: Panel? = Panel()
         var frontmost: App?
         /// Holds the 120 ms wait before Command-V, so a test can act inside it.
@@ -287,8 +297,38 @@ enum ClipboardFeatureTests {
         suite.expect(panel.frame == fallback, "a partially saved origin uses the default placement")
     }
 
+    private static func cardClicks(_ suite: TestSuite) {
+        let host = QuickPasteHost()
+        let target = QuickPasteHost.App(isTerminated: false)
+        host.frontmost = target
+        host.pasteTargetApp = target
+        let selected = ClipboardHistoryEntry(text: "Selected")
+        let clicked = ClipboardHistoryEntry(text: "Clicked")
+        host.activateQuickCard(selected, selectingOnly: true)
+        suite.expect(host.quickSelectionID == selected.id && host.quickSelectionIsVisible
+                     && host.copiedCardIDs.isEmpty && !host.shelfIsSlidingOut,
+                     "a modified card click highlights the item and keeps the history open")
+
+        host.activateQuickCard(clicked, selectingOnly: false)
+        suite.expect(host.copiedCardIDs == [clicked.id] && host.shelfIsSlidingOut,
+                     "one plain click immediately copies the clicked card even when another card was highlighted")
+        host.activateQuickCard(selected, selectingOnly: false)
+        host.shelfDidLeave()
+        suite.expect(host.copiedCardIDs == [clicked.id] && host.pasteTargetPIDs == [target.processIdentifier],
+                     "another click during dismissal cannot replace the pending paste or paste twice")
+
+        host.quickWindowPresentationID = UUID()
+        host.pasteTargetApp = target
+        host.activateQuickCard(selected, selectingOnly: false)
+        host.shelfDidLeave()
+        suite.expect(host.copiedCardIDs == [clicked.id, selected.id]
+                     && host.pasteTargetPIDs == [target.processIdentifier, target.processIdentifier],
+                     "a new presentation accepts a fresh single-click paste")
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
+        cardClicks(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)
         let source = SourceHost()

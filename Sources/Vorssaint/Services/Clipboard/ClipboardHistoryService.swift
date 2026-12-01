@@ -1850,8 +1850,17 @@ final class ClipboardHistoryService: ObservableObject {
         quickSelectionIsVisible = quickLayout == .cards && quickQuery.isEmpty
     }
 
-    /// A click on a card of the shelf chooses it; a double click pastes.
-    func selectQuickEntry(_ entry: ClipboardHistoryEntry) {
+    func activateQuickCard(_ entry: ClipboardHistoryEntry, selectingOnly: Bool) {
+        // A second click during dismissal must not replace the pending paste.
+        guard !shelfIsSlidingOut else { return }
+        if selectingOnly {
+            selectQuickEntry(entry)
+        } else {
+            copyQuickEntry(entry)
+        }
+    }
+
+    private func selectQuickEntry(_ entry: ClipboardHistoryEntry) {
         // Each publish redraws the window; a click on the chosen card changes nothing.
         if quickSelectionID != entry.id { quickSelectionID = entry.id }
         if !quickSelectionIsVisible { quickSelectionIsVisible = true }
