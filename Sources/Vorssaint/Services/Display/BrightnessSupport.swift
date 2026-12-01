@@ -311,6 +311,45 @@ enum BrightnessSupport {
         previouslySoftware && (dimmed || pending.map { $0 < 0.999 } == true)
     }
 
+    /// Published system routes stay eligible across a wake and unrelated display changes.
+    /// A disconnected or replaced monitor cannot pass its retry budget to its successor.
+    struct SystemRouteRechecks {
+        private struct SystemDisplay {
+            var fingerprint: String?
+
+            func matches(_ current: String?) -> Bool {
+                guard let fingerprint, let current else { return true }
+                return fingerprint == current
+            }
+        }
+        private var known: [UInt32: SystemDisplay] = [:]
+        private var retries = ServiceDiscoveryRetries()
+
+        mutating func resetDeadlines() { retries = ServiceDiscoveryRetries() }
+
+        mutating func record(online: Set<UInt32>, fingerprints: [UInt32: String],
+                             responses: [UInt32: Bool], now: TimeInterval) -> TimeInterval? {
+            for (id, display) in known {
+                if !online.contains(id) || !display.matches(fingerprints[id]) {
+                    known[id] = nil
+                    retries.found(id)
+                } else if let fingerprint = fingerprints[id] {
+                    known[id]?.fingerprint = fingerprint
+                }
+            }
+            var nextDelay: TimeInterval?
+            for (id, answered) in responses {
+                if answered {
+                    known[id] = SystemDisplay(fingerprint: fingerprints[id] ?? known[id]?.fingerprint)
+                    retries.found(id)
+                } else if known[id] != nil, let delay = retries.missing(id, now: now) {
+                    nextDelay = min(nextDelay ?? delay, delay)
+                }
+            }
+            return nextDelay
+        }
+    }
+
     static let volumeKeyRescanInterval: TimeInterval = 10
 
     /// Whether a volume key that no monitor claimed rescans the displays: only

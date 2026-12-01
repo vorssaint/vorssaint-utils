@@ -1720,12 +1720,20 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     }
 
     @discardableResult
-    static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String) -> Bool {
+    static func copyImage(_ export: ScreenshotRenderer.Export, fileNamePrefix: String,
+                          savedFile: URL? = nil) -> Bool {
         guard let data = ScreenshotRenderer.pngData(from: export.image, scale: export.scale)
         else { return false }
         let payload = clipboardPayload(from: export, png: data)
         if UserDefaults.standard.bool(forKey: DefaultsKey.screenshotCopyImageOnly) {
             return copyClipboardPayload(payload)
+        }
+        // A preview can reuse the original saved file. If it moved or was
+        // replaced, all pasteboard representations must still match the capture.
+        if let savedFile,
+           (try? savedFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+           (try? Data(contentsOf: savedFile, options: .mappedIfSafe)) == data {
+            return copyFile(savedFile, payload: payload, imageOnly: false)
         }
         guard let folder = ScreenshotSupport.copiedFilesDirectory() else { return false }
         let name = ScreenshotSupport.fileName(prefix: fileNamePrefix, date: Date())
