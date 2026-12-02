@@ -1247,6 +1247,13 @@ extension CommandBarFeatureStrings {
         compactModeCaption: "La barra s’obre sense suggeriments. Els resultats apareixen mentre escrius.",
         emojiSkinToneLabel: "To de pell",
         emojiSkinToneCaption: "Per omissió, els emojis que admeten un to fan servir aquest. Obre les accions d’una fila d’emoji per triar-ne un altre.",
+        emojiTileSizeLabel: "Mida de les caselles",
+        emojiTileSizeCaption: "La mida de les caselles dels emojis a la graella.",
+        emojiTileSizeSmall: "Petita",
+        emojiTileSizeMedium: "Mitjana",
+        emojiTileSizeLarge: "Gran",
+        emojiShortcutToggle: "Drecera global per a la graella d’emojis",
+        emojiShortcutCaption: "La drecera obre la graella d’emojis directament des de qualsevol lloc. Si el macOS respon a la mateixa combinació amb el seu propi selector d’emojis, l’oferta de sota permet assignar-la al Vorssaint.",
         asciiLayoutToggle: "Canvia a una disposició ABC mentre la barra és oberta",
         asciiLayoutCaption: "El camp escriu caràcters llatins sigui quina sigui la disposició activa, i l’anterior es recupera quan es tanca la barra.")
 
