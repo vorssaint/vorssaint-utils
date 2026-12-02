@@ -74,7 +74,10 @@ final class ClipboardHistoryService: ObservableObject {
     /// ⌘ held over the shelf: its cards show their ⌘1 to ⌘9.
     @Published private(set) var quickCommandHeld = false
 
-    private var timer: Timer?
+    /// True while the shared pasteboard clock ticks for this service. The
+    /// clock itself lives in PasteboardWatch: history and the URL cleaner
+    /// polled on the very same 0.8 s cadence, so one timer now serves both.
+    private var pasteboardWatchActive = false
     /// Entries age out with nothing new copied, so the retention window is
     /// also checked on its own clock instead of only after each capture.
     private var retentionTimer: Timer?
@@ -683,16 +686,14 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func start() {
-        guard timer == nil else {
+        guard !pasteboardWatchActive else {
             isRunning = true
             return
         }
-        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
+        pasteboardWatchActive = true
+        PasteboardWatch.shared.add(self) { [weak self] in
             self?.captureIfChanged()
         }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
         let retentionTimer = Timer(timeInterval: 3_600, repeats: true) { [weak self] _ in
             self?.trimToLimit()
         }
@@ -706,8 +707,10 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     private func stop() {
-        timer?.invalidate()
-        timer = nil
+        if pasteboardWatchActive {
+            pasteboardWatchActive = false
+            PasteboardWatch.shared.remove(self)
+        }
         retentionTimer?.invalidate()
         retentionTimer = nil
         isRunning = false
