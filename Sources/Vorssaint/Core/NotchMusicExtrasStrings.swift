@@ -789,7 +789,7 @@ extension FeatureStrings {
             showVolume: "إظهار مستوى الصوت في المشغّل",
             preferredPlayer: "الفتح حين لا يُشغَّل شيء",
             preferredPlayerHint: "يفتح الغلاف وأزرار التشغيل هذا التطبيق. ويفتح “تلقائي” آخر تطبيق موسيقى شغّل شيئًا، ثم Spotify أو Apple Music.",
-            openNamedPlayer: "فتح %@",
+            openNamedPlayer: "فتح \u{2068}%@\u{2069}",
             browserCovers: "البحث عن الأغلفة في Firefox وZen",
             browserCoversHint: "حين يشغّل Firefox أو Zen أو متصفح آخر مبني على Firefox بلا غلاف واضح، تُقرأ جلسته المحفوظة على هذا الـ Mac للعثور على علامة تبويب YouTube الخاصة بالأغنية وتحميل صورتها المصغّرة من i.ytimg.com. وإن لم تعرض أي علامة تبويب الأغنية وكانت علامة تبويب YouTube Music مفتوحة، يُرسَل عنوان الأغنية والفنان والمنطقة إلى itunes.apple.com وتُحمَّل صورة الألبوم من mzstatic.com.")
         case .fa: return NotchMusicExtrasStrings(
@@ -835,7 +835,7 @@ extension FeatureStrings {
             showVolume: "نمایش صدا در پخش‌کننده",
             preferredPlayer: "باز کردن وقتی چیزی پخش نمی‌شود",
             preferredPlayerHint: "جلد و دکمه‌های پخش این برنامه را باز می‌کنند. “خودکار” برنامهٔ موسیقی‌ای را که آخر پخش کرده باز می‌کند، سپس Spotify یا Apple Music.",
-            openNamedPlayer: "باز کردن %@",
+            openNamedPlayer: "باز کردن \u{2068}%@\u{2069}",
             browserCovers: "یافتن جلد برای Firefox و Zen",
             browserCoversHint: "وقتی Firefox، Zen یا مرورگر دیگری مبتنی بر Firefox بدون جلد واضح چیزی پخش می‌کند، نشست ذخیره‌شدهٔ آن را روی این مک می‌خواند تا زبانهٔ YouTube آهنگ را پیدا کند و تصویر بندانگشتی آن را از i.ytimg.com بارگذاری کند. اگر هیچ زبانه‌ای آهنگ را نشان ندهد اما زبانهٔ YouTube Music باز باشد، عنوان آهنگ، خواننده و منطقه را به itunes.apple.com می‌فرستد و تصویر آلبوم را از mzstatic.com بارگذاری می‌کند.")
         }

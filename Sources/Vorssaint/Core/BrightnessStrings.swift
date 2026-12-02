@@ -977,7 +977,7 @@ extension BrightnessFeatureStrings {
         softwareDimming: "کم‌نور کردن تصویر",
         extendedDimming: "کم‌نوری بیشتر",
         islandPromptTitle: "روشنایی در Dynamic Island نشان داده شود؟",
-        islandPromptMessage: "Dynamic Island تغییرات روشنایی را فقط وقتی نشان می‌دهد که “کنترل نمایشگرها” در تنظیمات نمایشگرها روشن باشد.",
+        islandPromptMessage: "\u{200F}Dynamic Island تغییرات روشنایی را فقط وقتی نشان می‌دهد که “کنترل نمایشگرها” در تنظیمات نمایشگرها روشن باشد.",
         islandPromptKeepOff: "خاموش بماند",
         speakersStep: "گام صدا",
         speakersStepStandard: "استاندارد (6.25%)",

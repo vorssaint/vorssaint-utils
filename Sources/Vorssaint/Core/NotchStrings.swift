@@ -1709,7 +1709,7 @@ extension NotchStrings {
         height: "ارتفاع",
         cameraFitHint: "اگر لبه‌ای از ناچ دور Dynamic Island دیده شد، این مقدارها را تنظیم کنید تا ناپدید شود.",
         hideMenuBarGap: "پنهان کردن فاصلهٔ زیر ناچ",
-        hideMenuBarGapHint: "Dynamic Island را تا پایین نوار منو می‌کشد تا نوار باریک زیر ناچ پنهان شود.",
+        hideMenuBarGapHint: "\u{200F}Dynamic Island را تا پایین نوار منو می‌کشد تا نوار باریک زیر ناچ پنهان شود.",
         withoutNotch: "نمایشگرهای بدون ناچ",
         capsuleShape: "کپسول",
         notchShape: "ناچ",

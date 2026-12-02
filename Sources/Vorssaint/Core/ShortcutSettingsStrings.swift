@@ -126,11 +126,11 @@ extension ShortcutSettingsStrings {
     static let ar = ShortcutSettingsStrings(
         active: "مفعّل",
         inactive: "غير مفعّل",
-        superKeyAlternativeFormat: "أو %@"
+        superKeyAlternativeFormat: "أو \u{2068}%@\u{2069}"
     )
 
     static let fa = ShortcutSettingsStrings(
         active: "فعال",
         inactive: "غیرفعال",
-        superKeyAlternativeFormat: "یا %@")
+        superKeyAlternativeFormat: "یا \u{2068}%@\u{2069}")
 }

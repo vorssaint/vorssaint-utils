@@ -225,7 +225,7 @@ extension FeatureStrings {
                 showPreviewCaption: "每次更新後仍會顯示已安裝功能的變化。")
         case .ar:
             return WhatsNewStrings(
-                updatedFromFormat: "حُدّث من الإصدار %@",
+                updatedFromFormat: "حُدّث من الإصدار \u{2068}%@\u{2069}",
                 newFeatures: "مزايا جديدة",
                 yourFeatures: "مزاياك",
                 notInstalled: "غير مثبّتة",
@@ -239,7 +239,7 @@ extension FeatureStrings {
                 showPreviewCaption: "يظل ما تغيّر في مزاياك يظهر بعد كل تحديث.")
         case .fa:
             return WhatsNewStrings(
-                updatedFromFormat: "به‌روزرسانی از %@",
+                updatedFromFormat: "به‌روزرسانی از \u{2068}%@\u{2069}",
                 newFeatures: "قابلیت‌های جدید",
                 yourFeatures: "قابلیت‌های شما",
                 notInstalled: "نصب‌نشده",

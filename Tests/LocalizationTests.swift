@@ -126,6 +126,38 @@ enum LocalizationTests {
                              "Persian \(name) has stray spacing")
             }
         }
+        // A value put into a right-to-left sentence is often a Latin name or a
+        // path. Each one is isolated, so it cannot reorder the words around it,
+        // and a sentence that opens with a Latin word carries a right-to-left
+        // mark, so its paragraph still reads from the right.
+        let specifier = try! NSRegularExpression(pattern: "(?<!%)%(\\d+\\$)?@(%%)?")
+        func opensLatin(_ text: String) -> Bool {
+            var depth = 0
+            // A number specifier's letter is not part of the sentence.
+            let words = text.replacingOccurrences(of: "%(\\d+\\$)?[-+ #0]*\\d*(\\.\\d+)?l{0,2}[diufs]",
+                                                  with: "", options: .regularExpression)
+            for scalar in words.unicodeScalars {
+                if scalar == "\u{200F}" { return false }
+                if scalar == "\u{2068}" { depth += 1; continue }
+                if scalar == "\u{2069}" { depth -= 1; continue }
+                guard depth == 0, scalar.properties.isAlphabetic else { continue }
+                return scalar.isASCII
+            }
+            return false
+        }
+        for (catalog, value) in arabic + persian {
+            for (name, text) in texts(value, path: catalog)
+            where !name.lowercased().contains("keyword") && text.range(of: "\\p{Arabic}", options: .regularExpression) != nil {
+                let whole = text as NSString
+                for match in specifier.matches(in: text, range: NSRange(location: 0, length: whole.length)) {
+                    let before = match.range.location > 0 ? whole.character(at: match.range.location - 1) : 0
+                    let end = match.range.location + match.range.length
+                    let after = end < whole.length ? whole.character(at: end) : 0
+                    suite.expect(before == 0x2068 && after == 0x2069, "\(name): an inserted value is not isolated")
+                }
+                suite.expect(!opensLatin(text), "\(name): opens with a Latin word and reads left to right")
+            }
+        }
         for (language, strings) in languages {
             suite.expect(!strings.zoomControlNote.isEmpty,
                          "Pinch Zoom explains screen-zoom overlap in \(language.rawValue)")

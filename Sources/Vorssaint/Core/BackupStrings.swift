@@ -352,7 +352,7 @@ extension BackupFeatureStrings {
     ,
         configFileButton: "الحفظ في ملف الإعدادات…",
         configFileConfirmTitle: "الحفظ في ملف الإعدادات؟",
-        configFileConfirmFormat: "تُكتب إعداداتك الحالية في %@ كلقطة كاملة، ويُستبدل ذلك الملف إن كان موجودًا. يطبّقه Vorssaint عند كل تشغيل، فاحفظ مجددًا بعد تغيير الإعدادات هنا.",
+        configFileConfirmFormat: "تُكتب إعداداتك الحالية في \u{2068}%@\u{2069} كلقطة كاملة، ويُستبدل ذلك الملف إن كان موجودًا. يطبّقه Vorssaint عند كل تشغيل، فاحفظ مجددًا بعد تغيير الإعدادات هنا.",
         configFileAction: "حفظ")
 
     static let fa = BackupFeatureStrings(
@@ -370,6 +370,6 @@ extension BackupFeatureStrings {
         invalidFile: "این فایل نسخهٔ پشتیبان معتبر Vorssaint نیست.",
         configFileButton: "ذخیره در فایل تنظیمات…",
         configFileConfirmTitle: "در فایل تنظیمات ذخیره شود؟",
-        configFileConfirmFormat: "تنظیمات فعلی شما به‌صورت یک نمای کامل در %@ نوشته می‌شود و اگر آن فایل وجود داشته باشد جایگزین می‌شود. Vorssaint آن را در هر راه‌اندازی اعمال می‌کند، پس پس از تغییر تنظیمات اینجا دوباره ذخیره کنید.",
+        configFileConfirmFormat: "تنظیمات فعلی شما به‌صورت یک نمای کامل در \u{2068}%@\u{2069} نوشته می‌شود و اگر آن فایل وجود داشته باشد جایگزین می‌شود. Vorssaint آن را در هر راه‌اندازی اعمال می‌کند، پس پس از تغییر تنظیمات اینجا دوباره ذخیره کنید.",
         configFileAction: "ذخیره")
 }

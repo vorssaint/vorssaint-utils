@@ -939,7 +939,7 @@ extension FanControlFeatureStrings {
         averageCPU: "میانگین CPU",
         hottestCPU: "داغ‌ترین CPU",
         hottestGPU: "داغ‌ترین GPU",
-        gpuIdle: "GPU بیکار",
+        gpuIdle: "\u{200F}GPU بیکار",
         helperUnavailable: "کنترل‌کنندهٔ محافظت‌شدهٔ فن در دسترس نیست. در آیتم‌های ورود به Vorssaint اجازه دهید و دوباره امتحان کنید.",
         resumeAfterRestart: "ادامه پس از راه‌اندازی دوباره یا خواب")
 }

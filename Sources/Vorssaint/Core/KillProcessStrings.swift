@@ -576,19 +576,19 @@ extension KillProcessFeatureStrings {
         processCountFormat: "العمليات: %d",
         killButton: "إنهاء",
         forceKillButton: "إنهاء إجباري",
-        killAllFormat: "إنهاء كل “%@”",
+        killAllFormat: "إنهاء كل “\u{2068}%@\u{2069}”",
         killTreeButton: "إنهاء شجرة العمليات",
         restartButton: "إعادة التشغيل",
         copyPID: "نسخ المعرّف",
         copyPath: "نسخ المسار",
         emptyStateTitle: "لم يتم العثور على عمليات",
-        confirmKillFormat: "إنهاء %@؟",
-        confirmForceKillFormat: "إنهاء %@ إجباريًا؟",
-        confirmKillAllFormat: "إنهاء كل عمليات “%@”؟",
-        confirmKillTreeFormat: "إنهاء %@ وكل العمليات المتفرعة عنه؟",
+        confirmKillFormat: "إنهاء \u{2068}%@\u{2069}؟",
+        confirmForceKillFormat: "إنهاء \u{2068}%@\u{2069} إجباريًا؟",
+        confirmKillAllFormat: "إنهاء كل عمليات “\u{2068}%@\u{2069}”؟",
+        confirmKillTreeFormat: "إنهاء \u{2068}%@\u{2069} وكل العمليات المتفرعة عنه؟",
         killFailedTitle: "تعذّر إنهاء العملية",
         killFailedMessage: "قد تكون العملية قد انتهت بالفعل أو تتطلب صلاحيات إضافية.",
-        adminPromptFormat: "يحتاج Vorssaint إلى صلاحيات المسؤول لإنهاء “%@”."
+        adminPromptFormat: "يحتاج Vorssaint إلى صلاحيات المسؤول لإنهاء “\u{2068}%@\u{2069}”."
     )
 
     static let fa = KillProcessFeatureStrings(
@@ -609,17 +609,17 @@ extension KillProcessFeatureStrings {
         processCountFormat: "فرایندها: %d",
         killButton: "بستن",
         forceKillButton: "بستن اجباری",
-        killAllFormat: "بستن همهٔ “%@”",
+        killAllFormat: "بستن همهٔ “\u{2068}%@\u{2069}”",
         killTreeButton: "بستن درخت فرایند",
         restartButton: "راه‌اندازی دوباره",
         copyPID: "کپی PID",
         copyPath: "کپی مسیر",
         emptyStateTitle: "فرایندی پیدا نشد",
-        confirmKillFormat: "%@ بسته شود؟",
-        confirmForceKillFormat: "%@ به‌اجبار بسته شود؟",
-        confirmKillAllFormat: "همهٔ فرایندهای “%@” بسته شوند؟",
-        confirmKillTreeFormat: "%@ و همهٔ فرایندهای فرزندش بسته شوند؟",
+        confirmKillFormat: "\u{2068}%@\u{2069} بسته شود؟",
+        confirmForceKillFormat: "\u{2068}%@\u{2069} به‌اجبار بسته شود؟",
+        confirmKillAllFormat: "همهٔ فرایندهای “\u{2068}%@\u{2069}” بسته شوند؟",
+        confirmKillTreeFormat: "\u{2068}%@\u{2069} و همهٔ فرایندهای فرزندش بسته شوند؟",
         killFailedTitle: "فرایند بسته نشد",
         killFailedMessage: "ممکن است فرایند از قبل خارج شده باشد یا به امتیازهای بیشتری نیاز داشته باشد.",
-        adminPromptFormat: "Vorssaint برای پایان دادن به “%@” به دسترسی مدیر نیاز دارد.")
+        adminPromptFormat: "\u{200F}Vorssaint برای پایان دادن به “\u{2068}%@\u{2069}” به دسترسی مدیر نیاز دارد.")
 }
