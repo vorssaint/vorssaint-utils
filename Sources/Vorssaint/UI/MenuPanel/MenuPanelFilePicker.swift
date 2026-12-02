@@ -8,7 +8,7 @@ import SwiftUI
 @Observable
 final class MenuPanelFilePicker {
     private let hostWindow: () -> NSWindow?
-    private var panel: NSSavePanel?
+    private(set) var panel: NSSavePanel?
     var isPresenting: Bool { panel != nil }
     private(set) static weak var active: MenuPanelFilePicker?
 

@@ -103,7 +103,7 @@ enum MediaDialogHostContract {
         NSSavePanel.current = nil
         NotchService.shared = NotchService()
         QuickLauncherService.shared = QuickLauncherService()
-        Dialogs.modalPending = false
+        Dialogs.modalPanel = nil
     }
 }
 

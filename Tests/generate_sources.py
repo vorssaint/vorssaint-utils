@@ -2280,6 +2280,8 @@ def main():
           + "typealias AppFeature = ShelfDropRoutingContract.AppFeature\n"
           + declaration(media_workspace, "    private var inputTypes:")
           + declaration(media_workspace, "    private func acceptDrop(").replace("private func", "func", 1)
+          + "typealias NSSavePanel = FilePicker\nvar menuPanelFilePicker: DropFixture? { fixture }\nstatic var modalPanel: FilePicker? { nil }\n"
+          + declaration(media_workspace, "    private func acceptsInputDrop(")
           + "var body: some View { inputDropTarget }\n"
           + declaration(media_workspace, "    @ViewBuilder private var inputDropTarget:")
           + "}\nstruct ToolPicker: View {\nvar pickerIsOpen = false\nlet fixture: Selection\nlet onToolChange: (() -> Void)?\n"
@@ -2291,7 +2293,7 @@ def main():
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
           + "}\n}\n")
     write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nenum Dialogs {\n"
-          + "static var modalPending = false\n"
+          + "static var modalPanel: NSSavePanel?\n"
           + declaration(media_workspace, "    static var panelModalActive:")
           + declaration(media_workspace, "    private static func runPanelModal(").replace("private static", "static", 1)
           + "}\n"

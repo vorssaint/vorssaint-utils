@@ -37,6 +37,7 @@ enum MediaWorkspaceLayoutTests {
     }
 
     final class DropFixture {
+        var panel: FilePicker?
         weak var inputPanel: FilePicker?
         var tool = MediaTool.videoCompressor
         var running = false
@@ -310,6 +311,17 @@ enum MediaWorkspaceLayoutTests {
             suite.expect(direct ? settle { !types(in: input).isEmpty } : types(in: input).isEmpty,
                          "the media tool accepts a direct drop while the Files session leaves its chooser in control")
         }
+        for choosingInput in [true, false] {
+            let selection = DropFixture()
+            selection.panel = FilePicker()
+            if choosingInput { selection.inputPanel = selection.panel }
+            let input = NSHostingView(rootView: Input(acceptsDirectDrops: true, fixture: selection))
+            input.frame = CGRect(x: 0, y: 0, width: 300, height: 70)
+            input.layoutSubtreeIfNeeded()
+            _ = input.fittingSize
+            suite.expect(settle { types(in: input).isEmpty != choosingInput },
+                         "only the input chooser leaves the Finder drop target registered")
+        }
         inputDelivery(suite, settle: settle)
     }
 
@@ -334,6 +346,7 @@ enum MediaWorkspaceLayoutTests {
             for url in [image, video, note] { try Data([0]).write(to: url) }
             let selection = DropFixture()
             let picker = FilePicker()
+            selection.panel = picker
             selection.inputPanel = picker
             let receiver = Input(acceptsDirectDrops: true, fixture: selection)
             suite.expect(receiver.acceptDrop([provider(note)]) && settle { selection.rejections == 1 }
@@ -343,6 +356,17 @@ enum MediaWorkspaceLayoutTests {
             suite.expect(receiver.acceptDrop([provider(video)]) && settle { selection.inputs == [video] }
                             && picker.cancelled && selection.inputPanel == nil,
                          "a validated Finder drop fills the input and dismisses its chooser")
+            selection.panel = FilePicker()
+            suite.expect(!receiver.acceptDrop([provider(note)]) && selection.pendingDrop == nil
+                            && selection.inputs == [video] && selection.rejections == 0,
+                         "a destination or watermark chooser refuses drops before loading providers")
+            selection.panel = nil
+            suite.expect(receiver.acceptDrop([provider(note)]), "input drops resume after dismissing the chooser")
+            selection.panel = FilePicker()
+            suite.expect(settle { selection.pendingDrop == nil } && selection.rejections == 0
+                            && selection.inputs == [video],
+                         "a drop that finishes while choosing a destination leaves the workspace untouched")
+            selection.panel = nil
             let notch = Routing.Notch()
             notch.directMediaDropWorkspace = selection
             for shelfEnabled in [false, true] {

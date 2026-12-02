@@ -323,8 +323,12 @@ struct MediaWorkspaceView: View {
         }
     }
 
+    private func acceptsInputDrop(during panel: NSSavePanel?) -> Bool {
+        return acceptsDirectDrops && !isRunning && (panel == nil || panel === workspace.inputPanel)
+    }
+
     @ViewBuilder private var inputDropTarget: some View {
-        if acceptsDirectDrops && !isRunning {
+        if acceptsInputDrop(during: menuPanelFilePicker?.panel) {
             inputSelector.onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: acceptDrop)
         } else {
             inputSelector
@@ -1360,9 +1364,9 @@ struct MediaWorkspaceView: View {
     /// click, so a double-click (or clicking both pickers quickly) would queue
     /// a second identical dialog behind the first without this guard.
     /// While it is set, the island keeps its working surface open.
-    private static var modalPending = false
+    private static var modalPanel: NSSavePanel?
     static var panelModalActive: Bool {
-        modalPending || MenuPanelFilePicker.active != nil
+        modalPanel != nil || MenuPanelFilePicker.active != nil
     }
 
     private static func runPanelModal(_ panel: NSSavePanel, fromIsland: Bool,
@@ -1388,18 +1392,18 @@ struct MediaWorkspaceView: View {
             menuPicker.present(panel, completion: completion)
             return
         }
-        modalPending = true
+        modalPanel = panel
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             let response = panel.runModal()
-            modalPending = false
+            modalPanel = nil
             QuickLauncherService.shared.refocusAfterModal()
             completion(response)
         }
     }
 
     private func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard acceptsDirectDrops, !isRunning, AppFeature.mediaTools.isAvailable,
+        guard acceptsInputDrop(during: menuPanelFilePicker?.panel ?? Self.modalPanel), AppFeature.mediaTools.isAvailable,
               !providers.isEmpty,
               providers.allSatisfy({ $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else { return false }
         let tool = selectedTool
@@ -1430,7 +1434,7 @@ struct MediaWorkspaceView: View {
         group.notify(queue: .main) {
             guard workspace.pendingDrop == request else { return }
             workspace.pendingDrop = nil
-            guard !isRunning, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
+            guard acceptsInputDrop(during: menuPanelFilePicker?.panel ?? Self.modalPanel), AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
             let urls = MediaSupport.urlsInProviderOrder(indexedURLs)
             guard urls.count == providers.count, (tool == .imageCompressor || urls.count == 1),
                   urls.allSatisfy({ url in
