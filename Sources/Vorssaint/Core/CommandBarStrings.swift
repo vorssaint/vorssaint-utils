@@ -2997,6 +2997,13 @@ extension CommandBarFeatureStrings {
         compactModeCaption: "يُفتح الشريط بلا اقتراحات. وتظهر النتائج أثناء الكتابة.",
         emojiSkinToneLabel: "لون البشرة",
         emojiSkinToneCaption: "افتراضيًا، تستخدم الرموز التعبيرية التي تقبل لون بشرة هذا اللون. افتح الإجراءات على صفّ رمز لاختيار لون آخر.",
+        emojiTileSizeLabel: "حجم المربعات",
+        emojiTileSizeCaption: "حجم مربعات الإيموجي في الشبكة.",
+        emojiTileSizeSmall: "صغير",
+        emojiTileSizeMedium: "متوسط",
+        emojiTileSizeLarge: "كبير",
+        emojiShortcutToggle: "اختصار عام لشبكة الإيموجي",
+        emojiShortcutCaption: "يفتح الاختصار شبكة الإيموجي مباشرةً من أي مكان. وإن ردّ macOS على التركيبة نفسها بمنتقي الإيموجي الخاص به، يتولى العرض أدناه التركيبة منه.",
         asciiLayoutToggle: "التبديل إلى تخطيط ABC أثناء فتح الشريط",
         asciiLayoutCaption: "يكتب الحقل حروفًا لاتينية مهما كان التخطيط المفعّل، ويعود التخطيط السابق عند إغلاق الشريط.")
 
@@ -3165,6 +3172,13 @@ extension CommandBarFeatureStrings {
         compactModeCaption: "نوار بدون پیشنهاد باز می‌شود. نتایج هنگام تایپ ظاهر می‌شوند.",
         emojiSkinToneLabel: "رنگ پوست",
         emojiSkinToneCaption: "به‌طور پیش‌فرض، ایموجی‌هایی که رنگ پوست می‌گیرند از این رنگ استفاده می‌کنند. کنش‌های ردیف یک ایموجی را باز کنید تا رنگ دیگری انتخاب کنید.",
+        emojiTileSizeLabel: "اندازهٔ کاشی",
+        emojiTileSizeCaption: "اندازهٔ کاشی‌های ایموجی در شبکه.",
+        emojiTileSizeSmall: "کوچک",
+        emojiTileSizeMedium: "متوسط",
+        emojiTileSizeLarge: "بزرگ",
+        emojiShortcutToggle: "میان‌بر سراسری برای شبکهٔ ایموجی",
+        emojiShortcutCaption: "این میان‌بر شبکهٔ ایموجی را مستقیم از هر جا باز می‌کند. اگر macOS با همان ترکیب، انتخابگر ایموجی خودش را باز کند، پیشنهاد زیر آن ترکیب را از او می‌گیرد.",
         asciiLayoutToggle: "رفتن به چیدمان ABC تا وقتی نوار باز است",
         asciiLayoutCaption: "فیلد، هر چیدمانی که فعال باشد، نویسه‌های لاتین تایپ می‌کند و با بسته شدن نوار چیدمان قبلی برمی‌گردد.")
 }
