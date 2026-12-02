@@ -585,7 +585,12 @@ final class AgentUsageService: ObservableObject {
             AgentLogReader.readCopilotHistory(cursor, shouldContinue: { !cancellation.isCancelled }, line: consume)
         } else {
             AgentLogReader.readAppended(cursor, since: now.addingTimeInterval(-Self.horizon),
-                                        shouldContinue: { !cancellation.isCancelled }, line: consume)
+                                        shouldContinue: { !cancellation.isCancelled }, onRestart: {
+                if cursor.offset > 0, provider == .claude || provider == .codex {
+                    changed = store.forgetToolCalls(files: [path]) || changed
+                }
+                return true
+            }, line: consume)
         }
         return changed
     }

@@ -165,26 +165,6 @@ enum AgentLogParser {
         }
     }
 
-    /// The first `"type":"…"` value at or after `start`, and where it ends.
-    /// A Codex rollout line writes its own type before its payload, and an
-    /// event's payload opens with the event's type, so the search stops
-    /// within the first hundred bytes instead of crossing tool output or
-    /// compacted history that can run to tens of megabytes per line.
-    static func firstType(_ line: Data, from start: Int = 0) -> (name: String, end: Int)? {
-        let key: StaticString = #""type":""#
-        return line.withUnsafeBytes { bytes in
-            guard let base = bytes.baseAddress, start < bytes.count,
-                  let found = memmem(base + start, bytes.count - start, key.utf8Start, key.utf8CodeUnitCount)
-            else { return nil }
-            let value = base.distance(to: found) + key.utf8CodeUnitCount
-            // Type names are short identifiers.
-            let limit = min(bytes.count, value + 64)
-            guard value < limit, let quote = memchr(base + value, 0x22, limit - value) else { return nil }
-            let end = base.distance(to: UnsafeRawPointer(quote))
-            return (String(decoding: UnsafeRawBufferPointer(rebasing: bytes[value..<end]), as: UTF8.self), end + 1)
-        }
-    }
-
     static let codexEvents: Set<String> = [
         "token_count", "task_started", "task_complete", "turn_aborted", "thread_settings_applied",
     ]

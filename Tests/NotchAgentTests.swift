@@ -722,10 +722,6 @@ enum NotchAgentTests {
                                                state: &aborted, now: now)
                         == [.turnEnded(AgentTimestamp.parse("2026-09-22T15:00:00.000Z"), completed: false, duration: 10.961)],
                      "an aborted turn ends without counting as finished")
-        let event = line(#"{"timestamp":"2026-09-22T15:00:00.000Z","ordinal":3,"type":"event_msg","payload":{"type":"token_count","info":null}}"#)
-        let kind = AgentLogParser.firstType(event)
-        suite.expect(kind?.name == "event_msg" && AgentLogParser.firstType(event, from: kind?.end ?? 0)?.name == "token_count",
-                     "a Codex line's own type is found first, then its event's")
         // Compacted history and tool output quote whole records, keys and all.
         let quoted = #"{"type":"event_msg","payload":{"type":"task_complete","duration_ms":1}}"#
         let history = String(repeating: quoted, count: 20_000)
@@ -744,6 +740,28 @@ enum NotchAgentTests {
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let store = AgentUsageStore()
         let claude = line(#"{"type":"assistant","timestamp":"2026-09-21T14:00:00Z","message":{"content":[{"type":"tool_use","id":"id_1","name":"Read","input":{"file_path":"/private/test"}},{"type":"tool_use","id":"id_2","name":"mcp__private__tool"}]}}"#)
+        let compact = line(
+            #"{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"exec-shape"}},"#
+                + #""timestamp":"2026-09-22T13:00:00Z"}"#)
+        let spaced = line(
+            #"{"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "#
+                + #""id": "exec-shape"}}, "timestamp": "2026-09-22T13:00:00Z"}"#)
+        let reordered = line(
+            #"{"payload":{"item":{"detail":{"type":"ignored"},"id":"exec-shape","type":"CommandExecution"},"#
+                + #""type":"item_completed"},"timestamp":"2026-09-22T13:00:00Z","type":"event_msg"}"#)
+        let detail = String(repeating: "x", count: 8_192)
+        let lateType = line(
+            #"{"payload":{"item":{"detail":"\#(detail)","id":"exec-shape","type":"CommandExecution"},"#
+                + #""type":"item_completed"},"timestamp":"2026-09-22T13:00:00Z","type":"event_msg"}"#)
+        var shapeState = AgentLogState()
+        let expected = AgentLogParser.parseCodex(compact, state: &shapeState, now: now)
+        suite.expect(expected.count == 1, "the compact Codex completion records one call")
+        suite.expect(AgentLogParser.parseCodex(spaced, state: &shapeState, now: now) == expected,
+                     "whitespace in Codex JSON preserves the recorded call")
+        suite.expect(AgentLogParser.parseCodex(reordered, state: &shapeState, now: now) == expected,
+                     "nested type fields and property order do not change the recorded call")
+        suite.expect(AgentLogParser.parseCodex(lateType, state: &shapeState, now: now) == expected,
+                     "large records fall back to keyed parsing when types lie beyond the prefix")
         let raw = line(#"{"timestamp":"2026-09-22T12:59:59Z","type":"response_item","payload":{"type":"function_call","name":"wait_agent","call_id":"call_wait","arguments":"private arguments"}}"#)
         let duplicate = line(#"{"timestamp":"2026-09-22T13:00:00Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CollabAgentToolCall","id":"call_wait"}}}"#)
         let shell = line(#"{"timestamp":"2026-09-22T13:00:01Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"exec-test","aggregated_output":"private output"}}}"#)

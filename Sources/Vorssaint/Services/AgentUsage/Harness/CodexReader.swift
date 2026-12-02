@@ -10,26 +10,21 @@ struct CodexReader: AgentHarnessReader {
     var provider: AgentProvider { .codex }
 
     func parse(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
-        guard let kind = AgentLogParser.firstType(line) else { return [] }
-        switch kind.name {
-        case "token_usage_record", "turn_context", "session_meta": break
-        case "response_item":
-            guard let item = AgentLogParser.firstType(line, from: kind.end),
-                  Self.toolResponses.contains(item.name) else { return [] }
-            return toolCall(line, envelope: kind.name)
-        case "event_msg":
-            guard let event = AgentLogParser.firstType(line, from: kind.end) else { return [] }
-            if event.name == "item_completed" {
-                guard let item = AgentLogParser.firstType(line, from: event.end),
-                      item.name == "Extension" || Self.toolItems[item.name] != nil else { return [] }
-                return toolCall(line, envelope: kind.name)
+        guard line.count < 4_096 || Self.mayUseLargeRecord(line),
+              let envelope = AgentLogObject(line),
+              let type = envelope.string("type", maxBytes: 32),
+              Self.usesEnvelope(type) else { return [] }
+        if type == "response_item" || type == "event_msg" {
+            guard let payload = envelope.object("payload"),
+                  let event = payload.string("type", maxBytes: 32),
+                  Self.usesEvent(event, in: type) else { return [] }
+            if type == "response_item" || event == "item_completed" {
+                return toolCall(envelope, payload: payload, type: event)
             }
-            guard AgentLogParser.codexEvents.contains(event.name) else { return [] }
-        default: return []
         }
-        guard let json = AgentLogParser.object(line), let payload = json["payload"] as? [String: Any] else { return [] }
-        let eventDate = AgentLogParser.timestamp(json["timestamp"])
-        switch json["type"] as? String {
+        guard let payload = envelope.value("payload") as? [String: Any] else { return [] }
+        let eventDate = AgentLogParser.timestamp(envelope.value("timestamp"))
+        switch type {
         case "session_meta":
             // History copied from another thread repeats that thread's
             // metadata; only the first line describes this log's own thread.
@@ -71,6 +66,23 @@ struct CodexReader: AgentHarnessReader {
         }
     }
 
+    private static func mayUseLargeRecord(_ line: Data) -> Bool {
+        guard let type = AgentLogObject.prefixType(line) else { return true }
+        guard usesEnvelope(type) else { return false }
+        guard type == "response_item" || type == "event_msg",
+              let event = AgentLogObject.prefixType(line, inPayload: true) else { return true }
+        return usesEvent(event, in: type)
+    }
+
+    private static func usesEnvelope(_ type: String) -> Bool {
+        ["token_usage_record", "turn_context", "session_meta", "response_item", "event_msg"].contains(type)
+    }
+
+    private static func usesEvent(_ event: String, in type: String) -> Bool {
+        if type == "response_item" { return toolResponses.contains(event) }
+        return event == "item_completed" || AgentLogParser.codexEvents.contains(event)
+    }
+
     private static let toolResponses: Set<String> = ["function_call", "custom_tool_call", "web_search_call"]
     private static let toolItems: [String: AgentToolKind] = [
         "CommandExecution": .shell, "FileChange": .edit, "McpToolCall": .mcp,
@@ -79,16 +91,14 @@ struct CodexReader: AgentHarnessReader {
 
     // Some rollouts include both the invocation and the completed action
     // with the same ID. The store counts the call once.
-    private func toolCall(_ line: Data, envelope: String) -> [AgentLogEntry] {
-        guard let object = AgentLogObject(line), object.string("type", maxBytes: 32) == envelope,
-              let payload = object.object("payload"),
-              let date = AgentLogParser.timestamp(object.string("timestamp", maxBytes: 40)),
-              let type = payload.string("type", maxBytes: 32) else { return [] }
+    private func toolCall(_ envelope: AgentLogObject, payload: AgentLogObject, type: String) -> [AgentLogEntry] {
+        let timestamp = envelope.string("timestamp", maxBytes: 40)
+        guard let date = AgentLogParser.timestamp(timestamp) else { return [] }
         let kind: AgentToolKind?
         let id: String?
         switch type {
         case "item_completed":
-            guard envelope == "event_msg", let item = payload.object("item"),
+            guard let item = payload.object("item"),
                   item.string("source", maxBytes: 32) != "user_shell",
                   let itemType = item.string("type", maxBytes: 32) else { return [] }
             kind = itemType == "Extension" && item.string("kind", maxBytes: 32) == "web.search"
@@ -98,7 +108,7 @@ struct CodexReader: AgentHarnessReader {
             kind = .web
             id = payload.string("id", maxBytes: AgentToolCall.maximumIDBytes)
         default:
-            guard Self.toolResponses.contains(type), let name = payload.string("name", maxBytes: 256),
+            guard let name = payload.string("name", maxBytes: 256),
                   !name.isEmpty else { return [] }
             let namespace = payload.string("namespace", maxBytes: 256)
             kind = namespace?.hasPrefix("mcp__") == true ? .mcp : AgentToolKind.codex(name)

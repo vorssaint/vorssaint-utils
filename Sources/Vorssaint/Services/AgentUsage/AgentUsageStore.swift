@@ -199,8 +199,12 @@ final class AgentUsageStore {
     /// Missing files retract their tool observations and end their turns.
     func forgetMissingLogs(_ files: Set<String>) -> Bool {
         guard !files.isEmpty else { return false }
-        let removedCalls = toolActivity.forget(files: files)
+        let removedCalls = forgetToolCalls(files: files)
         return forgetTurns(files: files) || removedCalls
+    }
+
+    func forgetToolCalls(files: Set<String>) -> Bool {
+        toolActivity.forget(files: files)
     }
 
     private func forgetTurns(files: Set<String>) -> Bool {
@@ -587,7 +591,7 @@ final class AgentUsageStore {
     /// notice.
     @discardableResult
     func forget(files: Set<String>) -> Bool {
-        let removedCalls = toolActivity.forget(files: files)
+        let removedCalls = forgetToolCalls(files: files)
         return forgetUsageAndTurns(files: files) || removedCalls
     }
 
@@ -1204,7 +1208,7 @@ enum AgentLogReader {
     /// A database has no files to leave out, so its first read starts at
     /// `horizon` instead.
     static func readAppended(_ cursor: AgentLogCursor, since horizon: Date = .distantPast,
-                             shouldContinue: () -> Bool = { true },
+                             shouldContinue: () -> Bool = { true }, onRestart: () -> Bool = { true },
                              including: ((Data, Range<Int>) -> Bool)? = nil, line: (Data) -> Void) {
         guard shouldContinue() else { return }
         if cursor.provider == .opencode {
@@ -1213,9 +1217,11 @@ enum AgentLogReader {
         }
         if cursor.provider == .cursor {
             guard let file = cursor.cursorAccess?.openFile(at: cursor.path) else { return }
-            readRegularFile(cursor, secured: file, shouldContinue: shouldContinue, including: including, line: line)
+            readRegularFile(cursor, secured: file, shouldContinue: shouldContinue,
+                            onRestart: onRestart, including: including, line: line)
         } else {
-            readRegularFile(cursor, secured: nil, shouldContinue: shouldContinue, including: including, line: line)
+            readRegularFile(cursor, secured: nil, shouldContinue: shouldContinue,
+                            onRestart: onRestart, including: including, line: line)
         }
     }
 

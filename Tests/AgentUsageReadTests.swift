@@ -31,10 +31,10 @@ enum AgentUsageReadTests {
                                                     shouldContinue: shouldContinue, report: report)
         }
         static func readAppended(_ cursor: AgentLogCursor, since horizon: Date = .distantPast, shouldContinue: () -> Bool,
-                                 including: ((Data, Range<Int>) -> Bool)? = nil,
+                                 onRestart: () -> Bool = { true }, including: ((Data, Range<Int>) -> Bool)? = nil,
                                  line: (Data) -> Void) {
             AgentUsageProductionLogReader.readAppended(cursor, since: horizon, shouldContinue: shouldContinue,
-                                                        including: including) {
+                                                        onRestart: onRestart, including: including) {
                 beforeLine?()
                 line($0)
             }
@@ -186,6 +186,7 @@ enum AgentUsageReadTests {
         }
         startup(suite, folder: folder.appending(path: "home"), cases: cases)
         codexThreads(suite, folder: folder)
+        restartedToolLogs(suite, folder: folder, now: now)
         cursorPolling(suite, folder: folder, now: now)
 
         let openFile = folder.appending(path: "copilot-open.jsonl")
@@ -293,6 +294,36 @@ enum AgentUsageReadTests {
                          "polling drops an active session whose root is no longer watched without issuing a finish")
         } catch {
             suite.expect(false, "could not prepare the Cursor polling fixture: \(error)")
+        }
+    }
+
+    private static func restartedToolLogs(_ suite: TestSuite, folder: URL, now: Date) {
+        let original = folder.appending(path: "restart-original.jsonl")
+        let copy = folder.appending(path: "restart-copy.jsonl")
+        let timestamp = now.ISO8601Format()
+        let shared = #"{"type":"function_call","name":"read_file","call_id":"call_shared"}"#
+        let unique = #"{"type":"function_call","name":"exec_command","call_id":"call_unique"}"#
+        func line(_ payload: String) -> String {
+            #"{"type":"response_item","timestamp":"\#(timestamp)","payload":\#(payload)}"# + "\n"
+        }
+        let calendar = Calendar.current
+        func counts(_ host: Host) -> [AgentToolKind: Int]? {
+            host.store.snapshot(plans: [:], providers: [.codex], now: now, calendar: calendar).toolCalls[.today]?[.codex]
+        }
+        do {
+            try Data(line(shared).utf8).write(to: copy)
+            let methods: [(String, Data.WritingOptions)] = [("truncating", []), ("replacing", .atomic)]
+            for (method, options) in methods {
+                try Data((line(shared) + line(unique)).utf8).write(to: original)
+                let host = Host()
+                suite.expect(host.read(original.path, provider: .codex) && host.read(copy.path, provider: .codex)
+                                && counts(host) == [.read: 1, .shell: 1], "the fixture counts a shared and a unique call")
+                try Data().write(to: original, options: options)
+                suite.expect(host.read(original.path, provider: .codex) && counts(host) == [.read: 1],
+                             "\(method) a log to empty removes its unique call and preserves its surviving copy")
+            }
+        } catch {
+            suite.expect(false, "the restart fixture writes its logs: \(error)")
         }
     }
 

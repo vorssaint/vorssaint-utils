@@ -11,8 +11,28 @@ struct AgentLogObject {
     private let data: Data
     private let fields: [String: Range<Int>]
 
+    private enum PrefixEnd {
+        case afterType, beforePayload
+    }
+
     init?(_ data: Data, range: Range<Int>? = nil, firstArrayElement: Bool = false) {
-        let range = range ?? 0..<data.count
+        self.init(data, range: range ?? 0..<data.count, firstArrayElement: firstArrayElement, prefixEnd: nil)
+    }
+
+    static func prefixType(_ data: Data, inPayload: Bool = false) -> String? {
+        let prefix = 0..<min(data.count, 512)
+        let range: Range<Int>
+        if inPayload {
+            guard let envelope = AgentLogObject(data, range: prefix, prefixEnd: .beforePayload),
+                  let payload = envelope.fields["payload"] else { return nil }
+            range = payload
+        } else {
+            range = prefix
+        }
+        return AgentLogObject(data, range: range, prefixEnd: .afterType)?.string("type", maxBytes: 32)
+    }
+
+    private init?(_ data: Data, range: Range<Int>, firstArrayElement: Bool = false, prefixEnd: PrefixEnd?) {
         guard range.lowerBound >= 0, range.upperBound <= data.count else { return nil }
         let fields: [String: Range<Int>]? = data.withUnsafeBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
@@ -82,10 +102,17 @@ struct AgentLogObject {
                     guard position < range.upperBound, bytes[position] == 0x3A else { return nil }
                     position += 1
                     space()
+                    if prefixEnd == .beforePayload, key == "payload", position < range.upperBound {
+                        fields[key] = position..<range.upperBound
+                        return fields
+                    }
                     guard let field = value() else { return nil }
                     fields[key] = field
                     space()
                     guard position < range.upperBound else { return nil }
+                    if prefixEnd == .afterType, key == "type", [0x2C, 0x7D].contains(bytes[position]) {
+                        return fields
+                    }
                     if bytes[position] != 0x2C { break }
                     position += 1
                     space()
