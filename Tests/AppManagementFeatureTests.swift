@@ -1236,6 +1236,13 @@ enum AppManagementFeatureTests {
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
                && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
                "stale DeviceSupport symbol caches count as developer junk")
+        let home = "/Library/Developer/Xcode/"
+        suite.expect(!CleanerPolicy.precheckDeveloperPath(home + "iOS DeviceSupport", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(home + "tvOS DeviceSupport", xcodeRunning: false)
+               && CleanerPolicy.precheckDeveloperPath(home + "DerivedData", xcodeRunning: false)
+               && !CleanerPolicy.precheckDeveloperPath(home + "DerivedData", xcodeRunning: true)
+               && CleanerPolicy.precheckDeveloperPath(home + "DocumentationCache", xcodeRunning: true),
+               "DeviceSupport is offered unchecked and DerivedData waits while Xcode runs")
         suite.expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2")
                && CleanerSupport.looksLikeBundleID("test.editor")

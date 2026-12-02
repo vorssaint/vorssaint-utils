@@ -24,10 +24,12 @@ enum CleanerPolicy {
     /// Build products and simulator caches regenerate on the next build.
     static let precheckDeveloper = true
 
-    /// Relative to the home folder. Only ever offered when they exist. The
-    /// DeviceSupport folders are debug symbol caches Xcode rebuilds on the
-    /// next device connection; they quietly grow to tens of gigabytes and
-    /// are a classic slice of the storage macOS files under "Other".
+    /// Debug symbols copied from a physical device. Xcode rebuilds them only
+    /// while that device is connected, and the copy takes minutes, so they
+    /// are offered but never pre checked.
+    static let precheckDeviceSupport = false
+
+    /// Relative to the home folder. Only ever offered when they exist.
     static let developerJunkPaths: [String] = [
         "/Library/Developer/Xcode/DerivedData",
         "/Library/Developer/Xcode/DocumentationCache",
@@ -36,6 +38,32 @@ enum CleanerPolicy {
         "/Library/Developer/Xcode/watchOS DeviceSupport",
         "/Library/Developer/Xcode/tvOS DeviceSupport",
     ]
+
+    static func isDeviceSupport(_ path: String) -> Bool {
+        path.hasSuffix(" DeviceSupport")
+    }
+
+    /// Whether a developer find starts checked. DeviceSupport never does, and
+    /// DerivedData waits while Xcode is open, because deleting it under a
+    /// running Xcode breaks the build and the index in progress.
+    static func precheckDeveloperPath(_ path: String, xcodeRunning: Bool) -> Bool {
+        if isDeviceSupport(path) { return precheckDeviceSupport }
+        if xcodeRunning && path.hasSuffix("/DerivedData") { return false }
+        return precheckDeveloper
+    }
+
+    /// The line under a developer find saying what it is, so nobody mistakes
+    /// a symbol cache for the Xcode install.
+    static func developerDetail(_ path: String) -> String {
+        if isDeviceSupport(path) {
+            return "Device debug symbols. Slow to rebuild and need the device connected."
+        }
+        switch (path as NSString).lastPathComponent {
+        case "DerivedData": return "Build products and indexes. Rebuilt on the next build."
+        case "DocumentationCache": return "Downloaded documentation. Fetched again when needed."
+        default: return "Simulator caches. Rebuilt on demand."
+        }
+    }
 
     /// Device backups are the user's safety net: enormous, ancient, and the
     /// other classic tenant of "Other" storage, but never a machine's call

@@ -631,14 +631,16 @@ final class JunkCleaner: ObservableObject {
     private static func scanDeveloperJunk() -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
+        let xcodeRunning = NSWorkspace.shared.runningApplications
+            .contains { $0.bundleIdentifier == "com.apple.dt.Xcode" }
         for path in CleanerPolicy.developerJunkPaths {
             let url = URL(fileURLWithPath: NSHomeDirectory() + path)
             guard fm.fileExists(atPath: url.path) else { continue }
             let size = directorySize(of: url, fm: fm)
             guard size > 0 else { continue }
             found.append(Item(url: url, category: .developer, size: size,
-                              detail: url.lastPathComponent,
-                              recommended: CleanerPolicy.precheckDeveloper))
+                              detail: CleanerPolicy.developerDetail(path),
+                              recommended: CleanerPolicy.precheckDeveloperPath(path, xcodeRunning: xcodeRunning)))
         }
         return sorted(found)
     }

@@ -3487,7 +3487,7 @@ extension Strings {
         cleanerCatOtherCaches: "Other caches",
         cleanerCachesCaption: "Temporary files apps rebuild on their own.",
         cleanerLogsCaption: "Old diagnostic logs.",
-        cleanerDeveloperCaption: "Xcode build and simulator leftovers.",
+        cleanerDeveloperCaption: "Xcode build caches and device symbols. Xcode itself is never touched.",
         cleanerLoginItemsCaption: "Startup entries left by apps that no longer exist.",
         cleanerLeftoversCaption: "Files left behind by apps you uninstalled.",
         cleanerOtherCachesCaption: "Safe to remove, nothing breaks. Apps may open slower once and downloaded content, like offline music, downloads again.",
