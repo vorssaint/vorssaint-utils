@@ -150,6 +150,7 @@ enum MenuPanelRecoveryTests {
         func setMicBadgeHeld(_ value: Bool) { held = value }
     }
     typealias MetricDetailKind = String
+    enum PanelSectionID { case weather }
     struct MenuBarMetric: Equatable { let detailKind: String? }
     enum Module { case system }
     enum NotchSupport {
@@ -166,6 +167,7 @@ enum MenuPanelRecoveryTests {
         var activeMetric: String? = "network"
         var request: String?
         func focus(_ metric: String) { activeMetric = metric; request = metric }
+        func focus(_ section: PanelSectionID) { activeMetric = nil; request = String(describing: section) }
         var switching = false
         var popoverIsVisible = false
         func setSwitchingMetricAnchor(_ value: Bool) { switching = value }
