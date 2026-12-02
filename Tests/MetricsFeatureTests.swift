@@ -565,8 +565,8 @@ enum MetricsFeatureTests {
                                                                 priority: ["trackpad", "keyboard"])
         suite.expect(priorityRows.map(\.label) == ["TRK", "KBD"],
                "peripheral battery menu follows the priority order and still caps at two rows")
-        let priorityDefaults = UserDefaults(suiteName: "peripheral-battery-priority-tests")!
-        priorityDefaults.removePersistentDomain(forName: "peripheral-battery-priority-tests")
+        let priorityDefaults = UserDefaults(suiteName: "com.vorssaint.tests.peripheralBatteryPriority")!
+        priorityDefaults.removePersistentDomain(forName: "com.vorssaint.tests.peripheralBatteryPriority")
         PeripheralBatterySupport.setPriorityIDs(["mouse", "keyboard"], in: priorityDefaults)
         suite.expect(PeripheralBatterySupport.priorityIDs(in: priorityDefaults) == ["mouse", "keyboard"],
                "peripheral battery priority persists the stored order")

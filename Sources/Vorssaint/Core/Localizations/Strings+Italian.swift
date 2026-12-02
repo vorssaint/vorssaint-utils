@@ -837,7 +837,7 @@ extension Strings {
         monitorShowPeripheralBattery: "Batteria periferiche",
         peripheralBatteryNoDevices: "Nessuna periferica trovata",
         peripheralBatteryOrderCaption: "Le prime due batterie compaiono nella barra dei menu.",
-        peripheralBatteryOrderReset: "Usa l'ordine predefinito",
+        peripheralBatteryOrderReset: "Usa l’ordine predefinito",
         monitorGraphsSection: "Grafici",
 
         updateBannerTitle: "Aggiornamento disponibile",
