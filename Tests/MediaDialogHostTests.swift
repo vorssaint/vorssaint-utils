@@ -6,6 +6,10 @@ import AppKit
 /// The dialog host is extracted from production. Panels, windows and the
 /// application are doubles: no dialog opens and nothing activates.
 enum MediaDialogHostContract {
+    final class MediaWorkspaceSelection {
+        var modalPanel: NSSavePanel?
+        var pendingDrop: UUID?
+    }
     class NSWindow {
         typealias Level = AppKit.NSWindow.Level
         var level = Level(rawValue: 0)
@@ -103,7 +107,7 @@ enum MediaDialogHostContract {
         NSSavePanel.current = nil
         NotchService.shared = NotchService()
         QuickLauncherService.shared = QuickLauncherService()
-        Dialogs.modalPanel = nil
+        Dialogs.modalPending = false
     }
 }
 
@@ -119,14 +123,14 @@ enum MediaDialogHostTests {
             let island = Context.NotchService.shared.presentationWindow!
             let panel = Context.NSSavePanel()
             var responses: [NSApplication.ModalResponse] = []
-            Context.Dialogs.runPanelModal(panel, fromIsland: true) { responses.append($0) }
+            Context.Dialogs.runPanelModal(panel, workspace: Context.MediaWorkspaceSelection(), fromIsland: true) { responses.append($0) }
             expect(panel.parent == nil && island.attachedSheet == nil && panel.focused && panel.modalRuns == 0
                    && panel.level.rawValue > island.level.rawValue && Context.NSApp.activations == [true]
                    && !panel.hidesOnDeactivate,
                    "a dialog begun from the island opens above it on its own before activation, never as a sheet "
                    + "that moves the island or an application-modal window that opens behind it")
             let second = Context.NSSavePanel()
-            Context.Dialogs.runPanelModal(second, fromIsland: true) { _ in }
+            Context.Dialogs.runPanelModal(second, workspace: Context.MediaWorkspaceSelection(), fromIsland: true) { _ in }
             expect(second.parent == nil && !second.focused && second.modalRuns == 0 && Context.Dialogs.panelModalActive,
                    "a second request while the dialog is up is ignored")
             panel.finish(.OK)
@@ -142,7 +146,7 @@ enum MediaDialogHostTests {
         Context.NotchService.shared.expanded = true
         let cancelled = Context.NSSavePanel()
         var applied = false
-        Context.Dialogs.runPanelModal(cancelled, fromIsland: true) { _ in applied = true }
+        Context.Dialogs.runPanelModal(cancelled, workspace: Context.MediaWorkspaceSelection(), fromIsland: true) { _ in applied = true }
         Context.NotchService.shared.expanded = false
         expect(cancelled.cancelRequests == 1 && !Context.Dialogs.panelModalActive,
                "collapsing the island immediately cancels its picker and releases the presentation guard")
@@ -157,13 +161,19 @@ enum MediaDialogHostTests {
             island.isVisible = !hidden
             let panel = Context.NSSavePanel()
             var responses: [NSApplication.ModalResponse] = []
-            Context.Dialogs.runPanelModal(panel, fromIsland: hidden) { responses.append($0) }
+            let owner = Context.MediaWorkspaceSelection()
+            let other = Context.MediaWorkspaceSelection()
+            owner.pendingDrop = UUID()
+            other.pendingDrop = UUID()
+            Context.Dialogs.runPanelModal(panel, workspace: owner, fromIsland: hidden) { responses.append($0) }
             expect(panel.parent == nil && panel.modalRuns == 0 && Context.NSApp.activations == [false]
                    && Context.Dialogs.panelModalActive,
                    "a dialog begun from the launcher or an ordered-out island activates first and "
                    + "runs modal on the next turn")
+            expect(owner.modalPanel === panel && other.modalPanel == nil && owner.pendingDrop == nil && other.pendingDrop != nil,
+                   "opening a modal chooser retires earlier drops only in its own workspace")
             Context.DispatchQueue.main.drain()
-            expect(panel.modalRuns == 1 && responses == [.OK] && !Context.Dialogs.panelModalActive
+            expect(owner.modalPanel == nil && panel.modalRuns == 1 && responses == [.OK] && !Context.Dialogs.panelModalActive
                    && Context.QuickLauncherService.shared.refocuses == 1 && island.keyRequests == 0,
                    "the modal path still hands focus back through the launcher")
         }

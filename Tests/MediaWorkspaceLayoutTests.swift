@@ -37,6 +37,7 @@ enum MediaWorkspaceLayoutTests {
     }
 
     final class DropFixture {
+        var modalPanel: FilePicker?
         var panel: FilePicker?
         weak var inputPanel: FilePicker?
         var tool = MediaTool.videoCompressor

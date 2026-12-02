@@ -150,6 +150,7 @@ final class MediaWorkspaceSelection: ObservableObject {
     @Published var outputURL: URL?
     @Published var outputWasChosenManually = false
     @Published var tool: MediaTool?
+    @Published var modalPanel: NSSavePanel?
     weak var inputPanel: NSOpenPanel?
     var pendingDrop: UUID?
     var loadedInitialInputs = false
