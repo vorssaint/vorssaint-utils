@@ -81,7 +81,13 @@ enum DictationHUD {
 
 struct DictationHUDView: View {
     @ObservedObject var service: DictationService
+    @ObservedObject private var session: DictationSessionUI
     @ObservedObject private var l10n = L10n.shared
+
+    init(service: DictationService) {
+        self.service = service
+        self.session = service.sessionUI
+    }
 
     private var strings: DictationFeatureStrings { FeatureStrings.dictation(l10n.language) }
     private var isToggle: Bool { service.activationMode == .toggle }
@@ -103,8 +109,8 @@ struct DictationHUDView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
         )
-        .animation(.easeOut(duration: 0.16), value: service.phase)
-        .animation(.easeOut(duration: 0.12), value: service.partialText)
+        .animation(.easeOut(duration: 0.16), value: session.phase)
+        .animation(.easeOut(duration: 0.12), value: session.partialText)
     }
 
     private var header: some View {
@@ -133,8 +139,8 @@ struct DictationHUDView: View {
 
     @ViewBuilder
     private var statusGlyph: some View {
-        TimelineView(.animation(minimumInterval: 0.35, paused: service.phase != .listening)) { context in
-            let pulse = service.phase == .listening
+        TimelineView(.animation(minimumInterval: 0.35, paused: session.phase != .listening)) { context in
+            let pulse = session.phase == .listening
                 && Int(context.date.timeIntervalSinceReferenceDate / 0.35) % 2 == 0
             ZStack {
                 Circle()
@@ -170,7 +176,7 @@ struct DictationHUDView: View {
     }
 
     private var title: String {
-        switch service.phase {
+        switch session.phase {
         case .preparing: return strings.hudPreparingTitle
         case .listening: return strings.hudListeningTitle
         case .finalizing: return strings.hudProcessingTitle
@@ -180,10 +186,10 @@ struct DictationHUDView: View {
     }
 
     private var subtitle: String {
-        switch service.phase {
+        switch session.phase {
         case .preparing: return strings.hudPreparingSubtitle
         case .listening:
-            return service.partialText.isEmpty
+            return session.partialText.isEmpty
                 ? strings.hudListeningSubtitle
                 : strings.hudListeningLiveSubtitle
         case .finalizing: return strings.hudProcessingSubtitle
@@ -193,7 +199,7 @@ struct DictationHUDView: View {
     }
 
     private var hint: String {
-        switch service.phase {
+        switch session.phase {
         case .listening:
             return isToggle ? strings.hudListeningHintToggle : strings.hudListeningHint
         case .preparing:
@@ -205,7 +211,7 @@ struct DictationHUDView: View {
     }
 
     private var iconName: String {
-        switch service.phase {
+        switch session.phase {
         case .preparing: return "arrow.down.circle"
         case .listening: return "mic.fill"
         case .finalizing: return "waveform"
@@ -215,7 +221,7 @@ struct DictationHUDView: View {
     }
 
     private var accent: Color {
-        switch service.phase {
+        switch session.phase {
         case .listening: return .red
         case .finalizing: return .orange
         case .inserting: return .accentColor
@@ -225,27 +231,27 @@ struct DictationHUDView: View {
     }
 
     private var showsBusyIndicator: Bool {
-        switch service.phase {
+        switch session.phase {
         case .preparing, .finalizing, .inserting: return true
         case .listening, .idle, .failed: return false
         }
     }
 
     private var showsStopButton: Bool {
-        isToggle && (service.phase == .listening || service.phase == .preparing)
+        isToggle && (session.phase == .listening || session.phase == .preparing)
     }
 
     private var showsTranscript: Bool {
-        switch service.phase {
+        switch session.phase {
         case .listening, .finalizing:
-            return !service.partialText.isEmpty
+            return !session.partialText.isEmpty
         default:
             return false
         }
     }
 
     private var displayTranscript: String {
-        let text = service.partialText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = session.partialText.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? strings.hudWaitingForSpeech : text
     }
 }

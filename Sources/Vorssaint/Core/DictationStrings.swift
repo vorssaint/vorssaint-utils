@@ -112,7 +112,7 @@ extension DictationFeatureStrings {
     static let enUS = DictationFeatureStrings(
         pageTitle: "Dictation",
         hubDescription: "Use a shortcut to speak and paste offline speech-to-text into the focused app",
-        settingsIntro: "Choose hold-to-talk or press-again-to-stop, then speak. Escape cancels. Models stay on this Mac.",
+        settingsIntro: "Dictation turns your speech into text on this Mac and pastes it into the focused app. Models run entirely on-device — nothing is uploaded — so slower Macs may feel laggy or struggle with larger models.",
         shortcutSection: "Shortcut",
         shortcutToggle: "Enable dictation shortcut",
         activationSection: "Activation",

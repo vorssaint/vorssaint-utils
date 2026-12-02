@@ -7,24 +7,31 @@ import Carbon.HIToolbox
 import Combine
 import Foundation
 
+/// Live session chrome for the dictation HUD. Kept separate from
+/// `DictationService`'s settings-facing publishes so partial transcripts do not
+/// rebuild the settings form on every helper line.
+final class DictationSessionUI: ObservableObject {
+    @Published var phase: DictationSupport.SessionPhase = .idle
+    @Published var partialText = ""
+}
+
 /// Global dictation: hold or toggle a shortcut, speak, then paste into the
 /// focused app. Inference stays on-device via the DictationHelper (WhisperKit)
 /// process.
 final class DictationService: ObservableObject {
     static let shared = DictationService()
 
+    let sessionUI = DictationSessionUI()
+
     @Published private(set) var shortcutRegistrationFailed = false
-    @Published private(set) var phase: DictationSupport.SessionPhase = .idle {
-        didSet { DictationHUD.refresh(using: self) }
-    }
-    @Published private(set) var partialText = "" {
-        didSet { DictationHUD.refresh(using: self) }
-    }
     @Published private(set) var modelState: DictationSupport.ModelState = .unloaded
     @Published private(set) var downloadProgress: Double = 0
     @Published private(set) var activeDownloadVariant: DictationSupport.ModelChoice?
     @Published private(set) var downloadedVariants: Set<DictationSupport.ModelChoice> = []
     @Published private(set) var loadedVariant: DictationSupport.ModelChoice?
+
+    var phase: DictationSupport.SessionPhase { sessionUI.phase }
+    var partialText: String { sessionUI.partialText }
 
     private let hotkey = QuickToolHotkey(id: 90)
     private let helper = DictationHelperClient()
@@ -40,19 +47,36 @@ final class DictationService: ObservableObject {
         hotkey.onPress = { [weak self] in self?.handlePress() }
         hotkey.onRelease = { [weak self] in self?.handleRelease() }
         helper.onModelState = { [weak self] state in
-            guard let self else { return }
-            self.modelState = state
-            if case .downloading(let progress) = state {
-                self.downloadProgress = progress
-            }
-            if case .ready = state {
-                self.refreshDownloadedVariants()
+            // Helper IO runs off the main actor; publishing from that tiny
+            // cooperative stack overflows while SwiftUI rebuilds settings.
+            Task { @MainActor in
+                guard let self else { return }
+                self.modelState = state
+                if case .downloading(let progress) = state {
+                    self.downloadProgress = progress
+                }
+                if case .ready = state {
+                    self.refreshDownloadedVariants()
+                }
             }
         }
         helper.onPartialText = { [weak self] text in
-            self?.partialText = text
+            Task { @MainActor in
+                guard let self, self.sessionUI.partialText != text else { return }
+                self.setPartialText(text)
+            }
         }
         refreshDownloadedVariants()
+    }
+
+    private func setPhase(_ phase: DictationSupport.SessionPhase) {
+        sessionUI.phase = phase
+        DictationHUD.refresh(using: self)
+    }
+
+    private func setPartialText(_ text: String) {
+        sessionUI.partialText = text
+        DictationHUD.refresh(using: self)
     }
 
     func syncWithPreferences() {
@@ -265,8 +289,8 @@ final class DictationService: ObservableObject {
         }
 
         pressStartedAt = Date()
-        partialText = ""
-        phase = .preparing
+        setPartialText("")
+        setPhase(.preparing)
         installCancelMonitor()
 
         sessionTask?.cancel()
@@ -282,7 +306,7 @@ final class DictationService: ObservableObject {
                     _ = await helper.stopAndFinalize()
                     return
                 }
-                phase = .listening
+                setPhase(.listening)
             } catch {
                 let message: String
                 if case DictationHelperError.remote(let remote) = error,
@@ -292,7 +316,7 @@ final class DictationService: ObservableObject {
                 } else {
                     message = error.localizedDescription
                 }
-                phase = .failed(message)
+                setPhase(.failed(message))
                 DictationHUD.hide()
                 QuickToolHUD.show(icon: "exclamationmark.triangle", message: message)
                 pressStartedAt = nil
@@ -309,15 +333,15 @@ final class DictationService: ObservableObject {
 
         sessionTask?.cancel()
         sessionTask = Task { @MainActor in
-            phase = .finalizing
+            setPhase(.finalizing)
             let transcript = await helper.stopAndFinalize()
             let cleaned = DictationSupport.cleanedTranscript(transcript)
-            partialText = cleaned
+            setPartialText(cleaned)
             let strings = FeatureStrings.dictation(L10n.shared.language)
 
             guard commit,
                   DictationSupport.shouldCommit(holdDuration: held, transcript: cleaned) else {
-                phase = .idle
+                setPhase(.idle)
                 DictationHUD.hide()
                 if commit, held < DictationSupport.minimumHoldDuration {
                     QuickToolHUD.show(icon: "mic", message: strings.holdLonger)
@@ -325,9 +349,9 @@ final class DictationService: ObservableObject {
                 return
             }
 
-            phase = .inserting
+            setPhase(.inserting)
             _ = TransientPaste.shared.paste(cleaned)
-            phase = .idle
+            setPhase(.idle)
             DictationHUD.hide()
             QuickToolHUD.show(icon: "text.cursor", message: strings.inserting)
         }
@@ -339,8 +363,8 @@ final class DictationService: ObservableObject {
         sessionTask?.cancel()
         sessionTask = Task { @MainActor in
             _ = await helper.stopAndFinalize()
-            partialText = ""
-            phase = .idle
+            setPartialText("")
+            setPhase(.idle)
             DictationHUD.hide()
             QuickToolHUD.show(icon: "xmark",
                               message: FeatureStrings.dictation(L10n.shared.language).cancelled)
@@ -352,8 +376,8 @@ final class DictationService: ObservableObject {
         sessionTask = nil
         pressStartedAt = nil
         tearDownCancelMonitor()
-        phase = .idle
-        partialText = ""
+        setPhase(.idle)
+        setPartialText("")
         DictationHUD.hide()
         if unloadHelper {
             Task { await helper.unload() }
