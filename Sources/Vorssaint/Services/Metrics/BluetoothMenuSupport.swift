@@ -11,6 +11,9 @@ struct BluetoothMenuDevice: Equatable, Identifiable {
     let kind: PeripheralBatteryKind
     let percent: Int?
     let isConnected: Bool
+    /// The controller address, when the profiler reports one. Only devices with
+    /// an address can be connected or disconnected from the menu.
+    let address: String?
 }
 
 /// One line of the menu, already formatted so the menu code stays small.
@@ -18,6 +21,7 @@ struct BluetoothMenuRow: Equatable {
     let title: String
     let detail: String
     let isConnected: Bool
+    let address: String?
 }
 
 enum BluetoothMenuSupport {
@@ -42,7 +46,8 @@ enum BluetoothMenuSupport {
                                                     primaryUsage: nil,
                                                     usagePairs: []),
                 percent: PeripheralBatterySupport.bluetoothPercent(in: entry.properties),
-                isConnected: entry.connected))
+                isConnected: entry.connected,
+                address: address))
         }
         return ordered(devices)
     }
@@ -61,7 +66,29 @@ enum BluetoothMenuSupport {
             let detail = device.isConnected
                 ? device.percent.map { "\($0)%" } ?? "—"
                 : disconnectedLabel
-            return BluetoothMenuRow(title: device.name, detail: detail, isConnected: device.isConnected)
+            return BluetoothMenuRow(title: device.name,
+                                    detail: detail,
+                                    isConnected: device.isConnected,
+                                    address: device.address)
         }
+    }
+
+    /// The click target of a row: its verb first, so a long device name never
+    /// hides whether the click connects or disconnects.
+    static func actionTitle(_ row: BluetoothMenuRow,
+                            connect: String,
+                            disconnect: String) -> String {
+        let verb = row.isConnected ? disconnect : connect
+        return "\(verb) \(row.title) — \(row.detail)"
+    }
+
+    /// A row that cannot act keeps the plain reading, so nothing promises a
+    /// click it will not perform.
+    static func menuTitle(_ row: BluetoothMenuRow,
+                          connect: String,
+                          disconnect: String,
+                          canAct: Bool) -> String {
+        guard canAct else { return "\(row.title) — \(row.detail)" }
+        return actionTitle(row, connect: connect, disconnect: disconnect)
     }
 }
