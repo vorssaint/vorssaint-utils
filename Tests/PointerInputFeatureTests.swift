@@ -1795,6 +1795,48 @@ enum PointerInputFeatureTests {
         suite.expect(!CutPastePrivilegeSupport.needsPrivileges(
             NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotWriteToFile)),
                "an unrelated error domain stays a plain failure")
+
+        // Finder Cut & Paste follows the keyboard layout (issue #4683).
+        typealias CutPasteKeys = FinderCutPasteKeySupport
+        if let dvorak = testLayoutData(for: "com.apple.keylayout.Dvorak"),
+           let dvorakCommand = testLayoutData(for: "com.apple.keylayout.DVORAK-QWERTYCMD"),
+           let us = testLayoutData(for: "com.apple.keylayout.US"),
+           let russian = testLayoutData(for: "com.apple.keylayout.Russian") {
+            defer { GlobalShortcut.refreshLayoutLabels() }
+            func commands(_ layout: Data) -> [CutPasteKeys.Command?] {
+                GlobalShortcut.refreshLayoutLabels(layoutData: layout)
+                return [kVK_ANSI_X, kVK_ANSI_C, kVK_ANSI_V].map { CutPasteKeys.command(forKeyCode: Int64($0)) }
+            }
+
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorak)
+            suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_B)) == .cut
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_I)) == .copy
+                         && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_Period)) == .paste,
+                         "on Dvorak, the keys that type X, C and V are cut, copy and paste")
+            suite.expect(commands(dvorak) == [nil, nil, nil],
+                         "on Dvorak, the QWERTY X, C and V keys (⌘Q, ⌘J, ⌘K) are left to Finder")
+            GlobalShortcut.refreshLayoutLabels(layoutData: dvorak)
+            suite.expect(CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_Period),
+                         "the synthetic paste on Dvorak presses the key Finder reads as ⌘V")
+
+            suite.expect(commands(dvorakCommand) == [.cut, .copy, .paste]
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_V),
+                         "Dvorak – QWERTY ⌘ keeps the QWERTY keys under Command")
+            suite.expect(commands(us) == [.cut, .copy, .paste]
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_V),
+                         "US keeps the QWERTY keys")
+            suite.expect(commands(russian) == [.cut, .copy, .paste]
+                         && CutPasteKeys.keyCode(for: .paste) == Int64(kVK_ANSI_V),
+                         "Russian answers ⌘X, ⌘C and ⌘V on the Latin keys, like its menus")
+        } else {
+            suite.expect(false, "keyboard layout fixtures for Finder Cut & Paste are unavailable")
+        }
+        suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_V), label: { _ in nil }) == .paste
+                     && CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_B), label: { _ in nil }) == nil
+                     && CutPasteKeys.keyCode(for: .paste, label: { _ in nil }) == Int64(kVK_ANSI_V),
+                     "before the layout is known, the QWERTY keys stand in")
+        suite.expect(CutPasteKeys.command(forKeyCode: Int64(kVK_ANSI_X), label: { _ in "Ж" }) == .cut,
+                     "a key with no Latin letter under Command keeps its QWERTY meaning")
         do {
             let fm = FileManager.default
             let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)

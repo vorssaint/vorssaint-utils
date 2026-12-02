@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Carbon.HIToolbox
+import Foundation
+
+/// Which key is ⌘X, ⌘C or ⌘V on the current keyboard (issue #4683).
+///
+/// Finder's own Edit menu follows the layout: on Dvorak, ⌘V is the key that
+/// types V, not the one where V sits on a QWERTY keyboard. The keys are read
+/// through the layout's Command table, the one macOS resolves Command
+/// shortcuts with, so "Dvorak – QWERTY ⌘" keeps its QWERTY positions under ⌘
+/// and Russian or Greek still answer on the Latin letters.
+///
+/// The labels come from `GlobalShortcut`'s layout cache, which is filled on
+/// the main thread and refreshed when the input source changes, so the
+/// lookup is safe from the event tap's own thread.
+enum FinderCutPasteKeySupport {
+    enum Command: Equatable {
+        case cut, copy, paste
+
+        var character: String {
+            switch self {
+            case .cut: return "X"
+            case .copy: return "C"
+            case .paste: return "V"
+            }
+        }
+
+        /// The QWERTY position, used when the layout gives no Latin letter
+        /// under Command, or before its labels are known.
+        var ansiKeyCode: Int64 {
+            switch self {
+            case .cut: return Int64(kVK_ANSI_X)
+            case .copy: return Int64(kVK_ANSI_C)
+            case .paste: return Int64(kVK_ANSI_V)
+            }
+        }
+    }
+
+    typealias CommandLabel = (Int64) -> String?
+
+    static func commandLabel(_ keyCode: Int64) -> String? {
+        GlobalShortcut.layoutKeyLabel(for: keyCode, usesCommand: true)
+    }
+
+    /// The command a ⌘-key press means, or nil for any other key.
+    static func command(forKeyCode keyCode: Int64,
+                        label: CommandLabel = commandLabel) -> Command? {
+        if let typed = label(keyCode), isLatinLetter(typed) {
+            return [Command.cut, .copy, .paste].first { $0.character == typed }
+        }
+        // No Latin letter on this key under Command: keep the QWERTY
+        // position, which is what macOS falls back to as well.
+        return [Command.cut, .copy, .paste].first { $0.ansiKeyCode == keyCode }
+    }
+
+    /// The key to post for a synthetic ⌘V, so Finder reads it as paste on
+    /// this layout rather than as whatever the QWERTY V key types here.
+    static func keyCode(for command: Command, label: CommandLabel = commandLabel) -> Int64 {
+        if label(command.ansiKeyCode) == command.character { return command.ansiKeyCode }
+        return (Int64(0)...127).first { label($0) == command.character } ?? command.ansiKeyCode
+    }
+
+    private static func isLatinLetter(_ label: String) -> Bool {
+        guard label.count == 1, let scalar = label.unicodeScalars.first else { return false }
+        return ("A"..."Z").contains(scalar)
+    }
+}
