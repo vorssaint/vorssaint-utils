@@ -255,6 +255,11 @@ enum DefaultsKey {
     // write-only paths: two extra reads on a bus paced in tens of
     // milliseconds are not worth repeating on every scan.
     static let displayAudioSilentPaths = "displayAudioSilentPaths"
+    // Per-monitor connection paths whose 0x8D mute control stayed muted after
+    // an accepted unmute while volume writes verified. Remembered across
+    // launches so startup shows the real volume instead of a stuck mute;
+    // cleared automatically if 0x8D ever reports unmuted.
+    static let displayAudioIgnoredMutePaths = "displayAudioIgnoredMutePaths"
     // Set once the paths cached before paired discovery requests have been
     // dropped, so a monitor written off then is classified again exactly once.
     static let brightnessDDCWriteOnlyPathsRechecked = "brightnessDDCWriteOnlyPathsRechecked"
