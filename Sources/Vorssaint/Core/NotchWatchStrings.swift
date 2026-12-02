@@ -534,10 +534,10 @@ extension FeatureStrings {
             hidden: "النافذة مخفية. وتستمر المراقبة عند عودتها.",
             changedNotice: "تغيّر",
             settledNotice: "توقف عن التغير",
-            showsFormat: "يُظهر %@",
-            reachedFormat: "بلغ %@",
+            showsFormat: "يُظهر \u{2068}%@\u{2069}",
+            reachedFormat: "بلغ \u{2068}%@\u{2069}",
             closedNotice: "أُغلقت النافذة",
-            sinceFormat: "قيد المراقبة منذ %@",
+            sinceFormat: "قيد المراقبة منذ \u{2068}%@\u{2069}",
             sound: "تشغيل صوت")
         case .fa: return NotchWatchStrings(
             title: "نظارت",
@@ -564,10 +564,10 @@ extension FeatureStrings {
             hidden: "پنجره پنهان است. با بازگشتش نظارت ادامه می‌یابد.",
             changedNotice: "تغییر کرد",
             settledNotice: "تغییرش متوقف شد",
-            showsFormat: "نشان می‌دهد %@",
-            reachedFormat: "به %@ رسید",
+            showsFormat: "نشان می‌دهد \u{2068}%@\u{2069}",
+            reachedFormat: "به \u{2068}%@\u{2069} رسید",
             closedNotice: "پنجره بسته شد",
-            sinceFormat: "در حال نظارت از %@",
+            sinceFormat: "در حال نظارت از \u{2068}%@\u{2069}",
             sound: "پخش صدا")
         }
     }

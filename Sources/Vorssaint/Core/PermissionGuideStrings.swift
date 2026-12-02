@@ -258,8 +258,8 @@ extension PermissionGuideStrings {
 
     static let fa = PermissionGuideStrings(
         title: "یک گام مانده",
-        stepOpen: "macOS تنظیمات سیستم را روی فهرست درست باز کرد.",
-        stepToggle: "Vorssaint را در آن فهرست روشن کنید.",
+        stepOpen: "\u{200F}macOS تنظیمات سیستم را روی فهرست درست باز کرد.",
+        stepToggle: "\u{200F}Vorssaint را در آن فهرست روشن کنید.",
         stepReturn: "برگردید. این کارت خودش متوجه می‌شود.",
         waiting: "در انتظار مجوز…",
         granted: "مجوز داده شد!",

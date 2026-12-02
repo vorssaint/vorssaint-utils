@@ -3765,7 +3765,7 @@ extension WindowLayoutFeatureStrings {
         gestureCaption: "روی ترک‌پد یا ماوس، کلیدهای تغییردهندهٔ نشان‌داده‌شده را نگه دارید و از هر جای داخل یک پنجره بکشید.",
         gestureModifiers: "کلیدهای جابه‌جایی",
         gestureMove: "برای جابه‌جایی بکشید",
-        gestureResize: "Shift را اضافه کنید و برای تغییر اندازه بکشید",
+        gestureResize: "\u{200F}Shift را اضافه کنید و برای تغییر اندازه بکشید",
         gestureResizeHint: "نقطهٔ شروع نزدیک‌ترین لبه یا گوشه را انتخاب می‌کند. روی ماوس، کشیدن با دکمهٔ راست هم اندازه را تغییر می‌دهد.",
         gestureRaiseWindow: "آوردن پنجرهٔ کشیده‌شده به جلو",
         shortcuts: "میان‌بُرها",
@@ -3827,7 +3827,7 @@ extension WindowLayoutFeatureStrings {
         previousDisplay: "نمایشگر قبلی",
         edgeSnapEnable: "چسباندن پنجره‌ها به لبه‌های صفحه",
         edgeSnapCaption: "این را روشن کنید و نوار عنوان یک پنجره را به ناحیهٔ برجستهٔ زیر بکشید. پنجره‌ای که با نگه داشتن کلیدهای تغییردهنده جابه‌جا می‌شود هم می‌چسبد. روی یک ناحیه کلیک کنید تا انتخاب کنید پنجره کجا برود.",
-        edgeSnapSystemConflict: "macOS از همین لبه‌ها استفاده می‌کند. کاشی‌کاری پنجره را در Desktop & Dock خاموش کنید تا Vorssaint بتواند آن را به دست بگیرد.",
+        edgeSnapSystemConflict: "\u{200F}macOS از همین لبه‌ها استفاده می‌کند. کاشی‌کاری پنجره را در Desktop & Dock خاموش کنید تا Vorssaint بتواند آن را به دست بگیرد.",
         edgeSnapOpenSystemSettings: "باز کردن Desktop & Dock",
         edgeSnapWaitingForSystem: "در Vorssaint فعال است. به‌محض خاموش شدن کاشی‌کاری macOS شروع به کار می‌کند.",
         edgeSnapUseCorner: "استفاده از این گوشه",
@@ -3907,29 +3907,29 @@ extension MonitorAlertFeatureStrings {
         cpuTitle: "استخدام مرتفع للمعالج",
         cpuBodyFormat: "بقي المعالج فوق %d%% لبضع ثوانٍ.",
         cpuTemperatureTitle: "معالج ساخن",
-        cpuTemperatureBodyFormat: "بلغ المعالج %@.",
+        cpuTemperatureBodyFormat: "بلغ المعالج \u{2068}%@\u{2069}.",
         memoryTitle: "ذاكرة حرجة",
         memoryBody: "بلغ ضغط الذاكرة المستوى الحرج.",
         diskTitle: "مساحة القرص منخفضة",
-        diskBodyFormat: "لدى %@ أقل من %@%% مساحة حرة.",
+        diskBodyFormat: "لدى \u{2068}%@\u{2069} أقل من \u{2068}%@%%\u{2069} مساحة حرة.",
         batteryTitle: "بطارية منخفضة",
         batteryBodyFormat: "البطارية عند %d%%.",
         batteryTemperature: "حرارة مرتفعة للبطارية",
         batteryTemperatureThreshold: "الحرارة فوق",
         batteryTemperatureTitle: "بطارية ساخنة",
-        batteryTemperatureBodyFormat: "بلغت البطارية %@."
+        batteryTemperatureBodyFormat: "بلغت البطارية \u{2068}%@\u{2069}."
     )
 
     static let fa = MonitorAlertFeatureStrings(
         section: "هشدارها",
         caption: "هشدارها وقتی به حدهای انتخاب‌شده برسند فعال می‌شوند. هشدارهای مصرف و دمای CPU جهش‌های کوتاه‌تر از حدود 12 ثانیه را نادیده می‌گیرند. هشدارهای یک حجم دیسک پس از 6 ساعت تکرار می‌شوند و اگر فضای آزاد زیر نصف حد انتخاب‌شده بیفتد یک هشدار زودتر هم می‌آید. تنظیم تکرار برای هر هشدار دیگر جداگانه اعمال می‌شود.",
         notificationsDenied: "اعلان‌های Vorssaint در تنظیمات سیستم خاموش‌اند، پس هشدارها نمی‌توانند ظاهر شوند.",
-        cpu: "CPU زیاد",
+        cpu: "\u{200F}CPU زیاد",
         cpuTemperature: "دمای زیاد CPU",
         memory: "فشار بحرانی حافظه",
         disk: "فضای کم دیسک",
         battery: "باتری کم",
-        cpuThreshold: "CPU بالاتر از",
+        cpuThreshold: "\u{200F}CPU بالاتر از",
         cpuTemperatureThreshold: "دما بالاتر از",
         diskThreshold: "فضای آزاد کمتر از",
         batteryThreshold: "باتری کمتر از",
@@ -3939,20 +3939,20 @@ extension MonitorAlertFeatureStrings {
         cooldown15: "15 دقیقه",
         cooldown30: "30 دقیقه",
         cooldown60: "1 ساعت",
-        cpuTitle: "CPU زیاد",
-        cpuBodyFormat: "CPU چند ثانیه بالاتر از %d%% ماند.",
-        cpuTemperatureTitle: "CPU داغ",
-        cpuTemperatureBodyFormat: "CPU به %@ رسید.",
+        cpuTitle: "\u{200F}CPU زیاد",
+        cpuBodyFormat: "\u{200F}CPU چند ثانیه بالاتر از %d%% ماند.",
+        cpuTemperatureTitle: "\u{200F}CPU داغ",
+        cpuTemperatureBodyFormat: "\u{200F}CPU به \u{2068}%@\u{2069} رسید.",
         memoryTitle: "حافظهٔ بحرانی",
         memoryBody: "فشار حافظه به سطح بحرانی رسید.",
         diskTitle: "فضای کم دیسک",
-        diskBodyFormat: "%@ کمتر از %@%% فضای آزاد دارد.",
+        diskBodyFormat: "\u{2068}%@\u{2069} کمتر از \u{2068}%@%%\u{2069} فضای آزاد دارد.",
         batteryTitle: "باتری کم",
         batteryBodyFormat: "باتری روی %d%% است.",
         batteryTemperature: "دمای زیاد باتری",
         batteryTemperatureThreshold: "دما بالاتر از",
         batteryTemperatureTitle: "باتری داغ",
-        batteryTemperatureBodyFormat: "باتری به %@ رسید.")
+        batteryTemperatureBodyFormat: "باتری به \u{2068}%@\u{2069} رسید.")
 }
 
 extension MixerFeatureStrings {
@@ -3971,5 +3971,5 @@ extension MixerFeatureStrings {
 
     static let ar = MixerFeatureStrings(hideInactiveApps: "إخفاء التطبيقات غير النشطة", pin: "التثبيت في الأعلى", unpin: "إلغاء التثبيت", moveUp: "تحريك لأعلى", moveDown: "تحريك لأسفل", pinFirst: "التثبيت في المقدمة", moveLeft: "تحريك لليسار", moveRight: "تحريك لليمين", arrange: "استمر بالضغط على Command واسحب لإعادة الترتيب", actions: "الإجراءات")
 
-    static let fa = MixerFeatureStrings(hideInactiveApps: "پنهان کردن برنامه‌های غیرفعال", pin: "سنجاق در بالا", unpin: "برداشتن سنجاق", moveUp: "انتقال به بالا", moveDown: "انتقال به پایین", pinFirst: "سنجاق در ابتدا", moveLeft: "انتقال به چپ", moveRight: "انتقال به راست", arrange: "Command را نگه دارید و بکشید تا ترتیب تغییر کند", actions: "کنش‌ها")
+    static let fa = MixerFeatureStrings(hideInactiveApps: "پنهان کردن برنامه‌های غیرفعال", pin: "سنجاق در بالا", unpin: "برداشتن سنجاق", moveUp: "انتقال به بالا", moveDown: "انتقال به پایین", pinFirst: "سنجاق در ابتدا", moveLeft: "انتقال به چپ", moveRight: "انتقال به راست", arrange: "\u{200F}Command را نگه دارید و بکشید تا ترتیب تغییر کند", actions: "کنش‌ها")
 }

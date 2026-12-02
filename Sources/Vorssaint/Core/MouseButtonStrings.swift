@@ -650,7 +650,7 @@ extension MouseButtonFeatureStrings {
         addButton: "افزودن دکمه یا چرخ کناری",
         captureWaiting: "اکنون یک دکمهٔ اضافی را فشار دهید یا چرخ کناری را حرکت دهید.",
         captureCancel: "لغو",
-        captureBlind: "Vorssaint اکنون نمی‌تواند ماوس را زیر نظر بگیرد.",
+        captureBlind: "\u{200F}Vorssaint اکنون نمی‌تواند ماوس را زیر نظر بگیرد.",
         captureUnsupported: "این ورودی نمی‌تواند میان‌بر بگیرد. یک دکمهٔ اضافی یا یک جهت چرخ کناری به کار ببرید.",
         captureWheel: "آن دکمه از قبل منوی حلقوی را باز می‌کند. دکمهٔ دیگری انتخاب کنید، یا ابتدا آن را آنجا آزاد کنید.",
         captureExists: "آن دکمه یا جهت از قبل در فهرست زیر هست.",
@@ -674,6 +674,6 @@ extension MouseButtonFeatureStrings {
         spacesCaptureWaiting: "اکنون دکمهٔ وسط یا یک دکمهٔ اضافی را فشار دهید.",
         spacesCaptureUnsupported: "این ورودی را نمی‌توان برای کشیدن نگه داشت. از دکمهٔ وسط یا یک دکمهٔ اضافی استفاده کنید.",
         spacesCaptureExists: "آن دکمه از قبل میان‌بر دارد. دکمهٔ دیگری انتخاب کنید.",
-        spacesFollowsDragLabel: "Spaceها دنبال کشیدن می‌آیند",
+        spacesFollowsDragLabel: "\u{200F}Spaceها دنبال کشیدن می‌آیند",
         spacesFollowsDragCaption: "کشیدن به راست، Space سمت چپ را می‌آورد، همان‌طور که کشیدن با ترک‌پد آن را با انگشتانتان می‌آورد.")
 }
