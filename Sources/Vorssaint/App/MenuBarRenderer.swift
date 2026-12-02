@@ -243,6 +243,40 @@ enum MenuBarRenderer {
         max(1, Int(image.size.width * image.size.height) * 16)
     }
 
+    /// Attachments already built for a cached block image, keyed by the image
+    /// they wrap. An NSTextAttachment compares by identity, so minting a fresh
+    /// one per render made the composed title unequal to itself every tick and
+    /// forced a no-op write (and redraw) of the status item. The image inside
+    /// is content-cached already, and the bounds are a pure function of that
+    /// same content and its style — which the image key captures — so one
+    /// attachment per image is bit-identical to rebuilding it. The attachment
+    /// retains its image, which keeps the keyed address stable.
+    private static var blockAttachments: [ObjectIdentifier: NSTextAttachment] = [:]
+    private static let blockAttachmentLimit = 300
+    private static let blockAttachmentLock = NSLock()
+
+    /// Symbol images are not part of the block image cache, but their inputs
+    /// are a small fixed set of names and sizes, so they cache permanently.
+    private static var symbolImages: [String: NSImage] = [:]
+
+    private static func attachment(wrapping image: NSImage, bounds: () -> NSRect) -> NSTextAttachment {
+        let key = ObjectIdentifier(image)
+        blockAttachmentLock.lock()
+        if let cached = blockAttachments[key] {
+            blockAttachmentLock.unlock()
+            return cached
+        }
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = bounds()
+        if blockAttachments.count >= blockAttachmentLimit {
+            blockAttachments.removeAll()
+        }
+        blockAttachments[key] = attachment
+        blockAttachmentLock.unlock()
+        return attachment
+    }
+
     private struct MetricItem {
         var metric: MenuBarMetric
         var segments: [MenuBarSegment]
@@ -719,8 +753,17 @@ enum MenuBarRenderer {
                            allowStacked: Bool = true,
                            linePrefix: String = "") -> NSAttributedString {
         let result = NSMutableAttributedString()
-        let stacked = usesStackedLayout(for: snapshot, metrics: metrics, allowStacked: allowStacked)
-        for segment in segments(for: snapshot, metrics: metrics, allowStacked: allowStacked) {
+        // One layout pass feeds both questions. usesStackedLayout and segments
+        // each used to run lines() — and with it blockSegments() — so every
+        // render formatted every metric string twice.
+        let laidOut = lines(for: snapshot, metrics: metrics, allowStacked: allowStacked)
+        let stacked = laidOut.count > 1
+        var lineSegments: [MenuBarSegment] = []
+        for (index, line) in laidOut.enumerated() {
+            if index > 0 { lineSegments.append(.text("\n")) }
+            lineSegments.append(contentsOf: line)
+        }
+        for segment in lineSegments {
             switch segment {
             case let .text(string):
                 let rendered = string == "\n" && !linePrefix.isEmpty ? "\n" + linePrefix : string
@@ -773,18 +816,35 @@ enum MenuBarRenderer {
     private static func symbolAttachment(named name: String,
                                          stacked: Bool,
                                          enlarged: Bool = false) -> NSAttributedString {
-        let configuration = NSImage.SymbolConfiguration(pointSize: enlarged ? 13.6 : (stacked ? 8.8 : 10.8),
-                                                        weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.labelColor]))
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(configuration) else {
+        let pointSize: CGFloat = enlarged ? 13.6 : (stacked ? 8.8 : 10.8)
+        let imageKey = "\(name)|\(pointSize)"
+        blockAttachmentLock.lock()
+        let cachedImage = symbolImages[imageKey]
+        blockAttachmentLock.unlock()
+        let image: NSImage?
+        if let cachedImage {
+            image = cachedImage
+        } else {
+            let configuration = NSImage.SymbolConfiguration(pointSize: pointSize,
+                                                            weight: .semibold)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [.labelColor]))
+            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+                .withSymbolConfiguration(configuration)
+            if let image {
+                image.isTemplate = false
+                blockAttachmentLock.lock()
+                symbolImages[imageKey] = image
+                blockAttachmentLock.unlock()
+            }
+        }
+        guard let image else {
             return NSAttributedString(string: "")
         }
-        image.isTemplate = false
-        let attachment = NSTextAttachment()
-        attachment.image = image
         let side: CGFloat = enlarged ? 14.2 : (stacked ? 9.2 : 11.4)
-        attachment.bounds = NSRect(x: 0, y: enlarged ? -3.0 : (stacked ? -1.0 : -1.8), width: side, height: side)
+        let y: CGFloat = enlarged ? -3.0 : (stacked ? -1.0 : -1.8)
+        let attachment = attachment(wrapping: image) {
+            NSRect(x: 0, y: y, width: side, height: side)
+        }
         return NSAttributedString(attachment: attachment)
     }
 
@@ -800,12 +860,12 @@ enum MenuBarRenderer {
                                      style: style,
                                      pressure: pressure,
                                      warning: warning)
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0,
-                                   y: (style == .readable ? -5.9 : -5.7) + legacyBlockAttachmentNudge,
-                                   width: image.size.width,
-                                   height: image.size.height)
+        let attachment = attachment(wrapping: image) {
+            NSRect(x: 0,
+                   y: (style == .readable ? -5.9 : -5.7) + legacyBlockAttachmentNudge,
+                   width: image.size.width,
+                   height: image.size.height)
+        }
         return NSAttributedString(attachment: attachment)
     }
 
@@ -817,40 +877,40 @@ enum MenuBarRenderer {
                                        fraction: fraction,
                                        style: style,
                                        pressure: pressure)
-        let attachment = NSTextAttachment()
-        attachment.image = image
         // The gauge outline fills the image symmetrically, so the offset
         // centers the image itself on the status font's box (ascender
         // 11.21, descender -2.45 at 11.6pt).
-        attachment.bounds = NSRect(x: 0,
-                                   y: (style == .readable ? -6.6 : -5.6) + legacyBlockAttachmentNudge,
-                                   width: image.size.width,
-                                   height: image.size.height)
+        let attachment = attachment(wrapping: image) {
+            NSRect(x: 0,
+                   y: (style == .readable ? -6.6 : -5.6) + legacyBlockAttachmentNudge,
+                   width: image.size.width,
+                   height: image.size.height)
+        }
         return NSAttributedString(attachment: attachment)
     }
 
     private static func networkBlockAttachment(down: String, up: String, style: MenuBarBlockStyle) -> NSAttributedString {
         let image = networkBlockImage(down: down, up: up, style: style)
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0,
-                                   y: (style == .readable ? -6.1 : -5.5) + legacyBlockAttachmentNudge,
-                                   width: image.size.width,
-                                   height: image.size.height)
-        return NSAttributedString(attachment: attachment)
+        let cachedAttachment = attachment(wrapping: image) {
+            NSRect(x: 0,
+                   y: (style == .readable ? -6.1 : -5.5) + legacyBlockAttachmentNudge,
+                   width: image.size.width,
+                   height: image.size.height)
+        }
+        return NSAttributedString(attachment: cachedAttachment)
     }
 
     private static func diskActivityBlockAttachment(read: String,
                                                     write: String,
                                                     style: MenuBarBlockStyle) -> NSAttributedString {
         let image = diskActivityBlockImage(read: read, write: write, style: style)
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0,
-                                   y: (style == .readable ? -6.1 : -5.5) + legacyBlockAttachmentNudge,
-                                   width: image.size.width,
-                                   height: image.size.height)
-        return NSAttributedString(attachment: attachment)
+        let cachedAttachment = attachment(wrapping: image) {
+            NSRect(x: 0,
+                   y: (style == .readable ? -6.1 : -5.5) + legacyBlockAttachmentNudge,
+                   width: image.size.width,
+                   height: image.size.height)
+        }
+        return NSAttributedString(attachment: cachedAttachment)
     }
 
     private static func batteryBlockAttachment(percent: Int,
@@ -863,13 +923,13 @@ enum MenuBarRenderer {
                                       externalConnected: externalConnected,
                                       warning: warning,
                                       style: style)
-        let attachment = NSTextAttachment()
-        attachment.image = image
-        attachment.bounds = NSRect(x: 0,
-                                   y: (style == .readable ? -5.7 : -5.5) + legacyBlockAttachmentNudge,
-                                   width: image.size.width,
-                                   height: image.size.height)
-        return NSAttributedString(attachment: attachment)
+        let cachedAttachment = attachment(wrapping: image) {
+            NSRect(x: 0,
+                   y: (style == .readable ? -5.7 : -5.5) + legacyBlockAttachmentNudge,
+                   width: image.size.width,
+                   height: image.size.height)
+        }
+        return NSAttributedString(attachment: cachedAttachment)
     }
 
     private static func metricBlockImage(label: String,

@@ -32,6 +32,16 @@ enum MenuBarBatteryWarningTests {
         static func segments(for snapshot: SystemSnapshot, metrics: [MenuBarMetric], allowStacked: Bool) -> [MenuBarSegment] {
             overrideSegments ?? blockSegments(for: snapshot, metrics: metrics, style: style)
         }
+        static func lines(for snapshot: SystemSnapshot, metrics: [MenuBarMetric], allowStacked: Bool) -> [[MenuBarSegment]] {
+            let dense = segments(for: snapshot, metrics: metrics, allowStacked: allowStacked)
+            return dense.isEmpty ? [] : [dense]
+        }
+        static func attachment(wrapping image: NSImage, bounds: () -> NSRect) -> NSTextAttachment {
+            let attachment = NSTextAttachment()
+            attachment.image = image
+            attachment.bounds = bounds()
+            return attachment
+        }
         static func usesStackedLayout(for snapshot: SystemSnapshot, metrics: [MenuBarMetric], allowStacked: Bool) -> Bool { false }
         // Unrelated branches of the production attributed-string renderer
         // must not be reached by this battery-only fixture.
