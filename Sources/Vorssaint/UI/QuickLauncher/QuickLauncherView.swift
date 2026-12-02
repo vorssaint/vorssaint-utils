@@ -23,6 +23,8 @@ struct QuickLauncherView: View {
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration = 0
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var clipboardEnabled = false
     @AppStorage(DefaultsKey.clipboardHistoryLimit) private var clipboardLimit = 50
+    @AppStorage(DefaultsKey.keepAwakeIconTint) private var keepAwakeIconTint = KeepAwakeIconTint.orange.rawValue
+    @AppStorage(DefaultsKey.keepAwakeActiveIcon) private var keepAwakeActiveIcon = KeepAwakeActiveIcon.vorssaint.rawValue
 
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: notchSize == nil ? 10 : 6), count: notchSize == nil ? QuickLauncherService.columns : NotchSupport.toolColumns)
@@ -264,11 +266,7 @@ struct QuickLauncherView: View {
                     RoundedRectangle(cornerRadius: notchSize == nil ? 12 : 16, style: .continuous)
                         .fill(iconBackground(item, isSelected: isSelected, isHovered: isHovered))
                         .frame(width: notchSize == nil ? 46 : 32, height: notchSize == nil ? 46 : 32)
-                        .overlay(
-                            Image(systemName: icon(for: item))
-                                .font(.system(size: notchSize == nil ? 19 : 16, weight: .semibold))
-                                .foregroundStyle(iconColor(item))
-                        )
+                        .overlay(tileIcon(for: item))
                     if launcher.isEditing {
                         Button {
                             withAnimation(.easeOut(duration: 0.15)) {
@@ -542,6 +540,27 @@ struct QuickLauncherView: View {
         }
     }
 
+    /// Keep Awake shows the icon chosen in its settings, in the chosen tint
+    /// while it is on.
+    @ViewBuilder
+    private func tileIcon(for item: QuickLauncherItem) -> some View {
+        let style = Defaults.sanitizedKeepAwakeActiveIcon(keepAwakeActiveIcon)
+        let tint: KeepAwakeIconTint = keepAwake.isActive
+            ? Defaults.sanitizedKeepAwakeIconTint(keepAwakeIconTint) : .none
+        if item == .keepAwake, let image = BlackHoleGlyph.activeImage(style: style, tint: tint) {
+            Image(nsImage: image)
+                .renderingMode(tint == .none ? .template : .original)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(iconColor(item))
+                .frame(width: notchSize == nil ? 28 : 24, height: notchSize == nil ? 22 : 19)
+        } else {
+            Image(systemName: icon(for: item))
+                .font(.system(size: notchSize == nil ? 19 : 16, weight: .semibold))
+                .foregroundStyle(iconColor(item))
+        }
+    }
+
     private func isActive(_ item: QuickLauncherItem) -> Bool {
         switch item {
         case .keepAwake: return keepAwake.isActive
@@ -559,6 +578,10 @@ struct QuickLauncherView: View {
 
     private func iconBackground(_ item: QuickLauncherItem, isSelected: Bool, isHovered: Bool) -> Color {
         if notchSize != nil { return .white.opacity(isSelected || isHovered ? 0.14 : 0.065) }
+        if item == .keepAwake, keepAwake.isActive,
+           let color = Defaults.sanitizedKeepAwakeIconTint(keepAwakeIconTint).color {
+            return color.opacity(isSelected || isHovered ? 0.24 : 0.15)
+        }
         if isActive(item) { return Color.accentColor.opacity(0.18) }
         if isSelected || isHovered { return Color.primary.opacity(0.1) }
         return Color.primary.opacity(0.07)
