@@ -5,14 +5,41 @@ import Darwin
 import Foundation
 import UniformTypeIdentifiers
 
+/// Where a file dragged over the island's Files page can go.
+enum NotchFileDropDestination: Hashable {
+    case shelf, media, airDrop
+}
+
 enum NotchFileToolsSupport {
     static let dropSpacing: CGFloat = 12
 
     static func mediaDropArea(in geometry: NotchGeometry, size: CGSize) -> CGRect {
+        dropArea(for: .media, among: [.shelf, .media], in: geometry, size: size) ?? .zero
+    }
+
+    /// The destinations a drag is offered, left to right. The shelf always
+    /// comes first, so a drop anywhere else on the page still keeps the file.
+    static func dropDestinations(media: Bool, airDrop: Bool) -> [NotchFileDropDestination] {
+        [.shelf] + (media ? [.media] : []) + (airDrop ? [.airDrop] : [])
+    }
+
+    /// One destination's column: the page's content split into equal columns
+    /// in the order given, with `dropSpacing` between them.
+    static func dropArea(for destination: NotchFileDropDestination, among destinations: [NotchFileDropDestination],
+                         in geometry: NotchGeometry, size: CGSize) -> CGRect? {
+        guard let index = destinations.firstIndex(of: destination) else { return nil }
         let content = geometry.contentSize(for: size)
-        return CGRect(x: size.width / 2 + dropSpacing / 2,
-                      y: geometry.pageTopInset,
-                      width: max(0, (content.width - dropSpacing) / 2), height: content.height)
+        let count = CGFloat(destinations.count)
+        let width = max(0, (content.width - dropSpacing * (count - 1)) / count)
+        return CGRect(x: (size.width - content.width) / 2 + CGFloat(index) * (width + dropSpacing),
+                      y: geometry.pageTopInset, width: width, height: content.height)
+    }
+
+    /// The destination under a point of the island, if any. The gaps between
+    /// columns belong to none of them.
+    static func dropDestination(at point: CGPoint, among destinations: [NotchFileDropDestination],
+                                in geometry: NotchGeometry, size: CGSize) -> NotchFileDropDestination? {
+        destinations.first { dropArea(for: $0, among: destinations, in: geometry, size: size)?.contains(point) == true }
     }
 
     static func optimizationTool(for urls: [URL]) -> MediaTool? {

@@ -20,9 +20,10 @@ struct NotchFilesView: View {
     @Environment(\.notchSettingsPreview) private var preview
     private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
 
-    /// Dragging media over the island asks where it goes.
+    /// Dragging media, or any file while the AirDrop box is on, over the
+    /// island asks where it goes.
     private var choosesDropDestination: Bool {
-        service.choosingFileDropDestination && AppFeature.mediaTools.isAvailable
+        service.choosingFileDropDestination
     }
 
     private var presentedMediaSession: NotchMediaSession? {
@@ -42,10 +43,19 @@ struct NotchFilesView: View {
         VStack(spacing: NotchLayout.rowSpacing) {
             if choosesDropDestination {
                 HStack(spacing: NotchFileToolsSupport.dropSpacing) {
-                    dropDestination(FeatureStrings.notch(l10n.language).files, symbol: "tray.and.arrow.down",
-                                    selected: !service.targetsMediaDrop)
-                    dropDestination(text.optimizeMedia, symbol: "wand.and.stars", selected: service.targetsMediaDrop,
-                                    available: archives.canAcceptMediaDrop)
+                    ForEach(service.fileDropDestinations, id: \.self) { destination in
+                        switch destination {
+                        case .shelf:
+                            dropDestination(FeatureStrings.notch(l10n.language).files, symbol: "tray.and.arrow.down",
+                                            selected: !service.targetsMediaDrop && !service.targetsAirDrop)
+                        case .media:
+                            dropDestination(text.optimizeMedia, symbol: "wand.and.stars", selected: service.targetsMediaDrop,
+                                            available: archives.canAcceptMediaDrop)
+                        case .airDrop:
+                            dropDestination("AirDrop", symbol: ShelfAirDropSender.symbolName,
+                                            selected: service.targetsAirDrop)
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let session = presentedMediaSession {

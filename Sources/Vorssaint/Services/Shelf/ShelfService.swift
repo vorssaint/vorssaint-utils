@@ -732,7 +732,11 @@ final class ShelfService: ObservableObject {
         let near = ShelfDockDragSupport.isPointNearDock(
             point: mouse,
             isProximate: dockedProximate,
-            panelFrame: dockedPanel?.frame,
+            // The AirDrop box beside the card counts as part of it, so moving
+            // a drag onto the box does not fold the card (and the box) away.
+            panelFrame: dockedPanel.map { panel in
+                ShelfAirDropCompanion.shared.frame(beside: panel).map(panel.frame.union) ?? panel.frame
+            },
             anchorFrame: dockedPlacement == .menuBar ? anchor : nil,
             screenFrame: screen)
 
@@ -1029,6 +1033,35 @@ final class ShelfService: ObservableObject {
         positionDocked(panel)
     }
 
+    /// Shows the AirDrop box beside whichever shelf panel is open, or hides
+    /// it. Called by the panels themselves and when the setting changes.
+    func syncAirDropBox() {
+        for window in [panel, dockedPanel].compactMap({ $0 }) {
+            syncAirDropBox(for: window)
+        }
+    }
+
+    /// The box sits beside the classic panel unless it is only peeking in
+    /// from a screen edge, and beside the docked shelf only while it shows
+    /// the full card rather than the pill.
+    fileprivate func syncAirDropBox(for window: NSWindow) {
+        let open: Bool
+        if window === panel {
+            open = edgePeekMatch == nil
+        } else if window === dockedPanel {
+            open = dockedExpanded
+        } else {
+            return
+        }
+        if open, window.isVisible,
+           AppFeature.shelf.isAvailable,
+           UserDefaults.standard.bool(forKey: DefaultsKey.shelfAirDropBox) {
+            ShelfAirDropCompanion.shared.show(beside: window)
+        } else {
+            ShelfAirDropCompanion.shared.hide(from: window)
+        }
+    }
+
     private func hideDocked() {
         dockedForcedOpen = false
         guard let dockedPanel, dockedPanel.isVisible else { return }
@@ -1066,6 +1099,24 @@ final class ShelfService: ObservableObject {
         override func orderOut(_ sender: Any?) {
             retireFileActions()
             super.orderOut(sender)
+            ShelfService.shared.syncAirDropBox(for: self)
+        }
+
+        // Every way the shelf appears, resizes or moves goes through these,
+        // so the AirDrop box beside it follows without each caller knowing.
+        override func orderFrontRegardless() {
+            super.orderFrontRegardless()
+            ShelfService.shared.syncAirDropBox(for: self)
+        }
+
+        override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+            super.setFrame(frameRect, display: flag)
+            ShelfService.shared.syncAirDropBox(for: self)
+        }
+
+        override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
+            super.setFrame(frameRect, display: displayFlag, animate: animateFlag)
+            ShelfService.shared.syncAirDropBox(for: self)
         }
 
         func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {

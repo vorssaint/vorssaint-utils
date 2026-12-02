@@ -609,6 +609,11 @@ extension Strings {
         shelfActionOpen: "Öffnen",
         shelfActionOpenWith: "Öffnen mit",
         shelfActionShare: "Teilen",
+        shelfAirDropDropHere: "Zum Senden ablegen",
+        shelfAirDropHelp: "Dateien hier ablegen, um sie per AirDrop zu senden. Klicken, um die Dateien der Ablage zu senden.",
+        shelfAirDropToggle: "AirDrop-Feld neben der Ablage anzeigen",
+        shelfAirDropCaption: "Auf dem Feld abgelegte Dateien gehen direkt an AirDrop, wo du den Empfänger auswählst. Sie werden nicht in der Ablage behalten.",
+        shelfAirDropUnavailable: "AirDrop ist nicht verfügbar. Aktiviere es im Kontrollzentrum.",
         shelfActionPin: "Anheften",
         shelfActionUnpin: "Loslösen",
 

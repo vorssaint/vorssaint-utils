@@ -609,6 +609,11 @@ extension Strings {
         shelfActionOpen: "Ouvrir",
         shelfActionOpenWith: "Ouvrir avec",
         shelfActionShare: "Partager",
+        shelfAirDropDropHere: "Déposez pour envoyer",
+        shelfAirDropHelp: "Déposez des fichiers ici pour les envoyer par AirDrop. Cliquez pour envoyer les fichiers de l’étagère.",
+        shelfAirDropToggle: "Afficher une case AirDrop à côté de l’étagère",
+        shelfAirDropCaption: "Les fichiers déposés sur la case partent directement vers AirDrop, où vous choisissez le destinataire. Ils ne sont pas gardés dans l’étagère.",
+        shelfAirDropUnavailable: "AirDrop n’est pas disponible. Activez-le dans le centre de contrôle.",
         shelfActionPin: "Épingler",
         shelfActionUnpin: "Désépingler",
 

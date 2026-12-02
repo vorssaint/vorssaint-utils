@@ -610,6 +610,11 @@ extension Strings {
         shelfActionOpen: "打開",
         shelfActionOpenWith: "打開方式",
         shelfActionShare: "分享",
+        shelfAirDropDropHere: "拖放以傳送",
+        shelfAirDropHelp: "將檔案拖放到此處，透過 AirDrop 傳送。按一下可傳送暫存架中的檔案。",
+        shelfAirDropToggle: "在暫存架旁顯示 AirDrop 方框",
+        shelfAirDropCaption: "拖放到此方框的檔案會直接交給 AirDrop，由你選擇接收者。這些檔案不會保留在暫存架中。",
+        shelfAirDropUnavailable: "AirDrop 無法使用。請在控制中心開啟。",
         shelfActionPin: "固定",
         shelfActionUnpin: "取消固定",
 

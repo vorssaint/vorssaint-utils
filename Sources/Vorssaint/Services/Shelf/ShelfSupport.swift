@@ -480,6 +480,7 @@ struct ShelfContextMenuRequests<Key: Equatable, Event> {
 enum ShelfActionPresentation: Hashable {
     case contextMenu
     case shareSheet
+    case airDrop
     case mediaTools
 }
 
@@ -1344,5 +1345,48 @@ enum ShelfPersistenceSupport {
             }
         }
         return result
+    }
+}
+
+/// Decisions behind the shelf's AirDrop target, kept outside the view so they
+/// can be tested without a drag session.
+enum ShelfAirDropSupport {
+    /// The operation a drop onto the AirDrop target answers with. Only files
+    /// can travel by AirDrop, so text, links and images without a file are
+    /// refused. A drag from the Finder offers a copy; a drag of the shelf's
+    /// own tiles offers only a move within the app, which is answered as a
+    /// move so the drop is not refused, and the shelf then keeps or removes
+    /// those tiles exactly as it does after any other accepted drop.
+    static func dropOperation(sourceMask: NSDragOperation, hasFiles: Bool) -> NSDragOperation {
+        guard hasFiles else { return [] }
+        if sourceMask.contains(.copy) { return .copy }
+        if sourceMask.contains(.move) { return .move }
+        if sourceMask.contains(.generic) { return .generic }
+        return []
+    }
+
+    /// The files an AirDrop send carries: file URLs only, each once, in the
+    /// order they were given.
+    static func sendableFiles(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return urls.filter { url in
+            url.isFileURL && seen.insert(url.standardizedFileURL.path).inserted
+        }
+    }
+}
+
+extension ShelfAirDropSupport {
+    static let boxGap: CGFloat = 6
+
+    /// Where the AirDrop box sits beside a shelf panel: to its right, top
+    /// edges aligned, or to its left when the right side would leave the
+    /// screen. It is kept vertically on screen either way.
+    static func boxOrigin(beside panel: NSRect, boxSize: NSSize, screen: NSRect) -> NSPoint {
+        var x = panel.maxX + boxGap
+        if x + boxSize.width > screen.maxX {
+            x = panel.minX - boxGap - boxSize.width
+        }
+        let y = min(max(panel.maxY - boxSize.height, screen.minY), screen.maxY - boxSize.height)
+        return NSPoint(x: x, y: y)
     }
 }

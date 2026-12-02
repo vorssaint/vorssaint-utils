@@ -609,6 +609,11 @@ extension Strings {
         shelfActionOpen: "打开",
         shelfActionOpenWith: "打开方式",
         shelfActionShare: "共享",
+        shelfAirDropDropHere: "拖放以发送",
+        shelfAirDropHelp: "将文件拖放到此处，通过隔空投送发送。点按可发送暂存架中的文件。",
+        shelfAirDropToggle: "在暂存架旁显示隔空投送框",
+        shelfAirDropCaption: "拖放到此框中的文件会直接交给隔空投送，由你选择接收者。这些文件不会保留在暂存架中。",
+        shelfAirDropUnavailable: "隔空投送不可用。请在控制中心中打开。",
         shelfActionPin: "固定",
         shelfActionUnpin: "取消固定",
 
