@@ -838,6 +838,12 @@ def main():
           + "extension CommandBarTerminationContract {\nfinal class Host: Fixture {\n"
           + declaration("Sources/Vorssaint/App/AppDelegate.swift", "    func applicationShouldTerminate(")
           + "}\n}\n")
+    feature_runtime = "Sources/Vorssaint/App/FeatureRuntime.swift"
+    write("FinderRelaunch.swift", "import Foundation\n"
+          + "extension CommandBarTerminationContract {\nfinal class RelaunchHost: RelaunchFixture {\n"
+          + declaration(feature_runtime, "    func relaunchApp(")
+          + declaration(feature_runtime, "    func prepareRelaunchIfRequested(")
+          + "}\n}\n")
     ports = "Sources/Vorssaint/Services/PortManager/PortManagerService.swift"
     write("PortManagerRefresh.swift", "import Darwin\nimport Foundation\n"
           + "extension PortManagerRefreshTests {\nfinal class Service: Fixture {\n"
@@ -1495,6 +1501,58 @@ def main():
                     .replace("private static func", "static func", 1)
                     for prefix in ["    static func begin(", "    static func resetSuperKey()", "    private static func handle("])
             .replace("CGEvent.tapCreate(", "Tap.create(")
+          + "}\n}\n")
+
+    # The recording tap's drain, verbatim, against a stub state: no tap, no
+    # keyboard and no run loop. Only the environment the bodies touch changes;
+    # the drain logic itself — held-key routing, generation guards, settling — is read
+    # from production on every build.
+    tap = "Sources/Vorssaint/Services/ShortcutRecordingTap.swift"
+    write("ShortcutRecordingTap.swift", "import ApplicationServices\nimport Carbon.HIToolbox\n"
+          + "import CoreGraphics\nimport Foundation\n"
+          + "enum ShortcutRecordingTapContract {\n"
+          + "final class SuperKeyStub {\n"
+          + "    static var isEngaged = false\n"
+          + "    static let shared = SuperKeyStub()\n"
+          + "    var modifiers = GlobalShortcutModifiers()\n"
+          + "    var keyboardTapForRecording: CFMachPort? { nil }\n"
+          + "}\n"
+          + "final class Host {\n"
+          + "    var tapIsAlive = true\n"
+          + "    var sessionIsActive = true\n"
+          + "    var heldKeyCode: Int64?\n"
+          + "    var drainingKeyCode: Int64?\n"
+          + "    var drainGeneration = 0\n"
+          + "    var drainWatchdog: DispatchWorkItem?\n"
+          + "    var tap: CFMachPort?\n"
+          + "    var runLoopSource: CFRunLoopSource?\n"
+          + "    var handler: ((Int64, GlobalShortcutModifiers, CGEventFlags) -> Void)?\n"
+          + "    var superState = SuperKeySupport.State()\n"
+          + "    var superKeyTap: CFMachPort?\n"
+          + "    var watchdogArms = 0\n"
+          + "    var tearDownCalls = 0\n"
+          + "    var captureEndCalls = 0\n"
+          + "    func armDrainWatchdog() { watchdogArms += 1 }\n"
+          + "    func captureEnd() { captureEndCalls += 1 }\n"
+          + declaration(tap, "    private static var drainIsSettled: Bool {")
+            .replace("    private static var", "    var", 1)
+          + declaration(tap, "    private static func tearDown() {")
+            .replace("    private static func", "    func", 1)
+            .replace("        drainWatchdog = nil",
+                     "        drainWatchdog = nil\n        tearDownCalls += 1", 1)
+          + declaration(tap, "    static func end() {")
+            .replace("    static func", "    func", 1)
+            .replace("guard tap != nil else { return }", "guard tapIsAlive else { return }", 1)
+          + declaration(tap, "    private static func applyKeyboardSnapshot(keyIsDown: [Int64: Bool],")
+            .replace("    private static func", "    func", 1)
+            .replace("guard tap != nil else { return }", "guard tapIsAlive else { return }", 1)
+          + declaration(tap, "    private static func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {")
+            .replace("    private static func", "    func", 1)
+            .replace("SessionActivity.shared.isActive", "sessionIsActive", 1)
+            .replace("ShortcutCapture.end()", "captureEnd()", 1)
+            .replace("DispatchQueue.main.async { tearDown(); captureEnd() }",
+                     "DispatchQueue.main.async { self.tearDown(); self.captureEnd() }", 1)
+            .replace("SuperKeyService", "SuperKeyStub")
           + "}\n}\n")
 
     write("CleanerLastRun.swift", "import Foundation\nextension CleanerLastRunContract {\n"
@@ -2387,6 +2445,8 @@ def main():
                     for prefix in ["    private var standardPanel:", "    private var iconRowPanel:",
                                    "    private var iconRowPanelSize:"])
           + declaration(switcher, "    private var searchChip:").replace("    private var", "    @ViewBuilder var", 1)
+          + declaration(switcher, "    private var searchChipLabel:").replace("private ", "", 1)
+          + declaration(switcher, "    private var searchChipPlacement:").replace("private ", "", 1)
           + "}\n")
     service = "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Vorssaint/UI/QuickLauncher/QuickLauncherView.swift"

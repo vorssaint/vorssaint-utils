@@ -67,6 +67,24 @@ struct ShelfShortcutSelectionRequests {
     }
 }
 
+/// Shared by the mouse monitor and watchdog. A new gesture starts tracking
+/// even when its first observed event is a drag and its mouse-down was missed.
+enum ShelfDragGesture {
+    case idle, tracking, openedWithShift
+
+    /// A press opens once. Check the pasteboard only for a pending press.
+    mutating func shouldOpenWithShift(shiftDown: Bool, contentDrag: () -> Bool) -> Bool {
+        guard self != .idle else { return false }
+        guard shiftDown else {
+            self = .tracking
+            return false
+        }
+        guard self == .tracking, contentDrag() else { return false }
+        self = .openedWithShift
+        return true
+    }
+}
+
 /// A Shelf item reduced to what revealing needs: identity and nesting. A pure
 /// stand-in for the service's item tree, like ShelfEdgeScreen is for NSScreen,
 /// so the rules below stay in the unit harness.
