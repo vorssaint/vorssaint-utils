@@ -216,6 +216,8 @@ struct MenuPanelView: View {
                     section(for: activeSection, collapsible: false)
                 }
                 .frame(width: 308)
+                // The scroll document has its own SwiftUI hosting view.
+                .environment(\.accessibilityEnabled, true)
             }
             .frame(width: 308, height: navigableScrollHeight)
 
@@ -688,6 +690,7 @@ struct UtilitiesSection: View {
                 }
             }
         }
+        .background { if hostedUtilityKeepsPopoverOpen { PanelPageMarker() } }
         .onChange(of: hostedUtilityKeepsPopoverOpen) { _, keepsOpen in
             PanelInteractionState.shared.viewKeepsPopoverOpen = keepsOpen
         }
@@ -2494,6 +2497,36 @@ struct PanelBetaBadge: View {
 }
 
 // MARK: - Overlay scroll container
+
+/// Identifies the retained protected page in this particular window. The menu
+/// host holds it weakly so navigating away also drops the pending first click.
+struct PanelPageMarker: NSViewRepresentable {
+    final class View: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func isControlClick(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window,
+                  visibleRect.contains(convert(event.locationInWindow, from: nil)),
+                  let document = enclosingScrollView?.documentView else { return false }
+            let point = window.convertPoint(toScreen: event.locationInWindow)
+            guard let element = document.accessibilityHitTest(point) as AnyObject?,
+                  element.isAccessibilityEnabled?() == true else { return false }
+            if event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
+                return element.isAccessibilitySelectorAllowed?(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)) == true
+            }
+            return element.isAccessibilitySelectorAllowed?(#selector(NSAccessibilityProtocol.accessibilityPerformPress)) == true
+                || element.isAccessibilitySelectorAllowed?(#selector(NSAccessibilityProtocol.setAccessibilityValue(_:))) == true
+        }
+    }
+
+    static func find(in view: NSView) -> View? {
+        if let marker = view as? View { return marker }
+        return view.subviews.lazy.compactMap { find(in: $0) }.first
+    }
+
+    func makeNSView(context: Context) -> View { View() }
+    func updateNSView(_ view: View, context: Context) {}
+}
 
 /// A vertical scroll container that always uses an overlay scroller, so it never
 /// reserves a legacy gutter on the right (which, when the system is set to always

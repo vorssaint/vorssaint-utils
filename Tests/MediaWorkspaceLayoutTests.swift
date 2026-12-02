@@ -65,6 +65,35 @@ enum MediaWorkspaceLayoutTests {
         lazy var service = Presentation(archives)
     }
 
+    private static func testReopenedPanelControlClick(_ suite: TestSuite) {
+        let content = HStack(spacing: 0) {
+            Button("Choose File") {}.frame(width: 100, height: 48)
+            Text("Caption").frame(width: 100, height: 48).background(Color.gray)
+            Button("Disabled") {}.disabled(true).frame(width: 100, height: 48)
+        }.background(PanelPageMarker()).environment(\.accessibilityEnabled, true)
+        let document = NSHostingView(rootView: content)
+        document.frame.size = CGSize(width: 300, height: 48)
+        let scroll = NSScrollView(frame: document.frame)
+        scroll.documentView = document
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 80),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView?.addSubview(scroll)
+        window.contentView?.layoutSubtreeIfNeeded()
+        func control(at point: CGPoint, type: NSEvent.EventType = .leftMouseDown,
+                     modifiers: NSEvent.ModifierFlags = []) -> Bool {
+            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: modifiers,
+                                           timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                           eventNumber: 1, clickCount: 1, pressure: 1)!
+            return PanelPageMarker.find(in: document)?.isControlClick(event) == true
+        }
+        suite.expect(control(at: CGPoint(x: 50, y: 24)), "the first click on Choose File counts before dispatch")
+        suite.expect(!control(at: CGPoint(x: 50, y: 24), type: .rightMouseDown), "a secondary click on Choose File leaves click-away active")
+        suite.expect(!control(at: CGPoint(x: 50, y: 24), modifiers: .control), "a Control-click on Choose File leaves click-away active")
+        suite.expect(!control(at: CGPoint(x: 250, y: 24)), "a disabled button leaves click-away active")
+        suite.expect(!control(at: CGPoint(x: 150, y: 24)), "a static caption beside a page control leaves click-away active")
+        suite.expect(!control(at: CGPoint(x: 50, y: 65)), "panel chrome leaves click-away active")
+    }
+
     static func run(_ suite: TestSuite) {
         func settle(_ condition: () -> Bool) -> Bool {
             let deadline = Date().addingTimeInterval(2)
@@ -73,6 +102,7 @@ enum MediaWorkspaceLayoutTests {
             }
             return condition()
         }
+        testReopenedPanelControlClick(suite)
         let fixture = Fixture()
         let fileView = FileView()
         _ = fileView.archives.openMedia(.videoCompressor, inputs: [])
