@@ -9,16 +9,10 @@ struct DictationSettings: View {
     @AppStorage(DefaultsKey.dictationShortcutEnabled) private var shortcutEnabled = true
     @AppStorage(DefaultsKey.dictationModelVariant) private var modelVariant =
         DictationSupport.ModelChoice.baseEn.rawValue
-    @AppStorage(DefaultsKey.dictationLanguageMode) private var languageModeRaw =
-        DictationSupport.LanguageMode.matchApp.rawValue
+    @AppStorage(DefaultsKey.dictationActivationMode) private var activationModeRaw =
+        DictationSupport.ActivationMode.hold.rawValue
 
     private var strings: DictationFeatureStrings { FeatureStrings.dictation(l10n.language) }
-    private var languageMode: DictationSupport.LanguageMode {
-        DictationSupport.LanguageMode.sanitized(languageModeRaw)
-    }
-    private var selectedIsEnglishOnly: Bool {
-        !dictation.selectedVariant.isMultilingual
-    }
 
     var body: some View {
         Form {
@@ -46,35 +40,31 @@ struct DictationSettings: View {
             }
 
             Section {
-                Text(strings.languageCaption)
+                Text(strings.activationCaption)
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if selectedIsEnglishOnly {
-                    Label(strings.languageEnglishOnlyNote, systemImage: "bolt.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Picker(selection: $languageModeRaw) {
-                        Text(strings.languageMatchApp)
-                            .tag(DictationSupport.LanguageMode.matchApp.rawValue)
-                        Text(strings.languageDetect)
-                            .tag(DictationSupport.LanguageMode.detect.rawValue)
-                    } label: {
-                        Text(strings.languageSection)
-                    }
-                    .pickerStyle(.inline)
-
-                    if languageMode == .matchApp {
-                        Text(String(format: strings.languageMatchAppDetailFormat,
-                                    "\(l10n.language.displayName) (\(DictationSupport.whisperLanguageCode(for: l10n.language)))"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                Picker(selection: $activationModeRaw) {
+                    Text(strings.activationHold)
+                        .tag(DictationSupport.ActivationMode.hold.rawValue)
+                    Text(strings.activationToggle)
+                        .tag(DictationSupport.ActivationMode.toggle.rawValue)
+                } label: {
+                    Text(strings.activationSection)
                 }
+                .pickerStyle(.inline)
+                .onChange(of: activationModeRaw) { _, _ in
+                    DictationService.shared.syncWithPreferences()
+                }
+
+                Text(activationModeRaw == DictationSupport.ActivationMode.toggle.rawValue
+                     ? strings.activationToggleDetail
+                     : strings.activationHoldDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } header: {
-                Text(strings.languageSection)
+                Text(strings.activationSection)
             }
 
             Section {

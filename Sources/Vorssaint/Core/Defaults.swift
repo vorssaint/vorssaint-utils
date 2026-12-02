@@ -642,6 +642,7 @@ enum DefaultsKey {
     static let dictationShortcut = "dictationShortcut"
     static let dictationModelVariant = "dictationModelVariant"
     static let dictationLanguageMode = "dictationLanguageMode"
+    static let dictationActivationMode = "dictationActivationMode"
     static let quitAppsShortcutEnabled = "quitAppsShortcutEnabled"
     static let quitAppsShortcut = "quitAppsShortcut"
     static let quitAppsExceptFrontShortcutEnabled = "quitAppsExceptFrontShortcutEnabled"
@@ -1917,6 +1918,7 @@ enum Defaults {
         DefaultsKey.dictationShortcut: GlobalShortcut.dictationDefault.storageValue,
         DefaultsKey.dictationModelVariant: DictationSupport.ModelChoice.baseEn.rawValue,
         DefaultsKey.dictationLanguageMode: DictationSupport.LanguageMode.matchApp.rawValue,
+        DefaultsKey.dictationActivationMode: DictationSupport.ActivationMode.hold.rawValue,
         DefaultsKey.quitAppsShortcutEnabled: false,
         DefaultsKey.quitAppsShortcut: GlobalShortcut.quitAllDefault.storageValue,
         DefaultsKey.quitAppsExceptFrontShortcutEnabled: false,

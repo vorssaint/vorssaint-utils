@@ -46,6 +46,12 @@ enum DictationSupportTests {
                      "Portuguese app language maps to Whisper pt")
         suite.expect(DictationSupport.whisperLanguageCode(for: .zhHans) == "zh",
                      "Simplified Chinese maps to Whisper zh")
+        suite.expect(DictationSupport.ActivationMode.sanitized(nil) == .hold,
+                     "activation mode defaults to hold")
+        suite.expect(DictationSupport.ActivationMode.sanitized("toggle") == .toggle,
+                     "toggle activation mode parses")
+        suite.expect(DictationSupport.ActivationMode.sanitized("nope") == .hold,
+                     "unknown activation mode falls back to hold")
 
         let matched = DictationSupport.languagePreference(
             mode: .matchApp, appLanguage: .ja, model: .base)

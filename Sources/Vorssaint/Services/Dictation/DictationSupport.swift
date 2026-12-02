@@ -46,6 +46,20 @@ enum DictationSupport {
         }
     }
 
+    /// How the dictation shortcut starts and stops a session.
+    enum ActivationMode: String, CaseIterable, Identifiable {
+        /// Hold the shortcut to talk; release to insert.
+        case hold
+        /// Press once to start; press again (or Escape) to stop and insert.
+        case toggle
+
+        var id: String { rawValue }
+
+        static func sanitized(_ raw: String?) -> ActivationMode {
+            ActivationMode(rawValue: raw ?? "") ?? .hold
+        }
+    }
+
     enum ModelChoice: String, CaseIterable, Identifiable {
         case tinyEn
         case baseEn

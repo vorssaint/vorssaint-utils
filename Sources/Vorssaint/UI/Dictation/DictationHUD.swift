@@ -4,7 +4,7 @@
 import AppKit
 import SwiftUI
 
-/// Persistent hold-to-talk overlay: stays up while preparing, listening, or
+/// Persistent dictation overlay: stays up while preparing, listening, or
 /// transcribing so the user always knows whether Vorssaint is capturing or
 /// turning speech into text. Brief outcomes still use `QuickToolHUD`.
 enum DictationHUD {
@@ -20,6 +20,8 @@ enum DictationHUD {
             return
         }
         let panel = ensurePanel(service: service)
+        // Toggle mode needs a clickable Stop control; hold mode stays click-through.
+        panel.ignoresMouseEvents = service.activationMode == .hold
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
@@ -82,6 +84,7 @@ struct DictationHUDView: View {
     @ObservedObject private var l10n = L10n.shared
 
     private var strings: DictationFeatureStrings { FeatureStrings.dictation(l10n.language) }
+    private var isToggle: Bool { service.activationMode == .toggle }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -115,7 +118,13 @@ struct DictationHUDView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if showsBusyIndicator {
+            if showsStopButton {
+                Button(strings.hudStop) {
+                    DictationService.shared.stopAndCommitFromUI()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            } else if showsBusyIndicator {
                 ProgressView()
                     .controlSize(.small)
             }
@@ -185,9 +194,11 @@ struct DictationHUDView: View {
 
     private var hint: String {
         switch service.phase {
-        case .listening: return strings.hudListeningHint
+        case .listening:
+            return isToggle ? strings.hudListeningHintToggle : strings.hudListeningHint
+        case .preparing:
+            return isToggle ? strings.hudPreparingHintToggle : strings.hudPreparingHint
         case .finalizing: return strings.hudProcessingHint
-        case .preparing: return strings.hudPreparingHint
         case .inserting: return strings.hudInsertingHint
         case .idle, .failed: return ""
         }
@@ -218,6 +229,10 @@ struct DictationHUDView: View {
         case .preparing, .finalizing, .inserting: return true
         case .listening, .idle, .failed: return false
         }
+    }
+
+    private var showsStopButton: Bool {
+        isToggle && (service.phase == .listening || service.phase == .preparing)
     }
 
     private var showsTranscript: Bool {

@@ -9,12 +9,12 @@ struct DictationFeatureStrings {
     let settingsIntro: String
     let shortcutSection: String
     let shortcutToggle: String
-    let languageSection: String
-    let languageCaption: String
-    let languageMatchApp: String
-    let languageDetect: String
-    let languageMatchAppDetailFormat: String
-    let languageEnglishOnlyNote: String
+    let activationSection: String
+    let activationCaption: String
+    let activationHold: String
+    let activationHoldDetail: String
+    let activationToggle: String
+    let activationToggleDetail: String
     let modelSection: String
     let modelCaption: String
     let modelEnglishSection: String
@@ -74,6 +74,9 @@ struct DictationFeatureStrings {
     let hudListeningSubtitle: String
     let hudListeningLiveSubtitle: String
     let hudListeningHint: String
+    let hudListeningHintToggle: String
+    let hudPreparingHintToggle: String
+    let hudStop: String
     let hudProcessingTitle: String
     let hudProcessingSubtitle: String
     let hudProcessingHint: String
@@ -108,16 +111,16 @@ extension FeatureStrings {
 extension DictationFeatureStrings {
     static let enUS = DictationFeatureStrings(
         pageTitle: "Dictation",
-        hubDescription: "Hold a shortcut, speak, and paste offline speech-to-text into the focused app",
-        settingsIntro: "Hold the shortcut to talk. Release to insert the transcript. Escape cancels. Models stay on this Mac.",
+        hubDescription: "Use a shortcut to speak and paste offline speech-to-text into the focused app",
+        settingsIntro: "Choose hold-to-talk or press-again-to-stop, then speak. Escape cancels. Models stay on this Mac.",
         shortcutSection: "Shortcut",
-        shortcutToggle: "Enable hold-to-talk shortcut",
-        languageSection: "Spoken language",
-        languageCaption: "Multilingual models can follow the app language or detect what you speak. English-only models always transcribe English.",
-        languageMatchApp: "Match app language",
-        languageDetect: "Detect automatically",
-        languageMatchAppDetailFormat: "Currently transcribing as %@",
-        languageEnglishOnlyNote: "An English-only model is selected, so dictation always uses English — faster and more accurate than the matching multilingual size.",
+        shortcutToggle: "Enable dictation shortcut",
+        activationSection: "Activation",
+        activationCaption: "Pick how the shortcut starts and stops dictation.",
+        activationHold: "Hold to dictate",
+        activationHoldDetail: "Hold the shortcut while you speak. Release to insert the transcript.",
+        activationToggle: "Press again to stop",
+        activationToggleDetail: "Press once to start listening. Press again to stop and insert. Escape cancels.",
         modelSection: "Speech models",
         modelCaption: "Download the models you want, then choose which one dictation uses. WhisperKit runs on Apple Silicon only.",
         modelEnglishSection: "English-only (recommended for English)",
@@ -177,6 +180,9 @@ extension DictationFeatureStrings {
         hudListeningSubtitle: "Speak now",
         hudListeningLiveSubtitle: "Live transcript",
         hudListeningHint: "Release to insert · Esc to cancel",
+        hudListeningHintToggle: "Press the shortcut again to insert · Esc to cancel",
+        hudPreparingHintToggle: "Press again when you are done speaking · Esc cancels",
+        hudStop: "Stop",
         hudProcessingTitle: "Transcribing",
         hudProcessingSubtitle: "Turning your speech into text",
         hudProcessingHint: "Almost done — text will paste into the focused app",

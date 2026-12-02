@@ -7,9 +7,9 @@ import Carbon.HIToolbox
 import Combine
 import Foundation
 
-/// Global hold-to-talk dictation: hold the shortcut, speak, release to paste
-/// into the focused app. Inference stays on-device via the DictationHelper
-/// (WhisperKit) process.
+/// Global dictation: hold or toggle a shortcut, speak, then paste into the
+/// focused app. Inference stays on-device via the DictationHelper (WhisperKit)
+/// process.
 final class DictationService: ObservableObject {
     static let shared = DictationService()
 
@@ -30,7 +30,8 @@ final class DictationService: ObservableObject {
     private let helper = DictationHelperClient()
     private var pressStartedAt: Date?
     private var sessionTask: Task<Void, Never>?
-    private var cancelMonitor: Any?
+    private var localCancelMonitor: Any?
+    private var globalCancelMonitor: Any?
     private var promptedForAccessibility = false
     private var promptedForMicrophone = false
     private var preparedVariant: DictationSupport.ModelChoice?
@@ -63,19 +64,9 @@ final class DictationService: ObservableObject {
         shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
                                                   storageKey: DefaultsKey.dictationShortcut)
         refreshDownloadedVariants()
+        objectWillChange.send()
         if !available {
-            sessionTask?.cancel()
-            sessionTask = nil
-            Task { await helper.unload() }
-            helper.shutdown()
-            phase = .idle
-            partialText = ""
-            preparedVariant = nil
-            loadedVariant = nil
-            activeDownloadVariant = nil
-            modelState = .unloaded
-            tearDownCancelMonitor()
-            DictationHUD.hide()
+            resetIdle(unloadHelper: true)
         }
     }
 
@@ -154,6 +145,11 @@ final class DictationService: ObservableObject {
             UserDefaults.standard.string(forKey: DefaultsKey.dictationLanguageMode))
     }
 
+    var activationMode: DictationSupport.ActivationMode {
+        DictationSupport.ActivationMode.sanitized(
+            UserDefaults.standard.string(forKey: DefaultsKey.dictationActivationMode))
+    }
+
     func currentLanguagePreference(
         appLanguage: AppLanguage = L10n.shared.language
     ) -> (code: String?, detectLanguage: Bool) {
@@ -209,12 +205,39 @@ final class DictationService: ObservableObject {
         }
     }
 
+    /// Stops an active toggle/hold session and inserts the transcript when useful.
+    func stopAndCommitFromUI() {
+        endSession(commit: true)
+    }
+
     // MARK: - Hotkey
 
     private func handlePress() {
         guard AppFeature.dictation.isAvailable else { return }
-        guard phase == .idle || isFailed(phase) else { return }
 
+        switch activationMode {
+        case .hold:
+            guard phase == .idle || isFailed(phase) else { return }
+            beginSession()
+        case .toggle:
+            switch phase {
+            case .listening, .preparing:
+                endSession(commit: true)
+            case .idle, .failed:
+                beginSession()
+            case .finalizing, .inserting:
+                break
+            }
+        }
+    }
+
+    private func handleRelease() {
+        guard activationMode == .hold else { return }
+        guard pressStartedAt != nil else { return }
+        endSession(commit: true)
+    }
+
+    private func beginSession() {
         guard AXIsProcessTrusted() else {
             if promptedForAccessibility {
                 NSSound.beep()
@@ -255,6 +278,10 @@ final class DictationService: ObservableObject {
                 try await helper.startStreaming(
                     languageCode: preference.code,
                     detectLanguage: preference.detectLanguage)
+                guard !Task.isCancelled, pressStartedAt != nil else {
+                    _ = await helper.stopAndFinalize()
+                    return
+                }
                 phase = .listening
             } catch {
                 let message: String
@@ -274,8 +301,8 @@ final class DictationService: ObservableObject {
         }
     }
 
-    private func handleRelease() {
-        guard pressStartedAt != nil else { return }
+    private func endSession(commit: Bool) {
+        guard pressStartedAt != nil || phase == .listening || phase == .preparing else { return }
         let held = Date().timeIntervalSince(pressStartedAt ?? Date())
         pressStartedAt = nil
         tearDownCancelMonitor()
@@ -288,10 +315,11 @@ final class DictationService: ObservableObject {
             partialText = cleaned
             let strings = FeatureStrings.dictation(L10n.shared.language)
 
-            guard DictationSupport.shouldCommit(holdDuration: held, transcript: cleaned) else {
+            guard commit,
+                  DictationSupport.shouldCommit(holdDuration: held, transcript: cleaned) else {
                 phase = .idle
                 DictationHUD.hide()
-                if held < DictationSupport.minimumHoldDuration {
+                if commit, held < DictationSupport.minimumHoldDuration {
                     QuickToolHUD.show(icon: "mic", message: strings.holdLonger)
                 }
                 return
@@ -319,6 +347,24 @@ final class DictationService: ObservableObject {
         }
     }
 
+    private func resetIdle(unloadHelper: Bool) {
+        sessionTask?.cancel()
+        sessionTask = nil
+        pressStartedAt = nil
+        tearDownCancelMonitor()
+        phase = .idle
+        partialText = ""
+        DictationHUD.hide()
+        if unloadHelper {
+            Task { await helper.unload() }
+            helper.shutdown()
+            preparedVariant = nil
+            loadedVariant = nil
+            activeDownloadVariant = nil
+            modelState = .unloaded
+        }
+    }
+
     // MARK: - Model
 
     @discardableResult
@@ -343,19 +389,30 @@ final class DictationService: ObservableObject {
 
     private func installCancelMonitor() {
         tearDownCancelMonitor()
-        cancelMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        localCancelMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == UInt16(kVK_Escape) {
                 Task { @MainActor in self?.cancelSession() }
                 return nil
             }
             return event
         }
+        // Hold sessions often run while another app is focused; global Escape
+        // still cancels without activating Vorssaint.
+        globalCancelMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == UInt16(kVK_Escape) {
+                Task { @MainActor in self?.cancelSession() }
+            }
+        }
     }
 
     private func tearDownCancelMonitor() {
-        if let cancelMonitor {
-            NSEvent.removeMonitor(cancelMonitor)
-            self.cancelMonitor = nil
+        if let localCancelMonitor {
+            NSEvent.removeMonitor(localCancelMonitor)
+            self.localCancelMonitor = nil
+        }
+        if let globalCancelMonitor {
+            NSEvent.removeMonitor(globalCancelMonitor)
+            self.globalCancelMonitor = nil
         }
     }
 
