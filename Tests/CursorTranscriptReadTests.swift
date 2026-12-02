@@ -352,6 +352,15 @@ enum CursorTranscriptReadTests {
                                                     cursorRoot: log.root).cursors[log.file.path] else {
             return suite.expect(false, "unmetered Cursor coverage survives the binary archive and resumes at its offset")
         }
+        var routed = saved
+        let routedTokens = AgentTokens(input: 10, output: 5)
+        routed.store.records.append(.init(key: "opencode:routed", record: AgentUsageRecord(
+            provider: .opencode, date: start, model: "fixture", project: "workspace", session: "routed",
+            tokens: routedTokens, cost: nil, savings: 0, serviceID: "openrouter"),
+            billable: AgentBillable(tokens: routedTokens), sources: [log.file.path]))
+        let routedBack = AgentUsageArchive.decode(AgentUsageArchive.encode(routed, build: "unmetered"), build: "unmetered")
+        suite.expect(routedBack == routed && routedBack?.store.records.last?.record.serviceID == "openrouter",
+                     "the current cache format keeps Cursor coverage and an OpenCode route together")
         log.cursor = cursor
         let pruned = AgentUsageArchive.resume(saved, logs: [log.file.path], since: start, cursorRoot: log.root)
         suite.expect(!pruned.unchanged && pruned.cursors[log.file.path]?.state.cursorUnmeteredMinutes == IndexSet(integer: minute(start))
