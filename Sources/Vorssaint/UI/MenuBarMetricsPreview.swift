@@ -215,6 +215,8 @@ struct MenuBarMetricsPreview: View {
             }
             .foregroundStyle(MenuBarRenderer.nsColor(for: warning).map { Color(nsColor: $0) } ?? .white)
             .fixedSize(horizontal: true, vertical: true)
+        case let .peripheralBatteryBlock(rows, style):
+            peripheralBatteryBlock(rows: rows, style: style)
         case let .dot(pressure):
             Circle()
                 .fill(dotColor(pressure))
@@ -257,6 +259,27 @@ struct MenuBarMetricsPreview: View {
             }
         }
         .foregroundStyle(.white)
+        .fixedSize(horizontal: true, vertical: true)
+    }
+
+    private func peripheralBatteryBlock(rows: [PeripheralBatteryMenuBarRow],
+                                        style: MenuBarBlockStyle) -> some View {
+        let size = MenuBarRenderer.peripheralBatteryBlockSize(style: style)
+        return VStack(alignment: .leading, spacing: -0.6) {
+            ForEach(Array(rows.prefix(2).enumerated()), id: \.offset) { _, row in
+                HStack(spacing: 3) {
+                    Text(row.label)
+                        .font(.system(size: style == .readable ? 6.6 : 6.1, weight: .semibold))
+                    Spacer(minLength: 0)
+                    Text(row.value)
+                        .font(.system(size: style == .readable ? 9.8 : 9.2,
+                                      weight: .semibold,
+                                      design: .monospaced))
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .frame(width: size.width, height: size.height)
         .fixedSize(horizontal: true, vertical: true)
     }
 
