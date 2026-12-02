@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint, mikserde ses düzeyini ayarlamak, Dynamic Island'ın müzik çubuklarını hareket ettirmek, başlattığınız ekran kayıtlarına Mac'in sesini eklemek ve istediğinizde bir film ya da videodaki şarkıyı tanımak için her uygulamanın sesini kullanır. Bunun için Shazam'a yalnızca bir ses imzası gönderilir; başka hiçbir şey Mac'inizden çıkmaz.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint, Bluetooth'u yalnızca bağlı çevre birimlerinin pil düzeyini okumak için kullanır. Hiçbir veri Mac'inden çıkmaz.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint, pil düzeyini okumak ve menüsünde seçtiğin aygıtları bağlamak veya bağlantısını kesmek için Bluetooth'u kullanır. Hiçbir veri Mac'inden çıkmaz.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint mikrofonunuzu yalnızca ekran kaydı için açtığınızda ya da bir şarkıyı tanımasını istediğinizde birkaç saniyeliğine kullanır. Geçici bir bağlantı oluşturmadıkça kayıt Mac’inizde kalır; şarkı için Shazam’a yalnızca bir ses imzası gönderilir.";

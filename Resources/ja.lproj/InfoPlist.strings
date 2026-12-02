@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaintは、ミキサーで各アプリの音量を調整するため、Dynamic Islandの音楽バーを動かすため、開始した画面収録にMacの音声を含めるため、そして頼まれたときに映画や動画の中の曲を認識するために、各アプリの音声を使用します。曲の認識では音のシグネチャだけがShazamに送られ、それ以外はMacの外に出ません。";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaintは、接続済み周辺機器のバッテリー残量を読み取るためだけにBluetoothを使用します。データがMacの外に送信されることはありません。";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaintは、バッテリー残量の読み取りと、メニューで選んだデバイスの接続・切断にBluetoothを使用します。データがMacの外に送信されることはありません。";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaintがマイクを使うのは、画面収録でマイクをオンにしたときと、曲の認識を頼んだときの数秒間だけです。一時リンクを作成しない限り収録はMac上に残ります。曲の認識では、音のシグネチャだけがShazamに送られます。";

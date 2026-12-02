@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint отримує доступ до аудіо кожної програми, щоб регулювати її гучність у мікшері, рухати музичні смужки Dynamic Island, додавати звук Mac до записів екрана та на ваш запит розпізнавати пісню у фільмі чи відео. Для цього в Shazam надсилається лише звуковий підпис; більше ніщо не залишає Mac.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint використовує Bluetooth лише для зчитування заряду підключених периферійних пристроїв. Нічого не залишає ваш Mac.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint використовує Bluetooth, щоб зчитувати заряд і підключати або відключати пристрої, вибрані в його меню. Нічого не залишає ваш Mac.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint використовує мікрофон, лише коли ви вмикаєте його для запису екрана, або кілька секунд, коли просите розпізнати пісню. Запис залишається на Mac, якщо ви не створите тимчасове посилання; для пісні в Shazam надсилається лише звуковий підпис.";

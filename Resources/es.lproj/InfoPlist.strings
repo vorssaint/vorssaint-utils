@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint usa el audio de cada app para ajustar su volumen en el mezclador, mover las barras de música de Dynamic Island, incluir el sonido del Mac en tus grabaciones de pantalla y, cuando lo pides, reconocer una canción en una película o un vídeo. Para ello solo se envía a Shazam una firma de sonido; nada más sale de tu Mac.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint usa Bluetooth solo para leer la batería de los periféricos conectados. Nada sale de tu Mac.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint usa Bluetooth para leer la batería y para conectar o desconectar los dispositivos que elijas en su menú. Nada sale de tu Mac.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint usa tu micrófono solo cuando lo activas para una grabación de pantalla, o unos segundos cuando le pides que reconozca una canción. La grabación se queda en tu Mac salvo que crees un enlace temporal; para una canción solo se envía a Shazam una firma de sonido.";
