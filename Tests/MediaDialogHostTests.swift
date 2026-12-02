@@ -61,6 +61,7 @@ enum MediaDialogHostContract {
     class OutputFixture {
         enum Tool { case imageCompressor, videoCompressor }
         var selectedTool = Tool.imageCompressor
+        var isRunning = false
         var outputType = "png"
         var inputURLs: [URL] = []
         var inputURL: URL? { inputURLs.first }
@@ -184,6 +185,14 @@ enum MediaDialogHostTests {
             workspace.chooseOutput()
             expect(workspace.outputURL == updatedDestination && !workspace.outputWasChosenManually,
                    "a destination for the previous inputs cannot replace the current file or folder")
+            workspace.onPresent = { panel in
+                panel.url = destination
+                workspace.isRunning = true
+            }
+            workspace.chooseOutput()
+            expect(workspace.outputURL == updatedDestination && !workspace.outputWasChosenManually,
+                   "a pending output choice cannot redirect a job that has already started")
+            workspace.isRunning = false
             workspace.onPresent = { $0.url = destination }
             workspace.chooseOutput()
             expect(workspace.outputURL == destination && workspace.outputWasChosenManually,
