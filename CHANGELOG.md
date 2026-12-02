@@ -17,6 +17,8 @@ The volume mixer can control audio from apps such as the iOS Simulator. Clipboar
 - Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
 - Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
 
+- Vorssaint uses roughly half the processor time it used to while idle with menu bar monitors pinned. Monitor values that have not changed no longer redraw the menu bar every second, the graphics card reading reuses one open connection instead of looking the card up every second, and clipboard watching shares a single timer where two used to poll the same pasteboard.
+- The app executable is about two thirds smaller, so installations and updates download less and the app starts with less memory work. This comes from stripping build metadata out of release builds and dropping onboarding images nothing referenced; every feature behaves exactly as before.
 ### Fixed
 - Brightness keys keep working on a monitor the system controls after the Mac wakes. If the system does not answer for the monitor right when the screen comes back, Vorssaint now asks again a few times instead of settling for the monitor's own control, which some monitors lock, for example while showing HDR. Thanks to @Narangor.
 - Copy remains available on screenshot previews. Copying again after Save and Copy reuses the saved file when it still matches the capture. Automatic copying skips duplicate work and respects a newer clipboard item. Thanks to @kieled.
