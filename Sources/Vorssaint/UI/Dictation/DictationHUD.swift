@@ -20,8 +20,16 @@ enum DictationHUD {
             return
         }
         let panel = ensurePanel(service: service)
-        // Toggle mode needs a clickable Stop control; hold mode stays click-through.
-        panel.ignoresMouseEvents = service.activationMode == .hold
+        // Preparing always exposes Cancel; listening exposes Stop in toggle mode.
+        // Otherwise stay click-through so the HUD does not steal focus from typing.
+        let needsClicks: Bool = {
+            switch service.phase {
+            case .preparing: return true
+            case .listening: return service.activationMode == .toggle
+            default: return false
+            }
+        }()
+        panel.ignoresMouseEvents = !needsClicks
         let view = panel.contentViewController!.view
         view.layoutSubtreeIfNeeded()
         let size = view.fittingSize
@@ -124,12 +132,13 @@ struct DictationHUDView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if showsStopButton {
-                Button(strings.hudStop) {
-                    DictationService.shared.stopAndCommitFromUI()
+            if showsActionButton {
+                Button(actionButtonTitle) {
+                    DictationService.shared.stopFromUI()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .keyboardShortcut(.escape, modifiers: [])
             } else if showsBusyIndicator {
                 ProgressView()
                     .controlSize(.small)
@@ -232,13 +241,21 @@ struct DictationHUDView: View {
 
     private var showsBusyIndicator: Bool {
         switch session.phase {
-        case .preparing, .finalizing, .inserting: return true
-        case .listening, .idle, .failed: return false
+        case .finalizing, .inserting: return true
+        case .preparing, .listening, .idle, .failed: return false
         }
     }
 
-    private var showsStopButton: Bool {
-        isToggle && (session.phase == .listening || session.phase == .preparing)
+    private var showsActionButton: Bool {
+        switch session.phase {
+        case .preparing: return true
+        case .listening: return isToggle
+        default: return false
+        }
+    }
+
+    private var actionButtonTitle: String {
+        session.phase == .preparing ? strings.hudCancel : strings.hudStop
     }
 
     private var showsTranscript: Bool {

@@ -60,6 +60,7 @@ struct DictationFeatureStrings {
     let modelLoading: String
     let modelStatusReady: String
     let modelStatusMissing: String
+    let prepareTimedOut: String
     let permissionsSection: String
     let micNeeded: String
     let listening: String
@@ -77,6 +78,7 @@ struct DictationFeatureStrings {
     let hudListeningHintToggle: String
     let hudPreparingHintToggle: String
     let hudStop: String
+    let hudCancel: String
     let hudProcessingTitle: String
     let hudProcessingSubtitle: String
     let hudProcessingHint: String
@@ -166,6 +168,7 @@ extension DictationFeatureStrings {
         modelLoading: "Loading speech model…",
         modelStatusReady: "Model ready on this Mac",
         modelStatusMissing: "Model not downloaded yet",
+        prepareTimedOut: "Speech model took too long to load. Try again, or pick a smaller model.",
         permissionsSection: "Permissions",
         micNeeded: "Microphone access is required for dictation",
         listening: "Listening…",
@@ -175,14 +178,15 @@ extension DictationFeatureStrings {
         privacyNote: "Audio is processed on this Mac only. Model downloads come from Hugging Face when you ask.",
         hudPreparingTitle: "Preparing dictation",
         hudPreparingSubtitle: "Loading the on-device speech model",
-        hudPreparingHint: "Keep holding — capture starts when the model is ready",
+        hudPreparingHint: "Cancel if this takes too long · Esc also cancels",
         hudListeningTitle: "Dictating",
         hudListeningSubtitle: "Speak now",
         hudListeningLiveSubtitle: "Live transcript",
         hudListeningHint: "Release to insert · Esc to cancel",
         hudListeningHintToggle: "Press the shortcut again to insert · Esc to cancel",
-        hudPreparingHintToggle: "Press again when you are done speaking · Esc cancels",
+        hudPreparingHintToggle: "Cancel if this takes too long · Esc also cancels",
         hudStop: "Stop",
+        hudCancel: "Cancel",
         hudProcessingTitle: "Transcribing",
         hudProcessingSubtitle: "Turning your speech into text",
         hudProcessingHint: "Almost done — text will paste into the focused app",

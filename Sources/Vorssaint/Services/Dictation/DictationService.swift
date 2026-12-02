@@ -37,6 +37,7 @@ final class DictationService: ObservableObject {
     private let helper = DictationHelperClient()
     private var pressStartedAt: Date?
     private var sessionTask: Task<Void, Never>?
+    private var prewarmTask: Task<Void, Never>?
     private var localCancelMonitor: Any?
     private var globalCancelMonitor: Any?
     private var promptedForAccessibility = false
@@ -79,6 +80,12 @@ final class DictationService: ObservableObject {
         DictationHUD.refresh(using: self)
     }
 
+    private var isModelReady: Bool {
+        guard helper.isRunning, preparedVariant == selectedVariant else { return false }
+        if case .ready = modelState { return true }
+        return false
+    }
+
     func syncWithPreferences() {
         let available = AppFeature.dictation.isAvailable
         let enabled = available
@@ -90,7 +97,11 @@ final class DictationService: ObservableObject {
         refreshDownloadedVariants()
         objectWillChange.send()
         if !available {
+            prewarmTask?.cancel()
+            prewarmTask = nil
             resetIdle(unloadHelper: true)
+        } else if enabled {
+            prewarmSelectedModelIfPossible()
         }
     }
 
@@ -107,12 +118,16 @@ final class DictationService: ObservableObject {
             activeDownloadVariant = variant
             downloadProgress = 0
         }
-        Task {
+        Task { @MainActor in
             do {
                 try await prepareModelIfNeeded(variant, download: download)
                 refreshDownloadedVariants()
                 QuickToolHUD.show(icon: "checkmark.circle",
                                   message: FeatureStrings.dictation(L10n.shared.language).modelReady)
+            } catch is CancellationError {
+                // Ignore.
+            } catch DictationHelperError.cancelled {
+                // Ignore.
             } catch {
                 QuickToolHUD.show(icon: "exclamationmark.triangle",
                                   message: error.localizedDescription)
@@ -143,16 +158,17 @@ final class DictationService: ObservableObject {
     }
 
     func clearDownloadedModels() {
-        Task {
-            await helper.unload()
-            helper.shutdown()
-            let root = DictationSupport.modelDownloadBase()
-            try? FileManager.default.removeItem(at: root)
-            _ = DictationSupport.modelDownloadBase()
+        Task { @MainActor in
+            prewarmTask?.cancel()
+            prewarmTask = nil
+            helper.abort()
             preparedVariant = nil
             loadedVariant = nil
             activeDownloadVariant = nil
             modelState = .unloaded
+            let root = DictationSupport.modelDownloadBase()
+            try? FileManager.default.removeItem(at: root)
+            _ = DictationSupport.modelDownloadBase()
             refreshDownloadedVariants()
             QuickToolHUD.show(icon: "trash",
                               message: FeatureStrings.dictation(L10n.shared.language).modelsCleared)
@@ -229,9 +245,16 @@ final class DictationService: ObservableObject {
         }
     }
 
-    /// Stops an active toggle/hold session and inserts the transcript when useful.
-    func stopAndCommitFromUI() {
-        endSession(commit: true)
+    /// HUD Stop / Cancel. Preparing always cancels; listening commits.
+    func stopFromUI() {
+        switch phase {
+        case .preparing:
+            cancelSession()
+        case .listening:
+            endSession(commit: true)
+        default:
+            cancelSession()
+        }
     }
 
     // MARK: - Hotkey
@@ -245,8 +268,10 @@ final class DictationService: ObservableObject {
             beginSession()
         case .toggle:
             switch phase {
-            case .listening, .preparing:
+            case .listening:
                 endSession(commit: true)
+            case .preparing:
+                cancelSession()
             case .idle, .failed:
                 beginSession()
             case .finalizing, .inserting:
@@ -258,7 +283,12 @@ final class DictationService: ObservableObject {
     private func handleRelease() {
         guard activationMode == .hold else { return }
         guard pressStartedAt != nil else { return }
-        endSession(commit: true)
+        if phase == .preparing {
+            // Releasing before the model is ready is a cancel, not a commit.
+            cancelSession()
+        } else {
+            endSession(commit: true)
+        }
     }
 
     private func beginSession() {
@@ -288,14 +318,23 @@ final class DictationService: ObservableObject {
             return
         }
 
+        guard isModelDownloaded(selectedVariant) else {
+            QuickToolHUD.show(icon: "exclamationmark.triangle", message: strings.modelNeeded)
+            return
+        }
+
         pressStartedAt = Date()
         setPartialText("")
         setPhase(.preparing)
         installCancelMonitor()
 
+        // A session prepare must not race a background prewarm on the same helper.
+        prewarmTask?.cancel()
+        prewarmTask = nil
         sessionTask?.cancel()
         sessionTask = Task { @MainActor in
             do {
+                // Prefer the prewarmed model; this is a no-op when already ready.
                 try await prepareModelIfNeeded(selectedVariant, download: false)
                 guard !Task.isCancelled, pressStartedAt != nil else { return }
                 let preference = currentLanguagePreference()
@@ -307,26 +346,28 @@ final class DictationService: ObservableObject {
                     return
                 }
                 setPhase(.listening)
+            } catch is CancellationError {
+                finishCancelled()
+            } catch DictationHelperError.cancelled {
+                finishCancelled()
             } catch {
                 let message: String
-                if case DictationHelperError.remote(let remote) = error,
-                   remote.localizedCaseInsensitiveContains("not downloaded")
-                    || remote.localizedCaseInsensitiveContains("model") {
+                if case DictationHelperError.timeout = error {
+                    message = strings.prepareTimedOut
+                } else if case DictationHelperError.remote(let remote) = error,
+                          remote.localizedCaseInsensitiveContains("not downloaded")
+                            || remote.localizedCaseInsensitiveContains("model") {
                     message = strings.modelNeeded
                 } else {
                     message = error.localizedDescription
                 }
-                setPhase(.failed(message))
-                DictationHUD.hide()
-                QuickToolHUD.show(icon: "exclamationmark.triangle", message: message)
-                pressStartedAt = nil
-                tearDownCancelMonitor()
+                failSession(message: message)
             }
         }
     }
 
     private func endSession(commit: Bool) {
-        guard pressStartedAt != nil || phase == .listening || phase == .preparing else { return }
+        guard pressStartedAt != nil || phase == .listening else { return }
         let held = Date().timeIntervalSince(pressStartedAt ?? Date())
         pressStartedAt = nil
         tearDownCancelMonitor()
@@ -361,14 +402,39 @@ final class DictationService: ObservableObject {
         pressStartedAt = nil
         tearDownCancelMonitor()
         sessionTask?.cancel()
-        sessionTask = Task { @MainActor in
-            _ = await helper.stopAndFinalize()
-            setPartialText("")
-            setPhase(.idle)
-            DictationHUD.hide()
-            QuickToolHUD.show(icon: "xmark",
-                              message: FeatureStrings.dictation(L10n.shared.language).cancelled)
-        }
+        sessionTask = nil
+        // Kill a stuck prepare/start immediately instead of waiting on it.
+        helper.abort(reason: .cancelled)
+        preparedVariant = nil
+        loadedVariant = nil
+        if case .ready = modelState { modelState = .unloaded }
+        setPartialText("")
+        setPhase(.idle)
+        DictationHUD.hide()
+        QuickToolHUD.show(icon: "xmark",
+                          message: FeatureStrings.dictation(L10n.shared.language).cancelled)
+        // Warm the model again so the next press is fast.
+        prewarmSelectedModelIfPossible()
+    }
+
+    private func finishCancelled() {
+        pressStartedAt = nil
+        tearDownCancelMonitor()
+        setPartialText("")
+        setPhase(.idle)
+        DictationHUD.hide()
+    }
+
+    private func failSession(message: String) {
+        pressStartedAt = nil
+        tearDownCancelMonitor()
+        helper.abort(reason: .cancelled)
+        preparedVariant = nil
+        loadedVariant = nil
+        setPhase(.failed(message))
+        DictationHUD.hide()
+        QuickToolHUD.show(icon: "exclamationmark.triangle", message: message)
+        prewarmSelectedModelIfPossible()
     }
 
     private func resetIdle(unloadHelper: Bool) {
@@ -380,8 +446,7 @@ final class DictationService: ObservableObject {
         setPartialText("")
         DictationHUD.hide()
         if unloadHelper {
-            Task { await helper.unload() }
-            helper.shutdown()
+            helper.abort()
             preparedVariant = nil
             loadedVariant = nil
             activeDownloadVariant = nil
@@ -391,10 +456,24 @@ final class DictationService: ObservableObject {
 
     // MARK: - Model
 
+    private func prewarmSelectedModelIfPossible() {
+        let variant = selectedVariant
+        guard isModelDownloaded(variant) else { return }
+        if preparedVariant == variant, case .ready = modelState { return }
+        prewarmTask?.cancel()
+        prewarmTask = Task { @MainActor in
+            do {
+                try await prepareModelIfNeeded(variant, download: false)
+            } catch {
+                // Prewarm is best-effort; the next hold shows a real error.
+            }
+        }
+    }
+
     @discardableResult
     private func prepareModelIfNeeded(_ variant: DictationSupport.ModelChoice,
                                       download: Bool) async throws -> Bool {
-        if preparedVariant == variant, case .ready = modelState, !download {
+        if helper.isRunning, preparedVariant == variant, case .ready = modelState, !download {
             loadedVariant = variant
             return true
         }

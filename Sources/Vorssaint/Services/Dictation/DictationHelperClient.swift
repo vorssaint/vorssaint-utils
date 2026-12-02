@@ -13,6 +13,7 @@ final class DictationHelperClient {
     private var stdin: FileHandle?
     private var readTask: Task<Void, Never>?
     private var waiters: [String: CheckedContinuation<[String: Any], Error>] = [:]
+    private let lock = NSLock()
 
     var isRunning: Bool { process?.isRunning == true }
 
@@ -51,7 +52,7 @@ final class DictationHelperClient {
             "variant": variant.rawValue,
             "downloadBase": downloadBase.path,
             "download": download,
-        ], expect: "prepared")
+        ], expect: "prepared", timeout: download ? 600 : 45)
     }
 
     func startStreaming(languageCode: String?, detectLanguage: Bool) async throws {
@@ -63,13 +64,13 @@ final class DictationHelperClient {
         if let languageCode {
             payload["language"] = languageCode
         }
-        _ = try await request(payload, expect: "started")
+        _ = try await request(payload, expect: "started", timeout: 15)
     }
 
     func stopAndFinalize() async -> String {
         guard process?.isRunning == true else { return "" }
         do {
-            let response = try await request(["cmd": "stop"], expect: "final")
+            let response = try await request(["cmd": "stop"], expect: "final", timeout: 8)
             return (response["text"] as? String) ?? ""
         } catch {
             return ""
@@ -78,7 +79,14 @@ final class DictationHelperClient {
 
     func unload() async {
         guard process?.isRunning == true else { return }
-        _ = try? await request(["cmd": "unload"], expect: "unloaded")
+        _ = try? await request(["cmd": "unload"], expect: "unloaded", timeout: 8)
+    }
+
+    /// Fail any in-flight request and kill the helper so a stuck prepare cannot
+    /// leave the UI hanging forever.
+    func abort(reason: DictationHelperError = .cancelled) {
+        failWaiters(reason)
+        shutdown()
     }
 
     func shutdown() {
@@ -91,23 +99,60 @@ final class DictationHelperClient {
         stdin = nil
         process?.terminate()
         process = nil
-        for (_, waiter) in waiters {
-            waiter.resume(throwing: DictationHelperError.disconnected)
-        }
-        waiters.removeAll()
+        failWaiters(DictationHelperError.disconnected)
     }
 
     // MARK: - IO
 
-    private func request(_ payload: [String: Any], expect event: String) async throws -> [String: Any] {
-        try await withCheckedThrowingContinuation { continuation in
-            waiters[event] = continuation
-            do {
-                try send(payload)
-            } catch {
-                waiters.removeValue(forKey: event)
-                continuation.resume(throwing: error)
+    private func request(_ payload: [String: Any],
+                         expect event: String,
+                         timeout: TimeInterval) async throws -> [String: Any] {
+        try await withThrowingTaskGroup(of: [String: Any].self) { group in
+            group.addTask {
+                try await self.sendAndWait(payload, expect: event)
             }
+            group.addTask {
+                let ns = UInt64(max(timeout, 0.5) * 1_000_000_000)
+                try await Task.sleep(nanoseconds: ns)
+                throw DictationHelperError.timeout
+            }
+            do {
+                let result = try await group.next()!
+                group.cancelAll()
+                return result
+            } catch {
+                group.cancelAll()
+                // Unblock the peer waiter and restart the helper so the next
+                // session is not stuck behind a hung prepare/start.
+                self.abort(reason: (error as? DictationHelperError) ?? .cancelled)
+                throw error
+            }
+        }
+    }
+
+    private func sendAndWait(_ payload: [String: Any], expect event: String) async throws -> [String: Any] {
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                self.lock.lock()
+                if let existing = self.waiters.removeValue(forKey: event) {
+                    existing.resume(throwing: DictationHelperError.cancelled)
+                }
+                self.waiters[event] = continuation
+                self.lock.unlock()
+                do {
+                    try self.send(payload)
+                } catch {
+                    self.lock.lock()
+                    let waiter = self.waiters.removeValue(forKey: event)
+                    self.lock.unlock()
+                    waiter?.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            self.lock.lock()
+            let waiter = self.waiters.removeValue(forKey: event)
+            self.lock.unlock()
+            waiter?.resume(throwing: DictationHelperError.cancelled)
         }
     }
 
@@ -135,7 +180,10 @@ final class DictationHelperClient {
             failWaiters(DictationHelperError.remote(message))
         }
 
-        if let waiter = waiters.removeValue(forKey: event) {
+        lock.lock()
+        let waiter = waiters.removeValue(forKey: event)
+        lock.unlock()
+        if let waiter {
             waiter.resume(returning: json)
         }
     }
@@ -154,8 +202,10 @@ final class DictationHelperClient {
     }
 
     private func failWaiters(_ error: Error) {
+        lock.lock()
         let pending = waiters
         waiters.removeAll()
+        lock.unlock()
         for (_, waiter) in pending {
             waiter.resume(throwing: error)
         }
@@ -185,6 +235,8 @@ enum DictationHelperError: Error, LocalizedError {
     case disconnected
     case invalidPayload
     case remote(String)
+    case timeout
+    case cancelled
 
     var errorDescription: String? {
         switch self {
@@ -192,6 +244,8 @@ enum DictationHelperError: Error, LocalizedError {
         case .disconnected: return "Dictation helper disconnected."
         case .invalidPayload: return "Invalid dictation helper command."
         case .remote(let message): return message
+        case .timeout: return "Dictation timed out while preparing the speech model."
+        case .cancelled: return "Dictation cancelled."
         }
     }
 }

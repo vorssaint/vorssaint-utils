@@ -194,9 +194,9 @@ struct GlobalShortcut: Equatable, Hashable {
                                                  modifiers: [.control, .option, .command])
     static let micMuteDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_M),
                                                modifiers: [.control, .option, .command])
-    // Hold-to-talk dictation on the free control-option layer.
+    // Hold-to-talk / toggle dictation on Option-Space.
     static let dictationDefault = GlobalShortcut(keyCode: Int64(kVK_Space),
-                                                 modifiers: [.control, .option])
+                                                 modifiers: [.option])
     // Fallback for Quit all apps (issue #855). The shortcut stays off until the
     // user turns it on and records a combination; nothing is stolen by default.
     static let quitAllDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_Q),
