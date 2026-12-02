@@ -220,7 +220,12 @@ enum MenuPanelRecoveryTests {
                 panelWindowNumber: panelWindowNumber, event: event, secondsSinceLastReopen: secondsSinceLastReopen)
         }
     }
+    final class FilePicker {
+        var cancellations = 0
+        func cancel() { cancellations += 1 }
+    }
     class Fixture {
+        let popoverFilePicker = FilePicker()
         let popover = Popover()
         let statusController = StatusController()
         var popoverIsClosing = false
@@ -741,6 +746,8 @@ enum MenuPanelRecoveryTests {
             notifyCloses(host)
             let window = host.popover.contentViewController!.view.window!
             host.closePopoverNow(animated: true, reason: .statusItem, completion: nil)
+            expect(host.popoverFilePicker.cancellations == 1,
+                   "closing from the status item cancels the file picker before the fade completes")
             expect(host.popover.isShown && host.popoverIsClosing && window.alphaValue == 0 && window.ignoresMouseEvents,
                    "an animated close fades the panel out and stops it taking clicks")
             NSAnimationContext.finish()

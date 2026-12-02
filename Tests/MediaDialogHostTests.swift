@@ -6,18 +6,32 @@ import AppKit
 /// The dialog host is extracted from production. Panels, windows and the
 /// application are doubles: no dialog opens and nothing activates.
 enum MediaDialogHostContract {
-    final class Island {
+    class NSWindow {
+        typealias Level = AppKit.NSWindow.Level
+        var level = Level(rawValue: 0)
+        weak var parent: NSWindow?
+    }
+    final class Island: NSWindow {
         var isVisible = true
-        var level = NSWindow.Level(rawValue: 26)
+        override init() {
+            super.init()
+            level = Level(rawValue: 26)
+        }
         var attachedSheet: NSSavePanel?
         var keyRequests = 0
         func makeKey() { keyRequests += 1 }
     }
-    struct Event { let window: Island? }
-    final class NSSavePanel {
+    final class NSSavePanel: NSWindow {
         static weak var current: NSSavePanel?
-        weak var parent: Island?
-        var level = NSWindow.Level(rawValue: 0)
+        var canChooseFiles = true
+        var canChooseDirectories = false
+        var allowsMultipleSelection = false
+        var directoryURL: URL?
+        var nameFieldStringValue = ""
+        var allowedContentTypes: [String] = []
+        var url: URL?
+        var cancelRequests = 0
+        func cancel(_ sender: Any?) { cancelRequests += 1 }
         var hidesOnDeactivate = true
         var focused = false
         var modalRuns = 0
@@ -38,13 +52,29 @@ enum MediaDialogHostContract {
         }
         func finish(_ response: NSApplication.ModalResponse) {
             if Self.current === self { Self.current = nil }
-            parent?.attachedSheet = nil
+            (parent as? Island)?.attachedSheet = nil
             completed?(response)
         }
     }
+    typealias NSOpenPanel = NSSavePanel
+
+    class OutputFixture {
+        enum Tool { case imageCompressor, videoCompressor }
+        var selectedTool = Tool.imageCompressor
+        var outputType = "png"
+        var inputURLs: [URL] = []
+        var inputURL: URL? { inputURLs.first }
+        var outputURL: URL?
+        var outputWasChosenManually = false
+        var onPresent: (NSSavePanel) -> Void = { _ in }
+
+        func defaultOutputURL(for inputs: [URL], tool: Tool) -> URL? { nil }
+        func presentFilePanel(_ panel: NSSavePanel, completion: (NSApplication.ModalResponse) -> Void) {
+            onPresent(panel)
+            completion(.OK)
+        }
+    }
     final class Application {
-        var currentEvent: Event?
-        var keyWindow: Island?
         /// Whether the island's own dialog was already up at each activation.
         var activations: [Bool] = []
         func activate(ignoringOtherApps: Bool) {
@@ -60,11 +90,6 @@ enum MediaDialogHostContract {
             func drain() { while !jobs.isEmpty { jobs.removeFirst()() } }
         }
     }
-    final class NotchService {
-        static var shared = NotchService()
-        var presentationWindow: Island? = Island()
-        var expanded = true
-    }
     final class QuickLauncherService {
         static var shared = QuickLauncherService()
         var refocuses = 0
@@ -77,7 +102,7 @@ enum MediaDialogHostContract {
         NSSavePanel.current = nil
         NotchService.shared = NotchService()
         QuickLauncherService.shared = QuickLauncherService()
-        Dialogs.panelModalActive = false
+        Dialogs.modalPending = false
     }
 }
 
@@ -85,21 +110,22 @@ enum MediaDialogHostTests {
     private typealias Context = MediaDialogHostContract
 
     static func run(expect: (Bool, String) -> Void) {
-        for viaEvent in [true, false] {
+        testMenuPanelPicker(expect: expect)
+        testOutputChoice(expect: expect)
+        do {
             Context.reset()
+            Context.NotchService.shared.expanded = true
             let island = Context.NotchService.shared.presentationWindow!
-            if viaEvent { Context.NSApp.currentEvent = Context.Event(window: island) }
-            else { Context.NSApp.keyWindow = island }
             let panel = Context.NSSavePanel()
             var responses: [NSApplication.ModalResponse] = []
-            Context.Dialogs.runPanelModal(panel) { responses.append($0) }
+            Context.Dialogs.runPanelModal(panel, fromIsland: true) { responses.append($0) }
             expect(panel.parent == nil && island.attachedSheet == nil && panel.focused && panel.modalRuns == 0
                    && panel.level.rawValue > island.level.rawValue && Context.NSApp.activations == [true]
                    && !panel.hidesOnDeactivate,
                    "a dialog begun from the island opens above it on its own before activation, never as a sheet "
                    + "that moves the island or an application-modal window that opens behind it")
             let second = Context.NSSavePanel()
-            Context.Dialogs.runPanelModal(second) { _ in }
+            Context.Dialogs.runPanelModal(second, fromIsland: true) { _ in }
             expect(second.parent == nil && !second.focused && second.modalRuns == 0 && Context.Dialogs.panelModalActive,
                    "a second request while the dialog is up is ignored")
             panel.finish(.OK)
@@ -112,31 +138,92 @@ enum MediaDialogHostTests {
 
         Context.reset()
         let collapsing = Context.NotchService.shared.presentationWindow!
-        Context.NSApp.currentEvent = Context.Event(window: collapsing)
+        Context.NotchService.shared.expanded = true
         let cancelled = Context.NSSavePanel()
-        Context.Dialogs.runPanelModal(cancelled) { _ in }
+        var applied = false
+        Context.Dialogs.runPanelModal(cancelled, fromIsland: true) { _ in applied = true }
         Context.NotchService.shared.expanded = false
-        cancelled.finish(.cancel)
+        expect(cancelled.cancelRequests == 1 && !Context.Dialogs.panelModalActive,
+               "collapsing the island immediately cancels its picker and releases the presentation guard")
+        cancelled.finish(.OK)
         Context.DispatchQueue.main.drain()
-        expect(collapsing.keyRequests == 0 && !Context.Dialogs.panelModalActive,
+        expect(!applied && collapsing.keyRequests == 0 && !Context.Dialogs.panelModalActive,
                "an island that collapsed meanwhile is not made key again")
 
         for hidden in [false, true] {
             Context.reset()
             let island = Context.NotchService.shared.presentationWindow!
             island.isVisible = !hidden
-            Context.NSApp.currentEvent = Context.Event(window: hidden ? island : nil)
             let panel = Context.NSSavePanel()
             var responses: [NSApplication.ModalResponse] = []
-            Context.Dialogs.runPanelModal(panel) { responses.append($0) }
+            Context.Dialogs.runPanelModal(panel, fromIsland: hidden) { responses.append($0) }
             expect(panel.parent == nil && panel.modalRuns == 0 && Context.NSApp.activations == [false]
                    && Context.Dialogs.panelModalActive,
-                   "a dialog begun from a popover, the launcher or an ordered-out island activates first and "
+                   "a dialog begun from the launcher or an ordered-out island activates first and "
                    + "runs modal on the next turn")
             Context.DispatchQueue.main.drain()
             expect(panel.modalRuns == 1 && responses == [.OK] && !Context.Dialogs.panelModalActive
                    && Context.QuickLauncherService.shared.refocuses == 1 && island.keyRequests == 0,
                    "the modal path still hands focus back through the launcher")
         }
+    }
+
+    private static func testOutputChoice(expect: (Bool, String) -> Void) {
+        let one = [URL(fileURLWithPath: "/first.png")]
+        let batch = one + [URL(fileURLWithPath: "/second.png")]
+        let destination = URL(fileURLWithPath: "/chosen")
+        let updatedDestination = URL(fileURLWithPath: "/new-default")
+        for inputs in [one, batch] {
+            let workspace = Context.OutputWorkspace()
+            workspace.inputURLs = inputs
+            workspace.onPresent = { panel in
+                panel.url = destination
+                workspace.inputURLs = inputs == one ? batch : one
+                workspace.outputURL = updatedDestination
+            }
+            workspace.chooseOutput()
+            expect(workspace.outputURL == updatedDestination && !workspace.outputWasChosenManually,
+                   "a destination for the previous inputs cannot replace the current file or folder")
+            workspace.onPresent = { $0.url = destination }
+            workspace.chooseOutput()
+            expect(workspace.outputURL == destination && workspace.outputWasChosenManually,
+                   "confirming a destination for the current inputs still applies it")
+        }
+        let workspace = Context.OutputWorkspace()
+        workspace.inputURLs = one
+        workspace.onPresent = { panel in
+            panel.url = destination
+            workspace.outputType = "jpeg"
+        }
+        workspace.chooseOutput()
+        expect(!workspace.outputWasChosenManually, "a format change invalidates the old destination")
+        workspace.onPresent = { panel in
+            panel.url = destination
+            workspace.selectedTool = .videoCompressor
+        }
+        workspace.chooseOutput()
+        expect(!workspace.outputWasChosenManually, "a tool change invalidates the old destination")
+        workspace.onPresent = { _ in }
+    }
+
+    private static func testMenuPanelPicker(expect: (Bool, String) -> Void) {
+        Context.reset()
+        let host = Context.Island()
+        let presenter = Context.MenuPanelFilePicker { host }
+        let first = Context.NSSavePanel()
+        var responses: [NSApplication.ModalResponse] = []
+        presenter.present(first) { responses.append($0) }
+        expect(first.focused && first.level.rawValue > host.level.rawValue && first.modalRuns == 0,
+               "Media presents its picker above the menu panel without blocking the app")
+        presenter.cancel()
+        expect(first.cancelRequests == 1, "closing the menu panel cancels its file picker")
+        let second = Context.NSSavePanel()
+        presenter.present(second) { responses.append($0) }
+        first.finish(.OK)
+        expect(responses.isEmpty && Context.MenuPanelFilePicker.active === presenter,
+               "a late result cannot change Media or retire its replacement")
+        second.finish(.OK)
+        expect(responses == [.OK] && Context.MenuPanelFilePicker.active == nil,
+               "confirming the current picker applies its selection and releases the guard")
     }
 }

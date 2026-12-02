@@ -2289,9 +2289,19 @@ def main():
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
           + "}\n}\n")
     write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nenum Dialogs {\n"
-          + "static var panelModalActive = false\n"
+          + "static var modalPending = false\n"
+          + declaration(media_workspace, "    static var panelModalActive:")
           + declaration(media_workspace, "    private static func runPanelModal(").replace("private static", "static", 1)
-          + "}\n}\n")
+          + "}\n"
+          + "final class NotchService {\nstatic var shared = NotchService()\nvar presentationWindow: Island? = Island()\n"
+          + "lazy var mediaFilePicker = MenuPanelFilePicker { [weak self] in self?.presentationWindow }\n"
+          + declaration(notch, "    @Published private(set) var expanded = false").replace("@Published private(set)", "")
+          + "}\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/MenuPanelFilePicker.swift", "final class MenuPanelFilePicker")
+          + "final class OutputWorkspace: OutputFixture {\n"
+          + declaration(media_workspace, "    private func chooseOutput(").replace("private func", "func", 1)
+          + "}\n"
+          + "}\n")
     write("RecorderExportChip.swift", "import AppKit\nimport SwiftUI\n\nextension RecorderExportChipTests {\n"
           + "struct Chip: View {\n@ObservedObject var model: Model\nlet strings = Strings()\n"
           + "var exportProgressLabel: String { strings.exportingLabel }\n"

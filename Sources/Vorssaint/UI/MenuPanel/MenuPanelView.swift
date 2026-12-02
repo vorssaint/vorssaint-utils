@@ -67,6 +67,7 @@ final class MenuPanelFocus: ObservableObject {
 /// the system monitor.
 struct MenuPanelView: View {
     var notchSize: CGSize? = nil
+    var filePicker: MenuPanelFilePicker? = nil
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var updates = UpdateService.shared
     @ObservedObject private var panelFocus = MenuPanelFocus.shared
@@ -343,7 +344,9 @@ struct MenuPanelView: View {
             if showFanControl, notchSize != nil || panelFocus.popoverIsVisible {
                 FanControlSection(collapsible: collapsible)
             }
-        case .utilities: UtilitiesSection(collapsible: collapsible, startCleaning: startCleaning)
+        case .utilities:
+            UtilitiesSection(collapsible: collapsible, startCleaning: startCleaning)
+                .environment(\.menuPanelFilePicker, filePicker)
         case .controls: QuickControlsSection(collapsible: collapsible)
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
