@@ -265,9 +265,9 @@ final class DictationService: ObservableObject {
         // Disk walk off the main actor; only publish when the set actually changes.
         Task.detached(priority: .utility) { [weak self] in
             let found = DictationSupport.downloadedVariants(under: root)
-            await MainActor.run {
-                guard let self, self.downloadedVariants != found else { return }
-                self.downloadedVariants = found
+            await MainActor.run { [weak self] in
+                guard let service = self, service.downloadedVariants != found else { return }
+                service.downloadedVariants = found
             }
         }
     }

@@ -167,6 +167,7 @@ finalize_installed_bundle_after_child() {
     local bundle="$1"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local dictation="$bundle/Contents/MacOS/$DICTATION_HELPER"
     local devid
     devid="$(developer_id_identity)"
 
@@ -178,6 +179,10 @@ finalize_installed_bundle_after_child() {
             --options runtime --timestamp --identifier "$FAN_HELPER_ID" --sign "$devid" "$helper"
         [[ -f "$adapter" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
             --options runtime --timestamp --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$devid" "$adapter"
+        DEVID="$devid" sign_dictation_resource_bundles "$bundle"
+        [[ -f "$dictation" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
+            --options runtime --timestamp --entitlements "$ENTITLEMENTS" \
+            --identifier "$APP_BUNDLE_ID.dictation-helper" --sign "$devid" "$dictation"
         codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
             --entitlements "$bundle/Contents/Resources/Signing.entitlements" --sign "$devid" "$bundle"
     elif legacy_identity_installed; then
@@ -186,6 +191,10 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign "$LEGACY_IDENTITY" "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$LEGACY_IDENTITY" "$adapter"
+        sign_dictation_resource_bundles "$bundle"
+        [[ -f "$dictation" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --entitlements "$ENTITLEMENTS" --identifier "$APP_BUNDLE_ID.dictation-helper" \
+            --sign "$LEGACY_IDENTITY" "$dictation"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$bundle"
     else
         sign_finder_new_file_extension "$bundle" -
@@ -193,10 +202,15 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign - "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$adapter"
+        sign_dictation_resource_bundles "$bundle"
+        [[ -f "$dictation" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --entitlements "$ENTITLEMENTS" --identifier "$APP_BUNDLE_ID.dictation-helper" \
+            --sign - "$dictation"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$bundle"
     fi
     [[ -f "$helper" ]] && /usr/bin/codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && /usr/bin/codesign --verify --strict "$adapter"
+    [[ -f "$dictation" ]] && /usr/bin/codesign --verify --strict "$dictation"
     /usr/bin/codesign --verify --deep --strict "$bundle"
     echo "✓ Signature ready: $bundle"
 }
@@ -924,6 +938,25 @@ sign_dictation_helper() {
     fi
 }
 
+# SwiftPM resource bundles (Hub / Crypto) live next to DictationHelper so
+# Bundle.module resolves them. codesign rejects nested unsigned bundles in
+# Contents/MacOS, so each one must be signed before the outer app.
+sign_dictation_resource_bundles() {
+    local macos="$1/Contents/MacOS"
+    local resource
+    for resource in "$macos"/*.bundle(N); do
+        [[ -d "$resource" ]] || continue
+        if [[ -n "$DEVID" ]]; then
+            codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+                --sign "$DEVID" "$resource"
+        elif legacy_identity_installed; then
+            codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$resource"
+        else
+            codesign --force --strip-disallowed-xattrs --sign - "$resource"
+        fi
+    done
+}
+
 sign_bundle() {
     local bundle="$1"
     local executable="$bundle/Contents/MacOS/$EXECUTABLE"
@@ -940,6 +973,7 @@ sign_bundle() {
     fi
     [[ -f "$helper" ]] && codesign_fan_helper "$helper"
     [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+    sign_dictation_resource_bundles "$bundle"
     [[ -f "$dictation" ]] && sign_dictation_helper "$dictation"
     codesign_app "$bundle"
 
@@ -950,6 +984,7 @@ sign_bundle() {
         xattr -c -r "$bundle" 2>/dev/null || true
         [[ -f "$helper" ]] && codesign_fan_helper "$helper"
         [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+        sign_dictation_resource_bundles "$bundle"
         [[ -f "$dictation" ]] && sign_dictation_helper "$dictation"
         codesign_app "$bundle"
     fi
