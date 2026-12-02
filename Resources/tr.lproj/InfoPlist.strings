@@ -5,7 +5,7 @@
 "NSAudioCaptureUsageDescription" = "Vorssaint, ses mikseri ve Dynamic Island’daki müzik çubukları için uygulamaların sesini kullanır. Mac’in sesini ses kaydına veya ekran kaydına ekleyebilirsiniz. Sesi AirPlay ile aktarıp aktarmayacağınıza ve kayıtları paylaşıp paylaşmayacağınıza siz karar verirsiniz.";
 
 /* macOS Bluetooth permission prompt. */
-"NSBluetoothAlwaysUsageDescription" = "Vorssaint, Bluetooth'u yalnızca bağlı çevre birimlerinin pil düzeyini okumak için kullanır. Hiçbir veri Mac'inden çıkmaz.";
+"NSBluetoothAlwaysUsageDescription" = "Vorssaint, pil düzeyini okumak ve menüsünde seçtiğin aygıtları bağlamak veya bağlantısını kesmek için Bluetooth'u kullanır. Hiçbir veri Mac'inden çıkmaz.";
 
 /* macOS Microphone permission prompt. */
 "NSMicrophoneUsageDescription" = "Vorssaint, mikrofonu yalnızca ses kaydı veya ekran kaydı için açtığınızda kullanır. Kaydı paylaşıp paylaşmayacağınıza siz karar verirsiniz. Geçici bir bağlantı oluşturduğunuzda video, içinde bıraktığınız sesle birlikte yüklenir.";

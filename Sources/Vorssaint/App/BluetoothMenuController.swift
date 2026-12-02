@@ -4,7 +4,8 @@
 import AppKit
 
 /// One menu bar item that lists the Bluetooth devices paired with this Mac.
-/// It only shows them; connecting and unpairing stay in the Bluetooth menu.
+/// A click connects or disconnects a device; pairing still belongs to the
+/// system Bluetooth menu.
 final class BluetoothMenuController: NSObject {
     static let shared = BluetoothMenuController()
 
@@ -90,11 +91,32 @@ final class BluetoothMenuController: NSObject {
             menu.addItem(NSMenuItem(title: strings.noDevices, action: nil, keyEquivalent: ""))
         } else {
             for row in rows {
-                menu.addItem(NSMenuItem(title: "\(row.title) — \(row.detail)",
-                                        action: nil,
-                                        keyEquivalent: ""))
+                let address = BluetoothDeviceActions.isAvailable ? row.address : nil
+                let title = BluetoothMenuSupport.menuTitle(row,
+                                                           connect: strings.connect,
+                                                           disconnect: strings.disconnect,
+                                                           canAct: address != nil)
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                if let address {
+                    item.target = self
+                    item.action = #selector(toggleDevice(_:))
+                    item.representedObject = address
+                }
+                menu.addItem(item)
             }
         }
         statusItem.menu = menu
+    }
+
+    /// A click is the only step: the row already says whether it connects or
+    /// disconnects, and the list refreshes once the framework reports back.
+    @objc private func toggleDevice(_ sender: NSMenuItem) {
+        guard let address = sender.representedObject as? String,
+              let device = devices.first(where: { $0.address == address }) else { return }
+        let action = BluetoothDeviceActions.action(isConnected: device.isConnected)
+        sender.isEnabled = false
+        BluetoothDeviceActions.perform(action, address: address) { [weak self] _ in
+            self?.refresh()
+        }
     }
 }
