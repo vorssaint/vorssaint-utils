@@ -36,6 +36,9 @@ final class DictationService: ObservableObject {
     private let hotkey = QuickToolHotkey(id: 90)
     private let helper = DictationHelperClient()
     private var pressStartedAt: Date?
+    /// Hold mode: user released while still preparing. Finish as soon as listening starts
+    /// instead of aborting — that abort was killing back-to-back dictation.
+    private var finishWhenReady = false
     private var sessionTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
     private var localCancelMonitor: Any?
@@ -284,11 +287,12 @@ final class DictationService: ObservableObject {
         guard activationMode == .hold else { return }
         guard pressStartedAt != nil else { return }
         if phase == .preparing {
-            // Releasing before the model is ready is a cancel, not a commit.
-            cancelSession()
-        } else {
-            endSession(commit: true)
+            // Keep loading; stop as soon as listening starts. Aborting here
+            // unloaded the model and made the next hold fail the same way.
+            finishWhenReady = true
+            return
         }
+        endSession(commit: true)
     }
 
     private func beginSession() {
@@ -323,6 +327,7 @@ final class DictationService: ObservableObject {
             return
         }
 
+        finishWhenReady = false
         pressStartedAt = Date()
         setPartialText("")
         setPhase(.preparing)
@@ -336,20 +341,30 @@ final class DictationService: ObservableObject {
             do {
                 // Prefer the prewarmed model; this is a no-op when already ready.
                 try await prepareModelIfNeeded(selectedVariant, download: false)
-                guard !Task.isCancelled, pressStartedAt != nil else { return }
+                guard !Task.isCancelled, pressStartedAt != nil || finishWhenReady else { return }
                 let preference = currentLanguagePreference()
                 try await helper.startStreaming(
                     languageCode: preference.code,
                     detectLanguage: preference.detectLanguage)
-                guard !Task.isCancelled, pressStartedAt != nil else {
+                guard !Task.isCancelled else {
                     _ = await helper.stopAndFinalize()
                     return
                 }
+                // Hold was released while preparing — close out without a cancel toast.
+                if pressStartedAt == nil && !finishWhenReady {
+                    _ = await helper.stopAndFinalize()
+                    setPhase(.idle)
+                    DictationHUD.hide()
+                    return
+                }
                 setPhase(.listening)
+                if finishWhenReady {
+                    endSession(commit: true)
+                }
             } catch is CancellationError {
-                finishCancelled()
+                finishCancelled(showToast: false)
             } catch DictationHelperError.cancelled {
-                finishCancelled()
+                finishCancelled(showToast: false)
             } catch {
                 let message: String
                 if case DictationHelperError.timeout = error {
@@ -367,9 +382,11 @@ final class DictationService: ObservableObject {
     }
 
     private func endSession(commit: Bool) {
-        guard pressStartedAt != nil || phase == .listening else { return }
-        let held = Date().timeIntervalSince(pressStartedAt ?? Date())
+        guard pressStartedAt != nil || phase == .listening || finishWhenReady else { return }
+        let started = pressStartedAt ?? Date()
+        let held = Date().timeIntervalSince(started)
         pressStartedAt = nil
+        finishWhenReady = false
         tearDownCancelMonitor()
 
         sessionTask?.cancel()
@@ -399,33 +416,51 @@ final class DictationService: ObservableObject {
     }
 
     private func cancelSession() {
+        finishWhenReady = false
+        let needsHardAbort = phase == .preparing && !isModelReady
         pressStartedAt = nil
         tearDownCancelMonitor()
         sessionTask?.cancel()
         sessionTask = nil
-        // Kill a stuck prepare/start immediately instead of waiting on it.
-        helper.abort(reason: .cancelled)
-        preparedVariant = nil
-        loadedVariant = nil
-        if case .ready = modelState { modelState = .unloaded }
+        // Idle immediately so the next press is accepted right away.
         setPartialText("")
         setPhase(.idle)
         DictationHUD.hide()
         QuickToolHUD.show(icon: "xmark",
                           message: FeatureStrings.dictation(L10n.shared.language).cancelled)
-        // Warm the model again so the next press is fast.
-        prewarmSelectedModelIfPossible()
+
+        if needsHardAbort {
+            // Only kill the helper when prepare is actually stuck/in-flight.
+            helper.abort(reason: .cancelled)
+            preparedVariant = nil
+            loadedVariant = nil
+            modelState = .unloaded
+            prewarmSelectedModelIfPossible()
+            return
+        }
+
+        Task { @MainActor in
+            if helper.isRunning {
+                _ = await helper.stopAndFinalize()
+            }
+        }
     }
 
-    private func finishCancelled() {
+    private func finishCancelled(showToast: Bool) {
+        finishWhenReady = false
         pressStartedAt = nil
         tearDownCancelMonitor()
         setPartialText("")
         setPhase(.idle)
         DictationHUD.hide()
+        if showToast {
+            QuickToolHUD.show(icon: "xmark",
+                              message: FeatureStrings.dictation(L10n.shared.language).cancelled)
+        }
     }
 
     private func failSession(message: String) {
+        finishWhenReady = false
         pressStartedAt = nil
         tearDownCancelMonitor()
         helper.abort(reason: .cancelled)
@@ -434,6 +469,8 @@ final class DictationService: ObservableObject {
         setPhase(.failed(message))
         DictationHUD.hide()
         QuickToolHUD.show(icon: "exclamationmark.triangle", message: message)
+        // Failed sessions must return to a startable state.
+        setPhase(.idle)
         prewarmSelectedModelIfPossible()
     }
 
