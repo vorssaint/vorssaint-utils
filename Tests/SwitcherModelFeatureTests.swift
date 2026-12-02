@@ -2586,6 +2586,9 @@ enum SwitcherModelFeatureTests {
                "shelf shortcut defaults to Ctrl+Opt+Cmd+D")
         suite.expect(registeredDefaults[DefaultsKey.shelfShakeToOpen] as? Bool == true,
                "shelf shake opens by default once shelf is enabled")
+        suite.expect(registeredDefaults[DefaultsKey.shelfShiftToOpen] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.shelfShiftToOpen),
+               "opening the shelf with Shift during a drag is opt-in and travels with settings backups")
         suite.expect(registeredDefaults[DefaultsKey.shelfEdgeDragEnabled] as? Bool == false,
                "new shelf edge opening stays off by default")
         suite.expect(registeredDefaults[DefaultsKey.shelfCloseAfterDrop] as? Bool == false,
@@ -2918,6 +2921,28 @@ enum SwitcherModelFeatureTests {
                                                                  screenFrames: attachedScreens),
                "a frame down at the bottom of a screen is not a menu bar item")
 
+        let bounds = CGRect(x: 0, y: 0, width: 120, height: 24)
+        let drawn = CGRect(x: 889, y: 931, width: 122, height: 26)
+        let stranded = CGRect(x: 1100, y: 932, width: 120, height: 24)
+        func localPoint(_ point: CGPoint, screen: CGRect = builtInScreen, ax: CGRect = drawn,
+                        reported: CGRect = stranded, flipped: Bool = false) -> CGPoint? {
+            StatusItemAnchorSupport.statusItemPoint(point, on: screen, accessibilityFrame: ax,
+                                                    reportedFrame: reported, bounds: bounds, flipped: flipped)
+        }
+        suite.expect(localPoint(CGPoint(x: 980, y: 944)) == CGPoint(x: 90, y: 12),
+                     "the reading uses its drawn position when its window remains in an old menu slot")
+        suite.expect(localPoint(CGPoint(x: 980, y: 12)) == nil
+                     && localPoint(CGPoint(x: 1160, y: 944)) == nil,
+                     "neither a mirrored accessibility rect nor the old slot keeps the panel open")
+        let externalAX = CGRect(x: -1121, y: 1155, width: 122, height: 26)
+        suite.expect(localPoint(CGPoint(x: -1030, y: 1164), screen: secondScreen, ax: externalAX, flipped: true)
+                        == CGPoint(x: 90, y: 16),
+                     "the reading converts relative to the drawn external menu, including the flipped view axis")
+        suite.expect(localPoint(CGPoint(x: 1160, y: 944), ax: .zero) == CGPoint(x: 60, y: 12)
+                     && localPoint(CGPoint(x: 1160, y: 12), ax: .zero,
+                                   reported: CGRect(x: 1100, y: 0, width: 120, height: 24)) == nil,
+                     "a missing accessibility frame falls back only to a window in the menu bar")
+
         // A screen showing a fullscreen window reserves no menu bar: its
         // visible area is the whole frame. The band is a fixed thickness off
         // the screen's own top edge, so an item revealed on hover still counts;
@@ -2956,8 +2981,9 @@ enum SwitcherModelFeatureTests {
         let statusFrameCall = "StatusItemAnchorSupport.isTrustworthyStatusFrame("
         suite.expect(shelfProviderCode.contains("guard \(statusFrameCall)") && shelfProviderCode.contains("return nil"),
                "the Shelf provider rejects an untrustworthy status-item frame")
-        suite.expect(statusHitTestCode.contains(statusFrameCall) && statusHitTestCode.contains("return false"),
-               "status-item hit testing rejects an untrustworthy frame")
+        suite.expect(statusHitTestCode.contains("localPoint(screenPoint, on: screen, in: $0)")
+                     && statusControllerSource.contains("StatusItemAnchorSupport.statusItemPoint("),
+                     "the dismissal hit test uses the same drawn-button coordinates as the reading click")
         suite.expect(statusHitTestCode.contains("clipboardPreviewStatusItem"),
                "status-item hit testing also covers the clipboard preview item")
 
