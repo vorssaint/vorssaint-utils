@@ -67,6 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var terminationPreparationPending = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
+    private lazy var settingsMediaFilePicker = MenuPanelFilePicker { [weak self] in
+        guard let window = self?.settingsWindow, window.isVisible else { return nil }
+        return window
+    }
     private var settingsKeepsAppRegular = false
     private var feedbackWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -1995,7 +1999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             : nil) ?? NSScreen.withMouse
         let createdWindow = settingsWindow == nil
         if settingsWindow == nil {
-            let host = NSHostingController(rootView: SettingsView())
+            let host = NSHostingController(rootView: SettingsView(mediaFilePicker: settingsMediaFilePicker))
             // Empty on purpose: any automatic option here (.intrinsicContentSize,
             // .maxSize, .preferredContentSize) lets SwiftUI's content - which
             // varies wildly page to page, from a short toggle list to Kill
@@ -2858,6 +2862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
         }
         if window === settingsWindow {
+            settingsMediaFilePicker.cancel()
             restoreSettingsLevelAfterWhatsNew()
             // Covers size changes that end without a live resize (zoom).
             saveSettingsWindowSize(window)
