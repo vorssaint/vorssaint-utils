@@ -314,7 +314,7 @@ final class GlobeKeyService: ObservableObject {
     /// system keeps: the check `timerFired` falls back to when a gap in the
     /// event stream may have swallowed the key's release.
     private static var functionKeyIsDown: Bool {
-        CGEventSource.keyState(.hidSystemState, key: Int32(GlobeKeyEventClassifier.fnKeyCode))
+        CGEventSource.keyState(.hidSystemState, key: CGKeyCode(GlobeKeyEventClassifier.fnKeyCode))
     }
 
     // MARK: - What gestures do
