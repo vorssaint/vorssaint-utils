@@ -816,6 +816,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Температура акумулятора",
         monitorShowPeripheralBattery: "Акумулятор аксесуарів",
         peripheralBatteryNoDevices: "Пристрої не знайдені",
+        peripheralBatteryOrderCaption: "У рядку меню показано перші дві батареї.",
+        peripheralBatteryOrderReset: "Типовий порядок",
         monitorGraphsSection: "Графіки",
         updateBannerTitle: "Доступне оновлення",
         updateBannerAction: "Оновити",
