@@ -501,7 +501,8 @@ def main():
     write("DisplaySpeakerService.swift", "import CoreAudio\nimport CoreGraphics\nimport Darwin\nimport Foundation\n"
           + "extension DisplaySpeakerVolumeTests {\n"
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
-              "    private struct AudioRoute", "    private struct PendingAudio", "    private enum DDCProbe"])
+              "    private struct AudioRoute", "    private struct PreMuteSpeakerLevel",
+              "    private struct PendingAudio", "    private enum DDCProbe"])
           + "final class Service: Fixture {\nstatic var shared = Service()\n"
           + "".join(declaration(brightness, prefix).replace("private func", "func", 1) for prefix in [
               "    func syncWithPreferences(", "    func stop(",
@@ -509,6 +510,7 @@ def main():
               "    private func cancelPendingAudio(",
               "    func requestSpeakers(", "    private func acceptsSpeakerTarget(", "    private func drainPendingAudio(",
               "    private func isCurrentSpeakerChange(", "    private func confirmSliderWrite(",
+              "    private func scheduleSpeakerReadback(",
               "    private func writeSpeakers(", "    var sliderFeedbackOutput:",
               "    private func readSelectedAudioOutput(", "    private func invalidateSelectedAudioOutput(",
               "    func confirmDefaultOutputUID(", "    private func confirmOutputUID(",
