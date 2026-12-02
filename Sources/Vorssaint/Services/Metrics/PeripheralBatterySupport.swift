@@ -256,35 +256,45 @@ enum PeripheralBatterySupport {
         return sorted(result)
     }
 
-    private static func connectedBluetoothEntries(from data: Data) -> [(String, [String: Any])] {
+    /// Every device the profiler lists, connected or not, so the menu bar can
+    /// show a paired device that is asleep or out of range.
+    static func bluetoothEntries(fromSystemProfilerJSON data: Data)
+        -> [(name: String, properties: [String: Any], connected: Bool)] {
         guard !data.isEmpty,
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let controllers = root["SPBluetoothDataType"] as? [Any] else {
             return []
         }
 
-        var entries: [(String, [String: Any])] = []
+        var entries: [(name: String, properties: [String: Any], connected: Bool)] = []
         for controllerValue in controllers {
-            guard let controller = dictionary(from: controllerValue),
-                  let connected = controller["device_connected"] as? [Any] else {
-                continue
-            }
-            for entryValue in connected {
-                guard let entry = dictionary(from: entryValue) else { continue }
-                for (name, propertiesValue) in entry {
-                    guard let properties = dictionary(from: propertiesValue) else { continue }
-                    entries.append((name, properties))
+            guard let controller = dictionary(from: controllerValue) else { continue }
+            for (section, connected) in [("device_connected", true),
+                                         ("device_not_connected", false)] {
+                guard let list = controller[section] as? [Any] else { continue }
+                for entryValue in list {
+                    guard let entry = dictionary(from: entryValue) else { continue }
+                    for (name, propertiesValue) in entry {
+                        guard let properties = dictionary(from: propertiesValue) else { continue }
+                        entries.append((name, properties, connected))
+                    }
                 }
             }
         }
         return entries
     }
 
+    private static func connectedBluetoothEntries(from data: Data) -> [(String, [String: Any])] {
+        bluetoothEntries(fromSystemProfilerJSON: data)
+            .filter(\.connected)
+            .map { ($0.name, $0.properties) }
+    }
+
     private static func normalizedBluetoothName(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
-    private static func bluetoothPercent(in properties: [String: Any]) -> Int? {
+    static func bluetoothPercent(in properties: [String: Any]) -> Int? {
         for key in ["device_batteryLevelMain", "device_batteryLevel"] {
             if let percent = percent(from: properties[key]) {
                 return percent

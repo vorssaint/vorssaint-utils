@@ -386,7 +386,7 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 88, "feature catalog has 88 features")
+        suite.expect(AppFeature.allCases.count == 89, "feature catalog has 89 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -394,7 +394,7 @@ enum FeatureCatalogTests {
             "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "smoothScroll", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseNavigation",
             "mouseButtonShortcuts", "middleClick", "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection", "trackpadEdgeSliders", "clipboardHistory",
             "pastePlain", "finderCutPaste", "finderRename", "shelf", "urlCleaner", "diskImageInstaller", "mixer", "soundOutputSwitcher",
-            "audioPriority", "micMute", "musicBlock", "dictation", "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
+            "audioPriority", "micMute", "musicBlock", "dictation", "keepAwake", "brightness", "extraBrightness", "bluetoothSleep", "bluetoothMenu",
             "batteryCare", "menuBarOrganizer", "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode",
             "mediaTools", "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview", "radialMenu",
             "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "menuBarHider", "notch",
@@ -2339,8 +2339,8 @@ enum FeatureCatalogTests {
                "the mouse page hides only with all eight mouse features off")
         suite.expect(!pageVisible(.energy, available: allFeatures.subtracting([.keepAwake, .brightness,
                                                                          .extraBrightness,
-                                                                         .bluetoothSleep, .batteryCare])),
-               "energy hides when all five of its features are off")
+                                                                         .bluetoothSleep, .bluetoothMenu, .batteryCare])),
+               "energy hides when all six of its features are off")
         suite.expect(pageVisible(.energy, available: [.batteryCare]), "Battery Care alone keeps Energy reachable")
         suite.expect(pageVisible(.energy, available: [.extraBrightness]), "XDR alone keeps the energy page")
         suite.expect(pageVisible(.energy, available: [.brightness]),

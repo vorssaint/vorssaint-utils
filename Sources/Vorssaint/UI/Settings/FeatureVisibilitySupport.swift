@@ -26,6 +26,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case extraBrightness
     case bluetoothSleep
     case batteryCare
+    case bluetoothMenu
     case scrollDirection
     case scrollZoom
     case focusFollowsMouse
@@ -70,7 +71,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .panelConfiguration, .mixer, .audioPriority, .musicBlocking,
              .soundOutputSwitcher:
             return .general
-        case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .batteryCare: return .energy
+        case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare: return .energy
         case .scrollDirection, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,
              .middleClick, .mouseClickDebounce, .trackpadEdgeSliders:
             return .mouse
@@ -399,6 +400,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.energy, sectionAnchor: .batteryCare)
         case .bluetoothSleep:
             return FeatureSettingsDestination(.energy, sectionAnchor: .bluetoothSleep)
+        case .bluetoothMenu:
+            return FeatureSettingsDestination(.energy, sectionAnchor: .bluetoothMenu)
 
         case .quickLauncher:
             return FeatureSettingsDestination(.quickTools, sectionAnchor: .quickLauncher)
@@ -470,7 +473,7 @@ enum FeatureVisibilitySupport {
     static func features(for page: SettingsPage) -> [AppFeature] {
         switch page {
         case .dictation: return [.dictation]
-        case .energy: return [.keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .batteryCare]
+        case .energy: return [.keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare]
         case .monitor: return monitorFeatures
         case .weather: return [.weather]
         case .mouse: return [.scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts,

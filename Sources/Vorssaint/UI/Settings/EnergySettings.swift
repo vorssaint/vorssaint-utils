@@ -26,6 +26,7 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.extraBrightnessLevel) private var extraBrightnessLevel = 100
     @AppStorage(DefaultsKey.bluetoothSleepEnabled) private var bluetoothSleepEnabled = false
     @AppStorage(DefaultsKey.bluetoothSleepRestoreOnWake) private var bluetoothSleepRestoreOnWake = true
+    @AppStorage(DefaultsKey.bluetoothMenuEnabled) private var bluetoothMenuEnabled = false
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration = 0
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
@@ -70,6 +71,10 @@ struct EnergySettings: View {
                     bluetoothCard
                         .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
                 }
+                if (focus == nil || focus == .bluetoothMenu), AppFeature.bluetoothMenu.isAvailable {
+                    bluetoothMenuCard
+                        .settingsSectionAnchor(.bluetoothMenu, cornerRadius: 16)
+                }
             }
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -100,6 +105,10 @@ struct EnergySettings: View {
             // Displays may have changed since launch (docked, clamshell).
             BrightnessService.shared.refresh()
         }
+        if focus == nil || focus == .bluetoothMenu {
+            // The list may have changed since launch (paired, asleep, gone).
+            BluetoothMenuController.shared.syncWithPreferences()
+        }
     }
 
     private var pageTitle: String {
@@ -109,6 +118,7 @@ struct EnergySettings: View {
         case .extraBrightness: return l10n.s.extraBrightnessName
         case .batteryCare: return BatteryControlStrings.text("title", l10n.language)
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).pageTitle
+        case .bluetoothMenu: return FeatureStrings.bluetoothMenu(l10n.language).pageTitle
         default: return l10n.s.tabEnergy
         }
     }
@@ -120,6 +130,7 @@ struct EnergySettings: View {
         case .extraBrightness: return FeatureStrings.hub(l10n.language).descExtraBrightness
         case .batteryCare: return BatteryControlStrings.text("description", l10n.language)
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).hubDescription
+        case .bluetoothMenu: return FeatureStrings.bluetoothMenu(l10n.language).hubDescription
         default: return FeatureStrings.settingsPages(l10n.language).energyDescription
         }
     }
@@ -525,6 +536,21 @@ struct EnergySettings: View {
                             caption: strings.unsupported) {
                     EmptyView()
                 }
+            }
+        }
+    }
+
+    // MARK: - Bluetooth devices in the menu bar
+
+    private var bluetoothMenuCard: some View {
+        let strings = FeatureStrings.bluetoothMenu(l10n.language)
+        return SettingsCard {
+            SettingsRow(symbol: "wave.3.right", title: strings.enable, caption: strings.enableCaption) {
+                Toggle(strings.enable, isOn: $bluetoothMenuEnabled)
+                    .labelsHidden()
+                    .onChange(of: bluetoothMenuEnabled) { _, _ in
+                        BluetoothMenuController.shared.syncWithPreferences()
+                    }
             }
         }
     }

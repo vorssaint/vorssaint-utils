@@ -24,7 +24,7 @@ enum AppFeature: String, CaseIterable {
     // Sound
     case mixer, soundOutputSwitcher, audioPriority, micMute, musicBlock, dictation
     // Energy and display
-    case keepAwake, brightness, extraBrightness, bluetoothSleep, batteryCare
+    case keepAwake, brightness, extraBrightness, bluetoothSleep, bluetoothMenu, batteryCare
     // Tools
     case menuBarOrganizer, quickLauncher, quickToggles, quitApps, colorPicker, screenOCR, cleaningMode, mediaTools,
          cleaner, uninstaller, homebrew, appUpdates, screenshot, cameraPreview, radialMenu, scratchpad,
@@ -116,7 +116,7 @@ extension AppFeature {
             return .clipboardFiles
         case .mixer, .soundOutputSwitcher, .audioPriority, .micMute, .musicBlock, .dictation:
             return .sound
-        case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .batteryCare:
+        case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare:
             return .energyDisplay
         case .menuBarOrganizer, .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .screenshot, .cameraPreview, .radialMenu,
@@ -181,6 +181,7 @@ extension AppFeature {
         case .extraBrightness: return "sun.max.fill"
         case .batteryCare: return "battery.100.bolt"
         case .bluetoothSleep: return "wave.3.right.circle"
+        case .bluetoothMenu: return "wave.3.right"
         case .quickLauncher: return "wand.and.rays"
         case .quickToggles: return "togglepower"
         case .quitApps: return "xmark.app"
@@ -314,6 +315,7 @@ extension AppFeature {
         case .bluetoothSleep: return [DefaultsKey.bluetoothSleepEnabled]
         case .weather: return [DefaultsKey.weatherEnabled]
         case .menuBarHider: return [DefaultsKey.menuBarHiderEnabled]
+        case .bluetoothMenu: return [DefaultsKey.bluetoothMenuEnabled]
         case .windowLayout, .diskImageInstaller, .mixer, .micMute, .keepAwake,
              .quickLauncher, .quickToggles, .quitApps, .colorPicker, .screenOCR, .cleaningMode, .mediaTools,
              .cleaner, .uninstaller, .homebrew, .appUpdates, .screenshot, .cameraPreview, .scratchpad,
@@ -417,7 +419,7 @@ extension AppFeature {
         case .monitorCPU, .monitorMemory, .monitorDisk, .monitorPower: return [.notifications]
         case .clipboardHistory, .shelf, .urlCleaner,
              .soundOutputSwitcher, .audioPriority,
-             .extraBrightness, .bluetoothSleep, .batteryCare, .quickLauncher, .colorPicker, .micMute, .mediaTools,
+             .extraBrightness, .bluetoothSleep, .bluetoothMenu, .batteryCare, .quickLauncher, .colorPicker, .micMute, .mediaTools,
              .scratchpad, .wallpaper, .monitorGPU, .monitorNetwork, .connectedDevices, .fanControl, .killProcess,
              .portManager, .weather, .menuBarHider,
              // Each app gets the ordinary quit request it would from its own menu.
@@ -521,7 +523,7 @@ extension AppFeature {
             return true
         case .focusFollowsMouse, .scrollHorizontal, .scrollZoom, .linearScroll, .scrollSpeed, .diskImageInstaller, .audioPriority,
              .wallpaper, .killProcess, .portManager, .fanControl, .notchMascot, .spacesOrder, .quitApps, .notchSpotify, .weather, .batteryCare, .menuBarOrganizer, .menuBarHider, .notchHomeAssistant, .dictation,
-             .trackpadEdgeSliders:
+             .trackpadEdgeSliders, .bluetoothMenu:
             return false
         }
     }

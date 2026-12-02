@@ -240,6 +240,7 @@ enum SettingsDirectory {
         let quitProtection = FeatureStrings.quitProtection(language)
         let brightness = FeatureStrings.brightness(language)
         let bluetooth = FeatureStrings.bluetoothSleep(language)
+        let bluetoothMenu = FeatureStrings.bluetoothMenu(language)
         let barStyle = FeatureStrings.menuBarAppearance(language)
         let previews = FeatureStrings.windowPreviewExclusions(language)
         let weather = FeatureStrings.weather(language)
@@ -372,6 +373,7 @@ enum SettingsDirectory {
                                         (.extraBrightness, [s.extraBrightnessName]),
                                         (.batteryCare, [BatteryControlStrings.text("title", language)]),
                                         (.bluetoothSleep, [bluetooth.pageTitle]),
+                                        (.bluetoothMenu, [bluetoothMenu.pageTitle]),
                                        ], terms: [
                                         .init([s.dimScreenOnLidCloseTitle], feature: .keepAwake,
                                               when: state.on(DefaultsKey.clamshellPreferred)),
@@ -389,6 +391,7 @@ enum SettingsDirectory {
                                         .init([brightness.osdToggle], feature: .brightness,
                                               when: state.hardware.brightnessOSD && state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([bluetooth.enable], feature: .bluetoothSleep, when: state.hardware.bluetoothSleep),
+                                        .init([bluetoothMenu.enable], feature: .bluetoothMenu),
                                         .init([bluetooth.restoreToggle], feature: .bluetoothSleep,
                                               when: state.hardware.bluetoothSleep && state.on(DefaultsKey.bluetoothSleepEnabled)),
                                        ]),

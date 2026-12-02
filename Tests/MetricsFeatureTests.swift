@@ -538,6 +538,30 @@ enum MetricsFeatureTests {
         let menuMetric = PeripheralBatterySupport.menuBarMetric(for: [keyboard, mouse])
         suite.expect(menuMetric?.label == "MOU" && menuMetric?.value == "24%+1",
                "peripheral battery menu metric shows the lowest device and extra count")
+
+        // MARK: Bluetooth menu devices
+
+        let menuDevices = BluetoothMenuSupport.devices(fromSystemProfilerJSON: bluetoothJSON)
+        suite.expect(menuDevices.map(\.name) == ["AirPods Pro", "soundcore Space Q45", "Travel Pointer", "Old Mouse"],
+               "bluetooth menu lists connected devices first, then by name")
+        suite.expect(menuDevices.first { $0.name == "Old Mouse" }?.isConnected == false,
+               "bluetooth menu keeps paired devices that are not connected")
+        let menuRows = BluetoothMenuSupport.rows(menuDevices, disconnectedLabel: "Not connected")
+        suite.expect(menuRows.first { $0.title == "soundcore Space Q45" }?.detail == "100%",
+               "bluetooth menu shows the battery of a connected device")
+        suite.expect(menuRows.first { $0.title == "Travel Pointer" }?.detail == "—",
+               "bluetooth menu shows a dash when a connected device reports no battery")
+        suite.expect(menuRows.first { $0.title == "Old Mouse" }?.detail == "Not connected",
+               "bluetooth menu labels a paired device that is not connected")
+        let duplicatedJSON = Data("""
+        {"SPBluetoothDataType":[{"device_connected":[
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ],"device_not_connected":[
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ]}]}
+        """.utf8)
+        suite.expect(BluetoothMenuSupport.devices(fromSystemProfilerJSON: duplicatedJSON).count == 1,
+               "bluetooth menu keeps one row per device address")
         suite.expect(PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: 300,
             lastStartedAt: -.greatestFiniteMagnitude,
