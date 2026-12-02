@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 
 /// Owns the Media picker while its host is open.
+@Observable
 final class MenuPanelFilePicker {
     private let hostWindow: () -> NSWindow?
     private var panel: NSSavePanel?

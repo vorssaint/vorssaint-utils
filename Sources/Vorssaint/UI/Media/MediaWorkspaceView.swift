@@ -201,6 +201,8 @@ struct MediaWorkspaceView: View {
         }
     }
 
+    private var pickerIsOpen: Bool { menuPanelFilePicker?.isPresenting == true }
+
     private var isRunning: Bool {
         if case .running = media.state { return true }
         return false
@@ -305,15 +307,19 @@ struct MediaWorkspaceView: View {
             }
         }
         .pickerStyle(.segmented)
+        .disabled(pickerIsOpen)
         .labelsHidden()
     }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: compact ? 9 : 12) {
             fileCard
-            optionsCard
-            actionRow
-            statusCard
+            Group {
+                optionsCard
+                actionRow
+                statusCard
+            }
+            .disabled(pickerIsOpen)
         }
     }
 
@@ -368,6 +374,7 @@ struct MediaWorkspaceView: View {
                 .padding(.trailing, compact ? 8 : 10)
             }
         }
+        .disabled(pickerIsOpen)
         .frame(maxWidth: .infinity, minHeight: compact ? 52 : 62, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -399,12 +406,12 @@ struct MediaWorkspaceView: View {
                     Label(l10n.s.mediaChooseOutput, systemImage: "folder")
                 }
                 .controlSize(.small)
-                .disabled(inputURLs.isEmpty || isRunning)
+                .disabled(inputURLs.isEmpty || isRunning || pickerIsOpen)
             }
             if selectedTool == .imageCompressor, inputURLs.count > 1 {
                 Toggle(imageText.saveInSubfolder, isOn: $imageSaveInSubfolder)
                     .toggleStyle(.checkbox)
-                    .disabled(isRunning)
+                    .disabled(isRunning || pickerIsOpen)
             }
         }
         .panelCard()

@@ -286,6 +286,19 @@ enum MediaWorkspaceLayoutTests {
             suite.expect(selection.events.isEmpty, "reselecting the current tool does not reset work or restart its animation")
         }
 
+        func toolSelector(in view: NSView) -> NSSegmentedControl? {
+            if let control = view as? NSSegmentedControl { return control }
+            return view.subviews.lazy.compactMap(toolSelector).first
+        }
+        let toolHost = NSHostingView(rootView: picker)
+        for isOpen in [true, false] {
+            toolHost.rootView = ToolPicker(pickerIsOpen: isOpen, fixture: selection, onToolChange: nil)
+            suite.expect(settle {
+                toolHost.layoutSubtreeIfNeeded()
+                return toolSelector(in: toolHost)?.isEnabled == !isOpen
+            }, "Media tool selection is disabled while its file picker is open and enabled after dismissal")
+        }
+
         func types(in view: NSView) -> Set<NSPasteboard.PasteboardType> {
             view.subviews.reduce(into: Set(view.registeredDraggedTypes)) { $0.formUnion(types(in: $1)) }
         }
