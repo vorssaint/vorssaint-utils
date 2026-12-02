@@ -386,7 +386,7 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -594,7 +594,8 @@ enum FeatureCatalogTests {
                 && (AppFeature.availabilityDefaults[AppFeature.focusFollowsMouse.availabilityKey] as? Bool) == false
                 && (AppFeature.availabilityDefaults[AppFeature.fanControl.availabilityKey] as? Bool) == false
                 && (AppFeature.availabilityDefaults[AppFeature.notchMascot.availabilityKey] as? Bool) == false
-                && (AppFeature.availabilityDefaults[AppFeature.quitApps.availabilityKey] as? Bool) == false,
+                && (AppFeature.availabilityDefaults[AppFeature.quitApps.availabilityKey] as? Bool) == false
+                && (AppFeature.availabilityDefaults[AppFeature.dictation.availabilityKey] as? Bool) == false,
                "features added after the list was frozen wait on the Features page instead of installing themselves")
         let linearScrollSuiteName = "com.vorssaint.tests.linear-scroll-availability.\(UUID().uuidString)"
         if let linearDefaults = UserDefaults(suiteName: linearScrollSuiteName) {
@@ -1821,6 +1822,15 @@ enum FeatureCatalogTests {
                                                DefaultsKey.dictationShortcutEnabled])
                     == [.screenRecorder, .dictation],
                "microphone stays unused until the recorder source or dictation shortcut is on")
+        suite.expect(AppFeature.dictation.permissions == [.microphone, .accessibility]
+                && AppFeature.dictation.enabledKeys == [DefaultsKey.dictationShortcutEnabled]
+                && AppFeature.dictation.group == .tools
+                && !AppFeature.dictation.installedByDefault
+                && AppFeature.dictation.onboardingPermissions.isEmpty,
+               "dictation is an opt-in tool that asks for mic and Accessibility only when used")
+        suite.expect(activeSet(.accessibility, on: [DefaultsKey.dictationShortcutEnabled])
+                .contains(.dictation),
+               "dictation engages Accessibility while its shortcut is on")
         suite.expect(activeSet(.camera) == [.cameraPreview],
                "the camera preview is the only on-demand camera user")
         suite.expect(activeSet(.camera, available: Set(AppFeature.allCases).subtracting([.cameraPreview])) == [],

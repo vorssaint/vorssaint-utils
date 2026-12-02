@@ -257,10 +257,38 @@ enum DictationSupport {
 
     /// Whether a hold lasting `duration` should produce a paste attempt.
     static func shouldCommit(holdDuration: TimeInterval, transcript: String) -> Bool {
-        holdDuration >= minimumHoldDuration && !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        holdDuration >= minimumHoldDuration
+            && !cleanedTranscript(transcript).isEmpty
     }
 
     static func cleanedTranscript(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Hold release while still preparing should finish when listening starts,
+    /// not abort — aborting unloaded the model and broke back-to-back holds.
+    static func shouldDeferHoldReleaseUntilReady(
+        phase: SessionPhase,
+        activation: ActivationMode
+    ) -> Bool {
+        activation == .hold && phase == .preparing
+    }
+
+    /// Hard-abort the helper only when prepare is in flight and the model is
+    /// not ready yet. Soft cancel keeps a warm model for the next press.
+    static func shouldHardAbortHelperOnCancel(
+        phase: SessionPhase,
+        modelReady: Bool
+    ) -> Bool {
+        phase == .preparing && !modelReady
+    }
+
+    /// HUD action during preparing always cancels; during listening it commits
+    /// (toggle Stop) or is unused (hold mode uses key release).
+    static func hudActionCommitsTranscript(
+        phase: SessionPhase,
+        activation: ActivationMode
+    ) -> Bool {
+        phase == .listening && activation == .toggle
     }
 }

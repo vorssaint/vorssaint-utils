@@ -248,14 +248,12 @@ final class DictationService: ObservableObject {
         }
     }
 
-    /// HUD Stop / Cancel. Preparing always cancels; listening commits.
+    /// HUD Stop / Cancel. Preparing always cancels; listening commits in toggle.
     func stopFromUI() {
-        switch phase {
-        case .preparing:
-            cancelSession()
-        case .listening:
+        if DictationSupport.hudActionCommitsTranscript(
+            phase: phase, activation: activationMode) {
             endSession(commit: true)
-        default:
+        } else {
             cancelSession()
         }
     }
@@ -286,7 +284,8 @@ final class DictationService: ObservableObject {
     private func handleRelease() {
         guard activationMode == .hold else { return }
         guard pressStartedAt != nil else { return }
-        if phase == .preparing {
+        if DictationSupport.shouldDeferHoldReleaseUntilReady(
+            phase: phase, activation: activationMode) {
             // Keep loading; stop as soon as listening starts. Aborting here
             // unloaded the model and made the next hold fail the same way.
             finishWhenReady = true
@@ -417,7 +416,8 @@ final class DictationService: ObservableObject {
 
     private func cancelSession() {
         finishWhenReady = false
-        let needsHardAbort = phase == .preparing && !isModelReady
+        let needsHardAbort = DictationSupport.shouldHardAbortHelperOnCancel(
+            phase: phase, modelReady: isModelReady)
         pressStartedAt = nil
         tearDownCancelMonitor()
         sessionTask?.cancel()
