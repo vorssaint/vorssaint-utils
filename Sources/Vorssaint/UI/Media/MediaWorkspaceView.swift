@@ -323,12 +323,13 @@ struct MediaWorkspaceView: View {
         }
     }
 
-    private func acceptsInputDrop(during panel: NSSavePanel?) -> Bool {
+    private var acceptsInputDrop: Bool {
+        let panel = menuPanelFilePicker?.panel ?? workspace.modalPanel
         return acceptsDirectDrops && !isRunning && (panel == nil || panel === workspace.inputPanel)
     }
 
     @ViewBuilder private var inputDropTarget: some View {
-        if acceptsInputDrop(during: menuPanelFilePicker?.panel) {
+        if acceptsInputDrop {
             inputSelector.onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: acceptDrop)
         } else {
             inputSelector
@@ -1309,7 +1310,6 @@ struct MediaWorkspaceView: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = selectedTool == .imageCompressor
         panel.allowedContentTypes = inputTypes
-        workspace.pendingDrop = nil
         workspace.inputPanel = panel
         let tool = selectedTool
         presentFilePanel(panel) { response in
@@ -1351,7 +1351,7 @@ struct MediaWorkspaceView: View {
 
     private func presentFilePanel(_ panel: NSSavePanel,
                                   completion: @escaping (NSApplication.ModalResponse) -> Void) {
-        Self.runPanelModal(panel, fromIsland: inNotch && !notchPreview,
+        Self.runPanelModal(panel, workspace: workspace, fromIsland: inNotch && !notchPreview,
                            menuPicker: menuPanelFilePicker, completion: completion)
     }
 
@@ -1364,15 +1364,16 @@ struct MediaWorkspaceView: View {
     /// click, so a double-click (or clicking both pickers quickly) would queue
     /// a second identical dialog behind the first without this guard.
     /// While it is set, the island keeps its working surface open.
-    private static var modalPanel: NSSavePanel?
+    private static var modalPending = false
     static var panelModalActive: Bool {
-        modalPanel != nil || MenuPanelFilePicker.active != nil
+        modalPending || MenuPanelFilePicker.active != nil
     }
 
-    private static func runPanelModal(_ panel: NSSavePanel, fromIsland: Bool,
+    private static func runPanelModal(_ panel: NSSavePanel, workspace: MediaWorkspaceSelection, fromIsland: Bool,
                                       menuPicker: MenuPanelFilePicker? = nil,
                                       completion: @escaping (NSApplication.ModalResponse) -> Void) {
         guard !panelModalActive else { return }
+        workspace.pendingDrop = nil
         if let island = NotchService.shared.presentationWindow, island.isVisible,
            fromIsland {
             // The island floats above the modal panel level, so an
@@ -1392,18 +1393,20 @@ struct MediaWorkspaceView: View {
             menuPicker.present(panel, completion: completion)
             return
         }
-        modalPanel = panel
+        modalPending = true
+        workspace.modalPanel = panel
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             let response = panel.runModal()
-            modalPanel = nil
+            modalPending = false
+            workspace.modalPanel = nil
             QuickLauncherService.shared.refocusAfterModal()
             completion(response)
         }
     }
 
     private func acceptDrop(_ providers: [NSItemProvider]) -> Bool {
-        guard acceptsInputDrop(during: menuPanelFilePicker?.panel ?? Self.modalPanel), AppFeature.mediaTools.isAvailable,
+        guard acceptsInputDrop, AppFeature.mediaTools.isAvailable,
               !providers.isEmpty,
               providers.allSatisfy({ $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }) else { return false }
         let tool = selectedTool
@@ -1434,7 +1437,7 @@ struct MediaWorkspaceView: View {
         group.notify(queue: .main) {
             guard workspace.pendingDrop == request else { return }
             workspace.pendingDrop = nil
-            guard acceptsInputDrop(during: menuPanelFilePicker?.panel ?? Self.modalPanel), AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
+            guard acceptsInputDrop, AppFeature.mediaTools.isAvailable, selectedTool == tool else { return }
             let urls = MediaSupport.urlsInProviderOrder(indexedURLs)
             guard urls.count == providers.count, (tool == .imageCompressor || urls.count == 1),
                   urls.allSatisfy({ url in
