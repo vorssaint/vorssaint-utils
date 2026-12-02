@@ -95,6 +95,24 @@ enum AppUsageMeasurementTests {
             suite.expect(false, "hard-link fixture could not be created: \(error)")
         }
 
+        // Framework bundles expose symlinks beside the real Versions directory.
+        let framework = root.appendingPathComponent("Browser.app/Contents/Frameworks/Browser.framework")
+        let resources = framework.appendingPathComponent("Versions/A/Resources")
+        do {
+            try fm.createDirectory(at: resources, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: framework.appendingPathComponent("Resources").path,
+                                      withDestinationPath: "Versions/A/Resources")
+            let payload = resources.appendingPathComponent("asset")
+            try Data(repeating: 9, count: fileSize).write(to: payload)
+            var info = stat()
+            let size = InstalledApps.usage(of: framework, cancel: CleanerSupport.ScanCancellation())?.size
+            suite.expect(lstat(payload.path, &info) == 0 && info.st_blocks > 0
+                         && (size ?? 0) >= info.st_blocks * Int64(S_BLKSIZE),
+                         "a framework symlink leaves the files under its sibling Versions directory measurable")
+        } catch {
+            suite.expect(false, "framework size fixture could not be created: \(error)")
+        }
+
         func app(_ url: URL, usage: InstalledApps.Usage? = nil) -> InstalledApps.InstalledApp {
             InstalledApps.InstalledApp(id: url.path, name: url.lastPathComponent,
                                        bundleID: nil, url: url, isSystem: false, usage: usage)

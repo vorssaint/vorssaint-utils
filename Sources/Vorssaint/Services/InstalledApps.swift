@@ -89,10 +89,9 @@ enum InstalledApps {
         for case let item as URL in walker {
             guard !cancel.isCancelled, lstat(item.path, &info) == 0 else { return nil }
             let kind = info.st_mode & S_IFMT
-            if kind == S_IFLNK {
-                walker.skipDescendants()
-                continue
-            }
+            // The enumerator already skips symlink targets. Calling
+            // skipDescendants here can skip the next real directory instead.
+            if kind == S_IFLNK { continue }
             if kind == S_IFREG, info.st_nlink > 1 {
                 let identity = UninstallerSupport.FileIdentity(device: UInt64(bitPattern: Int64(info.st_dev)),
                                                                inode: UInt64(info.st_ino))

@@ -166,12 +166,20 @@ struct AppPickerView: View {
                             AppPickerRow(app: app, compact: compact, showsUsage: showsUsage)
                         }
                         .buttonStyle(.plain)
+                        .help(lastUsedHelp(for: app))
                     }
                 }
                 .padding(.vertical, 3)
             }
             .frame(height: compact ? 235 : nil)
         }
+    }
+
+    private func lastUsedHelp(for app: InstalledApps.InstalledApp) -> String {
+        guard showsUsage, let usage = app.usage else { return "" }
+        guard let lastUsed = usage.lastUsed else { return l10n.s.uninstallerNeverUsed }
+        return String(format: l10n.s.uninstallerLastUsedFormat,
+                      lastUsed.formatted(date: .abbreviated, time: .shortened))
     }
 
     private func loadAppsIfNeeded() {
@@ -218,18 +226,12 @@ private struct AppPickerRow: View {
     var compact: Bool
     var showsUsage = false
 
-    private var lastUsedHelp: String {
-        guard showsUsage, let usage = app.usage else { return "" }
-        guard let lastUsed = usage.lastUsed else { return l10n.s.uninstallerNeverUsed }
-        return String(format: l10n.s.uninstallerLastUsedFormat,
-                      lastUsed.formatted(date: .abbreviated, time: .shortened))
-    }
-
     var body: some View {
         HStack(spacing: compact ? 7 : 10) {
             Image(nsImage: app.icon)
                 .resizable()
                 .frame(width: compact ? 20 : 28, height: compact ? 20 : 28)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 let location = app.identity.flatMap(InstalledApps.location(for:))
                 Text(app.name)
@@ -257,7 +259,6 @@ private struct AppPickerRow: View {
         .contentShape(Rectangle())
         .padding(.horizontal, compact ? 5 : 8)
         .padding(.vertical, compact ? 5 : 7)
-        .help(lastUsedHelp)
         .background {
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.primary.opacity(0.001))
