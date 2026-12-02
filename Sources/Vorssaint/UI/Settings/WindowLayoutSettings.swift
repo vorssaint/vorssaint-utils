@@ -461,7 +461,7 @@ struct WindowNudgeStepStepper: View {
             get: { WindowLayoutNudge.sanitizedStep(step) },
             set: { step = WindowLayoutNudge.sanitizedStep($0) }
         ), in: WindowLayoutNudge.stepRange) {
-            LabeledContent(title, value: "\(WindowLayoutNudge.sanitizedStep(step)) px")
+            LabeledContent(title, value: "\(WindowLayoutNudge.sanitizedStep(step)) pt")
         }
     }
 }

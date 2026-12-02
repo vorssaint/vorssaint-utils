@@ -253,7 +253,7 @@ final class WindowLayoutService: ObservableObject {
     }
 
     @discardableResult
-    func apply(_ action: WindowLayoutAction) -> WindowLayoutResult {
+    func apply(_ action: WindowLayoutAction, repeatingNudge: Bool = false) -> WindowLayoutResult {
         guard AXIsProcessTrusted() else {
             return finish(.failure(.missingAccessibility))
         }
@@ -309,9 +309,10 @@ final class WindowLayoutService: ObservableObject {
             cancelSettle(for: target.windowID)
             let origin = CGPoint(x: target.frame.origin.x + offset.dx,
                                  y: target.frame.origin.y + offset.dy)
-            return setPosition(origin, on: target.window)
-                ? finish(.success(restored: false))
-                : finish(.failure(.failed))
+            guard setPosition(origin, on: target.window) else { return finish(.failure(.failed)) }
+            // A held shortcut is one restore step, so only its first move is recorded.
+            if !repeatingNudge { frameHistory.record(target.frame, for: target.key) }
+            return finish(.success(restored: false))
         }
         let screens = NSScreen.screens
         guard let screen = bestScreen(for: target.frame, screens: screens) else {
@@ -957,7 +958,7 @@ final class WindowLayoutService: ObservableObject {
             guard let self, held() else { self?.stopNudgeRepeat(); return }
             self.nudgeRepeatTimer = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatInterval,
                                                          repeats: true) { [weak self] _ in
-                guard let self, held(), case .success = self.apply(action) else {
+                guard let self, held(), case .success = self.apply(action, repeatingNudge: true) else {
                     self?.stopNudgeRepeat()
                     return
                 }

@@ -309,13 +309,13 @@ extension WindowLayoutFeatureStrings {
         gapMedium: "중간",
         gapLarge: "크게",
         gapExtraLarge: "아주 크게",
-        nudgeSection: "픽셀 단위 이동",
-        nudgeCaption: "활성 윈도우를 정확한 픽셀 수만큼 이동합니다. 화면 가장자리 밖으로 일부 이동할 수도 있습니다.",
-        nudgeLeft: "왼쪽으로 %d px 이동",
-        nudgeRight: "오른쪽으로 %d px 이동",
-        nudgeUp: "위로 %d px 이동",
-        nudgeDown: "아래로 %d px 이동",
-        nudgeStep: "1회 이동 픽셀"
+        nudgeSection: "포인트 단위 이동",
+        nudgeCaption: "활성 윈도우를 정확한 포인트 수만큼 이동합니다. 화면 가장자리 밖으로 일부 이동할 수도 있습니다.",
+        nudgeLeft: "왼쪽으로 %d pt 이동",
+        nudgeRight: "오른쪽으로 %d pt 이동",
+        nudgeUp: "위로 %d pt 이동",
+        nudgeDown: "아래로 %d pt 이동",
+        nudgeStep: "1회 이동 포인트"
     )
 }
 
@@ -1596,13 +1596,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Medium",
         gapLarge: "Large",
         gapExtraLarge: "Extra large",
-        nudgeSection: "Move by pixels",
-        nudgeCaption: "Move the active window by an exact number of pixels, even partly past the screen edge.",
-        nudgeLeft: "Move by %d px left",
-        nudgeRight: "Move by %d px right",
-        nudgeUp: "Move by %d px up",
-        nudgeDown: "Move by %d px down",
-        nudgeStep: "Pixels per move"
+        nudgeSection: "Move by points",
+        nudgeCaption: "Move the active window by an exact number of points, even partly past the screen edge.",
+        nudgeLeft: "Move by %d pt left",
+        nudgeRight: "Move by %d pt right",
+        nudgeUp: "Move by %d pt up",
+        nudgeDown: "Move by %d pt down",
+        nudgeStep: "Points per move"
     )
 
     static let ptBR = WindowLayoutFeatureStrings(
@@ -1696,13 +1696,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Médio",
         gapLarge: "Grande",
         gapExtraLarge: "Extragrande",
-        nudgeSection: "Mover por pixels",
-        nudgeCaption: "Move a janela ativa um número exato de pixels, mesmo que parte dela passe da borda da tela.",
-        nudgeLeft: "Mover %d px para a esquerda",
-        nudgeRight: "Mover %d px para a direita",
-        nudgeUp: "Mover %d px para cima",
-        nudgeDown: "Mover %d px para baixo",
-        nudgeStep: "Pixels por movimento"
+        nudgeSection: "Mover por pontos",
+        nudgeCaption: "Move a janela ativa um número exato de pontos, mesmo que parte dela passe da borda da tela.",
+        nudgeLeft: "Mover %d pt para a esquerda",
+        nudgeRight: "Mover %d pt para a direita",
+        nudgeUp: "Mover %d pt para cima",
+        nudgeDown: "Mover %d pt para baixo",
+        nudgeStep: "Pontos por movimento"
     )
 
     static let tr = WindowLayoutFeatureStrings(
@@ -1796,13 +1796,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Orta",
         gapLarge: "Büyük",
         gapExtraLarge: "Çok büyük",
-        nudgeSection: "Piksel ile taşı",
-        nudgeCaption: "Etkin pencereyi tam piksel sayısı kadar taşır; pencere kısmen ekran kenarının dışına da çıkabilir.",
-        nudgeLeft: "%d px sola taşı",
-        nudgeRight: "%d px sağa taşı",
-        nudgeUp: "%d px yukarı taşı",
-        nudgeDown: "%d px aşağı taşı",
-        nudgeStep: "Hareket başına piksel"
+        nudgeSection: "Nokta ile taşı",
+        nudgeCaption: "Etkin pencereyi tam nokta sayısı kadar taşır; pencere kısmen ekran kenarının dışına da çıkabilir.",
+        nudgeLeft: "%d pt sola taşı",
+        nudgeRight: "%d pt sağa taşı",
+        nudgeUp: "%d pt yukarı taşı",
+        nudgeDown: "%d pt aşağı taşı",
+        nudgeStep: "Hareket başına nokta"
     )
 
     static let ru = WindowLayoutFeatureStrings(
@@ -1896,13 +1896,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Средний",
         gapLarge: "Большой",
         gapExtraLarge: "Очень большой",
-        nudgeSection: "Сдвиг на пиксели",
-        nudgeCaption: "Сдвигает активное окно на точное число пикселей, даже частично за край экрана.",
-        nudgeLeft: "Сдвинуть влево на %d px",
-        nudgeRight: "Сдвинуть вправо на %d px",
-        nudgeUp: "Сдвинуть вверх на %d px",
-        nudgeDown: "Сдвинуть вниз на %d px",
-        nudgeStep: "Пикселей за сдвиг"
+        nudgeSection: "Сдвиг на пункты",
+        nudgeCaption: "Сдвигает активное окно на точное число пунктов, даже частично за край экрана.",
+        nudgeLeft: "Сдвинуть влево на %d pt",
+        nudgeRight: "Сдвинуть вправо на %d pt",
+        nudgeUp: "Сдвинуть вверх на %d pt",
+        nudgeDown: "Сдвинуть вниз на %d pt",
+        nudgeStep: "Пунктов за сдвиг"
     )
 
     static let es = WindowLayoutFeatureStrings(
@@ -1996,13 +1996,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Mediano",
         gapLarge: "Grande",
         gapExtraLarge: "Extragrande",
-        nudgeSection: "Mover por píxeles",
-        nudgeCaption: "Mueve la ventana activa un número exacto de píxeles, incluso en parte fuera del borde de la pantalla.",
-        nudgeLeft: "Mover %d px a la izquierda",
-        nudgeRight: "Mover %d px a la derecha",
-        nudgeUp: "Mover %d px hacia arriba",
-        nudgeDown: "Mover %d px hacia abajo",
-        nudgeStep: "Píxeles por movimiento"
+        nudgeSection: "Mover por puntos",
+        nudgeCaption: "Mueve la ventana activa un número exacto de puntos, incluso en parte fuera del borde de la pantalla.",
+        nudgeLeft: "Mover %d pt a la izquierda",
+        nudgeRight: "Mover %d pt a la derecha",
+        nudgeUp: "Mover %d pt hacia arriba",
+        nudgeDown: "Mover %d pt hacia abajo",
+        nudgeStep: "Puntos por movimiento"
     )
 
     static let sk = WindowLayoutFeatureStrings(
@@ -2096,13 +2096,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Stredná",
         gapLarge: "Veľká",
         gapExtraLarge: "Extra veľká",
-        nudgeSection: "Posun o pixely",
-        nudgeCaption: "Posunie aktívne okno o presný počet pixelov, aj čiastočne za okraj obrazovky.",
-        nudgeLeft: "Posunúť o %d px doľava",
-        nudgeRight: "Posunúť o %d px doprava",
-        nudgeUp: "Posunúť o %d px nahor",
-        nudgeDown: "Posunúť o %d px nadol",
-        nudgeStep: "Pixely na posun"
+        nudgeSection: "Posun o body",
+        nudgeCaption: "Posunie aktívne okno o presný počet bodov, aj čiastočne za okraj obrazovky.",
+        nudgeLeft: "Posunúť o %d pt doľava",
+        nudgeRight: "Posunúť o %d pt doprava",
+        nudgeUp: "Posunúť o %d pt nahor",
+        nudgeDown: "Posunúť o %d pt nadol",
+        nudgeStep: "Body na posun"
     )
 
     static let de = WindowLayoutFeatureStrings(
@@ -2196,13 +2196,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Mittel",
         gapLarge: "Groß",
         gapExtraLarge: "Sehr groß",
-        nudgeSection: "Um Pixel verschieben",
-        nudgeCaption: "Verschiebt das aktive Fenster um eine genaue Anzahl Pixel, auch teilweise über den Bildschirmrand hinaus.",
-        nudgeLeft: "Um %d px nach links verschieben",
-        nudgeRight: "Um %d px nach rechts verschieben",
-        nudgeUp: "Um %d px nach oben verschieben",
-        nudgeDown: "Um %d px nach unten verschieben",
-        nudgeStep: "Pixel pro Verschiebung"
+        nudgeSection: "Um Punkte verschieben",
+        nudgeCaption: "Verschiebt das aktive Fenster um eine genaue Anzahl Punkte, auch teilweise über den Bildschirmrand hinaus.",
+        nudgeLeft: "Um %d pt nach links verschieben",
+        nudgeRight: "Um %d pt nach rechts verschieben",
+        nudgeUp: "Um %d pt nach oben verschieben",
+        nudgeDown: "Um %d pt nach unten verschieben",
+        nudgeStep: "Punkte pro Verschiebung"
     )
 
     static let fr = WindowLayoutFeatureStrings(
@@ -2296,13 +2296,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Moyen",
         gapLarge: "Grand",
         gapExtraLarge: "Très grand",
-        nudgeSection: "Déplacer par pixels",
-        nudgeCaption: "Déplace la fenêtre active d’un nombre exact de pixels, même en partie au-delà du bord de l’écran.",
-        nudgeLeft: "Déplacer de %d px à gauche",
-        nudgeRight: "Déplacer de %d px à droite",
-        nudgeUp: "Déplacer de %d px vers le haut",
-        nudgeDown: "Déplacer de %d px vers le bas",
-        nudgeStep: "Pixels par déplacement"
+        nudgeSection: "Déplacer par points",
+        nudgeCaption: "Déplace la fenêtre active d’un nombre exact de points, même en partie au-delà du bord de l’écran.",
+        nudgeLeft: "Déplacer de %d pt à gauche",
+        nudgeRight: "Déplacer de %d pt à droite",
+        nudgeUp: "Déplacer de %d pt vers le haut",
+        nudgeDown: "Déplacer de %d pt vers le bas",
+        nudgeStep: "Points par déplacement"
     )
 
     static let it = WindowLayoutFeatureStrings(
@@ -2396,13 +2396,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "Medio",
         gapLarge: "Grande",
         gapExtraLarge: "Molto grande",
-        nudgeSection: "Sposta di pixel",
-        nudgeCaption: "Sposta la finestra attiva di un numero esatto di pixel, anche in parte oltre il bordo dello schermo.",
-        nudgeLeft: "Sposta di %d px a sinistra",
-        nudgeRight: "Sposta di %d px a destra",
-        nudgeUp: "Sposta di %d px in alto",
-        nudgeDown: "Sposta di %d px in basso",
-        nudgeStep: "Pixel per spostamento"
+        nudgeSection: "Sposta di punti",
+        nudgeCaption: "Sposta la finestra attiva di un numero esatto di punti, anche in parte oltre il bordo dello schermo.",
+        nudgeLeft: "Sposta di %d pt a sinistra",
+        nudgeRight: "Sposta di %d pt a destra",
+        nudgeUp: "Sposta di %d pt in alto",
+        nudgeDown: "Sposta di %d pt in basso",
+        nudgeStep: "Punti per spostamento"
     )
 
     static let ja = WindowLayoutFeatureStrings(
@@ -2496,12 +2496,12 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "中",
         gapLarge: "大",
         gapExtraLarge: "特大",
-        nudgeSection: "ピクセル単位で移動",
-        nudgeCaption: "アクティブウインドウを指定したピクセル数だけ移動します。画面の端から一部はみ出す位置にも移動できます。",
-        nudgeLeft: "左へ%d px移動",
-        nudgeRight: "右へ%d px移動",
-        nudgeUp: "上へ%d px移動",
-        nudgeDown: "下へ%d px移動",
+        nudgeSection: "ポイント単位で移動",
+        nudgeCaption: "アクティブウインドウを指定したポイント数だけ移動します。画面の端から一部はみ出す位置にも移動できます。",
+        nudgeLeft: "左へ%d pt移動",
+        nudgeRight: "右へ%d pt移動",
+        nudgeUp: "上へ%d pt移動",
+        nudgeDown: "下へ%d pt移動",
         nudgeStep: "1回の移動量"
     )
 
@@ -2596,13 +2596,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "中",
         gapLarge: "大",
         gapExtraLarge: "特大",
-        nudgeSection: "按像素移动",
-        nudgeCaption: "将当前窗口移动精确的像素数，也可以部分移出屏幕边缘。",
-        nudgeLeft: "向左移动 %d px",
-        nudgeRight: "向右移动 %d px",
-        nudgeUp: "向上移动 %d px",
-        nudgeDown: "向下移动 %d px",
-        nudgeStep: "每次移动像素"
+        nudgeSection: "按点移动",
+        nudgeCaption: "将当前窗口移动精确的点数，也可以部分移出屏幕边缘。",
+        nudgeLeft: "向左移动 %d pt",
+        nudgeRight: "向右移动 %d pt",
+        nudgeUp: "向上移动 %d pt",
+        nudgeDown: "向下移动 %d pt",
+        nudgeStep: "每次移动点数"
     )
 
     static let zhTW = WindowLayoutFeatureStrings(
@@ -2696,13 +2696,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "中",
         gapLarge: "大",
         gapExtraLarge: "特大",
-        nudgeSection: "依像素移動",
-        nudgeCaption: "將目前視窗移動精確的像素數，也可以部分移出螢幕邊緣。",
-        nudgeLeft: "向左移動 %d px",
-        nudgeRight: "向右移動 %d px",
-        nudgeUp: "向上移動 %d px",
-        nudgeDown: "向下移動 %d px",
-        nudgeStep: "每次移動像素"
+        nudgeSection: "依點移動",
+        nudgeCaption: "將目前視窗移動精確的點數，也可以部分移出螢幕邊緣。",
+        nudgeLeft: "向左移動 %d pt",
+        nudgeRight: "向右移動 %d pt",
+        nudgeUp: "向上移動 %d pt",
+        nudgeDown: "向下移動 %d pt",
+        nudgeStep: "每次移動點數"
     )
 
     static let zhHK = WindowLayoutFeatureStrings(
@@ -2796,13 +2796,13 @@ struct WindowLayoutFeatureStrings {
         gapMedium: "中",
         gapLarge: "大",
         gapExtraLarge: "特大",
-        nudgeSection: "依像素移動",
-        nudgeCaption: "將目前視窗移動精確的像素數，也可以部分移出螢幕邊緣。",
-        nudgeLeft: "向左移動 %d px",
-        nudgeRight: "向右移動 %d px",
-        nudgeUp: "向上移動 %d px",
-        nudgeDown: "向下移動 %d px",
-        nudgeStep: "每次移動像素"
+        nudgeSection: "依點移動",
+        nudgeCaption: "將目前視窗移動精確的點數，也可以部分移出螢幕邊緣。",
+        nudgeLeft: "向左移動 %d pt",
+        nudgeRight: "向右移動 %d pt",
+        nudgeUp: "向上移動 %d pt",
+        nudgeDown: "向下移動 %d pt",
+        nudgeStep: "每次移動點數"
     )
 }
 
@@ -3467,13 +3467,13 @@ extension WindowLayoutFeatureStrings {
         gapMedium: "Середній",
         gapLarge: "Великий",
         gapExtraLarge: "Дуже великий",
-        nudgeSection: "Зсув на пікселі",
-        nudgeCaption: "Зсуває активне вікно на точну кількість пікселів, навіть частково за край екрана.",
-        nudgeLeft: "Зсунути ліворуч на %d px",
-        nudgeRight: "Зсунути праворуч на %d px",
-        nudgeUp: "Зсунути вгору на %d px",
-        nudgeDown: "Зсунути вниз на %d px",
-        nudgeStep: "Пікселів за зсув"
+        nudgeSection: "Зсув на пункти",
+        nudgeCaption: "Зсуває активне вікно на точну кількість пунктів, навіть частково за край екрана.",
+        nudgeLeft: "Зсунути ліворуч на %d pt",
+        nudgeRight: "Зсунути праворуч на %d pt",
+        nudgeUp: "Зсунути вгору на %d pt",
+        nudgeDown: "Зсунути вниз на %d pt",
+        nudgeStep: "Пунктів за зсув"
     )
 }
 
