@@ -16,6 +16,7 @@ enum ScreenshotCanvasModelTests {
         var stroke: ScreenshotSupport.StrokeID = .medium
         var arrowStyle: ScreenshotSupport.ArrowStyleID = .filled
         var sticker: ScreenshotSupport.StickerID = .check
+        var magnification = ScreenshotSupport.defaultMagnification
         var textSize = 24
         var blurLevel = ScreenshotSupport.BlurStrength.defaultLevel
         var blurStyle: ScreenshotSupport.BlurStyleID = .pixelate
@@ -63,6 +64,8 @@ enum ScreenshotCanvasModelTests {
         var dragStart: CGPoint = .zero
         var moveOrigin: CGRect = .zero
         var movePoints: [CGPoint] = []
+        /// The ruler reads its unit from here when it starts.
+        let inspector = ScreenshotSpotlightEditingTests.Inspector()
         init(image: CGImage) { baseImage = image }
         func clearTextSelection() {}
         func recognizeText() {}
