@@ -63,6 +63,8 @@ enum ScreenshotCanvasModelTests {
         var dragStart: CGPoint = .zero
         var moveOrigin: CGRect = .zero
         var movePoints: [CGPoint] = []
+        /// The ruler reads its unit from here when it starts.
+        let inspector = ScreenshotSpotlightEditingTests.Inspector()
         init(image: CGImage) { baseImage = image }
         func clearTextSelection() {}
         func recognizeText() {}
