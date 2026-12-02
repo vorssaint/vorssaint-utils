@@ -327,10 +327,43 @@ enum PeripheralBatterySupport {
         }
     }
 
+    /// The user's order for the menu bar. Entries for an absent device stay
+    /// stored so it returns to its slot when reconnected, and the ids name
+    /// hardware on this Mac only.
+    static func priorityIDs(in defaults: UserDefaults = .standard) -> [String] {
+        defaults.stringArray(forKey: DefaultsKey.peripheralBatteryPriority) ?? []
+    }
+
+    static func setPriorityIDs(_ ids: [String], in defaults: UserDefaults = .standard) {
+        defaults.set(ids, forKey: DefaultsKey.peripheralBatteryPriority)
+    }
+
+    /// Devices the user ranked come first in that order; every other device
+    /// follows in the default sort. A device missing from the stored order is
+    /// never dropped, so a new one shows up without editing the list.
+    static func ordered(_ devices: [PeripheralBatteryDevice],
+                        priority: [String]) -> [PeripheralBatteryDevice] {
+        guard !priority.isEmpty else { return sorted(devices) }
+        var rank: [String: Int] = [:]
+        for (index, id) in priority.enumerated() where rank[id] == nil {
+            rank[id] = index
+        }
+        let ranked = devices.filter { rank[$0.id] != nil }
+            .sorted { (rank[$0.id] ?? .max) < (rank[$1.id] ?? .max) }
+        let remaining = sorted(devices.filter { rank[$0.id] == nil })
+        return ranked + remaining
+    }
+
+    /// The stored order applied to whatever devices are present now.
+    static func prioritized(_ devices: [PeripheralBatteryDevice]) -> [PeripheralBatteryDevice] {
+        ordered(devices, priority: priorityIDs())
+    }
+
     /// The menu bar shows two batteries stacked; a third and later device stays
     /// in the panel so the status item keeps a stable two-row height.
-    static func menuBarRows(for devices: [PeripheralBatteryDevice]) -> [PeripheralBatteryMenuBarRow] {
-        sorted(devices).prefix(2).map {
+    static func menuBarRows(for devices: [PeripheralBatteryDevice],
+                            priority: [String] = priorityIDs()) -> [PeripheralBatteryMenuBarRow] {
+        ordered(devices, priority: priority).prefix(2).map {
             PeripheralBatteryMenuBarRow(label: $0.kind.menuLabel, value: "\($0.percent)%")
         }
     }
