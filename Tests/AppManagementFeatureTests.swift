@@ -1329,6 +1329,8 @@ enum AppManagementFeatureTests {
                "Media image batches keep their current output folder by default")
         suite.expect(registeredDefaults[DefaultsKey.mediaImageProfiles] as? String == "[]",
                "Media image profiles start empty")
+        suite.expect(registeredDefaults[DefaultsKey.mediaPDFQuality] as? Int == 80,
+               "PDF compression defaults to the High quality preset")
         suite.expect((registeredDefaults[DefaultsKey.autoQuitExceptions] as? [String]) == Defaults.mandatoryAutoQuitExceptionBundleIDs,
                "Finder and Phone stay in the default auto-quit exception list")
         suite.expect(registeredDefaults[DefaultsKey.autoQuitDockApps] as? [String] == [],

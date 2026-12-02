@@ -108,6 +108,8 @@ struct QuickLauncherView: View {
                     PanelHomebrewView { launcher.closeUtility() }
                 case .media:
                     PanelMediaView { launcher.closeUtility() }
+                case .pdfCompressor:
+                    PanelPDFCompressorView { launcher.closeUtility() }
                 case .urlCleaner:
                     PanelURLCleanerView { launcher.closeUtility() }
                 case .uninstaller:
@@ -508,6 +510,7 @@ struct QuickLauncherView: View {
         case .cleaning: return l10n.s.cleaningMenuItem
         case .homebrew: return l10n.s.homebrewName
         case .media: return l10n.s.mediaName
+        case .pdfCompressor: return MediaPDFStrings.localized(l10n.language).toolTitle
         case .urlCleaner: return l10n.s.urlCleanerName
         case .uninstaller: return l10n.s.uninstallerName
         case .cleaner: return l10n.s.cleanerName
@@ -532,6 +535,7 @@ struct QuickLauncherView: View {
         case .cleaning: return "keyboard"
         case .homebrew: return "shippingbox"
         case .media: return "photo.on.rectangle.angled"
+        case .pdfCompressor: return "doc.richtext"
         case .urlCleaner: return "link"
         case .uninstaller: return "trash"
         case .cleaner: return "sparkle"

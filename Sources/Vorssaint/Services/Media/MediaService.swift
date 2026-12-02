@@ -5,6 +5,7 @@ import AppKit
 import AVFoundation
 import Darwin
 import ImageIO
+import PDFKit
 import UniformTypeIdentifiers
 import Vision
 
@@ -96,6 +97,10 @@ enum MediaFailure: Equatable {
     case gifTooLong(maxSeconds: Int)
     case targetTooSmall
     case watermarkUnavailable
+    case pdfEngineMissing
+    case pdfEncrypted
+    case pdfInvalid
+    case pdfPageMismatch
     case cancelled
     case failed(String)
 }
@@ -236,6 +241,22 @@ final class MediaService: ObservableObject {
         }
     }
 
+    func compressPDF(inputURLs: [URL],
+                     outputDirectory: URL?,
+                     explicitOutputURL: URL?,
+                     options: MediaPDFCompressionOptions,
+                     preparedOutputs: [URL: URL] = [:]) {
+        run(.pdfCompressor) { [weak self] id, token in
+            try self?.compressPDFWork(inputURLs: inputURLs,
+                                      outputDirectory: outputDirectory,
+                                      explicitOutputURL: explicitOutputURL,
+                                      options: options,
+                                      preparedOutputs: preparedOutputs,
+                                      operationID: id,
+                                      token: token)
+        }
+    }
+
     private func run(_ tool: MediaTool,
                      _ work: @escaping (UUID, MediaCancellationToken) throws -> Void) {
         let id = UUID()
@@ -309,6 +330,154 @@ final class MediaService: ObservableObject {
                                  elapsed: Date().timeIntervalSince(started),
                                  text: nil)
         publish(.completed(result), operationID: operationID)
+    }
+
+    private func compressPDFWork(inputURLs: [URL],
+                                 outputDirectory: URL?,
+                                 explicitOutputURL: URL?,
+                                 options: MediaPDFCompressionOptions,
+                                 preparedOutputs: [URL: URL],
+                                 operationID: UUID,
+                                 token: MediaCancellationToken) throws {
+        guard !inputURLs.isEmpty else { throw MediaFailureBox(.noInput) }
+        guard let executableURL = MediaPDFSupport.ghostscriptURL() else {
+            throw MediaFailureBox(.pdfEngineMissing)
+        }
+        let started = Date()
+        var items: [MediaImageBatchItemResult] = []
+        var successfulURLs: [URL] = []
+        var totalOriginal: Int64 = 0
+        var totalOutput: Int64 = 0
+
+        for (index, inputURL) in inputURLs.enumerated() {
+            try checkCancellation(token)
+            let originalBytes = fileSize(inputURL)
+            var outputURL = explicitOutputURL ?? MediaPDFSupport.outputURL(
+                for: inputURL, outputDirectory: outputDirectory)
+            do {
+                guard let inputDocument = PDFDocument(url: inputURL) else {
+                    throw MediaFailureBox(.pdfInvalid)
+                }
+                guard !inputDocument.isEncrypted && !inputDocument.isLocked else {
+                    throw MediaFailureBox(.pdfEncrypted)
+                }
+                let inputPages = inputDocument.pageCount
+                guard inputPages > 0 else { throw MediaFailureBox(.pdfInvalid) }
+
+                let stagedURL: URL
+                if let preparedURL = preparedOutputs[inputURL] {
+                    stagedURL = preparedURL
+                } else {
+                    stagedURL = try stagedOutput(inputURL: inputURL, outputURL: outputURL)
+                }
+                defer { MediaSupport.discardStagedOutput(stagedURL) }
+                if preparedOutputs[inputURL] == nil {
+                    let process = Process()
+                    process.executableURL = executableURL
+                    process.arguments = MediaPDFSupport.ghostscriptArguments(
+                        inputURL: inputURL, outputURL: stagedURL, options: options)
+                    let pipe = Pipe()
+                    process.standardOutput = pipe
+                    process.standardError = pipe
+                    let progressLock = NSLock()
+                    var pendingOutput = ""
+                    pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                        let data = handle.availableData
+                        guard !data.isEmpty else { return }
+                        progressLock.lock()
+                        pendingOutput += String(decoding: data, as: UTF8.self)
+                        let lines = pendingOutput.split(separator: "\n", omittingEmptySubsequences: false)
+                        pendingOutput = String(lines.last ?? "")
+                        let completedLines = lines.dropLast()
+                        progressLock.unlock()
+                        for line in completedLines {
+                            guard let page = MediaPDFSupport.progressPage(in: String(line)) else { continue }
+                            let fileProgress = min(1, Double(page) / Double(inputPages))
+                            let overall = (Double(index) + fileProgress) / Double(inputURLs.count)
+                            self?.publish(.running(progress: overall,
+                                                   message: inputURL.lastPathComponent),
+                                          operationID: operationID)
+                        }
+                    }
+                    try launch(process: process, operationID: operationID, token: token)
+                    process.waitUntilExit()
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    try checkCancellation(token)
+                    guard process.terminationStatus == 0 else {
+                        progressLock.lock()
+                        let message = pendingOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        progressLock.unlock()
+                        if message.localizedCaseInsensitiveContains("password")
+                            || message.localizedCaseInsensitiveContains("encrypted") {
+                            throw MediaFailureBox(.pdfEncrypted)
+                        }
+                        throw MediaFailureBox(.failed(message.isEmpty ? "Ghostscript failed." : message))
+                    }
+                }
+                guard let outputDocument = PDFDocument(url: stagedURL) else {
+                    throw MediaFailureBox(.pdfInvalid)
+                }
+                guard MediaPDFSupport.validatedPageCount(input: inputPages,
+                                                         output: outputDocument.pageCount) else {
+                    throw MediaFailureBox(.pdfPageMismatch)
+                }
+                let outputBytes = fileSize(stagedURL)
+                guard outputBytes > 0 else { throw MediaFailureBox(.pdfInvalid) }
+                if explicitOutputURL == nil {
+                    outputURL = MediaPDFSupport.outputURL(for: inputURL,
+                                                         outputDirectory: outputDirectory)
+                }
+                if preparedOutputs[inputURL] != nil {
+                    let destinationStage = try stagedOutput(inputURL: inputURL,
+                                                            outputURL: outputURL)
+                    defer { MediaSupport.discardStagedOutput(destinationStage) }
+                    try FileManager.default.copyItem(at: stagedURL, to: destinationStage)
+                    try commit(destinationStage, at: outputURL,
+                               operationID: operationID, token: token)
+                } else {
+                    try commit(stagedURL, at: outputURL,
+                               operationID: operationID, token: token)
+                }
+                successfulURLs.append(outputURL)
+                totalOriginal += originalBytes
+                totalOutput += outputBytes
+                items.append(MediaImageBatchItemResult(inputURL: inputURL,
+                                                       outputURL: outputURL,
+                                                       originalBytes: originalBytes,
+                                                       outputBytes: outputBytes,
+                                                       failure: nil))
+            } catch let failure as MediaFailureBox {
+                if failure.failure == .cancelled { throw failure }
+                items.append(MediaImageBatchItemResult(inputURL: inputURL,
+                                                       outputURL: nil,
+                                                       originalBytes: originalBytes,
+                                                       outputBytes: 0,
+                                                       failure: failure.failure))
+            } catch {
+                items.append(MediaImageBatchItemResult(inputURL: inputURL,
+                                                       outputURL: nil,
+                                                       originalBytes: originalBytes,
+                                                       outputBytes: 0,
+                                                       failure: .failed(error.localizedDescription)))
+            }
+            publish(.running(progress: Double(index + 1) / Double(inputURLs.count),
+                             message: inputURL.lastPathComponent),
+                    operationID: operationID)
+        }
+
+        guard let firstOutput = successfulURLs.first else {
+            throw MediaFailureBox(items.compactMap(\.failure).first ?? .pdfInvalid)
+        }
+        publish(.completed(MediaResult(tool: .pdfCompressor,
+                                       inputURL: inputURLs[0],
+                                       outputURL: firstOutput,
+                                       outputURLs: successfulURLs,
+                                       originalBytes: totalOriginal,
+                                       outputBytes: totalOutput,
+                                       elapsed: Date().timeIntervalSince(started),
+                                       text: nil,
+                                       imageBatchItems: items)),
+                operationID: operationID)
     }
 
     private func convertVideo(inputURL: URL,
