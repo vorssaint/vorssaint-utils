@@ -27,6 +27,9 @@ enum ClipboardHistoryWindowSizing {
     static let compactDefault = NSSize(width: 560, height: 420)
     static let compactMinimum = NSSize(width: 560, height: 300)
     static let previewExtra = NSSize(width: 280, height: 80)
+    /// The cards' shelf: a toolbar row over one row of cards with room for
+    /// their shadows and selection ring.
+    static let shelfHeight: CGFloat = 335
 
     static func minimumSize(preview: Bool) -> NSSize {
         NSSize(width: compactMinimum.width + (preview ? previewExtra.width : 0),
@@ -60,6 +63,26 @@ enum ClipboardHistoryWindowSizing {
         guard width.isFinite, height.isFinite,
               width >= compactMinimum.width, height >= compactMinimum.height else { return nil }
         return NSSize(width: width, height: height)
+    }
+}
+
+enum ClipboardHistoryWindowPlacement {
+    static func restoredFrame(origin: NSPoint, visibleFrames: [NSRect],
+                              size: (NSRect) -> NSSize) -> NSRect? {
+        guard origin.x.isFinite, origin.y.isFinite else { return nil }
+        var restored: NSRect?
+        var largestOverlap: CGFloat = 0
+        for visible in visibleFrames {
+            let frame = NSRect(origin: origin, size: size(visible))
+            let overlap = frame.intersection(visible)
+            let area = overlap.isNull ? 0 : overlap.width * overlap.height
+            guard area > largestOverlap else { continue }
+            largestOverlap = area
+            restored = NSRect(x: max(visible.minX, min(origin.x, visible.maxX - frame.width)),
+                              y: max(visible.minY, min(origin.y, visible.maxY - frame.height)),
+                              width: frame.width, height: frame.height)
+        }
+        return restored
     }
 }
 
@@ -117,6 +140,23 @@ enum ClipboardHistoryPasteRestore {
     }
 }
 
+/// Apps a history pick only copies into. Remote desktop clients rebuild the
+/// remote keyboard from the physical keys, so a synthetic ⌘V or ⌃V arrives
+/// without its modifier and types a bare "v" into the session (#3781). The
+/// pick stays on the clipboard, which the client shares with the session, for
+/// the user to paste themselves.
+enum ClipboardHistoryPasteTarget {
+    /// Windows App keeps the bundle identifier of Microsoft Remote Desktop.
+    static let copyOnlyBundleIDs: Set<String> = [
+        "com.microsoft.rdc.macos",
+        "com.microsoft.rdc.mac",
+    ]
+
+    static func acceptsSyntheticPaste(bundleID: String?) -> Bool {
+        bundleID.map { !copyOnlyBundleIDs.contains($0) } ?? true
+    }
+}
+
 /// Decides whether a polled pasteboard change count is a new copy.
 ///
 /// The count normally only grows, but it lives in the pasteboard server
@@ -147,10 +187,13 @@ enum ClipboardHistoryEntryKind: String, Codable {
 }
 
 struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
-    let id: UUID
+    private(set) var id: UUID
     /// The content for text entries; empty for images and files, whose display
     /// strings are derived so they never go stale in storage.
-    var text: String
+    var text: String {
+        didSet { characterCount = text.count }
+    }
+    private(set) var characterCount: Int
     var copiedAt: Date
     var pinnedAt: Date?
     let kind: ClipboardHistoryEntryKind
@@ -180,6 +223,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
          imageHeight: Int? = nil) {
         self.id = id
         self.text = text
+        self.characterCount = text.count
         self.copiedAt = copiedAt
         self.pinnedAt = pinnedAt
         self.kind = kind
@@ -188,6 +232,17 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         self.imageHash = imageHash
         self.imageWidth = imageWidth
         self.imageHeight = imageHeight
+    }
+
+    /// Older or externally restored history can contain the same ID more than once.
+    /// Keep every entry and give only the later copies a new identity.
+    static func restoringUniqueIDs(_ entries: [Self]) -> [Self] {
+        var seen: Set<UUID> = []
+        return entries.map { original in
+            var entry = original
+            while !seen.insert(entry.id).inserted { entry.id = UUID() }
+            return entry
+        }
     }
 
     var isPinned: Bool {
@@ -237,6 +292,20 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         kind == .text ? ColorValue(text: text) : nil
     }
 
+    /// The web address a text entry holds, if it holds nothing else, so a
+    /// card can show it as a link. Only http and https with a host qualify.
+    var linkURL: URL? {
+        guard kind == .text, text.utf8.count <= 16_384 else { return nil }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 2048,
+              trimmed.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty
+        else { return nil }
+        return url
+    }
+
     /// `preview` collapsed further to a menu bar sized excerpt, for the
     /// optional "show latest copy" status item. `preview` itself renders an
     /// image as bare dimensions (nothing else displays it raw — every other
@@ -267,8 +336,26 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         }
     }
 
-    /// What the search box can match. Image entries carry the localized label
-    /// plus dimensions so typing "image"/"imagem" finds them.
+    /// How much of an entry the search index folds. A saved document can run
+    /// to `ClipboardHistoryEditing.maxCharacters`, and folding all of it for
+    /// every rebuild of the history's search cache cost tens of megabytes and
+    /// hundreds of milliseconds for a handful of long entries. The index
+    /// covers the opening of each entry; the deferred pass in
+    /// `ClipboardHistoryService` covers the rest of the text.
+    static let indexCharacters = 4_096
+
+    /// `text` cut to `limit` grapheme clusters, without splitting a Character,
+    /// plus whether anything was cut.
+    static func indexedText(_ text: String, limit: Int = indexCharacters) -> (text: String, isTruncated: Bool) {
+        // Native strings count UTF-8 bytes without walking the text, and a
+        // grapheme cluster is never fewer than one byte, so a text within the
+        // byte limit is within the character limit too.
+        guard text.utf8.count > limit else { return (text, false) }
+        let end = text.index(text.startIndex, offsetBy: limit, limitedBy: text.endIndex) ?? text.endIndex
+        return end == text.endIndex ? (text, false) : (String(text[..<end]), true)
+    }
+
+    /// Includes the localized image label and dimensions for image entries.
     func searchableText(imageLabel: String) -> String {
         switch kind {
         case .text: return text
@@ -289,6 +376,7 @@ struct ClipboardHistoryEntry: Codable, Equatable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         text = try container.decode(String.self, forKey: .text)
+        characterCount = text.count
         copiedAt = try container.decodeIfPresent(Date.self, forKey: .copiedAt) ?? Date()
         pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         // Histories written before images and files existed decode as text.
@@ -554,41 +642,61 @@ enum ClipboardImageRecognition {
 }
 
 struct ClipboardHistorySearchFolded: Equatable {
-    let searchableText: String
+    /// Shares the source string with the entry so an unchanged entry can reuse its fold without copying a prefix.
+    let source: String
     let normalizedText: String
-    let words: Set<String>
+    /// The words of `normalizedText`, or nil when the index is only the
+    /// opening of a longer text. A truncated word set would rank a match that
+    /// happens to fall on a word boundary deep inside a document as a whole
+    /// word hit over the same match in a short entry.
+    let words: Set<String>?
+    /// Whether the index covers the whole entry.
+    let isComplete: Bool
 
-    init(searchableText: String) {
-        self.searchableText = searchableText
-        let folded = ClipboardHistorySearch.normalized(searchableText)
+    init(source: String, limit: Int = ClipboardHistoryEntry.indexCharacters) {
+        self.source = source
+        let indexed = ClipboardHistoryEntry.indexedText(source, limit: limit)
+        isComplete = !indexed.isTruncated
+        let folded = ClipboardHistorySearch.normalized(indexed.text)
         self.normalizedText = folded
-        self.words = ClipboardHistorySearch.words(in: folded)
+        self.words = isComplete ? ClipboardHistorySearch.words(in: folded) : nil
     }
 }
 
 struct ClipboardHistorySearchCandidate: Equatable {
     var index: Int
-    var text: String {
-        didSet {
-            normalizedText = ClipboardHistorySearch.normalized(text)
-            words = ClipboardHistorySearch.words(in: normalizedText)
-        }
-    }
     var isPinned: Bool
+    /// True when the entry runs past `ClipboardHistoryEntry.indexCharacters`,
+    /// so `normalizedText` covers only its opening and a match further in
+    /// needs the service's deferred full-text pass.
+    let isIndexTruncated: Bool
     private(set) var normalizedText: String
-    private(set) var words: Set<String>
+    private(set) var words: Set<String>?
 
+    init(index: Int,
+         isPinned: Bool,
+         normalizedText: String,
+         words: Set<String>?,
+         isIndexTruncated: Bool) {
+        self.index = index
+        self.isPinned = isPinned
+        self.normalizedText = normalizedText
+        self.words = words
+        self.isIndexTruncated = isIndexTruncated
+    }
+
+    /// A candidate folded from scratch in one call, for tests and one-off
+    /// comparisons against the cached index.
     init(index: Int,
          text: String,
          isPinned: Bool,
-         normalizedText: String? = nil,
-         words: Set<String>? = nil) {
-        self.index = index
-        self.text = text
-        self.isPinned = isPinned
-        let folded = normalizedText ?? ClipboardHistorySearch.normalized(text)
-        self.normalizedText = folded
-        self.words = words ?? ClipboardHistorySearch.words(in: folded)
+         limit: Int = ClipboardHistoryEntry.indexCharacters) {
+        let folded = ClipboardHistorySearchFolded(source: text, limit: limit)
+        self.init(index: index,
+                  isPinned: isPinned,
+                  normalizedText: folded.normalizedText,
+                  words: folded.words,
+                  isIndexTruncated: !folded.isComplete)
     }
 }
 
@@ -620,20 +728,20 @@ struct ClipboardHistorySearchCache {
         nextFolded.reserveCapacity(entries.count)
 
         let candidates = entries.enumerated().map { index, entry in
-            let searchable = entry.searchableText(imageLabel: imageLabel)
+            let source = entry.searchableText(imageLabel: imageLabel)
             let folded: ClipboardHistorySearchFolded
-            if let existing = foldedEntries[entry.id], existing.searchableText == searchable {
+            if let existing = foldedEntries[entry.id], existing.source == source {
                 folded = existing
             } else {
-                folded = ClipboardHistorySearchFolded(searchableText: searchable)
+                folded = ClipboardHistorySearchFolded(source: source)
                 foldCount += 1
             }
             nextFolded[entry.id] = folded
             return ClipboardHistorySearchCandidate(index: index,
-                                                   text: searchable,
                                                    isPinned: entry.isPinned,
                                                    normalizedText: folded.normalizedText,
-                                                   words: folded.words)
+                                                   words: folded.words,
+                                                   isIndexTruncated: !folded.isComplete)
         }
 
         foldedEntries = nextFolded
@@ -656,7 +764,7 @@ struct ClipboardHistorySearchCache {
         retained.reserveCapacity(foldedEntries.count)
         for entry in entries {
             if let existing = foldedEntries[entry.id],
-               existing.searchableText == entry.searchableText(imageLabel: label) {
+               existing.source == entry.searchableText(imageLabel: label) {
                 retained[entry.id] = existing
             }
         }
@@ -675,30 +783,33 @@ struct ClipboardHistorySearchCache {
     }
 }
 
+enum ClipboardHistorySearchSurface: Hashable { case quick, view(UUID), commandBar }
+typealias ClipboardHistorySearchResults = (query: String, stamp: Int, imageLabel: String, result: [ClipboardHistoryEntry])
+
 enum ClipboardHistorySearch {
     static func rankedIndexes(candidates: [ClipboardHistorySearchCandidate],
-                              matching query: String) -> [Int] {
+                              matching query: String,
+                              completeText: ((Int) -> String)? = nil,
+                              isCancelled: () -> Bool = { false }) -> [Int] {
         let normalizedQuery = normalized(query)
         let tokens = queryTokens(normalizedQuery)
         guard !tokens.isEmpty else { return candidates.map(\.index) }
 
-        return candidates
-            .compactMap { candidate -> (index: Int, score: Int, originalOrder: Int)? in
-                let text = candidate.normalizedText
-                guard tokens.allSatisfy({ text.contains($0) }) else { return nil }
-                return (candidate.index,
-                        score(for: text,
-                              words: candidate.words,
-                              normalizedQuery: normalizedQuery,
-                              tokens: tokens,
-                              isPinned: candidate.isPinned),
-                        candidate.index)
-            }
-            .sorted {
-                if $0.score != $1.score { return $0.score > $1.score }
-                return $0.originalOrder < $1.originalOrder
-            }
-            .map(\.index)
+        var matches: [(index: Int, score: Int)] = []
+        for candidate in candidates {
+            if isCancelled() { return [] }
+            // Hold at most one document's full fold and word set during the background pass.
+            let full = candidate.isIndexTruncated ? completeText.map { normalized($0(candidate.index)) } : nil
+            let text = full ?? candidate.normalizedText
+            guard tokens.allSatisfy({ text.contains($0) }) else { continue }
+            if isCancelled() { return [] }
+            let score = score(for: text, words: full.map { words(in: $0) } ?? candidate.words,
+                              normalizedQuery: normalizedQuery, tokens: tokens, isPinned: candidate.isPinned)
+            matches.append((candidate.index, score))
+        }
+        return matches.sorted {
+            $0.score == $1.score ? $0.index < $1.index : $0.score > $1.score
+        }.map(\.index)
     }
 
     static func matches(_ text: String, query: String) -> Bool {
@@ -743,16 +854,23 @@ enum ClipboardHistorySearch {
     }
 
     private static func score(for text: String,
-                              words: Set<String>,
+                              words: Set<String>?,
                               normalizedQuery: String,
                               tokens: [String],
                               isPinned: Bool) -> Int {
         var score = isPinned ? 30 : 0
-        if text == normalizedQuery { score += 1_200 }
+        if words != nil && text == normalizedQuery { score += 1_200 }
         if text.hasPrefix(normalizedQuery) { score += 900 }
         if text.contains(normalizedQuery) { score += 700 }
 
         for token in tokens {
+            // Only the opening of a long entry is indexed, so word boundaries
+            // seen there say nothing about the match itself: every token
+            // inside such an entry scores the same flat match.
+            guard let words else {
+                score += 40
+                continue
+            }
             if words.contains(token) {
                 score += 140
             } else if words.contains(where: { $0.hasPrefix(token) }) {
@@ -993,6 +1111,36 @@ enum ClipboardHistoryCapturePolicy {
 }
 
 enum ClipboardHistoryPasteboardText {
+    /// RTFD and HTML can describe a copied image too. Look for cells on a
+    /// single item before preferring its text over the bitmap. Refs #3818.
+    static func cellText(from pasteboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> String? {
+        let tabular = types.first { $0 == .tabularText || $0.rawValue == "public.tab-separated-values-text" }
+        let hasPreview = types.contains(.tiff) || types.contains(.png)
+        guard tabular != nil || (hasPreview && types.contains(.html) && types.contains(.string)),
+              let items = pasteboard.pasteboardItems, items.count == 1, let item = items.first
+        else { return nil }
+        if tabular == nil {
+            guard let html = item.string(forType: .html), containsHTMLCells(html) else { return nil }
+        }
+        func nonblankText(_ type: NSPasteboard.PasteboardType) -> String? {
+            guard let text = item.string(forType: type),
+                  text.rangeOfCharacter(from: .whitespacesAndNewlines.inverted) != nil else { return nil }
+            return text
+        }
+        return tabular.flatMap(nonblankText) ?? nonblankText(.string)
+    }
+
+    static func containsHTMLCells(_ html: String) -> Bool {
+        // Inspect the markup without rendering HTML or loading its resources.
+        // An image can itself be wrapped in a layout table.
+        let options: String.CompareOptions = [.regularExpression, .caseInsensitive]
+        guard let table = html.range(of: #"<table(?=[\s>])"#, options: options),
+              let row = html.range(of: #"<tr(?=[\s>])"#, options: options, range: table.upperBound..<html.endIndex),
+              html.range(of: #"<t[dh](?=[\s>])"#, options: options, range: row.upperBound..<html.endIndex) != nil
+        else { return false }
+        return html.range(of: #"<(?:img|picture|svg)(?=[\s/>])"#, options: options) == nil
+    }
+
     static func preferredText(webURLString: String?, plainText: String?) -> String? {
         let plain = trimmed(plainText)
         if let plain,
@@ -1175,5 +1323,65 @@ enum ClipboardHistoryImageSupport {
     static func isImageFilePath(_ path: String, fileManager: FileManager = .default) -> Bool {
         guard isImageFileName(path) else { return false }
         return fileManager.fileExists(atPath: path)
+    }
+}
+
+/// The color a card's header takes from the app a copy came from: the
+/// average of the icon's saturated, visible pixels, kept dark enough that
+/// white text stays readable on it. Pure math over RGBA bytes, so the view
+/// only has to draw the icon small.
+enum ClipboardCardTint {
+    struct RGB: Equatable {
+        let red: Double
+        let green: Double
+        let blue: Double
+    }
+
+    /// `pixels` holds premultiplied RGBA bytes. Nil when the icon has no
+    /// color to speak of (a monochrome glyph), so the caller falls back.
+    static func headerColor(rgba pixels: [UInt8]) -> RGB? {
+        var red = 0.0, green = 0.0, blue = 0.0, weight = 0.0
+        var index = 0
+        while index + 3 < pixels.count {
+            let alpha = Double(pixels[index + 3]) / 255
+            if alpha > 0.8 {
+                let r = Double(pixels[index]) / 255 / alpha
+                let g = Double(pixels[index + 1]) / 255 / alpha
+                let b = Double(pixels[index + 2]) / 255 / alpha
+                let maximum = max(r, g, b), minimum = min(r, g, b)
+                let saturation = maximum > 0 ? (maximum - minimum) / maximum : 0
+                // Near-white, near-black and gray pixels say nothing about
+                // the app's color; vivid ones say the most.
+                if saturation > 0.3, maximum > 0.25 {
+                    red += r * saturation
+                    green += g * saturation
+                    blue += b * saturation
+                    weight += saturation
+                }
+            }
+            index += 4
+        }
+        // A few stray colored pixels on a gray icon are not its color.
+        guard weight > Double(pixels.count / 4) * 0.04 else { return nil }
+        return readable(RGB(red: red / weight, green: green / weight, blue: blue / weight))
+    }
+
+    /// Keeps white header text legible: a light color is darkened until its
+    /// luminance sits below the threshold, its hue unchanged.
+    static func readable(_ color: RGB) -> RGB {
+        // For white text, a linear luminance at most this high gives 4.5:1 contrast.
+        let maximum = 1.05 / 4.5 - 0.05
+        func linear(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let red = linear(color.red), green = linear(color.green), blue = linear(color.blue)
+        let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        guard luminance > maximum else { return color }
+        let scale = maximum / luminance
+        func encoded(_ channel: Double) -> Double {
+            let value = channel * scale
+            return value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+        }
+        return RGB(red: encoded(red), green: encoded(green), blue: encoded(blue))
     }
 }
