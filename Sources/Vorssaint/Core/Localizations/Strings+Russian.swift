@@ -837,6 +837,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Температура батареи",
         monitorShowPeripheralBattery: "Батарея аксессуаров",
         peripheralBatteryNoDevices: "Устройства не найдены",
+        peripheralBatteryOrderCaption: "В строке меню показаны первые две батареи.",
+        peripheralBatteryOrderReset: "Порядок по умолчанию",
         monitorGraphsSection: "Графики",
 
         updateBannerTitle: "Доступно обновление",

@@ -548,6 +548,31 @@ enum MetricsFeatureTests {
         let cappedRows = PeripheralBatterySupport.menuBarRows(for: [keyboard, mouse, trackpad])
         suite.expect(cappedRows.map(\.label) == ["MOU", "TRK"] && cappedRows.map(\.value) == ["24%", "50%"],
                "peripheral battery menu caps the stack at two rows without an extra count")
+
+        let chosen = PeripheralBatterySupport.ordered([keyboard, mouse, trackpad],
+                                                      priority: ["keyboard"])
+        suite.expect(chosen.map(\.id) == ["keyboard", "mouse", "trackpad"],
+               "peripheral battery priority puts a ranked device first, then the default sort")
+        let reordered = PeripheralBatterySupport.ordered([keyboard, mouse, trackpad],
+                                                         priority: ["trackpad", "keyboard"])
+        suite.expect(reordered.map(\.id) == ["trackpad", "keyboard", "mouse"],
+               "peripheral battery priority keeps the stored order")
+        let withoutTrackpad = PeripheralBatterySupport.ordered([keyboard, mouse],
+                                                               priority: ["trackpad", "mouse"])
+        suite.expect(withoutTrackpad.map(\.id) == ["mouse", "keyboard"],
+               "peripheral battery priority keeps an absent device for when it returns")
+        let priorityRows = PeripheralBatterySupport.menuBarRows(for: [keyboard, mouse, trackpad],
+                                                                priority: ["trackpad", "keyboard"])
+        suite.expect(priorityRows.map(\.label) == ["TRK", "KBD"],
+               "peripheral battery menu follows the priority order and still caps at two rows")
+        let priorityDefaults = UserDefaults(suiteName: "peripheral-battery-priority-tests")!
+        priorityDefaults.removePersistentDomain(forName: "peripheral-battery-priority-tests")
+        PeripheralBatterySupport.setPriorityIDs(["mouse", "keyboard"], in: priorityDefaults)
+        suite.expect(PeripheralBatterySupport.priorityIDs(in: priorityDefaults) == ["mouse", "keyboard"],
+               "peripheral battery priority persists the stored order")
+        PeripheralBatterySupport.setPriorityIDs([], in: priorityDefaults)
+        suite.expect(PeripheralBatterySupport.priorityIDs(in: priorityDefaults).isEmpty,
+               "peripheral battery priority reset stores an empty order")
         suite.expect(PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: 300,
             lastStartedAt: -.greatestFiniteMagnitude,

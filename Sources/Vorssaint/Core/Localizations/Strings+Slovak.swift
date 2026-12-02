@@ -836,6 +836,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Teplota batérie",
         monitorShowPeripheralBattery: "Batéria príslušenstva",
         peripheralBatteryNoDevices: "Nenašli sa žiadne zariadenia",
+        peripheralBatteryOrderCaption: "V paneli s ponukami sa zobrazia prvé dve batérie.",
+        peripheralBatteryOrderReset: "Predvolené poradie",
         monitorGraphsSection: "Grafy",
 
         updateBannerTitle: "Dostupná aktualizácia",
