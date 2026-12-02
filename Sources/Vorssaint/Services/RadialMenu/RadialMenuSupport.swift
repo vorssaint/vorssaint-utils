@@ -855,13 +855,33 @@ enum RadialMenuSupport {
     /// every wheel. The legacy fallback is the same one it migrates from, so
     /// the two answers cannot drift apart for a user who has not saved a
     /// profile yet.
+    /// The answer memoized against its exact inputs. Event taps ask this on
+    /// every side-button event of a drag, and the decode is a pure function of
+    /// the stored bytes plus the legacy fallback string, so a hit is bit-identical
+    /// to decoding again — there is no staleness to manage.
+    private static var claimedCache: (data: Data?, legacy: String?, result: [Int64])?
+    private static let claimedCacheLock = NSLock()
+
     static func claimedMouseButtons(_ data: Data?, defaults: UserDefaults = .standard) -> [Int64] {
-        if let data, let decoded = try? JSONDecoder().decode([RadialMenuProfileTriggers].self, from: data) {
-            return decoded.compactMap { RadialMenuMouseTrigger.sanitized($0.mouseButton).buttonNumber }
+        let legacyString = defaults.string(forKey: DefaultsKey.radialMenuMouseButton)
+        claimedCacheLock.lock()
+        if let cache = claimedCache, cache.data == data, cache.legacy == legacyString {
+            let result = cache.result
+            claimedCacheLock.unlock()
+            return result
         }
-        let legacy = RadialMenuMouseTrigger.sanitized(
-            defaults.string(forKey: DefaultsKey.radialMenuMouseButton))
-        return legacy.buttonNumber.map { [$0] } ?? []
+        claimedCacheLock.unlock()
+        let result: [Int64]
+        if let data, let decoded = try? JSONDecoder().decode([RadialMenuProfileTriggers].self, from: data) {
+            result = decoded.compactMap { RadialMenuMouseTrigger.sanitized($0.mouseButton).buttonNumber }
+        } else {
+            let legacy = RadialMenuMouseTrigger.sanitized(legacyString)
+            result = legacy.buttonNumber.map { [$0] } ?? []
+        }
+        claimedCacheLock.lock()
+        claimedCache = (data, legacyString, result)
+        claimedCacheLock.unlock()
+        return result
     }
 
     /// Whether any wheel opens from a mouse button or the trackpad tap, the
