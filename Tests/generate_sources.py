@@ -2282,8 +2282,10 @@ def main():
           + declaration(media_workspace, "    private func acceptDrop(").replace("private func", "func", 1)
           + "var body: some View { inputDropTarget }\n"
           + declaration(media_workspace, "    @ViewBuilder private var inputDropTarget:")
-          + "}\nstruct ToolPicker {\nlet fixture: Selection\nlet onToolChange: (() -> Void)?\n"
+          + "}\nstruct ToolPicker: View {\nvar pickerIsOpen = false\nlet fixture: Selection\nlet onToolChange: (() -> Void)?\n"
           + "var selectedTool: MediaTool { get { fixture.tool } nonmutating set { fixture.tool = newValue } }\n"
+          + "func title(for tool: MediaTool) -> String { tool.rawValue }\nvar body: some View { toolPicker }\n"
+          + declaration(media_workspace, "    private var toolPicker:")
           + declaration(media_workspace, "    private var selectedToolBinding:").replace("private var", "var", 1)
           + "}\nfinal class FileView: HeightState {\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
