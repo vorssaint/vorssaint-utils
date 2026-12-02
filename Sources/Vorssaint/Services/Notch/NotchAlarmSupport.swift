@@ -98,6 +98,7 @@ struct NotchAlarmItem: Codable, Equatable, Identifiable {
     var label: String
     var enabled: Bool
     var nextFireDate: Date?
+    var timeZoneIdentifier: String?
     var sound: NotchAlarmSound
     var ringDuration: TimeInterval
     var snoozeEnabled: Bool
@@ -108,6 +109,7 @@ struct NotchAlarmItem: Codable, Equatable, Identifiable {
          label: String = "",
          enabled: Bool = true,
          nextFireDate: Date? = nil,
+         timeZoneIdentifier: String? = nil,
          sound: NotchAlarmSound = .default,
          ringDuration: TimeInterval = NotchAlarmSupport.defaultRingDuration,
          snoozeEnabled: Bool = true) {
@@ -117,6 +119,7 @@ struct NotchAlarmItem: Codable, Equatable, Identifiable {
         self.label = label.trimmingCharacters(in: .whitespacesAndNewlines)
         self.enabled = enabled
         self.nextFireDate = enabled ? nextFireDate : nil
+        self.timeZoneIdentifier = enabled && nextFireDate != nil ? timeZoneIdentifier : nil
         self.sound = sound
         self.ringDuration = NotchAlarmSupport.sanitizedRingDuration(ringDuration)
         self.snoozeEnabled = snoozeEnabled
@@ -130,12 +133,14 @@ struct NotchAlarmItem: Codable, Equatable, Identifiable {
         let label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
         let enabled = try container.decode(Bool.self, forKey: .enabled)
         let nextFireDate = try container.decodeIfPresent(Date.self, forKey: .nextFireDate)
+        let timeZoneIdentifier = try container.decodeIfPresent(String.self, forKey: .timeZoneIdentifier)
         let sound = try container.decodeIfPresent(NotchAlarmSound.self, forKey: .sound) ?? .default
         let ringDuration = try container.decodeIfPresent(TimeInterval.self, forKey: .ringDuration)
             ?? NotchAlarmSupport.defaultRingDuration
         let snoozeEnabled = try container.decodeIfPresent(Bool.self, forKey: .snoozeEnabled) ?? true
         self.init(id: id, hour: hour, minute: minute, label: label, enabled: enabled,
-                  nextFireDate: nextFireDate, sound: sound, ringDuration: ringDuration, snoozeEnabled: snoozeEnabled)
+                  nextFireDate: nextFireDate, timeZoneIdentifier: timeZoneIdentifier,
+                  sound: sound, ringDuration: ringDuration, snoozeEnabled: snoozeEnabled)
     }
 
     var timeText: String {
@@ -279,38 +284,73 @@ enum NotchAlarmSupport {
     ///   turned off (`enabled = false`, `nextFireDate = nil`).
     /// - Enabled alarms due within `(now - tolerance)...now` fire and are marked
     ///   off on the stored list (ring/snooze lifecycle owns them from there).
+    /// - Enabled future alarms scheduled in a different time zone are
+    ///   rescheduled for `(hour, minute)` in `calendar.timeZone`.
     static func reconcileAlarms(
         _ alarms: [NotchAlarmItem],
         at now: Date,
         tolerance: TimeInterval = wakeTolerance,
         calendar: Calendar = .current
     ) -> (updated: [NotchAlarmItem], dueAlarms: [NotchAlarmItem], turnedOffIDs: [UUID]) {
+        evaluateAlarms(alarms, at: now, tolerance: tolerance, calendar: calendar, forceRescheduleFuture: false)
+    }
+
+    /// Reschedules all enabled future wall-clock alarms into `calendar.timeZone`
+    /// after a system time zone change while still turning off past-due alarms.
+    static func rescheduleForTimeZoneChange(
+        _ alarms: [NotchAlarmItem],
+        at now: Date,
+        tolerance: TimeInterval = wakeTolerance,
+        calendar: Calendar = .current
+    ) -> (updated: [NotchAlarmItem], dueAlarms: [NotchAlarmItem], turnedOffIDs: [UUID]) {
+        evaluateAlarms(alarms, at: now, tolerance: tolerance, calendar: calendar, forceRescheduleFuture: true)
+    }
+
+    private static func evaluateAlarms(
+        _ alarms: [NotchAlarmItem],
+        at now: Date,
+        tolerance: TimeInterval,
+        calendar: Calendar,
+        forceRescheduleFuture: Bool
+    ) -> (updated: [NotchAlarmItem], dueAlarms: [NotchAlarmItem], turnedOffIDs: [UUID]) {
         var updated: [NotchAlarmItem] = []
         var dueAlarms: [NotchAlarmItem] = []
         var turnedOffIDs: [UUID] = []
+        let currentZoneID = calendar.timeZone.identifier
 
         for var alarm in alarms {
             guard alarm.enabled else {
                 alarm.nextFireDate = nil
+                alarm.timeZoneIdentifier = nil
                 updated.append(alarm)
                 continue
             }
             guard let target = alarm.nextFireDate else {
                 alarm.nextFireDate = nextOccurrence(hour: alarm.hour, minute: alarm.minute, after: now, calendar: calendar)
+                alarm.timeZoneIdentifier = currentZoneID
                 updated.append(alarm)
                 continue
             }
             if target <= now - tolerance {
                 alarm.enabled = false
                 alarm.nextFireDate = nil
+                alarm.timeZoneIdentifier = nil
                 turnedOffIDs.append(alarm.id)
                 updated.append(alarm)
             } else if target <= now {
                 dueAlarms.append(alarm)
                 alarm.enabled = false
                 alarm.nextFireDate = nil
+                alarm.timeZoneIdentifier = nil
                 updated.append(alarm)
             } else {
+                if forceRescheduleFuture
+                    || (alarm.timeZoneIdentifier != nil && alarm.timeZoneIdentifier != currentZoneID) {
+                    alarm.nextFireDate = nextOccurrence(hour: alarm.hour, minute: alarm.minute, after: now, calendar: calendar)
+                    alarm.timeZoneIdentifier = currentZoneID
+                } else if alarm.timeZoneIdentifier == nil {
+                    alarm.timeZoneIdentifier = currentZoneID
+                }
                 updated.append(alarm)
             }
         }

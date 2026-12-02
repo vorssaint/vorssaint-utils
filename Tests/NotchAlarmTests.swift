@@ -5,10 +5,41 @@ import CoreGraphics
 import Foundation
 
 enum NotchAlarmTests {
+    final class AlertDouble {
+        var startedCount = 0
+        var stoppedCount = 0
+        func startRinging(sound: NotchAlarmSound, volume: Double) { startedCount += 1 }
+        func stopRinging() { stoppedCount += 1 }
+    }
+
+    final class ServiceHost: NSObject {
+        var alarms: [NotchAlarmItem] = []
+        var state: NotchAlarmState = .idle
+        let alert = AlertDouble()
+        var fireTimer: Timer?
+        var stateTimer: Timer?
+        var sleeping = false
+        var featureEnabled = true
+        var persistedAlarms: [NotchAlarmItem] = []
+        var surfacedRingingCount = 0
+
+        func persist() { persistedAlarms = alarms }
+        func surfaceAlarmRinging() { surfacedRingingCount += 1 }
+        @objc func handleFireTimer() {}
+        @objc func handleStateTimer() {}
+
+        deinit {
+            fireTimer?.invalidate()
+            stateTimer?.invalidate()
+        }
+    }
+
     static func run(_ suite: TestSuite) {
         suite.run("NotchAlarmTests") {
             schedulingContracts(suite)
             reconcilePastAlarmContracts(suite)
+            timeZoneChangeContracts(suite)
+            serviceTimeZoneReschedulingContracts(suite)
             ringAndSnoozeCycleContracts(suite)
             perAlarmDurationAndNoSnoozeContracts(suite)
             soundAndBackupContracts(suite)
@@ -60,6 +91,81 @@ enum NotchAlarmTests {
                      "missed past alarms are disabled and cleared")
         suite.expect(updatedFuture.enabled && updatedFuture.nextFireDate == futureAlarm.nextFireDate,
                      "future alarms remain enabled")
+    }
+
+    private static func timeZoneChangeContracts(_ suite: TestSuite) {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")! // UTC-5 in December
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")! // UTC+9
+
+        // 1. Moving west (UTC -> America/New_York): 18:00 local moves 5 hours later in absolute UTC time.
+        let now1 = utc.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15, minute: 0, second: 0))!
+        let oldFireUTC = NotchAlarmSupport.nextOccurrence(hour: 18, minute: 0, after: now1, calendar: utc)
+        let alarmWest = NotchAlarmItem(hour: 18, minute: 0, label: "Dinner", enabled: true,
+                                       nextFireDate: oldFireUTC, timeZoneIdentifier: utc.timeZone.identifier)
+
+        let movedWest = NotchAlarmSupport.rescheduleForTimeZoneChange([alarmWest], at: now1, calendar: ny)
+        let newFireNY = movedWest.updated.first?.nextFireDate
+        let expectedNY = ny.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 18, minute: 0, second: 0))!
+        suite.expect(movedWest.dueAlarms.isEmpty && movedWest.turnedOffIDs.isEmpty
+                     && newFireNY == expectedNY && newFireNY != oldFireUTC
+                     && movedWest.updated.first?.timeZoneIdentifier == ny.timeZone.identifier,
+                     "moving west reschedules a future alarm to 18:00 in the new time zone instead of keeping the old UTC date")
+
+        // 2. Moving east (America/New_York -> UTC) when 18:00 UTC has not happened yet (now = 15:00 UTC / 10:00 EST):
+        // old fire was 23:00 UTC (18:00 EST); new fire moves 5 hours earlier to 18:00 UTC.
+        let alarmEast = NotchAlarmItem(hour: 18, minute: 0, label: "Evening", enabled: true,
+                                       nextFireDate: expectedNY, timeZoneIdentifier: ny.timeZone.identifier)
+        let movedEast = NotchAlarmSupport.rescheduleForTimeZoneChange([alarmEast], at: now1, calendar: utc)
+        suite.expect(movedEast.updated.first?.nextFireDate == oldFireUTC
+                     && movedEast.updated.first?.nextFireDate != expectedNY,
+                     "moving east reschedules a future alarm earlier to match the local wall clock in the new zone")
+
+        // 3. Moving east across the target hour (now = 11:00 UTC = 20:00 Tokyo; alarm was 18:00 UTC):
+        // 18:00 Tokyo today already passed, so it moves to tomorrow 18:00 Tokyo rather than firing at 03:00 Tokyo.
+        let now2 = utc.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 11, minute: 0, second: 0))!
+        let fireTodayUTC = NotchAlarmSupport.nextOccurrence(hour: 18, minute: 0, after: now2, calendar: utc)
+        let crossedAlarm = NotchAlarmItem(hour: 18, minute: 0, label: "Cross", enabled: true,
+                                          nextFireDate: fireTodayUTC, timeZoneIdentifier: nil)
+        let movedTokyo = NotchAlarmSupport.rescheduleForTimeZoneChange([crossedAlarm], at: now2, calendar: tokyo)
+        let expectedTokyo = tokyo.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 18, minute: 0, second: 0))!
+        suite.expect(movedTokyo.updated.first?.nextFireDate == expectedTokyo
+                     && movedTokyo.updated.first?.nextFireDate != fireTodayUTC,
+                     "rescheduling across an already-passed wall-clock hour picks the next occurrence in the new zone")
+
+        // 4. Saved timeZoneIdentifier mismatch triggers rescheduling inside reconcileAlarms too (e.g., on relaunch).
+        let relaunchReconcile = NotchAlarmSupport.reconcileAlarms([alarmWest], at: now1, calendar: ny)
+        suite.expect(relaunchReconcile.updated.first?.nextFireDate == expectedNY
+                     && relaunchReconcile.updated.first?.timeZoneIdentifier == ny.timeZone.identifier,
+                     "reconcileAlarms also reschedules future alarms whose saved time zone differs from the current calendar")
+    }
+
+    private static func serviceTimeZoneReschedulingContracts(_ suite: TestSuite) {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")!
+
+        let now = utc.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 15, minute: 0, second: 0))!
+        let host = ServiceHost()
+        host.addAlarm(hour: 18, minute: 0, label: "Flight", sound: .default, at: now, calendar: utc)
+
+        let expectedUTC = utc.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 18, minute: 0, second: 0))!
+        let expectedNY = ny.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 18, minute: 0, second: 0))!
+        suite.expect(host.alarms.first?.nextFireDate == expectedUTC
+                     && host.fireTimer?.fireDate == expectedUTC,
+                     "service schedules the initial wall-clock alarm and timer in the starting time zone")
+
+        host.handleTimeZoneChange(at: now, calendar: ny)
+        suite.expect(host.alarms.first?.nextFireDate == expectedNY
+                     && host.alarms.first?.nextFireDate != expectedUTC
+                     && host.alarms.first?.timeZoneIdentifier == ny.timeZone.identifier
+                     && host.persistedAlarms.first?.nextFireDate == expectedNY
+                     && host.fireTimer?.fireDate == expectedNY,
+                     "service reschedules future alarms, persists the new fire date, and resets the live timer on time zone change")
     }
 
     private static func ringAndSnoozeCycleContracts(_ suite: TestSuite) {

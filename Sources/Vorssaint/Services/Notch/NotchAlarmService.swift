@@ -47,25 +47,30 @@ final class NotchAlarmService: ObservableObject {
 
     func addAlarm(hour: Int, minute: Int, label: String, sound: NotchAlarmSound,
                   ringDuration: TimeInterval = NotchAlarmSupport.defaultRingDuration,
-                  snoozeEnabled: Bool = true, enabled: Bool = true, at now: Date = Date()) {
+                  snoozeEnabled: Bool = true, enabled: Bool = true,
+                  at now: Date = Date(), calendar: Calendar = .current) {
         guard NotchTimerSupport.isEnabled() else { return }
-        let target = enabled ? NotchAlarmSupport.nextOccurrence(hour: hour, minute: minute, after: now) : nil
+        let target = enabled ? NotchAlarmSupport.nextOccurrence(hour: hour, minute: minute, after: now, calendar: calendar) : nil
+        let zoneID = enabled ? calendar.timeZone.identifier : nil
         let item = NotchAlarmItem(hour: hour, minute: minute, label: label, enabled: enabled,
-                                  nextFireDate: target, sound: sound,
+                                  nextFireDate: target, timeZoneIdentifier: zoneID, sound: sound,
                                   ringDuration: ringDuration, snoozeEnabled: snoozeEnabled)
         alarms = NotchAlarmSupport.sortedAlarms(alarms + [item])
         persist()
         scheduleNextAlarmTimer()
     }
 
-    func updateAlarm(_ updated: NotchAlarmItem, at now: Date = Date()) {
+    func updateAlarm(_ updated: NotchAlarmItem, at now: Date = Date(), calendar: Calendar = .current) {
         guard let index = alarms.firstIndex(where: { $0.id == updated.id }) else { return }
         var item = updated
         item.ringDuration = NotchAlarmSupport.sanitizedRingDuration(item.ringDuration)
         if item.enabled {
-            item.nextFireDate = NotchAlarmSupport.nextOccurrence(hour: item.hour, minute: item.minute, after: now)
+            item.nextFireDate = NotchAlarmSupport.nextOccurrence(hour: item.hour, minute: item.minute,
+                                                                 after: now, calendar: calendar)
+            item.timeZoneIdentifier = calendar.timeZone.identifier
         } else {
             item.nextFireDate = nil
+            item.timeZoneIdentifier = nil
             if state.alarmID == item.id { dismiss() }
         }
         alarms[index] = item
@@ -74,13 +79,14 @@ final class NotchAlarmService: ObservableObject {
         scheduleNextAlarmTimer()
     }
 
-    func setEnabled(_ id: UUID, enabled: Bool, at now: Date = Date()) {
+    func setEnabled(_ id: UUID, enabled: Bool, at now: Date = Date(), calendar: Calendar = .current) {
         guard let index = alarms.firstIndex(where: { $0.id == id }) else { return }
         var item = alarms[index]
         item.enabled = enabled
         item.nextFireDate = enabled
-            ? NotchAlarmSupport.nextOccurrence(hour: item.hour, minute: item.minute, after: now)
+            ? NotchAlarmSupport.nextOccurrence(hour: item.hour, minute: item.minute, after: now, calendar: calendar)
             : nil
+        item.timeZoneIdentifier = enabled ? calendar.timeZone.identifier : nil
         if !enabled, state.alarmID == id {
             dismiss()
         }
@@ -165,7 +171,13 @@ final class NotchAlarmService: ObservableObject {
 
     // MARK: - Scheduling & Wall-Clock Reconciliation
 
-    private func reconcileNow(at now: Date = Date()) {
+    func handleTimeZoneChange(at now: Date = Date(), calendar: Calendar = .current) {
+        reconcileNow(at: now, calendar: calendar, forceRescheduleFuture: true)
+    }
+
+    private func reconcileNow(at now: Date = Date(),
+                              calendar: Calendar = .current,
+                              forceRescheduleFuture: Bool = false) {
         guard !sleeping, NotchTimerSupport.isEnabled() else { return }
         // First reconcile any active ringing/snoozed alarm against Mac's current time.
         let stateAction = NotchAlarmSupport.reconcileState(state, at: now)
@@ -191,8 +203,10 @@ final class NotchAlarmService: ObservableObject {
             dismiss()
         }
 
-        // Next reconcile scheduled alarms against Mac's current time.
-        let result = NotchAlarmSupport.reconcileAlarms(alarms, at: now)
+        // Next reconcile scheduled alarms against Mac's current time and zone.
+        let result = forceRescheduleFuture
+            ? NotchAlarmSupport.rescheduleForTimeZoneChange(alarms, at: now, calendar: calendar)
+            : NotchAlarmSupport.reconcileAlarms(alarms, at: now, calendar: calendar)
         if result.updated != alarms {
             alarms = result.updated
             persist()
@@ -201,7 +215,7 @@ final class NotchAlarmService: ObservableObject {
             let locale = Locale(identifier: L10n.shared.language.rawValue)
             startRinging(alarmID: firstDue.id,
                          label: firstDue.label,
-                         timeText: firstDue.formattedTime(locale: locale),
+                         timeText: firstDue.formattedTime(locale: locale, calendar: calendar),
                          snoozeCount: 0,
                          sound: firstDue.sound,
                          ringDuration: firstDue.ringDuration,
@@ -271,7 +285,10 @@ final class NotchAlarmService: ObservableObject {
             self?.setSleeping(false)
         })
         let center = NotificationCenter.default
-        for name: Notification.Name in [.NSSystemClockDidChange, .NSSystemTimeZoneDidChange, .NSCalendarDayChanged] {
+        observers.append(center.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
+            self?.handleTimeZoneChange()
+        })
+        for name: Notification.Name in [.NSSystemClockDidChange, .NSCalendarDayChanged] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.reconcileNow()
             })
