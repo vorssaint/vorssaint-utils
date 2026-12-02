@@ -31,7 +31,13 @@ enum MediaWorkspaceLayoutTests {
         func updateNSView(_ view: NSView, context: Context) { fixture.pickerView = view }
     }
 
+    final class FilePicker {
+        var cancelled = false
+        func cancel(_ sender: Any?) { cancelled = true }
+    }
+
     final class DropFixture {
+        weak var inputPanel: FilePicker?
         var tool = MediaTool.videoCompressor
         var running = false
         var pendingDrop: UUID?
@@ -314,7 +320,16 @@ enum MediaWorkspaceLayoutTests {
             let note = directory.appendingPathComponent("notes.txt")
             for url in [image, video, note] { try Data([0]).write(to: url) }
             let selection = DropFixture()
+            let picker = FilePicker()
+            selection.inputPanel = picker
             let receiver = Input(acceptsDirectDrops: true, fixture: selection)
+            suite.expect(receiver.acceptDrop([provider(note)]) && settle { selection.rejections == 1 }
+                            && selection.inputs.isEmpty && !picker.cancelled,
+                         "an unsupported Finder drop leaves Choose File open")
+            selection.rejections = 0
+            suite.expect(receiver.acceptDrop([provider(video)]) && settle { selection.inputs == [video] }
+                            && picker.cancelled && selection.inputPanel == nil,
+                         "a validated Finder drop fills the input and dismisses its chooser")
             let notch = Routing.Notch()
             notch.directMediaDropWorkspace = selection
             for shelfEnabled in [false, true] {

@@ -122,7 +122,10 @@ final class NotchService: ObservableObject {
 
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
-    @Published private(set) var expanded = false
+    lazy var mediaFilePicker = MenuPanelFilePicker { [weak self] in self?.presentationWindow }
+    @Published private(set) var expanded = false {
+        didSet { if oldValue && !expanded { mediaFilePicker.cancel() } }
+    }
     @Published private(set) var showsKeyboardFocus = false
     /// True when macOS refused the island's own shortcut, so Settings can say so.
     @Published private(set) var shortcutRegistrationFailed = false

@@ -12,6 +12,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     var configuredFeatureKeys: Set<String> = []
     private var statusController: StatusItemController!
     private let popover = NSPopover()
+    private lazy var popoverFilePicker = MenuPanelFilePicker { [weak self] in
+        guard let self, self.popoverIsOpen else { return nil }
+        return self.popover.contentViewController?.view.window
+    }
     private var popoverDismissMonitor: Any?
     private var popoverLocalDismissMonitor: Any?
     private var popoverKeyboardMonitor: Any?
@@ -523,7 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // the popover draw its native material and corners there.
         popover.hasFullSizeContent = PanelSurface.popoverHostsFullSizeContent
         popover.delegate = self
-        let host = NSHostingController(rootView: MenuPanelView())
+        let host = NSHostingController(rootView: MenuPanelView(filePicker: popoverFilePicker))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         AppAppearanceController.shared.follow(panel: popover)
@@ -1471,6 +1475,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard !popoverIsClosing else { return }
 
         popoverIsClosing = true
+        popoverFilePicker.cancel()
         if animated, let window = popover.contentViewController?.view.window {
             fadeOutPopover(window)
         } else {
@@ -1552,6 +1557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverWillClose(_ notification: Notification) {
+        popoverFilePicker.cancel()
         popoverIsClosing = true
     }
 

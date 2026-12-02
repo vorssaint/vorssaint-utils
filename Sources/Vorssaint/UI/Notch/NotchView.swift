@@ -554,7 +554,7 @@ struct NotchView: View {
 
     @ViewBuilder private var content: some View {
         if service.showingAppPanel {
-            MenuPanelView(notchSize: pageSize)
+            MenuPanelView(notchSize: pageSize, filePicker: service.mediaFilePicker)
         } else if let metric = service.selectedMetric {
             if metric == .fan {
                 NotchFanControlView()
