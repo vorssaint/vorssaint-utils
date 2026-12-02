@@ -156,7 +156,7 @@ extension RadialMenuFeatureStrings {
         browseIconButton: "Browse…",
         removeIconButton: "Remove image",
         customIconLabel: "Custom image",
-        importIconError: "Couldn't open this image. Try another file.",
+        importIconError: "Couldn’t open this image. Try another file.",
         actionLabel: "Action",
         kindApp: "Open an app",
         kindFile: "Open a file or folder",
