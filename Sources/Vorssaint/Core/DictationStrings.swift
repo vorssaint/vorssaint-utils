@@ -15,6 +15,9 @@ struct DictationFeatureStrings {
     let activationHoldDetail: String
     let activationToggle: String
     let activationToggleDetail: String
+    let transcriptSection: String
+    let automaticPunctuation: String
+    let automaticPunctuationCaption: String
     let modelSection: String
     let modelCaption: String
     let modelEnglishSection: String
@@ -123,6 +126,9 @@ extension DictationFeatureStrings {
         activationHoldDetail: "Hold the shortcut while you speak. Release to insert the transcript.",
         activationToggle: "Press again to stop",
         activationToggleDetail: "Press once to start listening. Press again to stop and insert. Escape cancels.",
+        transcriptSection: "Transcript",
+        automaticPunctuation: "Automatic punctuation",
+        automaticPunctuationCaption: "Keep periods, commas and question marks in the pasted text. Turn off for plain words only.",
         modelSection: "Speech models",
         modelCaption: "Download the models you want, then choose which one dictation uses. WhisperKit runs on Apple Silicon only.",
         modelEnglishSection: "English-only (recommended for English)",

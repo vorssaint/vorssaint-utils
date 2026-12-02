@@ -11,6 +11,7 @@ struct DictationSettings: View {
         DictationSupport.ModelChoice.baseEn.rawValue
     @AppStorage(DefaultsKey.dictationActivationMode) private var activationModeRaw =
         DictationSupport.ActivationMode.hold.rawValue
+    @AppStorage(DefaultsKey.dictationAutomaticPunctuation) private var automaticPunctuation = true
 
     private var strings: DictationFeatureStrings { FeatureStrings.dictation(l10n.language) }
 
@@ -65,6 +66,16 @@ struct DictationSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
                 Text(strings.activationSection)
+            }
+
+            Section {
+                Toggle(strings.automaticPunctuation, isOn: $automaticPunctuation)
+                Text(strings.automaticPunctuationCaption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text(strings.transcriptSection)
             }
 
             Section {
