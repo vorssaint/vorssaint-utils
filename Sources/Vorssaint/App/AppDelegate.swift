@@ -1557,7 +1557,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
            statusController?.containsStatusItem(at: NSEvent.mouseLocation) == true {
             return false
         }
-        return !PanelInteractionState.shared.preventsPopoverDismissal
+        return !keepsPopoverOpen
     }
 
     func popoverWillClose(_ notification: Notification) {
