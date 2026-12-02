@@ -133,6 +133,7 @@ final class NotchService: ObservableObject {
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
     @Published private(set) var selectedMetric: MetricDetailKind?
+    private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
@@ -1445,7 +1446,8 @@ final class NotchService: ObservableObject {
     }
 
     func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool = true,
-              appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false) {
+              appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false,
+              menuBarReading: MenuBarMetric? = nil) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
         // an island opened now would wait behind them and open by itself once
@@ -1495,6 +1497,7 @@ final class NotchService: ObservableObject {
             if selected != destination { selected = destination }
             if pinned { self.pinned = true }
             selectedMetric = metric
+            self.menuBarReading = menuBarReading
             peeking = false
             openedByHover = !takeFocus
             expanded = true
@@ -1985,12 +1988,13 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func showMetric(_ metric: MetricDetailKind, toggle: Bool = false) {
+    func showMetric(_ metric: MetricDetailKind, fromMenuBar reading: MenuBarMetric? = nil) {
         guard metricIsAvailable(metric) else { return }
-        if toggle, expanded, selectedMetric == metric, !showingSections, !showingCommandBar { collapse(); return }
-        open(.system, metric: metric)
+        if let reading, expanded, selectedMetric == metric, menuBarReading == reading,
+           !showingSections, !showingCommandBar { collapse(); return }
+        open(.system, metric: metric, menuBarReading: reading)
         // A metric opened from its menu bar item closes on Escape, like the popover.
-        if toggle { detailHasPage = false }
+        if reading != nil { detailHasPage = false }
     }
 
     /// Fan Control is a single card, so its detail fits the card instead of

@@ -3336,7 +3336,7 @@ enum CommandBarInputSourceContract {
 /// run-loop modes, with inert replies and input sources. No app quits or layout changes.
 enum CommandBarTerminationContract {
     final class Application {
-        enum TerminateReply { case terminateNow, terminateLater }
+        enum TerminateReply { case terminateNow, terminateLater, terminateCancel }
         var replies: [Bool] = []
         var sourceAtReply: [String] = []
         func reply(toApplicationShouldTerminate accepted: Bool) {
@@ -3347,13 +3347,63 @@ enum CommandBarTerminationContract {
     enum Bar {
         static var shared = CommandBarInputSourceContract.Service()
     }
+    enum Finder {
+        static var io = FinderNewFileIO()
+        static var closing = false
+        static func beginTermination() -> Bool {
+            closing = true
+            return !io.isIdle
+        }
+        static func finishPendingIOBeforeTermination(_ completion: @escaping () -> Void) {
+            io.whenIdle(completion)
+        }
+        static func cancelTermination() { closing = false }
+    }
+    final class Runtime {
+        static var shared = Runtime()
+        var relaunchAllowed = true
+        var preparationCount = 0
+        var idleAtPreparation = false
+        func prepareRelaunchIfRequested() -> Bool {
+            preparationCount += 1
+            idleAtPreparation = Finder.io.isIdle
+            return relaunchAllowed
+        }
+    }
     class Fixture {
         typealias NSApplication = Application
         typealias CommandBarService = Bar
-        var inputSourceRestorationPending = false
+        typealias FinderNewFileService = Finder
+        typealias FeatureRuntime = Runtime
+        var terminationPreparationPending = false
+    }
+    // The actual FeatureRuntime relaunch methods are extracted alongside
+    // the delegate. Replace only the process launch and termination edges.
+    class RelaunchFixture {
+        struct SpawnFailure: Error {}
+        final class App {
+            var quitRequests = 0
+            func terminate(_ sender: Any?) { quitRequests += 1 }
+        }
+        enum DetachedProcess {
+            static var attempts = 0
+            static var allowed = true
+            static var arguments: [String] = []
+            static func spawn(_ path: String, _ args: [String]) throws -> Int {
+                attempts += 1
+                arguments = [path] + args
+                guard allowed else { throw SpawnFailure() }
+                return 1
+            }
+        }
+        let NSApp = App()
+        var relaunchRequested = false
     }
     static func run(_ suite: TestSuite) {
         func reset(borrowed: Bool) -> (Host, Application) {
+            Finder.io = FinderNewFileIO()
+            Finder.closing = false
+            Runtime.shared = Runtime()
             Bar.shared = CommandBarInputSourceContract.Service()
             Bar.shared.suspendedInputSourceID = borrowed ? "original" : nil
             CommandBarInputSourceContract.Sources.current = borrowed ? "ascii" : "original"
@@ -3387,7 +3437,7 @@ enum CommandBarTerminationContract {
         suite.expect(app.replies == [true] && app.sourceAtReply == ["original"]
                      && CommandBarInputSourceContract.Sources.selected == ["original"],
                      "the next run-loop turn restores once before sending the single quit reply")
-        suite.expect(!host.inputSourceRestorationPending && !Bar.shared.hasBorrowedInputSource,
+        suite.expect(!host.terminationPreparationPending && !Bar.shared.hasBorrowedInputSource,
                      "completed termination preparation releases its pending state")
         let (restoredHost, restoredApp) = reset(borrowed: true)
         _ = restoredHost.applicationShouldTerminate(restoredApp)
@@ -3403,7 +3453,7 @@ enum CommandBarTerminationContract {
         _ = refusedHost.applicationShouldTerminate(refusedApp)
         awaitReply(refusedApp)
         suite.expect(refusedApp.replies == [true] && Bar.shared.hasBorrowedInputSource
-                     && !refusedHost.inputSourceRestorationPending,
+                     && !refusedHost.terminationPreparationPending,
                      "an unavailable original layout cannot strand termination waiting for a reply")
 
         // AppKit's terminate-later loop can be nested inside a main-queue
@@ -3419,7 +3469,7 @@ enum CommandBarTerminationContract {
             awaitReply(modalApp, mode: .modalPanel)
             repliedInsideModalLoop = modalApp.replies == [true]
                 && modalApp.sourceAtReply == ["original"]
-                && !modalHost.inputSourceRestorationPending
+                && !modalHost.terminationPreparationPending
             modalLoopFinished = true
         }
         let modalDeadline = ProcessInfo.processInfo.systemUptime + 3
@@ -3431,6 +3481,95 @@ enum CommandBarTerminationContract {
         // A regression may only deliver after leaving the modal mode; drain
         // that reply before fixture cleanup while retaining the failed verdict.
         awaitReply(modalApp)
+
+        // A Finder request can need main-thread preflight inside the same
+        // nested modal loop. The restart helper must not start until I/O and
+        // its main-thread completion (including follow-on cleanup) finish.
+        let (finderHost, finderApp) = reset(borrowed: true)
+        let io = Finder.io
+        let release = DispatchSemaphore(value: 0)
+        let started = DispatchSemaphore(value: 0)
+        let wrote = DispatchSemaphore(value: 0)
+        let cleaned = DispatchSemaphore(value: 0)
+        var committed = false
+        io.enqueue({
+            started.signal()
+            _ = release.wait(timeout: .now() + 5)
+            if io.checkOnMain({ Thread.isMainThread && Finder.closing }) {
+                wrote.signal()
+                return true
+            }
+            return false
+        }, completion: { result in
+            committed = result && Thread.isMainThread
+            io.enqueue { cleaned.signal() }
+        })
+        suite.expect(started.wait(timeout: .now() + 2) == .success,
+                     "Finder termination fixture has an accepted operation")
+        var finderLoopFinished = false
+        DispatchQueue.main.async {
+            suite.expect(finderHost.applicationShouldTerminate(finderApp) == .terminateLater
+                         && Finder.closing && finderApp.replies.isEmpty
+                         && Runtime.shared.preparationCount == 0,
+                         "quit closes admission but does not reply or start the relaunch helper before I/O")
+            suite.expect(finderHost.applicationShouldTerminate(finderApp) == .terminateLater,
+                         "repeated termination shares the pending Finder barrier")
+            release.signal()
+            awaitReply(finderApp, mode: .modalPanel)
+            finderLoopFinished = true
+        }
+        let finderDeadline = ProcessInfo.processInfo.systemUptime + 4
+        while !finderLoopFinished && ProcessInfo.processInfo.systemUptime < finderDeadline {
+            _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.005))
+        }
+        suite.expect(finderLoopFinished && finderApp.replies == [true]
+                     && wrote.wait(timeout: .now()) == .success && committed
+                     && cleaned.wait(timeout: .now()) == .success,
+                     "Finder preflight, I/O, main completion and cleanup drain in the nested modal loop")
+        suite.expect(Runtime.shared.preparationCount == 1 && Runtime.shared.idleAtPreparation
+                     && finderApp.sourceAtReply == ["original"],
+                     "the relaunch helper is prepared once after Finder I/O and input source restoration")
+        awaitReply(finderApp)
+
+        let (failedHost, failedApp) = reset(borrowed: false)
+        Runtime.shared.relaunchAllowed = false
+        suite.expect(failedHost.applicationShouldTerminate(failedApp) == .terminateCancel
+                     && !Finder.closing && failedApp.replies.isEmpty,
+                     "a failed restart helper cancels an idle quit and reopens Finder admission")
+        let (failedAsyncHost, failedAsyncApp) = reset(borrowed: true)
+        Runtime.shared.relaunchAllowed = false
+        _ = failedAsyncHost.applicationShouldTerminate(failedAsyncApp)
+        awaitReply(failedAsyncApp)
+        suite.expect(failedAsyncApp.replies == [false] && !Finder.closing
+                     && !failedAsyncHost.terminationPreparationPending,
+                     "a failed restart helper also cancels deferred quit and reopens admission")
+
+        typealias Spawn = RelaunchFixture.DetachedProcess
+        Spawn.attempts = 0
+        Spawn.allowed = true
+        Spawn.arguments = []
+        defer {
+            Spawn.attempts = 0
+            Spawn.allowed = true
+            Spawn.arguments = []
+        }
+        let relaunch = RelaunchHost()
+        suite.expect(relaunch.prepareRelaunchIfRequested() && Spawn.attempts == 0,
+                     "normal quit needs no restart helper")
+        relaunch.relaunchApp()
+        suite.expect(relaunch.relaunchRequested && relaunch.NSApp.quitRequests == 1 && Spawn.attempts == 0,
+                     "relaunch requests termination without starting its timeout")
+        suite.expect(relaunch.prepareRelaunchIfRequested() && Spawn.attempts == 1
+                     && !relaunch.relaunchRequested
+                     && Spawn.arguments.contains("vorssaint-relaunch"),
+                     "the real relaunch preparation starts the helper only at quit approval")
+        suite.expect(relaunch.prepareRelaunchIfRequested() && Spawn.attempts == 1,
+                     "repeated preparation does not spawn another helper")
+        Spawn.allowed = false
+        relaunch.relaunchApp()
+        suite.expect(!relaunch.prepareRelaunchIfRequested() && Spawn.attempts == 2
+                     && !relaunch.relaunchRequested,
+                     "a failed helper launch refuses termination without retaining the restart request")
     }
 }
 
