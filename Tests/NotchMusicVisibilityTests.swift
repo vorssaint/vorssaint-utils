@@ -210,6 +210,24 @@ enum NotchMusicVisibilityTests {
         clipboard.collapse()
         suite.expect(!clipboard.clipboardPinnedOnly, "closing the island turns the clipboard's pinned filter off")
 
+        // A tap on a touchscreen opens the island from its hover emphasis, and
+        // a tap elsewhere moves no pointer, so no hover report follows the close.
+        let touched = Service()
+        touched.geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1470, height: 956), safeAreaTop: 32,
+                                         cameraWidth: 180, menuBarHeight: 32, compactSideRoom: 100)
+        touched.hoverEmphasized = true
+        let emphasized = touched.surfaceSize
+        touched.expanded = true
+        touched.collapse()
+        suite.expect(!touched.hoverEmphasized && touched.surfaceSize.width < emphasized.width,
+                     "an island closed after opening rests at its own size until the pointer moves over it again")
+        let atRest = Service()
+        atRest.geometry = touched.geometry
+        atRest.hoverEmphasized = true
+        atRest.collapse()
+        suite.expect(atRest.hoverEmphasized && atRest.surfaceSize == emphasized,
+                     "a close request for an island already at rest keeps its response to the pointer over it")
+
         for physical in [true, false] {
             service.geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1470, height: 956),
                                             safeAreaTop: physical ? 32 : 0, cameraWidth: physical ? 180 : 0,
