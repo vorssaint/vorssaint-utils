@@ -739,6 +739,14 @@ struct WindowZonesConfiguration: Codable, Equatable {
         return displayLayouts[display] ?? .standard
     }
 
+    /// Whether a window placed on `display`'s `space` sits under a different
+    /// layout here than in `previous`. Layouts of other Spaces don't count.
+    func layoutChanged(forDisplay display: String, space: UInt64?, perSpace: Bool,
+                       since previous: WindowZonesConfiguration) -> Bool {
+        refreshed(layout(forDisplay: display, space: space, perSpace: perSpace))
+            != previous.refreshed(previous.layout(forDisplay: display, space: space, perSpace: perSpace))
+    }
+
     mutating func setLayout(_ layout: WindowZoneLayout, forDisplay display: String,
                             space: UInt64?, perSpace: Bool) {
         if perSpace, let space {

@@ -159,6 +159,16 @@ enum WindowZonesTests {
         suite.expect(configuration.layout(forDisplay: "A", space: 9, perSpace: true).kind == .custom
                         && configuration.layout(forDisplay: "A", space: 9, perSpace: false).kind == .rows,
                      "a Space keeps its own layout only while layouts follow Spaces")
+        var onSpaceB = configuration
+        onSpaceB.setLayout(layout(.columns, 3), forDisplay: "A", space: 9, perSpace: true)
+        suite.expect(onSpaceB.layoutChanged(forDisplay: "A", space: 9, perSpace: true, since: configuration)
+                        && !onSpaceB.layoutChanged(forDisplay: "A", space: 5, perSpace: true, since: configuration)
+                        && !onSpaceB.layoutChanged(forDisplay: "A", space: nil, perSpace: true, since: configuration),
+                     "a layout changed on one Space leaves windows zoned on the display's other Spaces alone")
+        var forDisplay = configuration
+        forDisplay.setLayout(layout(.columns, 3), forDisplay: "A", space: 9, perSpace: false)
+        suite.expect(forDisplay.layoutChanged(forDisplay: "A", space: 5, perSpace: true, since: configuration),
+                     "a layout picked for the whole display moves windows on every Space")
         configuration.quickLayouts = ["1": layout(.rows, 2), "2": .custom(custom)]
         suite.expect(configuration.cycled(from: layout(.rows, 2), forward: true)?.customID == custom.id
                         && configuration.cycled(from: .custom(custom), forward: true)?.kind == .rows,

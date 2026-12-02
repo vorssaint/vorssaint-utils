@@ -53,6 +53,9 @@ final class WindowZonesService: ObservableObject {
     private struct ZonedWindow {
         let target: WindowLayoutTarget
         var assignment: WindowZoneAssignment
+        /// The Space it was placed on, whose layout it follows. Nil while
+        /// layouts don't follow Spaces.
+        var space: UInt64?
         /// The size it had before its first zone, for dragging it out again.
         let unzonedSize: CGSize
     }
@@ -118,7 +121,7 @@ final class WindowZonesService: ObservableObject {
                 forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 // Displays settle over a moment after a change.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.replaceZonedWindows(onDisplay: nil) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.replaceZonedWindows { _ in true } }
             }
         }
     }
@@ -144,23 +147,31 @@ final class WindowZonesService: ObservableObject {
         let previous = configuration
         configuration = next
         UserDefaults.standard.set(next.encoded, forKey: DefaultsKey.windowZonesConfiguration)
-        // Windows follow a layout that changed under them.
-        for display in displays() where layout(for: display, in: previous) != layout(for: display, in: next) {
-            replaceZonedWindows(onDisplay: display.key)
+        // Windows follow a layout that changed under them, on their own Space.
+        let perSpace = perSpace
+        replaceZonedWindows {
+            next.layoutChanged(forDisplay: $0.assignment.displayKey, space: $0.space, perSpace: perSpace,
+                               since: previous)
         }
     }
 
     private var perSpace: Bool { UserDefaults.standard.bool(forKey: DefaultsKey.windowZonesPerSpace) }
 
-    private func layout(for display: Display, in configuration: WindowZonesConfiguration? = nil) -> WindowZoneLayout {
-        let configuration = configuration ?? self.configuration
-        return configuration.refreshed(configuration.layout(forDisplay: display.key, space: display.space,
-                                                            perSpace: perSpace))
+    /// The layout of `display` on `space`, its current Space by default.
+    private func layout(for display: Display, space: UInt64?? = nil) -> WindowZoneLayout {
+        configuration.refreshed(configuration.layout(forDisplay: display.key, space: space ?? display.space,
+                                                     perSpace: perSpace))
     }
 
-    private func zones(for display: Display) -> [WindowZoneRect] {
-        WindowZoneGeometry.zones(for: layout(for: display), in: display.workArea,
+    private func zones(for display: Display, space: UInt64?? = nil) -> [WindowZoneRect] {
+        WindowZoneGeometry.zones(for: layout(for: display, space: space), in: display.workArea,
                                  customLayouts: configuration.customLayouts)
+    }
+
+    /// The zones a zoned window follows: those of the Space it was placed on,
+    /// not whichever Space its display shows now.
+    private func zones(for window: ZonedWindow, in displays: [Display]) -> [WindowZoneRect]? {
+        displays.first { $0.key == window.assignment.displayKey }.map { zones(for: $0, space: .some(window.space)) }
     }
 
     /// The layout and zones of every connected display, for the settings and
@@ -438,17 +449,18 @@ final class WindowZonesService: ObservableObject {
         guard let previous = zoned.removeValue(forKey: windowID),
               UserDefaults.standard.bool(forKey: DefaultsKey.windowZonesRestoreSize),
               previous.unzonedSize != target.frame.size,
-              let display = displays().first(where: { $0.key == previous.assignment.displayKey }),
+              let zones = zones(for: previous, in: displays()),
               WindowZoneGeometry.window(WindowZoneRect(finished.candidate.frame), fills: previous.assignment.zones,
-                                        of: zones(for: display)) else { return }
+                                        of: zones) else { return }
         WindowLayoutService.shared.placeInZone(target, rect: CGRect(origin: target.frame.origin,
                                                                    size: previous.unzonedSize))
     }
 
     @discardableResult
     private func place(_ target: WindowLayoutTarget, on display: Display, zones ids: [Int],
-                       historyFrame: WindowLayoutFrame? = nil) -> Bool {
-        let zones = zones(for: display)
+                       space: UInt64?? = nil, historyFrame: WindowLayoutFrame? = nil) -> Bool {
+        let space = space ?? display.space
+        let zones = zones(for: display, space: .some(space))
         guard let bounds = WindowZoneGeometry.bounds(of: ids, in: zones),
               WindowLayoutService.shared.placeInZone(target, rect: bounds.cgRect, historyFrame: historyFrame)
         else { return false }
@@ -456,19 +468,21 @@ final class WindowZonesService: ObservableObject {
         let unzoned = zoned[windowID]?.unzonedSize ?? historyFrame?.size ?? target.frame.size
         zoned[windowID] = ZonedWindow(target: target,
                                       assignment: WindowZoneAssignment(displayKey: display.key, zones: ids),
-                                      unzonedSize: unzoned)
+                                      space: space, unzonedSize: unzoned)
         if let app = NSRunningApplication(processIdentifier: target.key.processID),
            let bundleID = app.bundleIdentifier {
-            history.record(.init(displayKey: display.key, layout: layout(for: display), zones: ids), for: bundleID)
+            history.record(.init(displayKey: display.key, layout: layout(for: display, space: .some(space)),
+                                 zones: ids), for: bundleID)
             UserDefaults.standard.set(history.encoded, forKey: DefaultsKey.windowZonesHistory)
             if UserDefaults.standard.bool(forKey: DefaultsKey.windowZonesMoveNewWindows) { observe(app) }
         }
         return true
     }
 
-    /// Puts zoned windows back into their zones after a display or layout
-    /// change. A window whose zones no longer exist is let go.
-    private func replaceZonedWindows(onDisplay key: String?) {
+    /// Puts the zoned windows `affected` picks back into their zones, after a
+    /// display or layout change. Each follows the layout of the Space it was
+    /// placed on. A window whose zones no longer exist is let go.
+    private func replaceZonedWindows(_ affected: (ZonedWindow) -> Bool) {
         guard running, !zoned.isEmpty else { return }
         let all = displays()
         let alive = Set((CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? [])
@@ -478,16 +492,17 @@ final class WindowZonesService: ObservableObject {
                 zoned[windowID] = nil
                 continue
             }
-            guard key == nil || window.assignment.displayKey == key else { continue }
+            guard affected(window) else { continue }
             guard let display = all.first(where: { $0.key == window.assignment.displayKey }),
-                  window.assignment.zones.allSatisfy({ zones(for: display).indices.contains($0) }),
+                  let zones = zones(for: window, in: all),
+                  window.assignment.zones.allSatisfy({ zones.indices.contains($0) }),
                   let target = WindowLayoutService.shared.zoneTarget(processID: window.target.key.processID,
                                                                      windowID: windowID)
             else {
                 zoned[windowID] = nil
                 continue
             }
-            place(target, on: display, zones: window.assignment.zones)
+            place(target, on: display, zones: window.assignment.zones, space: .some(window.space))
         }
     }
 
@@ -653,10 +668,10 @@ final class WindowZonesService: ObservableObject {
         let rect = WindowZoneRect(CGRect(origin: target.frame.origin, size: target.frame.size))
         // A window moved or resized since (by hand, a layout shortcut or
         // another tool) no longer sits in its zones, so it starts afresh.
-        var assignment = zoned[target.key.windowID]?.assignment
-        if let current = assignment,
-           !WindowZoneGeometry.window(rect, fills: current.zones,
-                                      of: all.first { $0.key == current.displayKey }.map(zones(for:)) ?? []) {
+        let zonedWindow = zoned[target.key.windowID]
+        var assignment = zonedWindow?.assignment
+        if let zonedWindow, let current = assignment,
+           !WindowZoneGeometry.window(rect, fills: current.zones, of: zones(for: zonedWindow, in: all) ?? []) {
             assignment = nil
             zoned[target.key.windowID] = nil
             extensionState = nil
