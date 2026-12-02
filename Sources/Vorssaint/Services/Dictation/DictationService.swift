@@ -46,22 +46,18 @@ final class DictationService: ObservableObject {
     private var promptedForAccessibility = false
     private var promptedForMicrophone = false
     private var preparedVariant: DictationSupport.ModelChoice?
+    /// Coalesces helper progress so Settings is not rebuilt dozens of times a second.
+    private var pendingHelperState: DictationSupport.ModelState?
+    private var helperStateFlushScheduled = false
 
     private init() {
         hotkey.onPress = { [weak self] in self?.handlePress() }
         hotkey.onRelease = { [weak self] in self?.handleRelease() }
         helper.onModelState = { [weak self] state in
-            // Helper IO runs off the main actor; publishing from that tiny
-            // cooperative stack overflows while SwiftUI rebuilds settings.
+            // Helper IO runs off the main actor; publishing every WhisperKit
+            // progress tick freezes Settings while SwiftUI rebuilds the form.
             Task { @MainActor in
-                guard let self else { return }
-                self.modelState = state
-                if case .downloading(let progress) = state {
-                    self.downloadProgress = progress
-                }
-                if case .ready = state {
-                    self.refreshDownloadedVariants()
-                }
+                self?.enqueueHelperState(state)
             }
         }
         helper.onPartialText = { [weak self] text in
@@ -71,6 +67,45 @@ final class DictationService: ObservableObject {
             }
         }
         refreshDownloadedVariants()
+    }
+
+    @MainActor
+    private func enqueueHelperState(_ state: DictationSupport.ModelState) {
+        switch state {
+        case .downloading(let progress):
+            // Keep the latest fraction; drop intermediate ticks until flush.
+            pendingHelperState = .downloading(progress: progress)
+            guard !helperStateFlushScheduled else { return }
+            helperStateFlushScheduled = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 100_000_000) // 10 Hz max
+                self.helperStateFlushScheduled = false
+                guard let pending = self.pendingHelperState else { return }
+                self.pendingHelperState = nil
+                self.applyHelperState(pending)
+            }
+        default:
+            pendingHelperState = nil
+            helperStateFlushScheduled = false
+            applyHelperState(state)
+        }
+    }
+
+    @MainActor
+    private func applyHelperState(_ state: DictationSupport.ModelState) {
+        modelState = state
+        if case .downloading(let progress) = state {
+            // Avoid no-op publishes that still dirty ObservedObject.
+            if abs(downloadProgress - progress) >= 0.005 || progress >= 1 || progress <= 0 {
+                downloadProgress = progress
+            }
+        }
+        if case .ready = state {
+            refreshDownloadedVariants()
+        }
+        if case .downloaded = state {
+            refreshDownloadedVariants()
+        }
     }
 
     private func setPhase(_ phase: DictationSupport.SessionPhase) {
@@ -193,6 +228,10 @@ final class DictationService: ObservableObject {
             UserDefaults.standard.string(forKey: DefaultsKey.dictationActivationMode))
     }
 
+    var automaticPunctuation: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.dictationAutomaticPunctuation)
+    }
+
     func currentLanguagePreference(
         appLanguage: AppLanguage = L10n.shared.language
     ) -> (code: String?, detectLanguage: Bool) {
@@ -203,8 +242,9 @@ final class DictationService: ObservableObject {
     }
 
     func isModelDownloaded(_ choice: DictationSupport.ModelChoice) -> Bool {
+        // Settings evaluates this per row on every redraw — never hit the disk
+        // here. `refreshDownloadedVariants()` is the only filesystem pass.
         downloadedVariants.contains(choice)
-            || DictationSupport.isModelDownloaded(choice, under: DictationSupport.modelDownloadBase())
     }
 
     var isModelDownloaded: Bool {
@@ -392,12 +432,15 @@ final class DictationService: ObservableObject {
         sessionTask = Task { @MainActor in
             setPhase(.finalizing)
             let transcript = await helper.stopAndFinalize()
-            let cleaned = DictationSupport.cleanedTranscript(transcript)
+            let cleaned = DictationSupport.cleanedTranscript(
+                transcript, automaticPunctuation: automaticPunctuation)
             setPartialText(cleaned)
             let strings = FeatureStrings.dictation(L10n.shared.language)
 
             guard commit,
-                  DictationSupport.shouldCommit(holdDuration: held, transcript: cleaned) else {
+                  DictationSupport.shouldCommit(holdDuration: held,
+                                                transcript: cleaned,
+                                                automaticPunctuation: automaticPunctuation) else {
                 setPhase(.idle)
                 DictationHUD.hide()
                 if commit, held < DictationSupport.minimumHoldDuration {

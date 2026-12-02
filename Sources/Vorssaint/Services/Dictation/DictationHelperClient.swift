@@ -11,7 +11,8 @@ final class DictationHelperClient {
 
     private var process: Process?
     private var stdin: FileHandle?
-    private var readTask: Task<Void, Never>?
+    private var stdout: FileHandle?
+    private var lineBuffer = Data()
     private var waiters: [String: CheckedContinuation<[String: Any], Error>] = [:]
     private let lock = NSLock()
 
@@ -35,13 +36,13 @@ final class DictationHelperClient {
         try proc.run()
         process = proc
         stdin = inPipe.fileHandleForWriting
+        stdout = outPipe.fileHandleForReading
+        lineBuffer.removeAll(keepingCapacity: true)
 
-        readTask = Task { [weak self] in
-            let handle = outPipe.fileHandleForReading
-            while !Task.isCancelled {
-                guard let line = self?.readLine(from: handle) else { break }
-                self?.handleLine(line)
-            }
+        // Non-blocking chunked reads — byte-at-a-time `readData` on a Task
+        // starved the cooperative pool while WhisperKit flooded progress lines.
+        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            self?.consumeStdout(handle.availableData)
         }
     }
 
@@ -90,13 +91,14 @@ final class DictationHelperClient {
     }
 
     func shutdown() {
+        stdout?.readabilityHandler = nil
         if process?.isRunning == true {
             try? send(["cmd": "quit"])
         }
-        readTask?.cancel()
-        readTask = nil
         try? stdin?.close()
         stdin = nil
+        stdout = nil
+        lineBuffer.removeAll(keepingCapacity: false)
         process?.terminate()
         process = nil
         failWaiters(DictationHelperError.disconnected)
@@ -166,6 +168,23 @@ final class DictationHelperClient {
         try stdin.write(contentsOf: data)
     }
 
+    private func consumeStdout(_ data: Data) {
+        if data.isEmpty {
+            // EOF — helper died.
+            failWaiters(DictationHelperError.disconnected)
+            return
+        }
+        lineBuffer.append(data)
+        while let newline = lineBuffer.firstIndex(of: 0x0A) {
+            let lineData = lineBuffer.subdata(in: lineBuffer.startIndex..<newline)
+            let next = lineBuffer.index(after: newline)
+            lineBuffer.removeSubrange(lineBuffer.startIndex..<next)
+            if let line = String(data: lineData, encoding: .utf8) {
+                handleLine(line)
+            }
+        }
+    }
+
     private func handleLine(_ line: String) {
         guard let data = line.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -208,18 +227,6 @@ final class DictationHelperClient {
         lock.unlock()
         for (_, waiter) in pending {
             waiter.resume(throwing: error)
-        }
-    }
-
-    private func readLine(from handle: FileHandle) -> String? {
-        var buffer = Data()
-        while true {
-            let chunk = handle.readData(ofLength: 1)
-            if chunk.isEmpty { return buffer.isEmpty ? nil : String(data: buffer, encoding: .utf8) }
-            if chunk[0] == 0x0A {
-                return String(data: buffer, encoding: .utf8)
-            }
-            buffer.append(chunk)
         }
     }
 

@@ -173,6 +173,22 @@ enum DictationSupportTests {
                      "transcript cleanup trims whitespace")
         suite.expect(DictationSupport.cleanedTranscript("").isEmpty,
                      "empty transcript cleans to empty")
+        suite.expect(DictationSupport.cleanedTranscript("Hello, world!",
+                                                       automaticPunctuation: true)
+                        == "Hello, world!",
+                     "automatic punctuation keeps commas and marks")
+        suite.expect(DictationSupport.cleanedTranscript("Hello, world!",
+                                                       automaticPunctuation: false)
+                        == "Hello world",
+                     "turning punctuation off strips marks and collapses spaces")
+        suite.expect(DictationSupport.cleanedTranscript("…wait…",
+                                                       automaticPunctuation: false)
+                        == "wait",
+                     "ellipsis is stripped when punctuation is off")
+        suite.expect(!DictationSupport.shouldCommit(holdDuration: 1.0,
+                                                    transcript: "…",
+                                                    automaticPunctuation: false),
+                     "punctuation-only speech does not paste when punctuation is off")
     }
 
     private static func sessionCancelPolicy(_ suite: TestSuite) {
@@ -297,8 +313,17 @@ enum DictationSupportTests {
         let incomplete = fake.deletingLastPathComponent()
             .appendingPathComponent("openai_whisper-tiny.en")
         try? FileManager.default.createDirectory(at: incomplete, withIntermediateDirectories: true)
+        // Nested Core ML packages must not be walked (that path froze Settings).
+        let nestedPackage = incomplete
+            .appendingPathComponent("AudioEncoder.mlmodelc")
+            .appendingPathComponent("analytics")
+        try? FileManager.default.createDirectory(at: nestedPackage, withIntermediateDirectories: true)
+        try? "{}".write(to: nestedPackage.appendingPathComponent("config.json"),
+                        atomically: true, encoding: .utf8)
         suite.expect(!DictationSupport.isModelDownloaded(.tinyEn, under: root),
                      "a model folder without config.json is not downloaded")
+        suite.expect(DictationSupport.findLocalModel(.tinyEn, under: root) == nil,
+                     "nested config.json inside .mlmodelc does not count as the model")
     }
 
     private static func registeredDefaults(_ suite: TestSuite) {
@@ -306,7 +331,7 @@ enum DictationSupportTests {
                      "dictation shortcut ships enabled once the feature is installed")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.dictationShortcut] as? String
                         == GlobalShortcut.dictationDefault.storageValue,
-                     "dictation shortcut default matches Shift-Option-Space")
+                     "dictation shortcut default matches Super Key + Space")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.dictationModelVariant] as? String
                         == DictationSupport.ModelChoice.baseEn.rawValue,
                      "dictation defaults to the base English model")
@@ -316,6 +341,9 @@ enum DictationSupportTests {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.dictationActivationMode] as? String
                         == DictationSupport.ActivationMode.hold.rawValue,
                      "dictation defaults to hold-to-talk")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.dictationAutomaticPunctuation] as? Bool
+                        == true,
+                     "dictation keeps automatic punctuation on by default")
     }
 
     private static func featureCatalogWiring(_ suite: TestSuite) {
@@ -344,22 +372,30 @@ enum DictationSupportTests {
         suite.expect(role.requiredEnableKeys == [DefaultsKey.dictationShortcutEnabled],
                      "dictation shortcut follows its enable toggle")
         suite.expect(role.defaultShortcut == .dictationDefault,
-                     "dictation shortcut defaults to Shift-Option-Space")
+                     "dictation shortcut defaults to Super Key + Space")
         suite.expect(GlobalShortcut.dictationDefault.keyCode == Int64(kVK_Space)
-                        && GlobalShortcut.dictationDefault.modifiers == [.shift, .option],
-                     "Shift-Option-Space is the built-in dictation chord")
+                        && GlobalShortcut.dictationDefault.modifiers
+                            == SuperKeySupport.defaultModifiers
+                        && GlobalShortcut.dictationDefault.modifiers == .validMask,
+                     "Super Key + Space is the built-in dictation chord")
+        suite.expect(GlobalShortcut.dictationDefault.superKeyAlternative(
+                        sourceLabel: "Caps Lock",
+                        superKeyModifiers: SuperKeySupport.defaultModifiers)
+                        == "Caps Lock + Space",
+                     "dictation displays as Caps Lock + Space when Super Key is Caps Lock")
         suite.expect(role.assignedShortcut(storedValue: { _ in nil }) == .dictationDefault,
-                     "dictation retains Shift-Option-Space when the preference is absent")
+                     "dictation retains Super Key + Space when the preference is absent")
         suite.expect(role.assignedShortcut(storedValue: { _ in "invalid" }) == .dictationDefault,
-                     "dictation retains Shift-Option-Space when the preference is corrupt")
-        suite.expect(GlobalShortcut.dictationDefault != GlobalShortcut.commandBarDefault,
-                     "dictation does not steal the Command Bar's Option-Space")
+                     "dictation retains Super Key + Space when the preference is corrupt")
         suite.expect(role.assignedShortcut(storedValue: { _ in
                         GlobalShortcut.dictationDefault.storageValue
                      }) == .dictationDefault,
                      "dictation accepts its own stored default")
         suite.expect(!role.supportsClearing,
                      "dictation keeps a chord rather than offering a cleared state")
+        suite.expect(GlobalShortcut.dictationDefault != GlobalShortcut.commandBarDefault
+                        && GlobalShortcut.dictationDefault != GlobalShortcut.radialMenuDefault,
+                     "dictation does not collide with Command Bar or Radial Menu Space chords")
         suite.expect(!GlobalShortcutRole.activeRoles(
                         isOn: { $0 != DefaultsKey.dictationShortcutEnabled }
                      ).contains(role),

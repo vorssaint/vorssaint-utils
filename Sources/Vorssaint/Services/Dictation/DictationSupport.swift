@@ -215,18 +215,27 @@ enum DictationSupport {
             downloadBase,
         ]
         for root in candidates {
+            // Skip hidden/.cache trees and Core ML packages — descending into a
+            // half-downloaded .mlmodelc on the main actor freezes Settings.
             guard let enumerator = fileManager.enumerator(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
             ) else { continue }
             for case let url as URL in enumerator {
                 let name = url.lastPathComponent.lowercased()
+                if name.hasSuffix(".mlmodelc") || name == "tokenizer" {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 guard folder(name, matches: token) else { continue }
                 let config = url.appendingPathComponent("config.json")
                 if fileManager.fileExists(atPath: config.path) {
                     return url
                 }
+                // Matched the variant folder but download is incomplete —
+                // no need to walk its children looking for another match.
+                enumerator.skipDescendants()
             }
         }
         return nil
@@ -256,13 +265,25 @@ enum DictationSupport {
     }
 
     /// Whether a hold lasting `duration` should produce a paste attempt.
-    static func shouldCommit(holdDuration: TimeInterval, transcript: String) -> Bool {
+    static func shouldCommit(holdDuration: TimeInterval,
+                             transcript: String,
+                             automaticPunctuation: Bool = true) -> Bool {
         holdDuration >= minimumHoldDuration
-            && !cleanedTranscript(transcript).isEmpty
+            && !cleanedTranscript(transcript,
+                                  automaticPunctuation: automaticPunctuation).isEmpty
     }
 
-    static func cleanedTranscript(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func cleanedTranscript(_ text: String,
+                                  automaticPunctuation: Bool = true) -> String {
+        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !automaticPunctuation else { return result }
+        result = String(result.unicodeScalars.filter {
+            !CharacterSet.punctuationCharacters.contains($0)
+        })
+        result = result
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return result
     }
 
     /// Hold release while still preparing should finish when listening starts,

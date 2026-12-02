@@ -29,15 +29,17 @@ public final class WhisperKitEngine: SpeechTranscriber, @unchecked Sendable {
         if download {
             modelState = .downloading(progress: 0)
             do {
+                // WhisperKit fires progress extremely often; only forward coarse
+                // updates so the parent app is not flooded over the JSON pipe.
+                let progressGate = ProgressGate(step: 0.01)
                 modelFolder = try await WhisperKit.download(
                     variant: variant.whisperKitName,
                     downloadBase: downloadBase,
                     useBackgroundSession: false
                 ) { [weak self] progress in
                     let fraction = progress.fractionCompleted
-                    Task {
-                        self?.modelState = .downloading(progress: fraction)
-                    }
+                    guard progressGate.shouldEmit(fraction) else { return }
+                    self?.modelState = .downloading(progress: fraction)
                 }
                 modelState = .downloaded
             } catch {
@@ -184,15 +186,20 @@ public final class WhisperKitEngine: SpeechTranscriber, @unchecked Sendable {
             guard let enumerator = fm.enumerator(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
+                options: [.skipsHiddenFiles, .skipsPackageDescendants]
             ) else { continue }
             for case let url as URL in enumerator {
                 let name = url.lastPathComponent.lowercased()
+                if name.hasSuffix(".mlmodelc") || name == "tokenizer" {
+                    enumerator.skipDescendants()
+                    continue
+                }
                 guard Self.folder(name, matches: token) else { continue }
                 let config = url.appendingPathComponent("config.json")
                 if fm.fileExists(atPath: config.path) {
                     return url
                 }
+                enumerator.skipDescendants()
             }
         }
         return nil
@@ -228,5 +235,26 @@ private actor TextBox {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
         value = ""
         return text
+    }
+}
+
+/// Thread-safe gate so download progress only emits when it moves enough.
+private final class ProgressGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let step: Double
+    private var last: Double = -1
+
+    init(step: Double) {
+        self.step = step
+    }
+
+    func shouldEmit(_ value: Double) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if last < 0 || value >= 1 || abs(value - last) >= step {
+            last = value
+            return true
+        }
+        return false
     }
 }
