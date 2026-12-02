@@ -7,17 +7,26 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-The volume mixer can control audio from apps such as the iOS Simulator. Clipboard history has larger cards for recognizing and pasting recent copies. This update also improves clipboard and window previews, screenshot copying, file actions in the Shelf, brightness after wake and fan helper removal.
+Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards for recent copies. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
 
 ### Added
-- The Command Bar opens an emoji grid with configurable tile sizes and its own global shortcut. On first use it offers to take the combination over from the system emoji picker; declining leaves the system picker alone.
+- Create files from Finder’s New File menu using text, Office and iWork templates or your own files. Enable the Finder extension in System Settings. Thanks to @hexwarrior6 and @buylife.
+- Drag a file from Command Bar search results into Finder to copy it with its original name, or into another app to attach it. Thanks to @Yeogibeom and @tevin-cole.
+- Open the Command Bar emoji grid with its own shortcut, navigate with the arrow keys and choose from three tile sizes. Taking over the system picker’s shortcut requires confirmation. Thanks to @iva-zhu.
+- Press Shift while dragging to open the Shelf beside the pointer. Turn this on in Shelf settings. Thanks to @cvrpierre.
+- Give an external monitor a name in Energy → Displays and use it to identify the monitor in brightness controls. This option is available for monitors the Mac can uniquely identify. Thanks to @Anest2009 and @asdafasgaed.
+- Click between two points on a fan curve to add a point, then drag it to adjust the temperature and speed. Thanks to @emreertunc.
+- Choose Install all during setup to select every feature your Mac supports. You can change individual selections before continuing. Thanks to @xandev641.
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
 
 ### Changed
+- Click a reading in a combined menu bar item to see its details. Click another reading to switch, or the same one again to close it. Thanks to @wiggly-sheets.
+- The Uninstaller app picker shows how much disk space each app uses. Hover over a row for the last-opened date, or sort by name, size or last use. Thanks to @anthonyonazure.
 - Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
 - Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
 
 ### Fixed
+- The window switcher keeps its search field inside the panel and readable on light backgrounds. In the icon-row layout, the field follows the selected preview. Thanks to @iva-zhu and @musaAmir.
 - Brightness keys keep working on a monitor the system controls after the Mac wakes. If the system does not answer for the monitor right when the screen comes back, Vorssaint now asks again a few times instead of settling for the monitor's own control, which some monitors lock, for example while showing HDR. Thanks to @Narangor.
 - Copy remains available on screenshot previews. Copying again after Save and Copy reuses the saved file when it still matches the capture. Automatic copying skips duplicate work and respects a newer clipboard item. Thanks to @kieled.
 - Shelf drag, sharing and file actions resolve slow or renamed files in the background. A delayed action follows the clicked item and expires when its panel closes. Thanks to @iva-zhu.
@@ -25,7 +34,7 @@ The volume mixer can control audio from apps such as the iOS Simulator. Clipboar
 - Uninstalling or clearing permissions on a fresh install no longer fails over a fan helper that was never registered. Removal still waits if automatic fan control needs to be confirmed. Thanks to @reivorien.
 
 ### Contributors
-Thanks to @btopn, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @Narangor and @reivorien.
+Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @btopn, @buylife, @cvrpierre, @emreertunc, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @musaAmir, @Narangor, @reivorien, @tevin-cole, @wiggly-sheets, @xandev641 and @Yeogibeom.
 
 ## [3.4.5] - 2026-11-25
 
