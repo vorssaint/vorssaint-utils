@@ -982,7 +982,7 @@ private final class NotchFrameProbe {
     func close() { window.orderOut(nil) }
 }
 
-final class NotchPanel: NSPanel, NotchWaveHold {
+final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let overlayCollectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle
     ]
@@ -990,7 +990,10 @@ final class NotchPanel: NSPanel, NotchWaveHold {
     // hit test includes it. Keep the island above them, below native menus.
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
-    var acceptsKeyFocus = false
+    private(set) var shelfPresentationID = UUID()
+    var acceptsKeyFocus = false {
+        didSet { if !acceptsKeyFocus { shelfPresentationID = UUID() } }
+    }
     var handleScroll: ((NSEvent) -> Bool)?
     var visibilityDidChange: (() -> Void)?
     /// Set while the panel is offscreen only to change displays. The music
@@ -1023,6 +1026,7 @@ final class NotchPanel: NSPanel, NotchWaveHold {
     // sheet's completion, which would leave a dialog opened inside the island
     // waiting forever after a lock, sleep or teardown. End it first.
     override func orderOut(_ sender: Any?) {
+        shelfPresentationID = UUID()
         if let sheet = attachedSheet { endSheet(sheet, returnCode: .cancel) }
         super.orderOut(sender)
         visibilityDidChange?()
