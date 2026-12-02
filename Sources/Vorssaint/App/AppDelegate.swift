@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var statusController: StatusItemController!
     private let popover = NSPopover()
     private var popoverDismissMonitor: Any?
+    private weak var reopenedPage: PanelPageMarker.View?
     private var popoverLocalDismissMonitor: Any?
     private var popoverKeyboardMonitor: Any?
     private var popoverIsClosing = false
@@ -445,7 +446,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             if self.iconIsOnScreen(), !self.popover.isShown {
-                self.togglePopover()
+                self.showPopover()
             }
             if !self.popover.isShown {
                 self.openSettingsWindow()
@@ -523,7 +524,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // the popover draw its native material and corners there.
         popover.hasFullSizeContent = PanelSurface.popoverHostsFullSizeContent
         popover.delegate = self
-        let host = NSHostingController(rootView: MenuPanelView())
+        // Local hit testing needs control roles even when no assistive app is running.
+        let host = NSHostingController(rootView: MenuPanelView()
+            .environment(\.accessibilityEnabled, true))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         AppAppearanceController.shared.follow(panel: popover)
@@ -533,15 +536,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// opens it again rather than being lost to the fade.
     private var popoverIsOpen: Bool {
         popover.isShown && !popoverIsClosing
-    }
-
-    private func togglePopover(anchor button: NSStatusBarButton? = nil,
-                               anchorRect: NSRect? = nil) {
-        if popoverIsOpen {
-            closePopover(reason: .statusItem)
-            return
-        }
-        showPopover(anchor: button, anchorRect: anchorRect)
     }
 
     private func toggleMainPopover() {
@@ -559,10 +553,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
             return
         }
-        if !popoverIsOpen {
-            MenuPanelFocus.shared.showNormalPanel()
+        if popoverIsOpen {
+            closePopover(reason: .statusItem)
+            return
         }
-        togglePopover(anchorRect: statusController?.mainItemAnchorRect())
+        // Only a page retained from the previous presentation gets a click-away glance.
+        let retainedContent = popoverLastWindowNumber == nil ? nil : popover.contentViewController?.viewIfLoaded
+        let previousPage = retainedContent.flatMap(PanelPageMarker.find)
+        MenuPanelFocus.shared.showNormalPanel()
+        showPopover(anchorRect: statusController?.mainItemAnchorRect())
+        if popoverIsOpen, let previousPage, let window = popover.contentViewController?.view.window,
+           previousPage.window === window {
+            PanelInteractionState.shared.viewKeepsPopoverOpen = false
+            reopenedPage = previousPage
+        }
     }
 
     /// Moves an open panel from a reading to the main status icon without
@@ -1249,17 +1253,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
             guard let self, self.popover.isShown else { return event }
-            if self.shouldDismissPopover(forLocalEvent: event) {
-                self.logPanelDismissal(source: "settings-overlap", event: event,
-                                       location: NSEvent.mouseLocation)
-                self.closePopover(reason: .outsideClick)
-            }
+            self.handlePopoverMouseDown(event)
             return event
         }
 
         popoverKeyboardMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handlePopoverKeyDown(event)
+        }
+    }
+
+    private func handlePopoverMouseDown(_ event: NSEvent) {
+        if let page = reopenedPage, page.isControlClick(event) {
+            PanelInteractionState.shared.viewKeepsPopoverOpen = true
+            reopenedPage = nil
+        }
+        if shouldDismissPopover(forLocalEvent: event) {
+            logPanelDismissal(source: "settings-overlap", event: event,
+                              location: NSEvent.mouseLocation)
+            closePopover(reason: .outsideClick)
         }
     }
 
@@ -1570,6 +1582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // metric anchor switch: the panel is about to be shown again in the
         // same turn, so the sampling and caches it is using stay alive.
         let recoveryAnchor = recoverForeignClose ? anchorAfterForeignClose() : nil
+        if recoveryAnchor == nil { reopenedPage = nil }
         if recoveryAnchor != nil {
             popoverIsSwitchingAnchor = true
             MenuPanelFocus.shared.setSwitchingMetricAnchor(true)
