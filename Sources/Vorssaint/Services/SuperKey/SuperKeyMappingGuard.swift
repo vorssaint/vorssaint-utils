@@ -79,7 +79,7 @@ enum SuperKeyMappingGuard {
         let arguments = CommandLine.arguments
         guard arguments.contains(cleanupArgument) else { return }
         guard let source = cleanupSource(in: arguments) else { exit(EXIT_FAILURE) }
-        exit(clear(source: source) ? EXIT_SUCCESS : EXIT_FAILURE)
+        exit(HIDMappingTableLock.withLock { clear(source: source) } ? EXIT_SUCCESS : EXIT_FAILURE)
     }
 
     static func cleanupSource(in arguments: [String]) -> SuperKeySource? {

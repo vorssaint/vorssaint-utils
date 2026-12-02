@@ -567,7 +567,19 @@ if (( TEST )); then
         Sources/Vorssaint/Services/KeyboardDebounce/KeyboardDebounceSupport.swift
         Sources/Vorssaint/Services/SuperKey/SuperKeySupport.swift
         Sources/Vorssaint/Services/SuperKey/SuperKeyMappingGuard.swift
+        Sources/Vorssaint/Services/HIDMappingTableLock.swift
         Sources/Vorssaint/Core/SuperKeyStrings.swift
+        Sources/Vorssaint/Core/KeyLayersStrings.swift
+        Sources/Vorssaint/Core/KeyLayersStrings+Support.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerKeys.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerModel.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerEngine.swift
+        Sources/Vorssaint/Services/KeyLayers/KeymapImport.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerPresets.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerAppPause.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerSyncPlan.swift
+        Sources/Vorssaint/Services/KeyLayers/KeyLayerHIDMappingSupport.swift
+        Sources/Vorssaint/UI/Settings/KeyLayers/KeyboardLayoutGeometry.swift
         Sources/Vorssaint/Core/InputSourceSelection.swift
         Sources/Vorssaint/Services/SessionActivity.swift
         Sources/Vorssaint/Services/SessionActivitySupport.swift
