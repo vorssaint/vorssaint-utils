@@ -119,10 +119,19 @@ final class AgentUsageService: ObservableObject {
     private var savedMark: Int?
     private var lastSave = Date.distantPast
 
+    private var consoleObserver: NSObjectProtocol?
+
     private init() {
-        NotificationCenter.default.addObserver(forName: .agentGoConsoleReadingDidChange, object: nil,
-                                               queue: .main) { [weak self] _ in
+        consoleObserver = NotificationCenter.default.addObserver(
+            forName: .agentGoConsoleReadingDidChange, object: nil,
+            queue: .main) { [weak self] _ in
             self?.refreshConsoleAllowance()
+        }
+    }
+
+    deinit {
+        if let consoleObserver {
+            NotificationCenter.default.removeObserver(consoleObserver)
         }
     }
 
@@ -572,9 +581,13 @@ final class AgentUsageService: ObservableObject {
 
     /// The Console reading changed or was revoked: republish once so the
     /// island drops back to the local estimate without waiting for a tick.
+    /// Hop to the reader queue before touching its coalescing flag.
     func refreshConsoleAllowance() {
         guard running else { return }
-        schedulePublish()
+        queue.async { [self] in
+            guard readerSession >= 0 else { return }
+            schedulePublish()
+        }
     }
 
     /// Bursts of writes publish once.

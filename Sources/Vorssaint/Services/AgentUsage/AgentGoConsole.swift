@@ -224,19 +224,21 @@ final class AgentGoConsoleService: ObservableObject {
     var readingRevision: UInt64 { readingLock.withLock { cachedRevision } }
 
     /// Fresh enough to show: a reading younger than freshness, or nil.
+    /// A missing key hides the last reading even before the next refresh clears it.
     func currentLimits(now: Date = Date()) -> AgentLimits? {
-        guard NotchAgentSupport.goConsole() else { return nil }
+        guard NotchAgentSupport.goConsole(), AgentGoConsole.readKey() != nil else { return nil }
         let limits = readingLock.withLock { cachedLimits }
-        guard let limits, NotchAgentSupport.goConsole(),
+        guard let limits, NotchAgentSupport.goConsole(), AgentGoConsole.readKey() != nil,
               now.timeIntervalSince(limits.observedAt) < AgentGoConsole.freshness else { return nil }
         return limits
     }
 
     /// The fresh raw reading behind the limits, with its dollars, or nil.
     func currentReading(now: Date = Date()) -> (reading: AgentGoConsole.Reading, observed: Date)? {
-        guard NotchAgentSupport.goConsole() else { return nil }
+        guard NotchAgentSupport.goConsole(), AgentGoConsole.readKey() != nil else { return nil }
         let cached = readingLock.withLock { (cachedLimits, cachedReading) }
-        guard let limits = cached.0, let reading = cached.1, NotchAgentSupport.goConsole(),
+        guard let limits = cached.0, let reading = cached.1,
+              NotchAgentSupport.goConsole(), AgentGoConsole.readKey() != nil,
               now.timeIntervalSince(limits.observedAt) < AgentGoConsole.freshness else { return nil }
         return (reading, limits.observedAt)
     }
@@ -245,6 +247,7 @@ final class AgentGoConsoleService: ObservableObject {
     func refreshIfStale(now: Date = Date()) {
         guard NotchAgentSupport.goConsole() else {
             invalidateRequest()
+            NotificationCenter.default.post(name: .agentGoConsoleReadingDidChange, object: nil)
             return
         }
         let settled = failure != .checkFailed
@@ -262,6 +265,7 @@ final class AgentGoConsoleService: ObservableObject {
     func refresh() {
         guard NotchAgentSupport.goConsole() else {
             invalidateRequest()
+            NotificationCenter.default.post(name: .agentGoConsoleReadingDidChange, object: nil)
             return
         }
         guard !checking else { return }

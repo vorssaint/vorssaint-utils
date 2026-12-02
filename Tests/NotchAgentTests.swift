@@ -3412,11 +3412,26 @@ enum NotchAgentTests {
 
         var gate = AgentGoConsoleRequestGate()
         let oldRequest = gate.begin()
-        suite.expect(gate.accepts(oldRequest), "a current Console request may publish its response")
+        suite.expect(gate.accepts(oldRequest) && gate.activeID == oldRequest,
+                     "a current Console request may publish its response")
         gate.invalidate()
+        suite.expect(gate.activeID == nil && !gate.accepts(oldRequest)
+                        && !gate.accepts(UUID()),
+                     "revoking clears the active identity before the next request begins")
         let newRequest = gate.begin()
         suite.expect(!gate.accepts(oldRequest) && gate.accepts(newRequest),
                      "switching off or replacing a key invalidates the old response identity")
+        // Revoke-then-refresh without a key posts twice; only the latest
+        // identity may publish so the coalesced refresh cannot resurrect it.
+        let revoked = gate.begin()
+        gate.invalidate()
+        let refreshed = gate.begin()
+        suite.expect(!gate.accepts(revoked) && !gate.accepts(oldRequest)
+                        && gate.accepts(refreshed) && gate.accepts(newRequest) == false,
+                     "a revoked identity stays invalid after the next refresh begins")
+        suite.expect(Notification.Name.agentGoConsoleReadingDidChange.rawValue
+                        == "agentGoConsoleReadingDidChange",
+                     "the Console reading notification keeps a stable name for its observer")
     }
 
     private static func formatting(_ suite: TestSuite) {
