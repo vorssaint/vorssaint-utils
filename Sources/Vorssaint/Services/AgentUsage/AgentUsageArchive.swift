@@ -24,7 +24,7 @@ enum AgentUsageArchive {
 
     private static let fileName = "agent-usage.bin"
     private static let magic: [UInt8] = Array("VAUA".utf8)
-    private static let format = 8
+    private static let format = 9
 
     /// The parser and the store change between versions; what one build
     /// read is not taken for what another would have.
@@ -317,6 +317,12 @@ enum AgentUsageArchive {
             tokens(value.tokens)
             optional(value.cost) { $0.double($1) }
             double(value.savings)
+            count(value.skillCalls.count)
+            for (call, skill) in value.skillCalls.sorted(by: { $0.key < $1.key }) {
+                string(call)
+                string(skill.name)
+                bool(skill.byPerson)
+            }
         }
 
         mutating func limits(_ value: AgentLimits) {
@@ -358,6 +364,14 @@ enum AgentUsageArchive {
             bool(value.sawUsageRecords)
             optional(value.lastTotal) { $0.tokens($1) }
             optional(value.serviceTier) { $0.bytes.append($1.rawValue) }
+            count(value.pendingSkills.count)
+            for (skill, calls) in value.pendingSkills.sorted(by: { $0.key.name < $1.key.name }) {
+                string(skill.name)
+                bool(skill.byPerson)
+                int(calls)
+            }
+            count(value.turnSkills.count)
+            for skill in value.turnSkills.sorted() { string(skill) }
             bool(value.codexSubagent)
             bool(value.codexHeaderRead)
             string(value.codexRoot)
@@ -501,10 +515,23 @@ enum AgentUsageArchive {
         }
 
         mutating func record() throws -> AgentUsageRecord {
-            AgentUsageRecord(provider: try provider(), date: try date(), model: try string(), project: try string(),
-                             session: try string(), requests: try amount(),
-                             tokens: try tokens(), cost: try optional { try $0.double() },
-                             savings: try double())
+            let provider = try provider()
+            let date = try date()
+            let model = try string()
+            let project = try string()
+            let session = try string()
+            let requests = try amount()
+            let tokens = try tokens()
+            let cost = try optional { try $0.double() }
+            let savings = try double()
+            var skillCalls: [String: AgentSkill] = [:]
+            for _ in 0..<(try count()) {
+                let call = try string()
+                skillCalls[call] = AgentSkill(name: try string(), byPerson: try bool())
+            }
+            return AgentUsageRecord(provider: provider, date: date, model: model, project: project,
+                                    session: session, requests: requests, tokens: tokens, cost: cost,
+                                    savings: savings, skillCalls: skillCalls)
         }
 
         mutating func limits() throws -> AgentLimits {
@@ -538,6 +565,11 @@ enum AgentUsageArchive {
         mutating func state(provider: AgentProvider, offset: UInt64) throws -> AgentLogState {
             var value = AgentLogState(session: try string(), project: try string(), model: try string(), turnOpen: try bool(),
                                       sawUsageRecords: try bool(), lastTotal: try optional { try $0.tokens() }, serviceTier: try optional { try $0.serviceTier() })
+            for _ in 0..<(try count()) {
+                let skill = AgentSkill(name: try string(), byPerson: try bool())
+                value.pendingSkills[skill] = try amount()
+            }
+            for _ in 0..<(try count()) { value.turnSkills.insert(try string()) }
             value.codexSubagent = try bool()
             value.codexHeaderRead = try bool()
             value.codexRoot = try string()
