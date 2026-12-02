@@ -150,7 +150,7 @@ extension Strings {
 
 /// Flat, compiler-checked catalog of UI strings. Adding a field here forces
 /// both translations to be provided.
-struct Strings {
+final class Strings: Sendable {
     // MARK: Menu bar & context menu
     let statusIdleTooltip: String
     let statusActiveUntil: String      // + time
@@ -1343,6 +1343,2216 @@ struct Strings {
     let spacesOrderCaption: String
     let quitAppsName: String
     let quitAppsCaption: String
+
+    /// Memberwise initializer. The catalog is a class so that reading one
+    /// field no longer copies all 1101: the static language instances
+    /// are immutable, so sharing one reference is indistinguishable from
+    /// copying the value.
+    init(
+        statusIdleTooltip: String,
+        statusActiveUntil: String,
+        statusActiveIndefinite: String,
+        menuEnableAwake: String,
+        menuDisableAwake: String,
+        menuActivateFor: String,
+        menuSettings: String,
+        menuAbout: String,
+        menuQuit: String,
+        menuHide: String,
+        menuHideOthers: String,
+        menuShowAll: String,
+        menuEdit: String,
+        menuUndo: String,
+        menuRedo: String,
+        actionClear: String,
+        actionRemove: String,
+        actionBack: String,
+        actionSearch: String,
+        actionMute: String,
+        actionUnmute: String,
+        actionPlay: String,
+        actionPause: String,
+        menuCut: String,
+        menuCopy: String,
+        menuPaste: String,
+        menuSelectAll: String,
+        menuWindow: String,
+        menuMinimize: String,
+        menuZoom: String,
+        menuClose: String,
+        minutes15: String,
+        minutes30: String,
+        hour1: String,
+        hours2: String,
+        hours4: String,
+        hours8: String,
+        indefinitely: String,
+        indefinite: String,
+        panelSettings: String,
+        panelQuit: String,
+        panelHotkeyHint: String,
+        keepAwakeTitle: String,
+        keepAwakeEndsIn: String,
+        keepAwakeUntilDisabled: String,
+        keepAwakeNormalRules: String,
+        keepAwakeUntilLabel: String,
+        keepAwakeUntilStart: String,
+        keepAwakeOptions: String,
+        keepAwakeMouseJiggle: String,
+        keepAwakeMouseJiggleCaption: String,
+        keepAwakeMouseJiggleInterval: String,
+        keepAwakeActiveIconLabel: String,
+        keepAwakeActiveIconVorssaint: String,
+        keepAwakeActiveIconCoffee: String,
+        keepAwakeActiveIconEye: String,
+        keepAwakeActiveIconMoon: String,
+        keepAwakeActiveIconLight: String,
+        keepAwakeIconTintLabel: String,
+        keepAwakeIconTintOrange: String,
+        keepAwakeIconTintGreen: String,
+        keepAwakeIconTintBlue: String,
+        keepAwakeIconTintPurple: String,
+        keepAwakeIconTintPink: String,
+        keepAwakeIconTintNone: String,
+        durationLabel: String,
+        clamshellTitle: String,
+        clamshellOnCaption: String,
+        clamshellNeedsSession: String,
+        clamshellReady: String,
+        clamshellNeedsPassword: String,
+        systemSection: String,
+        temperatures: String,
+        cpuLabel: String,
+        gpuLabel: String,
+        batteryLabel: String,
+        usageSection: String,
+        memorySection: String,
+        memoryPressure: String,
+        memorySwapUsed: String,
+        memoryCompressed: String,
+        memoryCachedFiles: String,
+        pressureNormal: String,
+        pressureWarning: String,
+        pressureCritical: String,
+        monitorUnavailable: String,
+        energyAppsTitle: String,
+        energyAppsIdle: String,
+        notifySessionEndedTitle: String,
+        notifySessionEndedBody: String,
+        notifyBatteryTitle: String,
+        notifyBatteryBody: String,
+        adminPromptClamshellOn: String,
+        adminPromptClamshellOff: String,
+        adminPromptRecover: String,
+        adminPromptUpdate: String,
+        adminPromptSudoersInstall: String,
+        adminPromptSudoersRemove: String,
+        settingsTitle: String,
+        tabGeneral: String,
+        tabEnergy: String,
+        tabMouse: String,
+        tabSwitcher: String,
+        tabAdvanced: String,
+        tabAbout: String,
+        tabReleaseNotes: String,
+        releaseNotesOnUpdateToggle: String,
+        minimalWindowPreviews: String,
+        minimalWindowPreviewsCaption: String,
+        previewSizeLabel: String,
+        previewSizeNormal: String,
+        previewSizeLarge: String,
+        previewSizeXLarge: String,
+        settingsGroupFeatures: String,
+        advancedResetSection: String,
+        advancedResetDescription: String,
+        advancedClearButton: String,
+        advancedCleared: String,
+        advancedClearFailed: String,
+        advancedClearConfirmTitle: String,
+        advancedClearConfirmBody: String,
+        advancedUninstallSection: String,
+        advancedUninstallDescription: String,
+        advancedUninstallButton: String,
+        advancedUninstallConfirmTitle: String,
+        advancedUninstallConfirmBody: String,
+        advancedUninstallFailedTitle: String,
+        advancedUninstallFailedBody: String,
+        launchAtLogin: String,
+        languageLabel: String,
+        menuBarSection: String,
+        showCountdown: String,
+        globalHotkeySection: String,
+        hotkeyToggle: String,
+        hotkeyCaption: String,
+        sessionSection: String,
+        defaultDurationLabel: String,
+        keepAwakeAutoStart: String,
+        keepAwakeAutoStartCaption: String,
+        batteryProtectionSection: String,
+        batteryDisableBelow: String,
+        batteryNever: String,
+        batteryProtectionCaption: String,
+        clamshellSection: String,
+        configuring: String,
+        sudoersFailed: String,
+        clamshellExplanation: String,
+        dimScreenOnLidCloseTitle: String,
+        dimScreenOnLidCloseCaption: String,
+        scrollSection: String,
+        invertMouseScroll: String,
+        invertMouseScrollCaption: String,
+        scrollTrackpadNote: String,
+        scrollActiveNow: String,
+        mouseNavigationActiveNow: String,
+        smoothScrollName: String,
+        smoothScrollCaption: String,
+        smoothScrollStepLabel: String,
+        mouseNavigationSection: String,
+        mouseNavigationEnable: String,
+        mouseNavigationCaption: String,
+        middleClickSection: String,
+        middleClickEnable: String,
+        middleClickEnableCaption: String,
+        middleClickDragConflict: String,
+        middleClickNoTrackpad: String,
+        middleClickTapPicker: String,
+        middleClickTapOff: String,
+        middleClickTapThreeFingers: String,
+        middleClickTapFourFingers: String,
+        middleClickTapCaption: String,
+        quickToolsTab: String,
+        quickToolShortcutToggle: String,
+        ocrName: String,
+        ocrCaption: String,
+        ocrCopied: String,
+        ocrNoText: String,
+        colorPickerName: String,
+        colorPickerCaption: String,
+        colorPickerFormatLabel: String,
+        colorPickerBareHexToggle: String,
+        colorPickerPickNow: String,
+        micMuteName: String,
+        micUnmuteName: String,
+        micMuteCaption: String,
+        micMuteFollowCallAppsToggle: String,
+        micMuteFollowCallAppsCaption: String,
+        micMutedHUD: String,
+        micUnmutedHUD: String,
+        micMutePartialHUD: String,
+        micUnmutePartialHUD: String,
+        micRestoreExhaustedHUD: String,
+        micManualRestore: String,
+        micManualRestoreChecked: String,
+        micMuteMenuBarToggle: String,
+        micMuteMenuBarCaption: String,
+        pastePlainName: String,
+        pastePlainCaption: String,
+        launcherName: String,
+        launcherCaption: String,
+        launcherOpenNow: String,
+        launcherEditHint: String,
+        launcherEmptyState: String,
+        launcherAddSection: String,
+        launcherKeysHint: String,
+        switcherSection: String,
+        switcherEnable: String,
+        switcherEnableCaption: String,
+        switcherUsageHint: String,
+        switcherNoWindows: String,
+        switcherIconRowMode: String,
+        switcherIconRowModeCaption: String,
+        switcherSimpleModeCaption: String,
+        switcherShortcutHintApps: String,
+        switcherShortcutHintWindows: String,
+        switcherWindowShortcutCaption: String,
+        switcherTakeOverSystemShortcuts: String,
+        switcherTakeOverSystemShortcutsCaption: String,
+        switcherAppearanceDelay: String,
+        switcherAppearanceDelayCaption: String,
+        switcherMaxColumns: String,
+        switcherMaxColumnsCaption: String,
+        switcherMaxColumnsAuto: String,
+        switcherInstantSelection: String,
+        switcherInstantSelectionCaption: String,
+        switcherIgnoreHoverSelection: String,
+        switcherIgnoreHoverSelectionCaption: String,
+        switcherMergeTabs: String,
+        switcherMergeTabsCaption: String,
+        switcherWindowlessApps: String,
+        switcherWindowlessAppsCaption: String,
+        switcherWindowlessAppsOff: String,
+        switcherWindowlessAppsFinder: String,
+        switcherWindowlessAppsAll: String,
+        switcherWindowlessAppsLockedFormat: String,
+        switcherNoOpenWindow: String,
+        switcherOtherDesktop: String,
+        dockPreviewName: String,
+        dockPreviewEnable: String,
+        dockPreviewEnableCaption: String,
+        dockPreviewCurrentSpaceOnlyCaption: String,
+        dockPreviewBackgroundOpacity: String,
+        dockPreviewBackgroundOpacityCaption: String,
+        dockPreviewBackgroundOpacityGlassCaption: String,
+        dockPreviewOpenDelay: String,
+        dockPreviewOpenDelayCaption: String,
+        dockPreviewQuitAppOnClose: String,
+        dockPreviewQuitAppOnCloseCaption: String,
+        dockPreviewKeepDockVisible: String,
+        dockPreviewKeepDockVisibleCaption: String,
+        dockPreviewOrderByCreation: String,
+        dockPreviewOrderByCreationCaption: String,
+        dockClickMinimize: String,
+        dockClickMinimizeCaption: String,
+        dockClickCycleWindows: String,
+        dockClickCycleWindowsCaption: String,
+        dockPreviewActiveNow: String,
+        dockPreviewDockUnavailable: String,
+        dockPreviewAutohideBeta: String,
+        dockPreviewOpenWindow: String,
+        dockPreviewCloseWindow: String,
+        dockPreviewMinimizeWindow: String,
+        dockPreviewRestoreWindow: String,
+        dockPreviewPinPanel: String,
+        dockPreviewUnpinPanel: String,
+        dockPreviewPinned: String,
+        dockPreviewClosePanel: String,
+        dockPreviewPreviousWindow: String,
+        dockPreviewNextWindow: String,
+        cutPasteName: String,
+        cutPasteEnable: String,
+        cutPasteEnableCaption: String,
+        cutPasteShowHUD: String,
+        cutPasteShowHUDCaption: String,
+        cutPasteHowTitle: String,
+        cutPasteStep1: String,
+        cutPasteStep2: String,
+        cutPasteTextNote: String,
+        cutPasteActiveNow: String,
+        cutPasteAutomationNote: String,
+        cutReadyTitle: String,
+        cutReadyHint: String,
+        cutCancel: String,
+        cutDoneTitle: String,
+        cutMovedSingular: String,
+        cutMovedPluralFormat: String,
+        cutSomeFailed: String,
+        cutMovingTitle: String,
+        cutMovingCountFormat: String,
+        autoQuitName: String,
+        autoQuitEnable: String,
+        autoQuitEnableCaption: String,
+        autoQuitActiveNow: String,
+        autoQuitHowTitle: String,
+        autoQuitStep1: String,
+        autoQuitStep2: String,
+        autoQuitPredictableNote: String,
+        autoQuitOngoingWorkNote: String,
+        autoQuitExceptionsTitle: String,
+        autoQuitExceptionsCaption: String,
+        autoQuitExceptionsEmpty: String,
+        autoQuitAddApp: String,
+        uninstallerName: String,
+        uninstallerEnableCaption: String,
+        uninstallerStep1: String,
+        uninstallerStep2: String,
+        uninstallerStep3: String,
+        uninstallerMenuItem: String,
+        uninstallerDropTitle: String,
+        uninstallerDropSubtitle: String,
+        uninstallerChoose: String,
+        uninstallerPickerTitle: String,
+        uninstallerPickerSearch: String,
+        uninstallerPickerEmpty: String,
+        uninstallerEmptyNote: String,
+        uninstallerFDANote: String,
+        uninstallerFDAGrant: String,
+        uninstallerFDAHint: String,
+        uninstallerFDARelaunch: String,
+        uninstallerScanning: String,
+        uninstallerRemoving: String,
+        uninstallerFoundTitle: String,
+        uninstallerSelectedFormat: String,
+        uninstallerSelectAll: String,
+        uninstallerRemove: String,
+        uninstallerCancel: String,
+        uninstallerConfirmationExpired: String,
+        uninstallerDoneTitle: String,
+        uninstallerFreedFormat: String,
+        uninstallerSomeFailed: String,
+        uninstallerFailedNeedsFDA: String,
+        uninstallerFailedMoreFormat: String,
+        uninstallerAnother: String,
+        uninstallerCatApp: String,
+        uninstallerCatSupport: String,
+        uninstallerCatCaches: String,
+        uninstallerCatPreferences: String,
+        uninstallerCatContainers: String,
+        uninstallerCatLogs: String,
+        uninstallerCatState: String,
+        uninstallerCatOther: String,
+        uninstallerCommandBarBrowseTitle: String,
+        uninstallerCommandBarToggle: String,
+        uninstallerCommandBarCaption: String,
+        uninstallerWatchTrashToggle: String,
+        uninstallerWatchTrashCaption: String,
+        uninstallerConfirmTrashCleanup: String,
+        uninstallerTrashUnavailable: String,
+        uninstallerCommandBarFinderTitle: String,
+        uninstallerSelectionUnavailable: String,
+        uninstallerRefusedNotApp: String,
+        uninstallerRefusedSystemFormat: String,
+        uninstallerRefusedSharedFormat: String,
+        uninstallerRefusedNestedFormat: String,
+        uninstallerRefusedSelfFormat: String,
+        uninstallerRefusedLinkFormat: String,
+        uninstallerRefusedUnidentifiedFormat: String,
+        uninstallerPickerHiddenNote: String,
+        urlCleanerName: String,
+        urlCleanerEnable: String,
+        urlCleanerEnableCaption: String,
+        urlCleanerActiveNow: String,
+        urlCleanerManualTitle: String,
+        urlCleanerInputPlaceholder: String,
+        urlCleanerOutputPlaceholder: String,
+        urlCleanerPasteButton: String,
+        urlCleanerCopyButton: String,
+        urlCleanerClearButton: String,
+        urlCleanerNoURL: String,
+        urlCleanerNoChange: String,
+        urlCleanerCleaned: String,
+        urlCleanerCopied: String,
+        urlCleanerLocalNote: String,
+        homebrewName: String,
+        homebrewEnableCaption: String,
+        homebrewMissingTitle: String,
+        homebrewMissingBody: String,
+        homebrewInstallHomebrew: String,
+        homebrewInstallHomebrewCaption: String,
+        homebrewInstallHomebrewOpened: String,
+        homebrewShellSetupTitle: String,
+        homebrewShellSetupBody: String,
+        homebrewShellSetupButton: String,
+        homebrewShellSetupOpened: String,
+        homebrewRefresh: String,
+        homebrewCheckPackages: String,
+        homebrewTrustTitle: String,
+        homebrewTrustCaption: String,
+        homebrewTrustButton: String,
+        homebrewSearchPlaceholder: String,
+        homebrewKeyboardHint: String,
+        homebrewSearchButton: String,
+        homebrewSearchResults: String,
+        homebrewInstalled: String,
+        homebrewAll: String,
+        homebrewFormulas: String,
+        homebrewCasks: String,
+        homebrewNoPackages: String,
+        homebrewDependencies: String,
+        homebrewGroupDependencies: String,
+        homebrewOrphans: String,
+        homebrewOrphansNote: String,
+        homebrewDependencyUpdatesFormat: String,
+        homebrewNoSelection: String,
+        homebrewDetailsTitle: String,
+        homebrewInstall: String,
+        homebrewUninstall: String,
+        homebrewUpgrade: String,
+        homebrewUpgradeAll: String,
+        homebrewUpdateHomebrew: String,
+        homebrewAllPackages: String,
+        homebrewOpenTerminal: String,
+        homebrewCancelOperation: String,
+        homebrewClearLog: String,
+        homebrewLastLogView: String,
+        homebrewLastLogHide: String,
+        homebrewLogTitle: String,
+        homebrewVersion: String,
+        homebrewDescription: String,
+        homebrewHomepage: String,
+        homebrewPopularity: String,
+        homebrewPopularityFormat: String,
+        homebrewInstalledBadge: String,
+        homebrewNotInstalledBadge: String,
+        homebrewUpdates: String,
+        homebrewUpdateAvailableBadge: String,
+        homebrewLatestVersion: String,
+        homebrewConfirmInstallTitle: String,
+        homebrewConfirmInstallBodyFormat: String,
+        homebrewConfirmUninstallTitle: String,
+        homebrewConfirmUninstallBodyFormat: String,
+        homebrewConfirmUpgradeTitle: String,
+        homebrewConfirmUpgradeBodyFormat: String,
+        homebrewConfirmUpgradeAllTitle: String,
+        homebrewConfirmUpgradeAllBody: String,
+        homebrewConfirmUpdateHomebrewTitle: String,
+        homebrewConfirmUpdateHomebrewBody: String,
+        homebrewTerminalFallback: String,
+        homebrewLoading: String,
+        homebrewSearchEmpty: String,
+        homebrewOperationInstallFormat: String,
+        homebrewOperationUninstallFormat: String,
+        homebrewOperationUpgradeFormat: String,
+        homebrewOperationUpgradeAll: String,
+        homebrewOperationUpdateHomebrew: String,
+        homebrewOperationInstalledFormat: String,
+        homebrewOperationUninstalledFormat: String,
+        homebrewOperationUpgradedFormat: String,
+        homebrewOperationUpgradedAll: String,
+        homebrewOperationUpdatedHomebrew: String,
+        homebrewOperationFailedFormat: String,
+        homebrewOperationCancelled: String,
+        homebrewOperationPreparing: String,
+        homebrewOperationDownloading: String,
+        homebrewOperationInstalling: String,
+        homebrewOperationUninstalling: String,
+        homebrewOperationUpgrading: String,
+        homebrewOperationFinalizing: String,
+        homebrewOperationRefreshing: String,
+        homebrewOperationTerminal: String,
+        homebrewOperationElapsedFormat: String,
+        homebrewOperationShowDetails: String,
+        homebrewOperationHideDetails: String,
+        homebrewOperationTechnicalLog: String,
+        homebrewOperationProgressUnknown: String,
+        mediaName: String,
+        mediaEnableCaption: String,
+        mediaLocalNote: String,
+        mediaToolVideo: String,
+        mediaToolGIF: String,
+        mediaToolImage: String,
+        mediaToolText: String,
+        mediaSelectFile: String,
+        mediaDropHint: String,
+        mediaOutput: String,
+        mediaOutputAutomatic: String,
+        mediaChooseOutput: String,
+        mediaStartVideo: String,
+        mediaStartGIF: String,
+        mediaStartImage: String,
+        mediaStartConvertPDF: String,
+        mediaStartText: String,
+        mediaCancel: String,
+        mediaStartTime: String,
+        mediaEndTime: String,
+        mediaQuality: String,
+        mediaCompressionLow: String,
+        mediaCompressionMedium: String,
+        mediaCompressionHigh: String,
+        mediaCompressionLowDescription: String,
+        mediaCompressionMediumDescription: String,
+        mediaCompressionHighDescription: String,
+        mediaMaxSize: String,
+        mediaSizingResolution: String,
+        mediaSizingFileSize: String,
+        mediaTargetSize: String,
+        mediaTargetSizeHint: String,
+        mediaErrorTargetTooSmall: String,
+        mediaMegabytesSuffix: String,
+        mediaWidth: String,
+        mediaFPS: String,
+        mediaKeepAudio: String,
+        mediaCodec: String,
+        mediaFormat: String,
+        mediaStripMetadata: String,
+        mediaLoopGIF: String,
+        mediaOCRMode: String,
+        mediaOCRAccurate: String,
+        mediaOCRFast: String,
+        mediaLanguageCorrection: String,
+        mediaTextOutputNote: String,
+        mediaRunning: String,
+        mediaCompleted: String,
+        mediaCancelled: String,
+        mediaOpenInFinder: String,
+        mediaCopyText: String,
+        mediaRunAgain: String,
+        mediaEmptyText: String,
+        mediaResultSavedFormat: String,
+        mediaResultSizeFormat: String,
+        mediaResultGrewCaption: String,
+        mediaErrorNoFile: String,
+        mediaErrorNoVideo: String,
+        mediaErrorSameOutput: String,
+        mediaErrorUnsupported: String,
+        shelfName: String,
+        shelfEnable: String,
+        shelfEnableCaption: String,
+        shelfHowTitle: String,
+        shelfStep1: String,
+        shelfStep2: String,
+        shelfStep3: String,
+        shelfShakeToggle: String,
+        shelfShakeCaption: String,
+        shelfShiftToggle: String,
+        shelfShiftCaption: String,
+        shelfDropZoneToggle: String,
+        shelfDropZoneCaption: String,
+        shelfDropZoneCaptionTopCenter: String,
+        shelfDropZoneLabel: String,
+        shelfDockPlacement: String,
+        shelfDockMenuBar: String,
+        shelfDockTopCenter: String,
+        shelfDockIslandNote: String,
+        shelfCollapse: String,
+        shelfBehaviorTitle: String,
+        shelfCloseAfterDrop: String,
+        shelfCloseAfterDropCaption: String,
+        shelfRemoveAfterDrop: String,
+        shelfRemoveAfterDropCaption: String,
+        shelfExclusionsTitle: String,
+        shelfExclusionsEmpty: String,
+        shelfExclusionsCaption: String,
+        shelfPin: String,
+        shelfUnpin: String,
+        extraBrightnessName: String,
+        extraBrightnessCaption: String,
+        extraBrightnessLevelLabel: String,
+        extraBrightnessUnsupported: String,
+        shelfHotkeyLabel: String,
+        shelfOpenNow: String,
+        shelfNoPermission: String,
+        shelfMenuItem: String,
+        shelfTitle: String,
+        shelfEmpty: String,
+        shelfClearAll: String,
+        shelfRemoveSelected: String,
+        shelfSelectedFormat: String,
+        shelfHint: String,
+        shelfItemImage: String,
+        shelfTooltipItemsFormat: String,
+        shelfTooltipItemsFew: String,
+        shelfTooltipImageSingular: String,
+        shelfTooltipImageFew: String,
+        shelfTooltipImagePlural: String,
+        shelfTooltipFileSingular: String,
+        shelfTooltipFileFew: String,
+        shelfTooltipFilePlural: String,
+        shelfTooltipNoteSingular: String,
+        shelfTooltipNoteFew: String,
+        shelfTooltipNotePlural: String,
+        shelfTooltipLinkSingular: String,
+        shelfTooltipLinkFew: String,
+        shelfTooltipLinkPlural: String,
+        shelfActionOpen: String,
+        shelfActionOpenWith: String,
+        shelfActionShare: String,
+        shelfActionPin: String,
+        shelfActionUnpin: String,
+        breakdownMeasuring: String,
+        mixerSection: String,
+        mixerEmpty: String,
+        mixerUnavailable: String,
+        mixerPermissionBody: String,
+        mixerResetTooltip: String,
+        mixerOutputDefault: String,
+        mixerOutputCurrent: String,
+        mixerOutputUnavailable: String,
+        mixerOutputFallback: String,
+        mixerBypassedCaption: String,
+        mixerOtherAudioName: String,
+        mixerOutputTooltip: String,
+        mixerAirPlayChooseSpeaker: String,
+        mixerSystemOutputTitle: String,
+        mixerSystemOutputNoDevices: String,
+        mixerSystemOutputTooltip: String,
+        mixerSystemOutputErrorFormat: String,
+        mixerLowerOnHeadphonesDisconnect: String,
+        mixerLowerOnHeadphonesDisconnectCaption: String,
+        mixerHeadphonesDisconnectVolume: String,
+        preciseVolumeRollerEnable: String,
+        preciseVolumeRollerCaption: String,
+        preciseVolumeRollerTapFailed: String,
+        soundOutputSwitcherTitle: String,
+        soundOutputSwitcherEnable: String,
+        soundOutputSwitcherCaption: String,
+        soundOutputSwitcherDevices: String,
+        soundOutputSwitcherNoAvailableSelection: String,
+        mixerInputTitle: String,
+        mixerInputNoDevices: String,
+        mixerInputUnavailable: String,
+        mixerInputFallback: String,
+        mixerInputTooltip: String,
+        mixerInputErrorFormat: String,
+        mixerVisibleApps: String,
+        mixerAllShown: String,
+        mixerHiddenCountLabel: String,
+        mixerHideFromList: String,
+        audioPrioritySection: String,
+        audioPriorityOutputEnable: String,
+        audioPriorityInputEnable: String,
+        audioPriorityOutputList: String,
+        audioPriorityInputList: String,
+        audioPriorityMoveUp: String,
+        audioPriorityMoveDown: String,
+        audioPriorityUnavailable: String,
+        audioPriorityRemove: String,
+        audioPriorityCurrent: String,
+        audioPriorityCaption: String,
+        updatesSection: String,
+        autoCheckToggle: String,
+        includeBetaUpdatesToggle: String,
+        includeBetaUpdatesCaption: String,
+        betaBadgeLabel: String,
+        checkNowButton: String,
+        updateChecking: String,
+        updateUpToDate: String,
+        updateAvailablePrefix: String,
+        updateInstallButton: String,
+        updateDownloading: String,
+        updateInstalling: String,
+        updateFailedPrefix: String,
+        updateLastChecked: String,
+        updateNotifyTitle: String,
+        updateInstallFailedBody: String,
+        updateNeedsApplicationsTitle: String,
+        updateNeedsApplicationsBody: String,
+        menuCheckUpdates: String,
+        permissionRequired: String,
+        permissionAccessibility: String,
+        permissionScreenRecording: String,
+        permissionGranted: String,
+        permissionMissing: String,
+        permissionOpenSettings: String,
+        permissionRequest: String,
+        permissionRestartNote: String,
+        secureInputTitle: String,
+        secureInputHeldFormat: String,
+        secureInputUnattributed: String,
+        secureInputUnidentified: String,
+        secureInputRevealFormat: String,
+        secureInputSwitcherHeldFormat: String,
+        secureInputSwitcherUnattributed: String,
+        secureInputSwitcherUnidentified: String,
+        aboutDescription: String,
+        versionPrefix: String,
+        reviewIntro: String,
+        reviewHighlights: String,
+        viewOnGitHub: String,
+        obContinue: String,
+        obBack: String,
+        obSkipStep: String,
+        obStart: String,
+        obStepWelcomeTitle: String,
+        obStepWelcomeBody: String,
+        obWelcomeBullet1Title: String,
+        obWelcomeBullet1Body: String,
+        obWelcomeBullet2Title: String,
+        obWelcomeBullet2Body: String,
+        obWelcomeBullet3Title: String,
+        obWelcomeBullet3Body: String,
+        obLanguageLabel: String,
+        obStepAccessibilityTitle: String,
+        obStepAccessibilityBody: String,
+        obAccessibilityWhy: String,
+        obStepRecordingTitle: String,
+        obStepRecordingBody: String,
+        obRecordingWhy: String,
+        obStepMonitorTitle: String,
+        obStepMonitorBody: String,
+        obMonitorNoPermission: String,
+        obStepOptionalTitle: String,
+        obStepOptionalBody: String,
+        obStepStatusTitle: String,
+        obStepStatusBody: String,
+        obStatusRecheck: String,
+        obStepDoneTitle: String,
+        obStepDoneBody: String,
+        obDoneHint: String,
+        obWhatsNewTitle: String,
+        obWhatsNewFallback: String,
+        obLanguageUpdateTitle: String,
+        obLanguageUpdateBody: String,
+        obPurposeTitle: String,
+        obPurposeBody: String,
+        obPurposeSkip: String,
+        tabMonitor: String,
+        monitorMenuBarSection: String,
+        monitorMenuBarPreview: String,
+        monitorMenuBarCaption: String,
+        monitorCombineTemperatures: String,
+        monitorCombineTemperaturesCaption: String,
+        monitorSeparateMenuBarMetrics: String,
+        monitorSeparateMenuBarMetricsCaption: String,
+        monitorNetworkUploadFirst: String,
+        monitorShowCPU: String,
+        monitorShowMemory: String,
+        monitorShowNetwork: String,
+        monitorShowPowerLabel: String,
+        monitorIntervalLabel: String,
+        monitorInterval1: String,
+        monitorInterval2: String,
+        monitorInterval5: String,
+        monitorPanelSection: String,
+        panelNavigationMode: String,
+        panelNavigationCaption: String,
+        panelFooterSections: String,
+        panelFooterList: String,
+        betaBadge: String,
+        betaFeatureWarning: String,
+        networkSection: String,
+        networkIPAddresses: String,
+        networkLocalIP: String,
+        networkDownload: String,
+        networkUpload: String,
+        networkThisSession: String,
+        networkMeasuring: String,
+        networkApps: String,
+        networkAppsIdle: String,
+        diskSection: String,
+        diskUsed: String,
+        diskFree: String,
+        diskMenuBarStyleLabel: String,
+        diskMenuBarUsedPercentage: String,
+        diskMenuBarAvailableSpace: String,
+        diskMenuBarUsedSpace: String,
+        diskAvailable: String,
+        diskPurgeable: String,
+        diskInternal: String,
+        diskExternal: String,
+        diskSelect: String,
+        diskRead: String,
+        diskWrite: String,
+        diskSMARTStatus: String,
+        diskSMARTUnavailable: String,
+        diskTotalRead: String,
+        diskTotalWritten: String,
+        diskTemperature: String,
+        diskHealth: String,
+        diskPowerCycles: String,
+        diskPowerOnHours: String,
+        diskUnsafeShutdowns: String,
+        diskMediaErrors: String,
+        diskEject: String,
+        diskEjectAll: String,
+        diskEjecting: String,
+        diskReadyToRemove: String,
+        diskEjectFailed: String,
+        diskProtectionCaption: String,
+        diskNoExternal: String,
+        diskOpenInFinder: String,
+        diskStorageSettings: String,
+        diskNoDisks: String,
+        powerSection: String,
+        powerSystem: String,
+        powerAdapter: String,
+        powerBattery: String,
+        powerCharging: String,
+        powerOnBattery: String,
+        powerPluggedIn: String,
+        powerUnavailable: String,
+        powerAdapterMaxFormat: String,
+        monitorShowGPU: String,
+        monitorShowCPUTemperature: String,
+        monitorShowGPUTemperature: String,
+        monitorShowBatteryTemperature: String,
+        monitorShowPeripheralBattery: String,
+        peripheralBatteryNoDevices: String,
+        monitorGraphsSection: String,
+        updateBannerTitle: String,
+        updateBannerAction: String,
+        obStepMenuBarTitle: String,
+        obStepMenuBarBody: String,
+        obStepMenuBarNote: String,
+        monitorMenuBarPresetLabel: String,
+        menuBarPresetReadable: String,
+        menuBarPresetDense: String,
+        menuBarSpacingLabel: String,
+        menuBarSpacingStandard: String,
+        menuBarSpacingCompact: String,
+        menuBarHideIconToggle: String,
+        menuBarHideIconCaption: String,
+        monitorLabelStyleLabel: String,
+        menuBarLabelStyleCompact: String,
+        menuBarLabelStyleClassic: String,
+        monitorMemoryStyleLabel: String,
+        monitorMemoryPressureDot: String,
+        memoryStyleDot: String,
+        memoryStylePercent: String,
+        memoryStyleBoth: String,
+        systemUptime: String,
+        batteryCharge: String,
+        powerHealth: String,
+        powerCycles: String,
+        speedTestRun: String,
+        speedTestAgain: String,
+        speedTestLatency: String,
+        speedTestTesting: String,
+        speedTestFailed: String,
+        monitorShowInPanel: String,
+        disclosureExpanded: String,
+        disclosureCollapsed: String,
+        panelHideItem: String,
+        panelShowItem: String,
+        panelHiddenItem: String,
+        monitorItemUptime: String,
+        monitorItemNetSpeed: String,
+        monitorItemNetTotals: String,
+        monitorItemNetTest: String,
+        monitorItemDiskUsage: String,
+        monitorItemDiskActivity: String,
+        monitorItemDiskSMART: String,
+        monitorItemDiskProtection: String,
+        monitorItemDiskTools: String,
+        monitorPanelConfigHint: String,
+        monitorOrderHint: String,
+        obStepPanelTitle: String,
+        obStepPanelBody: String,
+        obStepPanelNavigationTitle: String,
+        obStepPanelNavigationBody: String,
+        cleaningMenuItem: String,
+        utilitiesSection: String,
+        quickControlsSection: String,
+        panelCategoryWindows: String,
+        panelCategoryInput: String,
+        panelCategoryFiles: String,
+        windowMaximizeName: String,
+        windowMaximizeCaption: String,
+        windowMaximizeActiveNow: String,
+        windowMaximizeNeedsAccessibility: String,
+        keyDebounceName: String,
+        keyDebounceEnable: String,
+        keyDebounceCaption: String,
+        keyDebounceActiveNow: String,
+        keyDebounceGlobalWindow: String,
+        keyDebouncePerKeySection: String,
+        keyDebouncePerKeyCaption: String,
+        keyDebounceKeyLabel: String,
+        keyDebounceWindowLabel: String,
+        keyDebounceAddKey: String,
+        keyDebounceNoOverrides: String,
+        keyDebounceRemoveKey: String,
+        cleaningPanelCaption: String,
+        cleaningOverlayTitle: String,
+        cleaningOverlaySubtitle: String,
+        cleaningOverlayUnlock: String,
+        cleaningOverlayMouseHint: String,
+        cleaningKeepScreenVisibleToggle: String,
+        cleaningKeepScreenVisibleCaption: String,
+        cleaningStartNow: String,
+        cleaningNeedsAxTitle: String,
+        cleaningNeedsAxBody: String,
+        tabSupport: String,
+        shortcutsPageCaption: String,
+        shortcutsPageTitle: String,
+        settingsSearchPlaceholder: String,
+        donateHeading: String,
+        donateMessage: String,
+        donateButton: String,
+        donateThanks: String,
+        supportIntroTitle: String,
+        supportIntroMessage: String,
+        supportIntroStarButton: String,
+        supportIntroStarMessage: String,
+        supportIntroStarHint: String,
+        supportIntroCoffeeButton: String,
+        supportIntroLaterButton: String,
+        supportIntroDoneButton: String,
+        discordIntroTitle: String,
+        discordIntroMessage: String,
+        discordIntroJoinButton: String,
+        communityIntroTitle: String,
+        communityIntroMessage: String,
+        communityIntroFollowButton: String,
+        homebrewOfficialIntroTitle: String,
+        homebrewOfficialIntroMessage: String,
+        homebrewOfficialIntroInstallLabel: String,
+        homebrewOfficialIntroMigrationTitle: String,
+        homebrewOfficialIntroMigrationMessage: String,
+        homebrewOfficialIntroCopyButton: String,
+        updateShowcaseTitle: String,
+        updateShowcaseMessage: String,
+        updateShowcaseUnavailable: String,
+        updateShowcaseRestart: String,
+        showMenuBarIcon: String,
+        menuBarIconStillHiddenTitle: String,
+        menuBarIconStillHiddenBody: String,
+        menuBarIconManagerHintFormat: String,
+        menuBarIconDisallowedBody: String,
+        shortcutRecording: String,
+        shortcutReset: String,
+        shortcutNone: String,
+        shortcutClear: String,
+        shortcutInvalid: String,
+        shortcutPressKeys: String,
+        shortcutEscapeHint: String,
+        shortcutDeleteHint: String,
+        shortcutNotCaptured: String,
+        shortcutConflictFormat: String,
+        shortcutTakeOverOffer: String,
+        shortcutTakeOverAction: String,
+        shortcutTakeOverCaption: String,
+        shortcutTakeOverDismiss: String,
+        shortcutUnavailable: String,
+        shelfShortcutToggle: String,
+        switcherUsageHintFormat: String,
+        musicBlockSection: String,
+        musicBlockTitle: String,
+        musicBlockCaption: String,
+        musicBlockUnavailable: String,
+        musicBlockReplacementLabel: String,
+        musicBlockReplacementNone: String,
+        musicBlockReplacementBlocked: String,
+        musicBlockChooseApp: String,
+        musicBlockPlayReplacement: String,
+        cleanerName: String,
+        cleanerIntroTitle: String,
+        cleanerIntroCaption: String,
+        cleanerScan: String,
+        cleanerScanning: String,
+        cleanerCleaning: String,
+        cleanerCatLeftovers: String,
+        cleanerCatLoginItems: String,
+        cleanerCatCaches: String,
+        cleanerCatLogs: String,
+        cleanerCatDeveloper: String,
+        cleanerCatTrash: String,
+        cleanerLeftoversNote: String,
+        cleanerLoginItemsNote: String,
+        cleanerTrashNote: String,
+        cleanerCatDeviceBackups: String,
+        cleanerDeviceBackupsCaption: String,
+        cleanerCatScreenshots: String,
+        cleanerScreenshotsCaptionFormat: String,
+        cleanerScreenshotsSettingCaption: String,
+        cleanerScreenshotsAfterFormat: String,
+        cleanerNothingFound: String,
+        cleanerClean: String,
+        cleanerDoneNote: String,
+        cleanerAgain: String,
+        cleanerRevealInFinder: String,
+        cleanerPanelCaption: String,
+        cleanerSafeSection: String,
+        cleanerOptionalSection: String,
+        cleanerCatOtherCaches: String,
+        cleanerCachesCaption: String,
+        cleanerLogsCaption: String,
+        cleanerDeveloperCaption: String,
+        cleanerLoginItemsCaption: String,
+        cleanerLeftoversCaption: String,
+        cleanerOtherCachesCaption: String,
+        cleanerCleanSizeFormat: String,
+        cleanerScheduleTitle: String,
+        cleanerScheduleOff: String,
+        cleanerScheduleDaily: String,
+        cleanerScheduleWeekly: String,
+        cleanerScheduleCaption: String,
+        cleanerScheduleLastFormat: String,
+        cleanerAutoNotificationFormat: String,
+        cleanerScheduleNextFormat: String,
+        cleanerScheduleRanFormat: String,
+        cleanerScheduleNotifyToggle: String,
+        cleanerNotifDenied: String,
+        cleanerNotifOpenSettings: String,
+        launchAtLoginNeedsApplications: String,
+        launchAtLoginNeedsApproval: String,
+        ocrRemoveLineBreaksToggle: String,
+        ocrRemoveLineBreaksCaption: String,
+        ocrQRToggle: String,
+        ocrQRCaption: String,
+        ocrQRCopied: String,
+        qrResultTitle: String,
+        qrResultCopy: String,
+        qrResultOpen: String,
+        highlightsTitle: String,
+        highlightsTitleClipboardRedesign: String,
+        highlightsTitleWindowLayout: String,
+        highlightsTitleQuitProtection: String,
+        highlightsTitleRecorderBlur: String,
+        highlightsCaptionDockPreview: String,
+        highlightsCaptionScreenshot: String,
+        highlightsCaptionSnippetLibrary: String,
+        highlightsCaptionCapturePalette: String,
+        highlightsCaptionClipboardRedesign: String,
+        highlightsCaptionWindowLayout: String,
+        highlightsCaptionQuitProtection: String,
+        highlightsCaptionRecorderBlur: String,
+        highlightsConfigure: String,
+        highlightsTry: String,
+        highlightsSeeAll: String,
+        switcherCurrentSpaceOnly: String,
+        switcherCurrentSpaceOnlyCaption: String,
+        shelfFileMissing: String,
+        previewSizeSmall: String,
+        mixerSoundEffectsOutputTitle: String,
+        mixerSoundEffectsOutputTooltip: String,
+        monitorOpenActivityMonitor: String,
+        dockClickHide: String,
+        dockClickHideCaption: String,
+        monitorMemoryMetricLabel: String,
+        memoryMetricUsed: String,
+        memoryMetricApp: String,
+        keepAwakeRightClickToggle: String,
+        keepAwakeRightClickToggleCaption: String,
+        urlCleanerRulesTitle: String,
+        urlCleanerRulesCaption: String,
+        urlCleanerRulesCoverageCaption: String,
+        urlCleanerRulesAllSites: String,
+        urlCleanerRulesCountSingular: String,
+        urlCleanerRulesCountPluralFormat: String,
+        urlCleanerRulesAddSite: String,
+        urlCleanerRulesParameterPlaceholder: String,
+        urlCleanerRulesMatchCaption: String,
+        urlCleanerRulesAddButton: String,
+        urlCleanerRulesRemoveButton: String,
+        urlCleanerRulesRemoveSiteButton: String,
+        urlCleanerRulesRestoreSiteButton: String,
+        urlCleanerRemovedFormat: String,
+        switcherSearchPin: String,
+        switcherSearchPinCaption: String,
+        invertVerticalScroll: String,
+        invertHorizontalScroll: String,
+        scrollHorizontalName: String,
+        zoomSection: String,
+        zoomControlNote: String,
+        pinchZoom: String,
+        scrollHorizontalModifierLabel: String,
+        scrollHorizontalCommandKey: String,
+        scrollHorizontalCaption: String,
+        switcherShowShortcutHints: String,
+        switcherShowShortcutHintsCaption: String,
+        uninstallerHomebrewPackageFormat: String,
+        uninstallerHomebrewCheckFailed: String,
+        shelfEdgeToggle: String,
+        shelfEdgeCaption: String,
+        focusFollowsMouseName: String,
+        focusFollowsMouseCaption: String,
+        focusFollowsMouseDelay: String,
+        focusFollowsMouseRaise: String,
+        focusFollowsMouseWaitForStop: String,
+        switcherMinimizedPlacementLabel: String,
+        switcherTreatHiddenAppsLikeMinimized: String,
+        switcherMinimizedPlacementNormal: String,
+        switcherMinimizedPlacementEnd: String,
+        switcherMinimizedPlacementHidden: String,
+        switcherShowFullscreenWindows: String,
+        switcherScreenPlacementLabel: String,
+        switcherScreenPlacementPointer: String,
+        switcherScreenPlacementMenuBar: String,
+        switcherScreenPlacementActiveWindow: String,
+        switcherScreenPlacementCaption: String,
+        switcherCurrentDisplayOnly: String,
+        switcherCurrentDisplayOnlyCaption: String,
+        smoothScrollResponseLabel: String,
+        smoothScrollCoastLabel: String,
+        mouseAccelerationName: String,
+        mouseAccelerationCaption: String,
+        linearScrollName: String,
+        linearScrollCaption: String,
+        linearScrollLinesLabel: String,
+        scrollSpeedName: String,
+        scrollSpeedCaption: String,
+        scrollSpeedMultiplierLabel: String,
+        shelfClearOnClose: String,
+        shelfClearOnCloseCaption: String,
+        shelfShortcutFinderSelection: String,
+        shelfShortcutFinderSelectionCaption: String,
+        spacesOrderName: String,
+        spacesOrderCaption: String,
+        quitAppsName: String,
+        quitAppsCaption: String
+    ) {
+        self.statusIdleTooltip = statusIdleTooltip
+        self.statusActiveUntil = statusActiveUntil
+        self.statusActiveIndefinite = statusActiveIndefinite
+        self.menuEnableAwake = menuEnableAwake
+        self.menuDisableAwake = menuDisableAwake
+        self.menuActivateFor = menuActivateFor
+        self.menuSettings = menuSettings
+        self.menuAbout = menuAbout
+        self.menuQuit = menuQuit
+        self.menuHide = menuHide
+        self.menuHideOthers = menuHideOthers
+        self.menuShowAll = menuShowAll
+        self.menuEdit = menuEdit
+        self.menuUndo = menuUndo
+        self.menuRedo = menuRedo
+        self.actionClear = actionClear
+        self.actionRemove = actionRemove
+        self.actionBack = actionBack
+        self.actionSearch = actionSearch
+        self.actionMute = actionMute
+        self.actionUnmute = actionUnmute
+        self.actionPlay = actionPlay
+        self.actionPause = actionPause
+        self.menuCut = menuCut
+        self.menuCopy = menuCopy
+        self.menuPaste = menuPaste
+        self.menuSelectAll = menuSelectAll
+        self.menuWindow = menuWindow
+        self.menuMinimize = menuMinimize
+        self.menuZoom = menuZoom
+        self.menuClose = menuClose
+        self.minutes15 = minutes15
+        self.minutes30 = minutes30
+        self.hour1 = hour1
+        self.hours2 = hours2
+        self.hours4 = hours4
+        self.hours8 = hours8
+        self.indefinitely = indefinitely
+        self.indefinite = indefinite
+        self.panelSettings = panelSettings
+        self.panelQuit = panelQuit
+        self.panelHotkeyHint = panelHotkeyHint
+        self.keepAwakeTitle = keepAwakeTitle
+        self.keepAwakeEndsIn = keepAwakeEndsIn
+        self.keepAwakeUntilDisabled = keepAwakeUntilDisabled
+        self.keepAwakeNormalRules = keepAwakeNormalRules
+        self.keepAwakeUntilLabel = keepAwakeUntilLabel
+        self.keepAwakeUntilStart = keepAwakeUntilStart
+        self.keepAwakeOptions = keepAwakeOptions
+        self.keepAwakeMouseJiggle = keepAwakeMouseJiggle
+        self.keepAwakeMouseJiggleCaption = keepAwakeMouseJiggleCaption
+        self.keepAwakeMouseJiggleInterval = keepAwakeMouseJiggleInterval
+        self.keepAwakeActiveIconLabel = keepAwakeActiveIconLabel
+        self.keepAwakeActiveIconVorssaint = keepAwakeActiveIconVorssaint
+        self.keepAwakeActiveIconCoffee = keepAwakeActiveIconCoffee
+        self.keepAwakeActiveIconEye = keepAwakeActiveIconEye
+        self.keepAwakeActiveIconMoon = keepAwakeActiveIconMoon
+        self.keepAwakeActiveIconLight = keepAwakeActiveIconLight
+        self.keepAwakeIconTintLabel = keepAwakeIconTintLabel
+        self.keepAwakeIconTintOrange = keepAwakeIconTintOrange
+        self.keepAwakeIconTintGreen = keepAwakeIconTintGreen
+        self.keepAwakeIconTintBlue = keepAwakeIconTintBlue
+        self.keepAwakeIconTintPurple = keepAwakeIconTintPurple
+        self.keepAwakeIconTintPink = keepAwakeIconTintPink
+        self.keepAwakeIconTintNone = keepAwakeIconTintNone
+        self.durationLabel = durationLabel
+        self.clamshellTitle = clamshellTitle
+        self.clamshellOnCaption = clamshellOnCaption
+        self.clamshellNeedsSession = clamshellNeedsSession
+        self.clamshellReady = clamshellReady
+        self.clamshellNeedsPassword = clamshellNeedsPassword
+        self.systemSection = systemSection
+        self.temperatures = temperatures
+        self.cpuLabel = cpuLabel
+        self.gpuLabel = gpuLabel
+        self.batteryLabel = batteryLabel
+        self.usageSection = usageSection
+        self.memorySection = memorySection
+        self.memoryPressure = memoryPressure
+        self.memorySwapUsed = memorySwapUsed
+        self.memoryCompressed = memoryCompressed
+        self.memoryCachedFiles = memoryCachedFiles
+        self.pressureNormal = pressureNormal
+        self.pressureWarning = pressureWarning
+        self.pressureCritical = pressureCritical
+        self.monitorUnavailable = monitorUnavailable
+        self.energyAppsTitle = energyAppsTitle
+        self.energyAppsIdle = energyAppsIdle
+        self.notifySessionEndedTitle = notifySessionEndedTitle
+        self.notifySessionEndedBody = notifySessionEndedBody
+        self.notifyBatteryTitle = notifyBatteryTitle
+        self.notifyBatteryBody = notifyBatteryBody
+        self.adminPromptClamshellOn = adminPromptClamshellOn
+        self.adminPromptClamshellOff = adminPromptClamshellOff
+        self.adminPromptRecover = adminPromptRecover
+        self.adminPromptUpdate = adminPromptUpdate
+        self.adminPromptSudoersInstall = adminPromptSudoersInstall
+        self.adminPromptSudoersRemove = adminPromptSudoersRemove
+        self.settingsTitle = settingsTitle
+        self.tabGeneral = tabGeneral
+        self.tabEnergy = tabEnergy
+        self.tabMouse = tabMouse
+        self.tabSwitcher = tabSwitcher
+        self.tabAdvanced = tabAdvanced
+        self.tabAbout = tabAbout
+        self.tabReleaseNotes = tabReleaseNotes
+        self.releaseNotesOnUpdateToggle = releaseNotesOnUpdateToggle
+        self.minimalWindowPreviews = minimalWindowPreviews
+        self.minimalWindowPreviewsCaption = minimalWindowPreviewsCaption
+        self.previewSizeLabel = previewSizeLabel
+        self.previewSizeNormal = previewSizeNormal
+        self.previewSizeLarge = previewSizeLarge
+        self.previewSizeXLarge = previewSizeXLarge
+        self.settingsGroupFeatures = settingsGroupFeatures
+        self.advancedResetSection = advancedResetSection
+        self.advancedResetDescription = advancedResetDescription
+        self.advancedClearButton = advancedClearButton
+        self.advancedCleared = advancedCleared
+        self.advancedClearFailed = advancedClearFailed
+        self.advancedClearConfirmTitle = advancedClearConfirmTitle
+        self.advancedClearConfirmBody = advancedClearConfirmBody
+        self.advancedUninstallSection = advancedUninstallSection
+        self.advancedUninstallDescription = advancedUninstallDescription
+        self.advancedUninstallButton = advancedUninstallButton
+        self.advancedUninstallConfirmTitle = advancedUninstallConfirmTitle
+        self.advancedUninstallConfirmBody = advancedUninstallConfirmBody
+        self.advancedUninstallFailedTitle = advancedUninstallFailedTitle
+        self.advancedUninstallFailedBody = advancedUninstallFailedBody
+        self.launchAtLogin = launchAtLogin
+        self.languageLabel = languageLabel
+        self.menuBarSection = menuBarSection
+        self.showCountdown = showCountdown
+        self.globalHotkeySection = globalHotkeySection
+        self.hotkeyToggle = hotkeyToggle
+        self.hotkeyCaption = hotkeyCaption
+        self.sessionSection = sessionSection
+        self.defaultDurationLabel = defaultDurationLabel
+        self.keepAwakeAutoStart = keepAwakeAutoStart
+        self.keepAwakeAutoStartCaption = keepAwakeAutoStartCaption
+        self.batteryProtectionSection = batteryProtectionSection
+        self.batteryDisableBelow = batteryDisableBelow
+        self.batteryNever = batteryNever
+        self.batteryProtectionCaption = batteryProtectionCaption
+        self.clamshellSection = clamshellSection
+        self.configuring = configuring
+        self.sudoersFailed = sudoersFailed
+        self.clamshellExplanation = clamshellExplanation
+        self.dimScreenOnLidCloseTitle = dimScreenOnLidCloseTitle
+        self.dimScreenOnLidCloseCaption = dimScreenOnLidCloseCaption
+        self.scrollSection = scrollSection
+        self.invertMouseScroll = invertMouseScroll
+        self.invertMouseScrollCaption = invertMouseScrollCaption
+        self.scrollTrackpadNote = scrollTrackpadNote
+        self.scrollActiveNow = scrollActiveNow
+        self.mouseNavigationActiveNow = mouseNavigationActiveNow
+        self.smoothScrollName = smoothScrollName
+        self.smoothScrollCaption = smoothScrollCaption
+        self.smoothScrollStepLabel = smoothScrollStepLabel
+        self.mouseNavigationSection = mouseNavigationSection
+        self.mouseNavigationEnable = mouseNavigationEnable
+        self.mouseNavigationCaption = mouseNavigationCaption
+        self.middleClickSection = middleClickSection
+        self.middleClickEnable = middleClickEnable
+        self.middleClickEnableCaption = middleClickEnableCaption
+        self.middleClickDragConflict = middleClickDragConflict
+        self.middleClickNoTrackpad = middleClickNoTrackpad
+        self.middleClickTapPicker = middleClickTapPicker
+        self.middleClickTapOff = middleClickTapOff
+        self.middleClickTapThreeFingers = middleClickTapThreeFingers
+        self.middleClickTapFourFingers = middleClickTapFourFingers
+        self.middleClickTapCaption = middleClickTapCaption
+        self.quickToolsTab = quickToolsTab
+        self.quickToolShortcutToggle = quickToolShortcutToggle
+        self.ocrName = ocrName
+        self.ocrCaption = ocrCaption
+        self.ocrCopied = ocrCopied
+        self.ocrNoText = ocrNoText
+        self.colorPickerName = colorPickerName
+        self.colorPickerCaption = colorPickerCaption
+        self.colorPickerFormatLabel = colorPickerFormatLabel
+        self.colorPickerBareHexToggle = colorPickerBareHexToggle
+        self.colorPickerPickNow = colorPickerPickNow
+        self.micMuteName = micMuteName
+        self.micUnmuteName = micUnmuteName
+        self.micMuteCaption = micMuteCaption
+        self.micMuteFollowCallAppsToggle = micMuteFollowCallAppsToggle
+        self.micMuteFollowCallAppsCaption = micMuteFollowCallAppsCaption
+        self.micMutedHUD = micMutedHUD
+        self.micUnmutedHUD = micUnmutedHUD
+        self.micMutePartialHUD = micMutePartialHUD
+        self.micUnmutePartialHUD = micUnmutePartialHUD
+        self.micRestoreExhaustedHUD = micRestoreExhaustedHUD
+        self.micManualRestore = micManualRestore
+        self.micManualRestoreChecked = micManualRestoreChecked
+        self.micMuteMenuBarToggle = micMuteMenuBarToggle
+        self.micMuteMenuBarCaption = micMuteMenuBarCaption
+        self.pastePlainName = pastePlainName
+        self.pastePlainCaption = pastePlainCaption
+        self.launcherName = launcherName
+        self.launcherCaption = launcherCaption
+        self.launcherOpenNow = launcherOpenNow
+        self.launcherEditHint = launcherEditHint
+        self.launcherEmptyState = launcherEmptyState
+        self.launcherAddSection = launcherAddSection
+        self.launcherKeysHint = launcherKeysHint
+        self.switcherSection = switcherSection
+        self.switcherEnable = switcherEnable
+        self.switcherEnableCaption = switcherEnableCaption
+        self.switcherUsageHint = switcherUsageHint
+        self.switcherNoWindows = switcherNoWindows
+        self.switcherIconRowMode = switcherIconRowMode
+        self.switcherIconRowModeCaption = switcherIconRowModeCaption
+        self.switcherSimpleModeCaption = switcherSimpleModeCaption
+        self.switcherShortcutHintApps = switcherShortcutHintApps
+        self.switcherShortcutHintWindows = switcherShortcutHintWindows
+        self.switcherWindowShortcutCaption = switcherWindowShortcutCaption
+        self.switcherTakeOverSystemShortcuts = switcherTakeOverSystemShortcuts
+        self.switcherTakeOverSystemShortcutsCaption = switcherTakeOverSystemShortcutsCaption
+        self.switcherAppearanceDelay = switcherAppearanceDelay
+        self.switcherAppearanceDelayCaption = switcherAppearanceDelayCaption
+        self.switcherMaxColumns = switcherMaxColumns
+        self.switcherMaxColumnsCaption = switcherMaxColumnsCaption
+        self.switcherMaxColumnsAuto = switcherMaxColumnsAuto
+        self.switcherInstantSelection = switcherInstantSelection
+        self.switcherInstantSelectionCaption = switcherInstantSelectionCaption
+        self.switcherIgnoreHoverSelection = switcherIgnoreHoverSelection
+        self.switcherIgnoreHoverSelectionCaption = switcherIgnoreHoverSelectionCaption
+        self.switcherMergeTabs = switcherMergeTabs
+        self.switcherMergeTabsCaption = switcherMergeTabsCaption
+        self.switcherWindowlessApps = switcherWindowlessApps
+        self.switcherWindowlessAppsCaption = switcherWindowlessAppsCaption
+        self.switcherWindowlessAppsOff = switcherWindowlessAppsOff
+        self.switcherWindowlessAppsFinder = switcherWindowlessAppsFinder
+        self.switcherWindowlessAppsAll = switcherWindowlessAppsAll
+        self.switcherWindowlessAppsLockedFormat = switcherWindowlessAppsLockedFormat
+        self.switcherNoOpenWindow = switcherNoOpenWindow
+        self.switcherOtherDesktop = switcherOtherDesktop
+        self.dockPreviewName = dockPreviewName
+        self.dockPreviewEnable = dockPreviewEnable
+        self.dockPreviewEnableCaption = dockPreviewEnableCaption
+        self.dockPreviewCurrentSpaceOnlyCaption = dockPreviewCurrentSpaceOnlyCaption
+        self.dockPreviewBackgroundOpacity = dockPreviewBackgroundOpacity
+        self.dockPreviewBackgroundOpacityCaption = dockPreviewBackgroundOpacityCaption
+        self.dockPreviewBackgroundOpacityGlassCaption = dockPreviewBackgroundOpacityGlassCaption
+        self.dockPreviewOpenDelay = dockPreviewOpenDelay
+        self.dockPreviewOpenDelayCaption = dockPreviewOpenDelayCaption
+        self.dockPreviewQuitAppOnClose = dockPreviewQuitAppOnClose
+        self.dockPreviewQuitAppOnCloseCaption = dockPreviewQuitAppOnCloseCaption
+        self.dockPreviewKeepDockVisible = dockPreviewKeepDockVisible
+        self.dockPreviewKeepDockVisibleCaption = dockPreviewKeepDockVisibleCaption
+        self.dockPreviewOrderByCreation = dockPreviewOrderByCreation
+        self.dockPreviewOrderByCreationCaption = dockPreviewOrderByCreationCaption
+        self.dockClickMinimize = dockClickMinimize
+        self.dockClickMinimizeCaption = dockClickMinimizeCaption
+        self.dockClickCycleWindows = dockClickCycleWindows
+        self.dockClickCycleWindowsCaption = dockClickCycleWindowsCaption
+        self.dockPreviewActiveNow = dockPreviewActiveNow
+        self.dockPreviewDockUnavailable = dockPreviewDockUnavailable
+        self.dockPreviewAutohideBeta = dockPreviewAutohideBeta
+        self.dockPreviewOpenWindow = dockPreviewOpenWindow
+        self.dockPreviewCloseWindow = dockPreviewCloseWindow
+        self.dockPreviewMinimizeWindow = dockPreviewMinimizeWindow
+        self.dockPreviewRestoreWindow = dockPreviewRestoreWindow
+        self.dockPreviewPinPanel = dockPreviewPinPanel
+        self.dockPreviewUnpinPanel = dockPreviewUnpinPanel
+        self.dockPreviewPinned = dockPreviewPinned
+        self.dockPreviewClosePanel = dockPreviewClosePanel
+        self.dockPreviewPreviousWindow = dockPreviewPreviousWindow
+        self.dockPreviewNextWindow = dockPreviewNextWindow
+        self.cutPasteName = cutPasteName
+        self.cutPasteEnable = cutPasteEnable
+        self.cutPasteEnableCaption = cutPasteEnableCaption
+        self.cutPasteShowHUD = cutPasteShowHUD
+        self.cutPasteShowHUDCaption = cutPasteShowHUDCaption
+        self.cutPasteHowTitle = cutPasteHowTitle
+        self.cutPasteStep1 = cutPasteStep1
+        self.cutPasteStep2 = cutPasteStep2
+        self.cutPasteTextNote = cutPasteTextNote
+        self.cutPasteActiveNow = cutPasteActiveNow
+        self.cutPasteAutomationNote = cutPasteAutomationNote
+        self.cutReadyTitle = cutReadyTitle
+        self.cutReadyHint = cutReadyHint
+        self.cutCancel = cutCancel
+        self.cutDoneTitle = cutDoneTitle
+        self.cutMovedSingular = cutMovedSingular
+        self.cutMovedPluralFormat = cutMovedPluralFormat
+        self.cutSomeFailed = cutSomeFailed
+        self.cutMovingTitle = cutMovingTitle
+        self.cutMovingCountFormat = cutMovingCountFormat
+        self.autoQuitName = autoQuitName
+        self.autoQuitEnable = autoQuitEnable
+        self.autoQuitEnableCaption = autoQuitEnableCaption
+        self.autoQuitActiveNow = autoQuitActiveNow
+        self.autoQuitHowTitle = autoQuitHowTitle
+        self.autoQuitStep1 = autoQuitStep1
+        self.autoQuitStep2 = autoQuitStep2
+        self.autoQuitPredictableNote = autoQuitPredictableNote
+        self.autoQuitOngoingWorkNote = autoQuitOngoingWorkNote
+        self.autoQuitExceptionsTitle = autoQuitExceptionsTitle
+        self.autoQuitExceptionsCaption = autoQuitExceptionsCaption
+        self.autoQuitExceptionsEmpty = autoQuitExceptionsEmpty
+        self.autoQuitAddApp = autoQuitAddApp
+        self.uninstallerName = uninstallerName
+        self.uninstallerEnableCaption = uninstallerEnableCaption
+        self.uninstallerStep1 = uninstallerStep1
+        self.uninstallerStep2 = uninstallerStep2
+        self.uninstallerStep3 = uninstallerStep3
+        self.uninstallerMenuItem = uninstallerMenuItem
+        self.uninstallerDropTitle = uninstallerDropTitle
+        self.uninstallerDropSubtitle = uninstallerDropSubtitle
+        self.uninstallerChoose = uninstallerChoose
+        self.uninstallerPickerTitle = uninstallerPickerTitle
+        self.uninstallerPickerSearch = uninstallerPickerSearch
+        self.uninstallerPickerEmpty = uninstallerPickerEmpty
+        self.uninstallerEmptyNote = uninstallerEmptyNote
+        self.uninstallerFDANote = uninstallerFDANote
+        self.uninstallerFDAGrant = uninstallerFDAGrant
+        self.uninstallerFDAHint = uninstallerFDAHint
+        self.uninstallerFDARelaunch = uninstallerFDARelaunch
+        self.uninstallerScanning = uninstallerScanning
+        self.uninstallerRemoving = uninstallerRemoving
+        self.uninstallerFoundTitle = uninstallerFoundTitle
+        self.uninstallerSelectedFormat = uninstallerSelectedFormat
+        self.uninstallerSelectAll = uninstallerSelectAll
+        self.uninstallerRemove = uninstallerRemove
+        self.uninstallerCancel = uninstallerCancel
+        self.uninstallerConfirmationExpired = uninstallerConfirmationExpired
+        self.uninstallerDoneTitle = uninstallerDoneTitle
+        self.uninstallerFreedFormat = uninstallerFreedFormat
+        self.uninstallerSomeFailed = uninstallerSomeFailed
+        self.uninstallerFailedNeedsFDA = uninstallerFailedNeedsFDA
+        self.uninstallerFailedMoreFormat = uninstallerFailedMoreFormat
+        self.uninstallerAnother = uninstallerAnother
+        self.uninstallerCatApp = uninstallerCatApp
+        self.uninstallerCatSupport = uninstallerCatSupport
+        self.uninstallerCatCaches = uninstallerCatCaches
+        self.uninstallerCatPreferences = uninstallerCatPreferences
+        self.uninstallerCatContainers = uninstallerCatContainers
+        self.uninstallerCatLogs = uninstallerCatLogs
+        self.uninstallerCatState = uninstallerCatState
+        self.uninstallerCatOther = uninstallerCatOther
+        self.uninstallerCommandBarBrowseTitle = uninstallerCommandBarBrowseTitle
+        self.uninstallerCommandBarToggle = uninstallerCommandBarToggle
+        self.uninstallerCommandBarCaption = uninstallerCommandBarCaption
+        self.uninstallerWatchTrashToggle = uninstallerWatchTrashToggle
+        self.uninstallerWatchTrashCaption = uninstallerWatchTrashCaption
+        self.uninstallerConfirmTrashCleanup = uninstallerConfirmTrashCleanup
+        self.uninstallerTrashUnavailable = uninstallerTrashUnavailable
+        self.uninstallerCommandBarFinderTitle = uninstallerCommandBarFinderTitle
+        self.uninstallerSelectionUnavailable = uninstallerSelectionUnavailable
+        self.uninstallerRefusedNotApp = uninstallerRefusedNotApp
+        self.uninstallerRefusedSystemFormat = uninstallerRefusedSystemFormat
+        self.uninstallerRefusedSharedFormat = uninstallerRefusedSharedFormat
+        self.uninstallerRefusedNestedFormat = uninstallerRefusedNestedFormat
+        self.uninstallerRefusedSelfFormat = uninstallerRefusedSelfFormat
+        self.uninstallerRefusedLinkFormat = uninstallerRefusedLinkFormat
+        self.uninstallerRefusedUnidentifiedFormat = uninstallerRefusedUnidentifiedFormat
+        self.uninstallerPickerHiddenNote = uninstallerPickerHiddenNote
+        self.urlCleanerName = urlCleanerName
+        self.urlCleanerEnable = urlCleanerEnable
+        self.urlCleanerEnableCaption = urlCleanerEnableCaption
+        self.urlCleanerActiveNow = urlCleanerActiveNow
+        self.urlCleanerManualTitle = urlCleanerManualTitle
+        self.urlCleanerInputPlaceholder = urlCleanerInputPlaceholder
+        self.urlCleanerOutputPlaceholder = urlCleanerOutputPlaceholder
+        self.urlCleanerPasteButton = urlCleanerPasteButton
+        self.urlCleanerCopyButton = urlCleanerCopyButton
+        self.urlCleanerClearButton = urlCleanerClearButton
+        self.urlCleanerNoURL = urlCleanerNoURL
+        self.urlCleanerNoChange = urlCleanerNoChange
+        self.urlCleanerCleaned = urlCleanerCleaned
+        self.urlCleanerCopied = urlCleanerCopied
+        self.urlCleanerLocalNote = urlCleanerLocalNote
+        self.homebrewName = homebrewName
+        self.homebrewEnableCaption = homebrewEnableCaption
+        self.homebrewMissingTitle = homebrewMissingTitle
+        self.homebrewMissingBody = homebrewMissingBody
+        self.homebrewInstallHomebrew = homebrewInstallHomebrew
+        self.homebrewInstallHomebrewCaption = homebrewInstallHomebrewCaption
+        self.homebrewInstallHomebrewOpened = homebrewInstallHomebrewOpened
+        self.homebrewShellSetupTitle = homebrewShellSetupTitle
+        self.homebrewShellSetupBody = homebrewShellSetupBody
+        self.homebrewShellSetupButton = homebrewShellSetupButton
+        self.homebrewShellSetupOpened = homebrewShellSetupOpened
+        self.homebrewRefresh = homebrewRefresh
+        self.homebrewCheckPackages = homebrewCheckPackages
+        self.homebrewTrustTitle = homebrewTrustTitle
+        self.homebrewTrustCaption = homebrewTrustCaption
+        self.homebrewTrustButton = homebrewTrustButton
+        self.homebrewSearchPlaceholder = homebrewSearchPlaceholder
+        self.homebrewKeyboardHint = homebrewKeyboardHint
+        self.homebrewSearchButton = homebrewSearchButton
+        self.homebrewSearchResults = homebrewSearchResults
+        self.homebrewInstalled = homebrewInstalled
+        self.homebrewAll = homebrewAll
+        self.homebrewFormulas = homebrewFormulas
+        self.homebrewCasks = homebrewCasks
+        self.homebrewNoPackages = homebrewNoPackages
+        self.homebrewDependencies = homebrewDependencies
+        self.homebrewGroupDependencies = homebrewGroupDependencies
+        self.homebrewOrphans = homebrewOrphans
+        self.homebrewOrphansNote = homebrewOrphansNote
+        self.homebrewDependencyUpdatesFormat = homebrewDependencyUpdatesFormat
+        self.homebrewNoSelection = homebrewNoSelection
+        self.homebrewDetailsTitle = homebrewDetailsTitle
+        self.homebrewInstall = homebrewInstall
+        self.homebrewUninstall = homebrewUninstall
+        self.homebrewUpgrade = homebrewUpgrade
+        self.homebrewUpgradeAll = homebrewUpgradeAll
+        self.homebrewUpdateHomebrew = homebrewUpdateHomebrew
+        self.homebrewAllPackages = homebrewAllPackages
+        self.homebrewOpenTerminal = homebrewOpenTerminal
+        self.homebrewCancelOperation = homebrewCancelOperation
+        self.homebrewClearLog = homebrewClearLog
+        self.homebrewLastLogView = homebrewLastLogView
+        self.homebrewLastLogHide = homebrewLastLogHide
+        self.homebrewLogTitle = homebrewLogTitle
+        self.homebrewVersion = homebrewVersion
+        self.homebrewDescription = homebrewDescription
+        self.homebrewHomepage = homebrewHomepage
+        self.homebrewPopularity = homebrewPopularity
+        self.homebrewPopularityFormat = homebrewPopularityFormat
+        self.homebrewInstalledBadge = homebrewInstalledBadge
+        self.homebrewNotInstalledBadge = homebrewNotInstalledBadge
+        self.homebrewUpdates = homebrewUpdates
+        self.homebrewUpdateAvailableBadge = homebrewUpdateAvailableBadge
+        self.homebrewLatestVersion = homebrewLatestVersion
+        self.homebrewConfirmInstallTitle = homebrewConfirmInstallTitle
+        self.homebrewConfirmInstallBodyFormat = homebrewConfirmInstallBodyFormat
+        self.homebrewConfirmUninstallTitle = homebrewConfirmUninstallTitle
+        self.homebrewConfirmUninstallBodyFormat = homebrewConfirmUninstallBodyFormat
+        self.homebrewConfirmUpgradeTitle = homebrewConfirmUpgradeTitle
+        self.homebrewConfirmUpgradeBodyFormat = homebrewConfirmUpgradeBodyFormat
+        self.homebrewConfirmUpgradeAllTitle = homebrewConfirmUpgradeAllTitle
+        self.homebrewConfirmUpgradeAllBody = homebrewConfirmUpgradeAllBody
+        self.homebrewConfirmUpdateHomebrewTitle = homebrewConfirmUpdateHomebrewTitle
+        self.homebrewConfirmUpdateHomebrewBody = homebrewConfirmUpdateHomebrewBody
+        self.homebrewTerminalFallback = homebrewTerminalFallback
+        self.homebrewLoading = homebrewLoading
+        self.homebrewSearchEmpty = homebrewSearchEmpty
+        self.homebrewOperationInstallFormat = homebrewOperationInstallFormat
+        self.homebrewOperationUninstallFormat = homebrewOperationUninstallFormat
+        self.homebrewOperationUpgradeFormat = homebrewOperationUpgradeFormat
+        self.homebrewOperationUpgradeAll = homebrewOperationUpgradeAll
+        self.homebrewOperationUpdateHomebrew = homebrewOperationUpdateHomebrew
+        self.homebrewOperationInstalledFormat = homebrewOperationInstalledFormat
+        self.homebrewOperationUninstalledFormat = homebrewOperationUninstalledFormat
+        self.homebrewOperationUpgradedFormat = homebrewOperationUpgradedFormat
+        self.homebrewOperationUpgradedAll = homebrewOperationUpgradedAll
+        self.homebrewOperationUpdatedHomebrew = homebrewOperationUpdatedHomebrew
+        self.homebrewOperationFailedFormat = homebrewOperationFailedFormat
+        self.homebrewOperationCancelled = homebrewOperationCancelled
+        self.homebrewOperationPreparing = homebrewOperationPreparing
+        self.homebrewOperationDownloading = homebrewOperationDownloading
+        self.homebrewOperationInstalling = homebrewOperationInstalling
+        self.homebrewOperationUninstalling = homebrewOperationUninstalling
+        self.homebrewOperationUpgrading = homebrewOperationUpgrading
+        self.homebrewOperationFinalizing = homebrewOperationFinalizing
+        self.homebrewOperationRefreshing = homebrewOperationRefreshing
+        self.homebrewOperationTerminal = homebrewOperationTerminal
+        self.homebrewOperationElapsedFormat = homebrewOperationElapsedFormat
+        self.homebrewOperationShowDetails = homebrewOperationShowDetails
+        self.homebrewOperationHideDetails = homebrewOperationHideDetails
+        self.homebrewOperationTechnicalLog = homebrewOperationTechnicalLog
+        self.homebrewOperationProgressUnknown = homebrewOperationProgressUnknown
+        self.mediaName = mediaName
+        self.mediaEnableCaption = mediaEnableCaption
+        self.mediaLocalNote = mediaLocalNote
+        self.mediaToolVideo = mediaToolVideo
+        self.mediaToolGIF = mediaToolGIF
+        self.mediaToolImage = mediaToolImage
+        self.mediaToolText = mediaToolText
+        self.mediaSelectFile = mediaSelectFile
+        self.mediaDropHint = mediaDropHint
+        self.mediaOutput = mediaOutput
+        self.mediaOutputAutomatic = mediaOutputAutomatic
+        self.mediaChooseOutput = mediaChooseOutput
+        self.mediaStartVideo = mediaStartVideo
+        self.mediaStartGIF = mediaStartGIF
+        self.mediaStartImage = mediaStartImage
+        self.mediaStartConvertPDF = mediaStartConvertPDF
+        self.mediaStartText = mediaStartText
+        self.mediaCancel = mediaCancel
+        self.mediaStartTime = mediaStartTime
+        self.mediaEndTime = mediaEndTime
+        self.mediaQuality = mediaQuality
+        self.mediaCompressionLow = mediaCompressionLow
+        self.mediaCompressionMedium = mediaCompressionMedium
+        self.mediaCompressionHigh = mediaCompressionHigh
+        self.mediaCompressionLowDescription = mediaCompressionLowDescription
+        self.mediaCompressionMediumDescription = mediaCompressionMediumDescription
+        self.mediaCompressionHighDescription = mediaCompressionHighDescription
+        self.mediaMaxSize = mediaMaxSize
+        self.mediaSizingResolution = mediaSizingResolution
+        self.mediaSizingFileSize = mediaSizingFileSize
+        self.mediaTargetSize = mediaTargetSize
+        self.mediaTargetSizeHint = mediaTargetSizeHint
+        self.mediaErrorTargetTooSmall = mediaErrorTargetTooSmall
+        self.mediaMegabytesSuffix = mediaMegabytesSuffix
+        self.mediaWidth = mediaWidth
+        self.mediaFPS = mediaFPS
+        self.mediaKeepAudio = mediaKeepAudio
+        self.mediaCodec = mediaCodec
+        self.mediaFormat = mediaFormat
+        self.mediaStripMetadata = mediaStripMetadata
+        self.mediaLoopGIF = mediaLoopGIF
+        self.mediaOCRMode = mediaOCRMode
+        self.mediaOCRAccurate = mediaOCRAccurate
+        self.mediaOCRFast = mediaOCRFast
+        self.mediaLanguageCorrection = mediaLanguageCorrection
+        self.mediaTextOutputNote = mediaTextOutputNote
+        self.mediaRunning = mediaRunning
+        self.mediaCompleted = mediaCompleted
+        self.mediaCancelled = mediaCancelled
+        self.mediaOpenInFinder = mediaOpenInFinder
+        self.mediaCopyText = mediaCopyText
+        self.mediaRunAgain = mediaRunAgain
+        self.mediaEmptyText = mediaEmptyText
+        self.mediaResultSavedFormat = mediaResultSavedFormat
+        self.mediaResultSizeFormat = mediaResultSizeFormat
+        self.mediaResultGrewCaption = mediaResultGrewCaption
+        self.mediaErrorNoFile = mediaErrorNoFile
+        self.mediaErrorNoVideo = mediaErrorNoVideo
+        self.mediaErrorSameOutput = mediaErrorSameOutput
+        self.mediaErrorUnsupported = mediaErrorUnsupported
+        self.shelfName = shelfName
+        self.shelfEnable = shelfEnable
+        self.shelfEnableCaption = shelfEnableCaption
+        self.shelfHowTitle = shelfHowTitle
+        self.shelfStep1 = shelfStep1
+        self.shelfStep2 = shelfStep2
+        self.shelfStep3 = shelfStep3
+        self.shelfShakeToggle = shelfShakeToggle
+        self.shelfShakeCaption = shelfShakeCaption
+        self.shelfShiftToggle = shelfShiftToggle
+        self.shelfShiftCaption = shelfShiftCaption
+        self.shelfDropZoneToggle = shelfDropZoneToggle
+        self.shelfDropZoneCaption = shelfDropZoneCaption
+        self.shelfDropZoneCaptionTopCenter = shelfDropZoneCaptionTopCenter
+        self.shelfDropZoneLabel = shelfDropZoneLabel
+        self.shelfDockPlacement = shelfDockPlacement
+        self.shelfDockMenuBar = shelfDockMenuBar
+        self.shelfDockTopCenter = shelfDockTopCenter
+        self.shelfDockIslandNote = shelfDockIslandNote
+        self.shelfCollapse = shelfCollapse
+        self.shelfBehaviorTitle = shelfBehaviorTitle
+        self.shelfCloseAfterDrop = shelfCloseAfterDrop
+        self.shelfCloseAfterDropCaption = shelfCloseAfterDropCaption
+        self.shelfRemoveAfterDrop = shelfRemoveAfterDrop
+        self.shelfRemoveAfterDropCaption = shelfRemoveAfterDropCaption
+        self.shelfExclusionsTitle = shelfExclusionsTitle
+        self.shelfExclusionsEmpty = shelfExclusionsEmpty
+        self.shelfExclusionsCaption = shelfExclusionsCaption
+        self.shelfPin = shelfPin
+        self.shelfUnpin = shelfUnpin
+        self.extraBrightnessName = extraBrightnessName
+        self.extraBrightnessCaption = extraBrightnessCaption
+        self.extraBrightnessLevelLabel = extraBrightnessLevelLabel
+        self.extraBrightnessUnsupported = extraBrightnessUnsupported
+        self.shelfHotkeyLabel = shelfHotkeyLabel
+        self.shelfOpenNow = shelfOpenNow
+        self.shelfNoPermission = shelfNoPermission
+        self.shelfMenuItem = shelfMenuItem
+        self.shelfTitle = shelfTitle
+        self.shelfEmpty = shelfEmpty
+        self.shelfClearAll = shelfClearAll
+        self.shelfRemoveSelected = shelfRemoveSelected
+        self.shelfSelectedFormat = shelfSelectedFormat
+        self.shelfHint = shelfHint
+        self.shelfItemImage = shelfItemImage
+        self.shelfTooltipItemsFormat = shelfTooltipItemsFormat
+        self.shelfTooltipItemsFew = shelfTooltipItemsFew
+        self.shelfTooltipImageSingular = shelfTooltipImageSingular
+        self.shelfTooltipImageFew = shelfTooltipImageFew
+        self.shelfTooltipImagePlural = shelfTooltipImagePlural
+        self.shelfTooltipFileSingular = shelfTooltipFileSingular
+        self.shelfTooltipFileFew = shelfTooltipFileFew
+        self.shelfTooltipFilePlural = shelfTooltipFilePlural
+        self.shelfTooltipNoteSingular = shelfTooltipNoteSingular
+        self.shelfTooltipNoteFew = shelfTooltipNoteFew
+        self.shelfTooltipNotePlural = shelfTooltipNotePlural
+        self.shelfTooltipLinkSingular = shelfTooltipLinkSingular
+        self.shelfTooltipLinkFew = shelfTooltipLinkFew
+        self.shelfTooltipLinkPlural = shelfTooltipLinkPlural
+        self.shelfActionOpen = shelfActionOpen
+        self.shelfActionOpenWith = shelfActionOpenWith
+        self.shelfActionShare = shelfActionShare
+        self.shelfActionPin = shelfActionPin
+        self.shelfActionUnpin = shelfActionUnpin
+        self.breakdownMeasuring = breakdownMeasuring
+        self.mixerSection = mixerSection
+        self.mixerEmpty = mixerEmpty
+        self.mixerUnavailable = mixerUnavailable
+        self.mixerPermissionBody = mixerPermissionBody
+        self.mixerResetTooltip = mixerResetTooltip
+        self.mixerOutputDefault = mixerOutputDefault
+        self.mixerOutputCurrent = mixerOutputCurrent
+        self.mixerOutputUnavailable = mixerOutputUnavailable
+        self.mixerOutputFallback = mixerOutputFallback
+        self.mixerBypassedCaption = mixerBypassedCaption
+        self.mixerOtherAudioName = mixerOtherAudioName
+        self.mixerOutputTooltip = mixerOutputTooltip
+        self.mixerAirPlayChooseSpeaker = mixerAirPlayChooseSpeaker
+        self.mixerSystemOutputTitle = mixerSystemOutputTitle
+        self.mixerSystemOutputNoDevices = mixerSystemOutputNoDevices
+        self.mixerSystemOutputTooltip = mixerSystemOutputTooltip
+        self.mixerSystemOutputErrorFormat = mixerSystemOutputErrorFormat
+        self.mixerLowerOnHeadphonesDisconnect = mixerLowerOnHeadphonesDisconnect
+        self.mixerLowerOnHeadphonesDisconnectCaption = mixerLowerOnHeadphonesDisconnectCaption
+        self.mixerHeadphonesDisconnectVolume = mixerHeadphonesDisconnectVolume
+        self.preciseVolumeRollerEnable = preciseVolumeRollerEnable
+        self.preciseVolumeRollerCaption = preciseVolumeRollerCaption
+        self.preciseVolumeRollerTapFailed = preciseVolumeRollerTapFailed
+        self.soundOutputSwitcherTitle = soundOutputSwitcherTitle
+        self.soundOutputSwitcherEnable = soundOutputSwitcherEnable
+        self.soundOutputSwitcherCaption = soundOutputSwitcherCaption
+        self.soundOutputSwitcherDevices = soundOutputSwitcherDevices
+        self.soundOutputSwitcherNoAvailableSelection = soundOutputSwitcherNoAvailableSelection
+        self.mixerInputTitle = mixerInputTitle
+        self.mixerInputNoDevices = mixerInputNoDevices
+        self.mixerInputUnavailable = mixerInputUnavailable
+        self.mixerInputFallback = mixerInputFallback
+        self.mixerInputTooltip = mixerInputTooltip
+        self.mixerInputErrorFormat = mixerInputErrorFormat
+        self.mixerVisibleApps = mixerVisibleApps
+        self.mixerAllShown = mixerAllShown
+        self.mixerHiddenCountLabel = mixerHiddenCountLabel
+        self.mixerHideFromList = mixerHideFromList
+        self.audioPrioritySection = audioPrioritySection
+        self.audioPriorityOutputEnable = audioPriorityOutputEnable
+        self.audioPriorityInputEnable = audioPriorityInputEnable
+        self.audioPriorityOutputList = audioPriorityOutputList
+        self.audioPriorityInputList = audioPriorityInputList
+        self.audioPriorityMoveUp = audioPriorityMoveUp
+        self.audioPriorityMoveDown = audioPriorityMoveDown
+        self.audioPriorityUnavailable = audioPriorityUnavailable
+        self.audioPriorityRemove = audioPriorityRemove
+        self.audioPriorityCurrent = audioPriorityCurrent
+        self.audioPriorityCaption = audioPriorityCaption
+        self.updatesSection = updatesSection
+        self.autoCheckToggle = autoCheckToggle
+        self.includeBetaUpdatesToggle = includeBetaUpdatesToggle
+        self.includeBetaUpdatesCaption = includeBetaUpdatesCaption
+        self.betaBadgeLabel = betaBadgeLabel
+        self.checkNowButton = checkNowButton
+        self.updateChecking = updateChecking
+        self.updateUpToDate = updateUpToDate
+        self.updateAvailablePrefix = updateAvailablePrefix
+        self.updateInstallButton = updateInstallButton
+        self.updateDownloading = updateDownloading
+        self.updateInstalling = updateInstalling
+        self.updateFailedPrefix = updateFailedPrefix
+        self.updateLastChecked = updateLastChecked
+        self.updateNotifyTitle = updateNotifyTitle
+        self.updateInstallFailedBody = updateInstallFailedBody
+        self.updateNeedsApplicationsTitle = updateNeedsApplicationsTitle
+        self.updateNeedsApplicationsBody = updateNeedsApplicationsBody
+        self.menuCheckUpdates = menuCheckUpdates
+        self.permissionRequired = permissionRequired
+        self.permissionAccessibility = permissionAccessibility
+        self.permissionScreenRecording = permissionScreenRecording
+        self.permissionGranted = permissionGranted
+        self.permissionMissing = permissionMissing
+        self.permissionOpenSettings = permissionOpenSettings
+        self.permissionRequest = permissionRequest
+        self.permissionRestartNote = permissionRestartNote
+        self.secureInputTitle = secureInputTitle
+        self.secureInputHeldFormat = secureInputHeldFormat
+        self.secureInputUnattributed = secureInputUnattributed
+        self.secureInputUnidentified = secureInputUnidentified
+        self.secureInputRevealFormat = secureInputRevealFormat
+        self.secureInputSwitcherHeldFormat = secureInputSwitcherHeldFormat
+        self.secureInputSwitcherUnattributed = secureInputSwitcherUnattributed
+        self.secureInputSwitcherUnidentified = secureInputSwitcherUnidentified
+        self.aboutDescription = aboutDescription
+        self.versionPrefix = versionPrefix
+        self.reviewIntro = reviewIntro
+        self.reviewHighlights = reviewHighlights
+        self.viewOnGitHub = viewOnGitHub
+        self.obContinue = obContinue
+        self.obBack = obBack
+        self.obSkipStep = obSkipStep
+        self.obStart = obStart
+        self.obStepWelcomeTitle = obStepWelcomeTitle
+        self.obStepWelcomeBody = obStepWelcomeBody
+        self.obWelcomeBullet1Title = obWelcomeBullet1Title
+        self.obWelcomeBullet1Body = obWelcomeBullet1Body
+        self.obWelcomeBullet2Title = obWelcomeBullet2Title
+        self.obWelcomeBullet2Body = obWelcomeBullet2Body
+        self.obWelcomeBullet3Title = obWelcomeBullet3Title
+        self.obWelcomeBullet3Body = obWelcomeBullet3Body
+        self.obLanguageLabel = obLanguageLabel
+        self.obStepAccessibilityTitle = obStepAccessibilityTitle
+        self.obStepAccessibilityBody = obStepAccessibilityBody
+        self.obAccessibilityWhy = obAccessibilityWhy
+        self.obStepRecordingTitle = obStepRecordingTitle
+        self.obStepRecordingBody = obStepRecordingBody
+        self.obRecordingWhy = obRecordingWhy
+        self.obStepMonitorTitle = obStepMonitorTitle
+        self.obStepMonitorBody = obStepMonitorBody
+        self.obMonitorNoPermission = obMonitorNoPermission
+        self.obStepOptionalTitle = obStepOptionalTitle
+        self.obStepOptionalBody = obStepOptionalBody
+        self.obStepStatusTitle = obStepStatusTitle
+        self.obStepStatusBody = obStepStatusBody
+        self.obStatusRecheck = obStatusRecheck
+        self.obStepDoneTitle = obStepDoneTitle
+        self.obStepDoneBody = obStepDoneBody
+        self.obDoneHint = obDoneHint
+        self.obWhatsNewTitle = obWhatsNewTitle
+        self.obWhatsNewFallback = obWhatsNewFallback
+        self.obLanguageUpdateTitle = obLanguageUpdateTitle
+        self.obLanguageUpdateBody = obLanguageUpdateBody
+        self.obPurposeTitle = obPurposeTitle
+        self.obPurposeBody = obPurposeBody
+        self.obPurposeSkip = obPurposeSkip
+        self.tabMonitor = tabMonitor
+        self.monitorMenuBarSection = monitorMenuBarSection
+        self.monitorMenuBarPreview = monitorMenuBarPreview
+        self.monitorMenuBarCaption = monitorMenuBarCaption
+        self.monitorCombineTemperatures = monitorCombineTemperatures
+        self.monitorCombineTemperaturesCaption = monitorCombineTemperaturesCaption
+        self.monitorSeparateMenuBarMetrics = monitorSeparateMenuBarMetrics
+        self.monitorSeparateMenuBarMetricsCaption = monitorSeparateMenuBarMetricsCaption
+        self.monitorNetworkUploadFirst = monitorNetworkUploadFirst
+        self.monitorShowCPU = monitorShowCPU
+        self.monitorShowMemory = monitorShowMemory
+        self.monitorShowNetwork = monitorShowNetwork
+        self.monitorShowPowerLabel = monitorShowPowerLabel
+        self.monitorIntervalLabel = monitorIntervalLabel
+        self.monitorInterval1 = monitorInterval1
+        self.monitorInterval2 = monitorInterval2
+        self.monitorInterval5 = monitorInterval5
+        self.monitorPanelSection = monitorPanelSection
+        self.panelNavigationMode = panelNavigationMode
+        self.panelNavigationCaption = panelNavigationCaption
+        self.panelFooterSections = panelFooterSections
+        self.panelFooterList = panelFooterList
+        self.betaBadge = betaBadge
+        self.betaFeatureWarning = betaFeatureWarning
+        self.networkSection = networkSection
+        self.networkIPAddresses = networkIPAddresses
+        self.networkLocalIP = networkLocalIP
+        self.networkDownload = networkDownload
+        self.networkUpload = networkUpload
+        self.networkThisSession = networkThisSession
+        self.networkMeasuring = networkMeasuring
+        self.networkApps = networkApps
+        self.networkAppsIdle = networkAppsIdle
+        self.diskSection = diskSection
+        self.diskUsed = diskUsed
+        self.diskFree = diskFree
+        self.diskMenuBarStyleLabel = diskMenuBarStyleLabel
+        self.diskMenuBarUsedPercentage = diskMenuBarUsedPercentage
+        self.diskMenuBarAvailableSpace = diskMenuBarAvailableSpace
+        self.diskMenuBarUsedSpace = diskMenuBarUsedSpace
+        self.diskAvailable = diskAvailable
+        self.diskPurgeable = diskPurgeable
+        self.diskInternal = diskInternal
+        self.diskExternal = diskExternal
+        self.diskSelect = diskSelect
+        self.diskRead = diskRead
+        self.diskWrite = diskWrite
+        self.diskSMARTStatus = diskSMARTStatus
+        self.diskSMARTUnavailable = diskSMARTUnavailable
+        self.diskTotalRead = diskTotalRead
+        self.diskTotalWritten = diskTotalWritten
+        self.diskTemperature = diskTemperature
+        self.diskHealth = diskHealth
+        self.diskPowerCycles = diskPowerCycles
+        self.diskPowerOnHours = diskPowerOnHours
+        self.diskUnsafeShutdowns = diskUnsafeShutdowns
+        self.diskMediaErrors = diskMediaErrors
+        self.diskEject = diskEject
+        self.diskEjectAll = diskEjectAll
+        self.diskEjecting = diskEjecting
+        self.diskReadyToRemove = diskReadyToRemove
+        self.diskEjectFailed = diskEjectFailed
+        self.diskProtectionCaption = diskProtectionCaption
+        self.diskNoExternal = diskNoExternal
+        self.diskOpenInFinder = diskOpenInFinder
+        self.diskStorageSettings = diskStorageSettings
+        self.diskNoDisks = diskNoDisks
+        self.powerSection = powerSection
+        self.powerSystem = powerSystem
+        self.powerAdapter = powerAdapter
+        self.powerBattery = powerBattery
+        self.powerCharging = powerCharging
+        self.powerOnBattery = powerOnBattery
+        self.powerPluggedIn = powerPluggedIn
+        self.powerUnavailable = powerUnavailable
+        self.powerAdapterMaxFormat = powerAdapterMaxFormat
+        self.monitorShowGPU = monitorShowGPU
+        self.monitorShowCPUTemperature = monitorShowCPUTemperature
+        self.monitorShowGPUTemperature = monitorShowGPUTemperature
+        self.monitorShowBatteryTemperature = monitorShowBatteryTemperature
+        self.monitorShowPeripheralBattery = monitorShowPeripheralBattery
+        self.peripheralBatteryNoDevices = peripheralBatteryNoDevices
+        self.monitorGraphsSection = monitorGraphsSection
+        self.updateBannerTitle = updateBannerTitle
+        self.updateBannerAction = updateBannerAction
+        self.obStepMenuBarTitle = obStepMenuBarTitle
+        self.obStepMenuBarBody = obStepMenuBarBody
+        self.obStepMenuBarNote = obStepMenuBarNote
+        self.monitorMenuBarPresetLabel = monitorMenuBarPresetLabel
+        self.menuBarPresetReadable = menuBarPresetReadable
+        self.menuBarPresetDense = menuBarPresetDense
+        self.menuBarSpacingLabel = menuBarSpacingLabel
+        self.menuBarSpacingStandard = menuBarSpacingStandard
+        self.menuBarSpacingCompact = menuBarSpacingCompact
+        self.menuBarHideIconToggle = menuBarHideIconToggle
+        self.menuBarHideIconCaption = menuBarHideIconCaption
+        self.monitorLabelStyleLabel = monitorLabelStyleLabel
+        self.menuBarLabelStyleCompact = menuBarLabelStyleCompact
+        self.menuBarLabelStyleClassic = menuBarLabelStyleClassic
+        self.monitorMemoryStyleLabel = monitorMemoryStyleLabel
+        self.monitorMemoryPressureDot = monitorMemoryPressureDot
+        self.memoryStyleDot = memoryStyleDot
+        self.memoryStylePercent = memoryStylePercent
+        self.memoryStyleBoth = memoryStyleBoth
+        self.systemUptime = systemUptime
+        self.batteryCharge = batteryCharge
+        self.powerHealth = powerHealth
+        self.powerCycles = powerCycles
+        self.speedTestRun = speedTestRun
+        self.speedTestAgain = speedTestAgain
+        self.speedTestLatency = speedTestLatency
+        self.speedTestTesting = speedTestTesting
+        self.speedTestFailed = speedTestFailed
+        self.monitorShowInPanel = monitorShowInPanel
+        self.disclosureExpanded = disclosureExpanded
+        self.disclosureCollapsed = disclosureCollapsed
+        self.panelHideItem = panelHideItem
+        self.panelShowItem = panelShowItem
+        self.panelHiddenItem = panelHiddenItem
+        self.monitorItemUptime = monitorItemUptime
+        self.monitorItemNetSpeed = monitorItemNetSpeed
+        self.monitorItemNetTotals = monitorItemNetTotals
+        self.monitorItemNetTest = monitorItemNetTest
+        self.monitorItemDiskUsage = monitorItemDiskUsage
+        self.monitorItemDiskActivity = monitorItemDiskActivity
+        self.monitorItemDiskSMART = monitorItemDiskSMART
+        self.monitorItemDiskProtection = monitorItemDiskProtection
+        self.monitorItemDiskTools = monitorItemDiskTools
+        self.monitorPanelConfigHint = monitorPanelConfigHint
+        self.monitorOrderHint = monitorOrderHint
+        self.obStepPanelTitle = obStepPanelTitle
+        self.obStepPanelBody = obStepPanelBody
+        self.obStepPanelNavigationTitle = obStepPanelNavigationTitle
+        self.obStepPanelNavigationBody = obStepPanelNavigationBody
+        self.cleaningMenuItem = cleaningMenuItem
+        self.utilitiesSection = utilitiesSection
+        self.quickControlsSection = quickControlsSection
+        self.panelCategoryWindows = panelCategoryWindows
+        self.panelCategoryInput = panelCategoryInput
+        self.panelCategoryFiles = panelCategoryFiles
+        self.windowMaximizeName = windowMaximizeName
+        self.windowMaximizeCaption = windowMaximizeCaption
+        self.windowMaximizeActiveNow = windowMaximizeActiveNow
+        self.windowMaximizeNeedsAccessibility = windowMaximizeNeedsAccessibility
+        self.keyDebounceName = keyDebounceName
+        self.keyDebounceEnable = keyDebounceEnable
+        self.keyDebounceCaption = keyDebounceCaption
+        self.keyDebounceActiveNow = keyDebounceActiveNow
+        self.keyDebounceGlobalWindow = keyDebounceGlobalWindow
+        self.keyDebouncePerKeySection = keyDebouncePerKeySection
+        self.keyDebouncePerKeyCaption = keyDebouncePerKeyCaption
+        self.keyDebounceKeyLabel = keyDebounceKeyLabel
+        self.keyDebounceWindowLabel = keyDebounceWindowLabel
+        self.keyDebounceAddKey = keyDebounceAddKey
+        self.keyDebounceNoOverrides = keyDebounceNoOverrides
+        self.keyDebounceRemoveKey = keyDebounceRemoveKey
+        self.cleaningPanelCaption = cleaningPanelCaption
+        self.cleaningOverlayTitle = cleaningOverlayTitle
+        self.cleaningOverlaySubtitle = cleaningOverlaySubtitle
+        self.cleaningOverlayUnlock = cleaningOverlayUnlock
+        self.cleaningOverlayMouseHint = cleaningOverlayMouseHint
+        self.cleaningKeepScreenVisibleToggle = cleaningKeepScreenVisibleToggle
+        self.cleaningKeepScreenVisibleCaption = cleaningKeepScreenVisibleCaption
+        self.cleaningStartNow = cleaningStartNow
+        self.cleaningNeedsAxTitle = cleaningNeedsAxTitle
+        self.cleaningNeedsAxBody = cleaningNeedsAxBody
+        self.tabSupport = tabSupport
+        self.shortcutsPageCaption = shortcutsPageCaption
+        self.shortcutsPageTitle = shortcutsPageTitle
+        self.settingsSearchPlaceholder = settingsSearchPlaceholder
+        self.donateHeading = donateHeading
+        self.donateMessage = donateMessage
+        self.donateButton = donateButton
+        self.donateThanks = donateThanks
+        self.supportIntroTitle = supportIntroTitle
+        self.supportIntroMessage = supportIntroMessage
+        self.supportIntroStarButton = supportIntroStarButton
+        self.supportIntroStarMessage = supportIntroStarMessage
+        self.supportIntroStarHint = supportIntroStarHint
+        self.supportIntroCoffeeButton = supportIntroCoffeeButton
+        self.supportIntroLaterButton = supportIntroLaterButton
+        self.supportIntroDoneButton = supportIntroDoneButton
+        self.discordIntroTitle = discordIntroTitle
+        self.discordIntroMessage = discordIntroMessage
+        self.discordIntroJoinButton = discordIntroJoinButton
+        self.communityIntroTitle = communityIntroTitle
+        self.communityIntroMessage = communityIntroMessage
+        self.communityIntroFollowButton = communityIntroFollowButton
+        self.homebrewOfficialIntroTitle = homebrewOfficialIntroTitle
+        self.homebrewOfficialIntroMessage = homebrewOfficialIntroMessage
+        self.homebrewOfficialIntroInstallLabel = homebrewOfficialIntroInstallLabel
+        self.homebrewOfficialIntroMigrationTitle = homebrewOfficialIntroMigrationTitle
+        self.homebrewOfficialIntroMigrationMessage = homebrewOfficialIntroMigrationMessage
+        self.homebrewOfficialIntroCopyButton = homebrewOfficialIntroCopyButton
+        self.updateShowcaseTitle = updateShowcaseTitle
+        self.updateShowcaseMessage = updateShowcaseMessage
+        self.updateShowcaseUnavailable = updateShowcaseUnavailable
+        self.updateShowcaseRestart = updateShowcaseRestart
+        self.showMenuBarIcon = showMenuBarIcon
+        self.menuBarIconStillHiddenTitle = menuBarIconStillHiddenTitle
+        self.menuBarIconStillHiddenBody = menuBarIconStillHiddenBody
+        self.menuBarIconManagerHintFormat = menuBarIconManagerHintFormat
+        self.menuBarIconDisallowedBody = menuBarIconDisallowedBody
+        self.shortcutRecording = shortcutRecording
+        self.shortcutReset = shortcutReset
+        self.shortcutNone = shortcutNone
+        self.shortcutClear = shortcutClear
+        self.shortcutInvalid = shortcutInvalid
+        self.shortcutPressKeys = shortcutPressKeys
+        self.shortcutEscapeHint = shortcutEscapeHint
+        self.shortcutDeleteHint = shortcutDeleteHint
+        self.shortcutNotCaptured = shortcutNotCaptured
+        self.shortcutConflictFormat = shortcutConflictFormat
+        self.shortcutTakeOverOffer = shortcutTakeOverOffer
+        self.shortcutTakeOverAction = shortcutTakeOverAction
+        self.shortcutTakeOverCaption = shortcutTakeOverCaption
+        self.shortcutTakeOverDismiss = shortcutTakeOverDismiss
+        self.shortcutUnavailable = shortcutUnavailable
+        self.shelfShortcutToggle = shelfShortcutToggle
+        self.switcherUsageHintFormat = switcherUsageHintFormat
+        self.musicBlockSection = musicBlockSection
+        self.musicBlockTitle = musicBlockTitle
+        self.musicBlockCaption = musicBlockCaption
+        self.musicBlockUnavailable = musicBlockUnavailable
+        self.musicBlockReplacementLabel = musicBlockReplacementLabel
+        self.musicBlockReplacementNone = musicBlockReplacementNone
+        self.musicBlockReplacementBlocked = musicBlockReplacementBlocked
+        self.musicBlockChooseApp = musicBlockChooseApp
+        self.musicBlockPlayReplacement = musicBlockPlayReplacement
+        self.cleanerName = cleanerName
+        self.cleanerIntroTitle = cleanerIntroTitle
+        self.cleanerIntroCaption = cleanerIntroCaption
+        self.cleanerScan = cleanerScan
+        self.cleanerScanning = cleanerScanning
+        self.cleanerCleaning = cleanerCleaning
+        self.cleanerCatLeftovers = cleanerCatLeftovers
+        self.cleanerCatLoginItems = cleanerCatLoginItems
+        self.cleanerCatCaches = cleanerCatCaches
+        self.cleanerCatLogs = cleanerCatLogs
+        self.cleanerCatDeveloper = cleanerCatDeveloper
+        self.cleanerCatTrash = cleanerCatTrash
+        self.cleanerLeftoversNote = cleanerLeftoversNote
+        self.cleanerLoginItemsNote = cleanerLoginItemsNote
+        self.cleanerTrashNote = cleanerTrashNote
+        self.cleanerCatDeviceBackups = cleanerCatDeviceBackups
+        self.cleanerDeviceBackupsCaption = cleanerDeviceBackupsCaption
+        self.cleanerCatScreenshots = cleanerCatScreenshots
+        self.cleanerScreenshotsCaptionFormat = cleanerScreenshotsCaptionFormat
+        self.cleanerScreenshotsSettingCaption = cleanerScreenshotsSettingCaption
+        self.cleanerScreenshotsAfterFormat = cleanerScreenshotsAfterFormat
+        self.cleanerNothingFound = cleanerNothingFound
+        self.cleanerClean = cleanerClean
+        self.cleanerDoneNote = cleanerDoneNote
+        self.cleanerAgain = cleanerAgain
+        self.cleanerRevealInFinder = cleanerRevealInFinder
+        self.cleanerPanelCaption = cleanerPanelCaption
+        self.cleanerSafeSection = cleanerSafeSection
+        self.cleanerOptionalSection = cleanerOptionalSection
+        self.cleanerCatOtherCaches = cleanerCatOtherCaches
+        self.cleanerCachesCaption = cleanerCachesCaption
+        self.cleanerLogsCaption = cleanerLogsCaption
+        self.cleanerDeveloperCaption = cleanerDeveloperCaption
+        self.cleanerLoginItemsCaption = cleanerLoginItemsCaption
+        self.cleanerLeftoversCaption = cleanerLeftoversCaption
+        self.cleanerOtherCachesCaption = cleanerOtherCachesCaption
+        self.cleanerCleanSizeFormat = cleanerCleanSizeFormat
+        self.cleanerScheduleTitle = cleanerScheduleTitle
+        self.cleanerScheduleOff = cleanerScheduleOff
+        self.cleanerScheduleDaily = cleanerScheduleDaily
+        self.cleanerScheduleWeekly = cleanerScheduleWeekly
+        self.cleanerScheduleCaption = cleanerScheduleCaption
+        self.cleanerScheduleLastFormat = cleanerScheduleLastFormat
+        self.cleanerAutoNotificationFormat = cleanerAutoNotificationFormat
+        self.cleanerScheduleNextFormat = cleanerScheduleNextFormat
+        self.cleanerScheduleRanFormat = cleanerScheduleRanFormat
+        self.cleanerScheduleNotifyToggle = cleanerScheduleNotifyToggle
+        self.cleanerNotifDenied = cleanerNotifDenied
+        self.cleanerNotifOpenSettings = cleanerNotifOpenSettings
+        self.launchAtLoginNeedsApplications = launchAtLoginNeedsApplications
+        self.launchAtLoginNeedsApproval = launchAtLoginNeedsApproval
+        self.ocrRemoveLineBreaksToggle = ocrRemoveLineBreaksToggle
+        self.ocrRemoveLineBreaksCaption = ocrRemoveLineBreaksCaption
+        self.ocrQRToggle = ocrQRToggle
+        self.ocrQRCaption = ocrQRCaption
+        self.ocrQRCopied = ocrQRCopied
+        self.qrResultTitle = qrResultTitle
+        self.qrResultCopy = qrResultCopy
+        self.qrResultOpen = qrResultOpen
+        self.highlightsTitle = highlightsTitle
+        self.highlightsTitleClipboardRedesign = highlightsTitleClipboardRedesign
+        self.highlightsTitleWindowLayout = highlightsTitleWindowLayout
+        self.highlightsTitleQuitProtection = highlightsTitleQuitProtection
+        self.highlightsTitleRecorderBlur = highlightsTitleRecorderBlur
+        self.highlightsCaptionDockPreview = highlightsCaptionDockPreview
+        self.highlightsCaptionScreenshot = highlightsCaptionScreenshot
+        self.highlightsCaptionSnippetLibrary = highlightsCaptionSnippetLibrary
+        self.highlightsCaptionCapturePalette = highlightsCaptionCapturePalette
+        self.highlightsCaptionClipboardRedesign = highlightsCaptionClipboardRedesign
+        self.highlightsCaptionWindowLayout = highlightsCaptionWindowLayout
+        self.highlightsCaptionQuitProtection = highlightsCaptionQuitProtection
+        self.highlightsCaptionRecorderBlur = highlightsCaptionRecorderBlur
+        self.highlightsConfigure = highlightsConfigure
+        self.highlightsTry = highlightsTry
+        self.highlightsSeeAll = highlightsSeeAll
+        self.switcherCurrentSpaceOnly = switcherCurrentSpaceOnly
+        self.switcherCurrentSpaceOnlyCaption = switcherCurrentSpaceOnlyCaption
+        self.shelfFileMissing = shelfFileMissing
+        self.previewSizeSmall = previewSizeSmall
+        self.mixerSoundEffectsOutputTitle = mixerSoundEffectsOutputTitle
+        self.mixerSoundEffectsOutputTooltip = mixerSoundEffectsOutputTooltip
+        self.monitorOpenActivityMonitor = monitorOpenActivityMonitor
+        self.dockClickHide = dockClickHide
+        self.dockClickHideCaption = dockClickHideCaption
+        self.monitorMemoryMetricLabel = monitorMemoryMetricLabel
+        self.memoryMetricUsed = memoryMetricUsed
+        self.memoryMetricApp = memoryMetricApp
+        self.keepAwakeRightClickToggle = keepAwakeRightClickToggle
+        self.keepAwakeRightClickToggleCaption = keepAwakeRightClickToggleCaption
+        self.urlCleanerRulesTitle = urlCleanerRulesTitle
+        self.urlCleanerRulesCaption = urlCleanerRulesCaption
+        self.urlCleanerRulesCoverageCaption = urlCleanerRulesCoverageCaption
+        self.urlCleanerRulesAllSites = urlCleanerRulesAllSites
+        self.urlCleanerRulesCountSingular = urlCleanerRulesCountSingular
+        self.urlCleanerRulesCountPluralFormat = urlCleanerRulesCountPluralFormat
+        self.urlCleanerRulesAddSite = urlCleanerRulesAddSite
+        self.urlCleanerRulesParameterPlaceholder = urlCleanerRulesParameterPlaceholder
+        self.urlCleanerRulesMatchCaption = urlCleanerRulesMatchCaption
+        self.urlCleanerRulesAddButton = urlCleanerRulesAddButton
+        self.urlCleanerRulesRemoveButton = urlCleanerRulesRemoveButton
+        self.urlCleanerRulesRemoveSiteButton = urlCleanerRulesRemoveSiteButton
+        self.urlCleanerRulesRestoreSiteButton = urlCleanerRulesRestoreSiteButton
+        self.urlCleanerRemovedFormat = urlCleanerRemovedFormat
+        self.switcherSearchPin = switcherSearchPin
+        self.switcherSearchPinCaption = switcherSearchPinCaption
+        self.invertVerticalScroll = invertVerticalScroll
+        self.invertHorizontalScroll = invertHorizontalScroll
+        self.scrollHorizontalName = scrollHorizontalName
+        self.zoomSection = zoomSection
+        self.zoomControlNote = zoomControlNote
+        self.pinchZoom = pinchZoom
+        self.scrollHorizontalModifierLabel = scrollHorizontalModifierLabel
+        self.scrollHorizontalCommandKey = scrollHorizontalCommandKey
+        self.scrollHorizontalCaption = scrollHorizontalCaption
+        self.switcherShowShortcutHints = switcherShowShortcutHints
+        self.switcherShowShortcutHintsCaption = switcherShowShortcutHintsCaption
+        self.uninstallerHomebrewPackageFormat = uninstallerHomebrewPackageFormat
+        self.uninstallerHomebrewCheckFailed = uninstallerHomebrewCheckFailed
+        self.shelfEdgeToggle = shelfEdgeToggle
+        self.shelfEdgeCaption = shelfEdgeCaption
+        self.focusFollowsMouseName = focusFollowsMouseName
+        self.focusFollowsMouseCaption = focusFollowsMouseCaption
+        self.focusFollowsMouseDelay = focusFollowsMouseDelay
+        self.focusFollowsMouseRaise = focusFollowsMouseRaise
+        self.focusFollowsMouseWaitForStop = focusFollowsMouseWaitForStop
+        self.switcherMinimizedPlacementLabel = switcherMinimizedPlacementLabel
+        self.switcherTreatHiddenAppsLikeMinimized = switcherTreatHiddenAppsLikeMinimized
+        self.switcherMinimizedPlacementNormal = switcherMinimizedPlacementNormal
+        self.switcherMinimizedPlacementEnd = switcherMinimizedPlacementEnd
+        self.switcherMinimizedPlacementHidden = switcherMinimizedPlacementHidden
+        self.switcherShowFullscreenWindows = switcherShowFullscreenWindows
+        self.switcherScreenPlacementLabel = switcherScreenPlacementLabel
+        self.switcherScreenPlacementPointer = switcherScreenPlacementPointer
+        self.switcherScreenPlacementMenuBar = switcherScreenPlacementMenuBar
+        self.switcherScreenPlacementActiveWindow = switcherScreenPlacementActiveWindow
+        self.switcherScreenPlacementCaption = switcherScreenPlacementCaption
+        self.switcherCurrentDisplayOnly = switcherCurrentDisplayOnly
+        self.switcherCurrentDisplayOnlyCaption = switcherCurrentDisplayOnlyCaption
+        self.smoothScrollResponseLabel = smoothScrollResponseLabel
+        self.smoothScrollCoastLabel = smoothScrollCoastLabel
+        self.mouseAccelerationName = mouseAccelerationName
+        self.mouseAccelerationCaption = mouseAccelerationCaption
+        self.linearScrollName = linearScrollName
+        self.linearScrollCaption = linearScrollCaption
+        self.linearScrollLinesLabel = linearScrollLinesLabel
+        self.scrollSpeedName = scrollSpeedName
+        self.scrollSpeedCaption = scrollSpeedCaption
+        self.scrollSpeedMultiplierLabel = scrollSpeedMultiplierLabel
+        self.shelfClearOnClose = shelfClearOnClose
+        self.shelfClearOnCloseCaption = shelfClearOnCloseCaption
+        self.shelfShortcutFinderSelection = shelfShortcutFinderSelection
+        self.shelfShortcutFinderSelectionCaption = shelfShortcutFinderSelectionCaption
+        self.spacesOrderName = spacesOrderName
+        self.spacesOrderCaption = spacesOrderCaption
+        self.quitAppsName = quitAppsName
+        self.quitAppsCaption = quitAppsCaption
+    }
 }
 
 // MARK: - Português (Brasil)
