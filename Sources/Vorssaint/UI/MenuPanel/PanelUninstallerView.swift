@@ -77,9 +77,7 @@ struct PanelUninstallerView: View {
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
             Button {
-                // Closing means cancel: a scan left running would come back
-                // on the next open. A removal in progress is left alone.
-                if uninstaller.phase == .scanning { uninstaller.reset() }
+                uninstaller.endHostedSession()
                 onClose()
             } label: {
                 Image(systemName: "xmark.circle.fill")

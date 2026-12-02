@@ -110,6 +110,16 @@ final class JunkCleaner: ObservableObject {
         phase = .idle
     }
 
+    /// Closing a hosted cleaner ends what it would otherwise bring back on
+    /// the next open: a scan still running, or the summary of a finished
+    /// clean. Results under review and a clean in progress are left alone.
+    func endHostedSession() {
+        switch phase {
+        case .scanning, .done: reset()
+        case .idle, .results, .cleaning: break
+        }
+    }
+
     // MARK: - Scan
 
     /// `attended: false` is a pass nobody watches: it skips the screenshot

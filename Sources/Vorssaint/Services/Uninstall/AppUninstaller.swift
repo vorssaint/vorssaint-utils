@@ -327,6 +327,16 @@ final class AppUninstaller: ObservableObject {
         phase = .empty
     }
 
+    /// Closing a hosted uninstaller ends what it would otherwise bring back
+    /// on the next open: a scan still running, or the summary of a finished
+    /// removal. Results under review and a removal in progress are left alone.
+    func endHostedSession() {
+        switch phase {
+        case .scanning, .done: reset()
+        case .empty, .results, .removing: break
+        }
+    }
+
     // MARK: - Removal
 
     func removeSelected() {
