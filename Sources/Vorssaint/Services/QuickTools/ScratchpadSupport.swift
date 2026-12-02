@@ -60,6 +60,7 @@ struct ScratchpadPad: Codable, Equatable, Identifiable {
     var name: String
     var text: String
     var modifiedAt: Date?
+    var isPagingDraft: Bool? = nil
 }
 
 /// The whole scratchpad state travels as one small document. Stable ids keep
@@ -99,14 +100,13 @@ struct ScratchpadDocument: Codable, Equatable {
     func sanitized(defaultName: String) -> ScratchpadDocument {
         var seen = Set<UUID>()
         var cleanPads: [ScratchpadPad] = []
-        for pad in pads.prefix(Self.maximumPadCount) where seen.insert(pad.id).inserted {
+        for var pad in pads.prefix(Self.maximumPadCount) where seen.insert(pad.id).inserted {
             let fallback = ScratchpadSupport.nextPadName(defaultName: defaultName,
                                                          existingNames: cleanPads.map(\.name))
             let name = ScratchpadSupport.sanitizedPadName(pad.name)
-            cleanPads.append(ScratchpadPad(id: pad.id,
-                                           name: name.isEmpty ? fallback : name,
-                                           text: pad.text,
-                                           modifiedAt: pad.text.isEmpty ? nil : pad.modifiedAt))
+            pad.name = name.isEmpty ? fallback : name
+            if pad.text.isEmpty { pad.modifiedAt = nil }
+            cleanPads.append(pad)
         }
         guard !cleanPads.isEmpty else { return .initial(defaultName: defaultName) }
         let selection = cleanPads.contains(where: { $0.id == selectedID })
@@ -114,14 +114,18 @@ struct ScratchpadDocument: Codable, Equatable {
         return ScratchpadDocument(pads: cleanPads, selectedID: selection)
     }
 
-    func addingPad(defaultName: String, id: UUID = UUID()) -> ScratchpadDocument? {
+    func addingPad(defaultName: String,
+                   id: UUID = UUID(),
+                   isPagingDraft: Bool = false) -> ScratchpadDocument? {
         guard pads.count < Self.maximumPadCount else { return nil }
         var next = self
         next.selectedID = id
-        next.discardInactiveEmptyPads()
+        next.discardInactiveEmptyPagingDrafts()
         let name = ScratchpadSupport.nextPadName(defaultName: defaultName,
                                                  existingNames: next.pads.map(\.name))
-        next.pads.append(ScratchpadPad(id: id, name: name, text: "", modifiedAt: nil))
+        let pad = ScratchpadPad(id: id, name: name, text: "", modifiedAt: nil,
+                                isPagingDraft: isPagingDraft ? true : nil)
+        next.pads.append(pad)
         return next
     }
 
@@ -129,12 +133,12 @@ struct ScratchpadDocument: Codable, Equatable {
         guard pads.contains(where: { $0.id == id }) else { return nil }
         var next = self
         next.selectedID = id
-        next.discardInactiveEmptyPads()
+        next.discardInactiveEmptyPagingDrafts()
         return next
     }
 
-    mutating func discardInactiveEmptyPads() {
-        pads.removeAll { $0.id != selectedID && $0.text.isEmpty }
+    mutating func discardInactiveEmptyPagingDrafts() {
+        pads.removeAll { $0.id != selectedID && $0.text.isEmpty && $0.isPagingDraft == true }
     }
 
     func navigating(_ direction: ScratchpadDirection, defaultName: String) -> ScratchpadDocument? {
@@ -142,7 +146,7 @@ struct ScratchpadDocument: Codable, Equatable {
         let destination = current + direction.rawValue
         if pads.indices.contains(destination) { return selecting(pads[destination].id) }
         guard direction == .next, !pads[current].text.isEmpty else { return nil }
-        return addingPad(defaultName: defaultName)
+        return addingPad(defaultName: defaultName, isPagingDraft: true)
     }
 
     func renaming(_ id: UUID, to proposedName: String) -> ScratchpadDocument? {
@@ -150,6 +154,7 @@ struct ScratchpadDocument: Codable, Equatable {
         guard !name.isEmpty, let index = pads.firstIndex(where: { $0.id == id }) else { return nil }
         var next = self
         next.pads[index].name = name
+        next.pads[index].isPagingDraft = nil
         return next
     }
 

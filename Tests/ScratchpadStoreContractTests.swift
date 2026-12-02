@@ -45,15 +45,23 @@ enum ScratchpadStoreContractTests {
 
         guard var clearing = blank else { return }
         clearing.updateSelectedText("Second note", modifiedAt: Date())
-        if var first = clearing.navigating(.previous, defaultName: "Notes") {
-            first.updateSelectedText("", modifiedAt: Date())
-            let second = first.navigating(.next, defaultName: "Notes")
-            suite.expect(first.pads.count == 2 && second?.pads.map(\.text) == ["Second note"]
-                         && second?.selectedID == second?.pads.first?.id,
-                         "the cleared pad remains while editing and is discarded when switching away")
-        } else {
-            suite.expect(false, "the first note is still reachable")
-        }
+        let filled = clearing.navigating(.previous, defaultName: "Notes")
+        suite.expect(filled?.pads.map(\.text) == ["Keep this edit", "Second note"],
+                     "paging away keeps a draft with text")
+        clearing.updateSelectedText("", modifiedAt: Date())
+        suite.expect(clearing.pads.count == 2
+                     && clearing.navigating(.previous, defaultName: "Notes") == original,
+                     "a cleared paging draft stays while selected and is discarded on departure")
+
+        let explicit = original.addingPad(defaultName: "Notes")
+        let awayFromExplicit = explicit?.selecting(original.selectedID)
+        suite.expect(explicit != nil && awayFromExplicit?.pads == explicit?.pads,
+                     "switching tabs keeps a manually created empty pad with its default name")
+
+        let renamed = clearing.renaming(clearing.selectedID, to: "Ideas")
+        let awayFromRenamed = renamed?.navigating(.previous, defaultName: "Notes")
+        suite.expect(renamed?.pads.last?.name == "Ideas" && awayFromRenamed?.pads == renamed?.pads,
+                     "paging away keeps an empty draft after it is renamed")
     }
 
     static func run(_ suite: TestSuite) {
@@ -85,16 +93,25 @@ enum ScratchpadStoreContractTests {
         }
 
         fixture { directory, _, store in
-            var legacy = original
-            legacy.pads += [empty.pads[0], ScratchpadDocument.initial(defaultName: "Notes").pads[0]]
-            legacy.selectedID = empty.selectedID
+            var named = empty.pads[0]
+            named.name = "Ideas"
+            guard var stored = original.navigating(.next, defaultName: "Scratchpad") else {
+                suite.expect(false, "paging forward creates a draft to reopen")
+                return
+            }
+            stored.pads.insert(named, at: 0)
             let file = directory.appendingPathComponent("Scratchpad.json")
-            try legacy.encoded()!.write(to: file)
+            try stored.encoded()!.write(to: file)
+            let active = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
+            suite.expect(active == stored, "reopening keeps the selected draft and a legacy named empty pad")
+            stored.selectedID = original.selectedID
+            try stored.encoded()!.write(to: file)
             let reopened = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
-            suite.expect(reopened.pads == [original.pads[0], empty.pads[0]]
-                         && reopened.selectedID == empty.selectedID
-                         && store.lastSavedDocument == reopened,
-                         "reopening removes leftover empty pads and keeps the selected pad writable")
+            let saved = ScratchpadDocument.decoded(try Data(contentsOf: file), defaultName: "Scratchpad")
+            suite.expect(reopened.pads == [named, original.pads[0]]
+                         && reopened.selectedID == original.selectedID
+                         && saved == reopened,
+                         "reopening prunes only the inactive paging draft and preserves the legacy pad on disk")
         }
 
         fixture { directory, _, store in
