@@ -284,9 +284,11 @@ if (( DEV )); then
     DICTATION_ENGINE_BUILD="$DICTATION_ENGINE_PACKAGE/.build/debug"
 fi
 # Helper uses the default Xcode SDK; the main app stays on the pinned SDK 26.
+# Do not copy into build/ here — release mode wipes build/ (except objects/)
+# before assembly and would delete it.
 swift build --package-path "$DICTATION_ENGINE_PACKAGE" \
     -c "$DICTATION_CONFIG" --product DictationHelper
-cp "$DICTATION_ENGINE_BUILD/$DICTATION_HELPER" "build/$DICTATION_HELPER"
+mkdir -p build
 
 if (( TEST )); then
     python3 Tests/generate_sources.py
@@ -770,7 +772,9 @@ cp "build/$EXECUTABLE" "$STAGE/Contents/MacOS/$EXECUTABLE"
 cp "build/$FAN_HELPER_ID" "$STAGE/Contents/Library/LaunchServices/$FAN_HELPER_ID"
 mkdir -p "$STAGE/Contents/Frameworks"
 cp "build/$NOW_PLAYING_ADAPTER" "$STAGE/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
-cp "build/$DICTATION_HELPER" "$STAGE/Contents/MacOS/$DICTATION_HELPER"
+# Copy the helper from SwiftPM's product path after the release build/
+# wipe, so CI packaging still finds it.
+cp "$DICTATION_ENGINE_BUILD/$DICTATION_HELPER" "$STAGE/Contents/MacOS/$DICTATION_HELPER"
 # WhisperKit hub/crypto resource bundles for the helper process.
 for bundle in "$DICTATION_ENGINE_BUILD"/*.bundle(N); do
     cp -R "$bundle" "$STAGE/Contents/MacOS/"

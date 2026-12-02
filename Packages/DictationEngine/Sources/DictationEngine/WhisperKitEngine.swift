@@ -60,13 +60,16 @@ public final class WhisperKitEngine: SpeechTranscriber, @unchecked Sendable {
 
         modelState = .loading
         do {
+            // Skip WhisperKit's compile-time prewarm here — it pegs ANE/Metal
+            // right after a download and makes the whole Mac feel stuck. The
+            // first dictation session pays a short warm-up instead.
             let config = WhisperKitConfig(
                 downloadBase: downloadBase,
                 modelFolder: modelFolder.path,
                 computeOptions: ModelComputeOptions(),
                 verbose: false,
                 logLevel: .none,
-                prewarm: true,
+                prewarm: false,
                 load: true,
                 download: false
             )

@@ -148,7 +148,14 @@ struct DictationSettings: View {
                         Text(choice.approximateDownloadSize)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        badge(for: choice)
+                        if choice == .baseEn {
+                            Text(strings.modelRecommendedBadge)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.green.opacity(0.16)))
+                                .foregroundStyle(Color.green)
+                        }
                         if selected {
                             Text(strings.modelInUse)
                                 .font(.caption2.weight(.semibold))
@@ -161,12 +168,18 @@ struct DictationSettings: View {
                     Text(dictation.detail(for: choice, strings: strings))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Label(
-                        downloaded ? strings.modelDownloaded : strings.modelNotDownloaded,
-                        systemImage: downloaded ? "checkmark.circle.fill" : "arrow.down.circle"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(downloaded ? Color.secondary : Color.orange)
+                    if downloading {
+                        Label(strings.modelDownloading, systemImage: "arrow.down.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Label(
+                            downloaded ? strings.modelDownloaded : strings.modelNotDownloaded,
+                            systemImage: downloaded ? "checkmark.circle.fill" : "arrow.down.circle"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(downloaded ? Color.secondary : Color.orange)
+                    }
 
                     if showEnglishMismatch {
                         Text(strings.modelEnglishOnlyWarning)
@@ -182,9 +195,6 @@ struct DictationSettings: View {
                     if downloading {
                         ProgressView(value: dictation.downloadProgress)
                             .frame(width: 96)
-                        Text(strings.downloadingModel)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     } else if !downloaded {
                         Button(strings.downloadModel) {
                             modelVariant = choice.rawValue
@@ -203,41 +213,9 @@ struct DictationSettings: View {
                     }
                 }
             }
-
-            if downloading {
-                Text(strings.modelDownloading)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
-    }
-
-    @ViewBuilder
-    private func badge(for choice: DictationSupport.ModelChoice) -> some View {
-        if choice == .baseEn {
-            Text(strings.modelRecommendedBadge)
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.green.opacity(0.16)))
-                .foregroundStyle(Color.green)
-        } else if !choice.isMultilingual {
-            Text(strings.modelEnglishBadge)
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.orange.opacity(0.16)))
-                .foregroundStyle(Color.orange)
-        } else {
-            Text(strings.modelMultilingualBadge)
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Capsule().fill(Color.primary.opacity(0.08)))
-                .foregroundStyle(.secondary)
-        }
     }
 }
 

@@ -93,18 +93,27 @@ final class DictationService: ObservableObject {
 
     @MainActor
     private func applyHelperState(_ state: DictationSupport.ModelState) {
-        modelState = state
+        // Never walk the SpeechModels tree from helper state ticks — that
+        // refresh + @Published setter contended with SwiftUI and froze Settings
+        // right after a download finished.
         if case .downloading(let progress) = state {
-            // Avoid no-op publishes that still dirty ObservedObject.
+            if case .downloading = modelState {
+                // Stay in downloading; only nudge the progress bar.
+            } else if modelState != state {
+                modelState = state
+            }
             if abs(downloadProgress - progress) >= 0.005 || progress >= 1 || progress <= 0 {
                 downloadProgress = progress
             }
+            return
         }
-        if case .ready = state {
-            refreshDownloadedVariants()
+        if modelState != state {
+            modelState = state
         }
-        if case .downloaded = state {
-            refreshDownloadedVariants()
+        // Mark the in-flight download complete without a directory scan.
+        if case .downloaded = state, let variant = activeDownloadVariant,
+           !downloadedVariants.contains(variant) {
+            downloadedVariants.insert(variant)
         }
     }
 
@@ -252,8 +261,15 @@ final class DictationService: ObservableObject {
     }
 
     func refreshDownloadedVariants() {
-        downloadedVariants = DictationSupport.downloadedVariants(
-            under: DictationSupport.modelDownloadBase())
+        let root = DictationSupport.modelDownloadBase()
+        // Disk walk off the main actor; only publish when the set actually changes.
+        Task.detached(priority: .utility) { [weak self] in
+            let found = DictationSupport.downloadedVariants(under: root)
+            await MainActor.run {
+                guard let self, self.downloadedVariants != found else { return }
+                self.downloadedVariants = found
+            }
+        }
     }
 
     func detail(for choice: DictationSupport.ModelChoice,
@@ -562,9 +578,17 @@ final class DictationService: ObservableObject {
             downloadBase: DictationSupport.modelDownloadBase(),
             download: download)
         preparedVariant = variant
-        loadedVariant = variant
-        modelState = .ready
-        refreshDownloadedVariants()
+        if loadedVariant != variant {
+            loadedVariant = variant
+        }
+        if case .ready = modelState {
+            // Helper already published ready; avoid a second Settings rebuild.
+        } else {
+            modelState = .ready
+        }
+        if download, !downloadedVariants.contains(variant) {
+            downloadedVariants.insert(variant)
+        }
         return true
     }
 
