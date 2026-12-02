@@ -1236,7 +1236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
             guard let self, self.popover.isShown else { return }
-            guard !PanelInteractionState.shared.preventsPopoverDismissal else { return }
+            guard !self.keepsPopoverOpen else { return }
             let point = NSEvent.mouseLocation
             guard self.statusController.containsStatusItem(at: point) == false else { return }
             let panelNumber = self.popover.contentViewController?.view.window?.windowNumber
@@ -1360,8 +1360,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         Self.menuBarLog.log("panel dismiss \(source, privacy: .public) inside=\(inside) point=\(point, privacy: .public) frame=\(box, privacy: .public) eventWindow=\(event?.windowNumber ?? 0) panelWindow=\(window?.windowNumber ?? 0)")
     }
 
+    private var keepsPopoverOpen: Bool {
+        popoverFilePicker.isPresenting || PanelInteractionState.shared.preventsPopoverDismissal
+    }
+
     private func shouldDismissPopover(forLocalEvent event: NSEvent) -> Bool {
-        guard !PanelInteractionState.shared.preventsPopoverDismissal else { return false }
+        guard !keepsPopoverOpen else { return false }
         guard let settingsWindow,
               event.windowNumber == settingsWindow.windowNumber && event.windowNumber > 0,
               let popoverFrame = popover.contentViewController?.view.window?.frame else {

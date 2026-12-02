@@ -221,6 +221,7 @@ enum MenuPanelRecoveryTests {
         }
     }
     final class FilePicker {
+        var isPresenting = false
         var cancellations = 0
         func cancel() { cancellations += 1 }
     }
@@ -714,6 +715,11 @@ enum MenuPanelRecoveryTests {
             expect(!host.shouldDismissPopover(forLocalEvent: overlapEvent),
                    "modal presentation keeps panel open even when Settings window overlaps")
             PanelInteractionState.shared.isPresentingPopoverModal = false
+
+            host.popoverFilePicker.isPresenting = true
+            expect(!host.shouldDismissPopover(forLocalEvent: overlapEvent),
+                   "a reopened menu stays open while its file chooser is visible")
+            host.popoverFilePicker.isPresenting = false
 
             let popoverEvent = event(window: 71)!
             expect(!host.shouldDismissPopover(forLocalEvent: popoverEvent),

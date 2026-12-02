@@ -1331,7 +1331,7 @@ struct MediaWorkspaceView: View {
             panel.nameFieldStringValue = suggestedURL?.lastPathComponent ?? ""
         }
         presentFilePanel(panel) { response in
-            guard response == .OK, let url = panel.url,
+            guard response == .OK, !isRunning, let url = panel.url,
                   inputURLs == inputs, selectedTool == tool, outputType == type else { return }
             outputURL = url
             outputWasChosenManually = true

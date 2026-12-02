@@ -8,6 +8,7 @@ import SwiftUI
 final class MenuPanelFilePicker {
     private let hostWindow: () -> NSWindow?
     private var panel: NSSavePanel?
+    var isPresenting: Bool { panel != nil }
     private(set) static weak var active: MenuPanelFilePicker?
 
     init(hostWindow: @escaping () -> NSWindow?) {
