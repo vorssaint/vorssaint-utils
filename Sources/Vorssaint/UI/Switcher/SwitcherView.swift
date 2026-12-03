@@ -9,6 +9,10 @@ private enum SwitcherIconStyle {
     static let tile = Color.primary.opacity(0.045)
     static let tileSelected = Color.accentColor.opacity(0.15)
     static let stroke = Color.primary.opacity(0.12)
+    /// The search chip is the one control that floats over whatever is behind
+    /// the panel, so its edge cannot borrow the panel hairline: at 12% it
+    /// dissolved into a white document and the chip read as clipped (#3508).
+    static let searchChipStroke = Color.primary.opacity(0.26)
     static let text = Color.primary
     static let secondaryText = Color.secondary
     static let tertiaryText = Color.secondary.opacity(0.72)
@@ -143,9 +147,12 @@ struct SwitcherView: View {
     private var iconRowPanel: some View {
         iconRowSwitcher
             .padding(.top, switcher.searchTopInset)
+            // The header is reserved above the panel, so it has to stay at the
+            // top edge: a centred frame let content that measured taller than
+            // its computed layout ride up over the chip (#3508).
             .frame(width: iconRowPanelSize.width,
                    height: iconRowPanelSize.height + switcher.searchTopInset,
-                   alignment: .center)
+                   alignment: .top)
             .overlay(alignment: .topTrailing) {
                 searchChip
             }
@@ -154,29 +161,68 @@ struct SwitcherView: View {
     @ViewBuilder
     private var searchChip: some View {
         if !switcher.searchQuery.isEmpty || switcher.isSearchPinned {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 10, weight: .bold))
-                    .fixedSize()
-                Text(switcher.searchQuery.isEmpty ? l10n.s.switcherSearchPin : switcher.searchQuery)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(minWidth: 0, maxWidth: 180)
-                Text("\(switcher.windows.count)/\(switcher.totalWindowCount)")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .fixedSize()
-            }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 9)
-            .frame(height: SwitcherSearchLayout.chipHeight)
-            .background(
-                SwitcherIconRowSurface(cornerRadius: SwitcherSearchLayout.chipHeight / 2,
-                                       fill: SwitcherIconStyle.surfaceRaised,
-                                       contrast: .high)
-            )
-            .padding(SwitcherSearchLayout.edgeInset)
+            let placement = searchChipPlacement
+            searchChipLabel
+                // The label never grows past the surface it lines up with, so
+                // a long query cannot hang off the side the chip moved to.
+                .frame(maxWidth: placement.maxWidth, alignment: .trailing)
+                .padding(.top, SwitcherSearchLayout.edgeInset)
+                .padding(.trailing, placement.trailingInset)
         }
+    }
+
+    private var searchChipLabel: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .bold))
+                .fixedSize()
+            Text(switcher.searchQuery.isEmpty ? l10n.s.switcherSearchPin : switcher.searchQuery)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(minWidth: 0, maxWidth: 180)
+            Text("\(switcher.windows.count)/\(switcher.totalWindowCount)")
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .fixedSize()
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 9)
+        .frame(height: SwitcherSearchLayout.chipHeight)
+        .background(
+            SwitcherIconRowSurface(cornerRadius: SwitcherSearchLayout.chipHeight / 2,
+                                   fill: SwitcherIconStyle.surfaceRaised,
+                                   contrast: .high)
+                // The shadow belongs to the pill, not to the label: it is
+                // what lifts an opaque chip off a white document.
+                .shadow(color: Color.black.opacity(0.20), radius: 6, x: 0, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: SwitcherSearchLayout.chipHeight / 2, style: .continuous)
+                .strokeBorder(SwitcherIconStyle.searchChipStroke, lineWidth: 1)
+        )
+    }
+
+    /// Where the chip stops. The grid draws a backdrop around the header, so
+    /// its chip keeps the edge inset. The icon-row panel is transparent: its
+    /// visible edge is the surface above the row, and the preview surface
+    /// follows the selected app, so a single card beside a long row sits near
+    /// the leading side and a chip anchored to the trailing corner floated
+    /// away from it (#3508).
+    private var searchChipPlacement: (trailingInset: CGFloat, maxWidth: CGFloat) {
+        guard SwitcherSupport.usesIconRowLayout(iconRowMode: iconRowMode,
+                                                simpleMode: simpleMode),
+              !switcher.windows.isEmpty else {
+            return (SwitcherSearchLayout.edgeInset, .infinity)
+        }
+        // Without a preview card there is nothing for the chip to follow: the
+        // simple panels keep the panel's padding.
+        guard !simpleMode else { return (SwitcherIconRowLayout.padding, .infinity) }
+        let cardWidth = switcher.iconRowLayout.previewSurfaceWidth
+        return (SwitcherSearchLayout.iconRowTrailingInset(
+                    panelWidth: iconRowPanelSize.width,
+                    placement: selectedPreviewPlacement,
+                    previewSurfaceWidth: cardWidth),
+                cardWidth)
     }
 
     private var cardGrid: some View {

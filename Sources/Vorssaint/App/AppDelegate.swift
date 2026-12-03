@@ -9,6 +9,7 @@ import SwiftUI
 import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+    var configuredFeatureKeys: Set<String> = []
     private var statusController: StatusItemController!
     private let popover = NSPopover()
     private var popoverDismissMonitor: Any?
@@ -46,9 +47,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var panelActivationObservers: [NSObjectProtocol] = []
     private var popoverCloseReason: PanelCloseReason?
     private var metricAnchorSwitchSerial = 0
+    private var storedMetricReading: MenuBarMetric?
+    /// The reading last clicked in the menu bar, while its detail is what the
+    /// panel shows. The detail header's back button changes the focus without
+    /// telling us, so the stored reading alone would still look active.
+    private var activeMetricReading: MenuBarMetric? {
+        get {
+            guard MenuPanelFocus.shared.activeMetric != nil else { return nil }
+            return storedMetricReading
+        }
+        set { storedMetricReading = newValue }
+    }
     private var popoverCloseCompletions: [() -> Void] = []
     private var isTerminating = false
-    private var inputSourceRestorationPending = false
+    private var terminationPreparationPending = false
     private var cancellables = Set<AnyCancellable>()
     private var settingsWindow: NSWindow?
     private var settingsKeepsAppRegular = false
@@ -67,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var settingsFloatsForWhatsNew = false
 
     // MARK: - Lifecycle
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        FinderNewFileService.handleOpenURLs(urls)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -97,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Shape a clean install before any feature can create a listener,
         // timer or shortcut. The onboarding can replace this set after the
         // person chooses what they actually want.
-        FeaturePreset.prepareFirstRunAvailability()
+        FeaturePreset.prepareFirstRunAvailability(preserving: configuredFeatureKeys)
 
         // Redo a launch at login registration the system lost. The stored
         // choice is the last thing the user expressed in the app; startup
@@ -105,11 +121,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Service Management can stall while answering (issue #2539).
         LaunchAtLogin.repairAtStartup()
 
-        // Switch back on any display a previous run left off. A run that ends
-        // without putting one back leaves a screen dark with no app around to
-        // offer it back, so the repair happens before anything else can care
-        // about which displays are attached.
-        BrightnessService.shared.restoreDisplaysLeftOff()
+        // Recover displays before other services read the screen layout. The
+        // saved list can outlive an uninstall, so it alone decides whether
+        // this launch needs the brightness service for recovery.
+        if BrightnessService.hasDisplaysToRestore {
+            BrightnessService.shared.restoreDisplaysLeftOff()
+        }
 
         // An accessory (LSUIElement) app gets no default main menu, so the standard
         // keyboard shortcuts (Cmd+H/M/W/Q and the Edit shortcuts Cmd+C/V/X/A) have
@@ -131,9 +148,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self?.showContextMenu(from: button)
             }
         }
-        statusController.onMetricClick = { [weak self] metric, button in
+        statusController.onMetricClick = { [weak self] metric, button, anchorRect in
             self?.captureStatusClick()
-            self?.showMetricPanel(for: metric, anchoredTo: button)
+            self?.showMetricPanel(for: metric, anchoredTo: button, anchorRect: anchorRect)
         }
         statusController.onClipboardPreviewClick = {
             // No captureStatusClick() here, unlike the other click handlers:
@@ -143,8 +160,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // any status item.
             ClipboardHistoryService.shared.toggleHistoryWindow()
         }
-        // The shelf drop zone chip anchors itself under the menu bar icon.
-        ShelfService.shared.statusItemFrameProvider = { [weak self] in
+        // The shelf drop zone chip anchors itself under the menu bar icon. The
+        // provider is registered on the type, so a launch with no shelf
+        // installed never builds the service (and its saved items) for it.
+        ShelfService.statusItemFrameProvider = { [weak self] in
             guard let item = self?.statusController.statusItem, item.isVisible,
                   let window = self?.statusController.button?.window else { return nil }
             let frame = window.frame
@@ -174,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // One binding per feature: only available features are touched, so a
         // feature switched off in the hub never even instantiates here.
         FeatureRuntime.shared.syncAtLaunch()
+        if !AppFeature.finderNewFile.isAvailable { FinderNewFileService.suspend() }
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
         }
@@ -188,13 +208,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .receive(on: DispatchQueue.main)
             .sink { _ in
                 FeatureRuntime.shared.sync([
-                    .scrollInverter, .scrollHorizontal, .scrollZoom, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
+                    .scrollInverter, .scrollHorizontal, .scrollZoom, .scrollSpeed, .focusFollowsMouse, .smoothScroll, .linearScroll, .mouseNavigation, .switcher,
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
                     .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
                 ])
             }
+            .store(in: &cancellables)
+
+        // The Trash can only be watched once Full Disk Access is granted.
+        Permissions.shared.$fullDiskAccess
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { _ in FeatureRuntime.shared.sync([.uninstaller]) }
             .store(in: &cancellables)
 
         Permissions.shared.$screenRecording
@@ -209,7 +236,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         L10n.shared.$language
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.installMainMenu() }
+            .sink { [weak self] _ in
+                self?.installMainMenu()
+                FeatureRuntime.shared.sync([.finderNewFile])
+            }
             .store(in: &cancellables)
 
         let defaults = UserDefaults.standard
@@ -299,15 +329,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if inputSourceRestorationPending { return .terminateLater }
-        guard CommandBarService.shared.hasBorrowedInputSource else { return .terminateNow }
-        inputSourceRestorationPending = true
+        if terminationPreparationPending { return .terminateLater }
+        let finderPending = FinderNewFileService.beginTermination()
+        if !finderPending && !CommandBarService.shared.hasBorrowedInputSource {
+            guard FeatureRuntime.shared.prepareRelaunchIfRequested() else {
+                FinderNewFileService.cancelTermination()
+                return .terminateCancel
+            }
+            return .terminateNow
+        }
+        terminationPreparationPending = true
         // Terminate-later runs a modal loop, which may be nested inside a
-        // main-queue callback. Schedule in both modes before approving quit.
-        RunLoop.main.perform(inModes: [.default, .modalPanel]) { [weak self] in
+        // main-queue callback. Finder's barrier and preflight are serviced
+        // in both run-loop modes, not by blocking the main queue.
+        FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
             CommandBarService.shared.restoreBorrowedInputSource()
-            self?.inputSourceRestorationPending = false
-            sender.reply(toApplicationShouldTerminate: true)
+            let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
+            if !accepted { FinderNewFileService.cancelTermination() }
+            self?.terminationPreparationPending = false
+            sender.reply(toApplicationShouldTerminate: accepted)
         }
         return .terminateLater
     }
@@ -495,76 +535,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.isShown && !popoverIsClosing
     }
 
-    private func togglePopover(anchor button: NSStatusBarButton? = nil) {
+    private func togglePopover(anchor button: NSStatusBarButton? = nil,
+                               anchorRect: NSRect? = nil) {
         if popoverIsOpen {
             closePopover(reason: .statusItem)
             return
         }
-        showPopover(anchor: button)
+        showPopover(anchor: button, anchorRect: anchorRect)
     }
 
     private func toggleMainPopover() {
         if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback {
             NotchService.shared.openAppPanel(toggle: true); return
         }
+        let wasMetric = MenuPanelFocus.shared.activeMetric != nil
+        activeMetricReading = nil
+        if popoverIsOpen, wasMetric {
+            MenuPanelFocus.shared.showNormalPanel()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+                guard let self, self.popover.isShown,
+                      MenuPanelFocus.shared.activeMetric == nil else { return }
+                self.reanchorMainPopover()
+            }
+            return
+        }
         if !popoverIsOpen {
             MenuPanelFocus.shared.showNormalPanel()
         }
-        togglePopover()
+        togglePopover(anchorRect: statusController?.mainItemAnchorRect())
     }
 
-    func isOverStatusItem(_ point: NSPoint) -> Bool {
-        statusController?.containsStatusItem(at: point) == true
-    }
-
-    private func showMetricPanel(for metric: MenuBarMetric, anchoredTo button: NSStatusBarButton) {
-        let detailKind = metric.detailKind
-        if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
-           NotchSupport.modules().contains(.system) {
-            NotchService.shared.showMetric(detailKind, toggle: true); return
-        }
-        if popoverIsOpen {
-            if MenuPanelFocus.shared.activeMetric == detailKind {
-                metricAnchorSwitchSerial &+= 1
-                MenuPanelFocus.shared.clearMetricFocus()
-                closePopover(animated: false, reason: .statusItem)
-                return
-            }
-            MenuPanelFocus.shared.focus(detailKind)
-            scheduleMetricAnchorSwitch(to: detailKind, anchoredTo: button)
-            return
-        }
-        MenuPanelFocus.shared.focus(detailKind)
-        showPopover(anchor: button)
-    }
-
-    private func scheduleMetricAnchorSwitch(to detailKind: MetricDetailKind, anchoredTo button: NSStatusBarButton) {
-        metricAnchorSwitchSerial &+= 1
-        let serial = metricAnchorSwitchSerial
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self, weak button] in
-            guard let self,
-                  let button,
-                  self.popover.isShown,
-                  self.metricAnchorSwitchSerial == serial,
-                  MenuPanelFocus.shared.activeMetric == detailKind else { return }
-            self.reanchorMetricPopover(to: detailKind, anchoredTo: button)
-        }
-    }
-
-    private func reanchorMetricPopover(to detailKind: MetricDetailKind, anchoredTo button: NSStatusBarButton) {
-        guard popover.isShown else {
-            MenuPanelFocus.shared.focus(detailKind)
-            showPopover(anchor: button, animate: false, activate: false)
-            return
-        }
+    /// Moves an open panel from a reading to the main status icon without
+    /// closing it, so the main menu and a reading chain both ways.
+    private func reanchorMainPopover() {
+        guard popover.isShown, let button = statusController?.button else { return }
+        let anchorRect = statusController?.mainItemAnchorRect() ?? button.bounds
         popoverIsSwitchingAnchor = true
-        MenuPanelFocus.shared.setSwitchingMetricAnchor(true)
-        let expectedMidX = statusButtonMidX(button)
-        // The panel measures itself against this while the popover lays out,
-        // so it has to be right before the content is asked for its size.
         PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
         popover.animates = false
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.show(relativeTo: anchorRect, of: button, preferredEdge: .minY)
         MenuPanelFocus.shared.setPopoverVisible(popover.isShown)
         popover.animates = true
         if popover.isShown, !popoverIsFadingOut {
@@ -576,7 +585,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let window = popover.contentViewController?.view.window {
             configurePopoverWindow(window)
             beginPopoverDriftCorrection(window: window,
-                                        anchor: resolvePanelAnchor(for: button, window: window))
+                                        anchor: resolvePanelAnchor(for: button,
+                                                                   anchorRect: anchorRect,
+                                                                   window: window))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self] in
+            guard let self else { return }
+            self.popoverIsSwitchingAnchor = false
+            guard self.popover.isShown else {
+                self.statusController.setMicBadgeHeld(false)
+                self.releasePanelResources()
+                self.endPanelActivationTracking()
+                return
+            }
+        }
+    }
+
+    func isOverStatusItem(_ point: NSPoint) -> Bool {
+        statusController?.containsStatusItem(at: point) == true
+    }
+
+    private func showMetricPanel(for metric: MenuBarMetric,
+                                 anchoredTo button: NSStatusBarButton,
+                                 anchorRect: NSRect) {
+        let detailKind = metric.detailKind
+        if NotchSupport.routesAppPanel(), NotchService.shared.acceptsSystemFeedback,
+           NotchSupport.modules().contains(.system) {
+            NotchService.shared.showMetric(detailKind, fromMenuBar: metric); return
+        }
+        if popoverIsOpen {
+            if activeMetricReading == metric,
+               MenuPanelFocus.shared.activeMetric == detailKind {
+                activeMetricReading = nil
+                metricAnchorSwitchSerial &+= 1
+                MenuPanelFocus.shared.clearMetricFocus()
+                closePopover(animated: false, reason: .statusItem)
+                return
+            }
+            activeMetricReading = metric
+            MenuPanelFocus.shared.focus(detailKind)
+            scheduleMetricAnchorSwitch(to: detailKind, anchoredTo: button, anchorRect: anchorRect)
+            return
+        }
+        activeMetricReading = metric
+        MenuPanelFocus.shared.focus(detailKind)
+        showPopover(anchor: button, anchorRect: anchorRect)
+    }
+
+    private func scheduleMetricAnchorSwitch(to detailKind: MetricDetailKind,
+                                            anchoredTo button: NSStatusBarButton,
+                                            anchorRect: NSRect) {
+        metricAnchorSwitchSerial &+= 1
+        let serial = metricAnchorSwitchSerial
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self, weak button] in
+            guard let self,
+                  let button,
+                  self.popover.isShown,
+                  self.metricAnchorSwitchSerial == serial,
+                  MenuPanelFocus.shared.activeMetric == detailKind else { return }
+            self.reanchorMetricPopover(to: detailKind, anchoredTo: button, anchorRect: anchorRect)
+        }
+    }
+
+    private func reanchorMetricPopover(to detailKind: MetricDetailKind,
+                                       anchoredTo button: NSStatusBarButton,
+                                       anchorRect: NSRect) {
+        guard popover.isShown else {
+            MenuPanelFocus.shared.focus(detailKind)
+            showPopover(anchor: button, anchorRect: anchorRect, animate: false, activate: false)
+            return
+        }
+        popoverIsSwitchingAnchor = true
+        MenuPanelFocus.shared.setSwitchingMetricAnchor(true)
+        let expectedMidX = statusButtonMidX(button, in: anchorRect)
+        // The panel measures itself against this while the popover lays out,
+        // so it has to be right before the content is asked for its size.
+        PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
+        popover.animates = false
+        popover.show(relativeTo: anchorRect, of: button, preferredEdge: .minY)
+        MenuPanelFocus.shared.setPopoverVisible(popover.isShown)
+        popover.animates = true
+        if popover.isShown, !popoverIsFadingOut {
+            popoverIsClosing = false
+            popoverCloseIsAppRequested = false
+            popoverCloseReason = nil
+        }
+        popover.contentViewController?.view.window?.makeKey()
+        if let window = popover.contentViewController?.view.window {
+            configurePopoverWindow(window)
+            beginPopoverDriftCorrection(window: window,
+                                        anchor: resolvePanelAnchor(for: button,
+                                                                   anchorRect: anchorRect,
+                                                                   window: window))
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) { [weak self, weak button] in
             guard let self else {
@@ -607,13 +707,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 MenuPanelFocus.shared.setSwitchingMetricAnchor(false)
                 return
             }
-            self.switchMetricPopover(to: detailKind, anchoredTo: button)
+            self.switchMetricPopover(to: detailKind, anchoredTo: button, anchorRect: anchorRect)
         }
     }
 
-    private func statusButtonMidX(_ button: NSStatusBarButton) -> CGFloat? {
+    private func statusButtonMidX(_ button: NSStatusBarButton, in rect: NSRect? = nil) -> CGFloat? {
         guard let window = button.window else { return nil }
-        return window.convertToScreen(button.convert(button.bounds, to: nil)).midX
+        return window.convertToScreen(button.convert(rect ?? button.bounds, to: nil)).midX
     }
 
     /// Where the user last physically clicked a status button, captured at
@@ -688,9 +788,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// where the icon is actually drawn, so the panel centers there. The
     /// positioning rect cannot express this (AppKit intersects it with the
     /// button's bounds), so the correction moves the popover's window instead.
-    private func correctedPopoverMidX(for button: NSStatusBarButton) -> CGFloat? {
-        guard let click = freshStatusClick,
-              let reportedMidX = statusButtonMidX(button),
+    private func correctedPopoverMidX(for button: NSStatusBarButton, in rect: NSRect?, on screen: NSScreen?) -> CGFloat? {
+        guard let click = freshStatusClick else { return nil }
+        if let rect, let screen, let local = statusController.localPoint(click, on: screen, in: button),
+           let reported = statusButtonMidX(button, in: rect) {
+            // The drawn reading may shift even while the click still lands
+            // inside the old (wide) window. Preserve the center of its span.
+            let drawn = click.x + rect.midX - local.x
+            return abs(drawn - reported) > 1 ? drawn : nil
+        }
+        guard let reportedMidX = statusButtonMidX(button),
               StatusItemAnchorSupport.anchorDriftX(clickX: click.x,
                                                    reportedMidX: reportedMidX,
                                                    buttonWidth: button.bounds.width) != nil
@@ -742,12 +849,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// frame is at its most trustworthy. Everything after that (a bar that
     /// slides away, a status item stranded at the slot it was born in) is read
     /// from a frame that no longer describes where the icon is.
-    private func resolvePanelAnchor(for button: NSStatusBarButton, window: NSWindow) -> PanelAnchor {
+    private func resolvePanelAnchor(for button: NSStatusBarButton,
+                                    anchorRect: NSRect? = nil,
+                                    window: NSWindow) -> PanelAnchor {
         let screen = statusScreen(for: button)
         let statusFrame = button.window?.frame
         let frameIsSound = statusFrame.map {
             StatusItemAnchorSupport.isTrustworthyStatusFrame($0, screenFrames: screen.map { [$0.frame] } ?? [])
         } ?? false
+        let corrected = correctedPopoverMidX(for: button, in: anchorRect, on: screen)
         if frameIsSound, statusFrame != nil {
             // Where the popover has just been placed is the anchor: with a
             // sound frame the system put it exactly right, including its own
@@ -757,9 +867,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             // bar. A fresh physical click that clearly disagrees with the
             // frame is the stranded item instead, and then the click marks
             // where the icon really is and outranks the frame right away.
-            let corrected = correctedPopoverMidX(for: button)
             return PanelAnchor(midX: corrected ?? window.frame.midX,
-                               tipX: corrected ?? statusButtonMidX(button) ?? window.frame.midX,
+                               tipX: corrected ?? statusButtonMidX(button, in: anchorRect) ?? window.frame.midX,
                                top: window.frame.maxY,
                                screen: screen,
                                trusted: true,
@@ -771,7 +880,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // the first AppKit placement may have used an entirely different bar.
         if let click = freshStatusClick, let screen,
            NSMouseInRect(click, screen.frame, false) {
-            return PanelAnchor(midX: click.x, tipX: click.x,
+            let midX = corrected ?? click.x
+            return PanelAnchor(midX: midX, tipX: midX,
                                top: screen.visibleFrame.maxY, screen: screen,
                                trusted: true, overridesSoundFrame: true, button: button)
         }
@@ -994,7 +1104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
-    private func switchMetricPopover(to detailKind: MetricDetailKind, anchoredTo button: NSStatusBarButton) {
+    private func switchMetricPopover(to detailKind: MetricDetailKind,
+                                     anchoredTo button: NSStatusBarButton,
+                                     anchorRect: NSRect) {
         popoverIsSwitchingAnchor = true
         MenuPanelFocus.shared.setSwitchingMetricAnchor(true)
         removePopoverDismissMonitor()
@@ -1018,7 +1130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 return
             }
             MenuPanelFocus.shared.focus(detailKind)
-            self.showPopover(anchor: button, animate: false, activate: false)
+            self.showPopover(anchor: button, anchorRect: anchorRect, animate: false, activate: false)
             DispatchQueue.main.async {
                 self.popoverIsSwitchingAnchor = false
                 MenuPanelFocus.shared.setSwitchingMetricAnchor(false)
@@ -1027,6 +1139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func showPopover(anchor button: NSStatusBarButton? = nil,
+                             anchorRect: NSRect? = nil,
                              animate: Bool = true,
                              activate: Bool = true,
                              restoring savedAnchor: PanelAnchor? = nil) {
@@ -1062,7 +1175,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         MenuPanelFocus.shared.setPopoverVisible(true)
         let showStartedAt = ProcessInfo.processInfo.systemUptime
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        let relativeRect = anchorRect ?? button.bounds
+        popover.show(relativeTo: relativeRect, of: button, preferredEdge: .minY)
         let showDuration = ProcessInfo.processInfo.systemUptime - showStartedAt
         MenuPanelFocus.shared.setPopoverVisible(popover.isShown)
         if !animate {
@@ -1101,7 +1215,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if let window = popover.contentViewController?.view.window {
             beginPopoverDriftCorrection(window: window,
-                                        anchor: savedAnchor ?? resolvePanelAnchor(for: button, window: window))
+                                        anchor: savedAnchor ?? resolvePanelAnchor(for: button,
+                                                                                  anchorRect: anchorRect,
+                                                                                  window: window))
             beginPanelPresentationWatch(window: window, startedAt: showStartedAt,
                                         showDuration: showDuration)
         }
@@ -1110,8 +1226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func installPopoverDismissMonitor() {
         removePopoverDismissMonitor()
-        // A global monitor only sees events delivered to OTHER apps, so a click in
-        // another app or on the desktop dismisses the panel.
+        // AppKit can send the global monitor a copy of an activation click
+        // delivered to the panel. The event retains its target window number.
         popoverDismissMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
         ) { [weak self] event in
@@ -1119,6 +1235,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             guard !PanelInteractionState.shared.preventsPopoverDismissal else { return }
             let point = NSEvent.mouseLocation
             guard self.statusController.containsStatusItem(at: point) == false else { return }
+            let panelNumber = self.popover.contentViewController?.view.window?.windowNumber
+            guard !StatusItemAnchorSupport.isPanelSelfClick(eventWindowNumber: event.windowNumber,
+                                                            panelWindowNumber: panelNumber) else { return }
             self.logPanelDismissal(source: "outside", event: event, location: point)
             self.closePopover(reason: .outsideClick)
         }
@@ -1419,7 +1538,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool {
-        popoverCloseIsAppRequested || !PanelInteractionState.shared.preventsPopoverDismissal
+        if popoverCloseIsAppRequested { return true }
+        // A status-item click is how the panel switches readings. AppKit can
+        // ask to close first, which would turn the switch into a close and
+        // make the person click twice. The accessibility frame covers macOS
+        // 27's stale status-item window frame.
+        let eventType = NSApp.currentEvent?.type
+        if eventType == .leftMouseDown || eventType == .leftMouseUp,
+           statusController?.containsStatusItem(at: NSEvent.mouseLocation) == true {
+            return false
+        }
+        return !PanelInteractionState.shared.preventsPopoverDismissal
     }
 
     func popoverWillClose(_ notification: Notification) {
@@ -1449,6 +1578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             statusController.setMicBadgeHeld(false)
         }
         if !popoverIsSwitchingAnchor && !popoverIsReopening {
+            activeMetricReading = nil
             releasePanelResources()
         }
         removePopoverDismissMonitor()
@@ -1721,6 +1851,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     @objc private func menuOpenUninstaller() {
+        SettingsRouter.shared.page = .uninstaller
+        openSettingsWindow()
+    }
+
+    /// Opens the Uninstaller already reviewing `appURL`. When `select` says
+    /// no, a removal already running is still worth showing; anything else
+    /// the Uninstaller refused stays closed rather than opening on nothing.
+    func openUninstaller(for appURL: URL, trashMove: UninstallerSupport.TrashMove? = nil) {
+        let uninstaller = AppUninstaller.shared
+        guard AppFeature.uninstaller.isAvailable,
+              uninstaller.select(appURL: appURL, trashMove: trashMove) || (trashMove == nil && uninstaller.isRemoving)
+        else { return }
         SettingsRouter.shared.page = .uninstaller
         openSettingsWindow()
     }

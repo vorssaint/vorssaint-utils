@@ -12,6 +12,7 @@ extension AgentProvider {
         case .codex: return Color(red: 0.49, green: 0.60, blue: 1.0)
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
+        case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
         case .dsh: return Color(red: 0.30, green: 0.42, blue: 1.0)
         }
     }
@@ -380,7 +381,7 @@ private extension AgentProvider {
     var bundledMarkName: String? {
         switch self {
         case .dsh: return "AgentDeepSeekTemplate"
-        case .claude, .codex, .opencode, .copilot: return nil
+        case .claude, .codex, .opencode, .copilot, .cursor: return nil
         }
     }
 
@@ -391,6 +392,7 @@ private extension AgentProvider {
         case .codex: return AgentCodexServer.appIdentifiers
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
+        case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         // The Harness keeps no desktop app to borrow a mark from.
         case .dsh: return []
         }
@@ -408,6 +410,7 @@ private extension AgentProvider {
         // The OpenCode app shows nothing in the menu bar; its icon stands in.
         case .opencode: return []
         case .copilot: return []
+        case .cursor: return []
         case .dsh: return []
         }
     }
