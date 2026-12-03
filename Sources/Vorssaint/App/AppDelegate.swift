@@ -80,8 +80,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     // MARK: - Lifecycle
 
+    /// Finder New File requests and, while this app is the default browser,
+    /// web links clicked in other apps (including the one that launched it)
+    /// arrive here. Each handler ignores the other's URLs.
     func application(_ application: NSApplication, open urls: [URL]) {
         FinderNewFileService.handleOpenURLs(urls)
+        BrowserPickerService.shared.receive(urls)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -408,12 +412,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             ClipboardHistoryService.shared.flushBeforeTermination()
         }
         KeepAwakeManager.shared.deactivate(reason: .quit)
-    }
-
-    /// Web links clicked in other apps arrive here while this app is the
-    /// default browser, including the one that launched it.
-    func application(_ application: NSApplication, open urls: [URL]) {
-        BrowserPickerService.shared.receive(urls)
     }
 
     /// The lifeline when the menu bar icon goes missing. Opening the app again
