@@ -359,7 +359,11 @@ struct NotchCapsuleTimerStrip: View {
 
     @ViewBuilder private var mark: some View {
         if let companion {
-            NotchCapsuleCompanionMark(companion: companion, geometry: geometry)
+            let text = NotchTimerSupport.compactText(for: timer.session, at: timer.now,
+                                                    locale: Locale(identifier: l10n.language.rawValue))
+            NotchCapsuleCompanionMark(companion: companion, geometry: geometry, maximumAgentWidth: agentBadgeWidth(
+                size: size, geometry: geometry, readingWidth: CapsuleLayout.width(
+                    NotchAgentSupport.readingShape(text), font: CapsuleLayout.readingFont), gap: CapsuleLayout.markGap(companion)))
         } else {
             NotchCapsuleSymbol(name: timer.session.completed ? "checkmark.circle" : timer.session.isPaused ? "pause.circle"
                                : timer.session.countsUp ? "stopwatch" : "timer", tint: .orange)
@@ -382,15 +386,8 @@ struct NotchCapsuleTimerStrip: View {
     }
 }
 
-/// The working agents' marks, side by side, each in a frame wider than it.
-private struct NotchCapsuleAgentMarks: View {
-    let providers: [AgentProvider]
-
-    var body: some View {
-        HStack(spacing: 1) {
-            ForEach(providers) { NotchAgentGlyph(provider: $0, size: CapsuleLayout.agentMarkSize(working: providers.count)) }
-        }
-    }
+private func agentBadgeWidth(size: CGSize, geometry: NotchGeometry, readingWidth: CGFloat, gap: CGFloat) -> CGFloat {
+    size.width - 2 * (CapsuleLayout.side(geometry) + CapsuleLayout.endPadding) - gap - readingWidth
 }
 
 /// What shares the capsule with a timer or an event: a download's arrow and
@@ -399,6 +396,7 @@ private struct NotchCapsuleAgentMarks: View {
 private struct NotchCapsuleCompanionMark: View {
     let companion: NotchCompactActivity
     let geometry: NotchGeometry
+    var maximumAgentWidth: CGFloat = .infinity
     @ObservedObject private var downloads = NotchDownloadService.shared
     @ObservedObject private var music = NotchMusicService.shared
     @ObservedObject private var usage = AgentUsageService.shared
@@ -417,9 +415,9 @@ private struct NotchCapsuleCompanionMark: View {
                 }
             }
         case .agents:
-            NotchCapsuleAgentMarks(providers: AgentProvider.allCases.filter { provider in
-                usage.snapshot.live.contains { $0.provider == provider }
-            })
+            let sessions = NotchAgentSupport.compactSessions(usage.snapshot.live)
+            NotchAgentBadgeRow(sessions: sessions, layout: CapsuleLayout.agentBadges(
+                working: sessions.count, maximumWidth: maximumAgentWidth))
         case .music:
             let side = CapsuleLayout.artworkSide(geometry)
             NotchMusicCover(artwork: music.artwork, side: side, radius: side / 2, source: music.playback?.track)
@@ -435,7 +433,7 @@ private struct NotchCapsuleCompanionMark: View {
     }
 }
 
-/// A working agent: its mark and the reading the person chose.
+/// Working agents: session marks and the reading the person chose.
 struct NotchCapsuleAgentStrip: View {
     @ObservedObject var service: NotchService
     let size: CGSize
@@ -447,25 +445,29 @@ struct NotchCapsuleAgentStrip: View {
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var focus = NotchAgentLimitFocus.mostUsed.rawValue
 
-    private func working(_ live: [AgentLiveSession]) -> [AgentProvider] {
-        AgentProvider.allCases.filter { provider in live.contains { $0.provider == provider } }
-    }
-
     var body: some View {
         // The last agent stopping empties the list before the strip has left.
         NotchStripHold(usage.snapshot.live, shows: !usage.snapshot.live.isEmpty) { row(live: $0) }
     }
 
     @ViewBuilder private func row(live: [AgentLiveSession]) -> some View {
-        let working = working(live)
-        NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
-            HStack(spacing: CapsuleLayout.spacing) {
-                NotchCapsuleAgentMarks(providers: working)
-                NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
-                    let text = reading(at: date, live: live)
+        let geometry = displayGeometry ?? service.geometry
+        let sessions = NotchAgentSupport.compactSessions(live)
+        let tint = sessions.count == 1 ? sessions[0].provider.tint : Color.white
+        NotchCapsuleRow(size: size, geometry: geometry) {
+            NotchAgentReadoutTimeline(readout: NotchAgentReadout(rawValue: readout) ?? .elapsed) { date in
+                let text = reading(at: date, live: live)
+                let gap = CapsuleLayout.spacing
+                let textWidth = CapsuleLayout.width(NotchAgentSupport.readingShape(text), font: CapsuleLayout.readingFont)
+                let badges = CapsuleLayout.agentBadges(working: sessions.count, maximumWidth: agentBadgeWidth(
+                    size: size, geometry: geometry, readingWidth: textWidth, gap: gap))
+                HStack(spacing: gap) {
+                    if badges.width > 0 {
+                        NotchAgentBadgeRow(sessions: sessions, layout: badges)
+                    }
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
-                        .foregroundStyle(working.first?.tint ?? .white)
+                        .foregroundStyle(tint)
                         .lineLimit(1).fixedSize()
                         // A reading that gains a digit, like an hour passing,
                         // widens the capsule; the service measures the same.
@@ -476,7 +478,7 @@ struct NotchCapsuleAgentStrip: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(working.map(\.displayName).joined(separator: ", "))
+        .accessibilityLabel(sessions.map(\.provider.displayName).joined(separator: ", "))
         .accessibilityValue(reading(at: Date(), live: live))
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
@@ -595,7 +597,9 @@ struct NotchCapsuleCalendarStrip: View {
                         // Paired, what shares the capsule takes the title's place,
                         // and the title moves to the tooltip and VoiceOver.
                         HStack(spacing: CapsuleLayout.markGap(.calendar)) {
-                            NotchCapsuleCompanionMark(companion: companion, geometry: geometry)
+                            NotchCapsuleCompanionMark(companion: companion, geometry: geometry, maximumAgentWidth: agentBadgeWidth(
+                                size: size, geometry: geometry, readingWidth: CapsuleLayout.calendarClockWidth(
+                                    leadTime: calendar.countdownLeadTime), gap: CapsuleLayout.markGap(.calendar)))
                             Self.clockMark(countdown, now: context.date)
                         }
                     } else {
