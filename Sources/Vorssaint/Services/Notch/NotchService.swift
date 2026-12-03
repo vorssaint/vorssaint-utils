@@ -3,6 +3,7 @@
 
 import AppKit
 import Combine
+import CoreAudio
 import IOKit.ps
 import SwiftUI
 
@@ -12,6 +13,9 @@ struct NotchNotice: Equatable {
     let detail: String
     let symbol: String
     var accessibilityDetail: String? = nil
+    var settingsDestination: FeatureSettingsDestination? = nil
+    /// The output cycle reserves room for every currently selectable name.
+    var outputNames: [String] = []
     var level: Double? = nil
     var notification: NotchNotificationContent? = nil
     var notificationID: UUID? = nil
@@ -33,6 +37,12 @@ struct NotchNotice: Equatable {
     var clickTarget: ClickTarget {
         if let notificationID { return .notification(notificationID) }
         return .event(event, title: title, detail: level == nil ? detail : nil)
+    }
+
+    /// Output feedback updates its contents inside one strip. The click
+    /// target still identifies the displayed device and action.
+    var stripIdentity: AnyHashable {
+        event == .soundOutput ? AnyHashable(event) : AnyHashable(clickTarget)
     }
 
     /// Each side as wide as what it shows, so neither ends in a band of
@@ -67,7 +77,8 @@ struct NotchNotice: Equatable {
         // An empty title leaves the mark alone, without the space after it.
         let mark = fitted(leading > 0 ? leading + 18 + 8 : 18)
         guard level == nil else { return NotchNoticeWings(leading: mark, trailing: mark) }
-        return NotchNoticeWings(leading: mark, trailing: fitted((detail as NSString).size(withAttributes: [.font: font]).width))
+        let detailWidth = outputNames.reduce(measured(detail)) { max($0, measured($1)) }
+        return NotchNoticeWings(leading: mark, trailing: fitted(detailWidth))
     }
 
     /// The wider side, for what still takes one width for both.
@@ -277,7 +288,7 @@ final class NotchService: ObservableObject {
     private var sectionScroll = NotchSectionScroll()
     private var volumeBaseline: Double?
     private var muteBaseline: Bool?
-    private var volumeDeviceUID: String?
+    private var volumeDeviceID: AudioObjectID?
     private struct NativeVolumeKey {
         let key: PreciseVolumeMediaKey
         let volume: Double
@@ -1053,9 +1064,11 @@ final class NotchService: ObservableObject {
     func capsuleNoticeSurface(_ notice: NotchNotice) -> CGSize {
         let layout = NotchCapsuleLayout.self
         guard let content = notice.notification else {
-            return layout.surface(content: layout.noticeContent(title: notice.title, detail: notice.detail,
-                                                                level: notice.level != nil),
-                                  maximum: layout.Maximum.notice, geometry: geometry)
+            let content = layout.noticeContent(title: notice.title, detail: notice.detail, level: notice.level != nil)
+            let width = notice.outputNames.reduce(content) { width, name in
+                max(width, layout.noticeContent(title: notice.title, detail: name, level: false))
+            }
+            return layout.surface(content: width, maximum: layout.Maximum.notice, geometry: geometry)
         }
         return layout.surface(content: layout.notificationContent(title: content.compactTitle, message: content.compactDetail,
                                                                  geometry: geometry),
@@ -2285,9 +2298,13 @@ final class NotchService: ObservableObject {
     }
 
     func openSettings(showing module: NotchModule?) {
-        collapse()
         let destination = module.map { FeatureSettingsDestination(notch: .module($0)) }
-        SettingsRouter.shared.request(destination ?? FeatureSettingsDestination(.notch))
+        openSettings(at: destination ?? FeatureSettingsDestination(.notch))
+    }
+
+    private func openSettings(at destination: FeatureSettingsDestination) {
+        collapse()
+        SettingsRouter.shared.request(destination)
         (NSApp.delegate as? AppDelegate)?.openSettingsWindow()
     }
 
@@ -2409,6 +2426,11 @@ final class NotchService: ObservableObject {
             }
             return
         }
+        if let destination = selectedNotice.settingsDestination {
+            dismissNotice()
+            openSettings(at: destination)
+            return
+        }
         open(selectedNotice.event == .download ? .downloads : selectedNotice.event == .timer ? .timer
              : selectedNotice.event == .accessory ? .system : selectedNotice.event == .systemNotification ? .notifications
              : selectedNotice.event == .clipboard ? .clipboard : selectedNotice.event == .agents ? .agents
@@ -2481,6 +2503,54 @@ final class NotchService: ObservableObject {
                                 title: FeatureStrings.brightness(L10n.shared.language).keyboardLight,
                                 detail: "\(BrightnessSupport.wholePercent(level))%",
                                 symbol: "keyboard", level: level))
+    }
+
+    func showSoundOutput(_ device: MixerOutputDevice, alreadySelected: Bool, outputNames: [String]) {
+        let l10n = L10n.shared
+        let title = alreadySelected ? SoundOutputFeedbackStrings.localized(l10n.language).alreadySelected
+            : l10n.s.mixerSystemOutputTitle
+        let destination = alreadySelected ? AppFeature.soundOutputSwitcher.settingsDestination : nil
+        presentSoundOutputNotice(NotchNotice(event: .soundOutput, title: title,
+                                            detail: device.name, symbol: Self.outputDeviceSymbol(device),
+                                            settingsDestination: destination, outputNames: outputNames))
+    }
+
+    func showSoundOutputFailure(_ failure: SoundOutputSwitcher.Failure) {
+        let l10n = L10n.shared
+        let detail = failure == .unavailable ? l10n.s.mixerOutputUnavailable : failure.message(l10n)
+        presentSoundOutputNotice(NotchNotice(event: .soundOutput, title: l10n.s.mixerSystemOutputTitle,
+                                            detail: detail, symbol: "speaker.badge.exclamationmark",
+                                            accessibilityDetail: failure.message(l10n),
+                                            settingsDestination: AppFeature.soundOutputSwitcher.settingsDestination))
+    }
+
+    private func presentSoundOutputNotice(_ notice: NotchNotice) {
+        guard noticeCanPresent, show(notice) else { return }
+        scheduleSoundOutputAnnouncement {
+            NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
+                                 userInfo: [.announcement: notice.accessibilityText,
+                                            .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
+    }
+
+    private func scheduleSoundOutputAnnouncement(_ announce: @escaping () -> Void) {
+        guard let dismissal = noticeWork else { return }
+        // A new banner gets its own dismissal, even when it shows the same
+        // text. Let a short series of presses settle before asking for speech.
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(200)) { [weak self, weak dismissal] in
+            guard let self, let dismissal, self.noticeWork === dismissal,
+                  self.noticeCanPresent, self.showsSystemFeedback else { return }
+            announce()
+        }
+    }
+
+    static func outputDeviceSymbol(_ device: MixerOutputDevice) -> String {
+        if device.isHeadphones { return NotchAccessorySupport.symbol(for: .audio, name: device.name) }
+        switch device.priorityTier {
+        case .builtIn: return PowerSampler.hasInternalBattery ? "laptopcomputer" : "desktopcomputer"
+        case .hardware: return "hifispeaker"
+        case .virtual: return "airplay.audio"
+        }
     }
 
     /// The microphone switch reports here the way the volume does: its mark
@@ -4418,13 +4488,13 @@ final class NotchService: ObservableObject {
     private func bindVolumeEvents() {
         pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
-        volumeDeviceUID = mixer.currentOutputDeviceUID
+        volumeDeviceID = mixer.outputControlDeviceID
         volumeBaseline = mixer.systemOutputVolume
         muteBaseline = mixer.systemOutputMuted
-        mixer.$systemOutputVolume.combineLatest(mixer.$systemOutputMuted, mixer.$currentOutputDeviceUID)
-            .handleEvents(receiveOutput: { [weak self] _, _, deviceUID in
-                guard let self, deviceUID != self.volumeDeviceUID else { return }
-                self.volumeDeviceUID = deviceUID
+        mixer.$systemOutputVolume.combineLatest(mixer.$systemOutputMuted, mixer.$outputControlDeviceID)
+            .handleEvents(receiveOutput: { [weak self] _, _, deviceID in
+                guard let self, deviceID != self.volumeDeviceID else { return }
+                self.volumeDeviceID = deviceID
                 self.volumeBaseline = nil
                 self.muteBaseline = nil
                 self.pendingNativeVolumeKey = nil
@@ -4444,8 +4514,8 @@ final class NotchService: ObservableObject {
     func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) {
         pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
-        guard key != .play, volumeBaseline != nil, let device = volumeDeviceUID,
-              device == mixer.currentOutputDeviceUID, let volume = mixer.systemOutputVolume, volume.isFinite else { return }
+        guard key != .play, volumeBaseline != nil, let device = volumeDeviceID,
+              device == mixer.outputControlDeviceID, let volume = mixer.systemOutputVolume, volume.isFinite else { return }
         pendingNativeVolumeKey = NativeVolumeKey(key: key, volume: volume, muted: mixer.systemOutputMuted,
                                                 lifetime: mixer.currentOutputControlLifetime,
                                                 generation: mixer.currentOutputKeyGeneration,
@@ -4477,7 +4547,7 @@ final class NotchService: ObservableObject {
 
     private func volumeChanged(_ volume: Double?, muted: Bool?) {
         defer { volumeBaseline = volume; muteBaseline = muted }
-        guard volumeDeviceUID != nil, let volume, let baseline = volumeBaseline else {
+        guard volumeDeviceID != nil, let volume, let baseline = volumeBaseline else {
             pendingNativeVolumeKey = nil
             return
         }

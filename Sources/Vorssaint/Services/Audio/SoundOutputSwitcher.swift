@@ -9,9 +9,22 @@ import Foundation
 final class SoundOutputSwitcher: ObservableObject {
     static let shared = SoundOutputSwitcher()
 
+    enum Failure {
+        case unavailable, rejected, unconfirmed
+
+        func message(_ l10n: L10n) -> String {
+            switch self {
+            case .unavailable: return l10n.s.soundOutputSwitcherNoAvailableSelection
+            case .rejected: return SoundOutputFeedbackStrings.localized(l10n.language).rejected
+            case .unconfirmed: return SoundOutputFeedbackStrings.localized(l10n.language).unconfirmed
+            }
+        }
+    }
+
     @Published private(set) var registrationFailed = false
     @Published private(set) var lastSwitchFailed = false
 
+    private var outputConfirmation: AnyCancellable?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandler: EventHandlerRef?
     private var registeredShortcut: GlobalShortcut?
@@ -42,14 +55,37 @@ final class SoundOutputSwitcher: ObservableObject {
         } else {
             UserDefaults.standard.set(sanitized, forKey: DefaultsKey.soundOutputSwitcherDeviceUIDs)
         }
+        outputConfirmation = nil
         lastSwitchFailed = false
     }
 
     @discardableResult
     func switchToNextOutput() -> Bool {
-        let ok = AppVolumeMixer.shared.switchToNextSoundOutput(in: selectedDeviceUIDs())
-        lastSwitchFailed = !ok
-        return ok
+        outputConfirmation = nil
+        let mixer = AppVolumeMixer.shared
+        let selectedUIDs = selectedDeviceUIDs()
+        let previousUID = mixer.currentOutputDeviceUID
+        let switched = mixer.switchToNextSoundOutput(in: selectedUIDs)
+        lastSwitchFailed = !switched
+        guard NotchSupport.routes(.soundOutput) else { return switched }
+
+        let outputNames = mixer.outputDevices.filter {
+            $0.canBeDefaultOutput && selectedUIDs.contains($0.uid)
+        }.map(\.name)
+        guard switched else {
+            NotchService.shared.showSoundOutputFailure(outputNames.isEmpty ? .unavailable : .rejected)
+            return false
+        }
+        if let uid = mixer.currentOutputDeviceUID {
+            outputConfirmation = mixer.confirmSoundOutput(uid).sink { device in
+                guard let device else {
+                    NotchService.shared.showSoundOutputFailure(.unconfirmed)
+                    return
+                }
+                NotchService.shared.showSoundOutput(device, alreadySelected: previousUID == uid, outputNames: outputNames)
+            }
+        }
+        return true
     }
 
     private func registerHotkey() {
@@ -108,6 +144,7 @@ final class SoundOutputSwitcher: ObservableObject {
         hotKeyRef = nil
         registeredShortcut = nil
         registrationFailed = false
+        outputConfirmation = nil
         lastSwitchFailed = false
     }
 }

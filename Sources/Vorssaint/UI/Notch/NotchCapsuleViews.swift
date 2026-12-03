@@ -129,10 +129,13 @@ struct NotchCapsuleNoticeView: View {
             // A timer's notice keeps the orange its strip wears.
             Text(notice.title).capsuleTitle().layoutPriority(1)
                 .foregroundStyle(notice.event == .timer ? Color.orange : .white)
+                .modifier(NotchOutputNoticeChange(event: notice.event, value: notice.title))
             if !notice.detail.isEmpty {
                 Text(notice.detail).capsuleDetail()
                     .truncationMode(notice.event == .accessory ? .middle : .tail)
+                    .modifier(NotchOutputNoticeChange(event: notice.event, value: notice.detail))
                     .padding(.leading, CapsuleLayout.groupSpacing - CapsuleLayout.spacing)
+                    .frame(maxWidth: notice.event == .soundOutput ? .infinity : nil, alignment: .trailing)
             }
         }
     }
@@ -154,6 +157,7 @@ struct NotchCapsuleNoticeView: View {
                 .frame(width: CapsuleLayout.symbolWidth)
         } else {
             NotchCapsuleSymbol(name: notice.symbol, tint: tint)
+                .modifier(NotchOutputNoticeChange(event: notice.event, value: notice.symbol))
         }
     }
 }

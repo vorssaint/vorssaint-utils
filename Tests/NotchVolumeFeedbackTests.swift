@@ -25,7 +25,13 @@ enum NotchVolumeFeedbackTests {
             OutputDevice(uid: "speakers", name: "MacBook Pro Speakers", isHeadphones: false),
             OutputDevice(uid: "headphones", name: "Wireless Headphones", isHeadphones: true)
         ]
-        @Published var currentOutputDeviceUID: String? = "speakers"
+        @Published var currentOutputDeviceUID: String? = "speakers" {
+            didSet {
+                if currentOutputDeviceUID != oldValue { outputControlDeviceID = nil }
+            }
+        }
+        @Published var outputControlDeviceID: AudioObjectID? = 1
+        private var nextOutputControlDeviceID: AudioObjectID = 2
         @Published var systemOutputVolume: Double? = 0.3
         @Published var systemOutputMuted: Bool? = false
         var outputIsMonitorSpeakers = false
@@ -37,18 +43,24 @@ enum NotchVolumeFeedbackTests {
             systemOutputVolume = volume
             systemOutputMuted = muted
             if !identityFirst { currentOutputDeviceUID = device }
+            if device != nil, outputControlDeviceID == nil {
+                outputControlDeviceID = nextOutputControlDeviceID
+                nextOutputControlDeviceID += 1
+            }
         }
     }
 
     class State {
         var subscriptions = Set<AnyCancellable>()
-        var volumeDeviceUID: String?
+        var volumeDeviceID: AudioObjectID?
         var volumeBaseline: Double?
         var muteBaseline: Bool?
         var ownLevelAdjustmentUntil: [NotchEvent: TimeInterval] = [:]
         var lastVolumeRide: TimeInterval = -.infinity
         var expanded = false
         var showsSystemFeedback = true
+        var noticeCanPresent: Bool { !expanded }
+        var noticeWork: DispatchWorkItem?
         var notice: NotchNotice?
         var presented: [NotchNotice] = []
         @discardableResult
@@ -61,7 +73,26 @@ enum NotchVolumeFeedbackTests {
         }
     }
 
+    private static func checkSoundOutputAnnouncements(_ suite: TestSuite) {
+        let service = Service()
+        var spoken: [String] = []
+        service.noticeWork = DispatchWorkItem {}
+        service.scheduleSoundOutputAnnouncement { spoken.append("Speakers") }
+        let current = DispatchWorkItem {}
+        service.noticeWork = current
+        service.scheduleSoundOutputAnnouncement { spoken.append("Headphones") }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        suite.expect(spoken == ["Headphones"], "rapid output confirmations only announce the latest banner")
+
+        service.noticeWork = DispatchWorkItem {}
+        service.scheduleSoundOutputAnnouncement { spoken.append("Speakers") }
+        service.noticeWork = nil
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        suite.expect(spoken == ["Headphones"], "a dismissed output banner leaves no delayed announcement")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkSoundOutputAnnouncements(suite)
         func drain() {
             var delivered = false
             DispatchQueue.main.async { delivered = true }
@@ -225,6 +256,25 @@ enum NotchVolumeFeedbackTests {
             drain()
             suite.expect(service.presented.isEmpty, "stopping observation cancels volume feedback")
         }
+
+        let switchingMixer = AppVolumeMixer()
+        AppVolumeMixer.shared = switchingMixer
+        let switchingService = Service()
+        switchingService.bindVolumeEvents()
+        drain()
+        switchingMixer.currentOutputDeviceUID = "headphones"
+        let switched = NotchNotice(event: .soundOutput, title: "Output",
+                                   detail: "Wireless Headphones", symbol: "headphones")
+        switchingService.show(switched)
+        drain()
+        switchingMixer.publish(device: "headphones", volume: 0.75, muted: true)
+        drain()
+        suite.expect(switchingService.presented == [switched],
+                     "a shortcut switch with delayed hardware readings displays only the output name")
+        switchingMixer.systemOutputMuted = false
+        drain()
+        suite.expect(switchingService.presented.map(\.event) == [.soundOutput, .volume],
+                     "an actual mute adjustment after the switch still displays the volume")
 
         // The command bar writes a level and then reports it, because the
         // observer can have nothing new to show for that write.

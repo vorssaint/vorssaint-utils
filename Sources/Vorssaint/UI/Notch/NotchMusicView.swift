@@ -450,12 +450,7 @@ private struct NotchMusicOutputButton: View {
     /// The kind of output playing now: this Mac, headphones or a speaker.
     private var symbol: String {
         guard let device = mixer.outputDevices.first(where: { $0.uid == mixer.currentOutputDeviceUID }) else { return "airplay.audio" }
-        if device.isHeadphones { return NotchAccessorySupport.symbol(for: .audio, name: device.name) }
-        switch device.priorityTier {
-        case .builtIn: return PowerSampler.hasInternalBattery ? "laptopcomputer" : "desktopcomputer"
-        case .hardware: return "hifispeaker"
-        case .virtual: return "airplay.audio"
-        }
+        return NotchService.outputDeviceSymbol(device)
     }
 
     var body: some View {
