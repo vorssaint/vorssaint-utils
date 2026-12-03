@@ -3211,9 +3211,41 @@ enum NotchMenuBarLayout {
                                  menuItems: [CGRect], statusItems: [CGRect], physicalCamera: CGRect? = nil) -> CGFloat? {
         let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
         guard menuItems.contains(where: { !$0.intersection(bar).isEmpty }) else { return nil }
-        let visibleStatus = statusItems.filter { physicalCamera?.contains($0.intersection(bar)) != true }
+        let visibleStatus = statusItems.compactMap {
+            visibleStatusItem($0, screen: screen, barHeight: barHeight, physicalCamera: physicalCamera)
+        }
         return sideRoom(screen: screen, cameraWidth: cameraWidth, barHeight: barHeight,
                         occupied: menuItems + visibleStatus)
+    }
+
+    /// Clip an item's hit area to this display's bar. The hardware cutout
+    /// can obscure a whole slot, even when a manager still reports its frame.
+    static func visibleStatusItem(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
+                                  physicalCamera: CGRect?) -> CGRect? {
+        let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
+        guard bar.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+        let visible = frame.intersection(bar)
+        guard !visible.isEmpty, physicalCamera?.contains(visible) != true else { return nil }
+        return visible
+    }
+
+    /// A status item window that can take a click. A menu bar manager parks
+    /// its hidden section in one window as wide as the bar (Ice uses 10,000
+    /// points); that window is transparent, not a target, and would otherwise
+    /// look like it covers every island.
+    static func isClickableStatusItem(width: CGFloat, height: CGFloat, alpha: Double,
+                                      screen: CGRect, barHeight: CGFloat) -> Bool {
+        alpha > 0 && width > 0 && width < screen.width - 2
+            && height > 0 && height <= barHeight + 2
+    }
+
+    /// Whether any of `statusItems` covers `frame`.
+    static func statusItemOverlaps(_ frame: CGRect, statusItems: [CGRect], physicalCamera: CGRect? = nil) -> Bool {
+        guard frame.width > 0, frame.height > 0 else { return false }
+        return statusItems.contains {
+            let overlap = $0.intersection(frame)
+            return !overlap.isEmpty && physicalCamera?.contains(overlap) != true
+        }
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,

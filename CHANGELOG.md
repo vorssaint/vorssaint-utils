@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards for recent copies. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
+Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
 
 ### Added
 - Create files from Finder’s New File menu using text, Office and iWork templates or your own files. Enable the Finder extension in System Settings. Thanks to @hexwarrior6 and @buylife.
@@ -18,6 +18,8 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Click between two points on a fan curve to add a point, then drag it to adjust the temperature and speed. Thanks to @emreertunc.
 - Choose Install all during setup to select every feature your Mac supports. You can change individual selections before continuing. Thanks to @xandev641.
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
+- Add a description to a clipboard history item from its menu. You can find the item by its description in clipboard history or the Command Bar, even after you copy it again. Thanks to @victorioustr.
+- Record Mac audio, microphone input or both without recording the screen. If you quit during recording or the save folder is unavailable, you can recover the recording in Screen Recorder settings. Thanks to @fakepooh.
 
 ### Changed
 - Click a reading in a combined menu bar item to see its details. Click another reading to switch, or the same one again to close it. Thanks to @wiggly-sheets.
@@ -32,9 +34,16 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Shelf drag, sharing and file actions resolve slow or renamed files in the background. A delayed action follows the clicked item and expires when its panel closes. Thanks to @iva-zhu.
 - Mouse Navigation and Quit Protection can resume after macOS disables an input filter and the session becomes available again. Thanks to @iva-zhu.
 - Uninstalling or clearing permissions on a fresh install no longer fails over a fan helper that was never registered. Removal still waits if automatic fan control needs to be confirmed. Thanks to @reivorien.
+- Disk Image Installer prompts accept clicks and keyboard input while another app is in full screen. Thanks to @erdmee.
+- Extra Brightness hides its overlay while the macOS screenshot picker is open so you can select the window underneath. The boost returns as soon as selection ends, including when screen recording starts. Thanks to @morhaf-ko.
+- Dragging a playing app’s volume through 100% in the mixer keeps its audio playing. An explicit reset at 100% restores direct playback when the app uses the default output. Thanks to @Mahmutakin99.
+- The window switcher skips the watermark overlay in Feishu and Lark while keeping their other windows available. Thanks to @iva-zhu.
+- Scroll while dragging to select text in Scratchpad, both in its floating window and in Dynamic Island. Thanks to @Bald-M.
+- Switching media tools clears incompatible files. Each workspace keeps its own selection and trim range, and Run Again uses the files shown there. Thanks to @xandev641.
+- A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
 
 ### Contributors
-Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @btopn, @buylife, @cvrpierre, @emreertunc, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @musaAmir, @Narangor, @reivorien, @tevin-cole, @wiggly-sheets, @xandev641 and @Yeogibeom.
+Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @btopn, @buylife, @cvrpierre, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @qfmmx, @reivorien, @tevin-cole, @victorioustr, @wiggly-sheets, @xandev641 and @Yeogibeom.
 
 ## [3.4.5] - 2026-11-25
 
