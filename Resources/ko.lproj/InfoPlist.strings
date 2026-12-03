@@ -22,3 +22,6 @@
 "NSNetworkVolumesUsageDescription" = "Vorssaint는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
 "NSRemovableVolumesUsageDescription" = "Vorssaint는 확인된 WhatsApp 다운로드를 사용자가 명시적으로 선택한 대상 폴더에 정리합니다. 스크린샷을 이곳에 저장하는 경우 정리 기능이 잊힌 스크린샷도 찾습니다.";
 "NSCalendarsFullAccessUsageDescription" = "화면 상단에 예정된 일정을 표시합니다. 캘린더 일정은 이 Mac에만 보관됩니다.";
+
+/* macOS Location permission prompt. */
+"NSLocationUsageDescription" = "Vorssaint은 현재 위치 옵션을 선택했을 때 지금 있는 곳의 날씨를 보여 주기 위해 위치를 사용합니다. 좌표를 장소 이름 확인을 위해 Apple로, 사용자가 켠 날씨 서비스로 보내고, 확인된 장소는 이 Mac에 저장합니다.";
