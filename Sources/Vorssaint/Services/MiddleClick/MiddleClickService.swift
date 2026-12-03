@@ -105,6 +105,9 @@ final class MiddleClickService: ObservableObject {
     /// Where the pointer sat when the slide committed, put back on every
     /// frame of the slide so it never drags the pointer along.
     private var edgePointerAnchor: CGPoint?
+    /// Each trackpad's haptic actuator, opened on its first tick and closed
+    /// with the devices. Touched only on the main thread.
+    private var edgeActuators: [UInt: AnyObject] = [:]
 
     private init() {
         // Multitouch callbacks and the filter tap belong only to the login
@@ -301,6 +304,7 @@ final class MiddleClickService: ObservableObject {
         // Contacts stop arriving, so an edge touch in progress can never end
         // by itself; the next one starts from an empty pad.
         stateLock.withLock { resetEdgeSlidersLocked() }
+        closeEdgeActuators()
         for index in 0..<CFArrayGetCount(list) {
             guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
             Multitouch.stop(UnsafeMutableRawPointer(mutating: device))
@@ -430,8 +434,35 @@ final class MiddleClickService: ObservableObject {
         if edgeOutput.haptic {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.edgeSliderDeliveryAdmits(edgeTicket) else { return }
-                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                self.tickEdgeSlider(on: device)
             }
+        }
+    }
+
+    /// A light tick on the trackpad the finger is on. AppKit's haptic
+    /// performer is ignored while another app is frontmost, which is always
+    /// the case for a slide, so the tick goes to the device's own actuator.
+    /// AppKit is the fallback for a macOS without the actuator symbols.
+    /// Runs on the main thread, after the delivery ticket was checked, so the
+    /// device is still in the retained list.
+    private func tickEdgeSlider(on device: UInt) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        if edgeActuators[device] == nil,
+           let pointer = UnsafeMutableRawPointer(bitPattern: device),
+           let actuator = Multitouch.openActuator(for: pointer) {
+            edgeActuators[device] = actuator
+        }
+        if let actuator = edgeActuators[device], Multitouch.actuate(actuator) { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+    }
+
+    /// Queued behind any tick already waiting, and ahead of the first tick
+    /// after a restart, since both run on the main queue.
+    private func closeEdgeActuators() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.edgeActuators.values.forEach(Multitouch.closeActuator)
+            self.edgeActuators.removeAll()
         }
     }
 
@@ -780,6 +811,19 @@ private enum Multitouch {
     private static let startFn: StartFn? = symbol("MTDeviceStart")
     private static let stopFn: StopFn? = symbol("MTDeviceStop")
 
+    // The trackpad's haptic motor, for the edge sliders' tick.
+    private typealias DeviceIDFn = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt64>) -> Int32
+    private typealias ActuatorCreateFn = @convention(c) (UInt64) -> Unmanaged<AnyObject>?
+    private typealias ActuatorFn = @convention(c) (AnyObject) -> Int32
+    private typealias ActuateFn = @convention(c) (AnyObject, Int32, UInt32, Float, Float) -> Int32
+    private static let deviceIDFn: DeviceIDFn? = symbol("MTDeviceGetDeviceID")
+    private static let actuatorCreateFn: ActuatorCreateFn? = symbol("MTActuatorCreateFromDeviceID")
+    private static let actuatorOpenFn: ActuatorFn? = symbol("MTActuatorOpen")
+    private static let actuatorCloseFn: ActuatorFn? = symbol("MTActuatorClose")
+    private static let actuateFn: ActuateFn? = symbol("MTActuatorActuate")
+    /// The lightest of the trackpad's built-in click waveforms.
+    private static let lightTickWaveform: Int32 = 6
+
     static var available: Bool {
         createListFn != nil && registerFn != nil && startFn != nil && stopFn != nil
     }
@@ -801,6 +845,25 @@ private enum Multitouch {
 
     static func stop(_ device: UnsafeMutableRawPointer) {
         stopFn?(device)
+    }
+
+    /// The device's actuator, opened; nil on a trackpad without one (no Force
+    /// Touch) or a macOS without the symbols.
+    static func openActuator(for device: UnsafeMutableRawPointer) -> AnyObject? {
+        guard let deviceIDFn, let actuatorCreateFn, let actuatorOpenFn, actuateFn != nil else { return nil }
+        var id: UInt64 = 0
+        guard deviceIDFn(device, &id) == 0, id != 0,
+              let actuator = actuatorCreateFn(id)?.takeRetainedValue(),
+              actuatorOpenFn(actuator) == 0 else { return nil }
+        return actuator
+    }
+
+    static func actuate(_ actuator: AnyObject) -> Bool {
+        actuateFn?(actuator, lightTickWaveform, 0, 0, 0) == 0
+    }
+
+    static func closeActuator(_ actuator: AnyObject) {
+        _ = actuatorCloseFn?(actuator)
     }
 
     /// The canonical touch record layout every multitouch utility relies on
