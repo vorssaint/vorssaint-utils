@@ -1755,6 +1755,16 @@ def main():
               .replace("private func", "func", 1)
           + "}\n}\n")
     write("NotchNotice.swift", "import AppKit\n" + declaration(notch, "struct NotchNotice:"))
+    # The timer's own ending paths, with the island's recording fixture: a
+    # skip must report exactly what a natural end does when no phase follows.
+    timer_service = "Sources/Vorssaint/Services/Notch/NotchTimerService.swift"
+    write("NotchTimerSkip.swift", "import Foundation\n"
+          + "extension NotchActivityTests {\nfinal class TimerSkipService: TimerSkipState {\n"
+          + declaration(timer_service, "    func skip()")
+          + declaration(timer_service, "    private func finishIfDue()").replace("private func", "func", 1)
+          + declaration(timer_service, "    private func announceFinished(").replace("private func", "func", 1)
+          + "func scheduleCompletion() {}\n"
+          + "}\n}\n")
     agent_view = "Sources/Vorssaint/UI/Notch/NotchAgentsView.swift"
     write("NotchAgentLimitReading.swift", "import SwiftUI\nextension NotchAgentLimitReadingTests {\n"
           # Seed chart selection in the offscreen host without sending pointer events.
