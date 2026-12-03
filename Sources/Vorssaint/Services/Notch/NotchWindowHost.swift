@@ -55,6 +55,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var restoresKeyAfterRelocation = false
     private var settledActions: [() -> Void] = []
     private(set) var targetSize: CGSize
+    /// The width the window keeps around an open island, whatever page it shows.
+    private var reservedWidth: CGFloat = 0
     private(set) var resizeCount = 0
     private(set) var concealedFrameChanges = 0
     private(set) var missionControlFrameProbeCount = 0
@@ -258,7 +260,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition = .none,
                  quickAccess: NotchQuickAccessConfiguration? = nil, revealFromHidden: Bool = false,
-                 hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false) {
+                 hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false,
+                 reservedWidth: CGFloat? = nil) {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setFloatingGap(geometry.floatingGap)
@@ -298,8 +301,16 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         let gutter = quickAccessConfiguration == nil ? 0 : NotchQuickAccessLayout.gutter
         let bottom = quickAccessBottomInset(for: size, geometry: geometry)
         let frame = geometry.frame(for: CGSize(width: size.width + gutter * 2, height: size.height + bottom))
+        // A window that widens moves its left edge, and a cross-fade or slide
+        // under way keeps drawing the leaving page where that edge was: the
+        // player gave way to the wider gallery half the difference to one
+        // side. An open island keeps one width of window for every page, so
+        // only the island inside it changes size.
+        let reserved = (reservedWidth ?? 0).rounded(.up)
+        let changesReservation = reserved != self.reservedWidth
+        self.reservedWidth = reserved
         let changesFrame = revealing || relocationHidden || (hideWhenSettled && !canAnimate) || size != targetSize
-            || frame != previousFrame || (!isAnimating && panel.frame != appliedFrame)
+            || frame != previousFrame || changesReservation || (!isAnimating && panel.frame != appliedFrame)
         targetUsesGlass = usesGlass
         if canvas.backdropPresentation.stripHeight != geometry.stripHeight {
             canvas.backdropPresentation.stripHeight = geometry.stripHeight
@@ -380,6 +391,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if !revealing {
             envelope = CGSize(width: max(envelope.width, canvas.bounds.width), height: max(envelope.height, canvas.bounds.height))
         }
+        envelope.width = max(envelope.width, reserved)
         envelope = NotchMotion.reservation(envelope, centring: size)
         let reservedGutter = max(quickAccessContainer?.gutter ?? 0, gutter)
         let reservedBottom = max(quickAccessContainer?.bottomInset ?? 0, bottom)
@@ -463,8 +475,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             CATransaction.flush()
         }
         // A departing island is ordered out below; its released bounds are never shown.
+        let settled = CGSize(width: NotchMotion.reservation(CGSize(width: reservedWidth, height: 0), centring: targetSize).width,
+                             height: targetSize.height)
         let concealed = !hidesWhenSettled
-            && concealForFrameChange(to: reservedFrame(mainSize: targetSize, gutter: gutter, bottom: bottom), generation: generation)
+            && concealForFrameChange(to: reservedFrame(mainSize: settled, gutter: gutter, bottom: bottom), generation: generation)
         defer { if concealed { reinstateAfterFrameChange() } }
         guard generation == animationGeneration else { return }
         isAnimating = false
@@ -476,7 +490,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         canvas.setContentSize(targetSize)
-        setFrame(mainSize: targetSize, gutter: gutter, bottom: bottom)
+        setFrame(mainSize: settled, gutter: gutter, bottom: bottom)
         guard generation == animationGeneration else { CATransaction.commit(); return }
         configureQuickAccess()
         canvas.layoutSubtreeIfNeeded()

@@ -135,14 +135,16 @@ enum NotchPresentationRefreshContract {
         var outlineEnabled = false
         var outlineColor = NSColor.white
         var transitions: [NotchContentTransition] = []
+        var reservedWidth: CGFloat?
         func setOutline(enabled: Bool, color: NSColor) {
             outlineEnabled = enabled
             outlineColor = color
         }
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
-                     revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {
+                     revealFromHidden: Bool, usesGlass: Bool, steady: Bool, reservedWidth: CGFloat?) {
             transitions.append(transitionContent)
+            self.reservedWidth = reservedWidth
             self.steady = steady
             departsContent = transitionContent == .depart && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             self.usesGlass = usesGlass
@@ -420,6 +422,28 @@ enum NotchPresentationRefreshContract {
                      "a held song standing in for a reading without a name leaves as the strip showed it, named")
     }
 
+    /// A page narrower than the chosen width, such as the player, and the
+    /// full-width gallery after it keep one window width, so widening the
+    /// island never moves the window's edge under a leaving page.
+    private static func reservedWidthChecks(_ suite: TestSuite) {
+        let service = Service()
+        service.geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                         safeAreaTop: 32, cameraWidth: 210, layout: .spacious)
+        service.selected = .music
+        service.refreshPresentation()
+        let narrow = service.surfaceSize.width
+        let player = service.windowHost?.reservedWidth
+        service.selected = .downloads
+        service.refreshPresentation()
+        let wide = service.surfaceSize.width
+        suite.expect(narrow < wide, "the player reads narrower than a full-width page")
+        suite.expect(player != nil && player == service.windowHost?.reservedWidth && player! >= wide,
+                     "an open island keeps one window width for its narrow and full-width pages")
+        service.expanded = false
+        service.refreshPresentation()
+        suite.expect(service.windowHost?.reservedWidth == nil, "the closed island's window fits the island again")
+    }
+
     static func run(_ suite: TestSuite) {
         compactMusicDepartureChecks(suite)
         mascotYieldChecks(suite)
@@ -485,6 +509,7 @@ enum NotchPresentationRefreshContract {
         page.expandedPageTop = .wrapsCamera
         suite.expect(page.expandedGeometry.headerCameraGap == 210 && page.expandedGeometry.pageTopInset == 0,
                      "a page that wraps the camera starts at the top of the row")
+        reservedWidthChecks(suite)
         captureControlsChecks(suite)
         let picker = Service()
         picker.expanded = false
