@@ -53,8 +53,8 @@ enum TrackpadEdgeSliderTests {
 
         var engine = readyEngine()
         let landing = touch(&engine, x: 0.95, y: 0.50)
-        suite.expect(landing.target == .volume && landing.steps == 0 && landing.holdsPointer,
-               "a finger landing on the right edge holds the pointer and changes nothing yet")
+        suite.expect(landing.target == .volume && landing.steps == 0 && !landing.holdsPointer,
+               "a finger landing on the right edge changes nothing yet and leaves the pointer free")
         engine = readyEngine()
         suite.expect(touch(&engine, x: 0.04, y: 0.50).target == .brightness,
                "the left edge adjusts brightness by default")
@@ -82,8 +82,11 @@ enum TrackpadEdgeSliderTests {
         engine = readyEngine()
         _ = touch(&engine, x: 0.95, y: 0.50)
         let belowCommit = touch(&engine, x: 0.95, y: 0.50 + Support.commitTravel / 2)
-        suite.expect(belowCommit.steps == 0 && belowCommit.holdsPointer,
-               "a small movement keeps waiting instead of changing a level")
+        suite.expect(belowCommit.steps == 0 && !belowCommit.holdsPointer,
+               "a small movement keeps waiting instead of changing a level or holding the pointer")
+        let commit = touch(&engine, x: 0.95, y: 0.50 + Support.commitTravel + 0.001)
+        suite.expect(commit.steps == 0 && commit.holdsPointer,
+               "the pointer is held from the frame the slide commits")
 
         // MARK: Steps
 
@@ -151,14 +154,14 @@ enum TrackpadEdgeSliderTests {
         var wide = Config()
         wide.zone = 0.25
         engine = readyEngine(wide)
-        suite.expect(touch(&engine, x: 0.80, y: 0.50).holdsPointer,
+        suite.expect(touch(&engine, x: 0.80, y: 0.50).target == .volume,
                "a touch in a widened edge starts a slide")
         engine = readyEngine()
         suite.expect(touch(&engine, x: 0.80, y: 0.50) == .idle,
                "the same touch is ordinary with the default width")
         engine = readyEngine(wide)
         _ = touch(&engine, x: 0.80, y: 0.50)
-        suite.expect(touch(&engine, x: 1 - wide.zone - Support.zoneExitMargin + 0.005, y: 0.51).holdsPointer
+        suite.expect(touch(&engine, x: 1 - wide.zone - Support.zoneExitMargin + 0.005, y: 0.51).target == .volume
                 && touch(&engine, x: 1 - wide.zone - Support.zoneExitMargin - 0.02, y: 0.52) == .idle,
                "how far a touch may drift before it counts as pointing follows the edge width")
 
@@ -194,7 +197,7 @@ enum TrackpadEdgeSliderTests {
                 && touch(&engine, x: 0.95, y: 0.50) == .idle,
                "a touch that starts mid-pad never becomes a slide, even after it reaches the edge")
         suite.expect(engine.update(fingerCount: 0, position: nil, typedRecently: false) == .idle
-                && touch(&engine, x: 0.95, y: 0.50).holdsPointer,
+                && touch(&engine, x: 0.95, y: 0.50).target == .volume,
                "the next touch on an empty pad can start a slide again")
 
         engine = readyEngine()
@@ -222,13 +225,97 @@ enum TrackpadEdgeSliderTests {
                 && touch(&engine, x: 0.95, y: 0.80) == .idle,
                "a touch that heads inward before sliding is pointing and stays free")
 
+        // An ordinary pointer movement that starts at the edge: the finger
+        // creeps up a little while it heads inward. No frame may hold it.
+        engine = readyEngine()
+        var heldWhilePointing = false
+        for frame in 0..<12 {
+            let x = 0.97 - Float(frame) * 0.02
+            let y = 0.50 + Float(frame) * Support.commitTravel / 12
+            heldWhilePointing = heldWhilePointing || touch(&engine, x: x, y: y).holdsPointer
+        }
+        suite.expect(!heldWhilePointing,
+               "an inward pointer movement that starts in the edge is never held")
+
         (slide, lastY) = committedSlide()
         slide.cancel()
         suite.expect(touch(&slide, x: 0.95, y: lastY + 0.1) == .idle,
                "a physical click ends the slide")
         suite.expect(slide.update(fingerCount: 0, position: nil, typedRecently: false) == .idle
-                && touch(&slide, x: 0.95, y: 0.5).holdsPointer,
+                && touch(&slide, x: 0.95, y: 0.5).target == .volume,
                "a slide can start again once the click's touch is over")
+
+        // MARK: Several trackpads
+
+        typealias Router = TrackpadEdgeSliderRouter
+        let builtIn: UInt = 0x1000
+        let external: UInt = 0x2000
+        func readyRouter(_ config: Config = Config()) -> Router {
+            var router = Router()
+            router.config = config
+            _ = router.update(device: builtIn, fingerCount: 0, position: nil, typedRecently: false)
+            _ = router.update(device: external, fingerCount: 0, position: nil, typedRecently: false)
+            return router
+        }
+        func touchPad(_ router: inout Router, _ device: UInt, x: Float, y: Float) -> TrackpadEdgeSliderOutput {
+            router.update(device: device, fingerCount: 1, position: (x, y), typedRecently: false)
+        }
+
+        var router = readyRouter()
+        _ = touchPad(&router, builtIn, x: 0.95, y: 0.40)
+        var routerY: Float = 0.40 + Support.commitTravel + 0.001
+        _ = touchPad(&router, builtIn, x: 0.95, y: routerY)
+        suite.expect(router.update(device: external, fingerCount: 0, position: nil, typedRecently: false) == .idle
+                && router.owner == builtIn,
+               "an empty frame from another trackpad does not end a slide")
+        routerY += stepTravel * 2.5
+        suite.expect(touchPad(&router, builtIn, x: 0.95, y: routerY).steps == 2,
+               "the slide keeps counting after the other trackpad's frame")
+        suite.expect(touchPad(&router, external, x: 0.95, y: 0.10) == .idle
+                && touchPad(&router, external, x: 0.95, y: 0.90) == .idle,
+               "a touch on another trackpad during a slide changes nothing")
+        routerY += stepTravel * 1.5
+        suite.expect(touchPad(&router, builtIn, x: 0.95, y: routerY).steps == 2,
+               "the other trackpad's positions never move the slide's level")
+        _ = router.update(device: builtIn, fingerCount: 0, position: nil, typedRecently: false)
+        suite.expect(router.owner == nil
+                && touchPad(&router, external, x: 0.95, y: 0.50) == .idle,
+               "a finger that landed on the other trackpad during the slide stays blocked after it")
+        _ = router.update(device: external, fingerCount: 0, position: nil, typedRecently: false)
+        suite.expect(touchPad(&router, external, x: 0.95, y: 0.50).target == .volume
+                && router.owner == external,
+               "the other trackpad starts its own slide once its pad was empty")
+
+        router = readyRouter()
+        _ = touchPad(&router, builtIn, x: 0.95, y: 0.40)
+        _ = touchPad(&router, builtIn, x: 0.95, y: 0.40 + Support.commitTravel + 0.001)
+        router.cancel()
+        suite.expect(router.owner == nil
+                && touchPad(&router, builtIn, x: 0.95, y: 0.80) == .idle,
+               "a physical click ends the owning trackpad's slide")
+
+        router = readyRouter()
+        var leftVolume = Config()
+        leftVolume.left = .volume
+        router.config = leftVolume
+        suite.expect(touchPad(&router, builtIn, x: 0.04, y: 0.50).target == .volume,
+               "a changed setting reaches trackpads seen before the change")
+        router.reset()
+        suite.expect(touchPad(&router, builtIn, x: 0.95, y: 0.50) == .idle
+                && router.owner == nil,
+               "resetting forgets every trackpad, so a finger already down does not start a slide")
+
+        // MARK: Work queued for the main thread
+
+        var gate = TrackpadEdgeSliderDeliveryGate()
+        let queued = gate.ticket
+        suite.expect(gate.admits(queued, enabled: true),
+               "a step queued while the feature is on is delivered")
+        suite.expect(!gate.admits(queued, enabled: false),
+               "a step queued before the feature was turned off is dropped")
+        gate.invalidate()
+        suite.expect(!gate.admits(queued, enabled: true) && gate.admits(gate.ticket, enabled: true),
+               "a step queued before a reset is dropped even when the feature is on again")
 
         engine = readyEngine()
         suite.expect(engine.update(fingerCount: 1, position: nil, typedRecently: false) == .idle
@@ -354,7 +441,7 @@ enum TrackpadEdgeSliderTests {
                "the trackpad service runs when only edge sliders are on")
         suite.expect(serviceCode.contains("edgeSlidersOn }"),
                "a disabled tap is kept alive for edge sliders alone")
-        suite.expect(serviceCode.contains("edgeEngine.config = TrackpadEdgeSliderConfig(defaults: defaults)"),
+        suite.expect(serviceCode.contains("edgeRouter.config = TrackpadEdgeSliderConfig(defaults: defaults)"),
                "the saved edge slider choices reach the engine whenever preferences change")
         let stopCode = serviceCode.components(separatedBy: "private func stop()")
             .dropFirst().first?.components(separatedBy: "private func restartMultitouch").first ?? ""

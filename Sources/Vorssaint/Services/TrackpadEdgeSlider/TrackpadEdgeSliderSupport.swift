@@ -76,8 +76,9 @@ struct TrackpadEdgeSliderOutput: Equatable {
     var steps = 0
     /// The slide passed a step of the system keys: a moment for a light tick.
     var haptic = false
-    /// The pointer should stay where it was when the finger touched down, so
-    /// the slide does not drag it along the edge of the screen.
+    /// The pointer should stay where it was when the slide committed, so the
+    /// slide does not drag it along the edge of the screen. A touch that has
+    /// not committed yet may still be ordinary pointing, so it never holds.
     var holdsPointer = false
 
     static let idle = TrackpadEdgeSliderOutput()
@@ -164,6 +165,15 @@ struct TrackpadEdgeSliderEngine {
         block()
     }
 
+    /// A finger landed in the edge and the touch is not over: waiting to
+    /// commit or already sliding.
+    var isEngaged: Bool {
+        switch phase {
+        case .pending, .sliding: return true
+        case .blocked, .idle: return false
+        }
+    }
+
     /// A physical click ends the touch: it is a press, not a slide.
     mutating func cancel() {
         switch phase {
@@ -174,10 +184,12 @@ struct TrackpadEdgeSliderEngine {
 
     /// `position` is the normalized position of the finger when exactly one is
     /// down (x from the left, y from the bottom), nil when it cannot be read.
-    /// `typedRecently` is only asked for when a touch lands.
+    /// `typedRecently` is only asked for when a touch lands. `mayStart` false
+    /// (another trackpad owns a slide) blocks a touch that lands now.
     mutating func update(fingerCount: Int,
                          position: (x: Float, y: Float)?,
-                         typedRecently: @autoclosure () -> Bool) -> TrackpadEdgeSliderOutput {
+                         typedRecently: @autoclosure () -> Bool,
+                         mayStart: Bool = true) -> TrackpadEdgeSliderOutput {
         guard fingerCount > 0 else {
             phase = .idle
             carry = 0
@@ -194,7 +206,8 @@ struct TrackpadEdgeSliderEngine {
             return .idle
 
         case .idle:
-            guard let edge = TrackpadEdgeSliderSupport.edge(atX: position.x, zone: config.zone),
+            guard mayStart,
+                  let edge = TrackpadEdgeSliderSupport.edge(atX: position.x, zone: config.zone),
                   config.action(for: edge) != .off,
                   !typedRecently() else {
                 block()
@@ -210,10 +223,12 @@ struct TrackpadEdgeSliderEngine {
             }
             if abs(position.y - startY) >= TrackpadEdgeSliderSupport.commitTravel {
                 // Counting starts where the slide commits, so crossing the
-                // dead zone never jumps the level.
+                // dead zone never jumps the level. The pointer is held from
+                // here on, not before: until now the touch may be pointing.
                 phase = .sliding(edge: edge, lastY: position.y)
                 carry = 0
                 stepsSinceTick = 0
+                return output(for: edge, holdsPointer: true)
             }
             return output(for: edge)
 
@@ -229,20 +244,90 @@ struct TrackpadEdgeSliderEngine {
             let notches = stepsSinceTick / TrackpadEdgeSliderSupport.fineStepsPerNotch
             stepsSinceTick %= TrackpadEdgeSliderSupport.fineStepsPerNotch
             return output(for: edge, steps: config.reversed ? -raised : raised,
-                          haptic: config.haptics && notches > 0)
+                          haptic: config.haptics && notches > 0, holdsPointer: true)
         }
     }
 
-    private func output(for edge: TrackpadEdge, steps: Int = 0, haptic: Bool = false) -> TrackpadEdgeSliderOutput {
+    private func output(for edge: TrackpadEdge, steps: Int = 0, haptic: Bool = false,
+                        holdsPointer: Bool = false) -> TrackpadEdgeSliderOutput {
         TrackpadEdgeSliderOutput(target: config.action(for: edge).target,
                                  steps: steps,
                                  haptic: haptic,
-                                 holdsPointer: true)
+                                 holdsPointer: holdsPointer)
     }
 
     private mutating func block() {
         phase = .blocked
         carry = 0
         stepsSinceTick = 0
+    }
+}
+
+/// Keeps each trackpad's contacts to itself. Every device gets its own engine,
+/// so frames from a second trackpad (an empty pad, a resting palm) can neither
+/// advance nor end a slide on the first one. Only one device may own a slide
+/// at a time; a touch that lands on another device while it does is blocked
+/// until that pad is empty again.
+struct TrackpadEdgeSliderRouter {
+    private var engines: [UInt: TrackpadEdgeSliderEngine] = [:]
+    /// The device whose touch is waiting to commit or sliding.
+    private(set) var owner: UInt?
+
+    var config = TrackpadEdgeSliderConfig() {
+        didSet {
+            for device in engines.keys { engines[device]?.config = config }
+        }
+    }
+
+    /// `device` identifies the trackpad the frame came from.
+    mutating func update(device: UInt,
+                         fingerCount: Int,
+                         position: (x: Float, y: Float)?,
+                         typedRecently: @autoclosure () -> Bool) -> TrackpadEdgeSliderOutput {
+        var engine = engines[device] ?? {
+            var fresh = TrackpadEdgeSliderEngine()
+            fresh.config = config
+            return fresh
+        }()
+        let mayStart = owner == nil || owner == device
+        let output = engine.update(fingerCount: fingerCount, position: position,
+                                   typedRecently: typedRecently(), mayStart: mayStart)
+        engines[device] = engine
+        if engine.isEngaged {
+            owner = device
+        } else if owner == device {
+            owner = nil
+        }
+        return mayStart ? output : .idle
+    }
+
+    /// A physical click ends the slide in progress, whichever pad owns it.
+    mutating func cancel() {
+        guard let owner else { return }
+        engines[owner]?.cancel()
+        self.owner = nil
+    }
+
+    /// Forgets every device: each one's next touch must land on an empty pad.
+    mutating func reset() {
+        engines.removeAll()
+        owner = nil
+    }
+}
+
+/// Steps and haptics leave the contact thread for the main queue. Each carries
+/// the ticket current when it was queued; turning the feature off, changing a
+/// setting or stopping the trackpads invalidates every ticket, so work queued
+/// before that is dropped even while the shared tap stays alive for middle
+/// click or the radial menu.
+struct TrackpadEdgeSliderDeliveryGate {
+    private(set) var ticket: UInt64 = 0
+
+    mutating func invalidate() {
+        ticket &+= 1
+    }
+
+    func admits(_ queued: UInt64, enabled: Bool) -> Bool {
+        enabled && queued == ticket
     }
 }
