@@ -1724,7 +1724,8 @@ enum AppManagementFeatureTests {
             .components(separatedBy: "\n    }\n").first?
             .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         suite.expect(minimizedBody == [
-            "guard #available(macOS 26.0, *), let windows = windowTags(of: [windowID]) else { return nil }",
+            "guard #available(macOS 26.0, *) else { return false }",
+            "guard let windows = windowTags(of: [windowID]) else { return nil }",
             "guard let tags = windows[windowID] else { return false }",
             "guard tags != 0 else { return nil }",
             "return SpaceHopSupport.isMinimized(windowTags: tags)"],
