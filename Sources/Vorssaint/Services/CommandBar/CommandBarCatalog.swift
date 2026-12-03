@@ -809,7 +809,7 @@ enum CommandBarCatalog {
             keywords: bar.kindEmoji,
             icon: .symbol("face.smiling"),
             keepsBarOpen: true,
-            run: { _ in CommandBarService.shared.setCategory(.emoji) }))
+            run: { _ in CommandBarService.shared.openEmojiGrid() }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {
             let killStrings = FeatureStrings.killProcess(language)
@@ -1835,7 +1835,7 @@ enum CommandBarCatalog {
         return CommandBarEntry(
             id: "clipboard.\(entry.id.uuidString)",
             title: entry.kind == .image
-                ? entry.searchableText(imageLabel: imageLabel)
+                ? entry.contentSearchText(imageLabel: imageLabel)
                 : entry.preview,
             subtitle: bar.kindClipboard,
             keywords: matchingQuery,

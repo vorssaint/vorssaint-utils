@@ -428,7 +428,7 @@ struct ShortcutPreferenceRow: View {
                 SystemShortcutTakeOverOffer(shortcut: pendingTakeOver,
                                             onAccept: {
                                                 rawValue = pendingTakeOver.storageValue
-                                                SystemShortcutTakeover.setTakeOver(role.storageKey, true)
+                                                SystemShortcutTakeover.setTakeOver(role.storageKey, true, shortcut: pendingTakeOver)
                                                 self.pendingTakeOver = nil
                                                 onChange()
                                             },
@@ -499,7 +499,7 @@ struct ShortcutPreferenceRow: View {
             shortcut: shortcut,
             conflictsWithMacOS: role.supportsTakeOver
                 && SystemShortcutTakeover.conflictsWithMacOS(shortcut, for: role),
-            takenOver: SystemShortcutTakeover.isTakenOver(role.storageKey),
+            takenOver: SystemShortcutTakeover.isTakenOver(role.storageKey, for: shortcut),
             current: GlobalShortcut(storageValue: rawValue)) {
         case .offer:
             pendingTakeOver = shortcut
