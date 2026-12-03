@@ -101,6 +101,16 @@ struct NotchAgentStrings {
     let resetsUpdate: String
     let resetsCheckFailed: String
     let resetsHelp: String
+    let meterTitle: String
+    let meterEdgeToggle: String
+    let cursorPlanToggle: String
+    let cursorPlanHint: String
+    let meterEdgeHint: String
+    let waitingForYou: String
+    let waitingReasonFormat: String
+    let working: String
+    let meterUsedFormat: String
+    let meterResetsFormat: String
 
     func tokens(_ count: String) -> String { String(format: tokensFormat, count) }
     func cached(_ share: String) -> String { String(format: cachedFormat, share) }
@@ -118,6 +128,9 @@ struct NotchAgentStrings {
     func claudeLimitsStale(_ when: String) -> String { String(format: claudeLimitsStaleFormat, when) }
     func pricesFrom(_ day: String) -> String { String(format: pricesFromFormat, day) }
     func resetsExpiry(_ when: String) -> String { String(format: resetsExpiryFormat, when) }
+    func waitingReason(_ reason: String) -> String { String(format: waitingReasonFormat, reason) }
+    func meterUsed(_ percent: String) -> String { String(format: meterUsedFormat, percent) }
+    func meterResets(_ when: String) -> String { String(format: meterResetsFormat, when) }
 
     /// Why Claude Code could not check the account's limits.
     func claudeCode(_ failure: AgentClaudeServer.Failure) -> String {
@@ -288,7 +301,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Sign in to Codex with a plan to see resets",
         resetsUpdate: "Update Codex to use resets here",
         resetsCheckFailed: "Couldn’t check resets",
-        resetsHelp: "A reset renews the Codex session and weekly limits at once. Codex checks your resets with its own sign-in, which Vorssaint never reads.")
+        resetsHelp: "A reset renews the Codex session and weekly limits at once. Codex checks your resets with its own sign-in, which Vorssaint never reads.",
+        meterTitle: "Assistant meter",
+        meterEdgeToggle: "Show the meter on the screen edge",
+        cursorPlanToggle: "Show Cursor plan usage",
+        cursorPlanHint: "Asks cursor.com for your plan usage with the login the Cursor app has saved on this Mac. It is read for each request and not stored. Off by default.",
+        meterEdgeHint: "One ring for each signed-in assistant. Drag it along the top edge.",
+        waitingForYou: "Waiting for you",
+        waitingReasonFormat: "Waiting · %@",
+        working: "Working",
+        meterUsedFormat: "%@ used",
+        meterResetsFormat: "resets %@")
 
     static let uk = NotchAgentStrings(
         title: "ШІ-агенти",
@@ -387,7 +410,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Увійдіть у Codex із планом, щоб бачити скидання",
         resetsUpdate: "Оновіть Codex, щоб використовувати скидання тут",
         resetsCheckFailed: "Не вдалося перевірити скидання",
-        resetsHelp: "Скидання одразу поновлює ліміти сеансу й тижня Codex. Codex перевіряє ваші скидання через власний вхід, який Vorssaint ніколи не читає.")
+        resetsHelp: "Скидання одразу поновлює ліміти сеансу й тижня Codex. Codex перевіряє ваші скидання через власний вхід, який Vorssaint ніколи не читає.",
+        meterTitle: "Лічильник асистентів",
+        meterEdgeToggle: "Показувати лічильник на краю екрана",
+        cursorPlanToggle: "Показувати використання плану Cursor",
+        cursorPlanHint: "Запитує cursor.com про використання вашого плану через вхід, збережений програмою Cursor на цьому Mac. Читається для кожного запиту й не зберігається. За замовчуванням вимкнено.",
+        meterEdgeHint: "По одному кільцю для кожного введеного асистента. Перетягніть уздовж верхнього краю.",
+        waitingForYou: "Чекає на вас",
+        waitingReasonFormat: "Очікування · %@",
+        working: "Працює",
+        meterUsedFormat: "%@ використано",
+        meterResetsFormat: "оновлення %@")
 
     static let ptBR = NotchAgentStrings(
         title: "Agentes de IA",
@@ -486,7 +519,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Entre no Codex com um plano para ver as redefinições",
         resetsUpdate: "Atualize o Codex para usar as redefinições aqui",
         resetsCheckFailed: "Não foi possível verificar as redefinições",
-        resetsHelp: "Uma redefinição renova de uma vez os limites da sessão e da semana do Codex. O Codex verifica suas redefinições com o próprio login, que o Vorssaint nunca lê.")
+        resetsHelp: "Uma redefinição renova de uma vez os limites da sessão e da semana do Codex. O Codex verifica suas redefinições com o próprio login, que o Vorssaint nunca lê.",
+        meterTitle: "Medidor de assistentes",
+        meterEdgeToggle: "Mostrar o medidor na borda da tela",
+        cursorPlanToggle: "Mostrar o uso do plano do Cursor",
+        cursorPlanHint: "Consulta o cursor.com sobre o uso do seu plano com o login salvo pelo app Cursor neste Mac. É lido a cada consulta e não é guardado. Desativado por padrão.",
+        meterEdgeHint: "Um anel para cada assistente conectado. Arraste ao longo da borda superior.",
+        waitingForYou: "Aguardando você",
+        waitingReasonFormat: "Aguardando · %@",
+        working: "Trabalhando",
+        meterUsedFormat: "%@ usado",
+        meterResetsFormat: "renova %@")
 
     static let es = NotchAgentStrings(
         title: "Agentes de IA",
@@ -585,7 +628,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Inicia sesión en Codex con un plan para ver los reinicios",
         resetsUpdate: "Actualiza Codex para usar los reinicios aquí",
         resetsCheckFailed: "No se pudieron comprobar los reinicios",
-        resetsHelp: "Un reinicio renueva a la vez los límites de la sesión y de la semana de Codex. Codex comprueba tus reinicios con su propio inicio de sesión, que Vorssaint nunca lee.")
+        resetsHelp: "Un reinicio renueva a la vez los límites de la sesión y de la semana de Codex. Codex comprueba tus reinicios con su propio inicio de sesión, que Vorssaint nunca lee.",
+        meterTitle: "Medidor de asistentes",
+        meterEdgeToggle: "Mostrar el medidor en el borde de la pantalla",
+        cursorPlanToggle: "Mostrar el uso del plan de Cursor",
+        cursorPlanHint: "Consulta cursor.com sobre el uso de tu plan con el inicio de sesión que la app Cursor guardó en este Mac. Se lee en cada consulta y no se guarda. Desactivado por defecto.",
+        meterEdgeHint: "Un anillo por cada asistente con sesión. Arrástralo por el borde superior.",
+        waitingForYou: "Esperándote",
+        waitingReasonFormat: "Esperando · %@",
+        working: "Trabajando",
+        meterUsedFormat: "%@ usado",
+        meterResetsFormat: "se reinicia %@")
 
     static let sk = NotchAgentStrings(
         title: "AI agenti",
@@ -684,7 +737,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Prihláste sa do Codexu s plánom, aby ste videli obnovenia",
         resetsUpdate: "Aktualizujte Codex, aby ste tu mohli používať obnovenia",
         resetsCheckFailed: "Obnovenia sa nepodarilo skontrolovať",
-        resetsHelp: "Obnovenie naraz obnoví limity relácie aj týždňa v Codexe. Codex kontroluje vaše obnovenia vlastným prihlásením, ktoré Vorssaint nikdy nečíta.")
+        resetsHelp: "Obnovenie naraz obnoví limity relácie aj týždňa v Codexe. Codex kontroluje vaše obnovenia vlastným prihlásením, ktoré Vorssaint nikdy nečíta.",
+        meterTitle: "Meranie asistentov",
+        meterEdgeToggle: "Zobraziť meranie na okraji obrazovky",
+        cursorPlanToggle: "Zobraziť využitie plánu Cursor",
+        cursorPlanHint: "Pýta sa cursor.com na využitie vášho plánu cez prihlásenie, ktoré aplikácia Cursor uložila na tomto Macu. Číta sa pri každej požiadavke a neukladá sa. Predvolene vypnuté.",
+        meterEdgeHint: "Jeden krúžok pre každého prihláseného asistenta. Potiahnite pozdĺž horného okraja.",
+        waitingForYou: "Čaká na vás",
+        waitingReasonFormat: "Čakanie · %@",
+        working: "Pracuje",
+        meterUsedFormat: "%@ použitých",
+        meterResetsFormat: "obnovenie %@")
 
     static let de = NotchAgentStrings(
         title: "KI-Agenten",
@@ -783,7 +846,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Melde dich in Codex mit einem Plan an, um Zurücksetzungen zu sehen",
         resetsUpdate: "Aktualisiere Codex, um Zurücksetzungen hier zu nutzen",
         resetsCheckFailed: "Zurücksetzungen konnten nicht geprüft werden",
-        resetsHelp: "Eine Zurücksetzung erneuert das Sitzungs- und das Wochenlimit von Codex auf einmal. Codex prüft deine Zurücksetzungen mit seiner eigenen Anmeldung, die Vorssaint nie liest.")
+        resetsHelp: "Eine Zurücksetzung erneuert das Sitzungs- und das Wochenlimit von Codex auf einmal. Codex prüft deine Zurücksetzungen mit seiner eigenen Anmeldung, die Vorssaint nie liest.",
+        meterTitle: "Assistenten-Anzeige",
+        meterEdgeToggle: "Anzeige am Bildschirmrand zeigen",
+        cursorPlanToggle: "Cursor-Tarifnutzung anzeigen",
+        cursorPlanHint: "Fragt cursor.com mit der Anmeldung, die die Cursor-App auf diesem Mac gespeichert hat, nach deiner Tarifnutzung. Sie wird für jede Anfrage gelesen und nicht gespeichert. Standardmäßig aus.",
+        meterEdgeHint: "Ein Ring für jeden angemeldeten Assistenten. Am oberen Rand verschieben.",
+        waitingForYou: "Wartet auf dich",
+        waitingReasonFormat: "Wartet · %@",
+        working: "Arbeitet",
+        meterUsedFormat: "%@ verbraucht",
+        meterResetsFormat: "erneuert %@")
 
     static let fr = NotchAgentStrings(
         title: "Agents IA",
@@ -882,7 +955,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Connectez-vous à Codex avec un forfait pour voir les réinitialisations",
         resetsUpdate: "Mettez à jour Codex pour utiliser les réinitialisations ici",
         resetsCheckFailed: "Impossible de vérifier les réinitialisations",
-        resetsHelp: "Une réinitialisation renouvelle d’un coup les limites de la session et de la semaine de Codex. Codex vérifie vos réinitialisations avec sa propre connexion, que Vorssaint ne lit jamais.")
+        resetsHelp: "Une réinitialisation renouvelle d’un coup les limites de la session et de la semaine de Codex. Codex vérifie vos réinitialisations avec sa propre connexion, que Vorssaint ne lit jamais.",
+        meterTitle: "Compteur d’assistants",
+        meterEdgeToggle: "Afficher le compteur au bord de l’écran",
+        cursorPlanToggle: "Afficher l’utilisation du forfait Cursor",
+        cursorPlanHint: "Interroge cursor.com sur l’utilisation de votre forfait avec la connexion enregistrée par l’app Cursor sur ce Mac. Elle est lue à chaque requête et n’est pas conservée. Désactivé par défaut.",
+        meterEdgeHint: "Un anneau par assistant connecté. Faites-le glisser le long du bord supérieur.",
+        waitingForYou: "En attente de vous",
+        waitingReasonFormat: "En attente · %@",
+        working: "En cours",
+        meterUsedFormat: "%@ utilisé",
+        meterResetsFormat: "renouvellement %@")
 
     static let it = NotchAgentStrings(
         title: "Agenti IA",
@@ -981,7 +1064,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Accedi a Codex con un piano per vedere i ripristini",
         resetsUpdate: "Aggiorna Codex per usare i ripristini qui",
         resetsCheckFailed: "Impossibile controllare i ripristini",
-        resetsHelp: "Un ripristino rinnova insieme i limiti della sessione e della settimana di Codex. Codex controlla i tuoi ripristini con il proprio accesso, che Vorssaint non legge mai.")
+        resetsHelp: "Un ripristino rinnova insieme i limiti della sessione e della settimana di Codex. Codex controlla i tuoi ripristini con il proprio accesso, che Vorssaint non legge mai.",
+        meterTitle: "Misuratore assistenti",
+        meterEdgeToggle: "Mostra il misuratore sul bordo dello schermo",
+        cursorPlanToggle: "Mostra l’utilizzo del piano Cursor",
+        cursorPlanHint: "Chiede a cursor.com l’utilizzo del tuo piano con l’accesso salvato dall’app Cursor su questo Mac. Viene letto a ogni richiesta e non viene salvato. Disattivato per impostazione predefinita.",
+        meterEdgeHint: "Un anello per ogni assistente con accesso. Trascinalo lungo il bordo superiore.",
+        waitingForYou: "In attesa di te",
+        waitingReasonFormat: "In attesa · %@",
+        working: "Al lavoro",
+        meterUsedFormat: "%@ usato",
+        meterResetsFormat: "si rinnova %@")
 
     static let ru = NotchAgentStrings(
         title: "ИИ-агенты",
@@ -1080,7 +1173,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Войдите в Codex с тарифом, чтобы видеть сбросы",
         resetsUpdate: "Обновите Codex, чтобы использовать сбросы здесь",
         resetsCheckFailed: "Не удалось проверить сбросы",
-        resetsHelp: "Сброс сразу обновляет лимиты сессии и недели Codex. Codex проверяет ваши сбросы через собственный вход, который Vorssaint никогда не читает.")
+        resetsHelp: "Сброс сразу обновляет лимиты сессии и недели Codex. Codex проверяет ваши сбросы через собственный вход, который Vorssaint никогда не читает.",
+        meterTitle: "Счётчик ассистентов",
+        meterEdgeToggle: "Показывать счётчик у края экрана",
+        cursorPlanToggle: "Показывать использование тарифа Cursor",
+        cursorPlanHint: "Запрашивает у cursor.com использование вашего тарифа с помощью входа, сохранённого приложением Cursor на этом Mac. Читается при каждом запросе и не сохраняется. По умолчанию выключено.",
+        meterEdgeHint: "По кольцу на каждого вошедшего ассистента. Перетащите вдоль верхнего края.",
+        waitingForYou: "Ждёт вас",
+        waitingReasonFormat: "Ожидание · %@",
+        working: "Работает",
+        meterUsedFormat: "%@ использовано",
+        meterResetsFormat: "обновление %@")
 
     static let tr = NotchAgentStrings(
         title: "YZ Ajanları",
@@ -1179,7 +1282,17 @@ extension NotchAgentStrings {
         resetsSignIn: "Sıfırlamaları görmek için Codex’te bir planla oturum açın",
         resetsUpdate: "Sıfırlamaları burada kullanmak için Codex’i güncelleyin",
         resetsCheckFailed: "Sıfırlamalar denetlenemedi",
-        resetsHelp: "Bir sıfırlama, Codex’in oturum ve haftalık sınırlarını tek seferde yeniler. Codex sıfırlamalarınızı kendi oturum açma bilgisiyle denetler. Vorssaint bunu hiçbir zaman okumaz.")
+        resetsHelp: "Bir sıfırlama, Codex’in oturum ve haftalık sınırlarını tek seferde yeniler. Codex sıfırlamalarınızı kendi oturum açma bilgisiyle denetler. Vorssaint bunu hiçbir zaman okumaz.",
+        meterTitle: "Asistan ölçeri",
+        meterEdgeToggle: "Ölçeri ekran kenarında göster",
+        cursorPlanToggle: "Cursor plan kullanımını göster",
+        cursorPlanHint: "Cursor uygulamasının bu Mac’te kaydettiği oturumla cursor.com’dan plan kullanımınızı ister. Her istekte okunur ve saklanmaz. Varsayılan olarak kapalı.",
+        meterEdgeHint: "Oturum açmış her asistan için bir halka. Üst kenar boyunca sürükleyin.",
+        waitingForYou: "Sizi bekliyor",
+        waitingReasonFormat: "Bekliyor · %@",
+        working: "Çalışıyor",
+        meterUsedFormat: "%@ kullanıldı",
+        meterResetsFormat: "yenilenme %@")
 
     static let ja = NotchAgentStrings(
         title: "AIエージェント",
@@ -1278,7 +1391,17 @@ extension NotchAgentStrings {
         resetsSignIn: "リセットを見るには、プランでCodexにサインインしてください",
         resetsUpdate: "ここでリセットを使うにはCodexをアップデートしてください",
         resetsCheckFailed: "リセットを確認できませんでした",
-        resetsHelp: "リセットを使うと、Codexのセッションと週の上限が同時に回復します。Codexは独自のサインイン情報でリセットを確認し、Vorssaintがそれを読み取ることはありません。")
+        resetsHelp: "リセットを使うと、Codexのセッションと週の上限が同時に回復します。Codexは独自のサインイン情報でリセットを確認し、Vorssaintがそれを読み取ることはありません。",
+        meterTitle: "アシスタントメーター",
+        meterEdgeToggle: "画面端にメーターを表示",
+        cursorPlanToggle: "Cursorのプラン使用量を表示",
+        cursorPlanHint: "このMacにCursorアプリが保存したログインでcursor.comからプラン使用量を取得します。リクエストごとに読み取り、保存はしません。初期設定ではオフ。",
+        meterEdgeHint: "サインイン済みのアシスタントごとに1つのリング。上端に沿ってドラッグできます。",
+        waitingForYou: "あなたの応答待ち",
+        waitingReasonFormat: "待機中 · %@",
+        working: "作業中",
+        meterUsedFormat: "%@ 使用",
+        meterResetsFormat: "リセット %@")
 
     static let ko = NotchAgentStrings(
         title: "AI 에이전트",
@@ -1377,7 +1500,17 @@ extension NotchAgentStrings {
         resetsSignIn: "초기화를 보려면 플랜으로 Codex에 로그인하세요",
         resetsUpdate: "여기서 초기화를 사용하려면 Codex를 업데이트하세요",
         resetsCheckFailed: "초기화를 확인할 수 없습니다",
-        resetsHelp: "초기화를 사용하면 Codex의 세션 및 주간 한도가 한 번에 갱신됩니다. Codex는 자체 로그인으로 초기화를 확인하며, Vorssaint는 이를 읽지 않습니다.")
+        resetsHelp: "초기화를 사용하면 Codex의 세션 및 주간 한도가 한 번에 갱신됩니다. Codex는 자체 로그인으로 초기화를 확인하며, Vorssaint는 이를 읽지 않습니다.",
+        meterTitle: "어시스턴트 미터",
+        meterEdgeToggle: "화면 가장자리에 미터 표시",
+        cursorPlanToggle: "Cursor 요금제 사용량 표시",
+        cursorPlanHint: "이 Mac에 Cursor 앱이 저장한 로그인으로 cursor.com에서 요금제 사용량을 가져옵니다. 요청할 때마다 읽으며 저장하지 않습니다. 기본값은 꺼짐.",
+        meterEdgeHint: "로그인한 어시스턴트마다 링 하나. 상단 가장자리를 따라 드래그하세요.",
+        waitingForYou: "응답 대기 중",
+        waitingReasonFormat: "대기 중 · %@",
+        working: "작업 중",
+        meterUsedFormat: "%@ 사용",
+        meterResetsFormat: "초기화 %@")
 
     static let zhHans = NotchAgentStrings(
         title: "AI 智能体",
@@ -1476,7 +1609,17 @@ extension NotchAgentStrings {
         resetsSignIn: "使用套餐登录 Codex 后即可查看重置",
         resetsUpdate: "请更新 Codex 以在此使用重置",
         resetsCheckFailed: "无法检查重置",
-        resetsHelp: "一次重置会同时恢复 Codex 的会话额度和每周额度。Codex 用自己的登录信息检查你的重置，Vorssaint 从不读取这些信息。")
+        resetsHelp: "一次重置会同时恢复 Codex 的会话额度和每周额度。Codex 用自己的登录信息检查你的重置，Vorssaint 从不读取这些信息。",
+        meterTitle: "助手用量环",
+        meterEdgeToggle: "在屏幕边缘显示用量环",
+        cursorPlanToggle: "显示 Cursor 套餐用量",
+        cursorPlanHint: "使用 Cursor 应用在这台 Mac 上保存的登录信息向 cursor.com 查询套餐用量。每次请求时读取，不会保存。默认关闭。",
+        meterEdgeHint: "每个已登录的助手一个圆环。可沿上边缘拖动。",
+        waitingForYou: "等待你回应",
+        waitingReasonFormat: "等待 · %@",
+        working: "工作中",
+        meterUsedFormat: "已用 %@",
+        meterResetsFormat: "重置 %@")
 
     static let zhTW = NotchAgentStrings(
         title: "AI 代理",
@@ -1575,7 +1718,17 @@ extension NotchAgentStrings {
         resetsSignIn: "使用方案登入 Codex 後即可查看重設",
         resetsUpdate: "請更新 Codex 以在此使用重設",
         resetsCheckFailed: "無法檢查重設",
-        resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資訊檢查你的重設，Vorssaint 從不讀取這些資訊。")
+        resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資訊檢查你的重設，Vorssaint 從不讀取這些資訊。",
+        meterTitle: "助手用量環",
+        meterEdgeToggle: "在螢幕邊緣顯示用量環",
+        cursorPlanToggle: "顯示 Cursor 方案用量",
+        cursorPlanHint: "使用 Cursor App 在這台 Mac 上儲存的登入資訊向 cursor.com 查詢方案用量。每次請求時讀取，不會儲存。預設為關閉。",
+        meterEdgeHint: "每個已登入的助手一個圓環。可沿上邊緣拖曳。",
+        waitingForYou: "等待你回應",
+        waitingReasonFormat: "等待 · %@",
+        working: "工作中",
+        meterUsedFormat: "已用 %@",
+        meterResetsFormat: "重設 %@")
 
     static let zhHK = NotchAgentStrings(
         title: "AI 代理",
@@ -1674,5 +1827,15 @@ extension NotchAgentStrings {
         resetsSignIn: "使用計劃登入 Codex 後即可查看重設",
         resetsUpdate: "請更新 Codex 以在此使用重設",
         resetsCheckFailed: "無法檢查重設",
-        resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資料檢查你的重設，Vorssaint 從不讀取這些資料。")
+        resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資料檢查你的重設，Vorssaint 從不讀取這些資料。",
+        meterTitle: "助手用量環",
+        meterEdgeToggle: "在螢幕邊緣顯示用量環",
+        cursorPlanToggle: "顯示 Cursor 方案用量",
+        cursorPlanHint: "使用 Cursor App 在這部 Mac 上儲存的登入資料向 cursor.com 查詢方案用量。每次請求時讀取，不會儲存。預設為關閉。",
+        meterEdgeHint: "每個已登入的助手一個圓環。可沿上邊緣拖曳。",
+        waitingForYou: "等待你回應",
+        waitingReasonFormat: "等待 · %@",
+        working: "工作中",
+        meterUsedFormat: "已用 %@",
+        meterResetsFormat: "重設 %@")
 }

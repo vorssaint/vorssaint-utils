@@ -76,6 +76,10 @@ struct AgentLogState: Equatable {
     var cursorPromptCount = 0
     var cursorPromptTimestamp: Date?
     var cursorLastActivity: Date?
+    /// The latest Cursor reply asked a question and no answer has followed. Not archived.
+    var cursorWaiting = false
+    /// Short title of that question, when the tool named one.
+    var cursorWaitingReason: String?
     /// Absolute minutes with an explicitly dated reply that supplied no usable counters.
     var cursorUnmeteredMinutes = IndexSet()
     /// Latest dated gap for each model explicitly named by an unmetered reply.
