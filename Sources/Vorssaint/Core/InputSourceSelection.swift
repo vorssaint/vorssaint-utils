@@ -43,6 +43,15 @@ enum InputSourceSelection {
         return base.uppercased()
     }
 
+    /// U.S. and British both read EN, so a shared or empty code shows the name.
+    static func choiceLabels(_ readings: [Reading]) -> [String] {
+        readings.map { reading in
+            let isUnique = readings.filter { $0.code == reading.code }.count == 1
+            if !reading.code.isEmpty, isUnique { return reading.code }
+            return reading.name.isEmpty ? reading.id : reading.name
+        }
+    }
+
     // MARK: - TIS access
 
     static func currentSourceID() -> String? {
@@ -101,6 +110,16 @@ enum InputSourceSelection {
         return Reading(id: id,
                        code: shortCode(languages: languages(of: source)),
                        name: inputSourceString(source, property: kTISPropertyLocalizedName) ?? "")
+    }
+
+    /// Every enabled source as the Input menu lists them, for the notice's selector.
+    static func allReadings() -> [Reading] {
+        selectableInputSources().compactMap { source in
+            guard let id = inputSourceString(source, property: kTISPropertyInputSourceID) else { return nil }
+            return Reading(id: id,
+                           code: shortCode(languages: languages(of: source)),
+                           name: inputSourceString(source, property: kTISPropertyLocalizedName) ?? "")
+        }
     }
 
     /// The languages a source types, in the order TIS keeps them.

@@ -1132,6 +1132,15 @@ enum CommandBarFeatureTests {
                "a script-qualified language still reads as its two letters")
         suite.expect(InputSourceSelection.shortCode(languages: []).isEmpty,
                "a source with no language leaves the notice its mark alone")
+        let usReading = InputSourceSelection.Reading(id: "com.apple.keylayout.US", code: "EN", name: "U.S.")
+        let britishReading = InputSourceSelection.Reading(id: "com.apple.keylayout.British", code: "EN", name: "British")
+        let spanishReading = InputSourceSelection.Reading(id: "com.apple.keylayout.Spanish", code: "ES", name: "Spanish")
+        let unnamedCodeReading = InputSourceSelection.Reading(id: "org.example.layout", code: "", name: "Example")
+        suite.expect(InputSourceSelection.choiceLabels([usReading, britishReading, spanishReading, unnamedCodeReading])
+                == ["U.S.", "British", "ES", "Example"],
+               "two layouts for one language, or one with no code, read as their names in the selector")
+        suite.expect(InputSourceSelection.choiceLabels([usReading, spanishReading]) == ["EN", "ES"],
+               "distinct codes stay as codes in the selector")
 
         let commandBarServiceSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
@@ -3182,6 +3191,12 @@ enum CommandBarInputSourceContract {
         static func currentSourceID() -> String? { current }
         static func currentReading() -> ProductionInputSourceSelection.Reading? {
             .init(id: current, code: current.uppercased(), name: current)
+        }
+        static func allReadings() -> [ProductionInputSourceSelection.Reading] {
+            [.init(id: "original", code: "ORIGINAL", name: "original"), .init(id: "ascii", code: "ASCII", name: "ascii")]
+        }
+        static func choiceLabels(_ readings: [ProductionInputSourceSelection.Reading]) -> [String] {
+            ProductionInputSourceSelection.choiceLabels(readings)
         }
         static func snapshots() -> [ProductionInputSourceSelection.Snapshot] {
             [.init(id: "original", isLayout: true, isASCIICapable: false),
