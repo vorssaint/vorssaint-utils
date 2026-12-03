@@ -281,6 +281,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/EventTapSupport.swift
         Sources/Vorssaint/Services/EventTap.swift
         Sources/Vorssaint/Core/QuitProtectionSupport.swift
+        Sources/Vorssaint/Core/OwnQuitHold.swift
         Sources/Vorssaint/Core/QuitProtectionStrings.swift
         Sources/Vorssaint/Core/Defaults.swift
         Sources/Vorssaint/Core/NotchStrings.swift

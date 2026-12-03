@@ -197,6 +197,7 @@ struct MetricsTests {
             }),
             ("quit-protection", {
                 QuitProtectionHUD.progressChecks(suite)
+                OwnQuitHoldTests.run(suite)
                 QuitProtectionRoutingContract.QuitProtectionService.routingChecks(suite)
                 QuitProtectionRoutingContract.QuitProtectionService.tapRecoveryChecks(suite)
             }),
