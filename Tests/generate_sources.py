@@ -3145,6 +3145,8 @@ def main():
           + "final class Host: Fixture {\n"
           + "".join(declaration(window_directional, prefix).replace("private ", "", 1)
                     .replace("AXIsProcessTrusted()", "WindowEdgeSnapRuntimeTests.accessibilityGranted")
+                    .replace("WindowLayoutProcessStartTime(",
+                             "WindowEdgeSnapRuntimeTests.readProcessStartTime(")
                     for prefix in [
               "    private func observeEdgeSnapEvent(",
               "    private func handlePointerTapEvent(",
