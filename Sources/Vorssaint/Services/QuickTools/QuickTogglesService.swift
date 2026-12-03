@@ -270,16 +270,9 @@ final class QuickTogglesService: ObservableObject {
 
     // MARK: - Screen
 
-    /// The same immediate lock as the system's own shortcut. The symbol is
-    /// resolved lazily and guarded; when it is unavailable the screen saver
-    /// path stands in (with a password required, it locks too).
     func lockScreen() {
         guard available else { return }
-        if let lock = Self.lockScreenFunction {
-            _ = lock()
-        } else {
-            startScreenSaver()
-        }
+        ScreenLock.lock()
     }
 
     func turnDisplayOff() {
@@ -292,9 +285,7 @@ final class QuickTogglesService: ObservableObject {
 
     func startScreenSaver() {
         guard available else { return }
-        let url = URL(fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app")
-        NSWorkspace.shared.openApplication(at: url,
-                                           configuration: NSWorkspace.OpenConfiguration())
+        ScreenLock.startScreenSaver()
     }
 
     // MARK: - Permission refresh
@@ -484,20 +475,11 @@ final class QuickTogglesService: ObservableObject {
         return urls.contains { $0.path == url.path }
     }
 
-    /// SACLockScreenImmediate from the login framework, resolved once and
-    /// guarded: a missing symbol just means the screen saver fallback.
-    private static let lockScreenFunction: (@convention(c) () -> Int32)? = {
-        let path = "/System/Library/PrivateFrameworks/login.framework/login"
-        guard let handle = dlopen(path, RTLD_LAZY),
-              let symbol = dlsym(handle, "SACLockScreenImmediate") else { return nil }
-        return unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)
-    }()
-
     private typealias AppearanceGet = @convention(c) () -> Bool
     private typealias AppearanceSet = @convention(c) (Bool) -> Void
 
     /// The WindowServer's appearance switch (SkyLight), resolved once and
-    /// guarded like the lock above. Stable across many macOS releases; if it
+    /// guarded like `ScreenLock`'s. Stable across many macOS releases; if it
     /// ever leaves, toggleDarkMode degrades to a visible failure.
     private static let appearanceTheme: (get: AppearanceGet, set: AppearanceSet)? = {
         let path = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"

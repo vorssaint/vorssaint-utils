@@ -288,6 +288,12 @@ struct EnergySettings: View {
                         .labelsHidden()
                 }
                 .padding(.leading, settingsRowTextInset)
+                SettingsRow(symbol: "lock.laptopcomputer", title: lidLockStrings.lockOnLidClose,
+                            caption: lidLockStrings.lockOnLidCloseCaption) {
+                    Toggle(lidLockStrings.lockOnLidClose, isOn: $awake.lockScreenOnLidClose)
+                        .labelsHidden()
+                }
+                .padding(.leading, settingsRowTextInset)
             }
         }
     }
@@ -532,6 +538,10 @@ struct EnergySettings: View {
 
     private var displaySleepStrings: KeepAwakeDisplaySleepStrings {
         FeatureStrings.keepAwakeDisplaySleep(l10n.language)
+    }
+
+    private var lidLockStrings: KeepAwakeLidLockStrings {
+        FeatureStrings.keepAwakeLidLock(l10n.language)
     }
 }
 

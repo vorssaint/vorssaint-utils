@@ -2931,10 +2931,18 @@ def main():
         "    private var clamshellNeedsRestore:",
         "    private func finishClamshellRestore(",
         "    private func recoverDimmedDisplayIfNeeded(",
-        "    private func syncLidDimmingObserver(",
-        "    private func lidStateMayHaveChangedForDimming(",
+        "    private var lidDimmingArmed:",
+        "    private var lidLockArmed:",
+        "    private func syncLidObserver(",
+        "    private func dimIfLidAlreadyShut(",
+        "    private func lidStateMayHaveChanged(",
         "    private func applyDimmingAction(",
         "    private func attemptDisplayRestore(",
+        "    private func syncLidLockReading(",
+        "    private func lockIfLidLeftUnattended(",
+        "    private func lidLockDisplaysMayHaveChanged(",
+        "    private func requestLidLock(",
+        "    private func confirmLidLock(",
     ]
     # Supply only the native samples. The production matcher still decides
     # whether an incomplete source description counts as connected power.
@@ -2945,7 +2953,8 @@ def main():
                           .replace(r"NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)",
                                    "matchingConditions.contains(.runningApps) ? runningAppBundleIDs : []"))
     write("KeepAwakeLidSleep.swift", "import Foundation\nimport os\n\nextension KeepAwakeLidSleepContract {\n"
-          # The extracted dimming bodies unwrap `Unmanaged<KeepAwakeManager>`
+          # The extracted IOKit-callback bodies (the lid observer, power-source
+          # monitoring) unwrap `Unmanaged<KeepAwakeManager>`
           # for the IOKit callback's context; this makes that name resolve to
           # the fixture's own class instead of leaving it undefined.
           + "typealias KeepAwakeManager = Service\n"
@@ -2974,13 +2983,23 @@ def main():
           + "func currentEnabledAutomationConditions() -> Set<KeepAwakeAutomationCondition> { enabledConditions }\n"
           + "func automationRequiresAllConditions() -> Bool { requireAll }\n"
           + "var onSessionEnded: ((EndReason) -> Void)?\n"
-          + "var lidDimmingNotificationPort: IONotificationPortRef?\nvar lidDimmingNotification: io_object_t = 0\n"
-          + "var lidClosedForDimming: Bool?\nvar savedDisplayBrightness: Double?\n"
+          + "var lidNotificationPort: IONotificationPortRef?\nvar lidNotification: io_object_t = 0\n"
+          + "var lidClosedLastSeen: Bool?\nvar savedDisplayBrightness: Double?\nvar lidLeftUnattended: Bool?\n"
+          + "var lidDimmingWasArmed = false\n"
+          + "static let displaySettleDelay: TimeInterval = 0.35\n"
+          + "static let lidLockConfirmDelay: TimeInterval = 0.5\nstatic let lidLockAttempts = 4\n"
+          + "var pendingLidLock: UUID?\nvar lidLockFailed = false\n"
+          + "var lidLockFailuresShown = 0\nfunc showLidLockFailure() { lidLockFailuresShown += 1 }\n"
           + declaration(keep_awake, "    @Published private(set) var clamshellActive = false {")
                 .replace("@Published private(set) ", "", 1)
           + declaration(keep_awake, "    @Published var clamshellPreferred:").replace("@Published ", "", 1)
           + declaration(keep_awake, "    @Published var dimScreenOnLidClose: Bool {").replace("@Published ", "", 1)
-          + "init() { clamshellPreferred = true; dimScreenOnLidClose = false }\n"
+          + declaration(keep_awake, "    @Published var lockScreenOnLidClose: Bool {").replace("@Published ", "", 1)
+          + "init() { clamshellPreferred = true; dimScreenOnLidClose = false; lockScreenOnLidClose = false }\n"
+          # AppKit's display notification stays out of the fixture; this
+          # records whether the lid lock would be watching for one.
+          + "var lidLockDisplayObserverArmed = false\n"
+          + "func syncLidLockDisplayObserver() { lidLockDisplayObserverArmed = lidLockArmed }\n"
           + "func syncScreenLockMonitoring() {}\nfunc applyAssertions() { assertionsHeld = true }\n"
           + "func releaseAssertions() {\nif assertionsHeld { assertionReleases += 1 }\nassertionsHeld = false\n}\n"
           + "func syncMouseJiggleTimer() {}\n"
@@ -2988,6 +3007,7 @@ def main():
           + "static func lidSleepIsAllowed() -> Bool { KeepAwakeAutomationSupport.lidSleepIsAllowed("
           + "systemAllowsSleep: policy, externalDisplayConnected: externalDisplay, "
           + "connectedToPower: connectedToPower, assertions: assertions) }\n"
+          + "static func hasExternalDisplay() -> Bool? { externalDisplay }\n"
           + "".join(declaration(keep_awake, prefix).replace("private ", "", 1) for prefix in keep_awake_methods)
           + "}\n}\n"
           + "extension KeepAwakeLidSleepContract.Sudoers {\n"

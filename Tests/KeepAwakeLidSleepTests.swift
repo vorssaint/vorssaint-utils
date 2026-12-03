@@ -73,6 +73,18 @@ enum KeepAwakeLidSleepContract {
             return true
         }
     }
+    /// Counts the lid lock's requests instead of locking the screen.
+    enum ScreenLock {
+        static var locks = 0
+        /// Whether a request locks the screen, as the session would report.
+        static var takes = true
+        static var isLocked = false
+        static func requestLock() -> Int32? {
+            locks += 1
+            if takes { isLocked = true }
+            return takes ? 0 : -1
+        }
+    }
     static let kIOMainPortDefault = 0
     static let kIOReturnSuccess = 0
     static let KERN_SUCCESS: Int32 = 0
@@ -94,7 +106,7 @@ enum KeepAwakeLidSleepContract {
         return results.count > 1 ? results.removeFirst() : results[0]
     }
     static func IOServiceClose(_ value: Int) { closes += 1 }
-    /// The root-domain general-interest observer the dimming feature keeps.
+    /// The root-domain general-interest observer the closed-lid dimming and lock share.
     /// Registrations, releases and the queued callback are counted the same
     /// way `DisplayRestorationTests` models `BrightnessService`'s own use of
     /// this exact IOKit pattern.
@@ -127,6 +139,7 @@ enum KeepAwakeLidSleepContract {
         port = 1; results = [0]; calls = 0; closes = 0
         policy = true; assertions = []; externalDisplay = false; connectedToPower = true; BrightnessService.lid = true
         LidDisplayDimmer.reading = nil; LidDisplayDimmer.written = []; LidDisplayDimmer.writeSucceeds = true
+        ScreenLock.locks = 0; ScreenLock.takes = true; ScreenLock.isLocked = false
         DimmingObserver.registrations = 0; DimmingObserver.releasedObjects = 0
         DimmingObserver.destroyedPorts = 0; DimmingObserver.callback = nil
         for queue in [DispatchQueue.main, DispatchQueue.background, DispatchQueue.native] {
@@ -255,6 +268,7 @@ enum KeepAwakeLidSleepTests {
         expect(C.calls == 0 && C.closes == 0, "an unavailable sleep service is not called or closed")
         KeepAwakeClamshellTests.run(expect: expect)
         KeepAwakeDimmingTests.run(expect: expect)
+        KeepAwakeLidLockTests.run(expect: expect)
         powerNotifications(expect: expect)
         powerDisconnectDelay(expect: expect)
     }
