@@ -90,6 +90,9 @@ enum NotchHoverTests {
     class State {
         var noticeFitsInPlace = false
         func schedulePointerFollow() {}
+        /// Moving to another display has its own contract (NotchNoticeDisplayTests);
+        /// this fixture has a single display, so nothing moves.
+        func moveForNotice(_ event: NotchEvent) {}
         var hiddenInFullscreen = false
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
         var showsSystemFeedback = true, routesNotices = true
