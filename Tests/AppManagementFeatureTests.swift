@@ -1246,8 +1246,24 @@ enum AppManagementFeatureTests {
                && cleanerViewCode.contains("cleaner.scan(attended:true)"),
                "only a scan someone started reads the screenshot folders")
         suite.expect(CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/iOS DeviceSupport")
-               && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport"),
-               "stale DeviceSupport symbol caches count as developer junk")
+               && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/watchOS DeviceSupport")
+               && CleanerPolicy.developerJunkPaths.contains("/Library/Developer/Xcode/DerivedData")
+               && CleanerPolicy.precheckDeveloper,
+               "stale DeviceSupport and DerivedData symbol caches stay pre checked")
+        suite.expect(CleanerPolicy.developerJunkPathsUnchecked.contains("/.cache/uv")
+               && CleanerPolicy.developerJunkPathsUnchecked.contains("/go/pkg/mod")
+               && CleanerPolicy.developerJunkPathsUnchecked.contains("/.bundle/cache")
+               && CleanerPolicy.developerJunkPathsUnchecked.contains("/.cargo/registry/cache")
+               && CleanerPolicy.developerJunkPathsUnchecked.contains("/.cargo/git/db"),
+               "downloaded toolchain caches are offered but never pre checked")
+        suite.expect(CleanerPolicy.precheckCacheEntry("go-build")
+               && CleanerPolicy.precheckCacheEntry("pip")
+               && CleanerPolicy.precheckCacheEntry("Homebrew"),
+               "the toolchain caches under ~/Library/Caches stay in the general caches scan")
+        suite.expect(!CleanerPolicy.developerJunkPaths.contains("/Library/Caches/go-build")
+               && !CleanerPolicy.developerJunkPaths.contains("/Library/Caches/pip")
+               && !CleanerPolicy.developerJunkPaths.contains("/Library/Caches/Homebrew"),
+               "one path one row: ~/Library/Caches toolchain caches are not offered twice")
         suite.expect(CleanerSupport.looksLikeBundleID("com.vendor.editor")
                && CleanerSupport.looksLikeBundleID("com.foo.Bar-Helper_2")
                && CleanerSupport.looksLikeBundleID("test.editor")

@@ -631,6 +631,11 @@ final class JunkCleaner: ObservableObject {
     private static func scanDeveloperJunk() -> [Item] {
         let fm = FileManager.default
         var found: [Item] = []
+        // Xcode and simulator caches regenerate on the next build, so they
+        // stay pre checked. The toolchain caches (uv, Go modules, Ruby gems,
+        // Cargo) are offered too but never pre checked: removing them forces
+        // a re-download that an offline machine cannot do, so the decision
+        // belongs to the user.
         for path in CleanerPolicy.developerJunkPaths {
             let url = URL(fileURLWithPath: NSHomeDirectory() + path)
             guard fm.fileExists(atPath: url.path) else { continue }
@@ -639,6 +644,15 @@ final class JunkCleaner: ObservableObject {
             found.append(Item(url: url, category: .developer, size: size,
                               detail: url.lastPathComponent,
                               recommended: CleanerPolicy.precheckDeveloper))
+        }
+        for path in CleanerPolicy.developerJunkPathsUnchecked {
+            let url = URL(fileURLWithPath: NSHomeDirectory() + path)
+            guard fm.fileExists(atPath: url.path) else { continue }
+            let size = directorySize(of: url, fm: fm)
+            guard size > 0 else { continue }
+            found.append(Item(url: url, category: .developer, size: size,
+                              detail: url.lastPathComponent,
+                              recommended: false))
         }
         return sorted(found)
     }

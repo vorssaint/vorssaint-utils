@@ -28,6 +28,11 @@ enum CleanerPolicy {
     /// DeviceSupport folders are debug symbol caches Xcode rebuilds on the
     /// next device connection; they quietly grow to tens of gigabytes and
     /// are a classic slice of the storage macOS files under "Other".
+    ///
+    /// Only paths that the general cache scan cannot reach live here. The
+    /// toolchain caches that sit inside `~/Library/Caches` (go-build, pip,
+    /// Homebrew) are offered once by that scan, so they are kept out of
+    /// this list: one path, one row, one decision.
     static let developerJunkPaths: [String] = [
         "/Library/Developer/Xcode/DerivedData",
         "/Library/Developer/Xcode/DocumentationCache",
@@ -35,6 +40,19 @@ enum CleanerPolicy {
         "/Library/Developer/Xcode/iOS DeviceSupport",
         "/Library/Developer/Xcode/watchOS DeviceSupport",
         "/Library/Developer/Xcode/tvOS DeviceSupport",
+    ]
+
+    /// Toolchain caches that live outside `~/Library/Caches` and therefore
+    /// need the developer group, but whose removal forces a re-download of
+    /// the user's modules, gems, crates or uv archives. They start unchecked
+    /// and wait for the user's eye, so an offline machine never loses
+    /// packages it cannot fetch again.
+    static let developerJunkPathsUnchecked: [String] = [
+        "/.cache/uv",
+        "/go/pkg/mod",
+        "/.bundle/cache",
+        "/.cargo/registry/cache",
+        "/.cargo/git/db",
     ]
 
     /// Device backups are the user's safety net: enormous, ancient, and the
@@ -96,7 +114,7 @@ enum CleanerPolicy {
     /// names cannot be attributed (some are the system's own, like the maps
     /// tile cache).
     private static let safePlainNameCaches: Set<String> = [
-        "homebrew", "pip", "node-gyp", "yarn", "npm", "google",
+        "go-build", "homebrew", "pip", "node-gyp", "yarn", "npm", "google",
         "electron", "cypress", "typescript", "puppeteer",
     ]
 
