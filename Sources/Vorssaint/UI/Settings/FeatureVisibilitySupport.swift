@@ -41,6 +41,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case spacesOrder
     case finderCutPaste
     case finderRename
+    case finderNewFile
     case clipboardHistory
     case pastePlain
     case quickLauncher
@@ -51,6 +52,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case screenRecorder
     case colorPicker
     case screenOCR
+    case screenQR
     case micMute
     case cameraPreview
     case wallpaper
@@ -72,12 +74,12 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
             return .mouse
         case .switcher: return .switcher
         case .dock, .dockClick, .spacesOrder: return .dock
-        case .finderCutPaste, .finderRename: return .cutPaste
+        case .finderCutPaste, .finderRename, .finderNewFile: return .cutPaste
         case .clipboardHistory, .pastePlain: return .clipboard
         case .quickLauncher, .quickToggles, .quitApps, .micMute, .cameraPreview, .wallpaper, .scratchpad,
              .cleaningMode:
             return .quickTools
-        case .screenshot, .screenshotScrolling, .screenRecorder, .colorPicker, .screenOCR:
+        case .screenshot, .screenshotScrolling, .screenRecorder, .colorPicker, .screenOCR, .screenQR:
             return .screenshot
         case .keyboardBrightnessShortcuts: return .shortcuts
         case .monitorAlerts: return .monitor
@@ -367,6 +369,8 @@ extension AppFeature {
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderCutPaste)
         case .finderRename:
             return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderRename)
+        case .finderNewFile:
+            return FeatureSettingsDestination(.cutPaste, sectionAnchor: .finderNewFile)
         case .shelf: return FeatureSettingsDestination(.shelf)
         case .urlCleaner: return FeatureSettingsDestination(.urlCleaner)
         case .diskImageInstaller: return FeatureSettingsDestination(.features)
@@ -465,7 +469,7 @@ enum FeatureVisibilitySupport {
         case .autoQuit: return [.autoQuit]
         case .quitProtection: return [.quitWindowProtection]
         case .clipboard: return [.clipboardHistory, .pastePlain, .finderCutPaste]
-        case .cutPaste: return [.finderCutPaste, .finderRename]
+        case .cutPaste: return [.finderCutPaste, .finderRename, .finderNewFile]
         case .shelf: return [.shelf]
         case .media: return [.mediaTools]
         case .quickTools: return [.quickLauncher, .quickToggles, .quitApps, .micMute,

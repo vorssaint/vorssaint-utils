@@ -56,7 +56,10 @@ enum SwitcherAccessibilitySnapshotTests {
         }
 
         enum SpaceWindowBridge {
-            static func isExcludedFromWindowCycle(_ id: CGWindowID) -> Bool { false }
+            static var excludedIDs: Set<CGWindowID> = []
+            static func isExcludedFromWindowCycle(_ id: CGWindowID) -> Bool {
+                excludedIDs.contains(id)
+            }
         }
 
         static func AXUIElementCreateApplication(_ pid: pid_t) -> Window {
@@ -127,24 +130,21 @@ enum SwitcherAccessibilitySnapshotTests {
             Reader.listResult = .success
             Reader.batchRequests = []
             Reader.batchOptions = []
+            Reader.SpaceWindowBridge.excludedIDs = []
         }
-        func snapshot(_ windows: [Window], screenFrames: [CGRect] = [],
+        func snapshot(_ windows: [Window], bundleIdentifier: String? = nil, screenFrames: [CGRect] = [],
                       isCancelled: () -> Bool = { false }) -> Reader.AccessibilityWindowSnapshotList? {
             Reader.windows = windows
-            return Reader.accessibilityWindows(for: 1,
+            return Reader.accessibilityWindows(for: 1, bundleIdentifier: bundleIdentifier,
                                                 normalLevelWindowIDs: Set(windows.compactMap(\.id)),
                                                 screenFrames: screenFrames, isCancelled: isCancelled)
         }
         func keeps(_ id: CGWindowID, in answer: Reader.AccessibilityWindowSnapshotList?,
-                   excluded: Bool = false) -> Bool {
-            let witness = answer.map {
-                SwitcherSupport.accessibilityWitness(isDescribed: $0.byID[id] != nil,
-                    isUnanswered: $0.everyWindowUnanswered || $0.unansweredIDs.contains(id))
-            }
-            return SwitcherSupport.keepsSurface(witness: witness, keepsUnmatched: {
-                SwitcherSupport.keepsUnmatchedWindow(isOnHiddenSpace: false,
-                    isConfirmedHiddenAppWindow: false, isExcludedFromWindowCycle: excluded,
-                    isOrderedIn: nil, allowsUnverifiedHiddenSpace: answer?.ordered.isEmpty == true)
+                   excluded: Bool = false, onHiddenSpace: Bool = false, appHidden: Bool = false) -> Bool {
+            return SwitcherSupport.keepsSurface(witness: answer?.witness(for: id), keepsUnmatched: {
+                SwitcherSupport.keepsUnmatchedWindow(isOnHiddenSpace: onHiddenSpace,
+                    isConfirmedHiddenAppWindow: appHidden, isExcludedFromWindowCycle: excluded,
+                    isOrderedIn: onHiddenSpace ? true : nil, allowsUnverifiedHiddenSpace: answer?.ordered.isEmpty == true)
             }, isExcludedFromWindowCycle: { excluded }, isLeftover: { false })
         }
 
@@ -322,6 +322,111 @@ enum SwitcherAccessibilitySnapshotTests {
                         && malformed?.byID[1]?.frame == nil && malformed?.byID[2]?.frame == nil
                         && malformed?.byID[2]?.isMinimized == false && malformed?.byID[2]?.title == "",
                      "short or mistyped optional values keep safe metadata defaults without additional reads")
+
+        // Feishu reports both surfaces at level zero with the same bounds, below
+        // the menu bar. Only its workspace has standard chrome (issue #4428).
+        let desktop = [CGRect(x: 0, y: 0, width: 1920, height: 1080)]
+        let feishu = "com.electron.lark"
+        let controls = [kAXCloseButtonAttribute as String, kAXMinimizeButtonAttribute as String,
+                        kAXZoomButtonAttribute as String]
+        let watermarkAttributes: [String: Any] = [
+            kAXTitleAttribute as String: "WatermarkWidget",
+            kAXSubroleAttribute as String: "AXUnknown",
+            kAXPositionAttribute as String: pointValue(CGPoint(x: 0, y: 30)),
+            kAXSizeAttribute as String: sizeValue(CGSize(width: 1920, height: 1050)),
+            kAXMainAttribute as String: false,
+            kAXCloseButtonAttribute as String: errorValue(.noValue),
+            kAXMinimizeButtonAttribute as String: errorValue(.noValue),
+            kAXZoomButtonAttribute as String: errorValue(.noValue)
+        ]
+        func watermark(_ overrides: [String: Any] = [:]) -> Window {
+            Window(1, attributes: watermarkAttributes.merging(overrides) { _, replacement in replacement })
+        }
+        let workspace = Window(2, attributes: watermarkAttributes.merging([
+            kAXTitleAttribute as String: "飞书", kAXSubroleAttribute as String: "AXStandardWindow",
+            kAXMainAttribute as String: true, kAXCloseButtonAttribute as String: Window(nil),
+            kAXMinimizeButtonAttribute as String: Window(nil), kAXZoomButtonAttribute as String: Window(nil)
+        ]) { _, replacement in replacement })
+        Reader.main = workspace
+        Reader.focused = workspace
+        for bundle in [feishu, "com.larksuite.larkApp", "com.bytedance.macos.feishu", "com.larksuite.macos.lark"] {
+            let helper = watermark()
+            let answer = snapshot([helper, workspace], bundleIdentifier: bundle, screenFrames: desktop)
+            suite.expect(answer?.ordered.map(\.id) == [2] && answer?.byID[2]?.title == "飞书"
+                            && answer?.byID[2]?.frame == CGRect(x: 0, y: 30, width: 1920, height: 1050)
+                            && answer?.byID[2]?.isFullscreen == false && answer?.focusedWindowID == 2
+                            && answer?.overlayWindowIDs == [1] && answer?.rejectedWindowIDs == [1]
+                            && !keeps(1, in: answer) && keeps(2, in: answer),
+                         "\(bundle) keeps the workspace and filters its named WatermarkWidget (issue #4428)")
+            suite.expect(helper.reads == 1 && helper.singleReads.isEmpty,
+                         "checking the watermark controls needs no second AX round trip")
+        }
+
+        let otherSpace = snapshot([watermark(), workspace], bundleIdentifier: feishu, screenFrames: desktop)
+        suite.expect(keeps(3, in: otherSpace, onHiddenSpace: true) && keeps(3, in: otherSpace, appHidden: true)
+                        && !keeps(1, in: otherSpace, onHiddenSpace: true) && !keeps(1, in: otherSpace, appHidden: true),
+                     "both hidden-window fallbacks still admit omitted windows and veto a confirmed watermark")
+        let partialWatermark = snapshot([watermark(), Window(nil, .unanswered), workspace],
+                                        bundleIdentifier: feishu, screenFrames: desktop)
+        suite.expect(partialWatermark?.everyWindowUnanswered == true && keeps(3, in: partialWatermark)
+                        && !keeps(1, in: partialWatermark) && keeps(2, in: partialWatermark),
+                     "an unrelated timeout without a WindowServer ID cannot restore the confirmed watermark")
+
+        let interactiveWindows = [watermark([kAXTitleAttribute as String: "Meeting"]),
+                                  watermark([kAXMainAttribute as String: true])]
+            + controls.map { watermark([$0: Window(nil)]) }
+        for window in interactiveWindows {
+            let answer = snapshot([window, workspace], bundleIdentifier: feishu, screenFrames: desktop)
+            suite.expect(answer?.byID[1] != nil && answer?.overlayWindowIDs.isEmpty == true,
+                         "ordinary Feishu titles, main windows and any window button preserve a real window")
+        }
+        for bundle in [nil, "com.example.player", "com.electron.lark.helper"] as [String?] {
+            let answer = snapshot([watermark(), workspace], bundleIdentifier: bundle, screenFrames: desktop)
+            suite.expect(answer?.byID[1] != nil && answer?.overlayWindowIDs.isEmpty == true,
+                         "a window named WatermarkWidget from an unknown or unrelated owner remains switchable")
+        }
+        for attribute in [kAXTitleAttribute as String, kAXMainAttribute as String] + controls {
+            let slow = watermark([attribute: errorValue(.cannotComplete)])
+            let answer = snapshot([slow, workspace], bundleIdentifier: feishu, screenFrames: desktop)
+            suite.expect(answer?.unansweredIDs == [1] && keeps(1, in: answer) && answer?.overlayWindowIDs.isEmpty == true
+                            && answer?.rejectedWindowIDs.isEmpty == true,
+                         "a timed-out \(attribute) cannot prove that a Feishu window is a watermark")
+        }
+
+        let named = watermark()
+        Reader.focused = named
+        let focused = snapshot([named, workspace], bundleIdentifier: feishu, screenFrames: desktop)
+        suite.expect(focused?.byID[1] != nil && focused?.focusedWindowID == 1,
+                     "the app's focused window remains switchable even with the watermark signature")
+        Reader.focused = nil
+        Reader.main = named
+        let main = snapshot([named, workspace], bundleIdentifier: feishu, screenFrames: desktop)
+        suite.expect(main?.byID[1] != nil && main?.overlayWindowIDs.isEmpty == true,
+                     "the app's main window remains switchable even with the watermark signature")
+        Reader.main = nil
+        let alone = snapshot([named], bundleIdentifier: feishu, screenFrames: desktop)
+        suite.expect(alone?.ordered.map(\.id) == [1] && alone?.overlayWindowIDs.isEmpty == true,
+                     "a watermark candidate stays selectable when the app offered no other window")
+
+        let player = Window(1, attributes: [
+            kAXSubroleAttribute as String: "AXUnknown", kAXTitleAttribute as String: "",
+            kAXMainAttribute as String: false, kAXPositionAttribute as String: pointValue(.zero),
+            kAXSizeAttribute as String: sizeValue(desktop[0].size)
+        ])
+        let library = Window(2, attributes: [kAXTitleAttribute as String: "Player Library"])
+        Reader.main = library
+        Reader.focused = library
+        let playback = snapshot([player, library], bundleIdentifier: "com.example.player", screenFrames: desktop)
+        suite.expect(playback?.ordered.map(\.id) == [1, 2] && playback?.focusedWindowID == 2
+                        && playback?.byID[1]?.isFullscreen == true && playback?.overlayWindowIDs.isEmpty == true,
+                     "an untitled buttonless player remains switchable while its library has focus")
+        Reader.main = nil
+        Reader.focused = nil
+        Reader.SpaceWindowBridge.excludedIDs = [1]
+        let excludedAlone = snapshot([player], screenFrames: desktop)
+        suite.expect(excludedAlone?.byID[1] == nil && excludedAlone?.rejectedWindowIDs == [1],
+                     "a lone screen-sized surface explicitly excluded from window cycling stays out")
+        Reader.SpaceWindowBridge.excludedIDs = []
 
         let hung = Window(1, .unanswered)
         Reader.focused = hung

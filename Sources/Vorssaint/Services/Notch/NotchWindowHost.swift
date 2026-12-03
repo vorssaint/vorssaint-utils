@@ -133,6 +133,13 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if panel.ignoresMouseEvents != effective { panel.ignoresMouseEvents = effective }
     }
 
+    /// An animation reserves the old wings until it settles. Release that
+    /// actual window frame as soon as a native menu item needs its place.
+    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool) {
+        if isAnimating, !hidesWhenSettled, overlaps(panel.frame) { settle() }
+        setMouseEventsIgnored(overlaps(panel.frame))
+    }
+
     func setOutline(enabled: Bool, color: NSColor) {
         canvas.setOutline(enabled: enabled, color: color)
     }
@@ -982,15 +989,19 @@ private final class NotchFrameProbe {
     func close() { window.orderOut(nil) }
 }
 
-final class NotchPanel: NSPanel, NotchWaveHold {
+final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let overlayCollectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle
     ]
-    // Status items own the screen edge at their level, even when our view's
-    // hit test includes it. Keep the island above them, below native menus.
+    // The resting island belongs behind status items at their level, above
+    // the menu bar background. Open surfaces and notices sit above the items.
+    static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
-    var acceptsKeyFocus = false
+    private(set) var shelfPresentationID = UUID()
+    var acceptsKeyFocus = false {
+        didSet { if !acceptsKeyFocus { shelfPresentationID = UUID() } }
+    }
     var handleScroll: ((NSEvent) -> Bool)?
     var visibilityDidChange: (() -> Void)?
     /// Set while the panel is offscreen only to change displays. The music
@@ -1023,20 +1034,43 @@ final class NotchPanel: NSPanel, NotchWaveHold {
     // sheet's completion, which would leave a dialog opened inside the island
     // waiting forever after a lock, sleep or teardown. End it first.
     override func orderOut(_ sender: Any?) {
+        shelfPresentationID = UUID()
         if let sheet = attachedSheet { endSheet(sheet, returnCode: .cancel) }
         super.orderOut(sender)
         visibilityDidChange?()
     }
 
+    func setPresentationLevel(_ level: NSWindow.Level) {
+        guard self.level != level else { return }
+        self.level = level
+        if level == Self.restingLevel, isVisible { orderBack(nil) }
+    }
+
     override func orderFrontRegardless() {
-        super.orderFrontRegardless()
+        if level == Self.restingLevel {
+            super.order(.below, relativeTo: 0)
+        } else {
+            super.orderFrontRegardless()
+        }
         visibilityDidChange?()
     }
 
     override func sendEvent(_ event: NSEvent) {
+        let restingPress = event.type == .leftMouseDown && level == Self.restingLevel
+        // AppKit can order a clicked panel to the front of its level. If the
+        // island stayed closed, the neighboring status items still own theirs.
+        defer { if restingPress, isVisible, level == Self.restingLevel { orderBack(nil) } }
         if event.type == .scrollWheel,
            handleScroll?(event) == true || HorizontalWheelScrolling.handle(event) { return }
-        super.sendEvent(event)
+        DragSelectionWheel.sendEvent(event, in: self) { super.sendEvent(event) }
+    }
+
+    // The Scratchpad page selects text here too.
+    override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?,
+                            inMode mode: RunLoop.Mode, dequeue deqFlag: Bool) -> NSEvent? {
+        DragSelectionWheel.nextEvent(matching: mask, dequeue: deqFlag, in: self, next: {
+            super.nextEvent(matching: $0, until: expiration, inMode: mode, dequeue: deqFlag)
+        }, scroll: { ($0.window ?? self).sendEvent($0) })
     }
 }
 
