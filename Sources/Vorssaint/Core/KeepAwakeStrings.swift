@@ -47,8 +47,33 @@ struct KeepAwakeDisplaySleepStrings {
     let allowDisplaySleepCaption: String
 }
 
+struct KeepAwakeCommandLineStrings {
+    let allowCommand: String
+    let allowCommandCaption: String
+}
+
 extension FeatureStrings {
     static func keepAwakeAutomation(_ language: AppLanguage) -> KeepAwakeAutomationStrings {
+        switch language {
+        case .enUS: return .enUS
+        case .ptBR: return .ptBR
+        case .tr: return .tr
+        case .ru: return .ru
+        case .es: return .es
+        case .sk: return .sk
+        case .de: return .de
+        case .fr: return .fr
+        case .it: return .it
+        case .ja: return .ja
+        case .ko: return .ko
+        case .zhHans: return .zhHans
+        case .zhTW: return .zhTW
+        case .zhHK: return .zhHK
+        case .uk: return .uk
+        }
+    }
+
+    static func keepAwakeCommandLine(_ language: AppLanguage) -> KeepAwakeCommandLineStrings {
         switch language {
         case .enUS: return .enUS
         case .ptBR: return .ptBR
@@ -523,5 +548,82 @@ extension KeepAwakeAutomationStrings {
         matchAny: "Будь-яка",
         matchAll: "Усі",
         automationCaptionAll: "Запускається лише коли всі обрані умови активні."
+    )
+}
+
+extension KeepAwakeCommandLineStrings {
+    static let enUS = KeepAwakeCommandLineStrings(
+        allowCommand: "Allow the vors command",
+        allowCommandCaption: "Lets the vors command in Terminal control Keep Awake. Other apps on this Mac can use it too."
+    )
+
+    static let ptBR = KeepAwakeCommandLineStrings(
+        allowCommand: "Permitir o comando vors",
+        allowCommandCaption: "Permite que o comando vors no Terminal controle o Manter acordado. Outros apps deste Mac também podem usá-lo."
+    )
+
+    static let tr = KeepAwakeCommandLineStrings(
+        allowCommand: "vors komutuna izin ver",
+        allowCommandCaption: "Terminal’deki vors komutunun Uyanık tut özelliğini kontrol etmesini sağlar. Bu Mac’teki diğer uygulamalar da kullanabilir."
+    )
+
+    static let ru = KeepAwakeCommandLineStrings(
+        allowCommand: "Разрешить команду vors",
+        allowCommandCaption: "Команда vors в Терминале сможет управлять режимом без сна. Другие приложения на этом Mac тоже смогут её использовать."
+    )
+
+    static let es = KeepAwakeCommandLineStrings(
+        allowCommand: "Permitir el comando vors",
+        allowCommandCaption: "Permite que el comando vors del Terminal controle Mantener activo. Otras apps de este Mac también pueden usarlo."
+    )
+
+    static let sk = KeepAwakeCommandLineStrings(
+        allowCommand: "Povoliť príkaz vors",
+        allowCommandCaption: "Príkaz vors v Termináli môže ovládať funkciu Nespať. Môžu ho použiť aj iné aplikácie v tomto Macu."
+    )
+
+    static let de = KeepAwakeCommandLineStrings(
+        allowCommand: "vors-Befehl erlauben",
+        allowCommandCaption: "Der Befehl vors im Terminal kann „Wach halten“ steuern. Andere Apps auf diesem Mac können ihn ebenfalls nutzen."
+    )
+
+    static let fr = KeepAwakeCommandLineStrings(
+        allowCommand: "Autoriser la commande vors",
+        allowCommandCaption: "La commande vors du Terminal peut contrôler Garder éveillé. Les autres apps de ce Mac peuvent aussi l’utiliser."
+    )
+
+    static let it = KeepAwakeCommandLineStrings(
+        allowCommand: "Consenti il comando vors",
+        allowCommandCaption: "Il comando vors nel Terminale può controllare Mantieni attivo. Anche le altre app di questo Mac possono usarlo."
+    )
+
+    static let ja = KeepAwakeCommandLineStrings(
+        allowCommand: "vorsコマンドを許可",
+        allowCommandCaption: "ターミナルのvorsコマンドでスリープ防止を操作できます。このMacのほかのアプリも使用できます。"
+    )
+
+    static let ko = KeepAwakeCommandLineStrings(
+        allowCommand: "vors 명령 허용",
+        allowCommandCaption: "터미널의 vors 명령으로 깨우기 유지를 제어할 수 있습니다. 이 Mac의 다른 앱도 사용할 수 있습니다."
+    )
+
+    static let zhHans = KeepAwakeCommandLineStrings(
+        allowCommand: "允许 vors 命令",
+        allowCommandCaption: "允许终端中的 vors 命令控制保持唤醒。此 Mac 上的其他应用也可以使用它。"
+    )
+
+    static let zhTW = KeepAwakeCommandLineStrings(
+        allowCommand: "允許 vors 指令",
+        allowCommandCaption: "允許終端機中的 vors 指令控制保持喚醒。這部 Mac 上的其他 App 也可以使用。"
+    )
+
+    static let zhHK = KeepAwakeCommandLineStrings(
+        allowCommand: "允許 vors 指令",
+        allowCommandCaption: "允許終端機中的 vors 指令控制保持喚醒。此 Mac 上的其他 App 亦可以使用。"
+    )
+
+    static let uk = KeepAwakeCommandLineStrings(
+        allowCommand: "Дозволити команду vors",
+        allowCommandCaption: "Команда vors у Терміналі зможе керувати режимом без сну. Інші програми на цьому Mac теж зможуть її використовувати."
     )
 }
