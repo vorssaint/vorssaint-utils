@@ -40,6 +40,7 @@ enum NotchAgentTests {
         AgentClaudeServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
+        antigravity(suite)
         preferences(suite)
         limitUse(suite)
         agentDefaults(suite)
@@ -2947,6 +2948,59 @@ enum NotchAgentTests {
         return (try? JSONSerialization.data(withJSONObject: ["version": version, "samples": entries])) ?? Data()
     }
 
+    private static func antigravity(_ suite: TestSuite) {
+        let now = ISO8601DateFormatter().date(from: "2026-11-24T12:00:00Z")!
+        let summary = Data(#"""
+            {"response":{"groups":[
+              {"displayName":"Gemini Models","buckets":[
+                {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.75,"resetTime":"2026-12-01T11:00:00Z"},
+                {"bucketId":"gemini-5h","window":"5h","resetTime":"2026-11-24T16:00:00Z"}]},
+              {"displayName":"Claude and GPT models","buckets":[
+                {"bucketId":"3p-5h","window":"5h","remainingFraction":0.5,"resetTime":"2026-11-24T17:00:00Z"}]}]}}
+            """#.utf8)
+        let limits = AgentAntigravityQuota.limits(summary, observed: now)
+        let weekly = limits?.windows.first { $0.kind == .weekly }, session = limits?.windows.first { $0.kind == .session }
+        suite.expect(limits?.provider == .antigravity && limits?.windows.count == 2
+                        && weekly?.usedPercent == 25 && weekly?.minutes == 10_080
+                        && session?.usedPercent == 100 && session?.minutes == 300 && session?.scope == nil,
+                     "Antigravity shows Gemini's five-hour and weekly buckets, a missing fraction is exhausted, and Claude is left out")
+        suite.expect(AgentAntigravityQuota.limits(Data(#"{"response":{"groups":[{"buckets":[{"bucketId":"3p-weekly","window":"weekly"}]}]}}"#.utf8),
+                                                  observed: now) == nil
+                        && AgentAntigravityQuota.limits(Data("{}".utf8), observed: now) == nil,
+                     "no Gemini quota is no reading")
+        let pools = AgentAntigravityQuota.limits(Data(#"""
+            {"response":{"groups":[
+              {"buckets":[{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.9}]},
+              {"buckets":[{"bucketId":"gemini-pro-5h","window":"5h","remainingFraction":0.4}]}]}}
+            """#.utf8), observed: now)
+        suite.expect(pools?.windows.map(\.id) == ["antigravity.gemini-pro-5h", "antigravity.gemini-5h"],
+                     "two Gemini pools of one length keep their own ids, the most used first")
+        var redirected: URLRequest? = URLRequest(url: URL(string: "http://example.com")!)
+        AgentAntigravityQuota.RedirectRefusal().urlSession(
+            AgentAntigravityQuota.session, task: AgentAntigravityQuota.session.dataTask(with: URL(string: "http://127.0.0.1:1")!),
+            willPerformHTTPRedirection: HTTPURLResponse(), newRequest: redirected!) { redirected = $0 }
+        suite.expect(redirected == nil && AgentAntigravityQuota.session.delegate is AgentAntigravityQuota.RedirectRefusal,
+                     "the token never follows a redirect off the loopback server")
+
+        let domain = "com.vorssaint.tests.antigravity.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(!NotchAgentSupport.providers(in: defaults).contains(.antigravity)
+                        && Defaults.registeredDefaults[DefaultsKey.notchAgentsAntigravity] as? Bool == false,
+                     "Antigravity waits to be chosen, since reading it signs in to another app")
+        let quota = NotchAgentTile(card: .limits, provider: .antigravity)
+        suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.antigravity]) == [quota],
+                     "Antigravity alone shows only its quota")
+        let cursorAndQuota = NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor, .antigravity])
+        suite.expect(cursorAndQuota.map(\.card) == [.limits, .live]
+                        && cursorAndQuota.first { $0.card == .live }?.idleProviderCount == 1,
+                     "a Gemini quota beside Cursor's unmeasured activity adds no idle agent and keeps Cursor's activity view")
+        var seen = AgentUsageSnapshot()
+        seen.seen = [.cursor, .antigravity]
+        suite.expect(seen.hasPartialCost(AgentTotals(), byProvider: [:]),
+                     "a Gemini quota does not turn Cursor's unmeasured activity into zero spending")
+    }
+
     private static func claudeApp(_ suite: TestSuite) {
         let at = { (time: String) in AgentTimestamp.parse(time)! }
         let file = history([("2026-09-23T14:20:00Z", "o", ["fh": 6, "sd": 42, "cw": 3]),
@@ -3347,7 +3401,7 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
                         .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
-        let allProviders = AgentProvider.allCases
+        let allProviders = AgentProvider.allCases.filter(\.reportsUsage)
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,
                                       model: "", project: "demo", tokens: AgentTokens(), cost: 0)
         for count in 4...5 {
