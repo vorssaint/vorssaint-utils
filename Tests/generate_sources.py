@@ -1092,6 +1092,14 @@ def main():
         ("fm.homeDirectoryForCurrentUser", "fixtureHome"),
         ("NSHomeDirectory()", "fixtureHome.path"),
         ("UninstallerSupport.searchFolders(", "fixtureFolders("),
+        # The disposable home sits under the Darwin temp directory, whose real
+        # root would otherwise be an allowed ancestor of every fixture item.
+        ("if let cache = darwinUserDirectory(_CS_DARWIN_USER_CACHE_DIR)",
+         "if let cache = Optional<URL>.none"),
+        ("if let temp = darwinUserDirectory(_CS_DARWIN_USER_TEMP_DIR)",
+         "if let temp = Optional<URL>.none"),
+        ("darwinUserDirectory(_CS_DARWIN_USER_CACHE_DIR)", "nil"),
+        ("darwinUserDirectory(_CS_DARWIN_USER_TEMP_DIR)", "nil"),
         ("roots: spotlightRoots(home: home)", "roots: []"),
         ("!codeSignatureIsValid(at: appURL)", "fixtureGroups[appURL] == nil"),
         ("= codeSigningIdentity(at:", "= fixtureSigningIdentity(at:"),

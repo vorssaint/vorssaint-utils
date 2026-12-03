@@ -22,17 +22,23 @@ enum UninstallerTrashTests {
         ([], fixtureGroups[url] ?? [])
     }
 
-    static func fixtureFolders(home: URL, darwinCache: URL?, darwinTemp: URL?) -> [UninstallerSupport.SearchFolder] {
-        UninstallerSupport.searchFolders(home: home, darwinCache: nil, darwinTemp: nil)
+    static func fixtureFolders(home: URL, darwinCache: URL?, darwinTemp: URL?,
+                               identity: UninstallerSupport.Identity) -> [UninstallerSupport.SearchFolder] {
+        UninstallerSupport.searchFolders(home: home, darwinCache: nil, darwinTemp: nil,
+                                         identity: identity)
             .filter { $0.url.path.hasPrefix(fixtureHome.path + "/") }
     }
 
     static func moveToFixtureTrash(_ item: URL) throws {
         let path = item.resolvingSymlinksInPath().path
-        guard path.hasPrefix(fixtureHome.path + "/Library/") || path.hasPrefix(fixtureHome.path + "/Applications/") else {
+        let directChild = path.hasPrefix(fixtureHome.path + "/")
+            && !path.dropFirst(fixtureHome.path.count + 1).contains("/")
+        guard path.hasPrefix(fixtureHome.path + "/Library/") || path.hasPrefix(fixtureHome.path + "/Applications/")
+            || directChild else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let trash = UninstallerSupport.trashURL(home: fixtureHome)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         try FileManager.default.moveItem(at: item, to: trash.appendingPathComponent(item.lastPathComponent))
         if item.pathExtension == "app" { try afterMovingApp?() }
     }
@@ -135,6 +141,89 @@ enum UninstallerTrashTests {
         suite.expect(false, "the size fixture must exercise a populated directory following a symbolic link")
     }
 
+    /// A hidden folder directly under home is its own removal item, carries
+    /// the ownership it matched, and only app-related folders become roots.
+    private static func checkHiddenHomeFolders(_ suite: TestSuite, home: URL) throws {
+        let fm = FileManager.default
+        let model = AppUninstaller.shared
+        let apps = home.appendingPathComponent("Applications", isDirectory: true)
+        try fm.createDirectory(at: apps, withIntermediateDirectories: true)
+        let id = "org.fixture.hiddenapp"
+        let app = apps.appendingPathComponent("Hidden 2.app", isDirectory: true)
+        try writeBundle(at: app, id: id)
+        let exact = home.appendingPathComponent("." + id, isDirectory: true)
+        let nameOnly = home.appendingPathComponent(".hidden2", isDirectory: true)
+        let otherVersion = home.appendingPathComponent(".hidden", isDirectory: true)
+        let unrelated = home.appendingPathComponent(".dotfiles-backup", isDirectory: true)
+        for folder in [exact, nameOnly, otherVersion, unrelated] {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try Data("state".utf8).write(to: exact.appendingPathComponent("state.db"))
+        try Data("saved".utf8).write(to: unrelated.appendingPathComponent("\(id).plist"))
+        // The state root is reached through a linked `.local`; it must not
+        // become a scan root or a removable item.
+        let linked = home.appendingPathComponent("linked-state", isDirectory: true)
+        try fm.createDirectory(at: linked.appendingPathComponent("state"), withIntermediateDirectories: true)
+        try Data("prefs".utf8).write(to: linked.appendingPathComponent("state/\(id).plist"))
+        try fm.createSymbolicLink(at: home.appendingPathComponent(".local"), withDestinationURL: linked)
+        defer {
+            try? fm.removeItem(at: home.appendingPathComponent(".local"))
+            for folder in [nameOnly, otherVersion, unrelated, linked] { try? fm.removeItem(at: folder) }
+            try? fm.removeItem(at: app)
+        }
+
+        func openReview() {
+            model.reset()
+            _ = model.select(appURL: app)
+            DispatchQueue.drain()
+            HomebrewManager.shared.callback?(.success(nil))
+        }
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+
+        openReview()
+        let paths = model.items.map { $0.url.standardizedFileURL.path }
+        let exactRow = model.items.first { $0.url.standardizedFileURL.path == exact.path }
+        suite.expect(model.phase == .results && exactRow != nil,
+                     "the hidden folder itself reaches the removal list")
+        suite.expect(exactRow?.ownerBundleID == id && exactRow?.confidence == .exact
+                     && exactRow?.include == true,
+                     "a bundle-identifier folder keeps its matched owner and is preselected")
+        let nameRow = model.items.first { $0.url.standardizedFileURL.path == nameOnly.path }
+        suite.expect(nameRow?.confidence == .related && nameRow?.include == false,
+                     "a display-name-only folder stays unchecked")
+        suite.expect(!paths.contains(otherVersion.path) && !paths.contains(unrelated.path)
+                     && !paths.contains { $0.hasPrefix(home.appendingPathComponent(".local").path + "/") },
+                     "another version, an unrelated dot folder and a linked state root stay out, found \(paths)")
+
+        guard let exactRow, let appRow = model.items.first(where: { $0.category == .app }) else {
+            suite.expect(false, "the fixture offers the app and its exact hidden folder")
+            return
+        }
+        // A second copy keeps the bundle identifier in use: the folder's
+        // evidence is rechecked before trashing and the removal fails.
+        let copy = apps.appendingPathComponent("Hidden 2 Copy.app", isDirectory: true)
+        try writeBundle(at: copy, id: id)
+        model.setInclude(false, for: appRow.id)
+        model.removeSelected()
+        DispatchQueue.drain()
+        suite.expect(exists(exact) && model.phase == .done(freed: 0, failed: [exactRow]),
+                     "matched ownership is rechecked before the folder is trashed")
+        try fm.removeItem(at: copy)
+        openReview()
+        guard model.items.contains(where: { $0.url.standardizedFileURL.path == exact.path }),
+              let retryApp = model.items.first(where: { $0.category == .app }) else {
+            suite.expect(false, "the exact hidden folder is offered again")
+            return
+        }
+        model.setInclude(false, for: retryApp.id)
+        model.removeSelected()
+        DispatchQueue.drain()
+        suite.expect(!exists(exact)
+                     && exists(UninstallerSupport.trashURL(home: home)
+                         .appendingPathComponent(exact.lastPathComponent)),
+                     "an exclusively owned hidden folder is removed as itself")
+    }
+
     static func run(_ suite: TestSuite) {
         let fm = FileManager.default
         let home = fm.temporaryDirectory.resolvingSymlinksInPath()
@@ -161,6 +250,7 @@ enum UninstallerTrashTests {
         }
         do {
             try checkSizeBesideSymbolicLink(suite, home: home)
+            try checkHiddenHomeFolders(suite, home: home)
             let id = "org.fixture.editor"
             let helperID = "org.fixture.editor.extension"
             let groupID = "group.org.fixture.editor"
