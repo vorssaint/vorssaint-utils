@@ -97,9 +97,13 @@ final class MiddleClickService: ObservableObject {
 
     // Trackpad edge sliders, all under `stateLock`.
     private var edgeSlidersOn = false
-    private var edgeEngine = TrackpadEdgeSliderEngine()
-    /// Where the pointer sat when the finger touched down in the edge, put back
-    /// on every frame of the touch so a slide never drags it along.
+    /// One engine per trackpad, so two pads never feed the same slide.
+    private var edgeRouter = TrackpadEdgeSliderRouter()
+    /// Steps and ticks queued for the main thread are dropped once the
+    /// feature is turned off, reconfigured or stopped.
+    private var edgeGate = TrackpadEdgeSliderDeliveryGate()
+    /// Where the pointer sat when the slide committed, put back on every
+    /// frame of the slide so it never drags the pointer along.
     private var edgePointerAnchor: CGPoint?
 
     private init() {
@@ -129,7 +133,7 @@ final class MiddleClickService: ObservableObject {
         tapFingers = tap
         radialMenuTapFingers = radialMenuTap
         edgeSlidersOn = edgeSliders
-        edgeEngine.config = TrackpadEdgeSliderConfig(defaults: defaults)
+        edgeRouter.config = TrackpadEdgeSliderConfig(defaults: defaults)
         resetEdgeSlidersLocked()
         resetTapCandidateLocked()
         stateLock.unlock()
@@ -374,7 +378,8 @@ final class MiddleClickService: ObservableObject {
 
     // MARK: - Contact frames (multitouch callback thread)
 
-    fileprivate func contactFrame(fingerCount count: Int,
+    fileprivate func contactFrame(device: UInt,
+                                  fingerCount count: Int,
                                   touches: UnsafeMutableRawPointer?) {
         let now = ProcessInfo.processInfo.systemUptime
         var firedFingers: Int?
@@ -391,12 +396,14 @@ final class MiddleClickService: ObservableObject {
         let radialMenuFingers = radialMenuTapFingers
         var edgeOutput = TrackpadEdgeSliderOutput.idle
         var pointerAnchor: CGPoint?
+        let edgeTicket = edgeGate.ticket
         if edgeSlidersOn {
             // One finger is all a slide needs, so that is the only position read.
             let position = count == 1
                 ? Multitouch.touchGeometry(touches: touches, count: 1)?.center
                 : nil
-            edgeOutput = edgeEngine.update(fingerCount: count,
+            edgeOutput = edgeRouter.update(device: device,
+                                           fingerCount: count,
                                            position: position,
                                            typedRecently: Self.typedRecently())
             if edgeOutput.holdsPointer {
@@ -418,10 +425,11 @@ final class MiddleClickService: ObservableObject {
             CGWarpMouseCursorPosition(pointerAnchor)
         }
         if let target = edgeOutput.target, edgeOutput.steps != 0 {
-            postEdgeSliderSteps(target: target, steps: edgeOutput.steps)
+            postEdgeSliderSteps(target: target, steps: edgeOutput.steps, ticket: edgeTicket)
         }
         if edgeOutput.haptic {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.edgeSliderDeliveryAdmits(edgeTicket) else { return }
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
             }
         }
@@ -435,8 +443,15 @@ final class MiddleClickService: ObservableObject {
     }
 
     private func resetEdgeSlidersLocked() {
-        edgeEngine.reset()
+        edgeRouter.reset()
+        edgeGate.invalidate()
         edgePointerAnchor = nil
+    }
+
+    /// Whether work queued under `ticket` may still change a level: the
+    /// feature is on and nothing reset it since.
+    private func edgeSliderDeliveryAdmits(_ ticket: UInt64) -> Bool {
+        stateLock.withLock { edgeGate.admits(ticket, enabled: edgeSlidersOn) }
     }
 
     /// Sends the same system-defined key events the keyboard's volume and
@@ -444,9 +459,10 @@ final class MiddleClickService: ObservableObject {
     /// and treats each external display the way it already does. Option and Shift
     /// make each press a quarter step; the marker keeps the precise volume
     /// feature from handling its own neighbour's events twice.
-    private func postEdgeSliderSteps(target: TrackpadEdgeSliderTarget, steps: Int) {
+    private func postEdgeSliderSteps(target: TrackpadEdgeSliderTarget, steps: Int, ticket: UInt64) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.tapStateLock.withLock({ self.tap }) != nil else { return }
+            guard let self, self.edgeSliderDeliveryAdmits(ticket),
+                  self.tapStateLock.withLock({ self.tap }) != nil else { return }
             let code = TrackpadEdgeSliderSupport.keyCode(for: target, raising: steps > 0)
             for _ in 0..<abs(steps) {
                 for event in PreciseVolumeKeyEvents.fineStep(code) {
@@ -596,7 +612,7 @@ final class MiddleClickService: ObservableObject {
             stateLock.lock()
             if tapStartUptime != nil { tapSawButton = true }
             // A press on the edge is a click, not the start of a slide.
-            edgeEngine.cancel()
+            edgeRouter.cancel()
             stateLock.unlock()
             tapStateLock.lock()
             guard middleClickOn else {
@@ -737,7 +753,8 @@ private func middleClickContactCallback(_ device: UnsafeMutableRawPointer?,
                                         _ count: Int32,
                                         _ timestamp: Double,
                                         _ frame: Int32) -> Int32 {
-    MiddleClickService.shared.contactFrame(fingerCount: Int(count), touches: touches)
+    MiddleClickService.shared.contactFrame(device: UInt(bitPattern: device),
+                                           fingerCount: Int(count), touches: touches)
     return 0
 }
 
