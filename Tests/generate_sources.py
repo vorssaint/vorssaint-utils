@@ -2546,9 +2546,22 @@ def main():
           + "extension ScreenTextCompletionTests {\nfinal class ScreenTextService: State {\n"
           + "".join(declaration(screen_text, prefix).replace("private func", "func", 1)
                     for prefix in ["    func copyText(", "    func receiveUnifiedCapture(",
-                                   "    private func recognize(", "    func syncWithPreferences()",
+                                   "    func receiveDedicatedTextCapture(",
+                                   "    func receiveQRCapture(",
+                                   "    private func recognize(", "    private func recognizeQR(",
+                                   "    func syncWithPreferences()",
                                    "    func suspend()", "    private func cancelSession()",
                                    "    enum Outcome:"])
+          + declaration(screen_text, "    static func copyAndConfirm(")
+              .replace("    static func", "    @discardableResult\n    static func", 1)
+          + "}\nfinal class QRResultController: ResultPanelState {\nstatic let shared = QRResultController()\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/QRResultController.swift", "    private func copy(")
+              .replace("private func", "func", 1)
+          + "}\nfinal class Editor: EditorState {\n"
+          + declaration(editor, "    func copySelectedText()")
+          + "}\nfinal class ClipboardPreview: ClipboardPreviewState {\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/ClipboardEntryPreviewSidebar.swift", "    private func finishCopyText(")
+              .replace("private func", "func", 1)
           + "}\n}\n")
     write("ScreenshotShareCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\nfinal class Controller: State {\n"
