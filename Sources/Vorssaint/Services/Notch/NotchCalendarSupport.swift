@@ -360,23 +360,6 @@ enum NotchCalendarSupport {
     static let stripClockSpacing: CGFloat = 4
     static let stripJoinSpacing: CGFloat = 6
 
-    /// Provider hosts that may hold a call. The path still has to look like a
-    /// join: a Zoom pricing page shares the host and must not become Join.
-    private static let meetingHostSuffixes = [
-        "zoom.us", "zoom.com", "zoomgov.com",
-        "teams.microsoft.com", "teams.live.com", "teams.office.com",
-        "meet.google.com",
-    ]
-    private static let meetingSchemes: Set<String> = [
-        "zoommtg", "zoomus", "msteams", "ms-teams", "googlemeet",
-    ]
-    /// Outlook often wraps Teams in aka.ms short links with these paths.
-    private static let meetingPathHosts: [(host: String, pathPrefix: String)] = [
-        ("aka.ms", "/jointeamsmeeting"),
-        ("aka.ms", "/teams"),
-    ]
-    /// Zoom call paths. Marketing pages like /pricing share the host.
-    private static let zoomCallPathPrefixes = ["/j/", "/w/", "/s/", "/my/", "/wc/"]
     private static let linkDetector = try? NSDataDetector(
         types: NSTextCheckingResult.CheckingType.link.rawValue)
     private static let hrefDetector = try? NSRegularExpression(
@@ -395,68 +378,49 @@ enum NotchCalendarSupport {
 
     static func isMeetingURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return false }
-        // Native Zoom / Teams / Meet app URLs stay joinable without http(s).
-        if meetingSchemes.contains(scheme) { return true }
-        // Provider host and aka.ms checks only apply to web links; ftp/file/
-        // custom schemes with a Zoom host must not become Join.
-        guard scheme == "http" || scheme == "https" else { return false }
-        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        let web = scheme == "http" || scheme == "https"
+        let host = url.host?.lowercased()
+        func hasDomain(_ domain: String) -> Bool {
+            host == domain || host?.hasSuffix("." + domain) == true
+        }
         let path = url.path.lowercased()
-        if meetingPathHosts.contains(where: { host == $0.host && path.hasPrefix($0.pathPrefix) }) {
-            return true
+        if hasDomain("zoom.us") || hasDomain("zoom.com") || hasDomain("zoomgov.com") {
+            if scheme == "zoommtg" || scheme == "zoomus" {
+                guard path == "/join",
+                      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                else { return false }
+                return items.contains { item in
+                    item.name.lowercased() == "confno"
+                        && item.value?.range(of: #"^[0-9]+$"#, options: .regularExpression) != nil
+                }
+            }
+            guard web else { return false }
+            return path.range(of: #"^/(?:[jws]/[0-9]+|my/[a-z0-9._-]+|wc/(?:join/[0-9]+|[0-9]+/(?:join|start)))/?$"#,
+                              options: .regularExpression) != nil
         }
-        guard meetingHostSuffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) else {
-            return false
+        let nativeTeams = scheme == "msteams" || scheme == "ms-teams"
+        if hasDomain("teams.microsoft.com") || hasDomain("teams.live.com") || hasDomain("teams.office.com")
+            || (nativeTeams && host == nil) {
+            guard web || nativeTeams else { return false }
+            return path.range(of: #"^/(?:meet/[0-9]+|(?:l/)?meetup-join/[^/\s]+(?:/[0-9]+)?)/?$"#,
+                              options: .regularExpression) != nil
         }
-        return isMeetingCallPath(host: host, path: path)
-    }
-
-    /// Marketing and account pages share the provider host; only these paths
-    /// open a call, so a Zoom pricing or Meet landing URL never wins over a
-    /// join link in notes.
-    private static func isMeetingCallPath(host: String, path: String) -> Bool {
-        if host == "zoom.us" || host.hasSuffix(".zoom.us")
-            || host == "zoom.com" || host.hasSuffix(".zoom.com")
-            || host == "zoomgov.com" || host.hasSuffix(".zoomgov.com") {
-            return zoomCallPathPrefixes.contains { path.hasPrefix($0) }
-        }
-        if host == "teams.microsoft.com" || host.hasSuffix(".teams.microsoft.com")
-            || host == "teams.live.com" || host.hasSuffix(".teams.live.com")
-            || host == "teams.office.com" || host.hasSuffix(".teams.office.com") {
-            return path.hasPrefix("/l/meetup-join") || path.hasPrefix("/meet/")
-                || path.contains("/meetup-join/")
-        }
-        if host == "meet.google.com" || host.hasSuffix(".meet.google.com") {
-            return isGoogleMeetCallPath(path)
+        if hasDomain("meet.google.com"), web || scheme == "googlemeet" {
+            return path.range(of: #"^/(?:[a-z]{3}-[a-z]{4}-[a-z]{3}|lookup/[^/\s]+)/?$"#,
+                              options: .regularExpression) != nil
         }
         return false
-    }
-
-    /// Meet call codes look like `abc-defg-hij`; nicknames use `/lookup/…`.
-    /// `/landing`, `/new`, and other marketing paths stay out.
-    private static func isGoogleMeetCallPath(_ path: String) -> Bool {
-        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !trimmed.isEmpty else { return false }
-        if trimmed.hasPrefix("lookup/") {
-            return trimmed.count > "lookup/".count
-        }
-        // Standard Meet codes: three hyphen-separated alphanumeric groups.
-        let parts = trimmed.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: true)
-        guard let code = parts.first, parts.count == 1 else { return false }
-        let groups = code.split(separator: "-", omittingEmptySubsequences: false)
-        guard groups.count == 3,
-              groups.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isLetter || $0.isNumber }) })
-        else { return false }
-        return true
     }
 
     static func firstMeetingURL(in text: String) -> URL? {
         let trimmed = decodeHTMLEntities(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !trimmed.isEmpty else { return nil }
-        if let direct = URL(string: trimmed), isMeetingURL(direct) { return direct }
-        if !trimmed.contains("://"),
-           let https = URL(string: "https://" + trimmed), isMeetingURL(https) {
-            return https
+        // Foundation can encode the remainder of an invitation into a URL.
+        // Let the detector find the link's end when the field contains prose.
+        if !trimmed.contains(where: \.isWhitespace) {
+            if let direct = URL(string: trimmed), isMeetingURL(direct) { return direct }
+            if !trimmed.contains("://"),
+               let https = URL(string: "https://" + trimmed), isMeetingURL(https) { return https }
         }
         for candidate in urls(in: trimmed) where isMeetingURL(candidate) { return candidate }
         return nil

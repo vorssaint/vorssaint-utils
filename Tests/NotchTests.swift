@@ -3801,28 +3801,47 @@ enum NotchTests {
         let meet = URL(string: "https://meet.google.com/abc-defg-hij")!
         let maps = URL(string: "https://maps.google.com/?q=office")!
         let officeTeams = URL(string: "https://teams.office.com/l/meetup-join/19%3ameeting")!
-        let akaTeams = URL(string: "https://aka.ms/JoinTeamsMeeting")!
+        let teamsHelp = URL(string: "https://aka.ms/JoinTeamsMeeting")!
         let zoomPricing = URL(string: "https://zoom.us/pricing")!
         let meetLanding = URL(string: "https://meet.google.com/landing")!
-        suite.expect(NotchCalendarSupport.isMeetingURL(zoom)
-                     && NotchCalendarSupport.isMeetingURL(teams)
-                     && NotchCalendarSupport.isMeetingURL(meet)
-                     && NotchCalendarSupport.isMeetingURL(officeTeams)
-                     && NotchCalendarSupport.isMeetingURL(akaTeams)
-                     && NotchCalendarSupport.isMeetingURL(URL(string: "https://zoom.us/wc/join/123456789")!)
-                     && NotchCalendarSupport.isMeetingURL(URL(string: "https://meet.google.com/lookup/standup")!)
-                     && !NotchCalendarSupport.isMeetingURL(maps)
-                     && !NotchCalendarSupport.isMeetingURL(zoomPricing)
-                     && !NotchCalendarSupport.isMeetingURL(meetLanding)
-                     && !NotchCalendarSupport.isMeetingURL(URL(string: "https://teams.microsoft.com/")!)
-                     && !NotchCalendarSupport.isMeetingURL(URL(string: "https://meet.google.com/")!)
-                     && !NotchCalendarSupport.isMeetingURL(URL(string: "https://meet.google.com/new")!)
-                     && !NotchCalendarSupport.isMeetingURL(URL(string: "https://aka.ms/something-else")!)
-                     && !NotchCalendarSupport.isMeetingURL(URL(string: "ftp://zoom.us/j/123456789")!)
-                     && !NotchCalendarSupport.isMeetingURL(URL(string: "file://meet.google.com/abc-defg-hij")!)
-                     && NotchCalendarSupport.isMeetingURL(URL(string: "zoommtg://zoom.us/join?confno=1")!)
-                     && NotchCalendarSupport.isMeetingURL(URL(string: "msteams://teams.microsoft.com/l/meetup-join/x")!),
-                     "Join recognizes Teams, Zoom and Google Meet call paths, not marketing pages or non-web schemes")
+        for url in [zoom, teams, meet, officeTeams] {
+            suite.expect(NotchCalendarSupport.isMeetingURL(url), "recognizes the meeting link \(url)")
+        }
+        for link in [
+            "https://zoom.us/wc/join/123456789", "https://zoom.us/wc/123456789/join",
+            "https://zoom.com/wc/123456789/start", "https://company.zoom.us/my/team.room",
+            "https://zoomgov.com/w/123456789",
+            "zoommtg://zoom.us/join?confno=123456789", "zoomus://zoom.us/join?action=join&confno=123456789",
+            "https://teams.live.com/meet/123456789?p=abcd", "https://teams.microsoft.com/meet/123456789",
+            "https://teams.microsoft.com/meetup-join/19%3ameeting/0",
+            "msteams://teams.microsoft.com/l/meetup-join/19%3ameeting/0",
+            "ms-teams://teams.microsoft.com/meet/123456789", "msteams:/l/meetup-join/19%3ameeting/0",
+            "https://meet.google.com/lookup/standup", "googlemeet://meet.google.com/abc-defg-hij",
+        ] {
+            suite.expect(NotchCalendarSupport.isMeetingURL(URL(string: link)!), "recognizes the meeting link \(link)")
+        }
+        for link in [
+            maps.absoluteString, zoomPricing.absoluteString, meetLanding.absoluteString, teamsHelp.absoluteString,
+            "https://aka.ms/teams", "https://aka.ms/something-else",
+            "https://teams.microsoft.com/", "https://teams.microsoft.com/l/meetup-join/",
+            "https://teams.microsoft.com/l/chat/0/0",
+            "msteams://teams.microsoft.com/l/chat/0/0?users=a@example.com",
+            "msteams://example.com/l/meetup-join/19%3ameeting/0",
+            "https://meet.google.com/", "https://meet.google.com/new", "https://meet.google.com/not-a-meeting",
+            "https://meet.google.com/abc-defg-123", "googlemeet://meet.google.com/landing",
+            "zoommtg://zoom.us/join", "zoomus://zoom.us/settings", "https://zoom.us/j/help",
+            "ftp://zoom.us/j/123456789", "file://meet.google.com/abc-defg-hij",
+        ] {
+            let url = URL(string: link)!
+            suite.expect(!NotchCalendarSupport.isMeetingURL(url)
+                         && NotchCalendarSupport.meetingURL(url: url, location: "", notes: meet.absoluteString) == meet,
+                         "a non-meeting link yields to the call in the notes: \(link)")
+        }
+        suite.expect(NotchCalendarSupport.firstMeetingURL(in: "\(zoom.absoluteString)\nMeeting ID: 123456789") == zoom
+                     && NotchCalendarSupport.firstMeetingURL(in: "\(meet.absoluteString)?authuser=1 see you there")
+                        == URL(string: meet.absoluteString + "?authuser=1")
+                     && NotchCalendarSupport.firstMeetingURL(in: "meet.google.com/abc-defg-hij") == meet,
+                     "notes starting with a meeting link keep its query and leave out trailing prose")
         suite.expect(NotchCalendarSupport.meetingURL(url: maps, location: "Zoom", notes: "Join \(zoom.absoluteString)") == zoom
                      && NotchCalendarSupport.meetingURL(url: nil, location: teams.absoluteString, notes: nil) == teams
                      && NotchCalendarSupport.meetingURL(url: meet, location: "", notes: nil) == meet

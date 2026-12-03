@@ -703,13 +703,9 @@ final class NotchService: ObservableObject {
         case .agents: return geometry.compactAgentGeometry(wing: agentStripWing(in: geometry))
         case .watch: return geometry.compactWatchGeometry(wing: watchStripWing(in: geometry))
         case .calendar:
-            // A Join pill needs a wider wing than the usual 120pt ceiling; the
-            // measured wing already includes it, so exceeding the default max
-            // opens that ceiling. Long titles may also pass that mark, which
-            // only leaves a little more room.
-            let wing = calendarStripWing(for: companion, in: geometry)
-            return geometry.compactCalendarGeometry(wing: wing, paired: companion != nil,
-                                                    showsJoin: wing > NotchGeometry.calendarWingRange.upperBound)
+            let showsJoin = calendarStripShowsJoin
+            let wing = calendarStripWing(for: companion, in: geometry, showsJoin: showsJoin)
+            return geometry.compactCalendarGeometry(wing: wing, paired: companion != nil, showsJoin: showsJoin)
         // Its reading is a countdown like the timer's, so it takes the timer's wings.
         case .keepAwake: return geometry.compactTimerGeometry(showsDownloads: false, wing: keepAwakeStripWing(in: geometry))
         default: return geometry
@@ -735,15 +731,19 @@ final class NotchService: ObservableObject {
                                         locale: Locale(identifier: L10n.shared.language.rawValue), in: geometry)
     }
 
+    private var calendarStripShowsJoin: Bool {
+        NotchCalendarSupport.showsJoinButton(for: NotchCalendarService.shared.countdown)
+    }
+
     /// The wider of the two sides, measured with the strip's fonts and its
     /// clearance from the curve: alone, the event's title or its clock and
     /// the time beside it; paired, the event's dot and clock or the mark of
     /// what shares the island, with air beside the camera.
-    private func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat {
+    private func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry,
+                                   showsJoin: Bool) -> CGFloat {
         guard let countdown = NotchCalendarService.shared.countdown else {
             return NotchGeometry.calendarWingRange.upperBound
         }
-        let showsJoin = NotchCalendarSupport.showsJoinButton(for: countdown)
         // Measured at the narrowest wing the strip may take.
         let provisional = geometry.compactCalendarGeometry(wing: 0, paired: companion != nil, showsJoin: showsJoin)
         let inset = provisional.compactActivityEdgeInset(boxHeight: 9, radius: 0)
