@@ -19,7 +19,7 @@ enum NotchPresentationRefreshContract {
         static var shared = Accessibility()
         struct Accessibility { var accessibilityDisplayShouldReduceMotion = false }
     }
-    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0 }
+    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, restingLevel = 3 }
     enum NotificationCenter {
         enum Name { case notchMascotRestYields }
         static var `default` = Center()
@@ -90,7 +90,9 @@ enum NotchPresentationRefreshContract {
         var alphaValue: CGFloat = 1
         var ignoresMouseEvents = false, acceptsKeyFocus = true, acceptsMouseMovedEvents = false
         var attachedSheet: Bool?
+        var frame = CGRect.zero
         var level = 1, keyRequests = 0
+        func setPresentationLevel(_ level: Int) { self.level = level }
         func makeKey() { keyRequests += 1 }
         func resignKey() {}
         func orderOut(_ sender: Any?) { isVisible = false }
@@ -121,7 +123,9 @@ enum NotchPresentationRefreshContract {
             panel.orderOut(nil)
         }
         var targetSize: CGSize = .zero
-        var frame: CGRect = .zero
+        var frame: CGRect = .zero { didSet { panel.frame = frame } }
+        var isAnimating: Bool { animatingFrame != nil }
+        func settle() { animatingFrame = nil; panel.frame = frame }
         var animatingFrame: CGRect?
         var activationRect = CGRect.zero
         var willPress: (() -> Void)?
@@ -260,6 +264,8 @@ enum NotchPresentationRefreshContract {
         var surfaceShift: CGFloat = 0
         var musicStripFitsInPlace = false
         var musicStripShowsControl = false
+        var calendarJoinHovered = false
+        var calendarStripJoinsOnActivate = false
         var namedMusicWings: NotchNoticeWings?
         var musicStripNamesSong = false
         var musicStripStandIn: NotchCompactMusicSnapshot?
@@ -270,6 +276,11 @@ enum NotchPresentationRefreshContract {
         var musicNamingWork: DispatchWorkItem?
         var menuSpaceSyncs = 0
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
+        func syncHostedStatusMonitoring() {}
+        var menuSpaceRoom: CGFloat?
+        var statusItemOverlap = false
+        var displayID: CGDirectDisplayID? = 1
+        var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
         /// The strip's pointer state, which the strip ends on its own, as
         /// leaving the island does: a name, a held song, a part under the pointer.
         var musicStripHover = false, musicStripHoverEnds = 0
@@ -293,6 +304,8 @@ enum NotchPresentationRefreshContract {
         func toggle() { expanded.toggle() }
         var countdownOpenings = 0
         func openCountdownEvent() { countdownOpenings += 1; expanded = true }
+        var meetingJoins = 0
+        func joinCountdownMeeting() { meetingJoins += 1 }
         func collapse() { expanded = false }
         var edgeClicksEnabled = false
         func syncScreenEdgeClicks() { edgeClicksEnabled = true }
@@ -363,6 +376,28 @@ enum NotchPresentationRefreshContract {
         pressing.musicStripShowsControl = false
         pressing.windowHost?.willPress?()
         suite.expect(pressing.hoverState.suppressed, "a press that opens the island still holds hover back")
+
+        // A capsule's Join icon sits under the same activation overlay: a rest
+        // on it joins the meeting instead of opening Calendar.
+        let joining = Service()
+        joining.expanded = false
+        joining.geometry = capsule.geometry
+        joining.compactActivityIsVisible = true
+        joining.compactActivity = .calendar
+        joining.calendarStripJoinsOnActivate = true
+        joining.refreshPresentation(animated: false)
+        joining.windowHost?.activate?()
+        suite.expect(joining.meetingJoins == 1 && joining.countdownOpenings == 0 && !joining.expanded,
+                     "a click on a capsule's Join icon opens the meeting in place")
+        joining.calendarStripJoinsOnActivate = false
+        joining.windowHost?.activate?()
+        suite.expect(joining.meetingJoins == 1 && joining.countdownOpenings == 1 && joining.expanded,
+                     "anywhere else the calendar capsule opens the event as before")
+        joining.expanded = false
+        joining.calendarStripJoinsOnActivate = true
+        joining.refreshPresentation(animated: false)
+        joining.windowHost?.willPress?()
+        suite.expect(!joining.hoverState.suppressed, "pressing Join leaves hover as it was")
 
         // Whatever takes the strip's place ends the part under the pointer, and
         // with the pointer off the island, the strip's name and held song.
@@ -593,6 +628,26 @@ enum NotchPresentationRefreshContract {
         fullscreenSimulated.refreshPresentation(animated: false)
         suite.expect(fullscreenSimulated.panel?.level == NotchPanel.normalLevel,
                      "the explicit cover-menus preference keeps the usual panel level")
+        let resting = Service()
+        resting.geometry.compactSideRoom = 64
+        resting.expanded = false
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.restingLevel && resting.panel?.ignoresMouseEvents == false,
+                     "a persistent resting panel accepts native clicks in uncovered space at the status level")
+        let coveredFrame = resting.geometry.frame(for: resting.surfaceSize)
+        resting.hostedStatusFrames = [2: [coveredFrame]]
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.ignoresMouseEvents == false,
+                     "a hosted status item on the mirrored display does not consume clicks on the primary panel")
+        resting.hostedStatusFrames = [1: [coveredFrame]]
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.isVisible == true && resting.panel?.ignoresMouseEvents == true,
+                     "a physical cutout that stays visible gives hosted status items their original mouse gestures")
+        resting.expanded = true
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.normalLevel && resting.panel?.ignoresMouseEvents == false,
+                     "the expanded panel regains normal interaction over a hosted status item")
+
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true
         suite.expect(!missionControl.acceptsSystemFeedback && !missionControl.acceptsUserInteraction
