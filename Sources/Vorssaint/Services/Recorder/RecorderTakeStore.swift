@@ -12,7 +12,10 @@ import Foundation
 /// exactly as long as the editor that owns it, so there is never a pile of
 /// intermediates nobody asked for.
 final class RecorderTakeStore: @unchecked Sendable {
-    static let shared = RecorderTakeStore()
+    static let shared = RecorderTakeStore(availableBytes: { url in
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+    })
 
     struct Take: Equatable, Sendable {
         let id: UUID
@@ -25,8 +28,11 @@ final class RecorderTakeStore: @unchecked Sendable {
     }
 
     private let manager = FileManager.default
+    private let availableBytes: @Sendable (URL) -> Int64
 
-    private init() {}
+    init(availableBytes: @escaping @Sendable (URL) -> Int64) {
+        self.availableBytes = availableBytes
+    }
 
     // MARK: - Location
 
@@ -42,8 +48,7 @@ final class RecorderTakeStore: @unchecked Sendable {
         let probe = manager.fileExists(atPath: root.path)
             ? root
             : manager.homeDirectoryForCurrentUser
-        let values = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+        return availableBytes(probe)
     }
 
     // MARK: - Lifecycle
@@ -78,7 +83,7 @@ final class RecorderTakeStore: @unchecked Sendable {
               values.isSymbolicLink != true,
               let fileSize = values.fileSize,
               fileSize > 0,
-              Self.canImport(fileSize: Int64(fileSize), availableBytes: freeBytes(at: take.folder))
+              Self.canImport(fileSize: Int64(fileSize), availableBytes: availableBytes(take.folder))
         else { return false }
 
         do {
@@ -108,7 +113,7 @@ final class RecorderTakeStore: @unchecked Sendable {
             forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               values.isRegularFile == true, values.isSymbolicLink != true,
               let fileSize = values.fileSize,
-              Self.canImport(fileSize: Int64(fileSize), availableBytes: freeBytes(at: directory))
+              Self.canImport(fileSize: Int64(fileSize), availableBytes: availableBytes(directory))
         else { return nil }
 
         let folder = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -128,11 +133,6 @@ final class RecorderTakeStore: @unchecked Sendable {
             try? manager.removeItem(at: folder)
             return nil
         }
-    }
-
-    private func freeBytes(at url: URL) -> Int64 {
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
     /// Sharing never accepts a raw caller-supplied URL. The staged master must

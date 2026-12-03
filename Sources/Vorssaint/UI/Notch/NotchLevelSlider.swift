@@ -42,8 +42,8 @@ struct NotchLevelSlider: NSViewRepresentable {
         slider.trackingChanged = { [weak coordinator = context.coordinator] editing in
             coordinator?.trackingChanged(editing)
         }
-        cell.trackingChanged = { [weak coordinator = context.coordinator] editing in
-            coordinator?.trackingChanged(editing)
+        cell.trackingChanged = { [weak slider] editing in
+            slider?.cellTrackingChanged(editing)
         }
         slider.cell = cell
         slider.isVertical = vertical
@@ -136,8 +136,10 @@ struct NotchLevelSlider: NSViewRepresentable {
             slider.needsDisplay = true
         }
         @objc func changed(_ sender: NSSlider) {
+            let value = sender.doubleValue
+            if let control = sender as? NotchLevelControl, !control.acceptsAction(for: value) { return }
             stopEasing()
-            editing.valueChanged({ parent.value = sender.doubleValue }, onEditingChanged: parent.onEditingChanged)
+            editing.valueChanged({ parent.value = value }, onEditingChanged: parent.onEditingChanged)
         }
     }
 }
@@ -146,6 +148,8 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
     var scrollable = true
     var acceptsSliderScroll: Bool { scrollable && isEnabled }
     var trackingChanged: ((Bool) -> Void)?
+    private var handlingMouseDown = false
+    private var lastMouseValue: Double?
     private var scroll = SliderScroll()
     private var scrolling = false
     private var pendingScrollEvents: [NSEvent] = []
@@ -169,7 +173,32 @@ private final class NotchLevelControl: NSSlider, SliderScrollTarget {
 
     override func mouseDown(with event: NSEvent) {
         cancelScroll()
-        super.mouseDown(with: event)
+        trackMouse { super.mouseDown(with: event) }
+    }
+
+    /// AppKit may send a final action after the cell stops tracking.
+    func trackMouse(_ track: () -> Void) {
+        handlingMouseDown = true
+        defer {
+            handlingMouseDown = false
+            let changed = lastMouseValue != nil
+            lastMouseValue = nil
+            if changed { trackingChanged?(false) }
+        }
+        track()
+    }
+
+    func cellTrackingChanged(_ editing: Bool) {
+        if !handlingMouseDown { trackingChanged?(editing) }
+    }
+
+    func acceptsAction(for value: Double) -> Bool {
+        guard handlingMouseDown else { return true }
+        guard lastMouseValue != value else { return false }
+        let first = lastMouseValue == nil
+        lastMouseValue = value
+        if first { trackingChanged?(true) }
+        return true
     }
 
     override func scrollWheel(with event: NSEvent) {

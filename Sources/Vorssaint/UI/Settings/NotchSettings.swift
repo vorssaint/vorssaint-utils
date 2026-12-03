@@ -39,6 +39,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchMascotPalette) private var mascotPalette = NotchMascotPalette.pearl.rawValue
     @AppStorage(DefaultsKey.notchMascotSide) private var mascotSide = NotchMascotSide.left.rawValue
     @AppStorage(DefaultsKey.notchDisplay) private var display = NotchDisplay.automatic.rawValue
+    @AppStorage(DefaultsKey.notchHorizontalPosition) private var horizontalPosition = 0.0
     @AppStorage(DefaultsKey.notchSilhouette) private var silhouette = NotchSilhouette.capsule.rawValue
     @AppStorage(DefaultsKey.notchOpenOnHover) private var hover = false
     @AppStorage(DefaultsKey.notchShortcutEnabled) private var shortcutEnabled = false
@@ -110,6 +111,7 @@ struct NotchSettings: View {
     @State private var draggingModule: NotchModule?
     @State private var draggingControl: NotchControlItem?
     @State private var preferredPlayers: [NotchPreferredPlayer.Choice]?
+    @State private var hasDisplayWithoutNotch = NotchSupport.hasDisplayWithoutNotch
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var text: NotchStrings { FeatureStrings.notch(l10n.language) }
@@ -179,6 +181,9 @@ struct NotchSettings: View {
         .onChange(of: configuration) { _, _ in sync() }
         .onChange(of: accessData) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: browserCovers) { _, _ in NotchMusicService.shared.syncBrowserCovers() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            hasDisplayWithoutNotch = NotchSupport.hasDisplayWithoutNotch
+        }
         .onChange(of: tab) { _, _ in draggingModule = nil; draggingControl = nil }
         .onAppear(perform: revealDestination)
         .onChange(of: router.requestID) { _, _ in revealDestination() }
@@ -252,12 +257,13 @@ struct NotchSettings: View {
                     .disabled(liquidGlassIsOn)
             }
             // Only a display without a camera can float the island.
-            if NotchSupport.hasDisplayWithoutNotch {
+            if hasDisplayWithoutNotch {
                 SettingsCard(title: text.withoutNotch) {
                     HStack(spacing: 10) {
                         silhouetteChoice(.capsule, title: text.capsuleShape)
                         silhouetteChoice(.notch, title: text.notchShape)
                     }
+                    horizontalPositionControl
                     // An island kept on a camera, or away with the lid closed,
                     // shows neither shape, so the card says where to change that.
                     if enabled, !NotchService.reachesDisplayWithoutNotch(NotchDisplay(rawValue: display) ?? .automatic) {
@@ -298,6 +304,29 @@ struct NotchSettings: View {
                     }
                     Text(text.cameraFitHint).font(.caption).foregroundStyle(.secondary)
                 }
+            }
+        }
+    }
+
+    private var horizontalPositionControl: some View {
+        let position = Binding(get: { NotchSupport.sanitizedHorizontalPosition(horizontalPosition) },
+                               set: { horizontalPosition = NotchSupport.sanitizedHorizontalPosition($0).rounded() })
+        let formatted = (position.wrappedValue / 100).formatted(.percent
+            .sign(strategy: .always(includingZero: false)).precision(.fractionLength(0))
+            .locale(Locale(identifier: l10n.language.rawValue)))
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(text.horizontalPosition).accessibilityHidden(true)
+                Spacer(minLength: 8)
+                Button(text.centerPosition) { position.wrappedValue = 0 }
+                    .disabled(horizontalPosition == 0)
+            }
+            HStack(spacing: 12) {
+                Slider(value: position, in: NotchSupport.horizontalPositionRange) {
+                    Text(text.horizontalPosition)
+                }.labelsHidden().accessibilityValue(formatted)
+                Text(formatted).monospacedDigit().foregroundStyle(.secondary)
+                    .frame(width: 54, alignment: .trailing).accessibilityHidden(true)
             }
         }
     }
@@ -949,6 +978,45 @@ struct NotchSettings: View {
         }
     }
 
+    private var restingPreviewGeometry: NotchGeometry {
+        let fit = NotchCapsuleFit(width: capsuleFitWidth, height: capsuleFitHeight, drop: capsuleFitDrop)
+        return notch.geometry.capsulePreview(fit: fit)
+    }
+
+    private func idlePreview(_ item: NotchIdleContent, symbol: String) -> some View {
+        let geometry = restingPreviewGeometry
+        let size = item == .music ? NotchCapsuleLayout.musicSurface(title: nil, geometry: geometry)
+            : geometry.restingSize(showsContent: false)
+        let body = NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: size), gap: geometry.floatingGap ?? 0)
+        return GeometryReader { available in
+            // Fit the full-size capsule into its tile without changing its proportions.
+            let scale = min(1, available.size.width / max(1, body.width), available.size.height / max(1, body.height))
+            Group {
+                switch item {
+                case .none:
+                    if restsWithMascot { restingMascot } else { Color.clear }
+                case .battery:
+                    NotchCapsuleBatteryReading(power: PowerReading(chargePercent: 76, hasBattery: true),
+                                               tint: .white)
+                case .music, .agents:
+                    HStack {
+                        Image(systemName: symbol).font(.system(size: 11))
+                        Spacer(minLength: 0)
+                        if item == .agents { Text("62%").font(.system(size: 9, weight: .medium)) }
+                        else { Image(systemName: "waveform").font(.system(size: 9)) }
+                    }.padding(.horizontal, NotchCapsuleLayout.endPadding)
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: body.width, height: body.height)
+            .background(.black, in: Capsule())
+            .scaleEffect(scale)
+            .frame(width: available.size.width, height: available.size.height)
+        }
+        .frame(height: 32)
+        .padding(.horizontal, 10)
+    }
+
     /// A resting choice. One the island cannot rest with just now stays
     /// choosable, dimmed, with what brings it back under it. The choice the
     /// island rests with is marked, and a saved one that waits keeps a fainter
@@ -960,16 +1028,7 @@ struct NotchSettings: View {
         return VStack(spacing: 6) {
             Button { idle = item.rawValue } label: {
                 VStack(spacing: 14) {
-                    HStack(spacing: 14) {
-                        if item == .none, restsWithMascot {
-                            restingMascot
-                        } else if item != .none {
-                            Image(systemName: symbol).font(.system(size: 11))
-                            RoundedRectangle(cornerRadius: 4).fill(.black).frame(width: 20, height: 12)
-                            if item == .battery || item == .agents { Text(item == .agents ? "62%" : "76%").font(.system(size: 9, weight: .medium)) }
-                            else { Image(systemName: item == .music ? "waveform" : "minus").font(.system(size: 9)) }
-                        } else { Color.clear.frame(width: 50, height: 12) }
-                    }.foregroundStyle(.white).padding(10).background(.black, in: Capsule())
+                    idlePreview(item, symbol: symbol)
                     Text(title).font(.system(size: 11, weight: .medium))
                 }.frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(marked ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))

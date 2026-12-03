@@ -87,6 +87,7 @@ enum NotchMusicVisibilityTests {
         var captureClosesOnCollapse = false
         var notice: NotchNotice?
         var noticeExpanded = false
+        var bannerStripWidth: CGFloat = 0
         var noticeWork: DispatchWorkItem?
         var dragPlaceholder = false
         var hasTimerActivity = false

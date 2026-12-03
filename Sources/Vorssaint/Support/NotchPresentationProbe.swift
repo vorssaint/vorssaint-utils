@@ -78,7 +78,8 @@ enum NotchPresentationProbe {
         let geometry = NotchGeometry(screen: screen.frame, safeAreaTop: 32, cameraWidth: 210)
         let destination = NSScreen.screens.first { $0.frame != screen.frame }?.frame
             ?? screen.frame.offsetBy(dx: screen.frame.width, dy: 0)
-        let away = NotchGeometry(screen: destination, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule)
+        let away = NotchGeometry(screen: destination, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule,
+                                 horizontalPosition: 75)
         func advance(_ seconds: TimeInterval) {
             RunLoop.current.run(until: Date().addingTimeInterval(seconds))
         }
@@ -175,6 +176,10 @@ enum NotchPresentationProbe {
                 || host.panel.ignoresMouseEvents != ignored || host.panel.alphaValue != 0 {
                 failures.append("an animated island failed to arrive with its geometry and interaction intact")
             }
+            let arrived = away.frame(for: away.expanded, gutter: NotchQuickAccessLayout.gutter)
+            if abs(host.visibleFrame.midX - arrived.midX) > 0.5 {
+                failures.append("the destination island lost its horizontal position during relocation")
+            }
             _ = host.orderOutForRelocation()
             host.close()
             host.orderFrontForRelocation()
@@ -185,12 +190,127 @@ enum NotchPresentationProbe {
         return failures
     }
 
+    private static func checkHorizontalPlacement(screen: NSScreen) -> [String] {
+        var failures: [String] = []
+        for side in [-1.0, 1.0] {
+            let wings = NotchNoticeWings(leading: side < 0 ? 160 : 40, trailing: side < 0 ? 40 : 160)
+            let nearEdge = NotchGeometry(screen: screen.frame, safeAreaTop: 0, cameraWidth: 0,
+                                         horizontalPosition: side * 99)
+            let size = nearEdge.noticeSize(wings: wings)
+            var shifted = nearEdge
+            shifted.surfaceShift = shifted.noticeShift(wings)
+            let host = NotchWindowHost(content: AnyView(Color.clear), geometry: shifted, size: size)
+            defer { host.close() }
+            host.panel.alphaValue = 0
+            host.panel.ignoresMouseEvents = true
+            host.panel.orderFrontRegardless()
+            let initialFrame = host.panel.frame
+            shifted = NotchGeometry(screen: screen.frame, safeAreaTop: 0, cameraWidth: 0,
+                                    horizontalPosition: side * 100)
+            shifted.surfaceShift = shifted.noticeShift(wings)
+            host.present(size: size, geometry: shifted, animated: false)
+            if host.panel.frame != initialFrame || abs(host.contentProbeCenterX + shifted.surfaceShift - initialFrame.midX) > 0.5 {
+                failures.append("moving an edge-clamped notice left its content at the old anchor (\(side))")
+            }
+            let visibleEdge = side < 0 ? host.visibleFrame.minX : host.visibleFrame.maxX
+            let displayEdge = side < 0 ? screen.frame.minX : screen.frame.maxX
+            if abs(visibleEdge - displayEdge) > 0.5 {
+                failures.append("an outward notice stopped before the display edge (\(side))")
+            }
+            let outwardWing = CGPoint(x: side < 0 ? initialFrame.minX + 20 : initialFrame.maxX - 20, y: initialFrame.midY)
+            let outside = CGPoint(x: side < 0 ? initialFrame.minX - 1 : initialFrame.maxX + 1, y: initialFrame.midY)
+            if !host.containsSurface(outwardWing) || !host.containsDestination(outwardWing) || !host.containsHover(outwardWing)
+                || host.containsSurface(outside) || host.containsDestination(outside) || host.containsHover(outside) {
+                failures.append("the outer wing of an edge-clamped notice disagrees with its click or hover area (\(side))")
+            }
+
+            let inward = NotchNoticeWings(leading: wings.trailing, trailing: wings.leading)
+            shifted.surfaceShift = shifted.noticeShift(inward)
+            host.present(size: size, geometry: shifted, animated: false)
+            let frame = shifted.frame(for: size)
+            let wing = CGPoint(x: side < 0 ? frame.maxX - 20 : frame.minX + 20, y: frame.midY)
+            if !host.containsHover(wing) || !host.containsDestination(wing) || nearEdge.contains(wing, in: size) {
+                failures.append("an inward notice lost hover or clicks on its longer wing (\(side))")
+            }
+        }
+        for shape: NotchSilhouette in [.notch, .capsule] {
+            for position in [-100.0, -50.0, 50.0, 100.0] {
+                let geometry = NotchGeometry(screen: screen.frame, safeAreaTop: 0, cameraWidth: 0,
+                                             silhouette: shape, horizontalPosition: position)
+                let host = NotchWindowHost(content: AnyView(Color.clear), geometry: geometry, size: geometry.collapsed,
+                                          quickAccess: { _, _ in AnyView(Color.clear) })
+                defer { host.close() }
+                host.panel.alphaValue = 0
+                host.panel.ignoresMouseEvents = true
+                host.panel.orderFrontRegardless()
+                if abs(position) == 100 {
+                    var hoverGeometry = geometry
+                    hoverGeometry.compactSideRoom = 200
+                    let rest = hoverGeometry.restingSize(showsContent: false)
+                    let emphasized = NotchHoverEmphasis.size(from: rest, geometry: hoverGeometry)
+                    let edge = position < 0 ? screen.frame.minX : screen.frame.maxX
+                    host.present(size: rest, geometry: hoverGeometry, animated: false)
+                    for target in [emphasized, rest] {
+                        host.present(size: target, geometry: hoverGeometry, animated: true)
+                        var settled = false
+                        var anchored = true
+                        host.whenSettled { settled = true }
+                        let deadline = Date().addingTimeInterval(1.5)
+                        repeat {
+                            let frame = host.visibleFrame
+                            anchored = anchored && abs((position < 0 ? frame.minX : frame.maxX) - edge) < 0.5
+                            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+                        } while !settled && Date() < deadline
+                        if !settled || !anchored || abs(host.visibleFrame.width - target.width) > 0.5 {
+                            failures.append("shifted \(shape.rawValue) hover moved its outer edge (\(position))")
+                        }
+                    }
+                }
+                let outside: NotchQuickAccessSide = position < 0 ? .left : .right
+                let all = NotchQuickAccessConfiguration.initial
+                let inner = NotchQuickAccessConfiguration(buttons: all.buttons.filter { $0.side != outside })
+                let outer = NotchQuickAccessConfiguration(buttons: all.buttons.filter { $0.side == outside })
+                for access in [nil, inner, outer, all] {
+                    let gutter = access?.buttons.contains(where: { $0.side == outside }) == true
+                        ? NotchQuickAccessLayout.gutter : 0
+                    let expected = geometry.frame(for: geometry.expanded, gutter: gutter)
+                    host.present(size: geometry.expanded, geometry: geometry, animated: false, quickAccess: access)
+                    let buttons = host.quickAccessProbeCenters
+                    if abs(host.visibleFrame.midX - expected.midX) > 0.5
+                        || !screen.frame.contains(host.panel.frame)
+                        || buttons.count != (access?.buttons.count ?? 0)
+                        || !buttons.allSatisfy({ host.panel.frame.contains($0) && host.contains($0) }) {
+                        failures.append("shifted \(shape.rawValue) page or controls left the display (\(position), \(buttons.count) controls)")
+                    }
+                }
+                host.present(size: geometry.collapsed, geometry: geometry, animated: true, transitionContent: .dismiss)
+                var settled = false
+                host.whenSettled { settled = true }
+                let deadline = Date().addingTimeInterval(1.5)
+                var safe = true
+                while !settled, Date() < deadline {
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+                    safe = safe && screen.frame.contains(host.visibleFrame)
+                }
+                if !settled || !safe || abs(host.visibleFrame.midX - geometry.frame(for: geometry.collapsed).midX) > 0.5 {
+                    failures.append("shifted \(shape.rawValue) moved off-screen or failed to settle while closing (\(position))")
+                }
+            }
+        }
+        return failures
+    }
+
     private static func checkHiddenReveal(screen: NSScreen) -> [String] {
         var failures: [String] = []
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        for (safeArea, silhouette): (CGFloat, NotchSilhouette) in [(0, .notch), (32, .notch), (0, .capsule)] {
+        let placements: [(CGFloat, NotchSilhouette, Double)] = [(0, .notch, 0), (32, .notch, 100), (0, .capsule, 0),
+                                                               (0, .notch, -100), (0, .capsule, 100)]
+        for (safeArea, silhouette, position) in placements {
             let geometry = NotchGeometry(screen: screen.frame, safeAreaTop: safeArea,
-                                         cameraWidth: safeArea > 0 ? 210 : 0, silhouette: silhouette)
+                                         cameraWidth: safeArea > 0 ? 210 : 0, silhouette: silhouette,
+                                         horizontalPosition: position)
+            let restingX = geometry.frame(for: geometry.collapsed).midX
+            let gutter = geometry.horizontalPosition == 0 ? 0 : NotchQuickAccessLayout.gutter
             let host = NotchWindowHost(content: AnyView(Color.clear), geometry: geometry, size: geometry.collapsed, background: surface,
                                       quickAccess: quickAccess)
             host.panel.alphaValue = 0
@@ -214,15 +334,17 @@ enum NotchPresentationProbe {
                 }
                 if abs(host.panel.frame.maxY - screen.frame.maxY) > 0.5
                     || abs(host.contentTopOnScreen - screen.frame.maxY) > 0.5
-                    || !host.containsHover(CGPoint(x: screen.frame.midX, y: screen.frame.maxY)) {
+                    || !host.containsHover(CGPoint(x: restingX, y: screen.frame.maxY)) {
                     failures.append("hidden reveal detached from the screen edge or lost stationary hover")
                 }
-                if !reduceMotion && host.contains(CGPoint(x: screen.frame.midX, y: host.panel.frame.maxY - size.height + 2)) {
+                let destination = geometry.frame(for: size, gutter: gutter)
+                if !reduceMotion && host.contains(CGPoint(x: destination.midX, y: host.panel.frame.maxY - size.height + 2)) {
                     failures.append("hidden reveal accepted clicks in unrevealed content")
                 }
                 if index == 1 { continue }
                 advance(1)
-                if abs(host.visibleFrame.height - size.height) > 0.5 || !host.quickAccessProbeInteractive {
+                if abs(host.visibleFrame.height - size.height) > 0.5 || abs(host.visibleFrame.midX - destination.midX) > 0.5
+                    || !host.quickAccessProbeInteractive {
                     failures.append("hidden reveal failed to settle with usable floating controls")
                 }
             }
@@ -572,6 +694,7 @@ enum NotchPresentationProbe {
         host.panel.ignoresMouseEvents = true
         host.panel.orderFrontRegardless()
         var failures = checkHiddenReveal(screen: screen) + checkRelocation(screen: screen)
+        if !capsule { failures += checkHorizontalPlacement(screen: screen) }
         for height: CGFloat in [16, 24, 32, 64] {
             let path = NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: height))
                 .path(in: CGRect(x: 0, y: 0, width: 180, height: height)).cgPath

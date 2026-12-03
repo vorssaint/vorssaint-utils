@@ -97,7 +97,7 @@ enum NotchLevelTrackingTests {
             return view.subviews.lazy.compactMap { findSlider($0) }.first
         }
         settle { findSlider(host) != nil }
-        guard let slider = findSlider(host), let cell = slider.cell as? NSSliderCell else {
+        guard let slider = findSlider(host) as? NotchLevelControl, let cell = slider.cell as? NSSliderCell else {
             suite.expect(false, "the production level representable creates an NSSlider and cell")
             return
         }
@@ -226,6 +226,26 @@ enum NotchLevelTrackingTests {
         reset()
         click(at: 0.75)
         expectEdit(0.75, "click after re-enabling")
+
+        // AppKit can deliver the final action after the cell has stopped
+        // tracking, while the control still handles the same mouse-down.
+        reset()
+        let first = localPoint(0.25)
+        let last = localPoint(0.75)
+        slider.trackMouse {
+            guard cell.startTracking(at: first, in: slider) else {
+                suite.expect(false, "\(name): the cell starts tracking before a final action")
+                return
+            }
+            _ = slider.sendAction(slider.action, to: slider.target)
+            _ = cell.continueTracking(last: first, current: last, in: slider)
+            cell.stopTracking(last: first, current: last, in: slider, mouseIsUp: true)
+            _ = slider.sendAction(slider.action, to: slider.target)
+            _ = slider.sendAction(slider.action, to: slider.target)
+        }
+        expectEdit(0.75, "an action after cell tracking stops")
+        suite.expect(state.values.count == 2 && state.values.first != state.values.last,
+                     "\(name): a repeated release action writes the final value only once")
 
         guard vertical else { return }
         // The mixer binds these ranges to output/microphone gain and app

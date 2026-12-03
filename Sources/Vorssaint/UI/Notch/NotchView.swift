@@ -136,22 +136,22 @@ struct NotchView: View {
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
                     .id(notice.clickTarget)
             } else {
+                let inline = notice.usesInlineStrip(in: service.geometry)
                 Button {
                     service.activateNotice(notice)
                 } label: {
                     Group {
-                        if floats {
-                            // A departing notice keeps its own row while the capsule closes.
-                            NotchCapsuleNoticeView(notice: notice, geometry: service.geometry,
-                                                   size: service.notice == nil ? service.capsuleNoticeSurface(notice)
-                                                       : service.surfaceSize)
+                        if inline {
+                            NotchInlineNoticeView(notice: notice, geometry: service.geometry,
+                                                  size: service.notice == nil ? service.inlineNoticeSurface(notice)
+                                                      : service.surfaceSize)
                         } else {
                             NotchNoticeView(notice: notice, geometry: service.geometry, hidesMascot: service.mascotBridging)
                         }
                     }
                     // Beside a camera the notice reaches further toward its
                     // wider side, and takes clicks all the way to its end.
-                    .contentShape(Rectangle().offset(x: floats ? 0
+                    .contentShape(Rectangle().offset(x: inline ? 0
                         : service.geometry.noticeShift(notice.wings(in: service.geometry))))
                 }
                 // A floating capsule lights up under the pointer. Beside a
