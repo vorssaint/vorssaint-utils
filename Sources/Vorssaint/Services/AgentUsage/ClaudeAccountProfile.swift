@@ -22,6 +22,10 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
         var identity: Identity?
         var plan: AgentPlan?
         var usageFetched: Date?
+        /// The system uptime when the profile was read. It only moves forward,
+        /// so a later reading of a folder is always the newer one, whatever
+        /// dates the file carries or however the clock is set.
+        var observed = ProcessInfo.processInfo.systemUptime
     }
 
     static func selected(in defaults: UserDefaults = .standard) -> Self {
@@ -65,11 +69,12 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
     /// Only account metadata and the usage timestamp survive decoding, in
     /// memory. No email, account identifier or token enters the usage archive.
     func read(home: URL) -> Reading {
+        let observed = ProcessInfo.processInfo.systemUptime
         guard isAvailable(home: home),
               let size = try? profileURL(home: home).resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size <= 4 << 20,
               let data = try? Data(contentsOf: profileURL(home: home)), data.count <= 4 << 20,
-              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Reading() }
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return Reading(observed: observed) }
         let account = json["oauthAccount"] as? [String: Any]
         let identity = account.map {
             Identity(account: Self.text($0["accountUuid"]), email: Self.text($0["emailAddress"]),
@@ -84,7 +89,7 @@ struct ClaudeAccountProfile: Equatable, Identifiable {
             guard CFGetTypeID(value) != CFBooleanGetTypeID(), value.doubleValue.isFinite, value.doubleValue > 0 else { return nil }
             return Date(timeIntervalSince1970: value.doubleValue / 1_000)
         }
-        return Reading(identity: identity, plan: plan, usageFetched: date)
+        return Reading(identity: identity, plan: plan, usageFetched: date, observed: observed)
     }
 
     func name(defaultName: String) -> String {

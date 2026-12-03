@@ -28,6 +28,7 @@ enum AgentClaudeServerTests {
         var claudeIdentity: ClaudeAccountProfile.Identity?
         var claudePlan: AgentPlan?
         var claudeProfileModified: Date?
+        var claudePlanPrices: AgentPriceList?
         var readerClaudeProfile = ClaudeAccountProfile()
         var claudeAppModified: Date?
         var claudeAppSamples: [AgentClaudeAppUsage.Sample] = []

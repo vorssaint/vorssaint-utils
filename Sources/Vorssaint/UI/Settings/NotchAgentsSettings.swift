@@ -10,6 +10,7 @@ struct NotchAgentsSettingsControls: View {
     @ObservedObject private var usage = AgentUsageService.shared
     @AppStorage(DefaultsKey.notchAgentsClaude) private var claude = true
     @AppStorage(DefaultsKey.notchAgentsClaudeProfile) private var claudeProfile = ""
+    @AppStorage(DefaultsKey.notchAgentsClaudeAccounts) private var claudeAccounts = ""
     @AppStorage(DefaultsKey.notchAgentsCodex) private var codex = true
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
@@ -28,6 +29,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
     @State private var dragging: NotchAgentCard?
     @State private var roots: [AgentProvider: Bool] = [:]
+    @State private var rootsRequest = 0
     @State private var claudeApp: URL?
     /// Read from the file while the section is off and the service is idle.
     @State private var claudeAppFileCheck: Date?
@@ -159,6 +161,7 @@ struct NotchAgentsSettingsControls: View {
             if claude { findClaudeApp() }
         }
         .onChange(of: claude) { _, on in if on { findClaudeApp() } }
+        .onChange(of: claudeAccounts) { _, _ in findRoots() }
         .onChange(of: claudeProfile) { _, _ in
             claudeAppFileCheck = nil
             findRoots()
@@ -256,9 +259,11 @@ struct NotchAgentsSettingsControls: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(provider.displayName)
+                // Blank, at the same height, until the folders have been checked.
                 Text(roots[provider] == true ? text.found : text.notFound)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .opacity(roots[provider] == nil ? 0 : 1)
             }
             Spacer(minLength: 12)
             // One agent stays on; turning the section off stops all.
@@ -267,10 +272,28 @@ struct NotchAgentsSettingsControls: View {
         }
     }
 
-    /// Where the logs live is checked when the page opens, not on every draw.
+    /// Where the logs live is checked when the page opens, not on every draw,
+    /// and off the main thread: a configured folder can sit on a slow disk.
     private func findRoots() {
-        let found = AgentLogRoot.all(claudeProfile: ClaudeAccountProfile(directory: claudeProfile)).filter(\.exists).map(\.provider)
-        roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+        let accounts = ClaudeMonitoredAccount.configured()
+        rootsRequest += 1
+        let request = rootsRequest
+        // A slow Claude folder must not hold up the other agents' status, and
+        // a slower, older scan never replaces a newer one.
+        // Runs in the background: checking a folder reads the disk.
+        func report(_ providers: Set<AgentProvider>, found: [AgentLogRoot]) {
+            let existing = Set(found.filter(\.exists).map(\.provider))
+            DispatchQueue.main.async {
+                guard request == rootsRequest else { return }
+                for provider in providers { roots[provider] = existing.contains(provider) }
+            }
+        }
+        DispatchQueue.global(qos: .utility).async {
+            let others = Set(AgentProvider.allCases).subtracting([.claude])
+            report(others, found: AgentLogRoot.all(providers: others))
+            report([.claude], found: AgentLogRoot.all(claudeProfile: accounts[0].profile,
+                additionalClaudeProfiles: accounts.dropFirst().map(\.profile), providers: [.claude]))
+        }
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {
