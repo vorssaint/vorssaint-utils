@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// The coding agents whose session logs the island reads. Their names are
+/// The coding agents whose usage the island shows. Their names are
 /// product names and stay untranslated.
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
     case claude, codex, opencode, copilot, cursor

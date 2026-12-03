@@ -4,6 +4,13 @@
 import Foundation
 
 struct NotchAgentStrings {
+    let cursorAccountTitle: String
+    let cursorHint: String
+    let cursorSetup: String
+    let openCursor: String
+    let getCursor: String
+    let cursorUnavailable: String
+    let cursorIncomplete: String
     let title: String
     let hubDescription: String
     let settingsDescription: String
@@ -102,6 +109,14 @@ struct NotchAgentStrings {
     let resetsCheckFailed: String
     let resetsHelp: String
 
+    func cursorFailure(_ failure: AgentCursorAccount.Failure) -> String {
+        switch failure {
+        case .closed, .needsSignIn, .accountChanged: return cursorSetup
+        case .unavailable: return cursorUnavailable
+        case .incomplete: return cursorIncomplete
+        }
+    }
+
     func tokens(_ count: String) -> String { String(format: tokensFormat, count) }
     func cached(_ share: String) -> String { String(format: cachedFormat, share) }
     func written(_ count: String) -> String { String(format: writtenFormat, count) }
@@ -192,6 +207,13 @@ extension FeatureStrings {
 
 extension NotchAgentStrings {
     static let enUS = NotchAgentStrings(
+        cursorAccountTitle: "Check signed-in Cursor account",
+        cursorHint: "Uses Cursor’s local session token while Cursor is open to fetch plan limits and usage history from cursor.com. Credentials are never saved, and account history stays in memory.",
+        cursorSetup: "Open Cursor and sign in to read usage.",
+        openCursor: "Open Cursor",
+        getCursor: "Get Cursor",
+        cursorUnavailable: "Cursor usage could not be checked. Keep Cursor open and signed in.",
+        cursorIncomplete: "Cursor usage history could not be fully loaded.",
         title: "AI Agents",
         hubDescription: "Follow plan limits, tokens, API value and the work in progress of Claude, Codex, OpenCode, GitHub Copilot and Cursor in the Dynamic Island.",
         settingsDescription: "Reads the usage Claude Code, Codex, OpenCode, GitHub Copilot and Cursor record on this Mac and the plan limits the Claude app saves. Prompts, replies and files are never kept, and your usage never leaves your Mac.",
@@ -291,6 +313,13 @@ extension NotchAgentStrings {
         resetsHelp: "A reset renews the Codex session and weekly limits at once. Codex checks your resets with its own sign-in, which Vorssaint never reads.")
 
     static let uk = NotchAgentStrings(
+        cursorAccountTitle: "Перевіряти вхід в обліковий запис Cursor",
+        cursorHint: "Використовує локальний токен сеансу Cursor, поки програма відкрита, щоб отримувати ліміти плану та історію використання з cursor.com. Облікові дані не зберігаються, а історія облікового запису залишається в пам’яті.",
+        cursorSetup: "Відкрийте Cursor та увійдіть, щоб побачити використання.",
+        openCursor: "Відкрити Cursor",
+        getCursor: "Завантажити Cursor",
+        cursorUnavailable: "Не вдалося перевірити використання Cursor. Залиште програму відкритою та увійдіть в обліковий запис.",
+        cursorIncomplete: "Не вдалося повністю завантажити історію використання Cursor.",
         title: "ШІ-агенти",
         hubDescription: "Стежте за лімітами плану, токенами, вартістю API та поточною роботою Claude, Codex, OpenCode, GitHub Copilot і Cursor у Dynamic Island.",
         settingsDescription: "Читає дані про використання, які Claude Code, Codex, OpenCode, GitHub Copilot і Cursor записують на цьому Mac, та ліміти плану, збережені програмою Claude. Запити, відповіді й файли не зберігаються, а дані про використання не залишають ваш Mac.",
@@ -390,6 +419,13 @@ extension NotchAgentStrings {
         resetsHelp: "Скидання одразу поновлює ліміти сеансу й тижня Codex. Codex перевіряє ваші скидання через власний вхід, який Vorssaint ніколи не читає.")
 
     static let ptBR = NotchAgentStrings(
+        cursorAccountTitle: "Consultar conta conectada do Cursor",
+        cursorHint: "Usa o token de sessão local do Cursor enquanto ele está aberto para buscar limites do plano e histórico de uso em cursor.com. As credenciais nunca são salvas e o histórico da conta fica na memória.",
+        cursorSetup: "Abra o Cursor e entre para ler o uso.",
+        openCursor: "Abrir Cursor",
+        getCursor: "Obter Cursor",
+        cursorUnavailable: "Não foi possível verificar o uso do Cursor. Mantenha o app aberto e conectado.",
+        cursorIncomplete: "Não foi possível carregar todo o histórico de uso do Cursor.",
         title: "Agentes de IA",
         hubDescription: "Acompanhe no Dynamic Island os limites do plano, os tokens, o valor de API e o trabalho em andamento do Claude, do Codex, do OpenCode, do GitHub Copilot e do Cursor.",
         settingsDescription: "Lê o uso que o Claude Code, o Codex, o OpenCode, o GitHub Copilot e o Cursor registram neste Mac e os limites do plano que o app Claude salva. Prompts, respostas e arquivos nunca são guardados, e o seu uso nunca sai do seu Mac.",
@@ -489,6 +525,13 @@ extension NotchAgentStrings {
         resetsHelp: "Uma redefinição renova de uma vez os limites da sessão e da semana do Codex. O Codex verifica suas redefinições com o próprio login, que o Vorssaint nunca lê.")
 
     static let es = NotchAgentStrings(
+        cursorAccountTitle: "Consultar cuenta iniciada de Cursor",
+        cursorHint: "Usa el token de sesión local de Cursor mientras está abierto para obtener los límites del plan y el historial de uso desde cursor.com. Las credenciales nunca se guardan y el historial de la cuenta permanece en memoria.",
+        cursorSetup: "Abre Cursor e inicia sesión para consultar el uso.",
+        openCursor: "Abrir Cursor",
+        getCursor: "Obtener Cursor",
+        cursorUnavailable: "No se pudo consultar el uso de Cursor. Mantén la app abierta y con la sesión iniciada.",
+        cursorIncomplete: "No se pudo cargar todo el historial de uso de Cursor.",
         title: "Agentes de IA",
         hubDescription: "Sigue en el Dynamic Island los límites del plan, los tokens, el valor de API y el trabajo en curso de Claude, Codex, OpenCode, GitHub Copilot y Cursor.",
         settingsDescription: "Lee el uso que Claude Code, Codex, OpenCode, GitHub Copilot y Cursor registran en este Mac y los límites del plan que guarda la app de Claude. Nunca se guardan instrucciones, respuestas ni archivos, y tu uso nunca sale de tu Mac.",
@@ -588,6 +631,13 @@ extension NotchAgentStrings {
         resetsHelp: "Un reinicio renueva a la vez los límites de la sesión y de la semana de Codex. Codex comprueba tus reinicios con su propio inicio de sesión, que Vorssaint nunca lee.")
 
     static let sk = NotchAgentStrings(
+        cursorAccountTitle: "Kontrolovať prihlásený účet Cursor",
+        cursorHint: "Keď je Cursor otvorený, používa jeho lokálny token relácie na načítanie limitov plánu a histórie využitia z cursor.com. Prihlasovacie údaje sa nikdy neukladajú a história účtu zostáva v pamäti.",
+        cursorSetup: "Otvorte Cursor a prihláste sa na načítanie využitia.",
+        openCursor: "Otvoriť Cursor",
+        getCursor: "Získať Cursor",
+        cursorUnavailable: "Využitie Cursor sa nepodarilo overiť. Nechajte aplikáciu otvorenú a prihlásenú.",
+        cursorIncomplete: "Históriu využitia Cursor sa nepodarilo načítať úplne.",
         title: "AI agenti",
         hubDescription: "Sledujte v Dynamic Island limity plánu, tokeny, hodnotu API a to, na čom práve pracujú Claude, Codex, OpenCode, GitHub Copilot a Cursor.",
         settingsDescription: "Číta využitie, ktoré si Claude Code, Codex, OpenCode, GitHub Copilot a Cursor zaznamenávajú na tomto Macu, a limity plánu, ktoré ukladá aplikácia Claude. Prompty, odpovede ani súbory sa neuchovávajú a vaše využitie nikdy neopustí váš Mac.",
@@ -687,6 +737,13 @@ extension NotchAgentStrings {
         resetsHelp: "Obnovenie naraz obnoví limity relácie aj týždňa v Codexe. Codex kontroluje vaše obnovenia vlastným prihlásením, ktoré Vorssaint nikdy nečíta.")
 
     static let de = NotchAgentStrings(
+        cursorAccountTitle: "Angemeldetes Cursor-Konto abfragen",
+        cursorHint: "Verwendet bei geöffnetem Cursor dessen lokales Sitzungstoken, um Planlimits und Nutzungsverlauf von cursor.com abzurufen. Zugangsdaten werden nie gespeichert, und der Kontoverlauf bleibt im Arbeitsspeicher.",
+        cursorSetup: "Öffne Cursor und melde dich an, um die Nutzung abzurufen.",
+        openCursor: "Cursor öffnen",
+        getCursor: "Cursor laden",
+        cursorUnavailable: "Die Cursor-Nutzung konnte nicht geprüft werden. Lasse die App geöffnet und angemeldet.",
+        cursorIncomplete: "Der Cursor-Nutzungsverlauf konnte nicht vollständig geladen werden.",
         title: "KI-Agenten",
         hubDescription: "Verfolge im Dynamic Island die Planlimits, Tokens, den API-Wert und die laufende Arbeit von Claude, Codex, OpenCode, GitHub Copilot und Cursor.",
         settingsDescription: "Liest die Nutzung, die Claude Code, Codex, OpenCode, GitHub Copilot und Cursor auf diesem Mac protokollieren, und die Planlimits, die die Claude-App speichert. Prompts, Antworten und Dateien werden nie gespeichert, und deine Nutzung verlässt nie deinen Mac.",
@@ -786,6 +843,13 @@ extension NotchAgentStrings {
         resetsHelp: "Eine Zurücksetzung erneuert das Sitzungs- und das Wochenlimit von Codex auf einmal. Codex prüft deine Zurücksetzungen mit seiner eigenen Anmeldung, die Vorssaint nie liest.")
 
     static let fr = NotchAgentStrings(
+        cursorAccountTitle: "Consulter le compte Cursor connecté",
+        cursorHint: "Utilise le jeton de session local de Cursor lorsqu’il est ouvert pour récupérer les limites du forfait et l’historique d’utilisation sur cursor.com. Les identifiants ne sont jamais enregistrés et l’historique du compte reste en mémoire.",
+        cursorSetup: "Ouvrez Cursor et connectez-vous pour lire l’utilisation.",
+        openCursor: "Ouvrir Cursor",
+        getCursor: "Obtenir Cursor",
+        cursorUnavailable: "Impossible de vérifier l’utilisation de Cursor. Gardez l’application ouverte et connectée.",
+        cursorIncomplete: "L’historique d’utilisation de Cursor n’a pas pu être chargé entièrement.",
         title: "Agents IA",
         hubDescription: "Suivez dans le Dynamic Island les limites du forfait, les jetons, la valeur API et le travail en cours de Claude, Codex, OpenCode, GitHub Copilot et Cursor.",
         settingsDescription: "Lit l’usage que Claude Code, Codex, OpenCode, GitHub Copilot et Cursor enregistrent sur ce Mac et les limites du forfait que l’app Claude enregistre. Les requêtes, réponses et fichiers ne sont jamais conservés, et votre usage ne quitte jamais votre Mac.",
@@ -885,6 +949,13 @@ extension NotchAgentStrings {
         resetsHelp: "Une réinitialisation renouvelle d’un coup les limites de la session et de la semaine de Codex. Codex vérifie vos réinitialisations avec sa propre connexion, que Vorssaint ne lit jamais.")
 
     static let it = NotchAgentStrings(
+        cursorAccountTitle: "Controlla account Cursor connesso",
+        cursorHint: "Quando Cursor è aperto, usa il suo token di sessione locale per recuperare limiti del piano e cronologia di utilizzo da cursor.com. Le credenziali non vengono mai salvate e la cronologia dell’account resta in memoria.",
+        cursorSetup: "Apri Cursor e accedi per leggere l’utilizzo.",
+        openCursor: "Apri Cursor",
+        getCursor: "Scarica Cursor",
+        cursorUnavailable: "Impossibile verificare l’utilizzo di Cursor. Tieni l’app aperta e connessa.",
+        cursorIncomplete: "Impossibile caricare tutta la cronologia di utilizzo di Cursor.",
         title: "Agenti IA",
         hubDescription: "Segui nel Dynamic Island i limiti del piano, i token, il valore API e il lavoro in corso di Claude, Codex, OpenCode, GitHub Copilot e Cursor.",
         settingsDescription: "Legge l’utilizzo che Claude Code, Codex, OpenCode, GitHub Copilot e Cursor registrano su questo Mac e i limiti del piano che l’app Claude salva. Prompt, risposte e file non vengono mai conservati, e il tuo utilizzo non lascia mai il tuo Mac.",
@@ -984,6 +1055,13 @@ extension NotchAgentStrings {
         resetsHelp: "Un ripristino rinnova insieme i limiti della sessione e della settimana di Codex. Codex controlla i tuoi ripristini con il proprio accesso, che Vorssaint non legge mai.")
 
     static let ru = NotchAgentStrings(
+        cursorAccountTitle: "Проверять вошедший аккаунт Cursor",
+        cursorHint: "Пока Cursor открыт, использует его локальный токен сеанса для получения лимитов тарифа и истории использования с cursor.com. Учётные данные не сохраняются, а история аккаунта хранится только в памяти.",
+        cursorSetup: "Откройте Cursor и войдите, чтобы увидеть использование.",
+        openCursor: "Открыть Cursor",
+        getCursor: "Скачать Cursor",
+        cursorUnavailable: "Не удалось проверить использование Cursor. Оставьте приложение открытым и войдите в аккаунт.",
+        cursorIncomplete: "Не удалось полностью загрузить историю использования Cursor.",
         title: "ИИ-агенты",
         hubDescription: "Следите в Dynamic Island за лимитами тарифа, токенами, стоимостью по API и текущей работой Claude, Codex, OpenCode, GitHub Copilot и Cursor.",
         settingsDescription: "Читает сведения об использовании, которые Claude Code, Codex, OpenCode, GitHub Copilot и Cursor записывают на этом Mac, и лимиты тарифа, которые сохраняет приложение Claude. Запросы, ответы и файлы не сохраняются, а сведения об использовании никогда не покидают ваш Mac.",
@@ -1083,6 +1161,13 @@ extension NotchAgentStrings {
         resetsHelp: "Сброс сразу обновляет лимиты сессии и недели Codex. Codex проверяет ваши сбросы через собственный вход, который Vorssaint никогда не читает.")
 
     static let tr = NotchAgentStrings(
+        cursorAccountTitle: "Oturum açılmış Cursor hesabını denetle",
+        cursorHint: "Cursor açıkken yerel oturum belirtecini kullanarak cursor.com adresinden plan limitlerini ve kullanım geçmişini alır. Kimlik bilgileri hiçbir zaman kaydedilmez ve hesap geçmişi yalnızca bellekte tutulur.",
+        cursorSetup: "Kullanımı görmek için Cursor’ı açıp oturum açın.",
+        openCursor: "Cursor’ı aç",
+        getCursor: "Cursor’ı indir",
+        cursorUnavailable: "Cursor kullanımı kontrol edilemedi. Uygulamayı açık ve oturum açılmış tutun.",
+        cursorIncomplete: "Cursor kullanım geçmişi tam olarak yüklenemedi.",
         title: "YZ Ajanları",
         hubDescription: "Claude, Codex, GitHub Copilot, OpenCode ve Cursor için plan sınırlarını, token’ları, API değerini ve süren işleri Dynamic Island’dan izleyin.",
         settingsDescription: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor’un bu Mac’e kaydettiği kullanımı ve Claude uygulamasının kaydettiği plan sınırlarını okur. İstemler, yanıtlar ve dosyalar asla saklanmaz ve kullanımınız Mac’inizden asla çıkmaz.",
@@ -1182,6 +1267,13 @@ extension NotchAgentStrings {
         resetsHelp: "Bir sıfırlama, Codex’in oturum ve haftalık sınırlarını tek seferde yeniler. Codex sıfırlamalarınızı kendi oturum açma bilgisiyle denetler. Vorssaint bunu hiçbir zaman okumaz.")
 
     static let ja = NotchAgentStrings(
+        cursorAccountTitle: "サインイン中のCursorアカウントを確認",
+        cursorHint: "Cursorの起動中にローカルのセッショントークンを使い、cursor.comからプランの上限と使用履歴を取得します。認証情報は保存されず、アカウント履歴はメモリ内にのみ保持されます。",
+        cursorSetup: "使用量を取得するにはCursorを開いてサインインしてください。",
+        openCursor: "Cursorを開く",
+        getCursor: "Cursorを入手",
+        cursorUnavailable: "Cursorの使用量を確認できませんでした。アプリを開いたままサインインしてください。",
+        cursorIncomplete: "Cursorの使用履歴を完全に読み込めませんでした。",
         title: "AIエージェント",
         hubDescription: "Claude、Codex、OpenCode、GitHub Copilot、Cursorのプラン上限、トークン、API換算額、進行中の作業をDynamic Islandで確認できます。",
         settingsDescription: "Claude Code、Codex、OpenCode、GitHub Copilot、CursorがこのMacに記録する使用状況と、Claudeアプリが保存するプラン上限を読み取ります。プロンプト、応答、ファイルは保持せず、使用状況がMacの外に送信されることはありません。",
@@ -1281,6 +1373,13 @@ extension NotchAgentStrings {
         resetsHelp: "リセットを使うと、Codexのセッションと週の上限が同時に回復します。Codexは独自のサインイン情報でリセットを確認し、Vorssaintがそれを読み取ることはありません。")
 
     static let ko = NotchAgentStrings(
+        cursorAccountTitle: "로그인된 Cursor 계정 확인",
+        cursorHint: "Cursor가 열려 있을 때 로컬 세션 토큰을 사용해 cursor.com에서 플랜 한도와 사용 기록을 가져옵니다. 자격 증명은 저장되지 않으며 계정 기록은 메모리에만 보관됩니다.",
+        cursorSetup: "사용량을 읽으려면 Cursor를 열고 로그인하세요.",
+        openCursor: "Cursor 열기",
+        getCursor: "Cursor 다운로드",
+        cursorUnavailable: "Cursor 사용량을 확인하지 못했습니다. 앱을 열고 로그인한 상태로 유지하세요.",
+        cursorIncomplete: "Cursor 사용 기록을 모두 불러오지 못했습니다.",
         title: "AI 에이전트",
         hubDescription: "Claude, Codex, OpenCode, GitHub Copilot, Cursor의 플랜 한도, 토큰, API 환산 금액, 진행 중인 작업을 Dynamic Island에서 확인하세요.",
         settingsDescription: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor가 이 Mac에 기록하는 사용량과 Claude 앱이 저장하는 플랜 한도를 읽습니다. 프롬프트, 응답, 파일은 보관하지 않으며, 사용량은 Mac 밖으로 나가지 않습니다.",
@@ -1380,6 +1479,13 @@ extension NotchAgentStrings {
         resetsHelp: "초기화를 사용하면 Codex의 세션 및 주간 한도가 한 번에 갱신됩니다. Codex는 자체 로그인으로 초기화를 확인하며, Vorssaint는 이를 읽지 않습니다.")
 
     static let zhHans = NotchAgentStrings(
+        cursorAccountTitle: "查询已登录的 Cursor 账户",
+        cursorHint: "在 Cursor 打开时使用其本地会话令牌，从 cursor.com 获取套餐额度与用量历史。不会保存凭据，账户历史仅保留在内存中。",
+        cursorSetup: "请打开 Cursor 并登录以读取用量。",
+        openCursor: "打开 Cursor",
+        getCursor: "获取 Cursor",
+        cursorUnavailable: "无法检查 Cursor 用量。请保持应用打开并登录。",
+        cursorIncomplete: "无法完整加载 Cursor 用量历史。",
         title: "AI 智能体",
         hubDescription: "在 Dynamic Island 中查看 Claude、Codex、OpenCode、GitHub Copilot 和 Cursor 的套餐额度、令牌、API 价值与正在进行的工作。",
         settingsDescription: "读取 Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 在这台 Mac 上记录的用量，以及 Claude App 保存的套餐额度。不会保留提示、回复和文件，你的用量也不会离开你的 Mac。",
@@ -1479,6 +1585,13 @@ extension NotchAgentStrings {
         resetsHelp: "一次重置会同时恢复 Codex 的会话额度和每周额度。Codex 用自己的登录信息检查你的重置，Vorssaint 从不读取这些信息。")
 
     static let zhTW = NotchAgentStrings(
+        cursorAccountTitle: "查詢已登入的 Cursor 帳戶",
+        cursorHint: "在 Cursor 開啟時使用其本機工作階段權杖，從 cursor.com 取得方案額度與用量歷史。不會儲存憑證，帳戶歷史僅保留在記憶體中。",
+        cursorSetup: "請開啟 Cursor 並登入以讀取用量。",
+        openCursor: "開啟 Cursor",
+        getCursor: "取得 Cursor",
+        cursorUnavailable: "無法檢查 Cursor 用量。請保持應用程式開啟並登入。",
+        cursorIncomplete: "無法完整載入 Cursor 用量歷史。",
         title: "AI 代理",
         hubDescription: "在 Dynamic Island 中查看 Claude、Codex、OpenCode、GitHub Copilot 與 Cursor 的方案額度、Token、API 價值與進行中的工作。",
         settingsDescription: "讀取 Claude Code、Codex、OpenCode、GitHub Copilot 與 Cursor 在這台 Mac 上記錄的用量，以及 Claude App 儲存的方案額度。不會保留提示、回覆與檔案，你的用量也不會離開你的 Mac。",
@@ -1578,6 +1691,13 @@ extension NotchAgentStrings {
         resetsHelp: "一次重設會同時恢復 Codex 的工作階段額度和每週額度。Codex 用自己的登入資訊檢查你的重設，Vorssaint 從不讀取這些資訊。")
 
     static let zhHK = NotchAgentStrings(
+        cursorAccountTitle: "查詢已登入的 Cursor 帳戶",
+        cursorHint: "在 Cursor 開啟時使用其本機工作階段權杖，從 cursor.com 取得計劃額度與用量記錄。不會儲存憑證，帳戶記錄僅保留在記憶體中。",
+        cursorSetup: "請開啟 Cursor 並登入以讀取用量。",
+        openCursor: "開啟 Cursor",
+        getCursor: "取得 Cursor",
+        cursorUnavailable: "無法檢查 Cursor 用量。請保持應用程式開啟並登入。",
+        cursorIncomplete: "無法完整載入 Cursor 用量記錄。",
         title: "AI 代理",
         hubDescription: "在 Dynamic Island 中查看 Claude、Codex、OpenCode、GitHub Copilot 與 Cursor 的計劃額度、Token、API 價值與進行中的工作。",
         settingsDescription: "讀取 Claude Code、Codex、OpenCode、GitHub Copilot 與 Cursor 在這部 Mac 上記錄的用量，以及 Claude App 儲存的計劃額度。不會保留提示、回覆與檔案，你的用量也不會離開你的 Mac。",

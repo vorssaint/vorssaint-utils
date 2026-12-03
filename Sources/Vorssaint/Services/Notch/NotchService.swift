@@ -953,12 +953,14 @@ final class NotchService: ObservableObject {
         let claudeProfile = AgentUsageService.shared.claudeProfile
         let claudeAccount = claudeProfile.isDefault ? nil : claudeProfile.id
         guard usage.loaded || !accounts.isEmpty else { return nil }
+        let cursorAccount = NotchAgentSupport.cursorAccountEnabled()
         let providers = NotchAgentSupport.pageProviders(snapshot: usage, hasCodexAccounts: !accounts.isEmpty,
-                                                        hasClaudeAccount: claudeAccount != nil)
+                                                        hasClaudeAccount: claudeAccount != nil,
+                                                        hasCursorAccount: cursorAccount)
         guard !providers.isEmpty else { return 0 }
         return NotchAgentSupport.contentHeight(NotchAgentSupport.rows(
             NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers, codexAccounts: accounts,
-                                    claudeAccount: claudeAccount, snapshot: usage),
+                                    claudeAccount: claudeAccount, cursorAccount: cursorAccount, snapshot: usage),
             width: width))
     }
     var expandedGeometry: NotchGeometry {
