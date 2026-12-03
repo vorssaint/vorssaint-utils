@@ -195,6 +195,18 @@ enum ScreenshotSupport {
         pointerOnDisplay && !selectionInProgress && !capturePending
     }
 
+    /// The gesture line of the capture guide. The area and window shortcuts
+    /// name only their own gesture; over a frozen still each keeps saying
+    /// that the area comes from the still and the window is live.
+    static func captureGestureHint(strings: ScreenshotFeatureStrings,
+                                   areaOnly: Bool,
+                                   windowOnly: Bool,
+                                   isFrozen: Bool) -> String {
+        if windowOnly { return isFrozen ? strings.frozenWindowHint : strings.hintClick }
+        if areaOnly { return isFrozen ? strings.frozenAreaHint : strings.hintDrag }
+        return isFrozen ? strings.frozenSelectionHint : strings.hintDrag + "  ·  " + strings.hintClick
+    }
+
     static func fullScreenCaptureControlIsAvailable(selectedTool: ScreenCaptureTool?,
                                                     standaloneScreenshot: Bool,
                                                     requiresDraggedRegion: Bool,
@@ -994,6 +1006,18 @@ enum ScreenshotSupport {
 
     static func isClick(from origin: CGPoint, to end: CGPoint) -> Bool {
         abs(end.x - origin.x) < clickDragThreshold && abs(end.y - origin.y) < clickDragThreshold
+    }
+
+    /// The pointer the selection surface shows: the arrow over its clickable
+    /// controls, a camera while it picks a whole window, as the system's own
+    /// window capture does, and the crosshair while it picks an area.
+    enum CapturePointer: Equatable {
+        case arrow, crosshair, camera
+    }
+
+    static func capturePointer(windowOnly: Bool, overControl: Bool) -> CapturePointer {
+        if overControl { return .arrow }
+        return windowOnly ? .camera : .crosshair
     }
 
     /// Whether the selection surface should still answer the pointer. Once a
