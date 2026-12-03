@@ -1650,6 +1650,46 @@ enum AppManagementFeatureTests {
                                                  exceptions: [],
                                                  dockApps: ["com.parallels.desktop.console"]),
                "opting in a guest-window host does not opt in its generated menu bar apps")
+        // Allowlist mode grants permission to quit, so it must match only the
+        // exact identifier the user selected. The exception matcher widens to
+        // nested apps and guest windows, which is safe only for keeping apps running.
+        let nestedRegularApp = outerApp.appendingPathComponent("Contents/Helpers/Viewer.app")
+        try? FileManager.default.createDirectory(at: nestedRegularApp.appendingPathComponent("Contents"),
+                                                 withIntermediateDirectories: true)
+        NSDictionary(dictionary: ["CFBundleIdentifier": "com.example.viewer"])
+            .write(to: nestedRegularApp.appendingPathComponent("Contents/Info.plist"), atomically: true)
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.viewer",
+                                                 bundleURL: nestedRegularApp,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: ["com.example.container"]),
+               "allowlisting an outer app does not let a regular app nested inside it quit")
+        suite.expect(!AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.viewer",
+                                                  bundleURL: nestedRegularApp,
+                                                  isInDock: true,
+                                                  exceptions: [],
+                                                  dockApps: [],
+                                                  onlyListedApps: true,
+                                                  includedApps: ["com.example.viewer"]),
+               "a nested regular app quits in allowlist mode when its own identifier is listed")
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: guestAppID,
+                                                 bundleURL: nil,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: ["com.parallels.desktop.console"]),
+               "allowlisting a guest-window host does not let its generated guest apps quit")
+        suite.expect(!AutoQuitSupport.isQuitExempt(bundleIdentifier: guestAppID,
+                                                  bundleURL: nil,
+                                                  isInDock: true,
+                                                  exceptions: [],
+                                                  dockApps: [],
+                                                  onlyListedApps: true,
+                                                  includedApps: [guestAppID]),
+               "a guest app quits in allowlist mode when its own identifier is listed")
         let regularApp = agentBundle("RegularDecision", [:])
         suite.expect([false, true].allSatisfy {
             !AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.regular",
