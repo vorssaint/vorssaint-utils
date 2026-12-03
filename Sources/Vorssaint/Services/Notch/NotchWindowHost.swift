@@ -1056,13 +1056,13 @@ final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .scrollWheel,
-           handleScroll?(event) == true || HorizontalWheelScrolling.handle(event) { return }
         let restingPress = event.type == .leftMouseDown && level == Self.restingLevel
-        super.sendEvent(event)
         // AppKit can order a clicked panel to the front of its level. If the
         // island stayed closed, the neighboring status items still own theirs.
-        if restingPress, isVisible, level == Self.restingLevel { orderBack(nil) }
+        defer { if restingPress, isVisible, level == Self.restingLevel { orderBack(nil) } }
+        if event.type == .scrollWheel,
+           handleScroll?(event) == true || HorizontalWheelScrolling.handle(event) { return }
+        super.sendEvent(event)
     }
 }
 
