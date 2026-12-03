@@ -1962,6 +1962,7 @@ def main():
     write("NotchMirrors.swift", "import AppKit\nextension NotchMirrorContract {\nfinal class Panel: PanelState {\n"
           + declaration(canvas, "    func setPresentationLevel(")
           + declaration(canvas, "    override func orderFrontRegardless(")
+          + declaration(canvas, "    override func sendEvent(")
           + "}\nfinal class Service: State {\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func hostedStatusItemOverlaps(", "    private func syncMirrors()", "    private func mirrorSurface(", "    private func mirrorSideRoom(",

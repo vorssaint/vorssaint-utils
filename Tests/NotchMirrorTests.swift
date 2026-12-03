@@ -28,6 +28,9 @@ enum NotchMirrorContract {
         static let restingLevel = NotchPanel.restingLevel
         var visibilityDidChange: (() -> Void)?
         var orderedBelowWindow: Int?
+        var handleScroll: ((NSEvent) -> Bool)?
+        var presses = 0
+        var opensOnPress = false
 
         var isVisible = false
         var sharingType = NSWindow.SharingType.readOnly
@@ -37,6 +40,13 @@ enum NotchMirrorContract {
         var frame = CGRect.zero
         var level = NSWindow.Level.normal
         var ignoresMouseEvents = false
+        // AppKit raises a clicked panel before the control handles its press.
+        func sendEvent(_ event: NSEvent) {
+            guard event.type == .leftMouseDown else { return }
+            presses += 1
+            order(.above, relativeTo: 0)
+            if opensOnPress { level = NotchPanel.normalLevel }
+        }
         func orderBack(_ sender: Any?) { order(.below, relativeTo: 0) }
         func orderFrontRegardless() { isVisible = true; orders += 1 }
         func order(_ place: NSWindow.OrderingMode, relativeTo otherWindow: Int) {
@@ -45,6 +55,8 @@ enum NotchMirrorContract {
             if place == .below {
                 orderedBelow += 1
                 orderedBelowWindow = otherWindow
+            } else {
+                orderedBelowWindow = nil
             }
         }
     }
@@ -147,7 +159,27 @@ enum NotchMirrorContract {
         func move(to screen: NSScreen) { displayID = screen.notchDisplayID; moves.append(screen.notchDisplayID) }
     }
 
+    private static func adjacentPressOrdering(_ suite: TestSuite) {
+        let panel = Panel()
+        panel.setPresentationLevel(Panel.restingLevel)
+        panel.orderFrontRegardless()
+        guard let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+                                             timestamp: 1, windowNumber: 0, context: nil,
+                                             eventNumber: 1, clickCount: 1, pressure: 1) else {
+            suite.expect(false, "the adjacent click fixture creates a mouse press")
+            return
+        }
+        panel.sendEvent(click)
+        suite.expect(panel.presses == 1 && panel.orderedBelowWindow == 0,
+                     "a click beside a status item leaves the resting panel behind it after AppKit raises the panel")
+        panel.opensOnPress = true
+        panel.sendEvent(click)
+        suite.expect(panel.presses == 2 && panel.orderedBelowWindow == nil && panel.level == NotchPanel.normalLevel,
+                     "when the same click opens the island, the open panel keeps its raised position")
+    }
+
     static func run(_ suite: TestSuite) {
+        adjacentPressOrdering(suite)
         defer {
             NSScreen.screens = []
             NSScreen.screensHaveSeparateSpaces = true
