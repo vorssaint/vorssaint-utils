@@ -626,7 +626,16 @@ enum DefaultsKey {
     static let diskEjectExcludedVolumes = "diskEjectExcludedVolumes" // volume names/UUIDs excluded from Eject all disks
     // Quick tools: paste as plain text, color picker, screen OCR, mic mute.
     static let pastePlainEnabled = "pastePlainEnabled"
+    // The second, separate opt-in of the same feature: rewriting every rich
+    // copy as it arrives. Enabling the shortcut must never turn this on.
+    static let pastePlainKeepClipboardPlain = "pastePlainKeepClipboardPlain"
     static let pastePlainShortcut = "pastePlainShortcut"
+    // Apps whose copies keep their formatting instead of being stripped.
+    static let pastePlainExcludedApps = "pastePlainExcludedApps"
+    // Optional cleanups applied to the plain text a strip writes.
+    static let pastePlainCleanInvisible = "pastePlainCleanInvisible"
+    static let pastePlainTrimWhitespace = "pastePlainTrimWhitespace"
+    static let pastePlainCleanLinks = "pastePlainCleanLinks"
     static let colorPickerShortcutEnabled = "colorPickerShortcutEnabled"
     static let colorPickerShortcut = "colorPickerShortcut"
     static let colorPickerFormat = "colorPickerFormat"       // hex | rgb | hsl | swiftui
@@ -1887,8 +1896,16 @@ enum Defaults {
         DefaultsKey.windowPreviewExcludedApps: [String](),
         DefaultsKey.switcherPreviewExcludedApps: [String](),
         DefaultsKey.diskEjectExcludedVolumes: [String](),
+        // Paste as plain text stays opt-in, and so does the clipboard
+        // rewriting: upgrading must not change what an ordinary copy leaves on
+        // the clipboard for someone who never turned the feature on.
         DefaultsKey.pastePlainEnabled: false,
+        DefaultsKey.pastePlainKeepClipboardPlain: false,
         DefaultsKey.pastePlainShortcut: GlobalShortcut.pastePlainDefault.storageValue,
+        DefaultsKey.pastePlainExcludedApps: [String](),
+        DefaultsKey.pastePlainCleanInvisible: false,
+        DefaultsKey.pastePlainTrimWhitespace: false,
+        DefaultsKey.pastePlainCleanLinks: false,
         DefaultsKey.finderRenameEnabled: false,
         DefaultsKey.finderRenameShortcut: GlobalShortcut.finderRenameDefault.storageValue,
         DefaultsKey.finderNewFileEnabled: false,
