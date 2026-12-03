@@ -1281,6 +1281,19 @@ enum ClipboardHistorySensitiveText {
         types.contains(concealedPasteboardType)
     }
 
+    /// Puts a secret on the pasteboard with its mark and Vorssaint's source
+    /// as one item in a single write: either everything lands or nothing
+    /// does, so no clipboard history ever sees the secret without the mark.
+    @discardableResult
+    static func writeConcealed(_ secret: String, to pasteboard: NSPasteboard) -> Bool {
+        let item = NSPasteboardItem()
+        guard item.setString("", forType: NSPasteboard.PasteboardType(concealedPasteboardType)),
+              item.setString(secret, forType: .string) else { return false }
+        if let bundleID = Bundle.main.bundleIdentifier { item.setString(bundleID, forType: .source) }
+        pasteboard.clearContents()
+        return pasteboard.writeObjects([item])
+    }
+
     /// The marks an app puts on content it is about to take back, or that it
     /// made up rather than the person copying it: a dictation app pasting
     /// what it heard, for one. Neither is a copy worth keeping.
