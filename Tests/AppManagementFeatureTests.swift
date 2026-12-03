@@ -256,6 +256,18 @@ enum AppManagementFeatureTests {
                "missed WhatsApp checks recover after nine without a first-enable surprise")
         let panel500 = ExtraBrightnessSupport.panelReference(model: "MacBookPro18,1")
         let panel600 = ExtraBrightnessSupport.panelReference(model: "Mac16,7")
+        func captureWindow(_ owner: String, _ layer: Int) -> Bool {
+            ExtraBrightnessSupport.isNativeCaptureWindow(owner, layer)
+        }
+        suite.expect(captureWindow("screencapture", 1498)
+                && captureWindow("screencaptureui", 1498)
+                && !captureWindow("Screenshot", 1498)
+                && !captureWindow("Vorssaint", 1498),
+               "capture window candidates belong to a native capture process")
+        suite.expect(!captureWindow("screencapture", 0)
+                && !captureWindow("screencaptureui", 25)
+                && !captureWindow("Screenshot", 1499),
+               "ordinary capture windows are outside the picker layer")
         suite.expect(panel500.referenceEDR == 3.2 && panel500.bonus == 0.58,
                "the 2021/2023 500 nit panels take the stronger curve")
         suite.expect(panel600.referenceEDR == 2.66 && panel600.bonus == 0.48,
