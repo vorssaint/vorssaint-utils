@@ -5328,6 +5328,38 @@ enum SwitcherModelFeatureTests {
         expectEqual(QuickToolsSupport.joinedRecognizedText([], removingLineBreaks: false), "",
                     "screen OCR joins an empty result to an empty string")
 
+        var ocrCopy = QuickToolsSupport.RecognizedCopy(lines: ocrLines, removesLineBreaks: false)
+        expectEqual(ocrCopy.text, "hello\nworld\nbelow", "a screen OCR copy keeps its line breaks")
+        ocrCopy.removesLineBreaks = true
+        expectEqual(ocrCopy.text, "hello world below",
+                    "the confirmation's Cut Breaks copies the same capture as one paragraph")
+        ocrCopy.removesLineBreaks = false
+        expectEqual(ocrCopy.text, "hello\nworld\nbelow",
+                    "Add Breaks after Cut Breaks restores the capture's original lines")
+
+        var ocrConfirmation = QuickToolsSupport.OCRConfirmationState(
+            copy: QuickToolsSupport.RecognizedCopy(lines: ocrLines, removesLineBreaks: false),
+            clipboardChangeCount: 10)
+        suite.expect(ocrConfirmation.applyToggle(removesLineBreaks: true, currentChangeCount: 10)
+                     == .recopy("hello world below"),
+                     "toggling with an unchanged clipboard recopies without line breaks")
+        ocrConfirmation.recordClipboardWrite(changeCount: 11)
+        suite.expect(ocrConfirmation.applyToggle(removesLineBreaks: false, currentChangeCount: 11)
+                     == .recopy("hello\nworld\nbelow"),
+                     "toggling back with the recorded change count restores line breaks on the clipboard")
+        ocrConfirmation.recordClipboardWrite(changeCount: 12)
+        suite.expect(ocrConfirmation.applyToggle(removesLineBreaks: true, currentChangeCount: 13)
+                     == .settingOnly,
+                     "a newer clipboard write skips recopying and reports a setting-only change")
+        suite.expect(ocrConfirmation.clipboardChangeCount == nil,
+                     "once another copy takes over the clipboard, the confirmation detaches from it")
+        suite.expect(ocrConfirmation.applyToggle(removesLineBreaks: false, currentChangeCount: 13)
+                     == .settingOnly,
+                     "later toggles after an external copy continue reporting a setting-only change")
+        suite.expect(ocrConfirmation.applyToggle(removesLineBreaks: true, currentChangeCount: 12)
+                     == .settingOnly,
+                     "a detached confirmation never reattaches to an earlier change count")
+
         // QR codes: several join top to bottom, left to right, blanks dropped.
         let qrCodes = [
             QuickToolsSupport.DecodedBarcode(payload: "second", x: 0.6, y: 0.8),

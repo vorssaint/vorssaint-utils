@@ -17,6 +17,19 @@ final class ScreenTextService: ObservableObject {
     static let shared = ScreenTextService()
 
     private var recognitionGeneration = 0
+    /// The capture the confirmation on screen describes. It lives exactly as
+    /// long as that confirmation does.
+    private var confirmation: Confirmation?
+
+    /// One copy confirmation and the capture its button acts on.
+    private final class Confirmation {
+        var state: QuickToolsSupport.OCRConfirmationState
+
+        init(copy: QuickToolsSupport.RecognizedCopy, changeCount: Int) {
+            self.state = QuickToolsSupport.OCRConfirmationState(copy: copy,
+                                                                clipboardChangeCount: changeCount)
+        }
+    }
 
     private init() {}
 
@@ -33,6 +46,11 @@ final class ScreenTextService: ObservableObject {
 
     private func cancelSession() {
         recognitionGeneration += 1
+        // Left up, the confirmation could still rewrite the clipboard and the
+        // setting after the person turned the tool off.
+        guard confirmation != nil else { return }
+        confirmation = nil
+        QuickToolHUD.dismissToggle()
     }
 
     func capture() {
@@ -55,7 +73,7 @@ final class ScreenTextService: ObservableObject {
     /// What a captured region turned out to hold.
     enum Outcome: Equatable {
         case qr(BarcodeDetector.Reading)
-        case text(String)
+        case text(QuickToolsSupport.RecognizedCopy)
         case empty
     }
 
@@ -84,9 +102,8 @@ final class ScreenTextService: ObservableObject {
                     // Show what the code holds instead of copying it blindly;
                     // the panel offers copy and, for a link, open.
                     QRResultController.shared.show(reading: reading)
-                case .text(let text):
-                    Self.copyToPasteboard(text)
-                    QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrCopied)
+                case .text(let copy):
+                    self?.confirm(copy)
                 case .empty:
                     QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrNoText)
                 }
@@ -138,9 +155,62 @@ final class ScreenTextService: ObservableObject {
                                     automaticallyDetectLanguage: false,
                                     preferredLanguages: fallbackLanguages)
         }
-        let text = QuickToolsSupport.joinedRecognizedText(lines,
-                                                         removingLineBreaks: removeLineBreaks)
-        return text.isEmpty ? .empty : .text(text)
+        let copy = QuickToolsSupport.RecognizedCopy(lines: lines, removesLineBreaks: removeLineBreaks)
+        return copy.text.isEmpty ? .empty : .text(copy)
+    }
+
+    private func confirm(_ copy: QuickToolsSupport.RecognizedCopy) {
+        let confirmation = Confirmation(copy: copy, changeCount: Self.copyToPasteboard(copy.text))
+        self.confirmation = confirmation
+        let strings = L10n.shared.s
+        let offCopied = QuickToolHUD.ToggleFace(message: strings.ocrCopied,
+                                                actionTitle: strings.ocrCutBreaks)
+        let onCopied = QuickToolHUD.ToggleFace(message: strings.ocrCopiedWithoutBreaks,
+                                               actionTitle: strings.ocrAddBreaks)
+        let offSettingOnly = QuickToolHUD.ToggleFace(message: strings.ocrSettingUpdated,
+                                                     actionTitle: strings.ocrCutBreaks)
+        let onSettingOnly = QuickToolHUD.ToggleFace(message: strings.ocrSettingUpdated,
+                                                    actionTitle: strings.ocrAddBreaks)
+        // Both callbacks first check that this capture is still the current
+        // one. After its confirmation ends or a newer capture replaces it, the
+        // button does nothing and the service drops the recognized text.
+        QuickToolHUD.showToggle(icon: "text.viewfinder",
+                                initial: copy.removesLineBreaks ? onCopied : offCopied,
+                                isOn: copy.removesLineBreaks,
+                                faces: [offCopied, onCopied, offSettingOnly, onSettingOnly],
+                                onChange: { [weak self, weak confirmation] removesLineBreaks in
+                                    guard let self, let confirmation,
+                                          self.confirmation === confirmation else { return nil }
+                                    let outcome = self.setRemovesLineBreaks(removesLineBreaks,
+                                                                            in: confirmation)
+                                    switch (outcome, removesLineBreaks) {
+                                    case (.recopy, false): return offCopied
+                                    case (.recopy, true): return onCopied
+                                    case (.settingOnly, false): return offSettingOnly
+                                    case (.settingOnly, true): return onSettingOnly
+                                    }
+                                },
+                                onEnd: { [weak self, weak confirmation] in
+                                    guard let self, let confirmation,
+                                          self.confirmation === confirmation else { return }
+                                    self.confirmation = nil
+                                })
+    }
+
+    /// The confirmation's button. It changes the setting for later captures,
+    /// and rewrites the clipboard only while it still holds this capture.
+    private func setRemovesLineBreaks(
+        _ removesLineBreaks: Bool,
+        in confirmation: Confirmation
+    ) -> QuickToolsSupport.OCRConfirmationState.ToggleOutcome {
+        UserDefaults.standard.set(removesLineBreaks, forKey: DefaultsKey.screenOCRRemoveLineBreaks)
+        let outcome = confirmation.state.applyToggle(
+            removesLineBreaks: removesLineBreaks,
+            currentChangeCount: NSPasteboard.general.changeCount)
+        if case .recopy(let text) = outcome {
+            confirmation.state.recordClipboardWrite(changeCount: Self.copyToPasteboard(text))
+        }
+        return outcome
     }
 
     private static func recognizedLines(
@@ -170,10 +240,12 @@ final class ScreenTextService: ObservableObject {
         }
     }
 
-    static func copyToPasteboard(_ value: String) {
+    @discardableResult
+    static func copyToPasteboard(_ value: String) -> Int {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareVorssaintSource()
         pasteboard.setString(value, forType: .string)
+        return pasteboard.changeCount
     }
 }
