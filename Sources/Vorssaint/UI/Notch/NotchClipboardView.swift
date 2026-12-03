@@ -14,6 +14,7 @@ struct NotchClipboardView: View {
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.clipboardHistoryEnabled) private var enabled = false
     @State private var query = ""
+    @State private var searchSurface = ClipboardHistorySearchSurface.view(UUID())
     @State private var copiedID: UUID?
     private var pinnedOnly: Bool {
         get { service.clipboardPinnedOnly }
@@ -44,7 +45,8 @@ struct NotchClipboardView: View {
     private static let listSpace = "notch.clipboard.list"
 
     private var entries: [ClipboardHistoryEntry] {
-        history.filteredEntries(matching: query).filter { !pinnedOnly || $0.isPinned }
+        let visible = preview ? history.entries : history.filteredEntries(matching: query, surface: searchSurface)
+        return visible.filter { !pinnedOnly || $0.isPinned }
     }
 
     /// Moving swaps neighbours in the list, which a search would misreport.
@@ -142,6 +144,7 @@ struct NotchClipboardView: View {
             if !focused, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { searchOpen = false }
         }
         .onDisappear {
+            if !preview { history.cancelSearch(on: searchSurface) }
             dwell?.task.cancel()
             closing?.task.cancel()
             if !preview { service.setPageLayer(.clipboard, close: nil) }
@@ -245,7 +248,8 @@ struct NotchClipboardView: View {
     private func openCard(_ entry: ClipboardHistoryEntry, place: Int) -> some View {
         GeometryReader { proxy in
             let visible = proxy.bounds(of: .named(Self.listSpace))?.height ?? size.height
-            let height = min(openHeight(entry), visible)
+            // The note line sits above what openHeight measures.
+            let height = min(openHeight(entry) + (entry.note == nil ? 0 : NotchClipboardCardSize.noteLineHeight), visible)
             card(entry, lifted: true) { expandedCard(entry, place: place) }
                 .frame(height: height)
                 .background {
@@ -479,6 +483,7 @@ struct NotchClipboardView: View {
         Button(text.copy) { copy(entry) }
         Divider()
         Button(entry.isPinned ? text.unpin : text.pin) { history.togglePin(entry) }
+        Button(entry.note == nil ? text.addNote : text.editNote) { history.promptNote(for: entry) { NotchService.shared.presentationWindow } }
         Button(text.moveUp) { move(entry, .up) }
             .disabled(!canReorder || !history.canMove(entry, .up))
         Button(text.moveDown) { move(entry, .down) }
@@ -604,6 +609,22 @@ struct NotchClipboardView: View {
     }
 
     @ViewBuilder private func preview(_ entry: ClipboardHistoryEntry, compact: Bool, open: Bool = false) -> some View {
+        if let note = entry.note {
+            VStack(alignment: .leading, spacing: 2) {
+                searchText(note, matching: searchTokens)
+                    .font(.system(size: 11.5))
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                previewBody(entry, compact: compact, open: open)
+            }
+        } else {
+            previewBody(entry, compact: compact, open: open)
+        }
+    }
+
+    @ViewBuilder private func previewBody(_ entry: ClipboardHistoryEntry, compact: Bool, open: Bool = false) -> some View {
         switch entry.kind {
         case .image:
             if let name = entry.imageFile {
@@ -655,7 +676,8 @@ struct NotchClipboardView: View {
                 }
                 searchText(open ? openText(entry) : entry.preview, matching: searchTokens)
                     .font(.system(size: 12))
-                    .lineLimit(compact ? 2 : open ? NotchClipboardCardSize.maximumOpenLines : 3)
+                    // A note line takes the room of one text line.
+                    .lineLimit(open ? NotchClipboardCardSize.maximumOpenLines : (compact ? 2 : 3) - (entry.note == nil ? 0 : 1))
                     .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
