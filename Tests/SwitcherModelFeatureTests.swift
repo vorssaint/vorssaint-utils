@@ -2899,6 +2899,7 @@ enum SwitcherModelFeatureTests {
                "an unavailable panel cannot claim another window's click")
 
         MenuPanelRecoveryTests.run { suite.expect($0, $1) }
+        PanelArrowTests.run { suite.expect($0, $1) }
         MenuPanelKeyTests.run(suite)
 
         // The built-in display and a taller one placed to its left.

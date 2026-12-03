@@ -45,6 +45,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         return source.processIdentifier
     }
     private var panelActivationObservers: [NSObjectProtocol] = []
+    private var panelArrowShown = true
+    private var panelArrowObserver: NSObjectProtocol?
+    private lazy var panelArrowMorph = PanelArrowMorph(popover: popover) { [weak self] in
+        guard let self else { return false }
+        return self.popover.isShown && !self.popoverIsClosing && !self.popoverIsSwitchingAnchor
+    }
     private var popoverCloseReason: PanelCloseReason?
     private var metricAnchorSwitchSerial = 0
     private var storedMetricReading: MenuBarMetric?
@@ -527,6 +533,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         AppAppearanceController.shared.follow(panel: popover)
+        observePanelArrowPreference()
+    }
+
+    /// The arrow is set before every show once it has been hidden: AppKit
+    /// reads it when the popover opens. An animation cut short leaves its last frame's mask behind,
+    /// and a panel shown again in place keeps it, so that one is cleared.
+    private func applyPanelArrowPreference() {
+        let wasMoving = panelArrowMorph.isRunning
+        panelArrowMorph.stop()
+        PanelArrow.setHidden(!UserDefaults.standard.bool(forKey: DefaultsKey.menuBarPanelArrow), on: popover)
+        if wasMoving { PanelArrow.redraw(popover) }
+    }
+
+    /// The switch in Settings also reaches a panel that is open, since
+    /// Settings keeps it open beside its window. A defaults change is posted
+    /// for every write in the app, so this reads one bool and goes on only
+    /// when it changed.
+    private func observePanelArrowPreference() {
+        panelArrowShown = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarPanelArrow)
+        panelArrowObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            let shown = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarPanelArrow)
+            guard shown != self.panelArrowShown else { return }
+            self.panelArrowShown = shown
+            // The write that posted this can still be on the stack.
+            DispatchQueue.main.async { [weak self] in self?.showPanelArrowChange() }
+        }
+    }
+
+    /// Moves the arrow of an open panel, or changes it at once with Reduce
+    /// Motion on. Where the panel cannot be drawn again in place, the change
+    /// shows the next time it opens.
+    private func showPanelArrowChange() {
+        guard popover.isShown, !popoverIsClosing, !popoverIsSwitchingAnchor else { return }
+        let shown = UserDefaults.standard.bool(forKey: DefaultsKey.menuBarPanelArrow)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !panelArrowMorph.run(toShown: shown) {
+            applyPanelArrowPreference()
+            PanelArrow.redraw(popover)
+        }
     }
 
     /// Shown and not on its way out. A click on a panel that is fading out
@@ -573,6 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popoverIsSwitchingAnchor = true
         PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
         popover.animates = false
+        applyPanelArrowPreference()
         popover.show(relativeTo: anchorRect, of: button, preferredEdge: .minY)
         MenuPanelFocus.shared.setPopoverVisible(popover.isShown)
         popover.animates = true
@@ -662,6 +710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // so it has to be right before the content is asked for its size.
         PanelInteractionState.shared.anchorScreen = statusScreen(for: button)
         popover.animates = false
+        applyPanelArrowPreference()
         popover.show(relativeTo: anchorRect, of: button, preferredEdge: .minY)
         MenuPanelFocus.shared.setPopoverVisible(popover.isShown)
         popover.animates = true
@@ -1034,6 +1083,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popoverIsSwitchingAnchor = true
         MenuPanelFocus.shared.setSwitchingMetricAnchor(true)
         popover.animates = false
+        applyPanelArrowPreference()
         popover.show(relativeTo: positioningView.bounds,
                      of: positioningView,
                      preferredEdge: .minY)
@@ -1176,6 +1226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         MenuPanelFocus.shared.setPopoverVisible(true)
         let showStartedAt = ProcessInfo.processInfo.systemUptime
         let relativeRect = anchorRect ?? button.bounds
+        applyPanelArrowPreference()
         popover.show(relativeTo: relativeRect, of: button, preferredEdge: .minY)
         let showDuration = ProcessInfo.processInfo.systemUptime - showStartedAt
         MenuPanelFocus.shared.setPopoverVisible(popover.isShown)
@@ -1693,6 +1744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     /// What the panel was holding open only for as long as it was on screen.
     private func releasePanelResources() {
+        panelArrowMorph.stop()
         SystemMonitor.shared.setMenuPanelNeeds(.none)
         MenuPanelFocus.shared.clearMetricFocus()
         // Non-forced stop: the shortened lease lets nettop wind down on its
