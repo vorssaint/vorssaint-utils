@@ -395,7 +395,7 @@ final class NotchMusicService: ObservableObject {
         cancelAutomationAction()
         commandWriter.stop()
         queueVisible = false
-        NotchLyricsService.shared.hide()
+        NotchLyricsService.shared.stop()
         NotchBrowserArtwork.shared.cancel()
         queueRequest = nil
         queueReply = nil

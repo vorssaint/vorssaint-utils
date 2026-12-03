@@ -12,10 +12,16 @@ final class NotchLyricsService: ObservableObject {
     @Published private var memory = NotchLyricsMemory()
     var lyrics: NotchLyrics? { memory.lyrics }
     var offset: Double { memory.offset }
+    /// Whether lyrics are available to display below the compact island.
+    var hasActiveLyrics: Bool {
+        guard let lyrics = memory.lyrics else { return false }
+        return (!lyrics.lines.isEmpty || !lyrics.plain.isEmpty) && !lyrics.instrumental
+    }
     private var track: NotchMusicIdentity? { memory.track }
     private var session: URLSession?
     private var generation = UUID()
     private var visible = false
+    private var viewVisible = false
     private var online = false
     private var settledAttempt: (track: NotchMusicIdentity, failed: Bool, expires: Date)?
     private var artistCache: [String: (identity: NotchLyricsSupport.ArtistIdentity?, failed: Bool, expires: Date)] = [:]
@@ -28,8 +34,9 @@ final class NotchLyricsService: ObservableObject {
 
     func update(playback: NotchPlayback?, visible: Bool) {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        self.viewVisible = visible
         let next = playback.map(NotchMusicIdentity.init)
-        let wanted = visible && next != nil
+        let wanted = (visible || NotchLyricsSupport.belowIslandEnabled()) && next != nil
         let online = NotchLyricsSupport.onlineEnabled()
         let changedTrack = next != nil && next != track
         guard changedTrack || wanted != self.visible || online != self.online else { return }
@@ -49,7 +56,7 @@ final class NotchLyricsService: ObservableObject {
         guard NotchLyricsSupport.isEnabled() else { stop(); return }
         let next = playback.map(NotchMusicIdentity.init)
         guard next != track else { return }
-        let wasVisible = visible
+        let wasVisible = viewVisible || NotchLyricsSupport.belowIslandEnabled()
         cancel()
         memory.select(next)
         settledAttempt = nil
@@ -59,7 +66,7 @@ final class NotchLyricsService: ObservableObject {
     }
 
     func retry() {
-        guard visible, NotchLyricsSupport.onlineEnabled(), let track else { return }
+        guard visible || NotchLyricsSupport.belowIslandEnabled(), NotchLyricsSupport.onlineEnabled(), let track else { return }
         cancel()
         settledAttempt = nil
         let key = NotchLyricsSupport.artistCacheKey(for: track)
@@ -74,6 +81,7 @@ final class NotchLyricsService: ObservableObject {
 
     func hide() {
         cancel()
+        viewVisible = false
         visible = false
         if !NotchLyricsSupport.isEnabled() {
             memory.clear()
@@ -83,8 +91,18 @@ final class NotchLyricsService: ObservableObject {
         state = lyrics == nil ? .idle : .ready
     }
 
+    func syncBelowIsland(playback: NotchPlayback?) {
+        guard NotchLyricsSupport.isEnabled() else { stop(); return }
+        if NotchLyricsSupport.belowIslandEnabled() {
+            update(playback: playback, visible: viewVisible)
+        } else if !viewVisible {
+            hide()
+        }
+    }
+
     func stop() {
         cancel()
+        viewVisible = false
         visible = false
         online = false
         memory.clear()
