@@ -18,6 +18,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Click between two points on a fan curve to add a point, then drag it to adjust the temperature and speed. Thanks to @emreertunc.
 - Choose Install all during setup to select every feature your Mac supports. You can change individual selections before continuing. Thanks to @xandev641.
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
+- Switch a monitor's input from the keyboard, for example from DisplayPort to HDMI. Turn on Switch monitor input in Displays settings, then press the shortcut (⌃⌥⌘X by default) with the pointer on the monitor. Only monitors that accept an input change from the computer respond, and Displays settings lists them with a menu of their inputs.
 
 ### Changed
 - Click a reading in a combined menu bar item to see its details. Click another reading to switch, or the same one again to close it. Thanks to @wiggly-sheets.
