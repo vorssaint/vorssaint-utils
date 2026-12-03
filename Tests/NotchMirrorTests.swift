@@ -24,7 +24,11 @@ enum NotchMirrorContract {
         static func == (left: NSScreen, right: NSScreen) -> Bool { left === right }
     }
     enum NotchContentTransition { case none, replace }
-    final class Panel {
+    class PanelState {
+        static let restingLevel = NotchPanel.restingLevel
+        var visibilityDidChange: (() -> Void)?
+        var orderedBelowWindow: Int?
+
         var isVisible = false
         var sharingType = NSWindow.SharingType.readOnly
         var orders = 0
@@ -33,12 +37,15 @@ enum NotchMirrorContract {
         var frame = CGRect.zero
         var level = NSWindow.Level.normal
         var ignoresMouseEvents = false
-        func setPresentationLevel(_ level: NSWindow.Level) { self.level = level }
+        func orderBack(_ sender: Any?) { order(.below, relativeTo: 0) }
         func orderFrontRegardless() { isVisible = true; orders += 1 }
         func order(_ place: NSWindow.OrderingMode, relativeTo otherWindow: Int) {
             isVisible = true
             orders += 1
-            if place == .below { orderedBelow += 1 }
+            if place == .below {
+                orderedBelow += 1
+                orderedBelowWindow = otherWindow
+            }
         }
     }
     final class Host {
@@ -208,12 +215,24 @@ enum NotchMirrorContract {
         trading.syncMirrors()
         let underneath = trading.mirrors[1]
         suite.expect(kept?.model.shown == true && kept?.host.hides == 0
-                     && underneath?.model.shown == true && underneath?.host.panel.orderedBelow == 1,
+                     && underneath?.model.shown == true && underneath?.host.panel.orderedBelow == 1
+                     && underneath?.host.panel.orderedBelowWindow == 0,
                      "while the island moves, the copy it is joining stays up and the one it leaves sits underneath")
         trading.mirrorHeldForArrival = nil
         trading.syncMirrors()
         suite.expect(kept?.model.shown == false && kept?.host.hides == 1 && underneath?.model.shown == true,
                      "the copy steps aside once the island has arrived on its display")
+        let activeTrade = Service()
+        activeTrade.compactActivity = .timer
+        activeTrade.syncMirrors()
+        activeTrade.windowHost?.panel.isVisible = true
+        activeTrade.windowHost?.panel.windowNumber = 47
+        activeTrade.mirrorHeldForArrival = 2
+        activeTrade.displayID = 2
+        activeTrade.syncMirrors()
+        suite.expect(activeTrade.mirrors[1]?.host.panel.orderedBelow == 1
+                     && activeTrade.mirrors[1]?.host.panel.orderedBelowWindow == 47,
+                     "a copy showing activity trades below the live panel, without dropping behind the status bar")
         arrivalVisibilityContracts(suite)
 
         // The island follows the pointer to the external display.
