@@ -1253,6 +1253,20 @@ enum MixerOutputAdjustmentContract {
                      && mixer.systemOutputVolume == 0.2,
                      "each fine press advances one representable step and repeats share a confirmed write")
 
+        speakers = DisplaySpeakerVolumeTests.connect(mixer, raw: 40)
+        speakers.wantsMonitorVolumeKeys = false
+        var monitorActionResults: [Mixer.OutputKeyResult] = []
+        mixer.requestOutputStep(level: { $0 + 0.1 }, raises: true) { monitorActionResults.append($0) }
+        mixer.requestOutputStep(level: { $0 + 0.1 }, raises: true, requiresMonitorKeys: false) {
+            monitorActionResults.append($0)
+        }
+        mixer.requestOutputMuteToggle(requiresMonitorKeys: false) { monitorActionResults.append($0) }
+        speakers.finish()
+        suite.expect(monitorActionResults == [.unconfirmed, .applied, .applied]
+                     && speakers.writes == [SpeakerWrite(volumeCode, 50), SpeakerWrite(muteCode, 1)]
+                     && mixer.systemOutputMuted == true && Hardware.writes.isEmpty,
+                     "explicit output actions reach monitor speakers while physical key routing is off")
+
         speakers = DisplaySpeakerVolumeTests.connect(mixer)
         mixer.requestOutputStep(level: { $0 + 0.01 }, raises: true)
         speakers.actualDevice = 32
