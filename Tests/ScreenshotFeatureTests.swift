@@ -1823,15 +1823,39 @@ enum ScreenshotFeatureTests {
                "a screenshot drag writes the complete payload with its file name")
         suite.expect(firstDrag != nil && secondDrag != nil && firstDrag != secondDrag,
                "simultaneous screenshot drags receive separate temporary files")
+        let dragContainer = dragRoot.appendingPathComponent(
+            Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName, isDirectory: true)
+        suite.expect(firstDrag?.deletingLastPathComponent().deletingLastPathComponent() == dragContainer,
+                     "factory reset can erase staged screenshots from this installation's temporary directory")
         let unrelatedDrag = dragRoot.appendingPathComponent("ScreenshotDrag-not-owned",
                                                             isDirectory: true)
-        try? FileManager.default.createDirectory(at: unrelatedDrag,
-                                                 withIntermediateDirectories: true)
+        let oldLegacyDrag = dragRoot.appendingPathComponent("ScreenshotDrag-\(UUID().uuidString)")
+        let recentLegacyDrag = dragRoot.appendingPathComponent("ScreenshotDrag-\(UUID().uuidString)")
+        let otherInstallDrag = dragRoot.appendingPathComponent("com.example.other/ScreenshotDrag-\(UUID().uuidString)")
+        for folder in [unrelatedDrag, oldLegacyDrag, recentLegacyDrag, otherInstallDrag] {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)],
+                                               ofItemAtPath: oldLegacyDrag.path)
         ScreenshotSupport.removeTemporaryDragDirectories(directory: dragRoot)
         suite.expect(firstDrag.map { !FileManager.default.fileExists(atPath: $0.path) } == true
                 && secondDrag.map { !FileManager.default.fileExists(atPath: $0.path) } == true
                 && FileManager.default.fileExists(atPath: unrelatedDrag.path),
                "temporary screenshot cleanup removes only app-owned drag directories")
+        suite.expect(!FileManager.default.fileExists(atPath: oldLegacyDrag.path)
+                && FileManager.default.fileExists(atPath: recentLegacyDrag.path)
+                && FileManager.default.fileExists(atPath: otherInstallDrag.path),
+               "startup removes expired legacy drags while preserving active legacy and other installations' files")
+        let linkedRoot = dragRoot.appendingPathComponent("linked-temp", isDirectory: true)
+        let linkedContainer = linkedRoot.appendingPathComponent(dragContainer.lastPathComponent)
+        try? FileManager.default.createDirectory(at: linkedRoot, withIntermediateDirectories: true)
+        try? FileManager.default.createSymbolicLink(at: linkedContainer,
+                                                    withDestinationURL: otherInstallDrag.deletingLastPathComponent())
+        let linkedDrag = try? ScreenshotSupport.temporaryDragFile(data: dragData, name: "Capture.png",
+                                                                  directory: linkedRoot)
+        ScreenshotSupport.removeTemporaryDragDirectories(directory: linkedRoot)
+        suite.expect(linkedDrag == nil && FileManager.default.fileExists(atPath: otherInstallDrag.path),
+                     "a linked screenshot staging directory cannot redirect writes or cleanup into another installation")
         try? FileManager.default.removeItem(at: dragRoot)
 
         let copyRoot = FileManager.default.temporaryDirectory
