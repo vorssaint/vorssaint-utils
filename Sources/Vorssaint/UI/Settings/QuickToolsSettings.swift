@@ -340,6 +340,11 @@ struct QuickToolsSettings: View {
                 }
                 .settingsFormSectionAnchor(.cleaningMode)
             }
+
+            if AppFeature.mailBlock.isAvailable {
+                MailLinkSection()
+                    .settingsFormSectionAnchor(.mailBlocking)
+            }
         }
         .formStyle(.grouped)
     }
@@ -392,5 +397,108 @@ private struct CameraPermissionRow: View {
             }
             .controlSize(.small)
         }
+    }
+}
+
+private struct MailLinkSection: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var mailBlocker = MailLinkBlocker.shared
+    @State private var appProblem: MailLinkSupport.DestinationProblem?
+    @AppStorage(DefaultsKey.mailBlockEnabled) private var enabled = false
+    @AppStorage(DefaultsKey.mailBlockAction) private var action = MailLinkSupport.Action.ignore.rawValue
+    @AppStorage(DefaultsKey.mailBlockAppPath) private var appPath = ""
+
+    private var text: MailBlockStrings { FeatureStrings.mailBlock(l10n.language) }
+
+    var body: some View {
+        Section {
+            Toggle(text.title, isOn: $enabled)
+                .onChange(of: enabled) { _, _ in
+                    mailBlocker.optionChanged()
+                }
+            Text(text.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if enabled {
+                if !mailBlocker.isHandlingLinks {
+                    Text(text.unavailable)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Picker(text.actionLabel, selection: $action) {
+                    Text(text.actionIgnore).tag(MailLinkSupport.Action.ignore.rawValue)
+                    Text(text.actionOpenApp).tag(MailLinkSupport.Action.openApp.rawValue)
+                    Text(text.actionCopy).tag(MailLinkSupport.Action.copyAddress.rawValue)
+                }
+                if MailLinkSupport.Action.sanitized(action) == .openApp {
+                    HStack(spacing: 8) {
+                        Text(text.appLabel)
+                        Spacer()
+                        Text(appName)
+                            .foregroundStyle(.secondary)
+                        Button(text.chooseApp) { chooseApp() }
+                        if !appPath.isEmpty {
+                            Button {
+                                appPath = ""
+                                appProblem = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                    if appProblem == nil && !hasUsableApp {
+                        Text(text.appMissing)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let appProblem {
+                        Text(appProblem == .blocked ? text.appRejected : text.appNotMailApp)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+        } header: {
+            Text(text.section)
+        }
+    }
+
+    /// Whether the saved app is still there and can open email links, the
+    /// same check links pass before they are sent to it.
+    private var hasUsableApp: Bool {
+        guard !appPath.isEmpty, FileManager.default.fileExists(atPath: appPath) else { return false }
+        return MailLinkSupport.destinationProblem(
+            bundleID: Bundle(path: appPath)?.bundleIdentifier,
+            ownBundleID: Bundle.main.bundleIdentifier,
+            registeredBundleIDs: MailLinkBlocker.registeredMailAppIDs()) == nil
+    }
+
+    private var appName: String {
+        guard hasUsableApp else { return text.appNone }
+        let name = FileManager.default.displayName(atPath: appPath)
+        return (name as NSString).deletingPathExtension
+    }
+
+    private func chooseApp() {
+        appProblem = nil
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Mail would reopen the links being kept from it, and this app or
+        // one not registered for email links would bring each link back.
+        if let problem = MailLinkSupport.destinationProblem(
+            bundleID: Bundle(url: url)?.bundleIdentifier,
+            ownBundleID: Bundle.main.bundleIdentifier,
+            registeredBundleIDs: MailLinkBlocker.registeredMailAppIDs()) {
+            appProblem = problem
+            return
+        }
+        appPath = url.path
     }
 }
