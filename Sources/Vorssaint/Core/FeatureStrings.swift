@@ -1014,7 +1014,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Disposició de l’historial",
         historyLayoutCards: "Targetes",
         historyLayoutList: "Llista",
-        showSourceAppIconsInList: "Mostra les icones de les apps d’origen a la vista de llista"
+        showSourceAppIconsInList: "Mostra les icones de les apps d’origen a la vista de llista",
+        addNote: "Afegeix una descripció…",
+        editNote: "Edita la descripció…",
+        noteTitle: "Descripció"
     )
 
     static let sk = ClipboardFeatureStrings(
