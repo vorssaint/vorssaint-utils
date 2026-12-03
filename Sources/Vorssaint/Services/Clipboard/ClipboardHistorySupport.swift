@@ -1200,9 +1200,9 @@ enum ClipboardHistoryImageSupport {
     }
 
     static func copiedImageFileURL(_ entry: ClipboardHistoryEntry) -> URL? {
-        guard entry.kind == .files, entry.filePaths.count == 1,
-              isImageFileName(entry.filePaths[0]) else { return nil }
-        return URL(fileURLWithPath: entry.filePaths[0])
+        guard entry.kind == .files, entry.filePaths.count == 1 else { return nil }
+        let url = URL(fileURLWithPath: entry.filePaths[0], isDirectory: false)
+        return ShelfInteractionSupport.editableImage(in: [url])
     }
 
     static func editorImage(for entry: ClipboardHistoryEntry, directory: URL) -> NSImage? {

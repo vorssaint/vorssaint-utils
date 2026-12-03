@@ -115,21 +115,27 @@ struct ClipboardHistoryImageEditorTests {
                 suite.expect(ClipboardHistoryImageSupport.editorImage(for: unsupported, directory: directory) == nil,
                              "only a named image inside the history store can be edited")
             }
-            let copiedFile = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/Users/me/Desktop/shot.png"])
+            let copiedFile = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/Users/me/Desktop/shot.JPE"])
             ScreenshotService.shared.capture = nil
             ScreenshotService.shared.editedFile = nil
             host.hidden = false
             host.editImage(copiedFile)
-            suite.expect(ScreenshotService.shared.editedFile?.path == "/Users/me/Desktop/shot.png" && host.hidden
+            suite.expect(ScreenshotService.shared.editedFile?.path == "/Users/me/Desktop/shot.JPE" && host.hidden
                             && ScreenshotService.shared.capture == nil,
                          "an image file copied in Finder opens through the editor's file import")
             suite.expect(ClipboardHistoryImageSupport.canEdit(entry) && ClipboardHistoryImageSupport.canEdit(copiedFile),
                          "a copied image and a copied image file both offer Edit")
+            for name in ["shot.png", "scan.jp2"] {
+                let file = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/tmp/" + name])
+                suite.expect(ClipboardHistoryImageSupport.canEdit(file), "history offers Edit for \(name)")
+            }
             for other in [ClipboardHistoryEntry(text: "plain text"),
+                          ClipboardHistoryEntry(text: "", kind: .files, filePaths: []),
                           ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/Users/me/notes.txt"]),
+                          ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/Users/me/clip.mov"]),
                           ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/Users/me/a.png", "/Users/me/b.png"])] {
                 suite.expect(!ClipboardHistoryImageSupport.canEdit(other),
-                             "text, other files and multi-file entries do not offer image Edit")
+                             "only a single image file offers image Edit")
             }
         } catch {
             suite.expect(false, "history image editor fixture: \(error)")
