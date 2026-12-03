@@ -996,10 +996,7 @@ struct PanelCleanerView: View {
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button {
-                    // Closing means cancel: a scan left running would come
-                    // back on the next open. Cleaning in progress is left alone.
-                    let cleaner = JunkCleaner.shared
-                    if cleaner.phase == .scanning { cleaner.reset() }
+                    JunkCleaner.shared.endHostedSession()
                     onClose()
                 } label: {
                     Image(systemName: "xmark.circle.fill")

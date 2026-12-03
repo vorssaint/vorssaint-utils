@@ -1072,7 +1072,7 @@ def main():
               "    var selectedHomebrewPackage:", "    var isRemovingWithHomebrew:",
               "    var isRemoving: Bool", "    var canRemoveSelected: Bool", "    func select(appURL:",
               "    func retryHomebrewCheck()",
-              "    func reset()", "    func setInclude(", "    func setAllIncluded(",
+              "    func reset()", "    func endHostedSession()", "    func setInclude(", "    func setAllIncluded(",
               "    var bulkSelection:", "    struct HomebrewRemovalConfirmation",
               "    var homebrewRemovalConfirmation:", "    func removeSelectedWithHomebrew("])
           + "}\nfinal class Service: ServiceState {\n"
@@ -1481,7 +1481,8 @@ def main():
           + declaration(cleaner, "    private static func cachedAppLookup(")
           + declaration(cleaner, "    private static func removalCheck(")
           + "".join(declaration(cleaner, prefix) for prefix in [
-              "    func reset()", "    func scan(", "    func cleanSelected("])
+              "    func reset()", "    func endHostedSession()", "    func scan(", "    func cleanSelected(",
+              "    func setInclude(_ include: Bool, for id:"])
           + "}\n}\n")
 
     super_key = "Sources/Vorssaint/Services/SuperKey/SuperKeyService.swift"
