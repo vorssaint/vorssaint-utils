@@ -472,6 +472,10 @@ enum RecorderFeatureTests {
                                                              currentGeneration: 4,
                                                              featureIsAvailable: false),
                "a late microphone response cannot start a cancelled or uninstalled recorder")
+        suite.expect(RecorderSupport.cancelsCountdown(keyCode: 53, hasShortcutModifiers: false)
+                && !RecorderSupport.cancelsCountdown(keyCode: 53, hasShortcutModifiers: true)
+                && !RecorderSupport.cancelsCountdown(keyCode: 36, hasShortcutModifiers: false),
+               "Escape on its own cancels the countdown, while Return and modified Escape do not")
         let recorderStartGate = RecorderStartGate()
         suite.expect(recorderStartGate.begin() && recorderStartGate.isAuthorized,
                "recorder start gate admits one authorized capture start")
