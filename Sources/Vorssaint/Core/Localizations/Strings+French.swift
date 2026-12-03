@@ -227,7 +227,7 @@ extension Strings {
         switcherNoWindows: "Aucune fenêtre ouverte",
         switcherIconRowMode: "Afficher %@ avec de grandes icônes",
         switcherIconRowModeCaption: "Affiche une icône par app avec les aperçus de ses fenêtres au-dessus.",
-        switcherSimpleModeCaption: "Affiche les icônes des apps et les titres des fenêtres, sans aperçu ni capture d’écran par le sélecteur.",
+        switcherSimpleModeCaption: "Affiche uniquement les icônes des apps et les titres des fenêtres lors du changement d’app.",
         switcherShortcutHintApps: "Apps",
         switcherShortcutHintWindows: "Fenêtres",
         switcherWindowShortcutCaption: "Ouvre un sélecteur pour les fenêtres de l’app au premier plan. Sélecteur ouvert, passe d’une fenêtre à l’autre de l’app sélectionnée.",
