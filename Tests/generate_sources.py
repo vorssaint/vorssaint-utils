@@ -1705,6 +1705,7 @@ def main():
           + "func collapseDocked() { dockedClosures += 1; dockedVisible = false }\n"
           + "".join(declaration(shelf, prefix) for prefix in [
               "    func selectedItems()", "    private func selectedItems(in",
+              "    private var selectionOrEverything:", "    var recordedFileURLsForActions:",
               "    func dragItems(for items:", "    private func appendDragLeaves(",
               "    private func item(withID id: UUID)", "    private func item(withID id: UUID,",
               "    func dragItemsForTile(", "    struct PreparedDrag", "    func prepareDrag(",

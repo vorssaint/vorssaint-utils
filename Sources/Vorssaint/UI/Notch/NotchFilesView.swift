@@ -19,6 +19,13 @@ struct NotchFilesView: View {
     @State private var outputPanel: NSSavePanel?
     @Environment(\.notchSettingsPreview) private var preview
     private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
+    /// The system's own AirDrop service, named in the system's language.
+    private static let airDrop = NSSharingService(named: .sendViaAirDrop)
+
+    /// Whether AirDrop takes these files: none, or ones it refuses, disable it.
+    static func airDropAccepts(_ urls: [URL], with service: NSSharingService) -> Bool {
+        !urls.isEmpty && service.canPerform(withItems: urls)
+    }
 
     /// Dragging media over the island asks where it goes.
     private var choosesDropDestination: Bool {
@@ -210,6 +217,19 @@ struct NotchFilesView: View {
                 }
                 .disabled(!shelf.hasFilesForActions || !archives.canAcceptMediaDrop)
                 .popover(isPresented: $showingActions) { fileActions.padding(14).frame(width: 270) }
+            }
+            // AirDrop at once, beside the share menu that also lists it. The
+            // button follows what AirDrop accepts of the current selection, and
+            // a click that finds it no longer can beeps instead of doing nothing.
+            if let airDrop = Self.airDrop {
+                NotchIconButton(symbol: "dot.radiowaves.left.and.right", title: airDrop.title) {
+                    let urls = shelf.fileURLsForActions()
+                    guard !urls.isEmpty, airDrop.canPerform(withItems: urls) else { NSSound.beep(); return }
+                    // The island never takes focus; AirDrop's window must come forward.
+                    NSApp.activate(ignoringOtherApps: true)
+                    airDrop.perform(withItems: urls)
+                }
+                .disabled(!Self.airDropAccepts(shelf.recordedFileURLsForActions, with: airDrop))
             }
             NotchIconButton(symbol: "square.and.arrow.up", title: l10n.s.shelfActionShare) {
                 guard let origin = shareAnchor.origin else { return }
