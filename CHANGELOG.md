@@ -32,6 +32,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Shelf drag, sharing and file actions resolve slow or renamed files in the background. A delayed action follows the clicked item and expires when its panel closes. Thanks to @iva-zhu.
 - Mouse Navigation and Quit Protection can resume after macOS disables an input filter and the session becomes available again. Thanks to @iva-zhu.
 - Uninstalling or clearing permissions on a fresh install no longer fails over a fan helper that was never registered. Removal still waits if automatic fan control needs to be confirmed. Thanks to @reivorien.
+- The scratchpad's formatted reading sets the tasks that are done aside under a closed "Completed" line at the end, which opens to uncheck them. A done task goes with the subtasks and notes nested under it, and one with a subtask still open stays in view with them.
 
 ### Contributors
 Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @btopn, @buylife, @cvrpierre, @emreertunc, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @musaAmir, @Narangor, @reivorien, @tevin-cole, @wiggly-sheets, @xandev641 and @Yeogibeom.
