@@ -250,6 +250,7 @@ struct MediaWorkspaceView: View {
         }
         .onChange(of: featureRuntime.revision) {
             if !AppFeature.mediaTools.isAvailable {
+                workspace.pendingDrop = nil
                 mediaDefaultsTask?.cancel()
                 workspace.durationLoading.cancel()
                 cancelVideoImport()
