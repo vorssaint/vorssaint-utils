@@ -1939,6 +1939,7 @@ def main():
               "    var stripNotice:", "    private var noticeCanPresent:", "    var acceptsUserInteraction:",
               "    var acceptsSystemFeedback:", "    func activateNotice(",
               "    private func applyMenuSpace(",
+              "    private func applyEffectiveMenuSpace(",
               "    private var screenEdgeClickArea:", "    private func syncScreenEdgeClicks(",
               "    private func handleScreenEdgeEvent(", "    private func handleScreenEdgeClick(",
               "    private func removeScreenEdgeClickMonitors("])
@@ -1956,6 +1957,7 @@ def main():
           + declaration(notch, "    private func invalidateMenuSpace(").replace("private func", "func", 1)
           + declaration(notch, "    private func applicationDidActivate()").replace("private func", "func", 1)
           + declaration(notch, "    private func stopMenuSpaceMonitoring()")
+          + declaration(notch, "    private func applyMenuSpace(").replace("private func", "func", 1)
           + declaration(notch, "    private func syncMenuSpaceMonitoring()").replace("private func", "func", 1)
               .replace("AXIsProcessTrusted()", "accessibilityGranted")
               .replace("NotchSupport.coversMenus()", "coversMenus")
@@ -1968,9 +1970,16 @@ def main():
           + declaration(notch, "    private func move(to screen:").replace("private func", "func", 1)
           + declaration(notch, "    private func cancelRelocation()").replace("private func", "func", 1)
           + "}\n}\n")
-    write("NotchMirrors.swift", "import AppKit\nextension NotchMirrorContract {\nfinal class Service: State {\n"
+    write("NotchMirrors.swift", "import AppKit\nextension NotchMirrorContract {\nfinal class Panel: PanelState {\n"
+          + declaration(canvas, "    func setPresentationLevel(")
+          + declaration(canvas, "    override func orderFrontRegardless(")
+          # Run the panel's ordering policy around a test responder. Scrolling
+          # and text selection have their own production responder-chain tests.
+          + declaration(canvas, "    override func sendEvent(").split("        if event.type == .scrollWheel,")[0]
+          + "        super.sendEvent(event)\n    }\n"
+          + "}\nfinal class Service: State {\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
-              "    private func syncMirrors()", "    private func mirrorSurface(", "    private func mirrorSideRoom(",
+              "    private func hostedStatusItemOverlaps(", "    private func syncMirrors()", "    private func mirrorSurface(", "    private func mirrorSideRoom(",
               "    private func closeMirrors()", "    private func updateFullscreenDisplays()",
               "    private func bringIsland("])
           .replace("NotchSupport.hidesUntilHover()", "hidesUntilHover")
@@ -1980,7 +1989,9 @@ def main():
           .replace("UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled)", "outlineEnabled")
           .replace("UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)", "hidesInFullscreen")
           .replace("FeatureStrings.notch(L10n.shared.language).open", "openTitle")
-          + "}\n}\n")
+          + "}\n}\nextension NotchMirrorContract.Host {\n"
+          + declaration(canvas, "    func yieldToHostedStatusItems(")
+          + "}\n")
     write("NotchSectionScrollRoute.swift", "import AppKit\nextension NotchSectionPagingTests {\nfinal class Service: State {\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func handleScroll(", "    private func handleSectionScroll("])
@@ -2035,9 +2046,13 @@ def main():
           + declaration(notch, "    private func compactMusicTransition(").replace("private func", "func", 1)
           + declaration(notch, "    private func rememberPresentedMusic(").replace("private func", "func", 1)
           + declaration(notch, "    private func switchCompactSelection(").replace("private func", "func", 1)
+          + declaration(notch, "    private func syncRestingMousePolicy()").replace("private func", "func", 1)
+          + declaration(notch, "    private func hostedStatusItemOverlaps(").replace("private func", "func", 1)
+          + declaration(notch, "    private var restingMenuSpaceFrame:").replace("private var", "var", 1)
           + declaration(notch, "    func refreshPresentation(")
               .replace("NotchSupport.coversMenus()", "UserDefaults.standard.coversMenus")
           + declaration(notch, "    private func applyMenuSpace(").replace("private func", "func", 1)
+          + declaration(notch, "    private func applyEffectiveMenuSpace(").replace("private func", "func", 1)
           + declaration(notch, "    func presentCapture(")
               .replace("content: AnyView, actions: AnyView? = nil", "content: Bool, actions: Bool? = nil")
               .replace("NotchSupport.routes(.capture)", "routesCaptures")
@@ -2046,6 +2061,7 @@ def main():
           + declaration(notch, "    private func clearCapture(")
           + declaration(notch, "    private func detachCaptureIfClosingOnCollapse(")
           + "}\n}\nextension NotchPresentationRefreshContract.Host {\n"
+          + declaration(canvas, "    func yieldToHostedStatusItems(")
           + declaration(canvas, "    func setMouseEventsIgnored(")
           + declaration(canvas, "    private func restoreFromMissionControl(").replace("private func", "func", 1)
           + "}\n")
