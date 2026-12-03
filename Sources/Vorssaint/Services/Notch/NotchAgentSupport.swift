@@ -7,7 +7,7 @@ import Foundation
 /// The cards the AI page can show, in the order a person arranges them. Raw
 /// values are stored in the saved order, so cases are never renamed.
 enum NotchAgentCard: String, CaseIterable, Identifiable {
-    case limits, spend, live, trend, models, projects, activity, resets
+    case limits, spend, live, trend, models, projects, activity, resets, weekly
 
     var id: String { rawValue }
 
@@ -21,11 +21,12 @@ enum NotchAgentCard: String, CaseIterable, Identifiable {
         case .projects: return "folder"
         case .activity: return "square.grid.3x3.fill"
         case .resets: return "arrow.counterclockwise.circle"
+        case .weekly: return "chart.xyaxis.line"
         }
     }
 
     /// Charts need the island's width; everything else pairs up.
-    var fullWidth: Bool { self == .trend || self == .activity }
+    var fullWidth: Bool { self == .trend || self == .activity || self == .weekly }
 
     /// Cards that cover the period chosen in the island's top row.
     var followsPeriod: Bool { self == .spend || self == .trend || self == .models || self == .projects }
@@ -91,13 +92,16 @@ enum NotchAgentSupport {
         }
     }
 
+    /// Geometry and rendering use the same providers, including quota-only
+    /// Weekly cards before any local log has been written.
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
-                              in defaults: UserDefaults = .standard) -> [AgentProvider] {
+                              showsWeekly: Bool = false, in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
             snapshot.seen.contains(provider)
                 || (provider == .cursor && snapshot.cursorProjectsFound)
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
+                || (showsWeekly && (provider == .claude || provider == .codex))
         }
     }
 
@@ -219,7 +223,7 @@ enum NotchAgentSupport {
         limitThreshold(in: defaults) != nil
             || (showsLiveActivity(in: defaults) && readout(in: defaults) == .limit)
             || NotchSupport.idleContent(in: defaults) == .agents
-            || (pageShown && !hiddenCards(in: defaults).contains(.limits))
+            || (pageShown && (!hiddenCards(in: defaults).contains(.limits) || !hiddenCards(in: defaults).contains(.weekly)))
     }
 
     // MARK: Strip
@@ -330,6 +334,8 @@ enum NotchAgentSupport {
             // the card names once others have cards.
             case .resets: return providers.contains(.codex)
                 ? [NotchAgentTile(card: .resets, provider: .codex, namesDefaultAccount: !codexAccounts.isEmpty)] : []
+            case .weekly: return providers.filter { $0 == .claude || $0 == .codex }
+                .map { NotchAgentTile(card: .weekly, provider: $0) }
             case .live:
                 let working = snapshot.live.contains { providers.contains($0.provider) }
                 return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : providers.count)]
@@ -361,6 +367,7 @@ enum NotchAgentSupport {
     }
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {
+        if row.contains(where: { $0.card == .weekly }) { return 500 }
         if row.contains(where: \.card.fullWidth) { return chartHeight }
         let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
