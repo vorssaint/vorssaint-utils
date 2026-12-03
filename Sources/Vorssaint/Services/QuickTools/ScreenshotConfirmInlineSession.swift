@@ -154,8 +154,7 @@ final class ScreenshotConfirmInlineSession {
 
     func prepareForExport() {
         if let id = model.editingTextID {
-            let text = model.annotations.first(where: { $0.id == id })?.text ?? ""
-            model.commitText(id, text: text)
+            model.commitText(id)
         }
         if model.tool == .crop, model.cropDraft != nil {
             model.applyCrop()

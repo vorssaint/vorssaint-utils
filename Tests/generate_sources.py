@@ -378,6 +378,16 @@ def main():
               "    static func clipboardPayload(from export: ScreenshotRenderer.Export,",
               "    static func copyClipboardPayload("])
           + "}\n}\n")
+    screenshot_output = "Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift"
+    write("ScreenshotConfirmedOutput.swift", "import AppKit\nextension ScreenshotClipboardTests {\n"
+          + "final class Service: OutputState {\n"
+          + "".join(declaration(screenshot_output, prefix)
+                    .replace("private func", "func", 1).replace("private struct", "struct", 1)
+                    for prefix in ["    private struct SaveOutcome {", "    private struct AutomaticActionResult {",
+                                   "    private func runDefaultAction(", "    private func copyDirect(",
+                                   "    private func saveDirect(", "    private func saveAndCopyDirect(",
+                                   "    private func flatten(", "    private static func flatten("])
+          + "}\n}\n")
     write("ScreenshotCanvasModel.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests {\nfinal class Host: Fixture {\n"
           + declaration(editor, "    @Published var editingTextID:").replace("@Published ", "", 1)
@@ -2616,7 +2626,7 @@ def main():
     write("ScreenshotSelectionRefresh.swift", "import Foundation\nimport AppKit\nimport SwiftUI\n"
           + "extension ScreenshotSelectionRefreshContract.Chooser {\n"
           + declaration(selection, "    fileprivate func setSelectionInProgress(").replace("fileprivate func", "func", 1)
-          + declaration(selection, "    private var activeMode:").replace("private var", "var", 1)
+          + declaration(selection, "    fileprivate var activeMode:").replace("fileprivate var", "var", 1)
           + declaration(selection, "    fileprivate var acceptsCaptureInput:").replace("fileprivate var", "var", 1)
           + declaration(selection, "    fileprivate var offersScrollingCapture:").replace("fileprivate var", "var", 1)
           + declaration(selection, "    fileprivate var offersFullScreenCapture:").replace("fileprivate var", "var", 1)

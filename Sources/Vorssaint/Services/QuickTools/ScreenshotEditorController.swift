@@ -745,7 +745,6 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         redoStack = []
         draftID = nil
         carriedRuns = [:]
-        refreshUndoFlags()
         recordCleanState()
     }
 
@@ -1314,7 +1313,6 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         self.selectedID = nil
         editingTextID = nil
         if newTextID == removedID { newTextID = nil }
-        refreshUndoFlags()
         refreshDirtyState()
     }
 
@@ -1329,7 +1327,6 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         registerUndo()
         annotations = ScreenshotSupport.renumberingNumberedArrows(
             ScreenshotSupport.renumberingCounters(reordered))
-        refreshUndoFlags()
         refreshDirtyState()
     }
 

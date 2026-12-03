@@ -111,8 +111,8 @@ struct ScreenshotConfirmToolbar: View {
                 .background(Circle().fill(Color(red: 0.15, green: 0.78, blue: 0.35)))
         }
         .buttonStyle(.plain)
-        .help(strings.copiedHUD + " (Enter)")
-        .accessibilityLabel(strings.copyButton)
+        .help(strings.done + " (Enter)")
+        .accessibilityLabel(strings.done)
     }
 
     private var showsStyleStrip: Bool {

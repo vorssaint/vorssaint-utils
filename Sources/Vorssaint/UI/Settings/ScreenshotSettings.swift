@@ -149,9 +149,6 @@ struct ScreenshotCaptureSettings: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text(strings.delayCaption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 if tool != .scrolling {
                     Toggle(strings.pointerToggle, isOn: $includePointer)
                 }

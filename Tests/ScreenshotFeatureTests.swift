@@ -433,11 +433,6 @@ enum ScreenshotFeatureTests {
                "region capture offers Off/3/5/10s countdown before selection")
         suite.expect(ScreenshotSupport.confirmSelectionToolbarMinWidth == 380,
                "confirm toolbar min width leaves room for arrow-style chips")
-        let settingsSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/UI/Settings/ScreenshotSettings.swift",
-            encoding: .utf8)) ?? ""
-        suite.expect(settingsSource.contains("strings.delayCaption"),
-               "screenshot settings show the delay caption under the Delay picker")
 
         suite.expect(ScreenshotSupport.scrollingCaptureMaximumDuration == 120
                 && ScreenshotSupport.scrollingCaptureMaximumFrames == 512

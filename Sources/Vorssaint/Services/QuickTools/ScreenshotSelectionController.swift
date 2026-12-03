@@ -1248,8 +1248,10 @@ private final class ScreenshotOverlayView: NSView {
         guard let session = inlineSession, let id = session.model.editingTextID else {
             return false
         }
-        let text = confirmTextField?.stringValue ?? ""
-        session.model.commitText(id, text: text)
+        if let confirmTextField {
+            session.model.editingText = confirmTextField.stringValue
+        }
+        session.model.commitText(id)
         removeConfirmTextEditor()
         layoutConfirmToolbar()
         needsDisplay = true
