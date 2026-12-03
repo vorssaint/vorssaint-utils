@@ -43,6 +43,8 @@ extension FeatureStrings {
         case .zhTW: return .zhTW
         case .zhHK: return .zhHK
         case .uk: return .uk
+        case .ar: return .ar
+        case .fa: return .fa
         }
     }
 }
@@ -333,4 +335,41 @@ extension BackupFeatureStrings {
         configFileConfirmFormat: "而家所有設定會寫入 %@,如果檔案已經存在就會被取代。Vorssaint 每次啟動都會套用呢個檔案,所以喺呢度改完設定之後要再儲存一次。",
         configFileAction: "儲存"
     )
+
+    static let ar = BackupFeatureStrings(
+        title: "النسخ الاحتياطي",
+        description: "انقل إعداداتك إلى Mac آخر: صدّر كل التفضيلات إلى ملف واستوردها هناك. أما ملاحظات المفكرة وسجل الحافظة وعناصر الرف وأذونات النظام فلا تغادر هذا الـ Mac أبدًا.",
+        exportButton: "تصدير الإعدادات…",
+        importButton: "استيراد الإعدادات…",
+        exported: "تم حفظ النسخة الاحتياطية",
+        exportFailed: "تعذّر حفظ النسخة الاحتياطية.",
+        importConfirmTitle: "استيراد هذه الإعدادات؟",
+        importConfirmBody: "ستُستبدل إعداداتك الحالية بإعدادات الملف وسيُعاد تشغيل التطبيق. ولن يُمس أي شيء آخر على هذا الـ Mac.",
+        importConfigFileNotice: "عند إعادة التشغيل، تتقدّم الإعدادات الموجودة في ملف XDG على القيم المستوردة.",
+        importMissingIslandBody: "لا تحتوي هذه النسخة على إعدادات الجزيرة الديناميكية. وستبقى إعدادات الجزيرة على هذا الـ Mac كما هي. أعد التصدير من الـ Mac الآخر بإصدار Vorssaint 3.4 أو أحدث لنسخها. وستُستورد بقية الإعدادات ثم يُعاد تشغيل التطبيق.",
+        importAction: "استيراد وإعادة تشغيل",
+        invalidFile: "هذا الملف ليس نسخة احتياطية صالحة من Vorssaint."
+    ,
+        configFileButton: "الحفظ في ملف الإعدادات…",
+        configFileConfirmTitle: "الحفظ في ملف الإعدادات؟",
+        configFileConfirmFormat: "تُكتب إعداداتك الحالية في \u{2068}%@\u{2069} كلقطة كاملة، ويُستبدل ذلك الملف إن كان موجودًا. يطبّقه Vorssaint عند كل تشغيل، فاحفظ مجددًا بعد تغيير الإعدادات هنا.",
+        configFileAction: "حفظ")
+
+    static let fa = BackupFeatureStrings(
+        title: "نسخهٔ پشتیبان",
+        description: "تنظیمات خود را به مک دیگری ببرید: همهٔ ترجیحات را در یک فایل صادر کنید و آنجا وارد کنید. یادداشت‌های Scratchpad، تاریخچهٔ کلیپ‌بورد، موارد قفسه و مجوزهای سیستم هرگز این مک را ترک نمی‌کنند.",
+        exportButton: "صدور تنظیمات…",
+        importButton: "ورود تنظیمات…",
+        exported: "نسخهٔ پشتیبان ذخیره شد",
+        exportFailed: "نسخهٔ پشتیبان ذخیره نشد.",
+        importConfirmTitle: "این تنظیمات وارد شوند؟",
+        importConfirmBody: "تنظیمات فعلی شما با تنظیمات فایل جایگزین می‌شود و برنامه دوباره راه‌اندازی می‌شود. به هیچ چیز دیگری در این مک دست زده نمی‌شود.",
+        importConfigFileNotice: "هنگام راه‌اندازی دوباره، تنظیمات فایل XDG شما بر مقادیر واردشده مقدم می‌شوند.",
+        importMissingIslandBody: "این نسخهٔ پشتیبان تنظیمات Dynamic Island ندارد. تنظیمات جزیرهٔ این مک حفظ می‌شود. برای کپی آن‌ها در مک دیگر با Vorssaint نسخهٔ 3.4 یا جدیدتر دوباره صادر کنید. سایر تنظیمات وارد می‌شوند و برنامه دوباره راه‌اندازی می‌شود.",
+        importAction: "ورود و راه‌اندازی دوباره",
+        invalidFile: "این فایل نسخهٔ پشتیبان معتبر Vorssaint نیست.",
+        configFileButton: "ذخیره در فایل تنظیمات…",
+        configFileConfirmTitle: "در فایل تنظیمات ذخیره شود؟",
+        configFileConfirmFormat: "تنظیمات فعلی شما به‌صورت یک نمای کامل در \u{2068}%@\u{2069} نوشته می‌شود و اگر آن فایل وجود داشته باشد جایگزین می‌شود. Vorssaint آن را در هر راه‌اندازی اعمال می‌کند، پس پس از تغییر تنظیمات اینجا دوباره ذخیره کنید.",
+        configFileAction: "ذخیره")
 }
