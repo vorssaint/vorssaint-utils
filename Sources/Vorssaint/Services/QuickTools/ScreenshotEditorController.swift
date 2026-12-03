@@ -256,11 +256,11 @@ final class ScreenshotEditorModel: ObservableObject, BackdropEditing {
         CGSize(width: CGFloat(baseImage.width) / scale, height: CGFloat(baseImage.height) / scale)
     }
 
-    init(image: CGImage, scale: CGFloat) {
+    init(image: CGImage, scale: CGFloat, initialTool: ScreenshotSupport.Tool? = nil) {
         baseImage = image
         self.scale = scale
         let defaults = UserDefaults.standard
-        tool = ScreenshotSupport.Tool.startingTool(
+        tool = initialTool ?? ScreenshotSupport.Tool.startingTool(
             remembered: defaults.string(forKey: DefaultsKey.screenshotLastTool))
         color = ScreenshotSupport.ColorID.sanitized(
             defaults.string(forKey: DefaultsKey.screenshotLastColor))

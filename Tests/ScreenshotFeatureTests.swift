@@ -3811,7 +3811,7 @@ enum ScreenshotFeatureTests {
                "confirm-selection toolbar keeps pen/arrow/shapes/mosaic/text only")
         suite.expect(ScreenshotSupport.Tool.startingTool(remembered: nil) == .arrow
                 && ScreenshotSupport.Tool.startingTool(remembered: "select") == .arrow,
-               "confirm overlay default annotate tool is arrow")
+               "the full editor falls back to Arrow when there is no usable remembered tool")
         let confirmBounds = CGRect(x: 0, y: 0, width: 800, height: 600)
         let confirmSelection = CGRect(x: 200, y: 120, width: 160, height: 100)
         let doneRect = ScreenshotSupport.confirmSelectionDoneButtonRect(for: confirmSelection,

@@ -64,10 +64,7 @@ final class ScreenshotConfirmInlineSession {
         guard pixelRect.width >= 2, pixelRect.height >= 2,
               let cropped = sourceImage.cropping(to: pixelRect)
         else { return nil }
-        let model = ScreenshotEditorModel(image: cropped, scale: scale)
-        // Confirm overlay always opens on arrow, matching WeChat and the editor's
-        // fallback starting tool — not select (which would only move the frame).
-        model.tool = .arrow
+        let model = ScreenshotEditorModel(image: cropped, scale: scale, initialTool: .rect)
         // Confirm overlay keeps the editor's medium stroke — large looked too thick.
         model.stroke = .medium
         // Tap-selecting a mark must not steal the draw tool — numbered arrows
