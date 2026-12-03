@@ -1859,12 +1859,15 @@ def main():
     capsule_music = (prefix + "        switch activity {\n" + music_case
                      + '        default: preconditionFailure("Only music is measured by this fixture")\n'
                      + "        }\n    }\n#sourceLocation()\n")
+    write("NotchFullscreenCursorGuard.swift", (ROOT / "Sources/Vorssaint/Services/Notch/NotchFullscreenCursorGuard.swift").read_text())
     write("NotchHover.swift", "import AppKit\nextension NotchHoverTests {\nfinal class Service: State {\n"
           + declaration(notch, "    func show(_ incoming:").replace("NotchSupport.routes(incoming.event)", "true")
             .replace("    func", "    @discardableResult\n    func", 1)
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private var hiddenUntilHover:", "    private var hiddenAtRestInFullscreen:",
-              "    private var hoverOpeningEnabled:", "    private var watchesHiddenHover:", "    func hover(",
+              "    private var hoverOpeningEnabled:", "    private var watchesHiddenHover:",
+              "    private var belowMenuBarHoverArea:", "    private func syncFullscreenCursorGuard(",
+              "    private func guardedFullscreenPoint(", "    func hover(",
               "    func shelfDragMoved(",
               "    private func syncHoverExitMonitoring(", "    private func removeHoverExitMonitors(",
               "    var showsCompactActivityPicker:",

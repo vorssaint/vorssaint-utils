@@ -44,6 +44,8 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchShortcutEnabled) private var shortcutEnabled = false
     @AppStorage(DefaultsKey.notchHideInFullscreen) private var hideInFullscreen = false
     @AppStorage(DefaultsKey.notchHoverInFullscreen) private var hoverInFullscreen = false
+    @AppStorage(DefaultsKey.notchHoverBelowMenuBar) private var hoverBelowMenuBar = false
+    @AppStorage(DefaultsKey.notchGuardFullscreenMenuBar) private var guardFullscreenMenuBar = false
     @AppStorage(DefaultsKey.notchHideUntilHover) private var hideUntilHover = false
     @AppStorage(DefaultsKey.notchHiddenShowsActivity) private var hiddenShowsActivity = false
     @AppStorage(DefaultsKey.notchCoversMenus) private var coversMenus = true
@@ -127,7 +129,7 @@ struct NotchSettings: View {
          String(capsuleFitWidth), String(capsuleFitHeight), String(capsuleFitDrop), String(hapticFeedback),
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen),
-         String(hoverInFullscreen), String(coversMenus),
+         String(hoverInFullscreen), String(hoverBelowMenuBar), String(guardFullscreenMenuBar), String(coversMenus),
          display, silhouette, String(hover), hidden, order, String(volume), String(inputSource),
          String(brightness), String(keyboardLight),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
@@ -713,6 +715,17 @@ struct NotchSettings: View {
                 if hideInFullscreen {
                     switchRow("cursorarrow", text.hoverInFullscreen, isOn: $hoverInFullscreen)
                         .padding(.leading, settingsRowTextInset)
+                }
+                if NotchSupport.hasNotchedDisplay {
+                    switchRow("cursorarrow", text.hoverBelowMenuBar, caption: text.hoverBelowMenuBarHint,
+                              isOn: $hoverBelowMenuBar)
+                        .disabled(!(hideInFullscreen ? hoverInFullscreen : hover))
+                    if hoverBelowMenuBar {
+                        switchRow("cursorarrow", text.guardFullscreenMenuBar, caption: text.guardFullscreenMenuBarHint,
+                                  isOn: $guardFullscreenMenuBar)
+                            .disabled(!(hideInFullscreen ? hoverInFullscreen : hover))
+                            .padding(.leading, settingsRowTextInset)
+                    }
                 }
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     // A mode this version no longer offers is treated as automatic, as the island does.

@@ -25,10 +25,12 @@ enum NotchHoverTests {
         static var standard = Preferences()
         struct Preferences {
             var enabled = true, expands = true, hides = false, fullscreenHover = false
+            var guardsMenu = false
             var delay = NotchSupport.defaultHoverDelay
             var closeDelay = NotchSupport.defaultCloseDelay
             func bool(forKey key: String) -> Bool {
                 switch key {
+                case DefaultsKey.notchGuardFullscreenMenuBar: return guardsMenu
                 case DefaultsKey.notchHideUntilHover: return hides
                 case DefaultsKey.notchOpenOnHover: return enabled
                 case DefaultsKey.notchHoverInFullscreen: return fullscreenHover
@@ -49,6 +51,10 @@ enum NotchHoverTests {
     final class Host {
         var visible = true
         var rect = CGRect.zero
+        var visibleFrame: CGRect { rect }
+        var panel: Host { self }
+        var isVisible: Bool { visible }
+        var alphaValue: CGFloat = 1
         /// The floating controls' hover rects on screen, margin included.
         var controls: [CGRect] = []
         var departsContent = true
@@ -87,9 +93,17 @@ enum NotchHoverTests {
                           isPlaying: false, elapsed: 0, duration: 200, rate: 0, sampledAt: Date(), canSeek: false)
         }
     }
+    final class CursorGuard {
+        var resolve: ((CGPoint) -> CGPoint?)?
+        func start(primaryTop: CGFloat, resolve: @escaping (CGPoint) -> CGPoint?) { self.resolve = resolve }
+        func stop() { resolve = nil }
+    }
     class State {
+        let fullscreenCursorGuard = CursorGuard()
+        var fileInteractionActive = false
         var noticeFitsInPlace = false
         func schedulePointerFollow() {}
+        var hoverBelowMenuBarOnDisplay = false
         var hiddenInFullscreen = false
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
         var showsSystemFeedback = true, routesNotices = true
@@ -591,6 +605,75 @@ enum NotchHoverTests {
                 }
             } else { for handler in Array(NSEvent.global.values) { handler(event) } }
         }
+        for local in [false, true] {
+            let service = fixture(physical: true)
+            service.hoverBelowMenuBarOnDisplay = true
+            let camera = service.geometry.physicalCamera!
+            let below = CGPoint(x: camera.midX, y: camera.minY - 8)
+            service.syncHiddenHoverMonitoring()
+            follow(to: CGPoint(x: camera.minX - 3, y: below.y), local: local)
+            DispatchQueue.main.advance(1)
+            suite.expect(service.openings == 0, "passing beside the camera leaves the foreground app alone")
+            follow(to: below, local: local)
+            DispatchQueue.main.advance(0.1)
+            suite.expect(service.openings == 0, "hover below the menu bar respects the opening delay")
+            follow(to: CGPoint(x: below.x, y: below.y - 100), local: local)
+            DispatchQueue.main.advance(1)
+            suite.expect(service.openings == 0, "leaving the strip before the delay cancels its opening")
+            follow(to: below, local: local)
+            DispatchQueue.main.advance(1)
+            suite.expect(service.openings == 1 && service.openedByHover && !service.pinned,
+                         "hovering below the native fullscreen menu bar opens the island without a click")
+            leave(service)
+            DispatchQueue.main.advance(2)
+            suite.expect(!service.expanded && service.closures == 1,
+                         "an island opened from below closes when the pointer leaves")
+        }
+        let guarded = fixture(physical: true)
+        let screenTop = guarded.geometry.screen.maxY
+        let camera = guarded.geometry.physicalCamera!
+        let wing = CGPoint(x: camera.maxX + 12, y: screenTop)
+        let frame = CGRect(x: camera.minX - 40, y: camera.minY, width: camera.width + 80, height: camera.height)
+        guarded.windowHost?.rect = frame
+        guarded.hoverBelowMenuBarOnDisplay = true
+        guarded.syncFullscreenCursorGuard(primaryTop: screenTop)
+        expect(guarded.fullscreenCursorGuard.resolve == nil, "the cursor guard is off by default")
+        UserDefaults.standard.guardsMenu = true
+        guarded.syncFullscreenCursorGuard(primaryTop: screenTop)
+        let redirected = guarded.fullscreenCursorGuard.resolve?(wing)
+        expect(redirected != nil && guarded.belowMenuBarHoverArea?.contains(redirected!) == true,
+               "a guarded compact wing lands within the real lower hover opening area")
+        guarded.syncHiddenHoverMonitoring()
+        if let redirected { follow(to: redirected) }
+        DispatchQueue.main.advance(1)
+        expect(guarded.expanded && guarded.openedByHover && !guarded.pinned,
+               "a guarded physical move opens through the native hover handler")
+        guarded.windowHost?.visible = false
+        expect(guarded.fullscreenCursorGuard.resolve?(wing) == nil, "a hidden window frees the pointer")
+        guarded.windowHost = nil
+        guarded.syncFullscreenCursorGuard(primaryTop: screenTop)
+        expect(guarded.fullscreenCursorGuard.resolve == nil, "losing the island removes the guard")
+        guarded.windowHost = Host()
+        guarded.syncFullscreenCursorGuard(primaryTop: screenTop)
+        guarded.hoverBelowMenuBarOnDisplay = false
+        guarded.syncFullscreenCursorGuard(primaryTop: screenTop)
+        expect(guarded.fullscreenCursorGuard.resolve == nil, "leaving the native fullscreen Space removes the guard")
+
+        let disabled = fixture(physical: true)
+        disabled.syncHiddenHoverMonitoring()
+        suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
+                     "the standard physical notch needs no movement observers")
+        disabled.hoverBelowMenuBarOnDisplay = true
+        UserDefaults.standard.enabled = false
+        disabled.syncHiddenHoverMonitoring()
+        suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
+                     "click-to-open does not watch the area below the camera")
+        let simulated = fixture()
+        simulated.hoverBelowMenuBarOnDisplay = true
+        simulated.syncHiddenHoverMonitoring()
+        suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty,
+                     "a display without a camera keeps its original hover target")
+
         let margin = openWithPointerInMargin()
         let island = margin.windowHost!.rect
         suite.expect(margin.expanded && margin.inside && margin.hoverWork == nil

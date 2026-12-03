@@ -977,6 +977,8 @@ enum DefaultsKey {
     static let notchShortcut = "notchShortcut"
     static let notchHideInFullscreen = "notchHideInFullscreen"
     static let notchHoverInFullscreen = "notchHoverInFullscreen"
+    static let notchHoverBelowMenuBar = "notchHoverBelowMenuBar"
+    static let notchGuardFullscreenMenuBar = "notchGuardFullscreenMenuBar"
     static let notchHideUntilHover = "notchHideUntilHover"
     static let notchHiddenShowsActivity = "notchHiddenShowsActivity"
     static let notchCoversMenus = "notchCoversMenus"
@@ -1598,6 +1600,8 @@ enum Defaults {
         DefaultsKey.notchShortcut: GlobalShortcut.notchDefault.storageValue,
         DefaultsKey.notchHideInFullscreen: false,
         DefaultsKey.notchHoverInFullscreen: false,
+        DefaultsKey.notchHoverBelowMenuBar: false,
+        DefaultsKey.notchGuardFullscreenMenuBar: false,
         DefaultsKey.notchHideUntilHover: false,
         DefaultsKey.notchHiddenShowsActivity: false,
         DefaultsKey.notchCoversMenus: true,

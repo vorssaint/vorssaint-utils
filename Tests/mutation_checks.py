@@ -343,7 +343,7 @@ MUTATIONS = [
      "hovering a simulated cutout hidden in full screen opens it as hover is set to"),
     ("a simulated cutout hidden in full screen stops following the pointer", "notch",
      "Sources/Vorssaint/Services/Notch/NotchService.swift",
-     "        guard running, !suspended, watchesHiddenHover, windowHost != nil else {",
+     "        guard running, !suspended, watchesHiddenHover || belowMenuBarHoverArea != nil, windowHost != nil else {",
      "        guard running, !suspended, hiddenUntilHover, windowHost != nil else {",
      "a simulated cutout hidden in full screen keeps one pair of movement observers"),
     ("a simulated cutout hidden in full screen follows the pointer with fullscreen hover off", "notch",

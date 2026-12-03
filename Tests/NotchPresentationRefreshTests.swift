@@ -239,6 +239,7 @@ enum NotchPresentationRefreshContract {
         func syncVisibleConsumers() {}
         var hoverWork: DispatchWorkItem?
         var hoverState = NotchHoverState()
+        var belowMenuBarHoverArea: CGRect?
         var windowHost: Host? = Host()
         var panel: Panel? { windowHost?.panel }
         var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
@@ -640,6 +641,12 @@ enum NotchPresentationRefreshContract {
                 ? "a pointer still over the closed island keeps it from reopening until it leaves"
                 : "closing away from a pointer that has not moved lets its next approach open the island")
         }
+        closing.belowMenuBarHoverArea = CGRect(x: open.midX - 8, y: open.maxY - 48, width: 16, height: 16)
+        NSEvent.mouseLocation = CGPoint(x: open.midX, y: open.maxY - 40)
+        closing.hoverState.close(pointerInside: true)
+        closing.refreshPresentation()
+        suite.expect(closing.hoverState.suppressed,
+                     "closing over the lower hover area waits for a fresh approach before reopening")
         NSEvent.mouseLocation = .zero
 
         let service = Service()
