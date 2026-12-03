@@ -17,6 +17,7 @@ enum SettingsPage: Hashable {
 /// be added but never renamed.
 enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case panelConfiguration
+    case menuBarCalendar
     case mixer
     case audioPriority
     case musicBlocking
@@ -65,7 +66,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
 
     var page: SettingsPage {
         switch self {
-        case .panelConfiguration, .mixer, .audioPriority, .musicBlocking,
+        case .panelConfiguration, .menuBarCalendar, .mixer, .audioPriority, .musicBlocking,
              .soundOutputSwitcher:
             return .general
         case .keepAwake, .brightness, .extraBrightness, .bluetoothSleep: return .energy

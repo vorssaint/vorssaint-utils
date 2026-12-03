@@ -383,6 +383,7 @@ final class FeatureRuntime: ObservableObject {
             else { NotchDownloadService.shared.stop() }
         },
         .notchCalendar: {
+            MenuBarCalendarController.shared.syncWithPreferences()
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
             else { NotchCalendarService.shared.stop() }
         },

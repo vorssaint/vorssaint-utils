@@ -195,7 +195,7 @@ extension AppFeature {
         case .notchLiveEqualizer: return "waveform"
         case .notchDownloads: return "arrow.down.circle"
         case .notchNotifications: return "bell"
-        case .notchCalendar: return "calendar"
+        case .notchCalendar: return "calendar.badge.clock"
         case .notchAgents: return "sparkles"
         case .notchWatch: return "eye"
         case .notchMascot: return "face.smiling"
@@ -271,7 +271,7 @@ extension AppFeature {
         case .notchLiveEqualizer: return [DefaultsKey.notchLiveEqualizer]
         case .notchDownloads: return [DefaultsKey.notchDownloadsEnabled]
         case .notchNotifications: return [DefaultsKey.notchNotificationsEnabled]
-        case .notchCalendar: return [DefaultsKey.notchCalendarEnabled]
+        case .notchCalendar: return [DefaultsKey.notchCalendarEnabled, DefaultsKey.menuBarCalendarEnabled]
         case .notchAgents: return [DefaultsKey.notchAgentsEnabled]
         case .notchWatch: return [DefaultsKey.notchWatchEnabled]
         case .notchMascot: return [DefaultsKey.notchMascotEnabled]
@@ -535,8 +535,9 @@ extension AppFeature {
                     && dataFor(DefaultsKey.notchDownloadsFolderBookmark) != nil
                     && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("downloads")
             case (.notchCalendar, .calendar):
-                return isAvailable(.notch) && boolFor(DefaultsKey.notchEnabled)
-                    && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("calendar")
+                return boolFor(DefaultsKey.menuBarCalendarEnabled)
+                    || (isAvailable(.notch) && boolFor(DefaultsKey.notchEnabled)
+                        && !(stringFor(DefaultsKey.notchHiddenModules) ?? "").split(separator: ",").contains("calendar"))
             case (.notch, .accessibility):
                 return (boolFor(DefaultsKey.notchVolume) && isAvailable(.mixer))
                     || (boolFor(DefaultsKey.notchKeyboardLight) && isAvailable(.brightness))

@@ -403,6 +403,35 @@ enum FeatureCatalogTests {
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
             "connectedDevices", "fanControl",
         ], "feature ids are stable (they persist inside availability keys)")
+
+        // MARK: Menu bar calendar title
+
+        suite.expect(MenuBarCalendarStyle.sanitized("bogus") == .dateAndTime
+                && MenuBarCalendarStyle.sanitized("weekdayDate") == .weekdayDate,
+               "an unknown menu bar calendar style falls back to date and time")
+        let menuCalendarLocale = Locale(identifier: "en_US_POSIX")
+        var menuCalendarCalendar = Calendar(identifier: .gregorian)
+        menuCalendarCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let customMenuFormat = MenuBarCalendarSupport.dateFormat(
+            style: .custom, customFormat: "yyyy-MM-dd", showsSeconds: false,
+            locale: menuCalendarLocale, calendar: menuCalendarCalendar)
+        suite.expect(customMenuFormat == "yyyy-MM-dd",
+               "a custom menu bar calendar pattern is used unchanged")
+        suite.expect(MenuBarCalendarSupport.compact("  a   b  c ", limit: 4) == "a b…",
+               "a long menu bar title collapses whitespace and truncates")
+        let menuCalendarNow = Date(timeIntervalSince1970: 0)
+        let menuCalendarEvent = NotchCalendarEvent(
+            id: "event", title: "  Design   review  ", calendar: "Work",
+            start: menuCalendarNow.addingTimeInterval(600),
+            end: menuCalendarNow.addingTimeInterval(1200), allDay: false, location: "")
+        let menuCalendarTitle = MenuBarCalendarSupport.title(
+            now: menuCalendarNow, events: [menuCalendarEvent], style: .time,
+            customFormat: "", showsSeconds: false, showsNextEvent: true,
+            locale: menuCalendarLocale, calendar: menuCalendarCalendar,
+            untitled: "Untitled", maximumLength: 100)
+        suite.expect(menuCalendarTitle.hasSuffix(" · Design review"),
+               "the next event follows the menu bar clock")
+
         suite.expect(MouseAccelerationSupport.validatedRegistryID(nil) == nil
                 && MouseAccelerationSupport.validatedRegistryID(0) == nil
                 && MouseAccelerationSupport.validatedRegistryID(42) == 42,
@@ -2383,9 +2412,11 @@ enum FeatureCatalogTests {
                "every feature anchor belongs to its destination page")
         suite.expect(Set(AppFeature.allCases.compactMap(\.settingsDestination.sectionAnchor))
                 == Set(SettingsSectionAnchor.allCases).subtracting([
-                    .panelConfiguration, .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .keyboardBrightnessShortcuts, .monitorAlerts, .screenshotScrolling,
+                    .panelConfiguration, .menuBarCalendar,
                 ])
                 && SettingsSectionAnchor.panelConfiguration.page == .general
+                && SettingsSectionAnchor.menuBarCalendar.page == .general
                 && SettingsSectionAnchor.keyboardBrightnessShortcuts.page == .shortcuts
                 && SettingsSectionAnchor.screenshotScrolling.page == .screenshot
                 && SettingsSectionAnchor.monitorAlerts.page == .monitor,

@@ -1297,7 +1297,10 @@ extension AppFeature {
         case .notchQueue: return FeatureStrings.notchMusicExtras(L10n.shared.language).queueDescription
         case .notchLiveEqualizer: return FeatureStrings.notchMusicExtras(L10n.shared.language).liveEqualizerDescription
         case .notchDownloads: return FeatureStrings.notchFiles(L10n.shared.language).downloadsDescription
-        case .notchCalendar: return FeatureStrings.notchCalendar(L10n.shared.language).description
+        case .notchCalendar:
+            let language = L10n.shared.language
+            return FeatureStrings.notchCalendar(language).description + " "
+                + FeatureStrings.menuBarCalendar(language).description
         case .notchAgents: return FeatureStrings.notchAgents(L10n.shared.language).hubDescription
         case .notchWatch: return FeatureStrings.notchWatch(L10n.shared.language).description
         case .notchMascot: return FeatureStrings.notchMascot(L10n.shared.language).hubDescription
