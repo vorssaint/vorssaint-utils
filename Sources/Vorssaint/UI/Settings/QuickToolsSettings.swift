@@ -20,6 +20,7 @@ struct QuickToolsSettings: View {
     @AppStorage(DefaultsKey.quitAppsShortcutEnabled) private var quitAllShortcutEnabled = false
     @AppStorage(DefaultsKey.quitAppsExceptFrontShortcutEnabled) private var quitOthersShortcutEnabled = false
     @AppStorage(DefaultsKey.cameraPreviewShortcutEnabled) private var cameraShortcutEnabled = false
+    @AppStorage(DefaultsKey.cameraPreviewPhotosEnabled) private var cameraPhotosEnabled = false
     @AppStorage(DefaultsKey.scratchpadShortcutEnabled) private var scratchpadShortcutEnabled = false
     @AppStorage(DefaultsKey.scratchpadRetention) private var scratchpadRetention = ScratchpadRetention.never.rawValue
     @AppStorage(DefaultsKey.scratchpadCloseOnClickOutside) private var scratchpadCloseOnClickOutside = true
@@ -219,6 +220,13 @@ struct QuickToolsSettings: View {
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
+                    Toggle(FeatureStrings.cameraPreview(l10n.language).photosToggle, isOn: $cameraPhotosEnabled)
+                    Text(FeatureStrings.cameraPreview(l10n.language).photosCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if cameraPhotosEnabled {
+                        CameraPhotoFolderRow()
+                    }
                     if permissions.camera == .denied {
                         CameraPermissionRow()
                     }
@@ -368,6 +376,46 @@ struct QuickToolsSettings: View {
             get: { ScratchpadSupport.sanitizedTextSize(scratchpadTextSize) },
             set: { scratchpadTextSize = ScratchpadSupport.sanitizedTextSize($0) }
         )
+    }
+}
+
+/// Where photos land: the chosen folder while it exists, otherwise the Desktop.
+private struct CameraPhotoFolderRow: View {
+    @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.cameraPreviewPhotoFolder) private var folder = ""
+
+    var body: some View {
+        let strings = FeatureStrings.recorder(l10n.language)
+        HStack {
+            Text(strings.folderLabel)
+            Spacer()
+            Text(FileManager.default.displayName(atPath: CameraPhotoSupport.folder(stored: folder).path))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if !folder.isEmpty {
+                Button {
+                    folder = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.borderless)
+                .screenshotSafeHelp(l10n.s.shortcutReset)
+            }
+            Button(strings.folderChoose, action: chooseFolder)
+        }
+    }
+
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            folder = url.path
+        }
     }
 }
 

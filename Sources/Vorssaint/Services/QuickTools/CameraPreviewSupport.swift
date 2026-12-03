@@ -24,6 +24,37 @@ final class CameraPreviewRequest: @unchecked Sendable {
     func cancel() { lock.lock(); cancelled = true; lock.unlock() }
 }
 
+/// Photos from the camera mirror: off until turned on, then saved in the
+/// chosen folder, or on the Desktop while none is set or it is gone, the same
+/// way screenshots and recordings land.
+enum CameraPhotoSupport {
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        AppFeature.cameraPreview.isAvailable(in: defaults)
+            && defaults.bool(forKey: DefaultsKey.cameraPreviewPhotosEnabled)
+    }
+
+    static func folder(stored: String, manager: FileManager = .default) -> URL {
+        if !stored.isEmpty {
+            let expanded = (stored as NSString).expandingTildeInPath
+            var isDirectory: ObjCBool = false
+            if manager.fileExists(atPath: expanded, isDirectory: &isDirectory), isDirectory.boolValue {
+                return URL(fileURLWithPath: expanded, isDirectory: true)
+            }
+        }
+        return manager.urls(for: .desktopDirectory, in: .userDomainMask).first
+            ?? manager.homeDirectoryForCurrentUser
+    }
+
+    /// A dated name no file in the folder has taken yet.
+    static func destination(in folder: URL, prefix: String, date: Date, fileExtension: String,
+                            exists: (URL) -> Bool) -> URL {
+        let name = ScreenshotSupport.fileName(prefix: prefix, date: date, fileExtension: fileExtension)
+        return folder.appendingPathComponent(ScreenshotSupport.uniqueFileName(name) {
+            exists(folder.appendingPathComponent($0))
+        })
+    }
+}
+
 enum NotchCameraSupport {
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.isEnabled(in: defaults) && AppFeature.cameraPreview.isAvailable(in: defaults)

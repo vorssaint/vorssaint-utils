@@ -1656,6 +1656,10 @@ MUTATIONS = [
      "Sources/Vorssaint/Core/SettingsBackupSupport.swift",
      "        settings = exportedAppVolumes(settings)\n", "",
      "a backup saves app volumes as the gains 3.4.1 plays, at the same loudness"),
+    ("the camera mirror takes photos before they are turned on", "utilities",
+     "Sources/Vorssaint/Services/QuickTools/CameraPreviewSupport.swift",
+     "            && defaults.bool(forKey: DefaultsKey.cameraPreviewPhotosEnabled)\n", "",
+     "the camera mirror takes no photos until they are turned on"),
 ]
 
 

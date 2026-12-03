@@ -84,7 +84,7 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
 
 **If you say no.** The preview window explains the state and offers the System Settings shortcut. Everything else in the app carries on as normal.
 
-**Optional.** Yes. The image goes straight to the local preview. This feature does not save or upload camera frames. Visible notch content can still appear in a screenshot or recording when you include the notch in captures.
+**Optional.** Yes. The image goes straight to the local preview and is never uploaded. A photo is saved only when you press the shutter, which appears once Take photos is turned on, to the folder chosen in Settings or the Desktop. Visible notch content can still appear in a screenshot or recording when you include the notch in captures.
 
 ## Calendars
 
