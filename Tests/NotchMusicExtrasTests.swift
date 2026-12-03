@@ -839,6 +839,11 @@ enum NotchMusicExtrasTests {
         let noPosition = Data(#"{"kMRMediaRemoteNowPlayingInfoTitle":"Example","kMRMediaRemoteNowPlayingInfoDuration":180,"isPlaying":true}"#.utf8)
         suite.expect(NotchPlayback.decode(noPosition)?.hasPosition == false,
                "missing player position never masquerades as a synchronized lyric clock")
+        // A live stream, as a browser's 24/7 radio reports it: a position but no length.
+        let liveStream = Data(#"{"kMRMediaRemoteNowPlayingInfoTitle":"Radio 24/7","kMRMediaRemoteNowPlayingInfoElapsedTime":6,"isPlaying":true}"#.utf8)
+        suite.expect(NotchPlayback.decode(liveStream)?.showsTimeline == false
+               && NotchPlayback.decode(noPosition)?.showsTimeline == true,
+               "a live stream without a length has no timeline, while a song with one keeps it")
 
         let domain = "com.vorssaint.tests.notch-music-extras"
         let defaults = UserDefaults(suiteName: domain)!
