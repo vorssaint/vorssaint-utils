@@ -156,7 +156,8 @@ def main():
           + "".join(declaration(recorder, prefix).replace("private func", "func", 1)
                     for prefix in ["    private func beginRecording(", "    private func pendingStartIsAuthorized(",
                                    "    private func invalidatePendingStart()", "    var hasActiveCapture:",
-                                   "    func stopOrCancelActiveCapture()", "    func prepareForSelection()"])
+                                   "    func stopOrCancelActiveCapture()", "    func prepareForSelection()",
+                                   "    var countdownIsPending:"])
           + "}\n}\n")
     write("SwitcherFullscreenScope.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\n"
           + "extension SwitcherFullscreenScopeTests.Enumerator {\n"

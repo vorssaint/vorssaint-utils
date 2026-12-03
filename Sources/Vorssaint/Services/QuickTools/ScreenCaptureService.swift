@@ -163,11 +163,14 @@ final class ScreenCaptureService: ObservableObject {
 
     /// The direct full-screen shortcut and the chooser share one countdown.
     /// Pressing either while the other is waiting cancels the pending action.
+    /// A recording that is counting down keeps its own countdown: a delayed
+    /// capture does not start over it.
     func performAfterDelay(_ delay: Int, tools: [ScreenCaptureTool]? = nil, action: @escaping () -> Void) {
         guard delay > 0 else {
             action()
             return
         }
+        guard !ScreenRecorderService.shared.countdownIsPending else { return }
         countdownRemaining = delay
         countdownTools = tools
         tickCountdown(action: action)
@@ -177,10 +180,13 @@ final class ScreenCaptureService: ObservableObject {
         guard countdownRemaining > 0 else {
             countdown = nil
             countdownTools = nil
+            QuickToolHUD.endCountdown()
             action()
             return
         }
-        QuickToolHUD.showCountdown(countdownRemaining)
+        QuickToolHUD.showCountdown(countdownRemaining) { [weak self] in
+            self?.cancelCountdownIfActive()
+        }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.countdownRemaining -= 1
@@ -325,6 +331,7 @@ final class ScreenCaptureService: ObservableObject {
         countdown = nil
         countdownTools = nil
         countdownRemaining = 0
+        QuickToolHUD.endCountdown()
         return true
     }
 
