@@ -1371,6 +1371,52 @@ enum NotchTests {
         suite.expect(room() == 27, "the host's recovered window geometry restores clearance while the owner still times out")
     }
 
+    private static func menuSpaceOverlapContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let barHeight: CGFloat = 24
+        let island = CGRect(x: 692, y: screen.maxY - barHeight, width: 56, height: barHeight)
+        suite.expect(NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 1,
+                                                              screen: screen, barHeight: barHeight),
+                     "an expanded Ice item is a click target")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 5016, height: 24, alpha: 1,
+                                                               screen: screen, barHeight: barHeight),
+                     "Ice's screen-wide hidden divider never counts as a click target")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 0,
+                                                               screen: screen, barHeight: barHeight),
+                     "a transparent status window cannot block the island")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 1,
+                                                               screen: screen, barHeight: 0),
+                     "a window taller than the menu bar is not a status item")
+        let camera = CGRect(x: 675, y: 876, width: 90, height: 24)
+        func visible(_ item: CGRect) -> CGRect? {
+            NotchMenuBarLayout.visibleStatusItem(item, screen: screen, barHeight: barHeight, physicalCamera: camera)
+        }
+        let hidden = CGRect(x: 685, y: 875, width: 22, height: 26)
+        let protruding = CGRect(x: 667, y: 875, width: 22, height: 26)
+        suite.expect(visible(hidden) == nil && visible(protruding) == CGRect(x: 667, y: 876, width: 22, height: 24),
+                     "only complete physical camera coverage hides a status window, after clipping it to the menu bar")
+        let behindCamera = CGRect(x: 677, y: 879, width: 5, height: 8)
+        let besideCamera = behindCamera.offsetBy(dx: -8, dy: 0)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
+                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
+                     "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
+        suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
+                                                          physicalCamera: nil) == nil,
+                     "two vertically stacked displays do not share their status windows")
+        suite.expect(NotchMenuBarLayout.visibleStatusItem(hidden, screen: screen, barHeight: barHeight,
+                                                          physicalCamera: nil) != nil,
+                     "a software cutout never makes a real menu item disappear")
+        let expandedItem = CGRect(x: 700, y: screen.maxY - barHeight, width: 33, height: barHeight)
+        let clearItem = CGRect(x: 817, y: screen.maxY - barHeight, width: 33, height: barHeight)
+        suite.expect(NotchMenuBarLayout.statusItemOverlaps(island, statusItems: [expandedItem]),
+                     "an item in the island's footprint is detected")
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: [clearItem]),
+                     "the gap beside the island stays free")
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: []),
+                     "an empty bar never hides the island")
+    }
+
     private static func menuBarHeightContracts(_ suite: TestSuite) {
         var measurements = NotchMenuBarMeasurements()
         let screen = CGRect(x: -1440, y: -900, width: 1440, height: 900)
@@ -1882,6 +1928,7 @@ enum NotchTests {
         simulatedDisplayContracts(suite)
         menuSpaceReuseContracts(suite)
         statusItemDiscoveryContracts(suite)
+        menuSpaceOverlapContracts(suite)
         menuBarHeightContracts(suite)
         physicalStripContracts(suite)
         cameraFitContracts(suite)

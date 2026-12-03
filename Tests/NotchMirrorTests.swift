@@ -30,6 +30,10 @@ enum NotchMirrorContract {
         var orders = 0
         var orderedBelow = 0
         var windowNumber = 1
+        var frame = CGRect.zero
+        var level = NSWindow.Level.normal
+        var ignoresMouseEvents = false
+        func setPresentationLevel(_ level: NSWindow.Level) { self.level = level }
         func orderFrontRegardless() { isVisible = true; orders += 1 }
         func order(_ place: NSWindow.OrderingMode, relativeTo otherWindow: Int) {
             isVisible = true
@@ -40,6 +44,10 @@ enum NotchMirrorContract {
     final class Host {
         let panel = Panel()
         var presented: [(size: CGSize, geometry: NotchGeometry, animated: Bool, transition: NotchContentTransition)] = []
+        let isAnimating = false
+        let hidesWhenSettled = false
+        func settle() {}
+        func setMouseEventsIgnored(_ ignored: Bool) { panel.ignoresMouseEvents = ignored }
         var hides = 0, closes = 0
         var hideAnimations: [Bool] = [], reveals: [Bool] = []
         var outline: (enabled: Bool, color: NSColor)?
@@ -49,6 +57,7 @@ enum NotchMirrorContract {
         var settled: [() -> Void] = []
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition,
                      revealFromHidden: Bool = false) {
+            panel.frame = geometry.frame(for: size)
             presented.append((size, geometry, animated, transitionContent))
             reveals.append(revealFromHidden)
         }
@@ -85,6 +94,7 @@ enum NotchMirrorContract {
         var mirrorHeldForArrival: CGDirectDisplayID?
         var displayID: CGDirectDisplayID? = 1
         var mirrors: [CGDirectDisplayID: NotchMirror] = [:]
+        var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
         var fullscreenDisplays: Set<CGDirectDisplayID> = []
         var fullscreenSpaceDisplays: Set<CGDirectDisplayID> = []
         var mirrorsHiddenByApp: Set<CGDirectDisplayID> = []
@@ -157,6 +167,28 @@ enum NotchMirrorContract {
         service.syncMirrors()
         suite.expect(capsule?.host.presented.count == 1 && service.made.count == 1,
                      "an island that changes nothing a copy shows leaves the copy as it is")
+
+        NSScreen.screensHaveSeparateSpaces = true
+        let hosted = Service()
+        hosted.coversMenus = true
+        hosted.syncMirrors()
+        let copy = hosted.mirrors[2]!
+        let target = copy.host.panel.frame
+        suite.expect(copy.host.panel.level == NotchPanel.restingLevel && !copy.host.panel.ignoresMouseEvents,
+                     "a resting mirror leaves native status items above it and keeps accepting uncovered clicks")
+        hosted.hostedStatusFrames = [2: [target]]
+        hosted.syncMirrors()
+        suite.expect(!copy.model.shown && !copy.host.panel.isVisible,
+                     "a hosted status item under a simulated mirror takes the original click")
+        hosted.hostedStatusFrames = [1: [target]]
+        hosted.syncMirrors()
+        suite.expect(copy.model.shown && copy.host.panel.isVisible && !copy.host.panel.ignoresMouseEvents,
+                     "moving the reported item to another display restores the same mirror")
+        hosted.compactActivity = .timer
+        hosted.syncMirrors()
+        suite.expect(copy.host.panel.level == NotchPanel.normalLevel && !copy.host.panel.ignoresMouseEvents,
+                     "an activity regains its interactive panel level on the mirrored display")
+        NSScreen.screensHaveSeparateSpaces = false
 
         service.outlineEnabled = true
         service.compactActivity = .timer
