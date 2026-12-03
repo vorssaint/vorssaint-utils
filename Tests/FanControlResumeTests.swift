@@ -316,8 +316,26 @@ enum FanControlResumeContract {
                         && service.requestInFlight != nil && service.error == nil,
                      "a superseded IPC failure preserves the current sample and in-flight request")
         _ = service.finishRequest(current, response: .success(idle))
+        func iconRate(fallback: [Double]) -> Double {
+            FanControlCardContent(
+                strings: .enUS, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: fallback,
+                accessState: service.accessState, error: service.error, isWorking: service.isWorking,
+                systemControlUnconfirmed: service.awaitingSystemControl, interruption: service.interruption,
+                mode: .constant(.curve), coolingLevel: .constant(100),
+                curves: .constant([FanControlConfiguration.defaultCurve]), resume: .constant(false),
+                temperatureUnit: .celsius, authorize: {}, applyConfiguration: { _ in }, stopCooling: {}
+            ).iconRevolutionsPerSecond
+        }
+        let liveRate = iconRate(fallback: [])
+        suite.expect(abs(liveRate - 2 * 2_000 / 5_800) < 1e-9 && abs(iconRate(fallback: [2_000]) - liveRate) < 1e-9,
+                     "while the helper answers, the fan icon follows its 2,000 RPM sample")
         service.statusResponse = nil
         service.requestStatus()
+        suite.expect(service.error == .helperUnavailable && service.snapshot.fans == idle.fans
+                        && iconRate(fallback: []) == 0
+                        && iconRate(fallback: [0]) == 0
+                        && abs(iconRate(fallback: [2_900]) - 1) < 1e-9,
+                     "after losing the helper, the fan icon follows the live fan rows and never the retained 2,000 RPM sample")
         suite.expect(service.snapshot.availableTemperatureSources.isEmpty
                         && service.snapshot.temperatures == nil && service.snapshot.gpuPoweredDown == nil
                         && service.snapshot.isCooling && service.snapshot.fans == idle.fans
