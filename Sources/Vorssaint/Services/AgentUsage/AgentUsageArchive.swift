@@ -385,6 +385,8 @@ enum AgentUsageArchive {
                     writer.string(gap.model)
                     writer.optional(gap.undatedThrough) { $0.date($1) }
                 }
+            } else if provider == .antigravity {
+                int(value.antigravityFallbackStep)
             }
         }
     }
@@ -580,6 +582,9 @@ enum AgentUsageArchive {
                         && (gap.minute == nil) != (gap.undatedThrough == nil) && gap.minute != Int.max
                 }) else { throw Malformed() }
                 value.restoreUnmeteredResponses(responses)
+            } else if provider == .antigravity {
+                value.antigravityFallbackStep = try amount()
+                guard UInt64(value.antigravityFallbackStep) <= offset / 8 else { throw Malformed() }
             }
             return value
         }
