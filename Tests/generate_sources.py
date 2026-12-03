@@ -604,7 +604,7 @@ def main():
           + "extension ScreenshotAttachedCaptureTests {\nenum Engine {\n"
           + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotCaptureEngine.swift", prefix)
                     .replace("private static", "static", 1)
-                    for prefix in ["    private static func captureAttached(", "    private static func alphaCoverage(",
+                    for prefix in ["    private static func captureAttached(",
                                    "    private static func composeAttached(", "    static func captureIndependentWindow("])
           + "}\n}\n")
     write("ScratchpadExport.swift", "import AppKit\nimport Foundation\n"
