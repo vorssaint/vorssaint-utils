@@ -590,6 +590,7 @@ enum DefaultsKey {
     static let mediaImageSaveInSubfolder = "mediaImageSaveInSubfolder"
     static let mediaImageProfiles = "mediaImageProfiles"
     static let mediaImageSelectedProfileID = "mediaImageSelectedProfileID"
+    static let mediaPDFQuality = "mediaPDFQuality"
     static let mediaTextAccurate = "mediaTextAccurate"
     static let mediaTextLanguageCorrection = "mediaTextLanguageCorrection"
 
@@ -1841,6 +1842,7 @@ enum Defaults {
         DefaultsKey.mediaGIFSizing: MediaSizingMode.resolution.rawValue,
         DefaultsKey.mediaGIFTargetMegabytes: 10,
         DefaultsKey.mediaImageQuality: 0.72,
+        DefaultsKey.mediaPDFQuality: 80,
         DefaultsKey.mediaImageMaxDimension: 1600,
         DefaultsKey.mediaImageFormat: MediaImageFormat.jpeg.rawValue,
         DefaultsKey.mediaImageStripMetadata: true,
