@@ -19,6 +19,8 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderMicrophone) private var microphone = false
     @AppStorage(DefaultsKey.recorderSaveFolder) private var saveFolder = ""
     @AppStorage(DefaultsKey.recorderOpenEditor) private var opensEditor = true
+    @AppStorage(DefaultsKey.recorderDefaultAction) private var defaultActionRaw =
+        RecorderSupport.DefaultAction.save.rawValue
     @AppStorage(DefaultsKey.recorderAutomaticZoom) private var automaticZoom = true
     @AppStorage(DefaultsKey.recorderGIFFrameRate) private var gifFrameRate = 12
     @AppStorage(DefaultsKey.recorderSharingEnabled) private var sharingEnabled = true
@@ -100,6 +102,16 @@ struct ScreenRecordingCaptureSettings: View {
                     Text(strings.openEditorCaption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                if !opensEditor {
+                    Picker(strings.afterRecordingLabel, selection: $defaultActionRaw) {
+                        Text(screenshotStrings.saveButton)
+                            .tag(RecorderSupport.DefaultAction.save.rawValue)
+                        Text(screenshotStrings.defaultActionSaveAndCopy)
+                            .tag(RecorderSupport.DefaultAction.saveAndCopy.rawValue)
+                        Text(screenshotStrings.copyButton)
+                            .tag(RecorderSupport.DefaultAction.copy.rawValue)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Toggle(strings.automaticZoomToggle, isOn: $automaticZoom)

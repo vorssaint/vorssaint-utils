@@ -99,6 +99,23 @@ enum RecorderFeatureTests {
                "dedicated capture shortcuts and recorder settings travel in backups")
         suite.expect(!SettingsBackupSupport.exportKeys().contains(DefaultsKey.recorderSaveFolder),
                "the chosen recording save folder does not travel in backups, being authority on one Mac")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.recorderDefaultAction] as? String
+                == RecorderSupport.DefaultAction.save.rawValue
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.recorderDefaultAction),
+               "a recording without the editor still saves by default, and the choice travels in backups")
+        suite.expect(RecorderSupport.DefaultAction.save.savesToFolder
+                && !RecorderSupport.DefaultAction.save.copiesToClipboard
+                && !RecorderSupport.DefaultAction.copy.savesToFolder
+                && RecorderSupport.DefaultAction.copy.copiesToClipboard
+                && RecorderSupport.DefaultAction.saveAndCopy.savesToFolder
+                && RecorderSupport.DefaultAction.saveAndCopy.copiesToClipboard,
+               "Copy skips the save folder, Save and copy does both")
+        let storedRecorderAction = UserDefaults.standard.object(forKey: DefaultsKey.recorderDefaultAction)
+        UserDefaults.standard.set("unknown", forKey: DefaultsKey.recorderDefaultAction)
+        let unknownRecorderAction = RecorderSupport.DefaultAction.current
+        UserDefaults.standard.set(storedRecorderAction, forKey: DefaultsKey.recorderDefaultAction)
+        suite.expect(unknownRecorderAction == .save,
+               "an unreadable recorder action falls back to saving, never to a clipboard-only file")
         suite.expect(RecorderSupport.exceptedOwnWindowIDs(
             ownWindowIDs: [1, 2, 3], protectedWindowIDs: [2, 4]) == [1, 3],
                "recording keeps existing ordinary app windows but never its protected chrome")

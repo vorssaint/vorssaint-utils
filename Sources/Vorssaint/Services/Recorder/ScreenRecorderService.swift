@@ -712,7 +712,13 @@ final class ScreenRecorderService: ObservableObject {
     }
 
     private func saveDirect(_ take: RecorderTakeStore.Take, reason: String?) {
-        let destination = Self.saveDestination(strings: strings, fileExtension: "mov")
+        let action = RecorderSupport.DefaultAction.current
+        var destination = Self.saveDestination(strings: strings, fileExtension: "mov")
+        // Without a cache folder, a copied recording still lands in the save folder.
+        if !action.savesToFolder,
+           let copyDestination = Self.copyDestination(strings: strings, fileExtension: "mov") {
+            destination = copyDestination
+        }
         do {
             try RecorderTakeStore.shared.saveDirectly(take, to: destination)
         } catch {
@@ -721,10 +727,31 @@ final class ScreenRecorderService: ObservableObject {
             openEditor(with: take)
             return
         }
-        RecentCaptureService.shared.recordRecording(at: destination)
+        if action.savesToFolder {
+            RecentCaptureService.shared.recordRecording(at: destination)
+        }
+        var copied = false
+        if action.copiesToClipboard {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            copied = pasteboard.writeObjects([destination as NSURL])
+            if copied { pasteboard.declareVorssaintSource() }
+        }
         let folder = destination.deletingLastPathComponent().lastPathComponent
-        QuickToolHUD.show(icon: "record.circle",
-                          message: reason ?? String(format: strings.savedHUDFormat, folder))
+        let message: String
+        switch (action, copied) {
+        case (.save, _), (.saveAndCopy, false):
+            message = String(format: strings.savedHUDFormat, folder)
+        case (.saveAndCopy, true):
+            message = String(format: FeatureStrings.screenshot(L10n.shared.language)
+                .savedAndCopiedHUDFormat, folder)
+        case (.copy, true):
+            message = strings.copiedHUD
+        case (.copy, false):
+            NSSound.beep()
+            message = strings.exportFailed
+        }
+        QuickToolHUD.show(icon: copied ? "doc.on.doc" : "record.circle", message: reason ?? message)
     }
 
     /// The configured folder when it still exists, otherwise the Desktop, with
@@ -753,6 +780,35 @@ final class ScreenRecorderService: ObservableObject {
             manager.fileExists(atPath: destination.appendingPathComponent(candidate).path)
         }
         return destination.appendingPathComponent(unique)
+    }
+
+    /// A dated file in the cache folder that copied recordings live in. The
+    /// clipboard only holds a file URL, so the file stays for a day, then the
+    /// next copy removes it.
+    static func copyDestination(strings: RecorderFeatureStrings,
+                                fileExtension: String) -> URL? {
+        let manager = FileManager.default
+        guard let base = manager.urls(for: .cachesDirectory, in: .userDomainMask).first,
+              let bundleID = Bundle.main.bundleIdentifier
+        else { return nil }
+        let folder = base.appendingPathComponent(bundleID, isDirectory: true)
+            .appendingPathComponent("Copied Recordings", isDirectory: true)
+        guard (try? manager.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
+        else { return nil }
+        if let files = try? manager.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) {
+            let cutoff = Date().addingTimeInterval(-24 * 3600)
+            for file in files where (try? file.resourceValues(
+                forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantFuture < cutoff {
+                try? manager.removeItem(at: file)
+            }
+        }
+        let name = ScreenshotSupport.fileName(prefix: strings.fileNamePrefix,
+                                              date: Date(), fileExtension: fileExtension)
+        let unique = ScreenshotSupport.uniqueFileName(name) { candidate in
+            manager.fileExists(atPath: folder.appendingPathComponent(candidate).path)
+        }
+        return folder.appendingPathComponent(unique)
     }
 
     // MARK: - Failures
