@@ -29,7 +29,6 @@ final class PeripheralBatterySampler {
     // The reader itself belongs only to bluetoothQueue.
     private var bluetoothBatteryRead: (request: BoundedProcessCancellation, reader: PeripheralBluetoothReading)?
     private let fastCacheInterval: TimeInterval = 15
-    private let bluetoothCacheInterval: TimeInterval = 300
     /// Called on the Bluetooth queue after a refresh stores new devices, so
     /// the owner can read them now instead of at its next sampling stride.
     /// Set once before sampling starts.
@@ -65,7 +64,7 @@ final class PeripheralBatterySampler {
         // Devices read before a pause longer than the refresh interval may
         // have been disconnected or recharged since. The refresh that the
         // first sample starts brings back the ones still connected.
-        if enabled, currentTime() - bluetoothObservedAt >= bluetoothCacheInterval {
+        if enabled, currentTime() - bluetoothObservedAt >= PeripheralBatteryRefreshPolicy.bluetoothInterval {
             cachedBluetoothDevices = []
         }
         if let oldRequest {
@@ -115,7 +114,7 @@ final class PeripheralBatterySampler {
         lock.lock()
         guard enabled, PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: now, lastStartedAt: bluetoothStartedAt, lastFinishedAt: bluetoothFinishedAt,
-            isRunning: request != nil, interval: bluetoothCacheInterval) else {
+            isRunning: request != nil, interval: PeripheralBatteryRefreshPolicy.bluetoothInterval) else {
             lock.unlock()
             return
         }
@@ -225,7 +224,8 @@ final class PeripheralBatterySampler {
         return PeripheralBatteryDevice(id: deviceID(from: properties, service: service, fallbackName: name),
                                        name: name,
                                        percent: percent,
-                                       kind: kind)
+                                       kind: kind,
+                                       isCharging: PeripheralBatterySupport.charging(in: properties))
     }
 
     private static func deviceID(from properties: [String: Any],
@@ -248,15 +248,23 @@ final class PeripheralBatterySampler {
 
     private static func uniqueDevices(from devices: [PeripheralBatteryDevice]) -> [PeripheralBatteryDevice] {
         var byID: [String: PeripheralBatteryDevice] = [:]
+        var chargingByDevice: [String: Bool] = [:]
         for device in devices {
             byID[device.id] = device
+            let key = PeripheralBatterySupport.identity(device)
+            if let isCharging = device.isCharging, chargingByDevice[key] == nil {
+                chargingByDevice[key] = isCharging
+            }
         }
 
         var seenNames = Set<String>()
         var result: [PeripheralBatteryDevice] = []
-        for device in PeripheralBatterySupport.sorted(Array(byID.values)) {
-            let key = "\(device.name.lowercased())|\(device.kind.rawValue)"
+        for var device in PeripheralBatterySupport.sorted(Array(byID.values)) {
+            let key = PeripheralBatterySupport.identity(device)
             guard seenNames.insert(key).inserted else { continue }
+            // Prefer charging telemetry from the first source that has it (HID
+            // before cached Bluetooth), regardless of which percentage won.
+            device.isCharging = chargingByDevice[key]
             result.append(device)
         }
         return result

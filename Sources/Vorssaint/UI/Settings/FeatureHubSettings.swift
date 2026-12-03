@@ -1034,6 +1034,7 @@ private struct PermissionPortalRow: View {
     private var activeFeatures: [AppFeature] {
         AppFeature.activeFeatures(using: permission).filter {
             permission != .notifications || $0 != .monitorPower || PowerSampler.hasInternalBattery
+                || UserDefaults.standard.bool(forKey: DefaultsKey.monitorAlertPeripheralBattery)
         }
     }
 

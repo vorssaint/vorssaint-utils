@@ -862,6 +862,8 @@ def main():
           + "}\n}\n")
     disk_sampler = "Sources/Vorssaint/Services/Metrics/DiskSampler.swift"
     disk_alerts = "Sources/Vorssaint/Services/SystemMonitor/MonitorAlertService.swift"
+    write("PeripheralBatteryAlertGate.swift", "import Foundation\n"
+          + declaration(disk_alerts, "struct PeripheralBatteryAlertGate"))
     evaluate_disk = declaration(disk_alerts, "    private func evaluateDisk(").replace("private func", "func", 1)
     if evaluate_disk.count("now: Date()") != 2:
         raise ValueError("Expected clocks for disk evaluation and notification completion")

@@ -15,6 +15,10 @@ final class MonitorAlertService {
     private var batteryTemperatureGate = SustainedAlertGate()
     private var lastSent: [MonitorAlertKind: Date] = [:]
     private var diskAlertGate = DiskAlertGate()
+    private var peripheralBatteryAlertGate = PeripheralBatteryAlertGate(
+        lastSent: UserDefaults.standard.dictionary(forKey: DefaultsKey.monitorAlertPeripheralBatteryLastSent)
+            as? [String: Date] ?? [:]
+    )
 
     private init() {}
 
@@ -34,13 +38,11 @@ final class MonitorAlertService {
         }
     }
 
-    static func anyEnabled(in defaults: UserDefaults, includingDisk: Bool = true) -> Bool {
+    static func anyEnabled(in defaults: UserDefaults, includingFixedCooldowns: Bool = true) -> Bool {
         AppFeature.anyMonitorAlertEnabled(
-            includingDisk: includingDisk,
-            isAvailable: {
-                defaults.bool(forKey: $0.availabilityKey)
-                    && ($0 != .monitorPower || PowerSampler.hasInternalBattery)
-            },
+            includingFixedCooldowns: includingFixedCooldowns,
+            hasInternalBattery: PowerSampler.hasInternalBattery,
+            isAvailable: { defaults.bool(forKey: $0.availabilityKey) },
             boolFor: { defaults.bool(forKey: $0) }
         )
     }
@@ -75,7 +77,7 @@ final class MonitorAlertService {
         func alertOn(_ key: String, _ feature: AppFeature) -> Bool {
             defaults.bool(forKey: key)
                 && defaults.bool(forKey: feature.availabilityKey)
-                && (feature != .monitorPower || PowerSampler.hasInternalBattery)
+                && (!AppFeature.monitorAlertRequiresInternalBattery(key) || PowerSampler.hasInternalBattery)
         }
 
         if alertOn(DefaultsKey.monitorAlertCPU, .monitorCPU) {
@@ -110,6 +112,10 @@ final class MonitorAlertService {
             let body = String(format: strings.batteryBodyFormat, battery)
             send(.battery, title: strings.batteryTitle, body: body)
         }
+
+        if alertOn(DefaultsKey.monitorAlertPeripheralBattery, .monitorPower) {
+            evaluatePeripheralBattery(snapshot.peripheralBatterySample, defaults: defaults, strings: strings)
+        }
     }
 
     private func evaluateCPU(_ snapshot: SystemSnapshot,
@@ -135,6 +141,26 @@ final class MonitorAlertService {
         let body = String(format: strings.diskBodyFormat, alert.name, limit)
         Notifier.post(title: strings.diskTitle, body: body) { [weak self] accepted in
             self?.diskAlertGate.finish(alert, accepted: accepted, now: Date())
+        }
+    }
+
+    private func evaluatePeripheralBattery(_ sample: PeripheralBatterySample,
+                                           defaults: UserDefaults,
+                                           strings: MonitorAlertFeatureStrings) {
+        let threshold = Defaults.sanitizedPercent(
+            defaults.integer(forKey: DefaultsKey.monitorAlertPeripheralBatteryPercent), fallback: 15, range: 5...50
+        )
+        let alerts = peripheralBatteryAlertGate.begin(
+            sample, threshold: threshold, now: Date(), uptime: ProcessInfo.processInfo.systemUptime
+        )
+        for alert in alerts {
+            let percent = (Double(alert.device.percent) / 100)
+                .formatted(.percent.precision(.fractionLength(0)).locale(MetricFormat.locale))
+            Notifier.post(title: strings.peripheralBattery, body: "\(alert.device.name): \(percent)") { [weak self] accepted in
+                guard let self,
+                      self.peripheralBatteryAlertGate.finish(alert, accepted: accepted, now: Date()) else { return }
+                defaults.set(self.peripheralBatteryAlertGate.lastSent, forKey: DefaultsKey.monitorAlertPeripheralBatteryLastSent)
+            }
         }
     }
 
@@ -205,6 +231,54 @@ final class MonitorAlertService {
 
 private enum MonitorAlertKind: Hashable {
     case cpu, cpuTemperature, memory, battery, batteryTemperature
+}
+
+/// Notification Center completes on the same queue that consumes samples.
+/// Only an accepted request starts a device's 24-hour cooldown.
+struct PeripheralBatteryAlertGate {
+    struct Alert {
+        fileprivate let key: String
+        let device: PeripheralBatteryDevice
+    }
+
+    private(set) var lastSent: [String: Date]
+    private var pending = Set<String>()
+    private var retryAfter: [String: Date] = [:]
+    private static let cooldown: TimeInterval = 24 * 60 * 60
+
+    init(lastSent: [String: Date] = [:]) {
+        self.lastSent = lastSent
+    }
+
+    mutating func begin(_ sample: PeripheralBatterySample, threshold: Int,
+                        now: Date, uptime: TimeInterval) -> [Alert] {
+        var alerts: [Alert] = []
+        for device in sample.devices {
+            let key = PeripheralBatterySupport.identity(device)
+            guard (0...threshold).contains(device.percent), device.isCharging != true,
+                  let observedAt = sample.observedAt[device.id],
+                  (0...PeripheralBatteryRefreshPolicy.bluetoothInterval).contains(uptime - observedAt),
+                  now.timeIntervalSince(lastSent[key] ?? .distantPast) >= Self.cooldown,
+                  now >= (retryAfter[key] ?? .distantPast),
+                  pending.insert(key).inserted else { continue }
+            alerts.append(Alert(key: key, device: device))
+        }
+        return alerts
+    }
+
+    /// Returns whether the persisted cooldown history needs updating.
+    mutating func finish(_ alert: Alert, accepted: Bool, now: Date) -> Bool {
+        guard pending.remove(alert.key) != nil else { return false }
+        if accepted {
+            lastSent = lastSent.filter { now.timeIntervalSince($0.value) < Self.cooldown }
+            lastSent[alert.key] = now
+            retryAfter[alert.key] = nil
+        } else {
+            retryAfter = retryAfter.filter { $0.value > now }
+            retryAfter[alert.key] = now.addingTimeInterval(60)
+        }
+        return accepted
+    }
 }
 
 /// A volume's first warning and its escalation each start a six-hour interval

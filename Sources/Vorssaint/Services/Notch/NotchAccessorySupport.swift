@@ -64,12 +64,6 @@ enum NotchAccessorySupport {
         default: return symbol(for: .device, name: name)
         }
     }
-
-    static func identity(_ device: PeripheralBatteryDevice) -> String {
-        // The existing sampler coalesces the same physical accessory by name
-        // when its reading moves between HID, system metadata and Bluetooth.
-        device.kind.rawValue + ":" + device.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
 }
 
 /// Missing telemetry is not a disconnection or a recharge. A low episode
@@ -81,7 +75,7 @@ struct NotchAccessoryBatteryState {
 
     func isFresh(_ device: PeripheralBatteryDevice, in sample: PeripheralBatterySample,
                  observedAfter activation: TimeInterval) -> Bool {
-        let key = NotchAccessorySupport.identity(device)
+        let key = PeripheralBatterySupport.identity(device)
         guard (0...100).contains(device.percent), let observedAt = sample.observedAt[device.id],
               observedAt.isFinite else { return false }
         return observedAt >= activation && observedAt > (lastObservation[key] ?? -.greatestFiniteMagnitude)
@@ -90,7 +84,7 @@ struct NotchAccessoryBatteryState {
     mutating func consume(_ sample: PeripheralBatterySample, observedAfter activation: TimeInterval) -> [PeripheralBatteryDevice] {
         let fresh = sample.devices.filter { isFresh($0, in: sample, observedAfter: activation) }
         for device in fresh {
-            lastObservation[NotchAccessorySupport.identity(device)] = sample.observedAt[device.id]
+            lastObservation[PeripheralBatterySupport.identity(device)] = sample.observedAt[device.id]
         }
         return consume(fresh)
     }
@@ -98,7 +92,7 @@ struct NotchAccessoryBatteryState {
     mutating func consume(_ devices: [PeripheralBatteryDevice]) -> [PeripheralBatteryDevice] {
         var alerts: [PeripheralBatteryDevice] = []
         for device in devices where (0...100).contains(device.percent) {
-            let key = NotchAccessorySupport.identity(device)
+            let key = PeripheralBatterySupport.identity(device)
             guard let low = lowEpisodes[key] else {
                 lowEpisodes[key] = device.percent <= NotchAccessorySupport.lowThreshold
                 insertionOrder.append(key)

@@ -160,6 +160,7 @@ enum SettingsBackupSupport {
         DefaultsKey.appUpdatesLastCheck,
         DefaultsKey.appUpdatesLastCount,
         DefaultsKey.appUpdatesNotifiedIDs,
+        DefaultsKey.monitorAlertPeripheralBatteryLastSent,
         DefaultsKey.cleanerLastAutoFreed,
         DefaultsKey.cleanerLastAutoFailed,
         DefaultsKey.whatsAppDownloadsAutomaticStartDate,
