@@ -1791,6 +1791,7 @@ def main():
     scratchpad_service = "Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift"
     scratchpad_view = "Sources/Vorssaint/UI/Notch/NotchScratchpadView.swift"
     scratchpad_reading = "Sources/Vorssaint/UI/Scratchpad/ScratchpadView.swift"
+    notch_components = "Sources/Vorssaint/UI/Notch/NotchComponents.swift"
     write("NotchCompact.swift", "import AppKit\nimport AVFoundation\nimport Carbon.HIToolbox\nimport SwiftUI\nextension NotchCompactTests {\n"
           + declaration("Sources/Vorssaint/UI/CameraPreview/CameraPreviewView.swift", "private struct CameraLayerView:")
               .replace("private struct CameraLayerView", "struct CameraLayerView", 1)
@@ -1804,8 +1805,23 @@ def main():
           + declaration("Sources/Vorssaint/UI/PlainTextEditor.swift", "struct PlainTextEditor:")
               .replace("        private func moveLine(", "        func moveLine(", 1)
           + declaration(scratchpad_view, "struct NotchScratchpadView:")
+          # Offscreen windows don't receive WindowServer hover tracking. Seed the hovered tab.
+          + declaration(scratchpad_view, "private struct NotchScratchpadTab:")
+              .replace(".onHover { hovered = $0 }",
+                       ".onAppear { hovered = NotchCompactTests.hoveredScratchpadTab == name }\n"
+                       "        .onHover { hovered = $0 }")
+          + "".join(declaration(notch_components, prefix) for prefix in [
+              "struct NotchButtonStyle:", "struct NotchMenuItem {", "struct NotchMenuButton<", "struct NotchBandMenuLabel:"])
+          + declaration("Sources/Vorssaint/UI/Scratchpad/ScratchpadFormatBar.swift", "struct ScratchpadFormatBar:")
           + "".join(declaration(scratchpad_reading, prefix) for prefix in [
               "struct MarkdownPreview:", "final class TaskBoxAttachment:", "final class TaskPreviewTextView:"])
+          + "}\n"
+          + "".join(declaration(notch_components, prefix) for prefix in [
+              "private struct NotchBandEnvironmentKey:", "struct NotchBandItems", "struct NotchBandKey:", "struct NotchBandRow<"])
+          + "extension EnvironmentValues {\n"
+          + declaration(notch_components, "    var notchBand: NotchBand")
+          + "}\nextension View {\n"
+          + declaration(notch_components, "    func notchBand<Leading: View, Trailing: View>")
           + "}\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchCalendarView.swift", "extension NotchCalendarColor {")
           + declaration("Sources/Vorssaint/UI/PlainTextLineMover.swift", "enum PlainTextLineMover")
@@ -1824,6 +1840,9 @@ def main():
           + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "    private var headerFeedback:")
               .replace("private var", "var", 1).replace("NotchSupport.controls()", "controls")
               .replace("BrightnessService.shared.islandSliderShowsFocusedDisplay", "brightnessSlider")
+          + "}\n")
+    write("ScratchpadTabInteraction.swift", "import SwiftUI\nextension ScratchpadTabInteractionTests.Floating {\n"
+          + declaration(scratchpad_reading, "    private func tabButton(").replace("private func", "func", 1)
           + "}\n")
     update = "Sources/Vorssaint/Services/Update/UpdateService.swift"
     update_view = "Sources/Vorssaint/UI/Notch/NotchUpdateControl.swift"

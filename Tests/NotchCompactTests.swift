@@ -65,18 +65,24 @@ enum NotchCompactTests {
         @Published var selectedPadID: UUID?
         @Published var saveFailed = false
         var canCreatePad: Bool { true }
-        var canClosePad: Bool { false }
-        var selectedPadName: String { "pad" }
+        var canClosePad: Bool { pads.count > 1 }
+        var selectedPadName: String { pads.first { $0.id == selectedPadID }?.name ?? "pad" }
         var panel: NSPanel?
         weak var textView: NSTextView?
+        var renamed: [UUID] = []
+        var closed: [UUID] = []
+        var exports: [(name: String, window: NSWindow?)] = []
         func flushSave() {}
         func focusText() {}
         func loadForEmbedding() -> Bool { true }
         func commitEdits() {}
         func createPad(defaultName: String) {}
-        func closePad(_ id: UUID) -> Bool { true }
-        func renamePad(_ id: UUID, to name: String) {}
-        func selectPad(_ id: UUID) {}
+        func closePad(_ id: UUID) -> Bool { closed.append(id); return true }
+        func renamePad(_ id: UUID, to name: String) { renamed.append(id) }
+        func selectPad(_ id: UUID) {
+            guard selectedPadID != id else { return }
+            selectedPadID = id
+        }
         func copyAll() {}
         func apply(_ mark: ScratchpadMark, through editor: NSTextView? = nil) {}
         @Published var marksExpanded = false
@@ -85,7 +91,7 @@ enum NotchCompactTests {
         func hideFindBar(in editor: NSTextView) {}
         func togglePreview() { isPreviewing.toggle() }
         func show(allowsIsland: Bool = true) {}
-        func exportText(suggestedName: String, from window: NSWindow? = nil) {}
+        func exportText(suggestedName: String, from window: NSWindow? = nil) { exports.append((suggestedName, window)) }
     }
     struct NotchEmptyView: View {
         let symbol: String
@@ -97,11 +103,6 @@ enum NotchCompactTests {
         var interactive = true
         func body(content: Content) -> some View { content }
     }
-    struct NotchButtonStyle: ButtonStyle {
-        var cornerRadius: CGFloat = 10
-        var lifts = true
-        func makeBody(configuration: Configuration) -> some View { configuration.label }
-    }
     /// What each button the pages draw would do, by its title, so a test can press it.
     static var buttonActions: [String: () -> Void] = [:]
     struct NotchIconButton: View {
@@ -111,7 +112,11 @@ enum NotchCompactTests {
         let action: () -> Void
         var body: some View {
             let _ = (NotchCompactTests.buttonActions[title] = action)
-            Button(title, action: action)
+            Button(action: action) {
+                Image(systemName: symbol).frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
         }
     }
     struct NotchPillButton: View {
@@ -123,26 +128,20 @@ enum NotchCompactTests {
             Button(title, action: action)
         }
     }
-    struct NotchMenuItem {
-        let title: String
-        var checked = false
-        var symbol: String? = nil
-        var enabled = true
-        var action: () -> Void = {}
-        static let separator = NotchMenuItem(title: "")
+    static var hoveredScratchpadTab: String?
+    /// Record the menu request and keep native modal dialogs off the desktop.
+    final class NotchMenuAnchor {
+        static var didOpen: (([NotchMenuItem]) -> Void)?
+        func popUp(_ items: [NotchMenuItem]) { Self.didOpen?(items) }
     }
-    struct NotchMenuButton<Label: View>: View {
-        let title: String
-        let items: [NotchMenuItem]
-        var cornerRadius: CGFloat = 6
-        @ViewBuilder let label: () -> Label
-        var body: some View { label() }
+    struct NotchMenuAnchorView: View {
+        let anchor: NotchMenuAnchor
+        var body: some View { Color.clear.allowsHitTesting(false) }
     }
-    struct ScratchpadFormatBar: View {
-        enum Style { case pad, island }
-        let style: Style
-        var editor: NSTextView?
-        var body: some View { Color.clear }
+    enum NotchIslandAlert {
+        static func run(_ alert: NSAlert, above window: NSWindow?) -> NSApplication.ModalResponse {
+            .alertFirstButtonReturn
+        }
     }
     struct Music { var playback: Bool? = true }
     struct Page {
@@ -872,37 +871,4 @@ enum NotchCompactTests {
                      "a brightness key keeps its reading on the home page while its row has no slider")
         page.brightnessSlider = true
     }
-}
-
-/// The island's top row as the scratchpad page uses it. The row itself is not
-/// part of these tests, so a page's items are drawn above it, built from the
-/// page's state as the island builds them.
-private struct NotchCompactBandKey: EnvironmentKey {
-    static let defaultValue = NotchBand()
-}
-
-extension EnvironmentValues {
-    var notchBand: NotchBand {
-        get { self[NotchCompactBandKey.self] }
-        set { self[NotchCompactBandKey.self] = newValue }
-    }
-}
-
-extension View {
-    func notchBand<Leading: View, Trailing: View>(@ViewBuilder leading: () -> Leading,
-                                                  @ViewBuilder trailing: () -> Trailing) -> some View {
-        VStack(spacing: 0) {
-            HStack { leading(); trailing() }
-            self
-        }
-    }
-}
-
-/// A menu's label in the row, as the island draws it.
-struct NotchBandMenuLabel: View {
-    let title: String
-    var symbol: String? = nil
-    var truncation: Text.TruncationMode = .tail
-
-    var body: some View { Text(title).lineLimit(1).truncationMode(truncation) }
 }

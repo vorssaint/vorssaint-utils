@@ -883,7 +883,7 @@ final class NotchMenuAnchor: NSObject {
     }
 }
 
-private struct NotchMenuAnchorView: NSViewRepresentable {
+struct NotchMenuAnchorView: NSViewRepresentable {
     let anchor: NotchMenuAnchor
 
     func makeNSView(context: Context) -> NSView {
