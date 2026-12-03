@@ -2548,7 +2548,7 @@ def main():
                     for prefix in ["    func copyText(", "    func receiveUnifiedCapture(",
                                    "    private func recognize(", "    func syncWithPreferences()",
                                    "    func suspend()", "    private func cancelSession()",
-                                   "    enum Outcome:"])
+                                   "    enum Outcome:", "    private func offerLineBreakChoice("])
           + "}\n}\n")
     write("ScreenshotShareCompletion.swift", "import Foundation\n"
           + "extension ScreenshotShareCompletionTests {\nfinal class Controller: State {\n"

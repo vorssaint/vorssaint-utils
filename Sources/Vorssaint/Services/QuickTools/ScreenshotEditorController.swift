@@ -1879,7 +1879,8 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
         pasteboard.clearContents()
         pasteboard.declareVorssaintSource()
         pasteboard.setString(text, forType: .string)
-        QuickToolHUD.show(icon: "text.viewfinder", message: L10n.shared.s.ocrCopied)
+        QuickToolHUD.show(icon: "text.viewfinder", message: L10n.shared.s.ocrCopied,
+                          detail: QuickToolsSupport.copiedTextPreview(text))
     }
 
     /// Shows the detected code's content in the shared result panel; the
