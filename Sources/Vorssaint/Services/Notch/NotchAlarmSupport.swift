@@ -239,6 +239,17 @@ enum NotchAlarmReconcileAction: Equatable {
     case turnOff
 }
 
+struct NotchAlarmQueueEntry: Equatable {
+    let alarmID: UUID
+    let label: String
+    let timeText: String
+    let snoozeCount: Int
+    let sound: NotchAlarmSound
+    let ringDuration: TimeInterval
+    let snoozeEnabled: Bool
+    let dueAt: Date
+}
+
 enum NotchAlarmSupport {
     static let minimumRingDuration: TimeInterval = 3
     static let defaultRingDuration: TimeInterval = 6

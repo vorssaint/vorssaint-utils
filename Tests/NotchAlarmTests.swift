@@ -19,6 +19,9 @@ enum NotchAlarmTests {
         var fireTimer: Timer?
         var stateTimer: Timer?
         var sleeping = false
+        var audioSuspendedForSleep = false
+        var pendingQueue: [NotchAlarmQueueEntry] = []
+        var snoozedQueue: [NotchAlarmQueueEntry] = []
         var featureEnabled = true
         var persistedAlarms: [NotchAlarmItem] = []
         var surfacedRingingCount = 0
@@ -40,6 +43,8 @@ enum NotchAlarmTests {
             reconcilePastAlarmContracts(suite)
             timeZoneChangeContracts(suite)
             serviceTimeZoneReschedulingContracts(suite)
+            sameMinuteDueAlarmsQueueContracts(suite)
+            sleepWakeResumesRingingAudioContracts(suite)
             ringAndSnoozeCycleContracts(suite)
             perAlarmDurationAndNoSnoozeContracts(suite)
             soundAndBackupContracts(suite)
@@ -166,6 +171,78 @@ enum NotchAlarmTests {
                      && host.persistedAlarms.first?.nextFireDate == expectedNY
                      && host.fireTimer?.fireDate == expectedNY,
                      "service reschedules future alarms, persists the new fire date, and resets the live timer on time zone change")
+    }
+
+    private static func sameMinuteDueAlarmsQueueContracts(_ suite: TestSuite) {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let t0 = utc.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 9, minute: 0, second: 0))!
+        let fireAt = t0
+        let first = NotchAlarmItem(hour: 9, minute: 0, label: "Standup", enabled: true,
+                                   nextFireDate: fireAt, timeZoneIdentifier: utc.timeZone.identifier,
+                                   ringDuration: 6, snoozeEnabled: true)
+        let second = NotchAlarmItem(hour: 9, minute: 0, label: "Meds", enabled: true,
+                                    nextFireDate: fireAt, timeZoneIdentifier: utc.timeZone.identifier,
+                                    ringDuration: 6, snoozeEnabled: false)
+
+        let host = ServiceHost()
+        host.alarms = [first, second]
+        host.reconcileNow(at: t0.addingTimeInterval(1), calendar: utc)
+
+        suite.expect(host.state.isRinging && host.state.alarmID == first.id
+                     && host.pendingQueue.map(\.alarmID) == [second.id]
+                     && host.alarms.allSatisfy { !$0.enabled },
+                     "when two alarms are due together, the first rings and the second stays retained in the pending queue")
+
+        // Dismissing the first alarm immediately surfaces the retained second alarm.
+        host.dismiss(at: t0.addingTimeInterval(2))
+        suite.expect(host.state.isRinging && host.state.alarmID == second.id && host.pendingQueue.isEmpty,
+                     "dismissing the first due alarm immediately rings the second alarm")
+
+        host.dismiss(at: t0.addingTimeInterval(3))
+        suite.expect(host.state == .idle, "dismissing the last queued alarm returns to idle")
+
+        // Also test auto-snooze advancing to the second alarm without losing the first's snooze.
+        let host2 = ServiceHost()
+        host2.alarms = [first, second]
+        host2.reconcileNow(at: t0, calendar: utc)
+        suite.expect(host2.state.alarmID == first.id, "first alarm rings initially")
+        host2.reconcileNow(at: t0.addingTimeInterval(6), calendar: utc)
+        suite.expect(host2.state.isRinging && host2.state.alarmID == second.id
+                     && host2.snoozedQueue.map(\.alarmID) == [first.id],
+                     "when the first alarm finishes ringing into snooze, the queued second alarm starts ringing while keeping the first snoozed")
+    }
+
+    private static func sleepWakeResumesRingingAudioContracts(_ suite: TestSuite) {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let t0 = utc.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 10, minute: 0, second: 0))!
+        let alarm = NotchAlarmItem(hour: 10, minute: 0, label: "Meeting", enabled: true,
+                                   nextFireDate: t0, timeZoneIdentifier: utc.timeZone.identifier,
+                                   ringDuration: 15, snoozeEnabled: false)
+
+        let host = ServiceHost()
+        host.alarms = [alarm]
+        host.reconcileNow(at: t0, calendar: utc)
+        suite.expect(host.state.isRinging && host.alert.startedCount == 1 && host.alert.stoppedCount == 0,
+                     "ringing starts alarm audio")
+
+        // Mac sleeps 2s into a 15s ring.
+        host.setSleeping(true, at: t0.addingTimeInterval(2))
+        suite.expect(host.sleeping && host.alert.stoppedCount == 1 && host.audioSuspendedForSleep && host.stateTimer == nil,
+                     "sleep stops alarm audio and invalidates timers while keeping ringing state")
+
+        // Mac wakes 5s into the 15s ring (10s remaining).
+        host.setSleeping(false, at: t0.addingTimeInterval(5))
+        suite.expect(!host.sleeping && host.state.isRinging && host.alert.startedCount == 2
+                     && !host.audioSuspendedForSleep && host.stateTimer?.fireDate == t0.addingTimeInterval(15),
+                     "waking before ringEndsAt resumes alarm audio and rearms the timer for the remaining ring duration")
+
+        // Sleeping past ringEndsAt + tolerance turns off without resuming sound.
+        host.setSleeping(true, at: t0.addingTimeInterval(6))
+        host.setSleeping(false, at: t0.addingTimeInterval(40))
+        suite.expect(host.state == .idle && host.alert.startedCount == 2,
+                     "waking after the ring window expired turns the alarm off without restarting audio")
     }
 
     private static func ringAndSnoozeCycleContracts(_ suite: TestSuite) {

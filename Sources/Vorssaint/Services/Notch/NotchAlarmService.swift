@@ -17,6 +17,9 @@ final class NotchAlarmService: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var loaded = false
     private var sleeping = false
+    private var audioSuspendedForSleep = false
+    private var pendingQueue: [NotchAlarmQueueEntry] = []
+    private var snoozedQueue: [NotchAlarmQueueEntry] = []
 
     private init() {}
 
@@ -33,15 +36,18 @@ final class NotchAlarmService: ObservableObject {
         reconcileNow()
     }
 
-    func setSleeping(_ sleeping: Bool) {
+    func setSleeping(_ sleeping: Bool, at now: Date = Date()) {
         guard self.sleeping != sleeping else { return }
         self.sleeping = sleeping
         if sleeping {
             fireTimer?.invalidate(); fireTimer = nil
             stateTimer?.invalidate(); stateTimer = nil
+            if state.isRinging {
+                audioSuspendedForSleep = true
+            }
             alert.stopRinging()
         } else {
-            reconcileNow()
+            reconcileNow(at: now, wokeFromSleep: true)
         }
     }
 
@@ -71,7 +77,8 @@ final class NotchAlarmService: ObservableObject {
         } else {
             item.nextFireDate = nil
             item.timeZoneIdentifier = nil
-            if state.alarmID == item.id { dismiss() }
+            removeQueuedAlarm(id: item.id)
+            if state.alarmID == item.id { dismiss(at: now) }
         }
         alarms[index] = item
         alarms = NotchAlarmSupport.sortedAlarms(alarms)
@@ -87,8 +94,11 @@ final class NotchAlarmService: ObservableObject {
             ? NotchAlarmSupport.nextOccurrence(hour: item.hour, minute: item.minute, after: now, calendar: calendar)
             : nil
         item.timeZoneIdentifier = enabled ? calendar.timeZone.identifier : nil
-        if !enabled, state.alarmID == id {
-            dismiss()
+        if !enabled {
+            removeQueuedAlarm(id: id)
+            if state.alarmID == id {
+                dismiss(at: now)
+            }
         }
         alarms[index] = item
         persist()
@@ -96,6 +106,7 @@ final class NotchAlarmService: ObservableObject {
     }
 
     func deleteAlarm(_ id: UUID) {
+        removeQueuedAlarm(id: id)
         if state.alarmID == id {
             dismiss()
         }
@@ -107,20 +118,27 @@ final class NotchAlarmService: ObservableObject {
     func snooze(at now: Date = Date()) {
         guard case let .ringing(id, label, timeText, snoozeCount, _, sound, ringDuration, true) = state else { return }
         alert.stopRinging()
+        audioSuspendedForSleep = false
         stateTimer?.invalidate(); stateTimer = nil
         let resumeAt = now.addingTimeInterval(NotchAlarmSupport.snoozeDuration)
-        state = .snoozed(alarmID: id, label: label, timeText: timeText,
-                         snoozeCount: min(NotchAlarmSupport.maxAutoSnoozes, snoozeCount + 1),
-                         resumeAt: resumeAt, sound: sound,
-                         ringDuration: ringDuration, snoozeEnabled: true)
-        scheduleStateTimer(at: resumeAt)
+        let entry = NotchAlarmQueueEntry(alarmID: id, label: label, timeText: timeText,
+                                         snoozeCount: min(NotchAlarmSupport.maxAutoSnoozes, snoozeCount + 1),
+                                         sound: sound, ringDuration: ringDuration,
+                                         snoozeEnabled: true, dueAt: resumeAt)
+        enqueueSnoozed(entry)
+        state = .idle
+        presentNextPendingOrSnoozed(at: now)
     }
 
-    func dismiss() {
+    func dismiss(at now: Date = Date()) {
         alert.stopRinging()
+        audioSuspendedForSleep = false
         stateTimer?.invalidate(); stateTimer = nil
-        if case .idle = state { return }
+        if case let .snoozed(id, _, _, _, _, _, _, _) = state {
+            snoozedQueue.removeAll { $0.alarmID == id }
+        }
         state = .idle
+        presentNextPendingOrSnoozed(at: now)
     }
 
     func previewSound(_ sound: NotchAlarmSound) {
@@ -164,6 +182,9 @@ final class NotchAlarmService: ObservableObject {
         alert.stopRinging()
         alert.stopPreview()
         previewingSoundID = nil
+        audioSuspendedForSleep = false
+        pendingQueue.removeAll()
+        snoozedQueue.removeAll()
         state = .idle
         removeObservers()
         loaded = false
@@ -177,30 +198,66 @@ final class NotchAlarmService: ObservableObject {
 
     private func reconcileNow(at now: Date = Date(),
                               calendar: Calendar = .current,
-                              forceRescheduleFuture: Bool = false) {
+                              forceRescheduleFuture: Bool = false,
+                              wokeFromSleep: Bool = false) {
         guard !sleeping, NotchTimerSupport.isEnabled() else { return }
-        // First reconcile any active ringing/snoozed alarm against Mac's current time.
-        let stateAction = NotchAlarmSupport.reconcileState(state, at: now)
-        switch stateAction {
-        case .unchanged:
-            if let transition = state.nextTransitionDate {
-                scheduleStateTimer(at: transition)
+        if wokeFromSleep {
+            pendingQueue.removeAll { now >= $0.dueAt.addingTimeInterval(NotchAlarmSupport.wakeTolerance) }
+            snoozedQueue.removeAll { now >= $0.dueAt.addingTimeInterval(NotchAlarmSupport.wakeTolerance) }
+        }
+
+        // First reconcile any active ringing state against Mac's current time.
+        if case .ringing = state {
+            let stateAction = NotchAlarmSupport.reconcileState(state, at: now)
+            switch stateAction {
+            case .unchanged:
+                if case let .ringing(_, _, _, _, ringEndsAt, sound, _, _) = state {
+                    if audioSuspendedForSleep {
+                        audioSuspendedForSleep = false
+                        alert.startRinging(sound: sound, volume: NotchAlarmSupport.volume())
+                        NotchService.shared.surfaceAlarmRinging()
+                    }
+                    scheduleActiveStateTimer(ringEndsAt: ringEndsAt)
+                }
+            case .startRinging(let nextState):
+                audioSuspendedForSleep = false
+                state = nextState
+                if case let .ringing(_, _, _, _, ringEndsAt, sound, _, _) = nextState {
+                    alert.startRinging(sound: sound, volume: NotchAlarmSupport.volume())
+                    NotchService.shared.surfaceAlarmRinging()
+                    scheduleActiveStateTimer(ringEndsAt: ringEndsAt)
+                }
+            case .enterSnooze(let nextState):
+                alert.stopRinging()
+                audioSuspendedForSleep = false
+                if case let .snoozed(id, label, timeText, snoozeCount, resumeAt, sound, ringDuration, snoozeEnabled) = nextState {
+                    enqueueSnoozed(NotchAlarmQueueEntry(alarmID: id, label: label, timeText: timeText,
+                                                        snoozeCount: snoozeCount, sound: sound,
+                                                        ringDuration: ringDuration, snoozeEnabled: snoozeEnabled,
+                                                        dueAt: resumeAt))
+                }
+                state = .idle
+            case .turnOff:
+                alert.stopRinging()
+                audioSuspendedForSleep = false
+                state = .idle
             }
-        case .startRinging(let nextState):
-            state = nextState
-            if case let .ringing(_, _, _, _, ringEndsAt, sound, _, _) = nextState {
-                alert.startRinging(sound: sound, volume: NotchAlarmSupport.volume())
-                NotchService.shared.surfaceAlarmRinging()
-                scheduleStateTimer(at: ringEndsAt)
+        } else if case let .snoozed(id, _, _, _, resumeAt, _, _, _) = state {
+            if now >= resumeAt.addingTimeInterval(NotchAlarmSupport.wakeTolerance) {
+                snoozedQueue.removeAll { $0.alarmID == id }
+                state = .idle
+            } else if now >= resumeAt {
+                state = .idle
             }
-        case .enterSnooze(let nextState):
-            alert.stopRinging()
-            state = nextState
-            if case let .snoozed(_, _, _, _, resumeAt, _, _, _) = nextState {
-                scheduleStateTimer(at: resumeAt)
+        }
+
+        // Move any snoozed alarms whose resume time has arrived into the pending queue.
+        let dueSnoozes = snoozedQueue.filter { $0.dueAt <= now }
+        if !dueSnoozes.isEmpty {
+            snoozedQueue.removeAll { $0.dueAt <= now }
+            for entry in dueSnoozes where now < entry.dueAt.addingTimeInterval(NotchAlarmSupport.wakeTolerance) {
+                enqueuePending(entry)
             }
-        case .turnOff:
-            dismiss()
         }
 
         // Next reconcile scheduled alarms against Mac's current time and zone.
@@ -211,24 +268,76 @@ final class NotchAlarmService: ObservableObject {
             alarms = result.updated
             persist()
         }
-        if let firstDue = result.dueAlarms.first {
+        if !result.dueAlarms.isEmpty {
             let locale = Locale(identifier: L10n.shared.language.rawValue)
-            startRinging(alarmID: firstDue.id,
-                         label: firstDue.label,
-                         timeText: firstDue.formattedTime(locale: locale, calendar: calendar),
-                         snoozeCount: 0,
-                         sound: firstDue.sound,
-                         ringDuration: firstDue.ringDuration,
-                         snoozeEnabled: firstDue.snoozeEnabled,
-                         at: now)
+            for due in result.dueAlarms {
+                let entry = NotchAlarmQueueEntry(alarmID: due.id,
+                                                 label: due.label,
+                                                 timeText: due.formattedTime(locale: locale, calendar: calendar),
+                                                 snoozeCount: 0,
+                                                 sound: due.sound,
+                                                 ringDuration: due.ringDuration,
+                                                 snoozeEnabled: due.snoozeEnabled,
+                                                 dueAt: due.nextFireDate ?? now)
+                enqueuePending(entry)
+            }
+        }
+        if !state.isRinging {
+            presentNextPendingOrSnoozed(at: now)
         }
         scheduleNextAlarmTimer()
+    }
+
+    private func presentNextPendingOrSnoozed(at now: Date) {
+        if !pendingQueue.isEmpty {
+            let next = pendingQueue.removeFirst()
+            startRinging(alarmID: next.alarmID,
+                         label: next.label,
+                         timeText: next.timeText,
+                         snoozeCount: next.snoozeCount,
+                         sound: next.sound,
+                         ringDuration: next.ringDuration,
+                         snoozeEnabled: next.snoozeEnabled,
+                         at: now)
+            return
+        }
+        if let nextSnoozed = snoozedQueue.min(by: { $0.dueAt < $1.dueAt }) {
+            state = .snoozed(alarmID: nextSnoozed.alarmID,
+                             label: nextSnoozed.label,
+                             timeText: nextSnoozed.timeText,
+                             snoozeCount: nextSnoozed.snoozeCount,
+                             resumeAt: nextSnoozed.dueAt,
+                             sound: nextSnoozed.sound,
+                             ringDuration: nextSnoozed.ringDuration,
+                             snoozeEnabled: nextSnoozed.snoozeEnabled)
+            scheduleStateTimer(at: nextSnoozed.dueAt)
+        } else {
+            state = .idle
+        }
+    }
+
+    private func enqueuePending(_ entry: NotchAlarmQueueEntry) {
+        guard state.alarmID != entry.alarmID,
+              !pendingQueue.contains(where: { $0.alarmID == entry.alarmID }) else { return }
+        pendingQueue.append(entry)
+    }
+
+    private func enqueueSnoozed(_ entry: NotchAlarmQueueEntry) {
+        snoozedQueue.removeAll { $0.alarmID == entry.alarmID }
+        snoozedQueue.append(entry)
+        snoozedQueue.sort { $0.dueAt < $1.dueAt }
+    }
+
+    private func removeQueuedAlarm(id: UUID) {
+        pendingQueue.removeAll { $0.alarmID == id }
+        snoozedQueue.removeAll { $0.alarmID == id }
     }
 
     private func startRinging(alarmID: UUID, label: String, timeText: String,
                               snoozeCount: Int, sound: NotchAlarmSound,
                               ringDuration: TimeInterval, snoozeEnabled: Bool, at now: Date) {
         stateTimer?.invalidate(); stateTimer = nil
+        audioSuspendedForSleep = false
         let duration = NotchAlarmSupport.sanitizedRingDuration(ringDuration)
         let ringEndsAt = now.addingTimeInterval(duration)
         state = .ringing(alarmID: alarmID, label: label, timeText: timeText,
@@ -236,7 +345,12 @@ final class NotchAlarmService: ObservableObject {
                          ringDuration: duration, snoozeEnabled: snoozeEnabled)
         alert.startRinging(sound: sound, volume: NotchAlarmSupport.volume())
         NotchService.shared.surfaceAlarmRinging()
-        scheduleStateTimer(at: ringEndsAt)
+        scheduleActiveStateTimer(ringEndsAt: ringEndsAt)
+    }
+
+    private func scheduleActiveStateTimer(ringEndsAt: Date) {
+        let nextWake = snoozedQueue.map(\.dueAt).min().map { min(ringEndsAt, $0) } ?? ringEndsAt
+        scheduleStateTimer(at: nextWake)
     }
 
     private func scheduleNextAlarmTimer() {

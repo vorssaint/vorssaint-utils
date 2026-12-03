@@ -3400,13 +3400,20 @@ def main():
     alarm_methods = "".join(
         declaration(alarm_service, prefix).replace("    private func", "    func", 1)
         for prefix in [
+            "    func setSleeping(",
             "    func addAlarm(",
             "    func updateAlarm(",
             "    func setEnabled(",
-            "    func dismiss()",
+            "    func snooze(",
+            "    func dismiss(",
             "    func handleTimeZoneChange(",
             "    private func reconcileNow(",
+            "    private func presentNextPendingOrSnoozed(",
+            "    private func enqueuePending(",
+            "    private func enqueueSnoozed(",
+            "    private func removeQueuedAlarm(",
             "    private func startRinging(",
+            "    private func scheduleActiveStateTimer(",
             "    private func scheduleNextAlarmTimer(",
             "    private func scheduleStateTimer(",
         ]
