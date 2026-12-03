@@ -5,7 +5,7 @@ import AppKit
 import ApplicationServices
 import Combine
 
-/// Main-run-loop input taps. Keyboard matching reads live system bindings;
+/// Main-run-loop input taps. A background timer refreshes system bindings;
 /// only matching shortcuts and horizontal DockSwipes query Space topology.
 final class InstantSpacesService: ObservableObject {
     static let shared = InstantSpacesService()
@@ -18,6 +18,7 @@ final class InstantSpacesService: ObservableObject {
     }
 
     private var keyboardTap: Tap?
+    private var keyboardTracksFn = false
     private var swipeTap: Tap?
     private var envelopeTap: Tap?
     private var wakeObserver: NSObjectProtocol?
@@ -25,23 +26,37 @@ final class InstantSpacesService: ObservableObject {
     private var claimedKeys: Set<Int64> = []
     private var fnPress = InstantSpacesSupport.FnPress()
     private var fnClaimed = false
+    private var fnDown: CGEvent?
+    private var shortcuts: [LiveSystemShortcut] = []
+    private var shortcutRefresh: DispatchSourceTimer?
+    private var shortcutGeneration = 0
+    private let shortcutQueue = DispatchQueue(label: "com.vorssaint.instant-spaces.shortcuts")
+    private var sessionGeneration = 0
+    private var swipeNavigation = InstantSpacesSupport.SwipeNavigation()
+    private var swipeTravel: DispatchWorkItem?
+    private var swipeDeadline: DispatchTime = .now()
+    private var swipeSpaces: [UInt64] = []
     private var swipe: InstantSpacesSupport.Swipe?
-    private var pendingEvents: [CGEvent] = []
+    private var swipeBuffer = InstantSpacesSupport.SwipeBuffer()
     private var swipeCommitted = false
     private var replacementEvent: CGEvent?
     private var travel: DispatchWorkItem?
     private var travelGeneration = 0
 
     private init() {
-        SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
+        SessionActivity.shared.onChange { [weak self] active in
+            guard let self else { return }
+            self.sessionGeneration += 1
+            if active { self.syncWithPreferences() } else { self.suspend(replayPending: false) }
+        }
         sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.suspend() }
+        ) { [weak self] _ in self?.suspend(replayPending: false) }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             // Sleep can invalidate a Mach port without delivering a timeout.
-            self?.suspend()
+            self?.suspend(replayPending: false)
             self?.syncWithPreferences()
         }
     }
@@ -75,18 +90,26 @@ final class InstantSpacesService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        restoreFnPress()
         fnPress = InstantSpacesSupport.FnPress()
         fnClaimed = false
+        fnDown = nil
         guard canRun else { suspend(); return }
+        if keyboardEnabled { startShortcutRefresh() } else { stopShortcutRefresh() }
+        if keyboardTap != nil, keyboardTracksFn != cycleEnabled { removeTap(&keyboardTap) }
         if !keyboardActive {
             removeTap(&keyboardTap)
             claimedKeys.removeAll()
             cancelTravel()
         } else if keyboardTap == nil {
-            keyboardTap = makeTap(types: [10, 11, 12, 14])
+            let types: [UInt32] = cycleEnabled
+                ? [10, 11, 12, 14, 1, 2, 3, 4, 6, 7, 22, 25, 26, 27] : [10, 11]
+            keyboardTap = makeTap(types: types)
+            keyboardTracksFn = cycleEnabled
         }
         if !swipeEnabled {
-            resetSwipe()
+            discardSwipe(replayPending: true)
+            cancelSwipeNavigation()
             removeTap(&swipeTap)
             removeTap(&envelopeTap)
         } else if swipeTap == nil {
@@ -99,7 +122,12 @@ final class InstantSpacesService: ObservableObject {
         isRunning = (!keyboardActive || keyboardTap != nil) && (!swipeEnabled || swipeTap != nil)
     }
 
-    func suspend() {
+    func suspend(replayPending: Bool = true) {
+        if replayPending { restoreFnPress() }
+        discardSwipe(replayPending: replayPending)
+        stopShortcutRefresh()
+        cancelSwipeNavigation()
+        fnDown = nil
         fnPress = InstantSpacesSupport.FnPress()
         fnClaimed = false
         cancelTravel()
@@ -109,6 +137,32 @@ final class InstantSpacesService: ObservableObject {
         removeTap(&envelopeTap)
         claimedKeys.removeAll()
         isRunning = false
+    }
+
+    private func startShortcutRefresh() {
+        guard shortcutRefresh == nil else { return }
+        shortcutGeneration += 1
+        let generation = shortcutGeneration
+        let timer = DispatchSource.makeTimerSource(queue: shortcutQueue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(250), leeway: .milliseconds(25))
+        timer.setEventHandler { [weak self] in
+            let entries = SymbolicHotKeys.entries(for: InstantSpacesSupport.shortcutIDs)
+            DispatchQueue.main.async { self?.acceptShortcuts(entries, generation: generation) }
+        }
+        shortcutRefresh = timer
+        timer.resume()
+    }
+
+    private func acceptShortcuts(_ entries: [LiveSystemShortcut]?, generation: Int) {
+        guard shortcutGeneration == generation else { return }
+        shortcuts = entries ?? []
+    }
+
+    private func stopShortcutRefresh() {
+        shortcutGeneration += 1
+        shortcutRefresh?.cancel()
+        shortcutRefresh = nil
+        shortcuts = []
     }
 
     private func makeTap(types: [UInt32]) -> Tap? {
@@ -167,21 +221,30 @@ final class InstantSpacesService: ObservableObject {
         if !cycleEnabled || !canRun || ShortcutCapture.isCapturing {
             fnPress = InstantSpacesSupport.FnPress()
             fnClaimed = false
+            fnDown = nil
         }
         if type == .flagsChanged, cycleEnabled, canRun, !ShortcutCapture.isCapturing {
             if event.getIntegerValueField(.keyboardEventKeycode) == 63 {
                 if event.flags.contains(.maskSecondaryFn) {
                     if !fnPress.isDown {
-                        fnClaimed = !cycleCustom
+                        fnClaimed = !cycleCustom && GlobalShortcutModifiers(cgFlags: event.flags).isEmpty
+                            && NSEvent.pressedMouseButtons == 0
                             && !CGEventSource.buttonState(.combinedSessionState, button: .left)
                             && overviewIsActive() == false
                     }
-                    fnPress.begin(flags: event.flags)
+                    fnPress.begin(flags: event.flags, hasPressedMouseButtons: NSEvent.pressedMouseButtons != 0)
+                    if fnClaimed, fnDown == nil {
+                        fnDown = event.copy()
+                        fnClaimed = fnDown != nil
+                    }
                     return fnClaimed ? nil : pass
                 } else {
+                    if fnClaimed, (cycleCustom || CGEventSource.buttonState(.combinedSessionState, button: .left)
+                        || overviewIsActive() != false) { forwardFnDown(proxy: proxy) }
                     let claimed = fnClaimed
                     fnClaimed = false
                     let bare = fnPress.finish()
+                    fnDown = nil
                     if claimed, !cycleCustom, bare,
                        !CGEventSource.buttonState(.combinedSessionState, button: .left),
                        overviewIsActive() == false { _ = perform(.cycle) }
@@ -189,8 +252,11 @@ final class InstantSpacesService: ObservableObject {
                 }
             }
             fnPress.markChorded()
-        } else if type == .keyDown || type == .keyUp || type.rawValue == 14 {
+            forwardFnDown(proxy: proxy)
+        } else if type == .keyDown || type == .keyUp || type.rawValue == 14
+            || [1, 2, 3, 4, 6, 7, 22, 25, 26, 27].contains(type.rawValue) {
             fnPress.markChorded()
+            forwardFnDown(proxy: proxy)
         }
         if type == .keyUp {
             return claimedKeys.remove(event.getIntegerValueField(.keyboardEventKeycode)) != nil ? nil : pass
@@ -208,10 +274,9 @@ final class InstantSpacesService: ObservableObject {
                 claimedKeys.insert(key)
                 return nil
             }
-            // System Settings can remap or disable a binding while it stays
-            // foreground. Read the known IDs before deciding to intercept.
+            // Only read the main-thread snapshot here; WindowServer round trips
+            // are refreshed off the event callback, even with System Settings open.
             guard keyboardEnabled, canRun, !ShortcutCapture.isCapturing,
-                  let shortcuts = SymbolicHotKeys.entries(for: InstantSpacesSupport.shortcutIDs),
                   let action = InstantSpacesSupport.action(keyCode: key, flags: event.flags,
                                                            shortcuts: shortcuts),
                   !CGEventSource.buttonState(.combinedSessionState, button: .left),
@@ -221,6 +286,23 @@ final class InstantSpacesService: ObservableObject {
             return nil
         }
         return handleSwipe(proxy: proxy, type: type, event: event)
+    }
+
+    private func restoreFnPress() {
+        if SessionActivity.shared.isActive, let fnDown {
+            fnDown.setIntegerValueField(.eventSourceUserData, value: InstantSpacesGesture.marker)
+            fnDown.post(tap: .cgSessionEventTap)
+        }
+        fnDown = nil
+        fnClaimed = false
+    }
+
+    private func forwardFnDown(proxy: CGEventTapProxy) {
+        guard let fnDown else { return }
+        fnDown.setIntegerValueField(.eventSourceUserData, value: InstantSpacesGesture.marker)
+        fnDown.tapPostEvent(proxy)
+        self.fnDown = nil
+        fnClaimed = false
     }
 
     private func pointerDisplay(_ topology: SpaceWindowBridge.Topology)
@@ -235,6 +317,7 @@ final class InstantSpacesService: ObservableObject {
     }
 
     private func perform(_ action: InstantSpacesSupport.Action) -> Bool {
+        cancelSwipeNavigation()
         guard let topology = SpaceWindowBridge.topology(),
               let display = pointerDisplay(topology), let current = display.currentSpace,
               let currentIndex = display.spaces.firstIndex(of: current) else { return false }
@@ -326,6 +409,7 @@ final class InstantSpacesService: ObservableObject {
                   InstantSpacesGesture.events(direction: -1) != nil,
                   InstantSpacesGesture.events(direction: 1) != nil else { return pass }
             cancelTravel()
+            if swipeNavigation.inFlight == nil { cancelSwipeNavigation() }
             resetSwipe()
             swipe = InstantSpacesSupport.Swipe()
             setEnvelopeEnabled(true)
@@ -339,9 +423,9 @@ final class InstantSpacesService: ObservableObject {
             direction = swipe?.finish(velocity: event.getDoubleValueField(CGEventField(rawValue: 129)!))
         }
         if let direction {
-            if perform(.step(direction)) {
+            if advanceSwipe(direction: direction) {
                 swipeCommitted = true
-                pendingEvents.removeAll(keepingCapacity: true)
+                swipeBuffer.reset()
             } else if !swipeCommitted {
                 replay(proxy: proxy)
                 resetSwipe()
@@ -369,26 +453,75 @@ final class InstantSpacesService: ObservableObject {
     }
 
     private func hold(_ event: CGEvent, proxy: CGEventTapProxy) -> Bool {
-        guard pendingEvents.count < 128, let copy = event.copy() else {
+        guard swipeBuffer.hold(event, session: sessionGeneration) else {
             replay(proxy: proxy)
             resetSwipe()
             return false
         }
-        pendingEvents.append(copy)
         return true
     }
 
     private func replay(proxy: CGEventTapProxy) {
-        for event in pendingEvents {
+        for event in swipeBuffer.take(session: sessionGeneration) {
             event.setIntegerValueField(.eventSourceUserData, value: InstantSpacesGesture.marker)
             event.tapPostEvent(proxy)
         }
     }
 
+    private func discardSwipe(replayPending: Bool) {
+        if replayPending { restoreSwipePrefix() }
+        resetSwipe()
+    }
+
+    private func restoreSwipePrefix() {
+        let session = SessionActivity.shared.isActive ? sessionGeneration : nil
+        for event in swipeBuffer.take(session: session) {
+            event.setIntegerValueField(.eventSourceUserData, value: InstantSpacesGesture.marker)
+            event.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    private func cancelSwipeNavigation() {
+        swipeTravel?.cancel()
+        swipeTravel = nil
+        swipeNavigation = InstantSpacesSupport.SwipeNavigation()
+        swipeSpaces = []
+    }
+
+    private func advanceSwipe(direction: Int? = nil) -> Bool {
+        guard swipeEnabled, canRun, !ShortcutCapture.isCapturing,
+              !CGEventSource.buttonState(.combinedSessionState, button: .left),
+              overviewIsActive() == false,
+              let topology = SpaceWindowBridge.topology(), let display = pointerDisplay(topology),
+              let current = display.currentSpace else { cancelSwipeNavigation(); return false }
+        guard swipeSpaces.isEmpty || swipeSpaces == display.spaces else {
+            cancelSwipeNavigation()
+            return false
+        }
+        swipeSpaces = display.spaces
+        if let direction {
+            guard swipeNavigation.request(direction: direction, spaces: display.spaces, current: current)
+            else { return false }
+        }
+        if let step = swipeNavigation.nextStep(spaces: display.spaces, current: current) {
+            guard post(direction: step) else { cancelSwipeNavigation(); return false }
+            swipeDeadline = .now() + 1.2
+        }
+        swipeTravel?.cancel()
+        swipeTravel = nil
+        if swipeNavigation.inFlight != nil {
+            guard DispatchTime.now() < swipeDeadline else { cancelSwipeNavigation(); return false }
+            let work = DispatchWorkItem { [weak self] in _ = self?.advanceSwipe() }
+            swipeTravel = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025, execute: work)
+        }
+        return true
+    }
+
     private func resetSwipe() {
         swipe = nil
         swipeCommitted = false
-        pendingEvents.removeAll(keepingCapacity: true)
+        swipeBuffer.reset()
         setEnvelopeEnabled(false)
     }
 

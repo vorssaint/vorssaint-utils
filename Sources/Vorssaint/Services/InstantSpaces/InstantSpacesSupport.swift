@@ -41,6 +41,54 @@ enum InstantSpacesSupport {
         return spaces[(index + 1) % spaces.count]
     }
 
+    /// Logical intent stays ahead of the asynchronously reported Dock topology.
+    struct SwipeNavigation {
+        private(set) var destination: UInt64?
+        private(set) var inFlight: UInt64?
+
+        mutating func request(direction: Int, spaces: [UInt64], current: UInt64) -> Bool {
+            let origin = destination ?? current
+            guard spaces.contains(origin), spaces.contains(current) else { return false }
+            destination = InstantSpacesSupport.destination(in: spaces, current: origin, direction: direction) ?? origin
+            return true
+        }
+
+        mutating func nextStep(spaces: [UInt64], current: UInt64) -> Int? {
+            if let inFlight {
+                guard current == inFlight else { return nil }
+                self.inFlight = nil
+            }
+            guard let destination, let from = spaces.firstIndex(of: current),
+                  let to = spaces.firstIndex(of: destination), from != to else { return nil }
+            let direction = to > from ? 1 : -1
+            inFlight = spaces[from + direction]
+            return direction
+        }
+    }
+
+    struct SwipeBuffer {
+        private var events: [CGEvent] = []
+        private var session: Int?
+
+        mutating func hold(_ event: CGEvent, session: Int) -> Bool {
+            guard events.count < 128, let copy = event.copy() else { return false }
+            if events.isEmpty { self.session = session }
+            guard self.session == session else { return false }
+            events.append(copy)
+            return true
+        }
+
+        mutating func take(session: Int?) -> [CGEvent] {
+            defer { reset() }
+            return session != nil && self.session == session ? events : []
+        }
+
+        mutating func reset() {
+            events.removeAll(keepingCapacity: true)
+            session = nil
+        }
+    }
+
     typealias FnPress = BareFunctionKeyPress
 
     /// One intent per direction, with enough return travel to distinguish a

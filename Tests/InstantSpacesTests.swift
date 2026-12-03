@@ -14,6 +14,7 @@ enum InstantSpacesTests {
         }
     }
 
+    enum NSEvent { static var pressedMouseButtons = 0 }
     enum ShortcutCapture { static var isCapturing = false }
     enum GesturePreferences {
         static var reads = 0
@@ -42,11 +43,14 @@ enum InstantSpacesTests {
         var cycleShortcut = GlobalShortcut.instantSpacesCycleDefault
         var fnPress = InstantSpacesSupport.FnPress()
         var fnClaimed = false
+        var fnDown: CGEvent?
+        var forwardedFlags: [CGEventFlags] = []
+        var shortcutGeneration = 1
         var keyboardEnabled = true
         var canRun = true
         var claimedKeys: Set<Int64> = []
         var travel: DispatchWorkItem?
-        // Deliberately stale: a return to cached matching must fail these checks.
+        // The callback uses only this snapshot; refreshes are driven separately.
         var shortcuts = [LiveSystemShortcut(id: 81, keyCode: 124, flags: .maskControl, enabled: true)]
         var overview = false
         var actions: [InstantSpacesSupport.Action] = []
@@ -59,7 +63,22 @@ enum InstantSpacesTests {
         }
     }
 
+    enum SessionActivity {
+        static let shared = State()
+        final class State { var isActive = true }
+    }
+    class TeardownFixture {
+        var swipeBuffer = InstantSpacesSupport.SwipeBuffer()
+        var sessionGeneration = 1
+        var swipe: InstantSpacesSupport.Swipe? = .init()
+        var swipeCommitted = false
+        var posted: [CGEvent] = []
+        var envelope = true
+        func setEnvelopeEnabled(_ enabled: Bool) { envelope = enabled }
+    }
+
     static func run(_ suite: TestSuite) {
+        delayedSwipeAndTeardown(suite)
         keyboardRefresh(suite)
         let bindings = [
             LiveSystemShortcut(id: 79, keyCode: 123, flags: .maskControl, enabled: true),
@@ -97,6 +116,8 @@ enum InstantSpacesTests {
         fnPress.markChorded()
         fnPress.begin(flags: .maskSecondaryFn)
         suite.expect(!fnPress.finish(), "repeat flags do not revive an Fn chord")
+        fnPress.begin(flags: .maskSecondaryFn, hasPressedMouseButtons: true)
+        suite.expect(!fnPress.finish(), "a pre-held mouse button disqualifies a bare Fn press")
         fnPress.begin(flags: [.maskSecondaryFn, .maskShift])
         suite.expect(!fnPress.finish(), "modifiers held before Fn prevent a cycle")
         let spaces: [UInt64] = [101, 12, 700]
@@ -239,6 +260,56 @@ enum InstantSpacesTests {
         }
     }
 
+    private static func delayedSwipeAndTeardown(_ suite: TestSuite) {
+        let spaces: [UInt64] = [101, 12, 700]
+        var navigation = InstantSpacesSupport.SwipeNavigation()
+        suite.expect(navigation.request(direction: 1, spaces: spaces, current: 101)
+            && navigation.nextStep(spaces: spaces, current: 101) == 1,
+                     "a right swipe posts one step and retains its outstanding destination")
+        suite.expect(navigation.request(direction: -1, spaces: spaces, current: 101)
+            && navigation.destination == 101 && navigation.inFlight == 12
+            && navigation.nextStep(spaces: spaces, current: 101) == nil,
+                     "a reversal before topology updates waits for the already posted right step")
+        suite.expect(navigation.nextStep(spaces: spaces, current: 12) == -1,
+                     "arrival at the delayed destination posts the queued reversal")
+        suite.expect(navigation.nextStep(spaces: spaces, current: 101) == nil
+            && navigation.inFlight == nil && navigation.destination == 101,
+                     "the reversed swipe settles on its original desktop without extra steps")
+        let host = TeardownHost()
+        guard let encoded = InstantSpacesGesture.events(direction: 1), encoded.count >= 2 else {
+            suite.expect(false, "swipe prefix fixtures can be encoded")
+            return
+        }
+        let began = encoded[0]
+        let changed = encoded[1]
+        began.setIntegerValueField(.eventSourceUserData, value: 1)
+        changed.setIntegerValueField(.eventSourceUserData, value: 2)
+        suite.expect(host.swipeBuffer.hold(began, session: 1)
+            && host.swipeBuffer.hold(changed, session: 1), "the uncommitted swipe prefix is buffered")
+        SessionActivity.shared.isActive = true
+        host.discardSwipe(replayPending: true)
+        suite.expect(host.posted.count == 2 && host.swipe == nil && !host.envelope,
+                     "same-session control teardown forwards the complete prefix before resetting")
+        suite.expect(host.posted.allSatisfy {
+            $0.getIntegerValueField(.eventSourceUserData) == InstantSpacesGesture.marker
+        }, "replayed prefixes bypass the feature's taps")
+        host.posted = []
+        _ = host.swipeBuffer.hold(began, session: 1)
+        host.discardSwipe(replayPending: true)
+        suite.expect(host.posted.count == 1, "same-session tap recovery preserves an uncommitted prefix")
+        host.posted = []
+        _ = host.swipeBuffer.hold(began, session: 1)
+        SessionActivity.shared.isActive = false
+        host.discardSwipe(replayPending: false)
+        SessionActivity.shared.isActive = true
+        host.sessionGeneration = 2
+        host.discardSwipe(replayPending: true)
+        suite.expect(host.posted.isEmpty, "session teardown never replays old input into a new login session")
+        _ = host.swipeBuffer.hold(began, session: 1)
+        host.discardSwipe(replayPending: true)
+        suite.expect(host.posted.isEmpty, "a mismatched session token discards even an accidentally retained prefix")
+    }
+
     private static func keyboardRefresh(_ suite: TestSuite) {
         defer {
             SymbolicHotKeys.table = nil
@@ -247,6 +318,11 @@ enum InstantSpacesTests {
             CGEventSource.dragging = false
         }
         let host = KeyboardHost()
+        let originalShortcuts = host.shortcuts
+        func refresh() {
+            host.acceptShortcuts(SymbolicHotKeys.entries(for: InstantSpacesSupport.shortcutIDs),
+                                 generation: host.shortcutGeneration)
+        }
         func send(_ key: CGKeyCode, flags: CGEventFlags = .maskControl,
                   type: CGEventType = .keyDown, repeatKey: Bool = false) -> Bool {
             guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: type == .keyDown) else {
@@ -257,28 +333,33 @@ enum InstantSpacesTests {
             event.setIntegerValueField(.keyboardEventAutorepeat, value: repeatKey ? 1 : 0)
             return host.handle(proxy: OpaquePointer(bitPattern: 1)!, type: type, event: event) == nil
         }
-        SymbolicHotKeys.table = host.shortcuts
+        SymbolicHotKeys.table = originalShortcuts
+        refresh()
         suite.expect(send(124) && host.actions == [.step(1)], "an enabled live shortcut is intercepted")
         suite.expect(send(124, type: .keyUp), "an intercepted shortcut consumes its release")
 
         SymbolicHotKeys.table = [LiveSystemShortcut(id: 81, keyCode: 124, flags: .maskControl, enabled: false)]
+        refresh()
         suite.expect(!send(124) && host.actions.count == 1,
                      "disabling a shortcut takes effect without app activation or preference synchronization")
         suite.expect(!send(124, type: .keyUp), "a disabled shortcut's release retains native handling")
 
         SymbolicHotKeys.table = [LiveSystemShortcut(id: 81, keyCode: 47, flags: .maskAlternate, enabled: true)]
+        refresh()
         suite.expect(!send(124), "remapping a shortcut immediately releases the previous binding")
         suite.expect(send(47, flags: .maskAlternate) && host.actions.count == 2,
                      "a new key and modifier binding works without app activation")
         _ = send(47, flags: .maskAlternate, type: .keyUp)
         SymbolicHotKeys.table = nil
+        refresh()
         suite.expect(!send(124) && !send(47, flags: .maskAlternate) && host.actions.count == 2,
                      "a failed live lookup never falls back to a stale enabled shortcut")
         suite.expect(!SymbolicHotKeys.reads.isEmpty
             && SymbolicHotKeys.reads.allSatisfy { $0 == InstantSpacesSupport.shortcutIDs },
-                     "keyboard matching reads only the known Space shortcut entries")
+                     "background refresh reads only the known Space shortcut entries")
 
-        SymbolicHotKeys.table = host.shortcuts
+        SymbolicHotKeys.table = originalShortcuts
+        refresh()
         host.claimedKeys.removeAll()
         let reads = SymbolicHotKeys.reads.count
         host.keyboardEnabled = false
@@ -300,6 +381,13 @@ enum InstantSpacesTests {
         host.overview = false
         suite.expect(!send(0, flags: []) && host.actions.count == 2,
                      "ordinary typing never starts Space navigation")
+        let typingReads = SymbolicHotKeys.reads.count
+        for _ in 0..<20 { _ = send(0, flags: []) }
+        suite.expect(SymbolicHotKeys.reads.count == typingReads,
+                     "ordinary typing never queries the system shortcut table")
+        let snapshot = host.shortcuts
+        host.acceptShortcuts([], generation: host.shortcutGeneration - 1)
+        suite.expect(host.shortcuts == snapshot, "a stopped timer cannot overwrite a newer shortcut generation")
         host.keyboardEnabled = false
         host.cycleEnabled = true
         let beforeCycle = host.actions.count
@@ -320,6 +408,30 @@ enum InstantSpacesTests {
         suite.expect(!send(63, flags: .maskSecondaryFn, type: .flagsChanged)
             && !send(63, flags: [], type: .flagsChanged), "Fn stays native in overviews")
         host.overview = false
+        let afterFn = host.actions.count
+        NSEvent.pressedMouseButtons = 2
+        suite.expect(!send(63, flags: .maskSecondaryFn, type: .flagsChanged)
+            && !send(63, flags: [], type: .flagsChanged) && host.actions.count == afterFn,
+                     "a mouse button already held before Fn preserves both native flags and never cycles")
+        NSEvent.pressedMouseButtons = 0
+        let forwardedBefore = host.forwardedFlags.count
+        suite.expect(!send(63, flags: [.maskSecondaryFn, .maskControl], type: .flagsChanged)
+            && !send(63, flags: .maskControl, type: .flagsChanged),
+                     "pre-held modifiers forward both Fn flag changes natively")
+        suite.expect(host.actions.count == afterFn && host.forwardedFlags.count == forwardedBefore,
+                     "an already chorded Fn press is never claimed or cycled")
+        _ = send(63, flags: .maskSecondaryFn, type: .flagsChanged)
+        suite.expect(!send(0, flags: .maskSecondaryFn, type: .leftMouseDown)
+            && !send(0, flags: .maskSecondaryFn, type: .leftMouseUp)
+            && !send(63, flags: [], type: .flagsChanged),
+                     "Fn mouse chords forward the button stream and Fn release")
+        suite.expect(host.actions.count == afterFn && host.forwardedFlags.last == .maskSecondaryFn,
+                     "a mouse chord replays the withheld Fn down and never cycles on release")
+        _ = send(63, flags: .maskSecondaryFn, type: .flagsChanged)
+        _ = send(56, flags: [.maskSecondaryFn, .maskShift], type: .flagsChanged)
+        _ = send(63, flags: .maskShift, type: .flagsChanged)
+        suite.expect(host.actions.count == afterFn && host.forwardedFlags.count == forwardedBefore + 2,
+                     "adding a modifier forwards the withheld Fn flags without a final cycle")
         host.cycleCustom = true
         let shortcut = host.cycleShortcut
         suite.expect(send(CGKeyCode(shortcut.keyCode), flags: shortcut.modifiers.cgFlags)

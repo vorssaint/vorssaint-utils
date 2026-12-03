@@ -35,6 +35,7 @@ enum MixerLevelCompensationContract {
         }
 
         static var processes: [AudioObjectID] = []
+        static var processOutputs: [AudioObjectID: [AudioObjectID]] = [:]
         static var registrations: [Registration] = []
         static var removalStatus: OSStatus = noErr
         static var removalAttempts: [AudioObjectID] = []
@@ -71,7 +72,10 @@ enum MixerLevelCompensationContract {
     enum AppVolumeMixer {
         static func audioProcessObjects() -> [AudioObjectID] { HAL.processes }
         static func objectList(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
-                               scope: AudioObjectPropertyScope) -> [AudioObjectID] { [] }
+                               scope: AudioObjectPropertyScope) -> [AudioObjectID] {
+            guard selector == kAudioProcessPropertyDevices, scope == kAudioObjectPropertyScopeOutput else { return [] }
+            return HAL.processOutputs[object] ?? []
+        }
         static func defaultOutputDeviceID() -> AudioObjectID? { nil }
         static func subDeviceUIDs(of device: AudioObjectID) -> [String] { [] }
         static func deviceID(forUID uid: String) -> AudioObjectID? { nil }
@@ -82,6 +86,7 @@ enum MixerLevelCompensationContract {
 
     static func run(_ suite: TestSuite) {
         guard #available(macOS 14.4, *) else { return }
+        outputChangeContract(suite)
         removalContract(suite, initial: noErr, final: noErr, name: "successful removal")
         removalContract(suite, initial: kAudioHardwareBadObjectError, final: kAudioHardwareBadObjectError,
                         name: "vanished process")
@@ -89,6 +94,42 @@ enum MixerLevelCompensationContract {
                         name: "removal that succeeds during stop")
         removalContract(suite, initial: kAudioHardwareUnspecifiedError, final: kAudioHardwareUnspecifiedError,
                         name: "removal still refused during stop")
+    }
+
+    private static func outputChangeContract(_ suite: TestSuite) {
+        let player: AudioObjectID = 41, helper: AudioObjectID = 42
+        let speakers: AudioObjectID = 81, headphones: AudioObjectID = 82
+        HAL.removalStatus = noErr
+        HAL.processOutputs = [player: [speakers], helper: [speakers]]
+        var changes: [AudioObjectID?] = []
+        let watch = LevelCompensationWatch.started(objects: [player, helper],
+                                                   onSoleOutputChange: { changes.append($0) }) { _ in }
+        defer {
+            watch.stop()
+            TapGainEngine.teardownQueue.run()
+            HAL.processOutputs = [:]
+        }
+
+        watch.queue.run()
+        suite.expect(changes == [speakers], "the watch identifies the output both processes use")
+        HAL.announce(player)
+        watch.queue.run()
+        suite.expect(changes == [speakers], "an unchanged output does not publish another route change")
+
+        HAL.processOutputs[helper] = [headphones]
+        HAL.announce(helper)
+        watch.queue.run()
+        suite.expect(changes == [speakers, nil], "a helper moving to another output invalidates the shared route")
+        HAL.processOutputs[player] = [headphones]
+        HAL.announce(player)
+        watch.queue.run()
+        suite.expect(changes == [speakers, nil, headphones], "the watch reports the new output when both processes use it")
+
+        HAL.processOutputs.removeValue(forKey: helper)
+        HAL.announce(helper)
+        watch.queue.run()
+        suite.expect(changes == [speakers, nil, headphones, nil],
+                     "an unreadable process cannot inherit the output the other process still reports")
     }
 
     private static func removalContract(_ suite: TestSuite, initial: OSStatus, final: OSStatus, name: String) {

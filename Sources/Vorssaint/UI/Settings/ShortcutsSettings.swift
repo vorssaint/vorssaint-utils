@@ -12,6 +12,7 @@ struct ShortcutsSettings: View {
     @ObservedObject private var superKey = SuperKeyService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.keyboardBrightnessShortcutsEnabled) private var keyboardBrightnessShortcutsEnabled = false
+    @AppStorage(DefaultsKey.commandBarDisabledSources) private var commandBarDisabledSources = ""
     @AppStorage(DefaultsKey.keepAwakeShortcut) private var keepAwakeShortcut = GlobalShortcut.keepAwakeDefault.storageValue
     @AppStorage(DefaultsKey.snippetLibraryShortcut) private var snippetLibraryShortcut = GlobalShortcut.snippetLibraryDefault.storageValue
     @AppStorage(DefaultsKey.instantSpacesCycleEnabled) private var cycleEnabled = false
@@ -223,9 +224,7 @@ struct ShortcutsSettings: View {
                          reservesClearButtonSpace: Bool = false) -> some View {
         let title = role.title(l10n.s)
         let featureTitle = role.feature.hubTitle(l10n.s, hub: hub)
-        let active = role == .instantSpacesCycle ? cycleEnabled : hasAssignedShortcut(role) && role.requiredEnableKeys.allSatisfy {
-            UserDefaults.standard.bool(forKey: $0)
-        }
+        let active = shortcutIsActive(role)
         return ShortcutPreferenceRow(
             role: role,
             isEnabled: !role.isKeyboardBrightness || keyboardBrightnessShortcutsEnabled,
@@ -275,20 +274,19 @@ struct ShortcutsSettings: View {
            WindowLayoutAction.shortcutActions.contains(where: { $0.savedShortcut != nil }) {
             return true
         }
-        return roles.contains { role in
-            hasAssignedShortcut(role)
-                && role.requiredEnableKeys.allSatisfy { UserDefaults.standard.bool(forKey: $0) }
-        }
+        return roles.contains(where: shortcutIsActive)
     }
 
-    private func hasAssignedShortcut(_ role: GlobalShortcutRole) -> Bool {
-        role.assignedShortcut(storedValue: { key in
+    private func shortcutIsActive(_ role: GlobalShortcutRole) -> Bool {
+        if role == .instantSpacesCycle { return cycleEnabled }
+        return role.isActive(storedValue: { key in
             switch key {
             case DefaultsKey.keepAwakeShortcut: return keepAwakeShortcut
             case DefaultsKey.snippetLibraryShortcut: return snippetLibraryShortcut
+            case DefaultsKey.commandBarDisabledSources: return commandBarDisabledSources
             default: return UserDefaults.standard.string(forKey: key)
             }
-        }) != nil
+        })
     }
 
     private func groupTitle(_ group: FeatureGroup) -> String {

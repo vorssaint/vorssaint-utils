@@ -6,27 +6,32 @@ its settings page. Space cycling is another opt-in control. Accessibility is req
 and reinstalling it preserves saved control choices.
 
 Keyboard switching reads the enabled macOS shortcuts for moving left or right
-and switching to Desktop 1–10 on each key-down. Remapping or disabling a shortcut
-takes effect without switching away from System Settings. It does not rewrite
-the system shortcut table.
+and switching to Desktop 1–10 through a background refresh every 250 ms while
+keyboard switching is enabled.
+Key callbacks use the snapshot, without querying WindowServer. Remapping or
+disabling a shortcut takes effect on the next refresh without switching away
+from System Settings. It does not rewrite the system shortcut table.
 Desktop numbers omit fullscreen Spaces; adjacent navigation includes them.
 Numbered shortcuts targeting another display retain native macOS handling.
 
 Space cycling advances through Spaces on the display under the pointer, including
-fullscreen Spaces, and wraps from the last Space to the first. Click the shortcut field and tap and release Fn, or record a combination with
-the standard recorder. The field displays Fn when bare-Fn cycling is selected.
+fullscreen Spaces, and wraps from the last Space to the first. Click the shortcut
+field and tap and release Fn, or record a combination with the standard recorder. The field displays Fn when bare-Fn cycling is selected.
 The custom shortcut participates in Vorssaint's conflict checks. Cycling works
 independently of the system-keyboard and trackpad controls.
 
-Fn switches on release only when tapped alone; Fn-arrow, media keys and other
-chords keep their normal behavior. Enabling Fn cycling replaces the usual bare-Fn
+Fn switches on release only when tapped alone; mouse buttons and modifier changes
+also make the press a chord. Withheld Fn flags are forwarded before chord input.
+Fn-arrow, media keys and other chords keep their normal behavior. Enabling Fn cycling replaces the usual bare-Fn
 action. Overviews, window dragging, shortcut recording and inactive sessions
 leave navigation alone. Cycling is off by default and all its preferences are
 included in settings backup.
 
 Trackpad switching follows the system's configured three- or four-finger gesture.
 Small initial movement is held until its direction is clear. Moving back far
-enough before lifting the fingers reverses the switch. An uncommitted gesture is
+enough before lifting the fingers reverses the switch. The logical destination
+is retained while Dock topology catches up, so a reversal waits for an already
+posted step before returning to the original desktop. An uncommitted gesture is
 returned to macOS if it is cancelled or cannot be replaced.
 
 Mission Control, App Exposé, Show Desktop and keyboard switching while dragging
@@ -41,7 +46,9 @@ range is extended.
 the existing `SpaceWindowBridge`, `SymbolicHotKeys`, `SessionActivity`, feature
 catalog and permission lifecycle. The generic gesture tap is enabled only during
 a horizontal swipe. Disabling the controls or uninstalling the feature releases
-the taps and cancels pending navigation. Preferences participate in settings
+the taps and cancels pending navigation. An uncommitted swipe prefix is replayed
+before same-session teardown or recovery; session changes discard it rather than
+injecting old input into another login session. Preferences participate in settings
 backup; no Dock preferences are changed.
 
 `InstantSpacesGesture` isolates the event encoding adapted from Space Rabbit at
@@ -110,3 +117,18 @@ tracing was removed after diagnosis.
 The remaining manual cases above, including fullscreen Spaces, swipe reversal,
 shortcut remapping, sleep, fast user switching and Natural scrolling off, have
 not been verified in this session.
+
+### Review follow-up — December 3, 2026
+
+Delayed topology regressions now keep an outstanding swipe destination through
+a reversal. Fn tests check native flag forwarding for pre-held modifiers and
+mouse chords, as well as the final cycle count. Teardown tests exercise replay
+of an uncommitted prefix in the same session and discard across session changes.
+Shortcut refresh tests update the snapshot without application activation and
+assert that ordinary typing never reads the system table.
+
+Physical acceptance on the submitted revision is still pending. The available
+Mac is a Mac14,12 running macOS 27.2.1 (26B131). No macOS 15–26 Mac is available
+locally; testing help is needed for the separate legacy encoder. The supported
+code paths and automated checks do not establish physical behavior on those
+older systems.

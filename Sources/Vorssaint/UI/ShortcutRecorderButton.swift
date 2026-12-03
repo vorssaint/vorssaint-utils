@@ -234,7 +234,7 @@ final class RecorderButton: NSButton {
         guard isRecording, let captureFunctionKeyAction else { return false }
         if type == .flagsChanged, event.getIntegerValueField(.keyboardEventKeycode) == 63 {
             if event.flags.contains(.maskSecondaryFn) {
-                functionKeyPress.begin(flags: event.flags)
+                functionKeyPress.begin(flags: event.flags, hasPressedMouseButtons: NSEvent.pressedMouseButtons != 0)
             } else if functionKeyPress.finish() {
                 stopRecording()
                 captureFunctionKeyAction()
@@ -460,7 +460,7 @@ struct ShortcutPreferenceRow: View {
                 SystemShortcutTakeOverOffer(shortcut: pendingTakeOver,
                                             onAccept: {
                                                 rawValue = pendingTakeOver.storageValue
-                                                SystemShortcutTakeover.setTakeOver(role.storageKey, true)
+                                                SystemShortcutTakeover.setTakeOver(role.storageKey, true, shortcut: pendingTakeOver)
                                                 self.pendingTakeOver = nil
                                                 onChange()
                                             },
@@ -531,7 +531,7 @@ struct ShortcutPreferenceRow: View {
             shortcut: shortcut,
             conflictsWithMacOS: role.supportsTakeOver
                 && SystemShortcutTakeover.conflictsWithMacOS(shortcut, for: role),
-            takenOver: SystemShortcutTakeover.isTakenOver(role.storageKey),
+            takenOver: SystemShortcutTakeover.isTakenOver(role.storageKey, for: shortcut),
             current: GlobalShortcut(storageValue: rawValue)) {
         case .offer:
             pendingTakeOver = shortcut

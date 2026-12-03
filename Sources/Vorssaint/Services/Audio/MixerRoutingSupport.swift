@@ -171,6 +171,13 @@ enum MixerRoutingSupport {
 
     static let systemDefaultSelectionID = "__system_default__"
     static let finderBundleIdentifier = "com.apple.finder"
+    /// Row for audio whose process has no regular-app owner, such as an iOS
+    /// Simulator running under launchd_sim (issue #4024). The id is fixed so a
+    /// saved volume, route or hidden state survives a language change; the
+    /// label shown comes from `mixerOtherAudioName`.
+    static let otherAudioPersistenceID = "__other_audio__"
+    static let otherAudioRowIdentity = MixerRowIdentity(rowID: otherAudioPersistenceID,
+                                                        persistenceID: otherAudioPersistenceID)
 
     private static let forbiddenScalars = CharacterSet.controlCharacters.union(.newlines)
 
@@ -181,6 +188,11 @@ enum MixerRoutingSupport {
         guard volume.isFinite else { return 0 }
         // Bound the value so an absurdly large finite level cannot overflow Int.
         return Int((min(max(volume, -1000), 1000) * 100).rounded())
+    }
+
+    static func inputPercentText(forVolume volume: Double) -> String {
+        let percent = displayPercent(forVolume: volume)
+        return percent == 0 && volume.isFinite && volume > 0 ? "<1%" : "\(percent)%"
     }
 
     static func isUnity(_ volume: Double) -> Bool {
@@ -543,6 +555,19 @@ enum MixerRoutingSupport {
         }
         return universalOutputRouteUID == targetOutputDeviceUID
             && targetOutputDeviceUID == defaultOutputDeviceUID
+    }
+
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100% (issue #3536). While retained at unity, the tap
+    /// still adds its latency and peak limiting. An explicit reset releases it,
+    /// as does the next reconcile pass after the app goes quiet.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
     }
 
     /// The last gate before a tap is built: a row is tapped only when the user
