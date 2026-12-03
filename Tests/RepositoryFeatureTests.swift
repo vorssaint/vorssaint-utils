@@ -264,6 +264,28 @@ enum RepositoryFeatureTests {
                                               rules: customURLRules)?.url ?? "",
                     "https://example.com/?reference=one",
                     "URL cleaner does not treat custom parameter names as prefixes")
+        let wildcardSiteRules = URLCleaning.rules(globalNames: nil,
+                                                  siteNames: "instagram.com|*\nexample.com|pd_rd_*",
+                                                  disabledNames: nil)
+        expectEqual(URLCleaning.clean("https://www.instagram.com/reel/abc/?hvrq=MTE4dHN3",
+                                      rules: wildcardSiteRules)?.url ?? "",
+                    "https://www.instagram.com/reel/abc/",
+                    "URL cleaner site rule * removes every parameter on that site")
+        expectEqual(URLCleaning.clean("https://example.com/?pd_rd_w=1&id=42",
+                                      rules: wildcardSiteRules)?.url ?? "",
+                    "https://example.com/?id=42",
+                    "URL cleaner site rule ending in * removes names with that prefix")
+        let globalStarRules = URLCleaning.rules(globalNames: "*",
+                                                siteNames: "instagram.com|*",
+                                                disabledNames: nil)
+        expectEqual(URLCleaning.clean("https://www.google.com/search?q=cats&utm_source=x",
+                                      rules: globalStarRules)?.url ?? "",
+                    "https://www.google.com/search?q=cats",
+                    "URL cleaner treats a * saved for all sites as a literal name")
+        expectEqual(URLCleaning.clean("https://www.instagram.com/reel/abc/?cnvx=ODcw",
+                                      rules: globalStarRules)?.url ?? "",
+                    "https://www.instagram.com/reel/abc/",
+                    "URL cleaner keeps a site * working next to a * saved for all sites")
         // A grouped Form keeps a label column even for an empty label, which
         // left every field on the right half of its row. The hint has to
         // travel as `prompt:` and the label has to be hidden for a field to
