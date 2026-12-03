@@ -2271,12 +2271,27 @@ enum PointerInputFeatureTests {
         suite.expect(superKeyLinkDefinition
                 == "let \(superKeyLinkName) = \"\\(superKeyStrings.sourceLabel(superKeySource)) \\(keyCaps)\""
                 && panelSuperKeyCode.contains(
-                    "letkeyCaps=SuperKeySupport.modifiers(from:superKeyModifierStorage).keyCaps.joined()")
+                    "letsuperKeyModifiers=SuperKeySupport.modifiers(from:superKeyModifierStorage)")
+                && panelSuperKeyCode.contains("letkeyCaps=superKeyModifiers.displayChord")
                 && panelSuperKeyCode.contains("letmodifierCaption=String(format:superKeyStrings.panelCaptionFormat,"
                     + "superKeyStrings.sourceLabel(superKeySource),keyCaps)")
                 && panelSuperKeyCode.contains("caption:caption(modifierCaption,needsAccessibility:superKeyEnabled)"),
                "the panel Super key link reads the key and its key caps without the verb, and the "
                    + "row caption keeps the full mapping sentence: \(superKeyLinkDefinition)")
+        // The caption prints the diamond, but the mapping it holds is four
+        // modifiers: the tooltip and VoiceOver get their names instead of the
+        // glyph, and the Settings link says the same to assistive technology.
+        suite.expect(panelSuperKeyCode.contains(
+                    "letmodifierSpokenCaption=String(format:superKeyStrings.panelCaptionFormat,"
+                        + "superKeyStrings.sourceLabel(superKeySource),superKeyModifiers.spokenChord)")
+                && panelSuperKeyCode.contains(
+                    "captionAccessibility:caption(modifierSpokenCaption,"
+                        + "needsAccessibility:superKeyEnabled)")
+                && panelSuperKeyCode.contains(
+                    "accessoryAccessibilityLabel:superKeyEnabled&&permissions.accessibility"
+                        + "?modifierSpokenCaption:nil"),
+               "the panel Super key row never leaves the four-modifier mapping as a diamond alone: "
+                   + "its detail and its link name the modifiers")
 
         // Per call site, not the last one seen: a second one added later must
         // read the switch too, and a file that lost the call entirely has to
