@@ -453,7 +453,8 @@ def main():
               "    private func finishPopoverClose(",
               "    private func releasePanelResources(", "    private func anchorAfterForeignClose(",
               "    private func reopenPanelAfterForeignClose(", "    private func shouldDismissPopover(",
-              "    private var popoverIsOpen:", "    private func showMetricPanel(",
+              "    private var popoverIsOpen:", "    private func toggleMainPopover(", "    private func handlePopoverMouseDown(",
+              "    private func showMetricPanel(",
               "    private func reanchorMetricPopover(", "    private func switchMetricPopover(",
               "    private func beginPanelActivationTracking(", "    private func updatePanelActivationSource(",
               "    private func endPanelActivationTracking(", "    private func returnActivation(",
@@ -2282,6 +2283,7 @@ def main():
     media_workspace = "Sources/Vorssaint/UI/Media/MediaWorkspaceView.swift"
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
     write("MediaWorkspaceLayout.swift", "import AppKit\nimport SwiftUI\nimport UniformTypeIdentifiers\n"
+          + declaration(menu_panel, "struct PanelPageMarker:")
           + declaration(menu_panel, "private struct OverlayScrollView<")
           + declaration(menu_panel, "private final class HeightReportingHostingView<")
           + "extension MediaWorkspaceLayoutTests {\n"

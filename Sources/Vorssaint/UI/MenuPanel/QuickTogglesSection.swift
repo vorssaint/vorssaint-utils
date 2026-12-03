@@ -27,6 +27,7 @@ struct QuickTogglesSection: View {
             .onAppear { PanelInteractionState.shared.viewKeepsPopoverOpen = true }
             .onDisappear { PanelInteractionState.shared.viewKeepsPopoverOpen = false }
         }
+        .background(PanelPageMarker())
     }
 }
 
