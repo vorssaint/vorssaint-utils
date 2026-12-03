@@ -343,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         terminationPreparationPending = true
         // AppKit can wait inside a main-queue callback. Both barriers deliver
         // on the main run loop in its ordinary and modal modes.
-        ScreenRecorderService.shared.finishAudioBeforeTermination {
+        ScreenRecorderService.shared.finishAudioBeforeTermination { [weak self] in
             FinderNewFileService.finishPendingIOBeforeTermination { [weak self] in
                 CommandBarService.shared.restoreBorrowedInputSource()
                 let accepted = FeatureRuntime.shared.prepareRelaunchIfRequested()
