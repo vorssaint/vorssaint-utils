@@ -4405,7 +4405,7 @@ final class NotchService: ObservableObject {
         var notice = NotchNotice(event: .inputSource, title: reading.code, detail: reading.name, symbol: "keyboard")
         let all = InputSourceSelection.allReadings()
         if all.count > 1, let index = all.firstIndex(where: { $0.id == reading.id }) {
-            notice.choices = all.map(\.code)
+            notice.choices = InputSourceSelection.choiceLabels(all)
             notice.selectedChoice = index
         }
         show(notice)
