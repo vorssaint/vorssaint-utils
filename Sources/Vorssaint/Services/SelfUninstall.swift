@@ -83,6 +83,7 @@ enum SelfUninstall {
             DispatchQueue.main.async {
                 if sleepRestored { KeepAwakeManager.shared.resumeAfterSystemTeardown() }
                 Permissions.shared.refresh()
+                MailLinkBlocker.removalStopped()
                 FinderNewFileService.endSystemTeardown()
                 FeatureRuntime.shared.sync(AppFeature.allCases)
                 BrightnessService.shared.resumeInputTaps()
@@ -98,9 +99,11 @@ enum SelfUninstall {
                 FinderNewFileService.waitForPendingIO()
                 // Sleep may still be restored through the rule, and a refused
                 // rule removal must stop before anything else is removed. The
-                // Space arrangement marker goes with the preferences, so that
-                // setting is put back first too.
-                guard SpacesOrderHold.restoreForRemoval(), restoreSleepBeforeRemoval() else {
+                // Space arrangement marker and the email link handler saved
+                // before Vorssaint took the links go with the preferences, so
+                // those are put back first too.
+                guard SpacesOrderHold.restoreForRemoval(), MailLinkBlocker.restoreForRemoval(),
+                      restoreSleepBeforeRemoval() else {
                     stop(L10n.shared.s.advancedUninstallFailedBody)
                     return
                 }
