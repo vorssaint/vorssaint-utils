@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "Navigation",
         mouseNavigationEnable: "Seitentasten für Zurück und Vor verwenden",
         mouseNavigationCaption: "Wandelt die Maus-Tasten Zurück und Vor in Navigationsbefehle für Finder, Browser und kompatible Apps um.",
+        mouseNavigationSwipeFallback: "Wischgeste, wenn eine App keinen Befehl hat",
+        mouseNavigationSwipeFallbackCaption: "In Apps ohne Zurück oder Vor in den Menüs wird stattdessen die Zwei-Finger-Wischgeste des Trackpads gesendet. Funktioniert in Apps mit eigenem Verlauf, etwa den Systemeinstellungen.",
         middleClickSection: "Mittelklick per Trackpad",
         middleClickEnable: "Drei-Finger-Klick als Mittelklick",
         middleClickEnableCaption: "Das Trackpad mit drei Fingern zu drücken wirkt wie ein Klick aufs Mausrad: Links im neuen Tab öffnen, Tabs schließen und alles andere, was die mittlere Taste kann.",

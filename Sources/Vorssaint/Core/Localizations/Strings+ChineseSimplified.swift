@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "导航",
         mouseNavigationEnable: "使用侧键后退和前进",
         mouseNavigationCaption: "将鼠标的后退和前进按钮转换为 Finder、浏览器和兼容 App 的导航命令。",
+        mouseNavigationSwipeFallback: "应用没有命令时使用轻扫手势",
+        mouseNavigationSwipeFallbackCaption: "在菜单中没有“后退”或“前进”的 App 中，改为发送触控板的双指轻扫手势。适用于自带历史记录的 App，例如系统设置。",
         middleClickSection: "触控板中键点按",
         middleClickEnable: "三指按下作为中键点按",
         middleClickEnableCaption: "用三根手指按下触控板，效果等同于鼠标滚轮点按：在新标签页中打开链接、关闭标签页，以及中键能做的一切。",

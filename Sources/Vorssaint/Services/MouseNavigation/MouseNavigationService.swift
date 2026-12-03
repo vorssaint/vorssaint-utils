@@ -338,7 +338,13 @@ final class MouseNavigationService: ObservableObject {
                           == app.processIdentifier,
                       pointerOverApp: Self.receivingProcess(at: pointer) == app.processIdentifier)
             else { return }
-            handBack(press, at: pointer)
+            // ponytail: swipe only where the menus answered in full and hold
+            // neither command; an app with a command keeps the exact press above.
+            if UserDefaults.standard.bool(forKey: DefaultsKey.mouseNavigationSwipeFallback) {
+                postSwipe(direction, at: pointer)
+            } else {
+                handBack(press, at: pointer)
+            }
         }
     }
 
@@ -449,6 +455,30 @@ final class MouseNavigationService: ObservableObject {
         up.type = .otherMouseUp
         down.post(tap: .cgSessionEventTap)
         up.post(tap: .cgSessionEventTap)
+    }
+
+    /// Back or Forward as the two-finger swipe a trackpad sends, which apps
+    /// with their own history (System Settings, Preview, many web views) take
+    /// without a menu command. The same private gesture fields the pinch
+    /// zoom uses: 110 the gesture kind (16 is a swipe), 132 its phase and 115
+    /// the swipe direction. A swipe is a begin followed by an end that carries
+    /// the direction. Goes to the window under the pointer, like the click it
+    /// replaces.
+    private func postSwipe(_ direction: MouseNavigationDirection, at pointer: CGPoint) {
+        let steps: [(phase: Int64, direction: Int64?)] = [
+            (1, nil), (4, MouseNavigationSupport.swipeValue(for: direction)),
+        ]
+        for step in steps {
+            guard let gesture = CGEvent(source: nil) else { return }
+            gesture.location = pointer
+            gesture.type = CGEventType(rawValue: UInt32(NSEvent.EventType.gesture.rawValue))!
+            gesture.setIntegerValueField(CGEventField(rawValue: 110)!, value: 16)
+            gesture.setIntegerValueField(CGEventField(rawValue: 132)!, value: step.phase)
+            if let value = step.direction {
+                gesture.setIntegerValueField(CGEventField(rawValue: 115)!, value: value)
+            }
+            gesture.post(tap: .cgSessionEventTap)
+        }
     }
 
     private func postCommand(_ shortcut: MouseNavigationKeys.Shortcut) {

@@ -42,6 +42,7 @@ struct MouseSettings: View {
     @AppStorage(DefaultsKey.smoothScrollCoast) private var smoothScrollCoast =
         SmoothScrollSupport.defaultCoast
     @AppStorage(DefaultsKey.mouseNavigationEnabled) private var mouseNavigationEnabled = false
+    @AppStorage(DefaultsKey.mouseNavigationSwipeFallback) private var mouseNavigationSwipeFallback = false
     @AppStorage(DefaultsKey.mouseButtonShortcutsEnabled) private var mouseButtonShortcutsEnabled = false
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
     @AppStorage(DefaultsKey.middleClickEnabled) private var middleClickEnabled = false
@@ -516,6 +517,11 @@ struct MouseSettings: View {
                 activeBadge(l10n.s.mouseNavigationActiveNow)
             }
             if mouseNavigationEnabled {
+                SettingsRow(symbol: "hand.draw", title: l10n.s.mouseNavigationSwipeFallback,
+                            caption: l10n.s.mouseNavigationSwipeFallbackCaption) {
+                    Toggle(l10n.s.mouseNavigationSwipeFallback, isOn: $mouseNavigationSwipeFallback)
+                        .labelsHidden()
+                }
                 MouseExceptionsList(scope: .navigation)
             }
         }

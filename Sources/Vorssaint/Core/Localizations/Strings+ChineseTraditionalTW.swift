@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "導覽",
         mouseNavigationEnable: "使用側鍵返回與前進",
         mouseNavigationCaption: "將滑鼠的返回與前進按鈕轉成 Finder、瀏覽器和相容 App 的導覽指令。",
+        mouseNavigationSwipeFallback: "App 沒有指令時使用輕掃手勢",
+        mouseNavigationSwipeFallbackCaption: "在選單中沒有「返回」或「前進」的 App 中，改為傳送觸控式軌跡板的雙指輕掃手勢。適用於自帶歷史記錄的 App，例如系統設定。",
         middleClickSection: "觸控式軌跡板中鍵點按",
         middleClickEnable: "三指按下作為中鍵點按",
         middleClickEnableCaption: "用三根手指按下觸控式軌跡板，效果等同於滑鼠滾輪點按：在新標籤頁開啟連結、關閉標籤頁，以及中鍵能做的一切。",

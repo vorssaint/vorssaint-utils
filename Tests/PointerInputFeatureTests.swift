@@ -428,6 +428,9 @@ enum PointerInputFeatureTests {
                "Back uses the standard Command left bracket menu command")
         suite.expect(MouseNavigationSupport.commandCharacter(for: .forward) == "]",
                "Forward uses the standard Command right bracket menu command")
+        suite.expect(MouseNavigationSupport.swipeValue(for: .back) == 4
+                && MouseNavigationSupport.swipeValue(for: .forward) == 8,
+               "Back swipes left and Forward swipes right, the values a trackpad sends")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("ö") == "ö",
                "a key equivalent the system moved the command to is taken as it is")
         suite.expect(MouseNavigationSupport.sanitizedCommandCharacter("[") == "[",

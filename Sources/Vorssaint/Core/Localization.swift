@@ -340,6 +340,8 @@ struct Strings {
     let mouseNavigationSection: String
     let mouseNavigationEnable: String
     let mouseNavigationCaption: String
+    let mouseNavigationSwipeFallback: String
+    let mouseNavigationSwipeFallbackCaption: String
     let middleClickSection: String
     let middleClickEnable: String
     let middleClickEnableCaption: String
@@ -1525,6 +1527,8 @@ extension Strings {
         mouseNavigationSection: "Navegação",
         mouseNavigationEnable: "Usar botões laterais para voltar e avançar",
         mouseNavigationCaption: "Converte os botões Voltar e Avançar do mouse em comandos de navegação no Finder, navegadores e apps compatíveis.",
+        mouseNavigationSwipeFallback: "Usar gesto de deslizar quando não houver comando",
+        mouseNavigationSwipeFallbackCaption: "Em apps sem Voltar ou Avançar no menu, envia o gesto de deslizar com dois dedos do trackpad. Funciona em apps com histórico próprio, como Ajustes do Sistema.",
         middleClickSection: "Botão do meio no trackpad",
         middleClickEnable: "Clique com três dedos vira botão do meio",
         middleClickEnableCaption: "Pressionar o trackpad com três dedos funciona como o clique da rodinha do mouse: abre links em nova aba, fecha abas e tudo mais que o botão do meio faz.",
@@ -2670,6 +2674,8 @@ extension Strings {
         mouseNavigationSection: "Navigation",
         mouseNavigationEnable: "Use side buttons for Back and Forward",
         mouseNavigationCaption: "Turns the mouse Back and Forward buttons into navigation commands in Finder, browsers and compatible apps.",
+        mouseNavigationSwipeFallback: "Swipe when an app has no Back or Forward command",
+        mouseNavigationSwipeFallbackCaption: "In apps without Back or Forward in their menus, sends the two-finger trackpad swipe instead. Works in apps with their own history, such as System Settings.",
         middleClickSection: "Trackpad middle click",
         middleClickEnable: "Three-finger click acts as middle click",
         middleClickEnableCaption: "Pressing the trackpad with three fingers works like a mouse wheel click: open links in a new tab, close tabs and everything else the middle button does.",

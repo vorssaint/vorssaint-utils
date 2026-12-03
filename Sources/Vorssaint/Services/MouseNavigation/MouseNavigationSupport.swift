@@ -36,6 +36,12 @@ enum MouseNavigationSupport {
         }
     }
 
+    /// The value a swipe gesture event carries in its direction field. Back is
+    /// a swipe left and Forward a swipe right, as a trackpad sends them.
+    static func swipeValue(for direction: MouseNavigationDirection) -> Int64 {
+        direction == .back ? 4 : 8
+    }
+
     /// What apps declare the two commands as. Where a keyboard cannot type it,
     /// macOS moves the shortcut elsewhere and `MouseNavigationKeys` reports
     /// where it landed.
