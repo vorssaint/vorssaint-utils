@@ -1867,11 +1867,7 @@ final class ScreenshotEditorController: NSObject, NSWindowDelegate {
     func copySelectedText() {
         let text = model.selectedText
         guard !text.isEmpty else { return }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.declareVorssaintSource()
-        pasteboard.setString(text, forType: .string)
-        QuickToolHUD.showCopied(title: L10n.shared.s.copiedToClipboard, detail: text)
+        ScreenTextService.copyAndConfirm(text)
     }
 
     /// Shows the detected code's content in the shared result panel; the

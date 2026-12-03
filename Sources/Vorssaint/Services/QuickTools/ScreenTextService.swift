@@ -91,7 +91,7 @@ final class ScreenTextService: ObservableObject {
                       AppFeature.screenOCR.isAvailable,
                       NSPasteboard.general.changeCount == pasteboardChangeCount else { return }
                 if let reading {
-                    Self.presentCopied(reading.payload, openURL: reading.url)
+                    Self.copyAndConfirm(reading.payload, openURL: reading.url)
                 } else {
                     QuickToolHUD.show(icon: "qrcode", message: L10n.shared.s.qrScanNone)
                 }
@@ -121,9 +121,9 @@ final class ScreenTextService: ObservableObject {
                 let strings = L10n.shared.s
                 switch outcome {
                 case .qr(let reading):
-                    Self.presentCopied(reading.payload, openURL: reading.url)
+                    QRResultController.shared.show(reading: reading)
                 case .text(let text):
-                    Self.presentCopied(text, openURL: nil)
+                    Self.copyAndConfirm(text)
                 case .empty:
                     QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrNoText)
                 }
@@ -207,22 +207,17 @@ final class ScreenTextService: ObservableObject {
         }
     }
 
-    /// Copies the value and shows that same value in the card at the top.
-    /// A rejected pasteboard write stays quiet: the card would claim a copy
-    /// that is not on the clipboard.
-    private static func presentCopied(_ value: String, openURL: URL?) {
-        guard copyToPasteboard(value) else { return }
-        QuickToolHUD.showCopied(title: L10n.shared.s.copiedToClipboard,
-                                detail: value,
-                                openURL: openURL)
-    }
-
-    /// The Bool is whether the general pasteboard accepted the string.
+    /// Shows the copied value only after the pasteboard accepts it. A QR
+    /// result panel uses the return value to stay open when copying fails.
     @discardableResult
-    static func copyToPasteboard(_ value: String) -> Bool {
+    static func copyAndConfirm(_ value: String, openURL: URL? = nil) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareVorssaintSource()
-        return pasteboard.setString(value, forType: .string)
+        guard pasteboard.setString(value, forType: .string) else { return false }
+        QuickToolHUD.showCopied(title: L10n.shared.s.copiedToClipboard,
+                                detail: value,
+                                openURL: openURL)
+        return true
     }
 }
