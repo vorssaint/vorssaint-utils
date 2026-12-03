@@ -19,7 +19,7 @@ enum NotchPresentationRefreshContract {
         static var shared = Accessibility()
         struct Accessibility { var accessibilityDisplayShouldReduceMotion = false }
     }
-    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0 }
+    enum NotchPanel { static let normalLevel = 1, fullscreenLevel = 0, restingLevel = 3 }
     enum NotificationCenter {
         enum Name { case notchMascotRestYields }
         static var `default` = Center()
@@ -90,7 +90,9 @@ enum NotchPresentationRefreshContract {
         var alphaValue: CGFloat = 1
         var ignoresMouseEvents = false, acceptsKeyFocus = true, acceptsMouseMovedEvents = false
         var attachedSheet: Bool?
+        var frame = CGRect.zero
         var level = 1, keyRequests = 0
+        func setPresentationLevel(_ level: Int) { self.level = level }
         func makeKey() { keyRequests += 1 }
         func resignKey() {}
         func orderOut(_ sender: Any?) { isVisible = false }
@@ -121,7 +123,9 @@ enum NotchPresentationRefreshContract {
             panel.orderOut(nil)
         }
         var targetSize: CGSize = .zero
-        var frame: CGRect = .zero
+        var frame: CGRect = .zero { didSet { panel.frame = frame } }
+        var isAnimating: Bool { animatingFrame != nil }
+        func settle() { animatingFrame = nil; panel.frame = frame }
         var animatingFrame: CGRect?
         var activationRect = CGRect.zero
         var willPress: (() -> Void)?
@@ -270,6 +274,11 @@ enum NotchPresentationRefreshContract {
         var musicNamingWork: DispatchWorkItem?
         var menuSpaceSyncs = 0
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
+        func syncHostedStatusMonitoring() {}
+        var menuSpaceRoom: CGFloat?
+        var statusItemOverlap = false
+        var displayID: CGDirectDisplayID? = 1
+        var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
         /// The strip's pointer state, which the strip ends on its own, as
         /// leaving the island does: a name, a held song, a part under the pointer.
         var musicStripHover = false, musicStripHoverEnds = 0
@@ -593,6 +602,26 @@ enum NotchPresentationRefreshContract {
         fullscreenSimulated.refreshPresentation(animated: false)
         suite.expect(fullscreenSimulated.panel?.level == NotchPanel.normalLevel,
                      "the explicit cover-menus preference keeps the usual panel level")
+        let resting = Service()
+        resting.geometry.compactSideRoom = 64
+        resting.expanded = false
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.restingLevel && resting.panel?.ignoresMouseEvents == false,
+                     "a persistent resting panel accepts native clicks in uncovered space at the status level")
+        let coveredFrame = resting.geometry.frame(for: resting.surfaceSize)
+        resting.hostedStatusFrames = [2: [coveredFrame]]
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.ignoresMouseEvents == false,
+                     "a hosted status item on the mirrored display does not consume clicks on the primary panel")
+        resting.hostedStatusFrames = [1: [coveredFrame]]
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.isVisible == true && resting.panel?.ignoresMouseEvents == true,
+                     "a physical cutout that stays visible gives hosted status items their original mouse gestures")
+        resting.expanded = true
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.normalLevel && resting.panel?.ignoresMouseEvents == false,
+                     "the expanded panel regains normal interaction over a hosted status item")
+
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true
         suite.expect(!missionControl.acceptsSystemFeedback && !missionControl.acceptsUserInteraction

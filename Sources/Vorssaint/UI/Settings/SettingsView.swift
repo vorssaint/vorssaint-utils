@@ -54,6 +54,7 @@ private final class SettingsDirectoryCache {
 /// tool's existing settings and section anchor.
 struct SettingsView: View {
     let mediaFilePicker: MenuPanelFilePicker
+    @State private var mediaHost = MediaWorkspaceHost()
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var router = SettingsRouter.shared
     @ObservedObject private var features = FeatureRuntime.shared
@@ -610,7 +611,7 @@ struct SettingsView: View {
         case .homebrew: HomebrewSettings()
         case .appUpdates: AppUpdatesSettings()
         case .media:
-            MediaSettings().environment(\.menuPanelFilePicker, mediaFilePicker)
+            MediaSettings(host: mediaHost).environment(\.menuPanelFilePicker, mediaFilePicker)
         case .clipboard: ClipboardSettings()
         case .quickTools: QuickToolsSettings()
         case .screenshot: ScreenCaptureSettings()
