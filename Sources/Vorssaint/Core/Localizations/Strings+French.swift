@@ -669,6 +669,8 @@ extension Strings {
         audioPriorityRemove: "Retirer",
         audioPriorityCurrent: "Actif",
         audioPriorityCaption: "Les périphériques sont sélectionnés par ordre de priorité. Lorsqu’un périphérique de priorité plus élevée est connecté, le système bascule vers celui-ci. Lorsque le périphérique actif est déconnecté, le suivant disponible est sélectionné.",
+        audioPriorityEnforceOrder: "Imposer cet ordre",
+        audioPriorityEnforceOrderHelp: "Revient à l’appareil disponible le plus prioritaire à chaque changement d’appareil, pas seulement lors d’une connexion. Un appareil choisi dans Vorssaint passe en tête.",
 
         updatesSection: "Mises à jour",
         autoCheckToggle: "Rechercher les mises à jour automatiquement",

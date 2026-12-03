@@ -669,6 +669,8 @@ extension Strings {
         audioPriorityRemove: "Entfernen",
         audioPriorityCurrent: "Aktiv",
         audioPriorityCaption: "Geräte werden nach Priorität ausgewählt. Wird ein Gerät mit höherer Priorität verbunden, wechselt das System zu diesem Gerät. Wird das aktive Gerät getrennt, wird das nächste verfügbare Gerät ausgewählt.",
+        audioPriorityEnforceOrder: "Diese Reihenfolge erzwingen",
+        audioPriorityEnforceOrderHelp: "Wechselt bei jeder Geräteänderung, nicht nur beim Verbinden, zurück zum verfügbaren Gerät mit der höchsten Priorität. Ein in Vorssaint gewähltes Gerät rückt an die Spitze.",
 
         updatesSection: "Updates",
         autoCheckToggle: "Automatisch nach Updates suchen",

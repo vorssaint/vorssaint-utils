@@ -669,6 +669,8 @@ extension Strings {
         audioPriorityRemove: "Rimuovi",
         audioPriorityCurrent: "In uso",
         audioPriorityCaption: "I dispositivi vengono selezionati in ordine di priorità. Quando viene collegato un dispositivo con priorità più alta, il sistema passa a quel dispositivo. Quando il dispositivo attivo viene scollegato, viene selezionato il successivo disponibile.",
+        audioPriorityEnforceOrder: "Imponi quest’ordine",
+        audioPriorityEnforceOrderHelp: "Torna al dispositivo disponibile con la priorità più alta a ogni cambio di dispositivo, non solo quando se ne collega uno. Un dispositivo scelto in Vorssaint passa in cima.",
 
         updatesSection: "Aggiornamenti",
         autoCheckToggle: "Cerca aggiornamenti automaticamente",
