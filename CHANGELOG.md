@@ -32,6 +32,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Shelf drag, sharing and file actions resolve slow or renamed files in the background. A delayed action follows the clicked item and expires when its panel closes. Thanks to @iva-zhu.
 - Mouse Navigation and Quit Protection can resume after macOS disables an input filter and the session becomes available again. Thanks to @iva-zhu.
 - Uninstalling or clearing permissions on a fresh install no longer fails over a fan helper that was never registered. Removal still waits if automatic fan control needs to be confirmed. Thanks to @reivorien.
+- A monitor whose speakers take volume writes but never answer a reading, such as some Samsung Odyssey models, now follows the volume keys when the Mac plays through it. Its level is the last one set here, starting low, since there is nothing to read it from. It has no mute.
 
 ### Contributors
 Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @btopn, @buylife, @cvrpierre, @emreertunc, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @muratozturkdev, @musaAmir, @Narangor, @reivorien, @tevin-cole, @wiggly-sheets, @xandev641 and @Yeogibeom.

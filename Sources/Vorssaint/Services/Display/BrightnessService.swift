@@ -141,6 +141,10 @@ final class BrightnessService: ObservableObject {
         let hasNativeMute: Bool
         let unmutesLeavingZero: Bool
         var muteVersion: UInt16? = nil
+        /// The monitor takes volume writes and never answers a reading. What
+        /// it is believed to be at is the level this app last wrote, which no
+        /// reading confirmed, so nothing that depends on one applies to it.
+        var blind = false
 
         var sliderEndpoint: SpeakerSliderFeedback.Endpoint {
             let id = registryEntryID == 0 ? nil : registryEntryID
@@ -2636,7 +2640,8 @@ final class BrightnessService: ObservableObject {
                                                           ioDisplayLocation: matched.identity.ioDisplayLocation) else { continue }
             let speakerKey = "audio:" + path
             guard let probed = probeAudio(for: id, service: matched.service, chip: matched.chipAddress,
-                                          path: path, registryEntryID: matched.registryEntryID) else {
+                                          path: path, registryEntryID: matched.registryEntryID,
+                                          names: externalNames) else {
                 let attempt = (ddcRetryAttempts[speakerKey] ?? 0) + 1
                 if let delay = BrightnessSupport.ddcRetryDelay(attempt: attempt, probesAudio: probesAudio,
                                                               repliedThisSession: ddcRepliedPaths.contains(speakerKey)) {
@@ -2651,7 +2656,8 @@ final class BrightnessService: ObservableObject {
             newAudioRoutes[id] = AudioRoute(path: path, fingerprint: fingerprint, service: matched.service,
                                            registryEntryID: matched.registryEntryID, chipAddress: matched.chipAddress,
                                            hasNativeMute: probed.hasNativeMute,
-                                           unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion)
+                                           unmutesLeavingZero: probed.unmutesLeavingZero, muteVersion: probed.muteVersion,
+                                           blind: probed.blind)
         }
 
         // A DDC or system route owns the picture again. A gamma curve left
@@ -3332,6 +3338,28 @@ final class BrightnessService: ObservableObject {
             }
         }
         guard current() else { return nil }
+        if route.blind {
+            // Nothing here is read, so nothing is confirmed: no mute, no readback and no click for the panel
+            // slider. The result says only that the monitor's bus took the write.
+            let keySettings = pending.requiresKeys ? monitorVolumeKeySettings : MonitorVolumeKeySettings()
+            let before = rememberedBlindLevel(target.path)
+            guard let level = BrightnessSupport.blindSpeakerTarget(for: pending.change, from: before,
+                                                                   keySettings: keySettings) else { return nil }
+            // Only a level this app wrote counts as where the monitor is. The low start before one was is a guess,
+            // so a change that lands on it is still sent.
+            if before != level {
+                let packet = BrightnessSupport.writePacket(code: BrightnessSupport.audioVolumeCode, value: level)
+                guard ddcSend(to: id, service: route.service, chip: route.chipAddress, packet: packet, whileCurrent: {
+                    current() && (!pending.requiresKeys || self.monitorVolumeKeySettings == keySettings)
+                }) else { return nil }
+                rememberBlindLevel(level, path: target.path)
+            }
+            guard current() else { return nil }
+            let panel = BrightnessSupport.SpeakerTarget(displayID: id, path: target.path,
+                                                       connectionGeneration: target.connectionGeneration)
+            return (BrightnessDisplay.Audio(target: panel, volume: Double(level) / Double(BrightnessSupport.blindSpeakerMaximum),
+                                            muted: nil, canToggleMute: false), true, nil)
+        }
         sliderWrites?.begin(on: route.sliderEndpoint)
         var needsUnmute = pendingSpeakerUnmutes[target.path] == target.connectionGeneration
         var confirmedZeroUnmute = knownZeroUnmute
@@ -3562,14 +3590,18 @@ final class BrightnessService: ObservableObject {
     }
 
     private func probeAudio(for id: CGDirectDisplayID, service: CFTypeRef, chip: UInt32, path: String,
-                            registryEntryID: UInt64? = nil)
-        -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, state: BrightnessDisplay.Audio)? {
+                            registryEntryID: UInt64? = nil, names: [(id: UInt32, name: String)]? = nil)
+        -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, blind: Bool,
+            state: BrightnessDisplay.Audio)? {
         let knownZeroUnmute = confirmsZeroUnmute(path: path, registryEntryID: registryEntryID, chip: chip)
         if !knownZeroUnmute { confirmedZeroUnmutes[path] = nil }
         guard wantsMonitorVolume, BrightnessSupport.shouldProbe(
-            pathKey: path, rememberedPaths: rememberedPaths(DefaultsKey.displayAudioSilentPaths)),
-              case let .replied(current, maximum) = ddcProbe(BrightnessSupport.audioVolumeCode,
-                                                             for: id, service: service, chip: chip) else { return nil }
+            pathKey: path, rememberedPaths: rememberedPaths(DefaultsKey.displayAudioSilentPaths)) else { return nil }
+        let volumeReading = ddcProbe(BrightnessSupport.audioVolumeCode, for: id, service: service, chip: chip)
+        if case .writeOnly = volumeReading {
+            return blindAudio(for: id, path: path, names: names ?? stateLock.withLock { audioDisplayNames })
+        }
+        guard case let .replied(current, maximum) = volumeReading else { return nil }
         guard let level = BrightnessSupport.SpeakerLevel((current, maximum)) else {
             if current == 0 && maximum == 0 {
                 rememberPath(path, key: DefaultsKey.displayAudioSilentPaths, remembered: true)
@@ -3608,8 +3640,45 @@ final class BrightnessService: ObservableObject {
         let target = BrightnessSupport.SpeakerTarget(displayID: id, path: path,
                                                      connectionGeneration: stateLock.withLock { audioLifetime })
         let canToggleMute = nativeMute != nil && Self.speakerEndpointIsConnected(registryEntryID)
-        return (nativeMute != nil, unmutesLeavingZero, muteVersion,
+        return (nativeMute != nil, unmutesLeavingZero, muteVersion, false,
                 BrightnessDisplay.Audio(target: target, volume: level.volume, muted: nativeMute, canToggleMute: canToggleMute))
+    }
+
+    /// A monitor that takes a read request and never answers it cannot say
+    /// whether it has speakers, or whether it applies volume writes, and
+    /// nothing short of a reading can. What does say that speakers are there
+    /// is the sound the Mac plays through it: the default output is this
+    /// monitor's own audio and macOS cannot set its volume, so the volume keys
+    /// have nothing else to drive. A monitor that answered earlier in this
+    /// session is only quiet for the moment, and is left to the retry that
+    /// follows a failed probe; one the Mac is not playing through is left alone.
+    private func blindAudio(for id: CGDirectDisplayID, path: String, names: [(id: UInt32, name: String)])
+        -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, blind: Bool,
+            state: BrightnessDisplay.Audio)? {
+        guard !ddcRepliedPaths.contains("audio:" + path),
+              let output = Self.defaultOutputDevice(), let name = output.monitorName,
+              BrightnessSupport.displayForAudioOutput(deviceName: name, candidates: names) == id,
+              wantsMonitorVolume else { return nil }
+        let level = rememberedBlindLevel(path) ?? BrightnessSupport.blindSpeakerStart
+        let target = BrightnessSupport.SpeakerTarget(displayID: id, path: path,
+                                                     connectionGeneration: stateLock.withLock { audioLifetime })
+        // No mute is offered: nothing could say whether it took, or give the old level back.
+        return (false, false, nil, true,
+                BrightnessDisplay.Audio(target: target, volume: Double(level) / Double(BrightnessSupport.blindSpeakerMaximum),
+                                        muted: nil, canToggleMute: false))
+    }
+
+    /// The level last written to a monitor that cannot be read, or nil before
+    /// anything was. It was never read back.
+    private func rememberedBlindLevel(_ path: String) -> UInt16? {
+        (UserDefaults.standard.dictionary(forKey: DefaultsKey.displayAudioBlindLevels)?[path] as? Int)
+            .map { min(UInt16(clamping: $0), BrightnessSupport.blindSpeakerMaximum) }
+    }
+
+    private func rememberBlindLevel(_ raw: UInt16, path: String) {
+        var stored = UserDefaults.standard.dictionary(forKey: DefaultsKey.displayAudioBlindLevels) ?? [:]
+        stored[path] = Int(raw)
+        UserDefaults.standard.set(stored, forKey: DefaultsKey.displayAudioBlindLevels)
     }
 
     // MARK: - Display identity
