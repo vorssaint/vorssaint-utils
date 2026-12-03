@@ -76,6 +76,7 @@ final class MenuPanelNavigation: ObservableObject {
 /// Content of the menu bar popover: keep-awake controls, the volume mixer and
 /// the system monitor.
 struct MenuPanelView: View {
+    @State private var mediaHost = MediaWorkspaceHost()
     var notchSize: CGSize? = nil
     @ObservedObject var navigation: MenuPanelNavigation
     @ObservedObject private var l10n = L10n.shared
@@ -357,7 +358,8 @@ struct MenuPanelView: View {
                 FanControlSection(collapsible: collapsible)
             }
         case .utilities:
-            UtilitiesSection(hostedUtility: $navigation.hostedUtility, collapsible: collapsible, startCleaning: startCleaning)
+            UtilitiesSection(mediaHost: mediaHost, hostedUtility: $navigation.hostedUtility, collapsible: collapsible,
+                             startCleaning: startCleaning)
         case .controls: QuickControlsSection(collapsible: collapsible)
         case .toggles: QuickTogglesSection(collapsible: collapsible)
         case .wallpaper: if showWallpaper { WallpaperSection(collapsible: collapsible) }
@@ -602,6 +604,7 @@ private enum UtilityPanelItem: String, PanelOrderItem, Identifiable {
 }
 
 struct UtilitiesSection: View {
+    let mediaHost: MediaWorkspaceHost
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var features = FeatureRuntime.shared
@@ -644,7 +647,7 @@ struct UtilitiesSection: View {
             case .cleaner: PanelCleanerView(onClose: closeHostedUtility)
             case .urlCleaner: PanelURLCleanerView(onClose: closeHostedUtility)
             case .homebrew: PanelHomebrewView(onClose: closeHostedUtility)
-            case .mediaTools: PanelMediaView(onClose: closeHostedUtility)
+            case .mediaTools: PanelMediaView(host: mediaHost, onClose: closeHostedUtility)
             case .clipboardHistory: PanelClipboardView(onClose: closeHostedUtility)
             case .screenshot, .screenRecorder: PanelRecentCapturesView(onClose: closeHostedUtility)
             case .windowLayout: PanelWindowLayoutView(onClose: closeHostedUtility)

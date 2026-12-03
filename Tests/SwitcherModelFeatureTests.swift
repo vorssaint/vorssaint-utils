@@ -1660,7 +1660,7 @@ enum SwitcherModelFeatureTests {
             fillsScreen: true,
             hasNormalWindowLevel: false,
             acceptsUndescribedSubroles: false),
-               "App Switcher accepts a screen-sized window with a nonstandard subrole")
+               "App Switcher accepts a screen-sized undocumented playback window")
         suite.expect(SwitcherSupport.isSwitchableNonstandardWindow(
             role: "AXWindow",
             subrole: "AXFloatingWindow",
@@ -1755,6 +1755,7 @@ enum SwitcherModelFeatureTests {
         suite.expect(placementCode.contains("let canMinimize = subrole == \"AXDialog\" && hasNormalWindowLevel")
                && placementCode.contains("canMinimize: canMinimize"),
                "window enumeration reads the minimize button only for a normal-level dialog and passes it on")
+
         suite.expect(SwitcherSupport.sessionSourceItem(frontmostPID: nil,
                                                  focusedWindowID: nil,
                                                  items: [embeddedWindow]) == nil,
