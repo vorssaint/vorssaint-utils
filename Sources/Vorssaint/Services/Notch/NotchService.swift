@@ -11,6 +11,7 @@ struct NotchNotice: Equatable {
     let title: String
     let detail: String
     let symbol: String
+    var accessibilityDetail: String? = nil
     var level: Double? = nil
     var notification: NotchNotificationContent? = nil
     var notificationID: UUID? = nil
@@ -89,7 +90,7 @@ struct NotchNotice: Equatable {
     var cameraGap: CGFloat { event == .battery ? 16 : readsFromEnds ? 6 : 0 }
 
     var accessibilityText: String {
-        notification?.accessibilityText ?? [title, detail].filter { !$0.isEmpty }.joined(separator: ", ")
+        notification?.accessibilityText ?? [title, accessibilityDetail ?? detail].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// Room a closed notice keeps inside its curved ends, which a side as
@@ -132,6 +133,7 @@ final class NotchService: ObservableObject {
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
     @Published private(set) var selectedMetric: MetricDetailKind?
+    private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
@@ -1444,7 +1446,8 @@ final class NotchService: ObservableObject {
     }
 
     func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool = true,
-              appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false) {
+              appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false,
+              menuBarReading: MenuBarMetric? = nil) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
         // an island opened now would wait behind them and open by itself once
@@ -1494,6 +1497,7 @@ final class NotchService: ObservableObject {
             if selected != destination { selected = destination }
             if pinned { self.pinned = true }
             selectedMetric = metric
+            self.menuBarReading = menuBarReading
             peeking = false
             openedByHover = !takeFocus
             expanded = true
@@ -1984,12 +1988,13 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func showMetric(_ metric: MetricDetailKind, toggle: Bool = false) {
+    func showMetric(_ metric: MetricDetailKind, fromMenuBar reading: MenuBarMetric? = nil) {
         guard metricIsAvailable(metric) else { return }
-        if toggle, expanded, selectedMetric == metric, !showingSections, !showingCommandBar { collapse(); return }
-        open(.system, metric: metric)
+        if let reading, expanded, selectedMetric == metric, menuBarReading == reading,
+           !showingSections, !showingCommandBar { collapse(); return }
+        open(.system, metric: metric, menuBarReading: reading)
         // A metric opened from its menu bar item closes on Escape, like the popover.
-        if toggle { detailHasPage = false }
+        if reading != nil { detailHasPage = false }
     }
 
     /// Fan Control is a single card, so its detail fits the card instead of
@@ -4381,9 +4386,10 @@ final class NotchService: ObservableObject {
             show(NotchNotice(event: .agents, title: "\(provider.displayName) · \(window(limit))",
                              detail: text.limitRenewed, symbol: "arrow.clockwise", agent: provider, mascot: .celebrate))
             reactMascot(.celebrate)
-        case .budgetReached(let spent, _):
-            show(NotchNotice(event: .agents, title: text.budgetTitle, detail: AgentFormat.cost(spent),
-                             symbol: "dollarsign.circle.fill"))
+        case .budgetReached(let spent, _, let partial):
+            let amount = AgentFormat.cost(spent, partial: partial)
+            show(NotchNotice(event: .agents, title: text.budgetTitle, detail: amount, symbol: "dollarsign.circle.fill",
+                             accessibilityDetail: text.costDescription(amount, partial: partial)))
         }
     }
 
@@ -4511,11 +4517,16 @@ final class NotchService: ObservableObject {
         if let output, output.isHeadphones {
             symbol = NotchAccessorySupport.symbol(for: .audio, name: output.name)
         } else {
-            symbol = value == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill"
+            let showsMute = muted == true || (!mixer.outputIsMonitorSpeakers && value == 0)
+            symbol = showsMute ? "speaker.slash.fill" : "speaker.wave.2.fill"
         }
-        return show(NotchNotice(event: .volume, title: FeatureStrings.notch(L10n.shared.language).volume,
-                                detail: "\(Int((value * 100).rounded()))%",
-                                symbol: symbol, level: value))
+        let language = L10n.shared.language
+        let percent = Int((value * 100).rounded())
+        return show(NotchNotice(event: .volume, title: FeatureStrings.notch(language).volume,
+                                detail: "\(percent)%", symbol: symbol,
+                                accessibilityDetail: muted == true
+                                    ? FeatureStrings.brightness(language).mutedVolumeDescription(percent: percent) : nil,
+                                level: value))
     }
 
     /// The Command Bar borrows a Latin layout while it is up and gives it

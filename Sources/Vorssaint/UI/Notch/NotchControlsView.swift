@@ -180,7 +180,7 @@ struct NotchAudioControls: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 6))
-        .disabled(mixer.systemOutputMuted == nil)
+        .disabled(!mixer.canToggleOutputMute)
         .accessibilityLabel(mixer.systemOutputMuted == true ? l10n.s.actionUnmute : l10n.s.actionMute)
     }
 
@@ -294,11 +294,11 @@ private struct NotchBrightnessControls: View {
             if let display, displays.count > 1 {
                 NotchLevelChooser(title: FeatureStrings.notch(l10n.language).brightness,
                                   items: displayItems(current: display))
-                    .accessibilityValue(display.name)
+                    .accessibilityValue(display.label)
             }
         }
         .frame(height: 28)
-        .help(display?.name ?? FeatureStrings.brightness(l10n.language).noDisplays)
+        .help(display?.label ?? FeatureStrings.brightness(l10n.language).noDisplays)
         .onAppear { service.refresh() }
     }
 
@@ -310,7 +310,7 @@ private struct NotchBrightnessControls: View {
 
     private func displayItems(current: BrightnessDisplay) -> [NotchMenuItem] {
         displays.map { item in
-            NotchMenuItem(title: item.name, checked: item.id == current.id) { service.focusedDisplayID = item.id }
+            NotchMenuItem(title: item.label, checked: item.id == current.id) { service.focusedDisplayID = item.id }
         }
     }
 
@@ -560,9 +560,10 @@ private struct NotchMicButton: View {
     @ObservedObject private var service = MicMuteService.shared
     @ObservedObject private var l10n = L10n.shared
     var body: some View {
-        NotchActionTile(symbol: service.isMuted ? "mic.slash.fill" : "mic.fill",
+        NotchActionTile(symbol: service.controlSymbol,
                         title: service.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName,
                         active: service.isMuted, accent: .alert, action: service.toggle)
+            .accessibilityValue(service.warning?.message ?? "")
     }
 }
 

@@ -121,7 +121,7 @@ struct BrightnessSection: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
-                Text(display.name)
+                Text(display.label)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -141,11 +141,11 @@ struct BrightnessSection: View {
                 Slider(value: brightnessBinding(display), in: 0...1)
                     .controlSize(.small)
                     .disabled(service.isDisplayPending(display.id))
-                    .accessibilityLabel(display.name)
+                    .accessibilityLabel(display.label)
             }
             SoftwareDimmingButton(display: display, compact: true)
             if display.isActive, let audio = display.audio {
-                MonitorSpeakerVolumeRow(displayName: display.name, audio: audio, strings: strings, compact: true)
+                MonitorSpeakerVolumeRow(displayName: display.label, audio: audio, strings: strings, compact: true)
             }
         }
     }
@@ -192,6 +192,7 @@ struct MonitorSpeakerVolumeRow: View {
     let audio: BrightnessDisplay.Audio
     let strings: BrightnessFeatureStrings
     let compact: Bool
+    @State private var feedback = SpeakerSliderFeedback { BrightnessService.shared.sliderFeedbackOutput }
 
     var body: some View {
         HStack(spacing: compact ? 6 : 12) {
@@ -205,6 +206,7 @@ struct MonitorSpeakerVolumeRow: View {
                         .frame(width: 16)
                 }
                 .buttonStyle(.plain)
+                .disabled(!audio.canToggleMute)
                 .help(muted ? strings.unmute : strings.mute)
                 .accessibilityLabel("\(displayName): \(muted ? strings.unmute : strings.mute)")
             } else {
@@ -213,11 +215,11 @@ struct MonitorSpeakerVolumeRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
             }
-            Slider(value: Binding(get: { audio.volume }, set: {
-                BrightnessService.shared.requestSpeakers(.set(volume: $0, muted: nil), target: audio.target)
-            }),
-                   in: 0...1,
-                   onEditingChanged: { if !$0 { PreciseVolumeRollerService.playVolumeFeedback() } })
+            Slider(value: Binding(get: { audio.volume }, set: { volume in
+                let request = feedback.request()
+                BrightnessService.shared.requestSpeakers(.set(volume: volume, muted: nil),
+                                                         target: audio.target, sliderFeedback: request)
+            }), in: 0...1, onEditingChanged: feedback.editingChanged)
                 .controlSize(compact ? .small : .regular)
                 .accessibilityLabel("\(displayName) \(strings.volumeLabel)")
             Text("\(Int((audio.volume * 100).rounded()))%")
@@ -226,6 +228,8 @@ struct MonitorSpeakerVolumeRow: View {
                 .fixedSize()
                 .frame(minWidth: compact ? 30 : 52, alignment: .trailing)
         }
+        .onChange(of: audio.target) { _, _ in feedback.cancel() }
+        .onDisappear { feedback.cancel() }
     }
 }
 
@@ -320,7 +324,7 @@ struct SoftwareDimmingButton: View {
         }
         .buttonStyle(.plain)
         .disabled(service.isDisplayPending(display.id))
-        .accessibilityLabel("\(display.name): \(title)")
+        .accessibilityLabel("\(display.label): \(title)")
     }
 }
 
