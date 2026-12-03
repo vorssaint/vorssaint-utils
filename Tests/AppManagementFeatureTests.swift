@@ -1045,6 +1045,22 @@ enum AppManagementFeatureTests {
         suite.expect(removalCheck.contains("[.leftovers, .loginItems, .caches, .logs].contains($0.category)")
                && removalCheck.contains("needsPluginIDs ? installedAudioPluginBundleIDs() : []"),
                "a clean refreshes plugin ownership for selections limited to login items, caches or logs")
+        // A row's size is what removing it is known to free, launch copies
+        // included, so the result adds those sizes and nothing else. Each
+        // term is read up to its line's end or first closing brace.
+        let cleanBody = sourceBody(of: junkCleanerSource, from: "func cleanSelected(",
+                                   to: "/// Exact match guard against ever removing a critical root")
+        func freedTerm(_ text: String) -> String {
+            let line: Substring = text.prefix { (character: Character) in character != "\n" && character != "}" }
+            return line.trimmingCharacters(in: .whitespaces)
+        }
+        let freedTerms: [String] = cleanBody.components(separatedBy: "freed += ").dropFirst().map(freedTerm)
+        suite.expect(freedTerms == ["item.size", "item.size", "removed.reduce(0) { $0 + $1.size"],
+               "a clean reports as freed exactly the sizes the rows showed: \(freedTerms)")
+        let estimates = ["var selectedSize: Int64 { items.filter(\\.include).reduce(0) { $0 + $1.size } }",
+                         "var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }"]
+        suite.expect(estimates.allSatisfy { junkCleanerSource.contains($0) },
+               "the selected and total sizes add the rows' sizes and nothing else")
         // The known-application roster opens every installed app, and only the
         // shared-data claims read it. AppUninstaller is not part of this test
         // binary either, so pin the gate that keeps a removal that cannot claim
@@ -1216,8 +1232,9 @@ enum AppManagementFeatureTests {
                "ordinary and downloadable sensitive caches remain available for review")
         suite.expect(CleanerSupport.Category.deviceBackups.rawValue == 6
                && CleanerSupport.Category.screenshots.rawValue == 7
-               && CleanerSupport.Category.allCases.count == 8,
-               "device backups and screenshots joined the cleaner with stable category ids")
+               && CleanerSupport.Category.launchCopies.rawValue == 8
+               && CleanerSupport.Category.allCases.count == 9,
+               "device backups, screenshots and launch copies joined the cleaner with stable category ids")
         suite.expect(!CleanerPolicy.precheckDeviceBackups,
                "device backups never start checked, they are the user's safety net")
         suite.expect(!CleanerPolicy.precheckScreenshots
