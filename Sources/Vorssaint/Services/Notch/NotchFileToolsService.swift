@@ -103,7 +103,7 @@ final class NotchFileToolsService: ObservableObject {
     func openMedia(_ tool: MediaTool, inputs: [URL]) -> Bool {
         guard NotchSupport.showsFiles(),
               AppFeature.mediaTools.isAvailable, AppFeature.shelf.isAvailable,
-              NotchFileToolsSupport.accepts(inputs, for: tool) else { return false }
+              tool.acceptsInputs(inputs) else { return false }
         closeMedia()
         mediaSession = NotchMediaSession(inputs: inputs, tool: tool)
         mediaPresented = true

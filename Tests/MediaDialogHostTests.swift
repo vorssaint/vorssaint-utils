@@ -6,9 +6,16 @@ import AppKit
 /// The dialog host is extracted from production. Panels, windows and the
 /// application are doubles: no dialog opens and nothing activates.
 enum MediaDialogHostContract {
+    enum AppFeature {
+        struct Feature { var isAvailable = true }
+        static var mediaTools = Feature()
+    }
     final class MediaWorkspaceSelection {
         var modalPanel: NSSavePanel?
         var pendingDrop: UUID?
+        var running = false
+        var tool = MediaTool.imageCompressor
+        var inputs: [URL] = []
     }
     class NSWindow {
         typealias Level = AppKit.NSWindow.Level
@@ -74,7 +81,10 @@ enum MediaDialogHostContract {
         var onPresent: (NSSavePanel) -> Void = { _ in }
 
         func defaultOutputURL(for inputs: [URL], tool: Tool) -> URL? { nil }
-        func presentFilePanel(_ panel: NSSavePanel, completion: (NSApplication.ModalResponse) -> Void) {
+        let workspace = MediaWorkspaceSelection()
+        static var panelModalActive: Bool { false }
+        func presentFilePanel(_ panel: NSSavePanel, request: UUID?, completion: (NSApplication.ModalResponse) -> Void) {
+            workspace.pendingDrop = request
             onPresent(panel)
             completion(.OK)
         }
@@ -102,6 +112,7 @@ enum MediaDialogHostContract {
     }
 
     static func reset() {
+        AppFeature.mediaTools.isAvailable = true
         NSApp = Application()
         DispatchQueue.main = DispatchQueue.Queue()
         NSSavePanel.current = nil
@@ -145,15 +156,49 @@ enum MediaDialogHostTests {
         let collapsing = Context.NotchService.shared.presentationWindow!
         Context.NotchService.shared.expanded = true
         let cancelled = Context.NSSavePanel()
-        var applied = false
-        Context.Dialogs.runPanelModal(cancelled, workspace: Context.MediaWorkspaceSelection(), fromIsland: true) { _ in applied = true }
+        var appliedAfterCollapse = false
+        Context.Dialogs.runPanelModal(cancelled, workspace: Context.MediaWorkspaceSelection(), fromIsland: true) { _ in appliedAfterCollapse = true }
         Context.NotchService.shared.expanded = false
         expect(cancelled.cancelRequests == 1 && !Context.Dialogs.panelModalActive,
                "collapsing the island immediately cancels its picker and releases the presentation guard")
         cancelled.finish(.OK)
         Context.DispatchQueue.main.drain()
-        expect(!applied && collapsing.keyRequests == 0 && !Context.Dialogs.panelModalActive,
+        expect(!appliedAfterCollapse && collapsing.keyRequests == 0 && !Context.Dialogs.panelModalActive,
                "an island that collapsed meanwhile is not made key again")
+
+        Context.reset()
+        let selection = Context.MediaWorkspaceSelection()
+        let picker = Context.Dialogs(workspace: selection)
+        var applied = 0
+        func startPicker() -> Context.NSSavePanel {
+            let panel = Context.NSSavePanel()
+            picker.pickFile(panel) { applied += 1 }
+            return panel
+        }
+        startPicker().finish(.OK)
+        expect(applied == 1 && selection.pendingDrop == nil, "a current modeless choice applies once")
+        let beforeJob = startPicker()
+        selection.running = true
+        beforeJob.finish(.OK)
+        expect(applied == 1, "a picker returning during a conversion leaves the selection alone")
+        selection.running = false
+        let beforeDisable = startPicker()
+        Context.AppFeature.mediaTools.isAvailable = false
+        beforeDisable.finish(.OK)
+        expect(applied == 1, "disabling Media revokes a pending picker")
+        Context.AppFeature.mediaTools.isAvailable = true
+        let beforeDrop = startPicker()
+        let newer = UUID()
+        selection.pendingDrop = newer
+        beforeDrop.finish(.OK)
+        expect(applied == 1 && selection.pendingDrop == newer,
+               "a stale panel neither replaces the selection nor invalidates a newer drop")
+        let beforeChange = startPicker()
+        selection.inputs = [URL(fileURLWithPath: "/changed.jpg")]
+        beforeChange.finish(.OK)
+        expect(applied == 1, "a changed selection rejects the old destination")
+        startPicker().finish(.cancel)
+        expect(applied == 1 && selection.pendingDrop == nil, "cancelling the current choice releases it")
 
         for hidden in [false, true] {
             Context.reset()
