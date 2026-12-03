@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import SwiftUI
 
@@ -316,6 +317,7 @@ enum RadialNowPlayingApplication {
                 configuration.promptsUserIfNeeded = false
                 NSWorkspace.shared.openApplication(at: url, configuration: configuration)
             }
+            NowPlayingTabFocus.select(trackTitle: snapshot.title, in: application)
             return
         }
         guard let identifier = snapshot.appBundleIdentifier,
@@ -331,6 +333,173 @@ enum RadialNowPlayingApplication {
         return windows.contains {
             ($0[kCGWindowOwnerPID as String] as? pid_t) == pid && ($0[kCGWindowLayer as String] as? Int) == 0
         }
+    }
+}
+
+/// Activation brings a browser's front window forward, which may show a
+/// different tab from the one playing. With Accessibility, this finds the tab
+/// whose title carries the track, selects it and raises its window. It tries
+/// three ways, cheapest first. A tab strip the browser exposes gets its tab
+/// pressed. A window whose title already shows the track only gets raised.
+/// A Firefox-family browser that hides its tabs, as Zen does in compact mode,
+/// gets Control-Page Down until its window title shows the track, cancelling
+/// immediately on user focus changes and rewinding on a miss. Without
+/// Accessibility or a match, the app stays as activation left it.
+private enum NowPlayingTabFocus {
+    private static let queue = DispatchQueue(label: "com.vorssaint.now-playing-tab", qos: .userInitiated)
+    private static let gate = RadialNowPlayingSupport.TabScanGate()
+    private static let maximumElements = 1_500
+
+    private struct WindowRef: Equatable {
+        let element: AXUIElement
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            CFEqual(lhs.element, rhs.element)
+        }
+    }
+
+    static func select(trackTitle: String?, in application: NSRunningApplication) {
+        let token = gate.begin()
+        guard let trackTitle, Permissions.shared.accessibility else { return }
+        queue.async {
+            let isCurrent = { gate.isCurrent(token) }
+            guard isCurrent() else { return }
+            let pid = application.processIdentifier
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.25)
+            let windows: [AXUIElement] = attribute(kAXWindowsAttribute, of: app) ?? []
+            var tabs: [(tab: AXUIElement, window: AXUIElement)] = []
+            for window in windows {
+                guard isCurrent() else { return }
+                tabs += tabButtons(in: window).map { ($0, window) }
+            }
+            let tabTitles = tabs.map { attribute(kAXTitleAttribute, of: $0.tab) ?? "" }
+            if let index = RadialNowPlayingSupport.playingTabIndex(tabTitles: tabTitles, trackTitle: trackTitle) {
+                guard isCurrent() else { return }
+                AXUIElementPerformAction(tabs[index].tab, kAXPressAction as CFString)
+                raise(tabs[index].window, in: app)
+                return
+            }
+            let windowTitles = windows.map { attribute(kAXTitleAttribute, of: $0) ?? "" }
+            if let index = RadialNowPlayingSupport.playingTabIndex(tabTitles: windowTitles, trackTitle: trackTitle) {
+                guard isCurrent() else { return }
+                raise(windows[index], in: app)
+                return
+            }
+            guard tabs.isEmpty,
+                  RadialNowPlayingSupport.keyboardTabCyclingBrowsers.contains(application.bundleIdentifier ?? ""),
+                  waitUntilActive(application, isCurrent: isCurrent) else { return }
+            let currentWindows: [AXUIElement] = attribute(kAXWindowsAttribute, of: app) ?? windows
+            let unminimized = currentWindows
+                .filter { attribute(kAXMinimizedAttribute, of: $0) != true }
+                .map(WindowRef.init)
+            guard !unminimized.isEmpty else { return }
+            let startingWindow = focusedWindow(of: app).map(WindowRef.init)
+            RadialNowPlayingSupport.scanWindowsByKeyboard(
+                windows: unminimized,
+                startingWindow: startingWindow,
+                trackTitle: trackTitle,
+                isCurrent: isCurrent,
+                isAppActive: { application.isActive },
+                focusedWindow: { focusedWindow(of: app).map(WindowRef.init) },
+                windowTitle: { attribute(kAXTitleAttribute, of: $0.element) },
+                raiseWindow: {
+                    raiseAndConfirmFocus($0.element, in: app, application: application, isCurrent: isCurrent)
+                },
+                pressTab: { pressTab($0, pid: pid) },
+                sleepBetweenPolls: { Thread.sleep(forTimeInterval: 0.02) }
+            )
+        }
+    }
+
+    private static func focusedWindow(of app: AXUIElement) -> AXUIElement? {
+        attribute(kAXFocusedWindowAttribute, of: app) ?? attribute(kAXMainWindowAttribute, of: app)
+    }
+
+    private static func raise(_ window: AXUIElement, in app: AXUIElement) {
+        if attribute(kAXMinimizedAttribute, of: window) == true {
+            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+        AXUIElementSetAttributeValue(app, kAXMainWindowAttribute as CFString, window)
+        AXUIElementSetAttributeValue(app, kAXFocusedWindowAttribute as CFString, window)
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+
+    /// Confirms the raised window actually holds focus before any keystrokes
+    /// are posted to it, and cancels if the user switches away mid-raise.
+    private static func raiseAndConfirmFocus(
+        _ window: AXUIElement,
+        in app: AXUIElement,
+        application: NSRunningApplication,
+        isCurrent: () -> Bool
+    ) -> Bool {
+        guard isCurrent(), application.isActive else { return false }
+        let previous = focusedWindow(of: app)
+        if let previous, CFEqual(previous, window) { return true }
+        raise(window, in: app)
+        for _ in 0..<10 {
+            guard isCurrent(), application.isActive else { return false }
+            if let focused = focusedWindow(of: app) {
+                if CFEqual(focused, window) { return true }
+                if let previous, !CFEqual(focused, previous) { return false }
+            }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        guard isCurrent(), application.isActive else { return false }
+        return focusedWindow(of: app).map { CFEqual($0, window) } ?? false
+    }
+
+    /// Keystrokes land in the browser's key window, so they wait until the
+    /// activation that `open` asked for has taken effect.
+    private static func waitUntilActive(_ application: NSRunningApplication, isCurrent: () -> Bool) -> Bool {
+        for _ in 0..<25 {
+            guard isCurrent() else { return false }
+            if application.isActive { return true }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        return isCurrent() && application.isActive
+    }
+
+    private static func pressTab(_ direction: RadialNowPlayingSupport.TabCycleDirection, pid: pid_t) {
+        let keyCode = direction == .next ? kVK_PageDown : kVK_PageUp
+        let source = CGEventSource(stateID: .privateState)
+        for keyDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(keyCode),
+                                      keyDown: keyDown) else { return }
+            event.flags = .maskControl
+            event.postToPid(pid)
+        }
+    }
+
+    /// Chrome, Safari and Firefox all expose a tab as a radio button inside a
+    /// tab group, sometimes a level or two further down. The walk reads breadth
+    /// first and never enters a web page.
+    private static func tabButtons(in window: AXUIElement) -> [AXUIElement] {
+        var pending: [(element: AXUIElement, inTabGroup: Bool)] = [(window, false)]
+        var tabs: [AXUIElement] = []
+        var visited = 0
+        while !pending.isEmpty, visited < maximumElements {
+            let (element, inTabGroup) = pending.removeFirst()
+            visited += 1
+            let role: String? = attribute(kAXRoleAttribute, of: element)
+            if role == "AXWebArea" { continue }
+            if inTabGroup, role == kAXRadioButtonRole {
+                tabs.append(element)
+                continue
+            }
+            let children: [AXUIElement] = attribute(kAXChildrenAttribute, of: element) ?? []
+            pending += children.map { ($0, inTabGroup || role == kAXTabGroupRole) }
+        }
+        return tabs
+    }
+
+    private static func attribute<T>(_ name: String, of element: AXUIElement) -> T? {
+        AXUIElementSetMessagingTimeout(element, 0.1)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value as? T
     }
 }
 
