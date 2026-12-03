@@ -151,13 +151,17 @@ def main():
                                    "    static func prepareForRequest("])
           + "}\n")
     recorder = "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift"
-    write("RecorderPreparation.swift", "import Foundation\nextension RecorderPreparationTests {\n"
+    write("RecorderPreparation.swift", "import AppKit\nimport CoreFoundation\nextension RecorderPreparationTests {\n"
           + "final class Service: Fixture {\n"
           + "".join(declaration(recorder, prefix).replace("private func", "func", 1)
-                    for prefix in ["    private func beginRecording(", "    private func pendingStartIsAuthorized(",
+                    for prefix in ["    func recordAudio(", "    private func beginRecording(", "    private func pendingStartIsAuthorized(",
                                    "    private func invalidatePendingStart()", "    var hasActiveCapture:",
-                                   "    func stopOrCancelActiveCapture()", "    func prepareForSelection()"])
-          + "}\n}\n")
+                                   "    func stopOrCancelActiveCapture()", "    func prepareForSelection()",
+                                   "    func beginTermination()", "    func finishAudioBeforeTermination(",
+                                   "    func cancelTermination()", "    private func updateAudioFile("])
+          + "}\n}\nextension RecorderPreparationTests.RecorderWriter {\n"
+          + declaration("Sources/Vorssaint/Services/Recorder/RecorderWriter.swift", "    static func onMainRunLoop(")
+          + "}\n")
     write("SwitcherFullscreenScope.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\n"
           + "extension SwitcherFullscreenScopeTests.Enumerator {\n"
           + "".join(declaration("Sources/Vorssaint/Services/Switcher/WindowEnumerator.swift", prefix)
@@ -251,8 +255,15 @@ def main():
               .replace("NotificationCenter.default.removeObserver", "desktop.notificationCenter.removeObserver")
           + "}\n")
     write("RecorderSystemAudioTapLifecycle.swift", "import CoreAudio\nimport Foundation\n"
-          + "extension RecorderSystemAudioTapLifecycleTests {\nfinal class Tap: Fixture, @unchecked Sendable {\n"
+          + "extension RecorderSystemAudioTapLifecycleTests {\n"
+          + declaration("Sources/Vorssaint/Services/Recorder/RecorderCaptureEngine.swift",
+                        "final class RecorderAudioDeviceWatch:")
+              .replace("AudioObjectGetPropertyData(", "RouteHAL.read(")
+              .replace("AudioObjectAddPropertyListenerBlock(", "RouteHAL.add(")
+              .replace("AudioObjectRemovePropertyListenerBlock(", "RouteHAL.remove(")
+          + "final class Tap: Fixture, @unchecked Sendable {\n"
           + declaration("Sources/Vorssaint/Services/Recorder/RecorderSystemAudioTap.swift", "    func stop() async")
+          + declaration("Sources/Vorssaint/Services/Recorder/RecorderSystemAudioTap.swift", "    private func rebuildPipelineIfChanged()").replace("private func", "func", 1)
           + "}\n}\n")
     tap = "Sources/Vorssaint/Services/Recorder/RecorderSystemAudioTap.swift"
     write("RecorderSystemAudioTrust.swift", "import Accelerate\nimport AVFoundation\nimport Darwin\n"
