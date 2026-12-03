@@ -272,6 +272,12 @@ final class NotchService: ObservableObject {
                                             userInfo: ["hidden": hiddenInFullscreen])
         }
     }
+    /// A listed app in front keeps the island away entirely, with no cutout
+    /// or hover target. It is a kind of full-screen hiding, so
+    /// `hiddenInFullscreen` is set along with it.
+    @Published private(set) var hiddenForApp = false
+    /// The listed apps as the island last synced its preferences.
+    private var hiddenAppRules: [String: NotchHiddenAppRule] = [:]
     private var settingsSignature = ""
     private var gesture = NotchGestureSupport()
     private var sectionScroll = NotchSectionScroll()
@@ -311,7 +317,7 @@ final class NotchService: ObservableObject {
     private var cgStatusItemOverlap = false
     private var checkedStatusItemFrame: CGRect?
     private var appFullscreenTimer: Timer?
-    private var appFullscreenDisplays: Set<CGDirectDisplayID> = []
+    private var appFullscreenReading = NotchAppFullscreen.Reading()
     /// Whether a full-screen Space, not an app's own full screen, hides the island.
     private var hiddenByFullscreenSpace = false
     /// Set while an app's own full screen ends, so the hidden island returns with motion.
@@ -500,14 +506,17 @@ final class NotchService: ObservableObject {
 
     /// A simulated cutout covers no camera, so in full screen it stays out
     /// of the picture until the configured hover or a shortcut opens it.
+    /// A listed app gets the camera's place too: no cutout takes its clicks.
     private var hiddenAtRestInFullscreen: Bool {
-        fullscreenCompact && !geometry.isNotched
+        fullscreenCompact && (!geometry.isNotched || hiddenForApp)
     }
 
     /// Full-screen hover is opt-in independently of the opening mode used
-    /// on the desktop. Hiding full-screen content alone never enables it.
+    /// on the desktop. Hiding full-screen content alone never enables it,
+    /// and a listed app leaves no hover target at all.
     private var hoverOpeningEnabled: Bool {
-        hiddenInFullscreen ? UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverInFullscreen)
+        if hiddenForApp { return false }
+        return hiddenInFullscreen ? UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverInFullscreen)
             : UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
     }
 
@@ -1225,6 +1234,7 @@ final class NotchService: ObservableObject {
         AgentUsageService.shared.syncWithPreferences()
         followsPointer = displayPreference == .pointer || displayPreference == .all
         showsOnAllDisplays = displayPreference == .all
+        hiddenAppRules = NotchHiddenApps.saved()
         updateFullscreenDisplays()
         updateScreen()
         syncAppFullscreenMonitoring()
@@ -1421,6 +1431,7 @@ final class NotchService: ObservableObject {
         displayID = nil
         syncPanelKey()
         hiddenInFullscreen = false
+        hiddenForApp = false
         hiddenByFullscreenSpace = false
     }
 
@@ -3404,18 +3415,22 @@ final class NotchService: ObservableObject {
     /// Only the copies ask which displays are in full screen, and only when
     /// the island hides there; the island asks for its own display.
     private func updateFullscreenDisplays() {
-        guard showsOnAllDisplays, UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
+        guard showsOnAllDisplays, watchesFullscreen
         else { fullscreenDisplays = []; fullscreenSpaceDisplays = []; return }
-        let covered = NotchAppFullscreen.coveredDisplays()
-        guard let topology = SpaceWindowBridge.topology() else {
-            fullscreenDisplays = covered
-            fullscreenSpaceDisplays = []
-            return
-        }
+        let reading = NotchAppFullscreen.read()
+        let topology = SpaceWindowBridge.topology()
         let separate = NSScreen.screensHaveSeparateSpaces
         let displays = NSScreen.screens.map(\.notchDisplayID)
-        fullscreenSpaceDisplays = Set(displays.filter { topology.isFullscreen(on: $0, separateSpaces: separate) })
-        fullscreenDisplays = Set(displays.filter { fullscreenSpaceDisplays.contains($0) || covered.contains($0) })
+        let spaces = Set(displays.filter { topology?.isFullscreen(on: $0, separateSpaces: separate) == true })
+        let full = spaces.union(displays.filter { reading.displays.contains($0) })
+        // A listed app keeps the copy on its display away, as it does the island.
+        let byApp = hiddenAppRules.isEmpty ? [] : Set(displays.filter {
+            hidesForApp(owner: reading.owners[$0], frontmostPID: reading.frontmostPID,
+                        displayFullscreen: full.contains($0))
+        })
+        fullscreenDisplays = (UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen) ? full : [])
+            .union(byApp)
+        fullscreenSpaceDisplays = spaces.intersection(fullscreenDisplays)
     }
 
     /// A click on a copy brings the island to its display, open, closing it
@@ -4022,10 +4037,19 @@ final class NotchService: ObservableObject {
         // A game's own full screen leaves the desktop Space in place, so the
         // frontmost app's windows are read when the Space is not full screen.
         let enabled = UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
-        let bySpace = enabled
+        let watchesApps = !hiddenAppRules.isEmpty
+        let spaceFullscreen = (enabled || watchesApps)
             && SpaceWindowBridge.topology()?.isFullscreen(on: displayID, separateSpaces: NSScreen.screensHaveSeparateSpaces) == true
-        let hidden = bySpace || (enabled && NotchAppFullscreen.coveredDisplays().contains(displayID))
-        hiddenByFullscreenSpace = bySpace
+        // A Space in full screen already hides the island for the option,
+        // so only a listed app still needs the windows then.
+        let reading = !watchesApps && (!enabled || spaceFullscreen)
+            ? NotchAppFullscreen.Reading() : NotchAppFullscreen.read()
+        let displayFullscreen = spaceFullscreen || reading.displays.contains(displayID)
+        let byApp = watchesApps && hidesForApp(owner: reading.owners[displayID], frontmostPID: reading.frontmostPID,
+                                               displayFullscreen: displayFullscreen)
+        let hidden = byApp || (enabled && displayFullscreen)
+        hiddenByFullscreenSpace = spaceFullscreen && hidden
+        if hiddenForApp != byApp { hiddenForApp = byApp }
         guard hidden != hiddenInFullscreen else { return }
         hiddenInFullscreen = hidden
         if hidden {
@@ -4047,20 +4071,35 @@ final class NotchService: ObservableObject {
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
     }
 
+    /// A listed app reads Spaces and windows as the opt-in option does.
+    private var watchesFullscreen: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen) || !hiddenAppRules.isEmpty
+    }
+
+    /// The listed app owning a display keeps the island away there, by the
+    /// rule it was listed with.
+    private func hidesForApp(owner: pid_t?, frontmostPID: pid_t?, displayFullscreen: Bool) -> Bool {
+        guard let owner, let app = NSRunningApplication(processIdentifier: owner) else { return false }
+        let rule = NotchHiddenApps.rule(bundleID: app.bundleIdentifier, executablePath: app.executableURL?.path,
+                                        rules: hiddenAppRules)
+        return NotchHiddenApps.hides(rule: rule, displayFullscreen: displayFullscreen,
+                                     ownerIsFrontmost: owner == frontmostPID)
+    }
+
     private func fullscreenEnvironmentDidChange() {
-        // Only the opt-in option depends on Spaces and the active app.
-        guard running, !suspended,
-              hiddenInFullscreen || UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen)
-        else { return }
+        // Only the opt-in option and listed apps depend on Spaces and the active app.
+        guard running, !suspended, hiddenInFullscreen || watchesFullscreen else { return }
         let wasHidden = hiddenInFullscreen
+        let wasForApp = hiddenForApp
         let wasBySpace = hiddenByFullscreenSpace
         updateScreen()
         // Each copy follows full screen on its own display.
         updateFullscreenDisplays()
         syncMirrors()
         // An unchanged state must not cut short a transition on screen, such
-        // as the island closing after a click in another app.
-        guard hiddenInFullscreen != wasHidden else { return }
+        // as the island closing after a click in another app. Passing from
+        // the option to a listed app, or back, takes the cutout away or returns it.
+        guard hiddenInFullscreen != wasHidden || hiddenForApp != wasForApp else { return }
         syncVisibleConsumers()
         // A full-screen Space already slides the screen, so the island hides and
         // returns at once there. An app's own full screen changes nothing else
@@ -4073,13 +4112,13 @@ final class NotchService: ObservableObject {
 
     /// A game can enter or leave its own full screen while it stays
     /// frontmost, with no Space or app change to announce it. A light poll
-    /// follows that only while the island hides in full screen.
+    /// follows that only while the island hides in full screen or for listed apps.
     private func syncAppFullscreenMonitoring() {
-        guard running, !suspended, UserDefaults.standard.bool(forKey: DefaultsKey.notchHideInFullscreen) else {
+        guard running, !suspended, watchesFullscreen else {
             stopAppFullscreenMonitoring()
             return
         }
-        appFullscreenDisplays = NotchAppFullscreen.coveredDisplays()
+        appFullscreenReading = NotchAppFullscreen.read()
         guard appFullscreenTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readAppFullscreen() }
         timer.tolerance = 0.3
@@ -4090,15 +4129,18 @@ final class NotchService: ObservableObject {
     private func stopAppFullscreenMonitoring() {
         appFullscreenTimer?.invalidate()
         appFullscreenTimer = nil
-        appFullscreenDisplays = []
+        appFullscreenReading = NotchAppFullscreen.Reading()
     }
 
     /// Only a change reevaluates the island, so a steady game costs one
-    /// window list read per second.
+    /// window list read per second. Which app owns each display matters
+    /// only to listed apps, as a window moved to another display.
     private func readAppFullscreen() {
-        let covered = NotchAppFullscreen.coveredDisplays()
-        guard covered != appFullscreenDisplays else { return }
-        appFullscreenDisplays = covered
+        let reading = NotchAppFullscreen.read()
+        let changed = reading.displays != appFullscreenReading.displays
+            || !hiddenAppRules.isEmpty && reading != appFullscreenReading
+        appFullscreenReading = reading
+        guard changed else { return }
         fullscreenEnvironmentDidChange()
     }
 

@@ -30,12 +30,14 @@ enum NotchAppFullscreen {
     /// the display, even behind another window. The frontmost app's leading
     /// normal window rechecks the menu bar; its other windows keep their
     /// confirmation when focus moves to another display. Returns the covered
-    /// displays and confirmed set.
+    /// displays and confirmed set, and each display's owner: the app whose
+    /// window covers it, or else the app in front there.
     static func coveredDisplays(windows: [WindowInfo], frontmostPID: pid_t?, ownPID: pid_t,
                                 displays: [CGDirectDisplayID: CGRect], menuBarHidden: Bool,
                                 confirmed: Set<CGWindowID>)
-        -> (displays: Set<CGDirectDisplayID>, confirmed: Set<CGWindowID>) {
+        -> (displays: Set<CGDirectDisplayID>, confirmed: Set<CGWindowID>, owners: [CGDirectDisplayID: pid_t]) {
         var covered = Set<CGDirectDisplayID>(), kept = Set<CGWindowID>()
+        var owners: [CGDirectDisplayID: pid_t] = [:]
         let frontmostWindow = windows.first(where: {
             $0.layer == 0 && $0.alpha > 0 && $0.ownerPID == frontmostPID
         })?.number
@@ -43,19 +45,34 @@ enum NotchAppFullscreen {
             let front = windows.first(where: {
                 $0.layer == 0 && $0.alpha > 0 && $0.ownerPID != ownPID && !$0.bounds.intersection(frame).isEmpty
             })?.ownerPID
+            var coveringOwner: pid_t?
             for window in windows where window.alpha > 0 && window.ownerPID != ownPID
                 && covers(window.bounds, frame) {
                 if window.layer > 0 {
-                    if window.ownerPID == front || window.ownerPID == frontmostPID { covered.insert(id) }
+                    if window.ownerPID == front || window.ownerPID == frontmostPID {
+                        covered.insert(id)
+                        coveringOwner = coveringOwner ?? window.ownerPID
+                    }
                 } else if window.layer == 0,
                           (window.ownerPID == frontmostPID && menuBarHidden)
                             || (confirmed.contains(window.number) && window.number != frontmostWindow) {
                     kept.insert(window.number)
-                    if window.ownerPID == front { covered.insert(id) }
+                    if window.ownerPID == front {
+                        covered.insert(id)
+                        coveringOwner = coveringOwner ?? window.ownerPID
+                    }
                 }
             }
+            if let owner = coveringOwner ?? front { owners[id] = owner }
         }
-        return (covered, kept)
+        return (covered, kept, owners)
+    }
+
+    /// What one window list read says about every display.
+    struct Reading: Equatable {
+        var displays: Set<CGDirectDisplayID> = []
+        var owners: [CGDirectDisplayID: pid_t] = [:]
+        var frontmostPID: pid_t?
     }
 
     /// Allows a point of rounding on each edge.
@@ -71,16 +88,20 @@ enum NotchAppFullscreen {
     /// Reads the windows on screen, front to back. The presentation options
     /// are the frontmost app's, as it sets them itself.
     static func coveredDisplays() -> Set<CGDirectDisplayID> {
+        read().displays
+    }
+
+    static func read() -> Reading {
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        guard let windows = onScreenWindows() else { return [] }
+        let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard let windows = onScreenWindows() else { return Reading(frontmostPID: frontmostPID) }
         let menuBarHidden = !NSApp.currentSystemPresentationOptions
             .intersection([.autoHideMenuBar, .hideMenuBar]).isEmpty
-        let result = coveredDisplays(windows: windows,
-                                     frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+        let result = coveredDisplays(windows: windows, frontmostPID: frontmostPID,
                                      ownPID: ownPID, displays: activeDisplays(), menuBarHidden: menuBarHidden,
                                      confirmed: confirmed)
         confirmed = result.confirmed
-        return result.displays
+        return Reading(displays: result.displays, owners: result.owners, frontmostPID: frontmostPID)
     }
 
     /// The windows on screen, front to back, or nil when the window server

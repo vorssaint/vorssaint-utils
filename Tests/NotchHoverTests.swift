@@ -91,6 +91,7 @@ enum NotchHoverTests {
         var noticeFitsInPlace = false
         func schedulePointerFollow() {}
         var hiddenInFullscreen = false
+        var hiddenForApp = false
         var fullscreenCompact: Bool { hiddenInFullscreen && !expanded && !peeking }
         var showsSystemFeedback = true, routesNotices = true
         /// Hidden until hover and set to show activity, as Settings has it.
@@ -327,6 +328,19 @@ enum NotchHoverTests {
             suite.expect(cancelledFullscreen.openings == 0 && !cancelledFullscreen.peeking
                          && NSEvent.global.isEmpty && NSEvent.local.isEmpty,
                          "turning off fullscreen hover stops observers and prevents a pending reveal")
+
+            let listedApp = fixture(physical: physical)
+            UserDefaults.standard.fullscreenHover = true
+            listedApp.hiddenInFullscreen = true
+            listedApp.hiddenForApp = true
+            listedApp.windowHost?.visible = false
+            listedApp.syncHiddenHoverMonitoring()
+            listedApp.hover(true)
+            DispatchQueue.main.advance(0.26)
+            suite.expect(NSEvent.global.isEmpty && NSEvent.local.isEmpty && listedApp.hoverWork == nil
+                         && listedApp.openings == 0 && !listedApp.peeking,
+                         "a listed app leaves no hover target even with full-screen hover on, on every display")
+            UserDefaults.standard.fullscreenHover = false
 
             let fullscreenOnly = fixture(physical: physical)
             UserDefaults.standard.enabled = false
