@@ -634,7 +634,7 @@ private struct QuickEntryView: View, Equatable {
                     .help(app.name)
                     .accessibilityLabel(app.name)
             }
-            entryContent(entry)
+            contentWithNote { entryBody(entry) }
             Spacer(minLength: 8)
             entryTrailing(entry, isHovered: isHovered)
         }
@@ -664,7 +664,7 @@ private struct QuickEntryView: View, Equatable {
             cardHeader
             // A fixed box: however much the content asks for, the header and
             // the footer keep their places.
-            cardBody
+            contentWithNote { cardBody }
                 .frame(width: Self.cardSize.width, height: bodyHeight, alignment: .topLeading)
                 .clipped()
             cardFooter
@@ -835,7 +835,7 @@ private struct QuickEntryView: View, Equatable {
                         .padding(10)
                         .help(path)
                 } else {
-                    entryContent(entry)
+                    entryBody(entry)
                         .padding(11)
                 }
             }
@@ -948,7 +948,7 @@ private struct QuickEntryView: View, Equatable {
     }
 
     @ViewBuilder
-    private func entryContent(_ entry: ClipboardHistoryEntry) -> some View {
+    private func contentWithNote<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if let note = entry.note {
             VStack(alignment: .leading, spacing: 3) {
                 SearchHighlightText.text(note, tokens: tokens, fontSize: 11.5)
@@ -956,11 +956,14 @@ private struct QuickEntryView: View, Equatable {
                     .fontWeight(.semibold)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                entryBody(entry)
+                    .padding(.horizontal, isRow ? 0 : 11)
+                    .padding(.top, isRow ? 0 : 8)
+                    .layoutPriority(1)
+                content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            entryBody(entry)
+            content()
         }
     }
 

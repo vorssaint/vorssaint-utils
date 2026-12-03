@@ -2392,6 +2392,16 @@ enum ClipboardPreviewContract {
         suite.expect(service.entries.first { $0.id == heavy[0].id }?.isPinned == false,
                      "unpinning is never refused by the size of the saved file")
 
+        let skipped = ClipboardHistoryEntry(text: String(repeating: "x", count: 4_000))
+        let small = ClipboardHistoryEntry(text: "identifier")
+        service.encodedHistoryByteLimit = 1_200
+        service.setEntries([skipped, small])
+        suite.expect(service.setNote(small, to: "staging"),
+                     "a description can still fit after a larger recent entry is skipped")
+        let saved = ClipboardHistoryEditing.encodedHistory(service.entries, byteLimit: 1_200)
+        suite.expect(saved?.entries.map(\.id) == [small.id] && saved?.entries.first?.note == "staging",
+                     "the saved entry and its description match the edit accepted by the history")
+
         let noted = ClipboardHistoryEntry(text: "Connection string")
         var notedPin = ClipboardHistoryEntry(text: "Pinned key")
         notedPin.pinnedAt = Date()

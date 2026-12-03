@@ -505,34 +505,48 @@ enum ClipboardHistoryEditing {
     /// a pin or an edit that fails this check would lose a pinned entry.
     static func pinnedEntriesFit(_ entries: [ClipboardHistoryEntry],
                                  byteLimit: Int = maxEncodedHistoryBytes) -> Bool {
-        allFit(entries.filter(\.isPinned), byteLimit: byteLimit)
+        entriesFit(entries.filter(\.isPinned), byteLimit: byteLimit)
     }
 
-    /// Whether an unpinned entry survives the encoder below: it and everything
-    /// written ahead of it, pins first, must fit.
+    /// Earlier oversized entries are skipped, just as they are when saving.
     static func recentEntryFits(_ id: UUID, in entries: [ClipboardHistoryEntry],
                                 byteLimit: Int = maxEncodedHistoryBytes) -> Bool {
         let ordered = entries.filter(\.isPinned) + entries.filter { !$0.isPinned }
         guard let index = ordered.firstIndex(where: { $0.id == id }) else { return false }
-        return allFit(Array(ordered[...index]), byteLimit: byteLimit)
+        return entriesFit(Array(ordered[...index]), byteLimit: byteLimit, requiringOnly: id)
     }
 
-    private static func allFit(_ entries: [ClipboardHistoryEntry], byteLimit: Int) -> Bool {
+    private struct EncodingBudget {
+        let limit: Int
+        private(set) var size = 2 // Opening and closing brackets.
+
+        mutating func reserve(_ bytes: Int) -> Bool {
+            let additional = bytes + (size == 2 ? 0 : 1)
+            guard additional <= limit - size else { return false }
+            size += additional
+            return true
+        }
+    }
+
+    private static func entriesFit(_ entries: [ClipboardHistoryEntry], byteLimit: Int,
+                                   requiringOnly id: UUID? = nil) -> Bool {
+        guard byteLimit >= 2 else { return false }
         // JSON escaping turns one UTF-8 byte into at most six, and an entry's
         // other fields stay well under 512 bytes, so a small set is
         // never encoded on the main thread just to be measured.
         let rawBound = entries.reduce(0) { (total: Int, entry: ClipboardHistoryEntry) -> Int in
             let paths = entry.filePaths.reduce(0) { $0 + $1.utf8.count + 3 }
             let optional = (entry.imageFile?.utf8.count ?? 0) + (entry.note?.utf8.count ?? 0)
-            return total + 512 + entry.text.utf8.count + optional + paths
+            let source = entry.sourceBundleID?.utf8.count ?? 0
+            let hash = entry.imageHash?.utf8.count ?? 0
+            return total + 512 + entry.text.utf8.count + optional + paths + source + hash
         }
         guard rawBound > (byteLimit - 2) / 6 else { return true }
         let encoder = JSONEncoder()
-        var encodedSize = 2 // Opening and closing brackets.
-        for (offset, entry) in entries.enumerated() {
+        var budget = EncodingBudget(limit: byteLimit)
+        for entry in entries {
             guard let encoded = try? encoder.encode(entry) else { return false }
-            encodedSize += encoded.count + (offset == 0 ? 0 : 1)
-            if encodedSize > byteLimit { return false }
+            if !budget.reserve(encoded.count), id == nil || entry.id == id { return false }
         }
         return true
     }
@@ -548,18 +562,16 @@ enum ClipboardHistoryEditing {
         let ordered = entries.filter(\.isPinned) + entries.filter { !$0.isPinned }
         var retained: [ClipboardHistoryEntry] = []
         var encodedEntries: [Data] = []
-        var encodedSize = 2 // Opening and closing brackets.
+        var budget = EncodingBudget(limit: byteLimit)
 
         for entry in ordered {
             guard let encoded = try? encoder.encode(entry) else { return nil }
-            let addedSize = encoded.count + (encodedEntries.isEmpty ? 0 : 1)
-            guard encodedSize + addedSize <= byteLimit else { continue }
+            guard budget.reserve(encoded.count) else { continue }
             retained.append(entry)
             encodedEntries.append(encoded)
-            encodedSize += addedSize
         }
 
-        var data = Data(capacity: encodedSize)
+        var data = Data(capacity: budget.size)
         data.append(0x5B)
         for (index, encoded) in encodedEntries.enumerated() {
             if index > 0 { data.append(0x2C) }
