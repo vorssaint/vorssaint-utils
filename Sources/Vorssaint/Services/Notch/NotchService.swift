@@ -957,6 +957,16 @@ final class NotchService: ObservableObject {
         return metric == .fan ? FeatureStrings.fanControl(language).title : metric.title(L10n.shared.s)
     }
     var contentSize: CGSize { expandedGeometry.contentSize(for: expandedSize) }
+    /// The open island's window holds its widest page, the chosen width that
+    /// a page reading best narrower gives up, and that page's swing past it
+    /// from the closed island, so moving between pages never widens it.
+    private var expandedReservedWidth: CGFloat {
+        var widest = expandedGeometry
+        widest.pageContentWidth = nil
+        let width = max(widest.expandedWidth, surfaceSize.width)
+        return NotchMotion.envelope(from: CGSize(width: geometry.collapsed.width, height: 0),
+                                    to: CGSize(width: width, height: 0)).width
+    }
     var usesGlassSurface: Bool {
         // The Command Bar keeps the island black, as its drop is: it changes
         // height with every keystroke, and the glass is drawn a frame behind
@@ -2764,7 +2774,8 @@ final class NotchService: ObservableObject {
                                     || UserDefaults.standard.bool(forKey: DefaultsKey.notchHideUntilHover)
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
-                            steady: fitsInPlace)
+                            steady: fitsInPlace,
+                            reservedWidth: expanded && captureControls == nil ? expandedReservedWidth : nil)
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
         // actual bottom inset as the controls collapse or reopen.
