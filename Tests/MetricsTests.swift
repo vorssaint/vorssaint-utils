@@ -69,6 +69,7 @@ struct MetricsTests {
                 MixerTapConfigurationTests.run(suite)
                 MixerGainRampContract.run(suite)
                 SoundOutputSwitchContract.run(suite)
+                SharedHeadphonesTests.run(suite)
                 MixerUniversalRoutingContract.run(suite)
                 AirPlayRingBufferContract.run(suite)
                 AirPlayRouteContract.run(suite)
