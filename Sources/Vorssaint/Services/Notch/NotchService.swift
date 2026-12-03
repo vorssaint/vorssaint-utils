@@ -133,6 +133,7 @@ final class NotchService: ObservableObject {
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
     @Published private(set) var selectedMetric: MetricDetailKind?
+    private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
     @Published private(set) var captureControlsCollapsed = false
     @Published private(set) var captureSelectionInProgress = false
@@ -299,6 +300,16 @@ final class NotchService: ObservableObject {
     private var ownInputSourceID: String?
     private var notchNeedsMonitor = false
     private var menuSpaceTimer: Timer?
+    /// The CG-only check that keeps an idle island off status items between
+    /// the slower AX measurements.
+    private var statusItemOverlapTimer: Timer?
+    private var hostedStatusTimer: Timer?
+    private var readingHostedStatusItems = false
+    private var hostedStatusGeneration = 0
+    private var lastHostedStatusRead: TimeInterval = -.infinity
+    private var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
+    private var cgStatusItemOverlap = false
+    private var checkedStatusItemFrame: CGRect?
     private var appFullscreenTimer: Timer?
     private var appFullscreenDisplays: Set<CGDirectDisplayID> = []
     /// Whether a full-screen Space, not an app's own full screen, hides the island.
@@ -307,6 +318,18 @@ final class NotchService: ObservableObject {
     private var revealingFromAppFullscreen = false
     private var menuSpaceReading = false
     private var menuSpaceGeneration = 0
+    /// The last room a measurement, or the cover-menus fallback, asked for,
+    /// before a status item overlap temporarily hides the island.
+    private var menuSpaceRoom: CGFloat?
+    private var statusItemOverlap = false
+    /// The footprint that was occupied when the overlap began. The island
+    /// shrinks once hidden, so clearing against its new size would flip back
+    /// and forth while the item stays put.
+    private var statusItemOverlapHold: CGRect?
+    /// The display the held footprint was taken on. With separate Spaces the
+    /// island can follow the pointer elsewhere while the item stays behind;
+    /// the rectangle then no longer describes this island.
+    private var statusItemOverlapScreen: CGRect?
     private var menuBarMeasurements = NotchMenuBarMeasurements()
     private var screenRefreshWork: DispatchWorkItem?
     private var preferenceSyncWork: DispatchWorkItem?
@@ -1336,6 +1359,8 @@ final class NotchService: ObservableObject {
         gesture = NotchGestureSupport()
         sectionScroll = NotchSectionScroll()
         stopMenuSpaceMonitoring()
+        stopHostedStatusMonitoring()
+        menuSpaceRoom = nil
         geometry.compactSideRoom = nil
         hoverWork?.cancel(); hoverWork = nil
         noticeWork?.cancel(); noticeWork = nil
@@ -1445,7 +1470,8 @@ final class NotchService: ObservableObject {
     }
 
     func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool = true,
-              appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false) {
+              appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false,
+              menuBarReading: MenuBarMetric? = nil) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
         // an island opened now would wait behind them and open by itself once
@@ -1495,6 +1521,7 @@ final class NotchService: ObservableObject {
             if selected != destination { selected = destination }
             if pinned { self.pinned = true }
             selectedMetric = metric
+            self.menuBarReading = menuBarReading
             peeking = false
             openedByHover = !takeFocus
             expanded = true
@@ -1634,6 +1661,17 @@ final class NotchService: ObservableObject {
         // The visible choices replace automatic opening while several
         // activities compete. Clicking the strip still opens its full page.
         if showsCompactActivityPicker { return }
+        // A menu bar manager can move a status item into the island's
+        // footprint. Check while the pointer is on the island — a hover
+        // opening or a click would otherwise take the item's event — and keep
+        // checking while an item covers it, until the item leaves.
+        if compactActivity == nil {
+            if inside {
+                startStatusItemOverlapMonitoring()
+            } else if !statusItemOverlap {
+                stopStatusItemOverlapMonitoring()
+            }
+        }
         if inside {
             if holdsNotification, let id = notice?.notificationID { holdNotification(id); return }
             guard !hoverState.suppressed, (notice == nil || hiddenUntilHover), !expanded, !peeking, !dragPlaceholder,
@@ -1650,7 +1688,8 @@ final class NotchService: ObservableObject {
                       !self.expanded, !self.peeking, !self.pinned, !self.heldDrag, !self.keepsWorkingSurface,
                       !self.showsCompactActivityPicker,
                       self.captureControls == nil, (self.notice == nil || self.hiddenUntilHover), !self.dragPlaceholder,
-                      self.hoverOpeningEnabled,
+                      self.hoverOpeningEnabled, !self.statusItemOverlap,
+                      !self.restingMenuItemOwnsPoint(NSEvent.mouseLocation),
                       self.windowHost?.blocksHoverReveal() == false,
                       self.geometry.contains(NSEvent.mouseLocation, in: self.watchesHiddenHover ? self.geometry.collapsed : self.surfaceSize) else { return }
                 // Following the closed island ends as it opens or peeks.
@@ -1985,12 +2024,13 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func showMetric(_ metric: MetricDetailKind, toggle: Bool = false) {
+    func showMetric(_ metric: MetricDetailKind, fromMenuBar reading: MenuBarMetric? = nil) {
         guard metricIsAvailable(metric) else { return }
-        if toggle, expanded, selectedMetric == metric, !showingSections, !showingCommandBar { collapse(); return }
-        open(.system, metric: metric)
+        if let reading, expanded, selectedMetric == metric, menuBarReading == reading,
+           !showingSections, !showingCommandBar { collapse(); return }
+        open(.system, metric: metric, menuBarReading: reading)
         // A metric opened from its menu bar item closes on Escape, like the popover.
-        if toggle { detailHasPage = false }
+        if reading != nil { detailHasPage = false }
     }
 
     /// Fan Control is a single card, so its detail fits the card instead of
@@ -2695,6 +2735,7 @@ final class NotchService: ObservableObject {
             presentedMusic = nil
         }
         syncHiddenHoverMonitoring()
+        syncHostedStatusMonitoring()
         // Closing, or a notice ending, can leave the island at rest away from
         // a pointer that has not moved since; it follows it then. The copies
         // on other displays follow what it shows closed.
@@ -2731,8 +2772,10 @@ final class NotchService: ObservableObject {
         let contentTransition = compactMusicTransition(transitionContent, animated: animated)
         if captureControls == nil {
             // A simulated cutout yields to the menu bar when it reappears in full screen.
-            panel?.level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
-                ? NotchPanel.fullscreenLevel : NotchPanel.normalLevel
+            let rests = restingMenuSpaceFrame != nil
+            let level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
+                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.restingLevel : NotchPanel.normalLevel)
+            panel?.setPresentationLevel(level)
         }
         // Preferences can change computed dimensions without publishing a
         // service property. Update SwiftUI's layout along with the native host.
@@ -2761,6 +2804,7 @@ final class NotchService: ObservableObject {
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
                             steady: fitsInPlace)
+        syncRestingMousePolicy()
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
         // actual bottom inset as the controls collapse or reopen.
@@ -2907,6 +2951,7 @@ final class NotchService: ObservableObject {
     private func move(to screen: NSScreen) {
         guard let host = windowHost else { return }
         let destination = screen.notchDisplayID
+        screenEdgePress = nil
         // On screen now: a copy has to be underneath before this window leaves,
         // or the display it leaves blinks empty, and the window server would
         // stretch it across to the display the pointer entered.
@@ -3244,6 +3289,12 @@ final class NotchService: ObservableObject {
             if id != displayID || id == mirrorHeldForArrival, !hidesAtRest, !fullscreenDisplays.contains(id) {
                 var geometry = baseGeometry(for: screen)
                 geometry.compactSideRoom = mirrorSideRoom(on: screen, geometry: geometry)
+                if activity == nil {
+                    let resting = mirrorSurface(on: geometry, activity: nil).size
+                    if hostedStatusItemOverlaps(geometry.frame(for: resting), geometry: geometry, displayID: id) {
+                        geometry.compactSideRoom = nil
+                    }
+                }
                 // A simulated island needs the menus' room at rest, as the island does.
                 if geometry.isNotched || geometry.compactSideRoom != nil {
                     // Keep the arriving copy only while it may still show.
@@ -3269,6 +3320,14 @@ final class NotchService: ObservableObject {
             let (strip, size) = mirrorSurface(on: base, activity: activity)
             let mirror = mirrors[id] ?? makeMirror(geometry: base, size: size)
             mirrors[id] = mirror
+            mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
+            defer {
+                if activity == nil {
+                    mirror.host.yieldToHostedStatusItems {
+                        hostedStatusItemOverlaps($0, geometry: base, displayID: id)
+                    }
+                } else { mirror.host.setMouseEventsIgnored(false) }
+            }
             if mirror.model.outline != outline || mirror.model.timerOutline != (activity == .timer) {
                 mirror.model.outline = outline
                 mirror.model.timerOutline = activity == .timer
@@ -3293,7 +3352,8 @@ final class NotchService: ObservableObject {
             // Under the window that is about to leave, so that display keeps
             // an island when the window goes. In front, the copy would cover
             // it and the two would blink as they traded.
-            if mirrorHeldForArrival != nil, let live = windowHost?.panel, live.isVisible, live.windowNumber > 0 {
+            if activity != nil, mirrorHeldForArrival != nil,
+               let live = windowHost?.panel, live.isVisible, live.windowNumber > 0 {
                 mirror.host.panel.order(.below, relativeTo: live.windowNumber)
             } else {
                 mirror.host.panel.orderFrontRegardless()
@@ -3409,6 +3469,8 @@ final class NotchService: ObservableObject {
 
     private func handleScreenEdgeEvent(_ event: NSEvent) {
         guard event.type == .leftMouseDown || screenEdgePress != nil else { return }
+        guard event.modifierFlags.intersection([.shift, .control, .option, .command, .function]).isEmpty,
+              event.clickCount <= 1 else { screenEdgePress = nil; return }
         guard let location = event.cgEvent?.location, let primary = NSScreen.withMenuBar else {
             screenEdgePress = nil
             return
@@ -3426,7 +3488,8 @@ final class NotchService: ObservableObject {
             // The menu bar a capsule leaves above itself takes its clicks too.
             guard !isNotchWindow, !keepsWorkingSurface,
                   CGRect(x: 0, y: 0, width: area.width, height: 1 + (geometry.floatingGap ?? 0)).contains(local),
-                  windowHost?.containsDestination(point) == true else { return }
+                  windowHost?.containsDestination(point) == true,
+                  !restingMenuItemOwnsPoint(point) else { return }
             screenEdgePress = (area, point, stripNotice)
             hoverWork?.cancel(); hoverWork = nil
             hoverState.close(pointerInside: true)
@@ -3435,7 +3498,8 @@ final class NotchService: ObservableObject {
             screenEdgePress = nil
             // Keep the original action through expiry. A notice arriving under a
             // resting press still leaves its wings to the menu bar.
-            guard let press, !keepsWorkingSurface else { return }
+            guard let press, !keepsWorkingSurface,
+                  !restingMenuItemOwnsPoint(press.point), !restingMenuItemOwnsPoint(point) else { return }
             // A new banner changes even the generic opening to its inbox.
             guard press.notice != nil || stripNotice?.notificationID == nil else { return }
             if geometry.floats, press.notice != nil, notice == nil, point == press.point {
@@ -3467,10 +3531,24 @@ final class NotchService: ObservableObject {
         screenEdgePress = nil
     }
 
-    private func stopMenuSpaceMonitoring() {
+    private func stopMenuSpaceTimer() {
         menuSpaceTimer?.invalidate()
         menuSpaceTimer = nil
         menuSpaceGeneration += 1
+    }
+
+    private func stopStatusItemOverlapMonitoring() {
+        statusItemOverlapTimer?.invalidate()
+        statusItemOverlapTimer = nil
+        // Monitoring can stop while an item covers the island — entering full
+        // screen, for example. The flag has to stop with it, or a hover
+        // opening stays refused with no timer left to clear it.
+        resetStatusItemOverlap()
+    }
+
+    private func stopMenuSpaceMonitoring() {
+        stopMenuSpaceTimer()
+        stopStatusItemOverlapMonitoring()
     }
 
     /// Displays that share Spaces show the menu bar on the main one only.
@@ -3479,34 +3557,31 @@ final class NotchService: ObservableObject {
     }
 
     private func syncMenuSpaceMonitoring() {
-        guard !hiddenInFullscreen else { stopMenuSpaceMonitoring(); return }
-        // The explicit cover-menus choice also keeps a simulated island at
-        // rest. Otherwise its visibility follows AX menu measurements, which
-        // can change just because focus moves to another app or display.
-        // A display without a menu bar, beside the main one when displays
-        // share Spaces, has no menus to leave room for either.
-        if running, !suspended, NotchSupport.coversMenus() || !displayHasMenuBar {
-            // Nothing to measure: the island keeps the room an empty bar
-            // would leave it, over whatever menus and status items are there.
-            stopMenuSpaceMonitoring()
+        syncHostedStatusMonitoring()
+        guard running, !suspended, !hiddenInFullscreen else { stopMenuSpaceMonitoring(); return }
+        let hasBar = displayHasMenuBar
+        if hasBar, restingMenuSpaceFrame != nil, !hiddenUntilHover, inside || cgStatusItemOverlap {
+            startStatusItemOverlapMonitoring()
+        } else if !hasBar || restingMenuSpaceFrame == nil || hiddenUntilHover {
+            clearStatusItemOverlap()
+            stopStatusItemOverlapMonitoring()
+        }
+        // The cover preference leaves an idle simulated island visible even
+        // when AX is slow or unavailable. Only an actual status item withdraws it.
+        if NotchSupport.coversMenus() || !hasBar {
+            stopMenuSpaceTimer()
             applyMenuSpace(NotchMenuBarLayout.sideRoom(screen: geometry.screen, cameraWidth: geometry.cameraWidth,
                                                        barHeight: geometry.menuBarHeight, occupied: []))
             return
         }
+        let wanted = (!hiddenUntilHover || NotchSupport.hiddenShowsActivity()) && !expanded && captureControls == nil
+            && (idleContent != .none || compactActivity != nil || !geometry.isNotched || mascotWantsRoom)
+        guard wanted else { stopMenuSpaceTimer(); return }
         guard AXIsProcessTrusted() else {
-            stopMenuSpaceMonitoring()
-            if geometry.compactSideRoom != nil {
-                geometry.compactSideRoom = nil
-                refreshPresentation(animated: false)
-            }
+            stopMenuSpaceTimer()
+            applyMenuSpace(nil)
             return
         }
-        // An island hidden until it shows activity measures on, to have its
-        // room when one comes.
-        let wanted = running && !suspended && (!hiddenUntilHover || NotchSupport.hiddenShowsActivity())
-            && !expanded && captureControls == nil
-            && (idleContent != .none || compactActivity != nil || !geometry.isNotched || mascotWantsRoom)
-        guard wanted else { stopMenuSpaceMonitoring(); return }
         guard menuSpaceTimer == nil else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readMenuSpace() }
         timer.tolerance = 0.2
@@ -3522,6 +3597,7 @@ final class NotchService: ObservableObject {
     }
 
     private func screenParametersDidChange() {
+        screenEdgePress = nil
         guard running, !suspended else { return }
         screenRefreshWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -3549,7 +3625,7 @@ final class NotchService: ObservableObject {
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY
         let window = panel?.windowNumber ?? -1
         let timeout = DispatchWorkItem { [weak self] in
-            guard let self, self.menuSpaceTimer != nil, self.menuSpaceReading else { return }
+            guard let self, self.menuSpaceTimer != nil, self.menuSpaceReading, self.menuSpaceGeneration == generation else { return }
             self.applyMenuSpace(nil)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: timeout)
@@ -3572,6 +3648,11 @@ final class NotchService: ObservableObject {
     }
 
     private func applyMenuSpace(_ room: CGFloat?) {
+        menuSpaceRoom = room
+        applyEffectiveMenuSpace(statusItemOverlap ? nil : room)
+    }
+
+    private func applyEffectiveMenuSpace(_ room: CGFloat?) {
         guard geometry.compactSideRoom != room else { return }
         let previousSize = surfaceSize
         let grows = (room ?? 0) > (geometry.compactSideRoom ?? 0)
@@ -3580,6 +3661,233 @@ final class NotchService: ObservableObject {
         if previousSize != surfaceSize || panel?.isVisible != true || room == nil {
             refreshPresentation(animated: grows)
         } else { syncScreenEdgeClicks() }
+    }
+
+    // MARK: - Status Item Overlap
+
+    /// The island's clickable footprint while it rests, or nil when it is
+    /// open, peeking, or showing something that must not be yanked away.
+    private var restingMenuSpaceFrame: CGRect? {
+        guard !expanded, !peeking, !showsCompactActivityPicker, notice == nil,
+              captureControls == nil, !dragPlaceholder, !fullscreenCompact,
+              compactActivity == nil else { return nil }
+        // Measure the surface the island is presenting, not the window that
+        // carries it: during a transition the window still spans the size it
+        // is leaving, and latching that frame would keep the footprint marked
+        // as covered long after the item has gone.
+        let size = surfaceSize
+        guard size.width > 0, size.height > 0 else { return nil }
+        return geometry.frame(for: size)
+    }
+
+    /// Modern macOS hosts status items behind one menu-bar window. Sampling
+    /// just that AX host also gives every passive copy its display's slots.
+    private func syncHostedStatusMonitoring() {
+        guard #available(macOS 27, *), running, !suspended, AXIsProcessTrusted(), compactActivity == nil,
+              (restingMenuSpaceFrame != nil && !hiddenInFullscreen && !hiddenUntilHover && displayHasMenuBar)
+                || showsOnAllDisplays && !NotchSupport.hidesUntilHover() else {
+            let hadFrames = !hostedStatusFrames.isEmpty
+            stopHostedStatusMonitoring()
+            if hadFrames {
+                updateStatusItemOverlap()
+                syncRestingMousePolicy()
+                syncMirrors()
+            }
+            return
+        }
+        // The same slots can cover a different footprint after closing a
+        // notice, restoring wings or moving the live island to a mirror.
+        if !hostedStatusFrames.isEmpty { updateStatusItemOverlap() }
+        guard hostedStatusTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.readHostedStatusItems() }
+        timer.tolerance = 0.25
+        hostedStatusTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        readHostedStatusItems()
+    }
+
+    private func stopHostedStatusMonitoring() {
+        if let timer = hostedStatusTimer {
+            timer.invalidate()
+            hostedStatusTimer = nil
+            hostedStatusGeneration += 1
+        }
+        lastHostedStatusRead = -.infinity
+        hostedStatusFrames.removeAll()
+    }
+
+    private var hostedMenuBars: [CGDirectDisplayID: CGRect] {
+        var bars: [CGDirectDisplayID: CGRect] = [:]
+        for screen in NSScreen.screens where screen.notchDisplayID == displayID || showsOnAllDisplays {
+            guard NSScreen.screensHaveSeparateSpaces || NSScreen.withMenuBar == screen else { continue }
+            let frame = screen.frame
+            let height = menuBarMeasurements.height(displayID: screen.notchDisplayID, frame: frame,
+                visibleTop: screen.visibleFrame.maxY, scale: screen.backingScaleFactor, statusBarThickness: NSStatusBar.system.thickness)
+            bars[screen.notchDisplayID] = CGRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height)
+        }
+        return bars
+    }
+
+    private func readHostedStatusItems() {
+        guard hostedStatusTimer != nil, !readingHostedStatusItems else { return }
+        guard AXIsProcessTrusted() else { syncHostedStatusMonitoring(); return }
+        let bars = hostedMenuBars
+        guard !bars.isEmpty, let primaryTop = NSScreen.screens.first?.frame.maxY else { applyHostedStatusItems([:]); return }
+        // The pointer approaching any menu bar, including a copy's display,
+        // can need a fresh slot now. Away from the menus, keep the host quiet.
+        let nearMenus = bars.values.contains { $0.insetBy(dx: 0, dy: -8).contains(NSEvent.mouseLocation) }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastHostedStatusRead >= (nearMenus ? 0.25 : 5) else { return }
+        lastHostedStatusRead = now
+        let generation = hostedStatusGeneration
+        readingHostedStatusItems = true
+        menuSpaceQueue.async { [weak self] in
+            let frames = NotchMenuBarSpace.hostedStatusItems(bars: bars, primaryTop: primaryTop)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.readingHostedStatusItems = false
+                guard self.hostedStatusTimer != nil, self.hostedStatusGeneration == generation,
+                      self.hostedMenuBars == bars else { return }
+                self.applyHostedStatusItems(frames)
+            }
+        }
+    }
+
+    private func applyHostedStatusItems(_ frames: [CGDirectDisplayID: [CGRect]]) {
+        guard hostedStatusFrames != frames else { return }
+        hostedStatusFrames = frames
+        updateStatusItemOverlap()
+        syncRestingMousePolicy()
+        syncMirrors()
+    }
+
+    private func hostedStatusItemOverlaps(_ frame: CGRect, geometry: NotchGeometry, displayID: CGDirectDisplayID) -> Bool {
+        NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: hostedStatusFrames[displayID] ?? [],
+                                              physicalCamera: geometry.physicalCamera)
+    }
+
+    private func restingStatusItemCovers(_ point: CGPoint, on displayID: CGDirectDisplayID) -> Bool {
+        guard hostedStatusFrames[displayID]?.contains(where: { $0.contains(point) }) == true,
+              let screen = NSScreen.screens.first(where: { $0.notchDisplayID == displayID }) else { return false }
+        return baseGeometry(for: screen).physicalCamera?.contains(point) != true
+    }
+
+    private func startStatusItemOverlapMonitoring() {
+        // Only a resting island has a footprint to protect. While it is open,
+        // peeking, or showing a notice there is nothing to compare, and a
+        // timer started there would never see a frame to clear itself with.
+        guard statusItemOverlapTimer == nil, let frame = restingMenuSpaceFrame,
+              checkedStatusItemFrame != frame else { return }
+        checkedStatusItemFrame = frame
+        readHostedStatusItems()
+        // Sample once on arrival. Only a confirmed CG item needs further
+        // checks to restore the island when the menu manager moves it away.
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.readStatusItemOverlap()
+        }
+        timer.tolerance = 0.1
+        statusItemOverlapTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+        readStatusItemOverlap()
+    }
+
+    private func readStatusItemOverlap() {
+        guard statusItemOverlapTimer != nil else { return }
+        guard let live = restingMenuSpaceFrame, displayHasMenuBar, !hiddenUntilHover, !hiddenInFullscreen else {
+            clearStatusItemOverlap()
+            stopStatusItemOverlapMonitoring()
+            return
+        }
+        if let screen = statusItemOverlapScreen, screen != geometry.screen { resetStatusItemOverlap() }
+        cgStatusItemOverlap = NotchMenuBarSpace.statusItemOverlaps(
+            statusItemOverlapHold ?? live, screen: geometry.screen, barHeight: geometry.menuBarHeight,
+            primaryTop: NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY,
+            ownWindow: panel?.windowNumber ?? -1, physicalCamera: geometry.physicalCamera) ?? false
+        updateStatusItemOverlap()
+        if !cgStatusItemOverlap {
+            statusItemOverlapTimer?.invalidate()
+            statusItemOverlapTimer = nil
+        }
+    }
+
+    private func updateStatusItemOverlap() {
+        guard let live = restingMenuSpaceFrame, displayHasMenuBar, !hiddenInFullscreen, !hiddenUntilHover else {
+            clearStatusItemOverlap()
+            return
+        }
+        let frame = statusItemOverlapHold ?? live
+        let hosted = displayID.map { hostedStatusItemOverlaps(frame, geometry: geometry, displayID: $0) } ?? false
+        let overlapping = cgStatusItemOverlap || hosted
+        if overlapping, statusItemOverlapHold == nil {
+            statusItemOverlapHold = frame
+            statusItemOverlapScreen = geometry.screen
+        } else if !overlapping {
+            statusItemOverlapHold = nil
+            statusItemOverlapScreen = nil
+        }
+        setStatusItemOverlap(overlapping)
+    }
+
+    private func syncRestingMousePolicy() {
+        guard captureControls == nil, let host = windowHost else { return }
+        guard restingMenuSpaceFrame != nil, let displayID else {
+            host.setMouseEventsIgnored(false)
+            return
+        }
+        // A hosted item shares the menu bar's background window. Give it
+        // the native click even if a bare physical cutout stays visible.
+        host.yieldToHostedStatusItems {
+            hostedStatusItemOverlaps($0, geometry: geometry, displayID: displayID)
+        }
+    }
+
+    /// The global screen-edge monitor also hears native clicks on other
+    /// windows. A resting island leaves such an item and its gesture alone.
+    private func restingMenuItemOwnsPoint(_ point: CGPoint) -> Bool {
+        guard restingMenuSpaceFrame != nil, let displayID else { return false }
+        // At the top screen row, test just inside the bar's half-open frame.
+        let barPoint = CGPoint(x: point.x, y: min(point.y, geometry.screen.maxY - 0.5))
+        if restingStatusItemCovers(barPoint, on: displayID) { return true }
+        return NotchMenuBarSpace.statusItem(at: barPoint, screen: geometry.screen,
+            barHeight: geometry.menuBarHeight,
+            primaryTop: NSScreen.screens.first?.frame.maxY ?? geometry.screen.maxY,
+            ownWindow: panel?.windowNumber ?? -1, physicalCamera: geometry.physicalCamera) != nil
+    }
+
+    private func setStatusItemOverlap(_ overlapping: Bool) {
+        guard statusItemOverlap != overlapping else { return }
+        statusItemOverlap = overlapping
+        if overlapping {
+            if geometry.compactSideRoom == nil { refreshPresentation(animated: false) }
+            else { applyEffectiveMenuSpace(nil) }
+            return
+        }
+        // The item is gone. Keep watching while the pointer still rests on
+        // the island: another item can arrive under it before the next menu
+        // measurement, and the next click would open the island again. The
+        // check can stop once the pointer rests elsewhere too.
+        if !inside || restingMenuSpaceFrame == nil {
+            stopStatusItemOverlapMonitoring()
+        }
+        if geometry.compactSideRoom == menuSpaceRoom { refreshPresentation(animated: false) }
+        else { applyEffectiveMenuSpace(menuSpaceRoom) }
+        // The measurement that ran while the item was there may describe a
+        // bar with no room left. Refresh it now that the item is gone.
+        readMenuSpace()
+    }
+
+    private func resetStatusItemOverlap() {
+        checkedStatusItemFrame = nil
+        cgStatusItemOverlap = false
+        statusItemOverlap = false
+        statusItemOverlapHold = nil
+        statusItemOverlapScreen = nil
+    }
+
+    private func clearStatusItemOverlap() {
+        guard statusItemOverlap else { return }
+        stopStatusItemOverlapMonitoring()
+        applyEffectiveMenuSpace(menuSpaceRoom)
     }
 
     /// Only a laptop reports its lid, and only a laptop can lose its
@@ -3655,7 +3963,12 @@ final class NotchService: ObservableObject {
         if next != geometry { menuSpaceGeneration += 1; geometry = next }
         // A new camera or bar, such as a notch fit being adjusted, measures the
         // menus again at once rather than leaving the wings off until the timer.
-        if !sameMenuBar { readMenuSpace() }
+        if !sameMenuBar {
+            resetStatusItemOverlap()
+            menuSpaceRoom = nil
+            updateStatusItemOverlap()
+            readMenuSpace()
+        }
         if windowHost == nil {
             windowHost = NotchWindowHost(content: AnyView(NotchView(service: self)), geometry: geometry, size: surfaceSize,
                                         background: { AnyView(NotchWindowBackground(presentation: $0)) },
@@ -3819,6 +4132,7 @@ final class NotchService: ObservableObject {
             self?.schedulePreferenceSync()
         }
         observe(workspace, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in
+            self?.screenEdgePress = nil
             self?.fullscreenEnvironmentDidChange()
         }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
