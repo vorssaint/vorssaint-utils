@@ -2282,9 +2282,12 @@ def main():
           + "var inputSelector: some View { Color.clear.frame(width: 300, height: 70) }\n"
           + "var workspace: DropFixture { fixture }\nvar media: DropFixture { fixture }\n"
           + "var selectedTool: MediaTool { fixture.tool }\nvar isRunning: Bool { fixture.running }\n"
-          + "func setInputs(_ urls: [URL]) { fixture.inputs = urls }\n"
+          + "var inputURLs: [URL] { fixture.inputs }\n"
+          + "var inputURL: URL? { inputURLs.first }\nfunc applyMediaDefaults(for url: URL?, tool: MediaTool) {}\n"
+          + "func applyInputs(_ urls: [URL], for tool: MediaTool) { fixture.tool = tool; fixture.inputs = urls }\n"
           + "typealias AppFeature = ShelfDropRoutingContract.AppFeature\n"
-          + declaration(media_workspace, "    private var inputTypes:")
+          + declaration(media_workspace, "    private func changeTool(").replace("private func", "func", 1)
+          + declaration(media_workspace, "    private func setInputs(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private func acceptDrop(").replace("private func", "func", 1)
           + "var body: some View { inputDropTarget }\n"
           + declaration(media_workspace, "    @ViewBuilder private var inputDropTarget:")
@@ -2294,8 +2297,11 @@ def main():
           + "}\nfinal class FileView: HeightState {\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
           + "}\n}\n")
-    write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nenum Dialogs {\n"
+    write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nstruct Dialogs {\n"
+          + "let workspace: DialogState\nvar selectedTool: MediaTool { workspace.tool }\n"
+          + "var inputURLs: [URL] { workspace.inputs }\nvar isRunning: Bool { workspace.running }\n"
           + "static var panelModalActive = false\n"
+          + declaration(media_workspace, "    private func pickFile(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private static func runPanelModal(").replace("private static", "static", 1)
           + "}\n}\n")
     write("RecorderExportChip.swift", "import AppKit\nimport SwiftUI\n\nextension RecorderExportChipTests {\n"
