@@ -19,6 +19,7 @@ struct NotchCompactMusicSnapshot {
 /// Resting on the cover names the song beside it, and resting on the bars
 /// turns them into the song's play or pause button.
 struct NotchMusicStrip: View {
+    @Environment(\.notchInk) private var ink
     @ObservedObject var service: NotchService
     var snapshot: NotchCompactMusicSnapshot? = nil
     /// Where the island draws it: its own strip as of the last update, or
@@ -131,10 +132,10 @@ struct NotchMusicStrip: View {
                                    bars: NotchLayout.compactMusicBarCount,
                                    barWidth: NotchLayout.compactMusicBarWidth,
                                    height: geometry.compactMusicBarHeight,
-                                   tint: tint?.color ?? .white)
+                                   tint: tint?.color ?? ink)
                 .opacity(showsControl ? 0 : 1)
             if showsControl {
-                NotchMusicStripButton(playing: playing, tint: tint?.color ?? .white,
+                NotchMusicStripButton(playing: playing, tint: tint?.color ?? ink,
                                       height: geometry.compactMusicBarHeight)
                     .transition(.opacity)
             }
@@ -153,7 +154,7 @@ struct NotchMusicStrip: View {
             if showsArtist, let artist {
                 Text(artist)
                     .font(Font(Layout.artistFont as CTFont))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(.foreground.opacity(0.62))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -171,7 +172,7 @@ struct NotchMusicStrip: View {
             if showsArtist, let artist {
                 Text(artist)
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .foregroundStyle(.foreground.opacity(0.62))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

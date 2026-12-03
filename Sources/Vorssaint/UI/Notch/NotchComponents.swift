@@ -59,15 +59,16 @@ struct NotchLiveEqualizerBars: View {
 struct NotchMeter: View {
     let value: Double
     var height: CGFloat = 5
-    var tint: Color = .white
+    var tint: Color?
+    @Environment(\.notchInk) private var ink
 
     var body: some View {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule(style: .continuous).fill(.white.opacity(0.14))
+                Capsule(style: .continuous).fill(ink.opacity(0.14))
                 Capsule(style: .continuous)
-                    .fill(tint.opacity(0.9))
+                    .fill((tint ?? ink).opacity(0.9))
                     .frame(width: max(fraction > 0 ? height : 0, proxy.size.width * fraction))
             }
         }
@@ -364,6 +365,19 @@ struct NotchRail<Item: Identifiable, Content: View>: View {
     }
 }
 
+/// The color the closed island draws its plain text and symbols in: white
+/// on its black, or black where it rests clear on a light menu bar.
+private struct NotchInkKey: EnvironmentKey {
+    static let defaultValue = Color.white
+}
+
+extension EnvironmentValues {
+    var notchInk: Color {
+        get { self[NotchInkKey.self] }
+        set { self[NotchInkKey.self] = newValue }
+    }
+}
+
 private struct NotchGlassSurfaceKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -484,6 +498,8 @@ struct NotchBandRow<Leading: View, Trailing: View>: View {
 final class NotchBackdropPresentation: ObservableObject {
     @Published var contour = Path()
     @Published var usesGlass = false
+    /// The closed island on a display without a notch drops its black.
+    @Published var clearAtRest = false
     /// The camera strip's height in points, which the translucent background
     /// keeps black at every island height.
     @Published var stripHeight: CGFloat = 0
@@ -555,13 +571,18 @@ struct NotchSurfaceBackground: View {
         translucent && !offersGlass && presentation.usesGlass && !reduceTransparency
     }
 
+    private var blackOpacity: Double {
+        if presentation.clearAtRest { return 0 }
+        return showsGlass || showsTranslucent ? presentation.restingBlack : 1
+    }
+
     var body: some View {
         ZStack {
             // The black the island rests in stays beneath the glass until
             // the glass has opened, and the glass exists only while that
             // black lets it show, so the window's resizes at either end of a
             // transition happen in plain black.
-            Color.black.opacity(showsGlass || showsTranslucent ? presentation.restingBlack : 1)
+            Color.black.opacity(blackOpacity)
 #if compiler(>=6.2)
             if #available(macOS 26, *), showsGlass, presentation.restingBlack < 1 {
                 let shape = NotchBackdropShape(contour: presentation.contour)
@@ -978,5 +999,22 @@ extension NSSavePanel {
         // A closed island declines key status, so this only returns to an open one.
         if let island, island.isVisible { island.makeKey() }
         return response
+    }
+}
+
+/// Content resting on a clear island takes the light or dark look of the
+/// menu bar beneath it, as the bar's own items do.
+struct NotchClearRestLegibility: ViewModifier {
+    let active: Bool
+    let screen: CGRect
+    @ObservedObject private var look = NotchMenuBarLook.shared
+
+    func body(content: Content) -> some View {
+        let light = active && look.isLight(screen)
+        let ink = light ? Color.black : Color.white
+        content
+            .environment(\.notchInk, ink)
+            .environment(\.colorScheme, light ? .light : .dark)
+            .foregroundStyle(ink)
     }
 }

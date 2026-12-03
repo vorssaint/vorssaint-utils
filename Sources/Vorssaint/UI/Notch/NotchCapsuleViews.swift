@@ -25,7 +25,6 @@ private struct NotchCapsuleRow<Content: View>: View {
             .padding(.leading, side + leading)
             .padding(.trailing, side + trailing)
             .frame(width: size.width, height: geometry.stripHeight)
-            .foregroundStyle(.white)
     }
 }
 
@@ -35,18 +34,19 @@ private extension Text {
     }
 
     func capsuleDetail() -> some View {
-        font(Font(CapsuleLayout.detailFont as CTFont)).foregroundStyle(.white.opacity(0.62)).lineLimit(1)
+        font(Font(CapsuleLayout.detailFont as CTFont)).foregroundStyle(.foreground.opacity(0.62)).lineLimit(1)
     }
 }
 
 private struct NotchCapsuleSymbol: View {
     let name: String
-    var tint: Color = .white
+    var tint: Color?
+    @Environment(\.notchInk) private var ink
 
     var body: some View {
         Image(systemName: name)
             .font(.system(size: CapsuleLayout.symbolSize, weight: .medium))
-            .foregroundStyle(tint)
+            .foregroundStyle(tint ?? ink)
             .frame(width: CapsuleLayout.symbolWidth)
             .capsuleCentred(name)
             .accessibilityHidden(true)
@@ -171,6 +171,7 @@ private struct NotchCapsuleTrackArtwork: View {
 /// the person chose, in its middle. The companion rests in its middle when
 /// nothing else is there, and walks through on its visits.
 struct NotchCapsuleRestingView: View {
+    @Environment(\.notchInk) private var ink
     @ObservedObject var service: NotchService
     @ObservedObject private var music = NotchMusicService.shared
     @AppStorage(DefaultsKey.notchLowBatteryTint) private var lowBatteryTint = false
@@ -216,7 +217,7 @@ struct NotchCapsuleRestingView: View {
                     let symbol = NotchRestingBattery.symbol(for: service.power)
                     let tint = NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint,
                                                         threshold: lowBatteryThreshold, early: earlyBatteryWarning,
-                                                        earlyThreshold: earlyBatteryThreshold)
+                                                        earlyThreshold: earlyBatteryThreshold, ink: ink)
                     Image(systemName: symbol).font(.system(size: CapsuleLayout.symbolSize))
                         .capsuleCentred(symbol, weight: .regular)
                         .foregroundStyle(tint)
@@ -233,13 +234,13 @@ struct NotchCapsuleRestingView: View {
                                         radius: CapsuleLayout.artworkSide(geometry) / 2)
                     }
                     if music.playback?.isPlaying == true {
-                        NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 10, tint: music.artworkTint?.color ?? .white)
+                        NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 10, tint: music.artworkTint?.color ?? ink)
                     }
                 case .none:
                     EmptyView()
                 }
             }
-            .foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(.foreground.opacity(0.9))
         }
     }
 }
@@ -247,6 +248,7 @@ struct NotchCapsuleRestingView: View {
 /// Playing music: the cover in the round end, concentric with it, the title
 /// in the middle and the bars at the other end.
 struct NotchCapsuleMusicStrip: View {
+    @Environment(\.notchInk) private var ink
     @ObservedObject var service: NotchService
     var snapshot: NotchCompactMusicSnapshot? = nil
     /// The surface the strip fills; a departing strip keeps its own.
@@ -300,10 +302,10 @@ struct NotchCapsuleMusicStrip: View {
                                            bars: NotchLayout.compactMusicBarCount,
                                            barWidth: NotchLayout.compactMusicBarWidth,
                                            height: CapsuleLayout.barsHeight(geometry),
-                                           tint: tint?.color ?? .white)
+                                           tint: tint?.color ?? ink)
                         .opacity(showsControl ? 0 : 1)
                     if showsControl {
-                        NotchMusicStripButton(playing: playing, tint: tint?.color ?? .white,
+                        NotchMusicStripButton(playing: playing, tint: tint?.color ?? ink,
                                               height: CapsuleLayout.barsHeight(geometry))
                             .transition(.opacity)
                     }
@@ -437,6 +439,7 @@ private struct NotchCapsuleCompanionMark: View {
 
 /// A working agent: its mark and the reading the person chose.
 struct NotchCapsuleAgentStrip: View {
+    @Environment(\.notchInk) private var ink
     @ObservedObject var service: NotchService
     let size: CGSize
     /// Another display's capsule, when the island shows on every display.
@@ -465,7 +468,7 @@ struct NotchCapsuleAgentStrip: View {
                     let text = reading(at: date, live: live)
                     Text(text)
                         .font(Font(CapsuleLayout.readingFont as CTFont))
-                        .foregroundStyle(working.first?.tint ?? .white)
+                        .foregroundStyle(working.first?.tint ?? ink)
                         .lineLimit(1).fixedSize()
                         // A reading that gains a digit, like an hour passing,
                         // widens the capsule; the service measures the same.
@@ -609,7 +612,7 @@ struct NotchCapsuleCalendarStrip: View {
                                     Self.clock(remaining, ongoing: countdown.ongoing)
                                     Text(NotchCalendarSupport.timeText(countdown, locale: l10n.language.formattingLocale()))
                                         .font(Font(CapsuleLayout.smallFont as CTFont))
-                                        .foregroundStyle(.white.opacity(0.55))
+                                        .foregroundStyle(.foreground.opacity(0.55))
                                         .lineLimit(1).fixedSize()
                                 }
                                 Self.clock(remaining, ongoing: countdown.ongoing)
@@ -641,16 +644,27 @@ struct NotchCapsuleCalendarStrip: View {
     private static func dot(_ event: NotchCalendarEvent) -> some View {
         Circle().fill(event.color.color)
             .frame(width: CapsuleLayout.calendarDotSide, height: CapsuleLayout.calendarDotSide)
-            .overlay { Circle().strokeBorder(.white.opacity(0.5), lineWidth: 0.5) }
+            .overlay { Circle().strokeBorder(.foreground.opacity(0.5), lineWidth: 0.5) }
     }
 
     /// Time left in an event under way takes the agenda's "happening now"
     /// color, so it never reads as a wait for the next one.
     private static func clock(_ remaining: String, ongoing: Bool) -> some View {
+        NotchCapsuleCalendarClock(remaining: remaining, ongoing: ongoing)
+    }
+}
+
+/// The time left, in the island's ink, which a rolling digit takes as a color.
+private struct NotchCapsuleCalendarClock: View {
+    let remaining: String
+    let ongoing: Bool
+    @Environment(\.notchInk) private var ink
+
+    var body: some View {
         Text(remaining)
             .font(Font(CapsuleLayout.readingFont as CTFont))
             .lineLimit(1).fixedSize()
-            .foregroundStyle(ongoing ? Color.mint : Color.white)
+            .foregroundStyle(ongoing ? Color.mint : ink)
             .modifier(NotchRollingDigits(value: remaining, countsDown: true, everySecond: false))
     }
 }

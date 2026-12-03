@@ -1841,8 +1841,29 @@ enum NotchTests {
                "stopping the island releases its shortcut")
     }
 
+    private static func clearRestContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-clear-rest"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let plain = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule)
+        let notched = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 210)
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchClearAtRest] as? Bool == false
+                && !NotchClearRest.applies(geometry: plain, atRest: true, in: defaults),
+               "the closed island stays black until it is set to go clear")
+        defaults.set(true, forKey: DefaultsKey.notchClearAtRest)
+        suite.expect(NotchClearRest.applies(geometry: plain, atRest: true, in: defaults),
+               "a closed island on a display without a notch goes clear")
+        suite.expect(!NotchClearRest.applies(geometry: notched, atRest: true, in: defaults),
+               "an island on a camera keeps the black that blends it into the housing")
+        suite.expect(!NotchClearRest.applies(geometry: plain, atRest: false, in: defaults),
+               "an open island reads on black")
+    }
+
     static func run(_ suite: TestSuite) {
         shortcutContracts(suite)
+        clearRestContracts(suite)
         let previewStrip: CGFloat = 37
         suite.expect(NotchTranslucentTint.opacity(atDepth: previewStrip, stripHeight: previewStrip,
                                                   openness: 1, increasedContrast: false) == 1

@@ -3154,6 +3154,87 @@ struct NotchGlassFade: Equatable {
     }
 }
 
+/// A closed island on a display without a notch can drop its black. A
+/// camera housing keeps it, and anything open reads on black.
+enum NotchClearRest {
+    /// How long the black takes to fade once the island has closed.
+    static let fade: TimeInterval = 0.15
+
+    static func applies(geometry: NotchGeometry, atRest: Bool, in defaults: UserDefaults = .standard) -> Bool {
+        atRest && !geometry.isNotched && defaults.bool(forKey: DefaultsKey.notchClearAtRest)
+    }
+}
+
+/// Whether each display's menu bar draws its items light or dark. macOS
+/// picks that per display from the wallpaper under the bar and gives it to
+/// every status item's window there, whatever the app's own appearance. A
+/// zero-width status item reads it, the way the menu bar's own text follows.
+/// Where no bar shows, as when it hides itself, the ink still follows the bar.
+final class NotchMenuBarLook: ObservableObject {
+    static let shared = NotchMenuBarLook()
+    /// Frames of the displays whose menu bar is light.
+    @Published private(set) var lightScreens: [CGRect] = []
+    private var item: NSStatusItem?
+    private var observations: [NSKeyValueObservation] = []
+    private var observed: [ObjectIdentifier] = []
+
+    /// Reads the menu bars only while the island may rest clear on them.
+    private init() {
+        let center = NotificationCenter.default
+        _ = center.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.syncTracking()
+        }
+        _ = center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.observe()
+        }
+        syncTracking()
+    }
+
+    private func syncTracking() {
+        let tracking = NotchSupport.isEnabled() && UserDefaults.standard.bool(forKey: DefaultsKey.notchClearAtRest)
+        guard tracking != (item != nil) else { return }
+        if tracking {
+            item = NSStatusBar.system.statusItem(withLength: 0)
+            DispatchQueue.main.async { self.observe() }
+        } else {
+            observations = []
+            item.map(NSStatusBar.system.removeStatusItem)
+            item = nil
+        }
+    }
+
+    func isLight(_ screen: CGRect) -> Bool { lightScreens.contains(screen) }
+
+    /// The item's button reports the bar it sits in; each display's bar has
+    /// its own status window, which may arrive after the item, so a change
+    /// on any of them reads them all again.
+    private func observe() {
+        guard let button = item?.button else { return }
+        observations = [button.observe(\.effectiveAppearance, options: [.initial]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.update() }
+        }]
+        observed = []
+        update()
+    }
+
+    private func update() {
+        let bars = NSApp.windows.filter { String(describing: type(of: $0)).contains("StatusBar") }
+        let ids = bars.map(ObjectIdentifier.init)
+        if ids != observed {
+            observed = ids
+            observations = Array(observations.prefix(1)) + bars.map { $0.observe(\.effectiveAppearance) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.update() }
+            } }
+        }
+        var light: [CGRect] = []
+        for bar in bars {
+            guard let screen = bar.screen?.frame, !light.contains(screen) else { continue }
+            if bar.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua { light.append(screen) }
+        }
+        if lightScreens != light { lightScreens = light }
+    }
+}
+
 /// Free room on both sides of the camera, in Cocoa screen coordinates.
 /// Unknown/occupied camera space is distinct from a known zero-width wing.
 enum NotchMenuBarLayout {

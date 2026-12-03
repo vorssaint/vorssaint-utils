@@ -120,6 +120,9 @@ final class NotchService: ObservableObject {
     static let shared = NotchService()
     static let fullscreenVisibilityDidChange = Notification.Name("NotchFullscreenVisibilityDidChange")
 
+    /// The closed island rests without its black, so its content sits on the menu bar.
+    @Published private(set) var restsClear = false
+    private var wantsClearRest = false
     @Published private(set) var geometry = NotchGeometry(
         screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 0, cameraWidth: 0)
     @Published private(set) var expanded = false
@@ -2755,6 +2758,14 @@ final class NotchService: ObservableObject {
         }
         var presented = expanded ? expandedGeometry : geometry
         presented.surfaceShift = surfaceShift
+        // Only the closed island may go clear, once it has finished closing;
+        // anything open reads on black at once.
+        let clear = NotchClearRest.applies(geometry: presented, atRest: !open && !fullscreenCompact)
+        wantsClearRest = clear
+        if !clear {
+            if restsClear { restsClear = false }
+            windowHost?.setClearAtRest(false)
+        }
         windowHost?.present(size: size, geometry: presented, animated: animated,
                             transitionContent: contentTransition,
                             quickAccess: expanded && captureControls == nil && !showingCommandBar && !access.buttons.isEmpty
@@ -2765,6 +2776,19 @@ final class NotchService: ObservableObject {
                                     && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)),
                             usesGlass: !fullscreenCompact && usesGlassSurface,
                             steady: fitsInPlace)
+        // Asked after the close begins, so it waits for the island to shrink.
+        if clear, !restsClear {
+            windowHost?.whenSettled { [weak self] in
+                guard let self, self.wantsClearRest, !self.restsClear else { return }
+                // The black fades out rather than vanishing in a frame.
+                let fade: Animation? = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                    ? nil : .easeOut(duration: NotchClearRest.fade)
+                withAnimation(fade) {
+                    self.restsClear = true
+                    self.windowHost?.setClearAtRest(true)
+                }
+            }
+        }
         // The selector lives in a separate full-screen panel. A floating
         // capsule may sit below the display edge, so publish the island's
         // actual bottom inset as the controls collapse or reopen.
@@ -3278,6 +3302,8 @@ final class NotchService: ObservableObject {
                 mirror.model.timerOutline = activity == .timer
                 mirror.host.setOutline(enabled: outline, color: activity == .timer ? .systemOrange : .white)
             }
+            // A copy only ever shows the closed island.
+            mirror.host.setClearAtRest(NotchClearRest.applies(geometry: base, atRest: true))
             let sharing: NSWindow.SharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
             if mirror.host.panel.sharingType != sharing { mirror.host.panel.sharingType = sharing }
             let revealing = !mirror.model.shown

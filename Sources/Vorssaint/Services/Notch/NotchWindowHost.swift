@@ -137,6 +137,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         canvas.setOutline(enabled: enabled, color: color)
     }
 
+    func setClearAtRest(_ clear: Bool) {
+        canvas.setClearAtRest(clear)
+    }
+
     /// The companion stands in the window's own layer while it steps into a
     /// notice or back out, sliding from `from` to `to`, its centre's offset
     /// from the camera's, with its centre `baseline` below the top.
@@ -1520,13 +1524,29 @@ private final class NotchCanvas: NSView {
         updateCanvasBlack()
     }
 
+    func setClearAtRest(_ clear: Bool) {
+        guard backdropPresentation.clearAtRest != clear else { return }
+        backdropPresentation.clearAtRest = clear
+        let black = layer?.backgroundColor
+        updateCanvasBlack()
+        // The closed island's black is this fill, so it fades with the backdrop.
+        guard clear, let black, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let fade = CABasicAnimation(keyPath: "backgroundColor")
+        fade.fromValue = black
+        fade.duration = NotchClearRest.fade
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer?.add(fade, forKey: "notch.clearFade")
+    }
+
     /// The island's black is also the canvas's own fill, not only the
     /// SwiftUI backdrop's, which reaches the screen a frame late whenever it
     /// changes: left to the backdrop alone, the island could vanish for a
     /// frame as it began to open or settled after closing. Under glass the
-    /// fill gives way as the backdrop's resting black does.
+    /// fill gives way as the backdrop's resting black does. A clear island
+    /// at rest has none.
     func updateCanvasBlack() {
-        let alpha = usesGlass ? CGFloat(backdropPresentation.restingBlack) : 1
+        let black = usesGlass ? CGFloat(backdropPresentation.restingBlack) : 1
+        let alpha = backdropPresentation.clearAtRest ? 0 : black
         let color = NSColor.black.withAlphaComponent(alpha).cgColor
         guard layer?.backgroundColor != color else { return }
         CATransaction.begin()
