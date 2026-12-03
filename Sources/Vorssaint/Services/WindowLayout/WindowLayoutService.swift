@@ -520,7 +520,9 @@ final class WindowLayoutService: ObservableObject {
         let key = WindowLayoutWindowKey(
             processID: app.processIdentifier,
             processLaunchTime: WindowLayoutProcessStartTime(of: app.processIdentifier),
-            windowID: windowID
+            windowID: windowID,
+            application: app,
+            element: window
         )
         return WindowLayoutTarget(window: window, key: key, frame: frame)
     }
@@ -2042,15 +2044,15 @@ final class WindowLayoutService: ObservableObject {
     }
 
     private func edgeSnapWindowIsEligible(_ drag: WindowEdgeSnapDrag) -> Bool {
-        // A key recorded while the start time was unreadable has no lifetime
-        // to compare; the live pid and window id are the evidence left.
-        let launchTime = drag.key.processLaunchTime
         guard let app = NSRunningApplication(processIdentifier: drag.key.processID),
               !app.isTerminated,
-              launchTime == nil || WindowLayoutProcessStartTime(of: drag.key.processID) == launchTime,
+              drag.key.application.isEqual(app),
               !WindowLayoutIgnoredApps.shared.contains(bundleID: app.bundleIdentifier,
                                                        executablePath: app.executableURL?.path)
         else { return false }
+        if let saved = drag.key.processLaunchTime,
+           let observed = WindowLayoutProcessStartTime(of: drag.key.processID),
+           saved != observed { return false }
         return AXWindowResolver.windowID(for: drag.window) == drag.key.windowID
     }
 

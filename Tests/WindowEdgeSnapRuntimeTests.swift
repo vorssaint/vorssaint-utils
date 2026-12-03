@@ -64,6 +64,8 @@ enum WindowEdgeSnapRuntimeTests {
     static let windowID: CGWindowID = 7
     static let processID: pid_t = 1001
     static let launch = Date(timeIntervalSince1970: 100)
+    static var processGeneration = 1
+    static var windowGeneration = 1
     /// The process start time the window key records. It is fixed instead of
     /// looked up: pid 1001 need not exist on the runner, and substituting zero
     /// for a missing process never matches the missing start time the drag
@@ -221,7 +223,7 @@ enum WindowEdgeSnapRuntimeTests {
             return windowExists && id == windowID ? currentFrame : nil
         }
     }
-    final class NSRunningApplication {
+    final class NSRunningApplication: NSObject {
         enum ActivationPolicy { case regular }
         let processIdentifier: pid_t
         let launchDate: Date? = launch
@@ -231,9 +233,16 @@ enum WindowEdgeSnapRuntimeTests {
         struct ActivationOptions: OptionSet { let rawValue: Int }
         func activate(options: ActivationOptions) -> Bool { true }
         var isTerminated: Bool { !windowExists }
-        init?(processIdentifier: pid_t) {
+        let generation = processGeneration
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? NSRunningApplication else { return false }
+            return processIdentifier == other.processIdentifier && generation == other.generation
+        }
+        override var hash: Int { generation }
+        init(pid: pid_t) { processIdentifier = pid }
+        convenience init?(processIdentifier: pid_t) {
             guard windowExists, processIdentifier == processID else { return nil }
-            self.processIdentifier = processIdentifier
+            self.init(pid: processIdentifier)
         }
     }
     final class WindowLayoutIgnoredApps {
@@ -245,6 +254,7 @@ enum WindowEdgeSnapRuntimeTests {
     struct Window {
         let pid: pid_t
         let id: CGWindowID
+        let generation = windowGeneration
     }
     typealias AXUIElement = Window
     enum AXError { case success }
@@ -257,7 +267,7 @@ enum WindowEdgeSnapRuntimeTests {
     enum AXWindowResolver {
         static func windowID(for window: Window) -> CGWindowID? {
             countAX()
-            return windowIDReadable ? window.id : nil
+            return windowIDReadable && window.generation == windowGeneration ? window.id : nil
         }
     }
     struct EnhancedUserInterfaceSuspension {
@@ -355,8 +365,9 @@ enum WindowEdgeSnapRuntimeTests {
             guard windowExists, canBePlaced else { return nil }
             return WindowLayoutTarget(window: window,
                                       key: WindowLayoutWindowKey(processID: processID,
-                                                                 processLaunchTime: processStart,
-                                                                 windowID: windowID),
+                                                                 processLaunchTime: readProcessStart,
+                                                                 windowID: windowID, application: app,
+                                                                 element: NSNumber(value: window.generation)),
                                       frame: WindowLayoutFrame(origin: currentFrame.origin, size: currentFrame.size))
         }
         func frame(of window: Window) -> WindowLayoutFrame? {
@@ -446,6 +457,8 @@ enum WindowEdgeSnapRuntimeTests {
         windowIDReadable = true
         processStart = 100
         readProcessStart = 100
+        processGeneration = 1
+        windowGeneration = 1
         reserveStageManager = false
         restoreEnabled = false
         edgeSnappingEnabled = true
@@ -578,7 +591,8 @@ enum WindowEdgeSnapRuntimeTests {
 
     private static var restoreKey: WindowLayoutWindowKey {
         WindowLayoutWindowKey(processID: processID, processLaunchTime: processStart,
-                              windowID: windowID)
+                              windowID: windowID, application: NSRunningApplication(pid: processID),
+                              element: NSNumber(value: windowGeneration))
     }
 
     private static let snappedFrame = CGRect(x: 0, y: 25, width: 720, height: 875)
@@ -640,9 +654,6 @@ enum WindowEdgeSnapRuntimeTests {
         hand(ordinary, .leftMouseDragged, CGPoint(x: ordinaryPoint.x + 20, y: ordinaryPoint.y))
         suite.expect(sizeWrites.count == 1, "later events in the same drag never repeat the resize")
 
-        // A key made while the start time could not be read has no lifetime to
-        // compare. The drag must still restore by the pid and window id the
-        // process lists, rather than wait for two unreadable values to match.
         reset()
         processStart = nil
         let unidentified = Host()
@@ -650,6 +661,23 @@ enum WindowEdgeSnapRuntimeTests {
         pullRestorable(unidentified)
         suite.expect(sizeWrites == [restoreSize] && unidentified.restoreFrames[restoreKey] == nil,
                      "a drag restores the saved size when the process start time was unreadable")
+
+        reset()
+        let nowUnreadable = Host()
+        prepareRestore(nowUnreadable)
+        readProcessStart = nil
+        pullRestorable(nowUnreadable)
+        suite.expect(sizeWrites == [restoreSize], "a missing live start time still restores the same AX window")
+
+        for replacedProcess in [true, false] {
+            reset()
+            let replacement = Host()
+            processStart = nil
+            prepareRestore(replacement)
+            if replacedProcess { processGeneration += 1 } else { windowGeneration += 1 }
+            pullRestorable(replacement)
+            suite.expect(sizeWrites.isEmpty, "reusing the process or window number never resizes its replacement")
+        }
 
         reset()
         let widened = Host()

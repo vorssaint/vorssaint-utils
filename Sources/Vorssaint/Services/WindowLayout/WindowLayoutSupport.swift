@@ -1064,8 +1064,8 @@ struct WindowLayoutSettledFrame: Equatable {
     var pressedAction: WindowLayoutAction? = nil
 }
 
-/// Process start time in seconds since 1970, used as the window key's process
-/// identity. It comes from the kernel directly: asking `NSRunningApplication`
+/// Process start time in seconds since 1970, used to prune closed processes.
+/// It comes from the kernel directly: asking `NSRunningApplication`
 /// for the launch date goes through LaunchServices, whose synchronous round
 /// trip can hold the main thread for seconds once its per-process cache is
 /// stale (measured 1.5 s for one call). A split-second layout action must never
@@ -1079,64 +1079,56 @@ func WindowLayoutProcessStartTime(of pid: pid_t) -> TimeInterval? {
 
 struct WindowLayoutWindowKey: Hashable {
     let processID: pid_t
-    /// The process lifetime the window belongs to. Nil when the start time
-    /// could not be read when the key was made: the key still names the
-    /// window, but nothing can tell its process from a later one that reuses
-    /// the pid.
+    /// Used when pruning by window-server metadata. A failed kernel lookup
+    /// must not change how the same live window finds its history.
     let processLaunchTime: TimeInterval?
     let windowID: CGWindowID
+    let application: NSObject
+    let element: CFTypeRef
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.processID == rhs.processID && lhs.windowID == rhs.windowID
+            && lhs.application.isEqual(rhs.application) && CFEqual(lhs.element, rhs.element)
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(processID)
+        hasher.combine(windowID)
+    }
 }
 
-/// The windows that still exist when the in-memory state is pruned. A key
-/// with a process start time matches only that process lifetime, so a
-/// relaunched app cannot read the previous run's frames. A failed start-time
-/// lookup is not evidence that a window closed: while the window server still
-/// lists the window id under that pid, its remembered frame stays, or placing
-/// a second window would erase the restore frame of the first one that is
-/// still open.
+/// The window server supplies numeric IDs without asking every application
+/// for AX windows. Only the current target also has a confirmed AX identity.
 struct WindowLayoutActiveWindows {
     private struct WindowIdentifier: Hashable {
         let processID: pid_t
         let windowID: CGWindowID
     }
 
-    private var keys = Set<WindowLayoutWindowKey>()
     private var visibleWindows = Set<WindowIdentifier>()
-    private var unidentifiedProcesses = Set<pid_t>()
+    private var processStarts: [pid_t: TimeInterval] = [:]
+    private var current: WindowLayoutWindowKey?
 
     var isEmpty: Bool { visibleWindows.isEmpty }
 
-    /// Records a window the window server lists. `processLaunchTime` is nil
-    /// when its process start time could not be read.
     mutating func insert(processID: pid_t, windowID: CGWindowID,
                          processLaunchTime: TimeInterval?) {
         visibleWindows.insert(WindowIdentifier(processID: processID, windowID: windowID))
-        guard let processLaunchTime else {
-            unidentifiedProcesses.insert(processID)
-            return
-        }
-        keys.insert(WindowLayoutWindowKey(processID: processID,
-                                          processLaunchTime: processLaunchTime,
-                                          windowID: windowID))
+        if let processLaunchTime { processStarts[processID] = processLaunchTime }
     }
 
-    /// Records a window known to exist without asking the window server, such
-    /// as the one being placed.
     mutating func insert(_ key: WindowLayoutWindowKey) {
-        visibleWindows.insert(WindowIdentifier(processID: key.processID, windowID: key.windowID))
-        if let processLaunchTime = key.processLaunchTime {
-            keys.insert(WindowLayoutWindowKey(processID: key.processID,
-                                              processLaunchTime: processLaunchTime,
-                                              windowID: key.windowID))
-        }
+        current = key
+        insert(processID: key.processID, windowID: key.windowID, processLaunchTime: key.processLaunchTime)
     }
 
     func contains(_ key: WindowLayoutWindowKey) -> Bool {
-        if keys.contains(key) { return true }
-        guard visibleWindows.contains(WindowIdentifier(processID: key.processID,
-                                                       windowID: key.windowID))
-        else { return false }
-        return key.processLaunchTime == nil || unidentifiedProcesses.contains(key.processID)
+        if let saved = key.processLaunchTime, let observed = processStarts[key.processID],
+           saved != observed { return false }
+        if let current, current.processID == key.processID && current.windowID == key.windowID {
+            return current == key
+        }
+        return visibleWindows.contains(WindowIdentifier(processID: key.processID, windowID: key.windowID))
     }
 }
 
