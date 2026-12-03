@@ -195,6 +195,18 @@ enum ScreenshotSupport {
         pointerOnDisplay && !selectionInProgress && !capturePending
     }
 
+    /// The gesture line of the capture guide. The area and window shortcuts
+    /// name only their own gesture; over a frozen still each keeps saying
+    /// that the area comes from the still and the window is live.
+    static func captureGestureHint(strings: ScreenshotFeatureStrings,
+                                   areaOnly: Bool,
+                                   windowOnly: Bool,
+                                   isFrozen: Bool) -> String {
+        if windowOnly { return isFrozen ? strings.frozenWindowHint : strings.hintClick }
+        if areaOnly { return isFrozen ? strings.frozenAreaHint : strings.hintDrag }
+        return isFrozen ? strings.frozenSelectionHint : strings.hintDrag + "  ·  " + strings.hintClick
+    }
+
     static func fullScreenCaptureControlIsAvailable(selectedTool: ScreenCaptureTool?,
                                                     standaloneScreenshot: Bool,
                                                     requiresDraggedRegion: Bool,

@@ -1306,6 +1306,27 @@ enum ScreenshotFeatureTests {
                                                             selectionInProgress: false,
                                                             capturePending: false),
                "the capture chooser disappears for the whole drag and while capture is pending")
+        let guideStrings = ScreenshotFeatureStrings.enUS
+        func gestureHint(area: Bool, window: Bool, frozen: Bool) -> String {
+            ScreenshotSupport.captureGestureHint(
+                strings: guideStrings, areaOnly: area, windowOnly: window, isFrozen: frozen)
+        }
+        suite.expect(gestureHint(area: false, window: false, frozen: false)
+                == guideStrings.hintDrag + "  ·  " + guideStrings.hintClick
+                && gestureHint(area: false, window: false, frozen: true) == guideStrings.frozenSelectionHint,
+               "the screenshot guide names both gestures, and over a frozen still says which one is live")
+        suite.expect(gestureHint(area: true, window: false, frozen: false) == guideStrings.hintDrag
+                && gestureHint(area: false, window: true, frozen: false) == guideStrings.hintClick,
+               "the area and window shortcuts name only their own gesture")
+        suite.expect(gestureHint(area: true, window: false, frozen: true) == guideStrings.frozenAreaHint
+                && gestureHint(area: false, window: true, frozen: true) == guideStrings.frozenWindowHint,
+               "the area and window shortcuts keep the frozen-still guidance for their own gesture")
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.screenshot(language)
+            suite.expect(strings.frozenSelectionHint
+                    == strings.frozenAreaHint + " · " + strings.frozenWindowHint,
+                   "\(language) splits the frozen hint into its area and window halves")
+        }
         suite.expect(ScreenshotSupport.fullScreenCaptureControlIsAvailable(
             selectedTool: nil,
             standaloneScreenshot: true,
@@ -3824,6 +3845,14 @@ enum ScreenshotFeatureTests {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotFullScreenShortcut] as? String
                 == "control+option+command:20",
                "the full-screen shortcut sits beside screenshot selection")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotAreaShortcutEnabled] as? Bool == false
+                && Defaults.registeredDefaults[DefaultsKey.screenshotWindowShortcutEnabled] as? Bool == false,
+               "the area-only and window-only shortcuts ship off")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotAreaShortcut] as? String
+                == "control+option+command:19"
+                && Defaults.registeredDefaults[DefaultsKey.screenshotWindowShortcut] as? String
+                == "control+option+command:18",
+               "the area and window shortcuts continue the digit row down from full screen")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.screenshotLastCaptureShortcutEnabled]
                 as? Bool == false,
                "the latest screenshot editor shortcut ships off")
@@ -3904,6 +3933,13 @@ enum ScreenshotFeatureTests {
                 == [DefaultsKey.screenshotFullScreenShortcutEnabled]
                 && GlobalShortcutRole.screenshotFullScreen.feature == .screenshot,
                "the full-screen shortcut has its own opt-in gate")
+        suite.expect(GlobalShortcutRole.screenshotArea.requiredEnableKeys
+                == [DefaultsKey.screenshotAreaShortcutEnabled]
+                && GlobalShortcutRole.screenshotWindow.requiredEnableKeys
+                == [DefaultsKey.screenshotWindowShortcutEnabled]
+                && GlobalShortcutRole.screenshotArea.feature == .screenshot
+                && GlobalShortcutRole.screenshotWindow.feature == .screenshot,
+               "the area-only and window-only shortcuts each have their own opt-in gate")
         suite.expect(GlobalShortcutRole.screenshotLastCapture.requiredEnableKeys
                 == [DefaultsKey.screenshotLastCaptureShortcutEnabled]
                 && GlobalShortcutRole.screenshotLastCapture.feature == .screenshot,
