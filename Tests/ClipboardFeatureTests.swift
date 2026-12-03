@@ -13,11 +13,22 @@ import SwiftUI
 import VMStatisticsCompat
 
 enum ClipboardFeatureTests {
-    /// Runs the production placement of the history window on a panel that is
-    /// never shown, against a fixed screen and defaults of its own.
+    /// Runs the production placement and geometry observers on panels that
+    /// are never shown, with simulated visibility, screens and user events.
     final class PanelPlacementHost {
-        enum Screen {
+        struct Screen {
             static let pointerVisibleFrame = CGRect(x: 0, y: 25, width: 1512, height: 920)
+            static let pointerFrame = CGRect(x: 0, y: 0, width: 1512, height: 982)
+            static var screens = [Screen(visibleFrame: pointerVisibleFrame)]
+            let visibleFrame: CGRect
+        }
+        final class Panel: NSPanel {
+            var shown = false
+            override var isVisible: Bool { shown }
+            override var screen: AppKit.NSScreen? { nil }
+            override func constrainFrameRect(_ frameRect: NSRect, to screen: AppKit.NSScreen?) -> NSRect {
+                frameRect
+            }
         }
         typealias NSScreen = Screen
         enum UserDefaults {
@@ -26,6 +37,14 @@ enum ClipboardFeatureTests {
         }
         var quickLayout = ClipboardHistoryLayout.cards
         var quickPreviewPresented = false
+        var adjustingPanelFrame = false
+        var panelResizeObserver: NSObjectProtocol?
+        var panelMoveObserver: NSObjectProtocol?
+
+        deinit {
+            if let panelResizeObserver { NotificationCenter.default.removeObserver(panelResizeObserver) }
+            if let panelMoveObserver { NotificationCenter.default.removeObserver(panelMoveObserver) }
+        }
     }
 
     /// Runs the production `pasteIntoPreviousApp` with a target app, the
@@ -33,10 +52,31 @@ enum ClipboardFeatureTests {
     final class QuickPasteHost {
         final class App {
             let isTerminated: Bool
-            init(isTerminated: Bool) { self.isTerminated = isTerminated }
-            func activate(options: [Int]) { host?.events.append("activate") }
+            let bundleIdentifier: String?
+            let processIdentifier: Int32
+            init(isTerminated: Bool, bundleIdentifier: String? = "com.example.writer",
+                 processIdentifier: Int32 = 501) {
+                self.isTerminated = isTerminated
+                self.bundleIdentifier = bundleIdentifier
+                self.processIdentifier = processIdentifier
+            }
+            func activate(options: [Int]) {
+                host?.events.append("activate")
+                host?.frontmost = self
+            }
         }
         typealias NSRunningApplication = App
+        final class Workspace {
+            static let shared = Workspace()
+            var frontmostApplication: App? { host?.frontmost }
+        }
+        typealias NSWorkspace = Workspace
+        final class Panel {
+            var isVisible = false
+            var isKeyWindow = false
+        }
+        var NSApp: QuickPasteHost { self }
+        var keyWindow: Panel?
         enum Sound {
             static func beep() { host?.events.append("beep") }
         }
@@ -48,16 +88,51 @@ enum ClipboardFeatureTests {
         typealias Permissions = Access
         final class Queue {
             static let main = Queue()
-            func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) { work() }
+            func asyncAfter(deadline: DispatchTime, execute work: @escaping () -> Void) {
+                if host?.holdsDelayedWork == true { host?.delayedWork.append(work) } else { work() }
+            }
         }
         typealias DispatchQueue = Queue
         static var host: QuickPasteHost?
         var events: [String] = []
         var trusted = true
         var promptedForAccessibility = false
+        var shelfIsSlidingOut = false
+        var shelfDepartureWork: [() -> Void] = []
+        var quickWindowPresentationID = UUID()
+        var quickSelectionID: UUID?
+        var quickSelectionIsVisible = false
+        var pasteTargetApp: App?
+        var copiedCardIDs: [UUID] = []
+        func hideHistoryWindow() { shelfIsSlidingOut = true }
+        func copyRecordingChangeCount(_ entries: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
+            copiedCardIDs.append(contentsOf: entries.map(\.id))
+            clipboardCount += 1
+            completion(clipboardCount)
+        }
+        var panel: Panel? = Panel()
+        var frontmost: App?
+        /// Holds the 120 ms wait before Command-V, so a test can act inside it.
+        var holdsDelayedWork = false
+        var delayedWork: [() -> Void] = []
+        func runDelayedWork() {
+            let work = delayedWork
+            delayedWork = []
+            work.forEach { $0() }
+        }
+        var clipboardCount = 12
+        func readPasteboardChangeCount(_ completion: @escaping (Int?) -> Void) { completion(clipboardCount) }
+        func paste(_ app: App?) {
+            frontmost = app
+            pasteIntoPreviousApp(app, presentation: quickWindowPresentationID, changeCount: clipboardCount)
+        }
         init() { Self.host = self }
         func AXIsProcessTrusted() -> Bool { trusted }
-        static func postPasteShortcut() { host?.events.append("paste") }
+        var pasteTargetPIDs: [pid_t] = []
+        static func postPasteShortcut(to pid: pid_t) {
+            host?.pasteTargetPIDs.append(pid)
+            host?.events.append("paste")
+        }
     }
 
     /// Runs the production source check against the apps that came to the
@@ -85,8 +160,175 @@ enum ClipboardFeatureTests {
         static let rules = URLCleaning.Rules.none
     }
 
+    private static func panelGeometryPersistence(_ suite: TestSuite) {
+        let defaults = PanelPlacementHost.UserDefaults.standard
+        let screen = PanelPlacementHost.Screen.pointerVisibleFrame
+        let screens = PanelPlacementHost.Screen.screens
+        defaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
+        defer {
+            defaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
+            PanelPlacementHost.Screen.screens = screens
+        }
+        let host = PanelPlacementHost()
+        let panel = PanelPlacementHost.Panel(contentRect: .zero,
+            styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+            backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        defer {
+            panel.shown = false
+            panel.close()
+        }
+        host.quickLayout = .list
+        host.observePanelGeometry(panel)
+
+        func notify(_ name: Notification.Name) {
+            NotificationCenter.default.post(name: name, object: panel)
+        }
+        func savedFrame() -> NSRect {
+            NSRect(x: defaults.double(forKey: DefaultsKey.clipboardHistoryWindowX),
+                   y: defaults.double(forKey: DefaultsKey.clipboardHistoryWindowY),
+                   width: defaults.double(forKey: DefaultsKey.clipboardHistoryWindowWidth),
+                   height: defaults.double(forKey: DefaultsKey.clipboardHistoryWindowHeight))
+        }
+        func reopen() {
+            panel.shown = false
+            host.position(panel)
+            panel.shown = true
+        }
+        func finishResize(to frame: NSRect) {
+            // Stage the final frame without a move callback. Only the real
+            // live-resize observer may persist it, as on a left/bottom resize.
+            panel.shown = false
+            panel.setFrame(frame, display: false)
+            panel.shown = true
+            notify(NSWindow.didEndLiveResizeNotification)
+        }
+
+        finishResize(to: NSRect(x: 300, y: 300, width: 700, height: 500))
+        panel.setFrameOrigin(NSPoint(x: 350, y: 300))
+        notify(NSWindow.didMoveNotification)
+        reopen()
+        suite.expect(panel.frame == NSRect(x: 350, y: 300, width: 700, height: 500),
+                     "a user move is saved by the production observer and restored on reopening")
+        for (edge, frame) in [
+            ("left", NSRect(x: 300, y: 300, width: 750, height: 500)),
+            ("bottom", NSRect(x: 300, y: 250, width: 750, height: 550)),
+            ("bottom left", NSRect(x: 250, y: 200, width: 800, height: 600)),
+        ] {
+            finishResize(to: frame)
+            suite.expect(savedFrame() == frame,
+                         "finishing a \(edge) resize saves the new origin along with its size")
+            reopen()
+            suite.expect(panel.frame == frame,
+                         "closing and reopening after a \(edge) resize preserves the whole frame")
+        }
+
+        let compact = savedFrame()
+        host.adjustingPanelFrame = true
+        panel.setFrame(NSRect(x: 100, y: 150, width: 900, height: 650), display: false)
+        notify(NSWindow.didMoveNotification)
+        notify(NSWindow.didEndLiveResizeNotification)
+        host.adjustingPanelFrame = false
+        suite.expect(savedFrame() == compact,
+                     "automatic frame changes cannot overwrite either chosen position or size")
+        host.position(panel)
+        suite.expect(savedFrame() == compact && !host.adjustingPanelFrame,
+                     "automatic placement retains the saved frame and releases its guard")
+
+        host.quickPreviewPresented = true
+        host.resize(panel, to: host.preferredPanelSize(visibleFrame: screen),
+                    around: panel.frame, animated: false)
+        suite.expect(savedFrame() == compact && !host.adjustingPanelFrame,
+                     "opening the preview does not save its automatic enlargement or movement")
+        let previewFrame = NSRect(x: 80, y: 140, width: 1100, height: 700)
+        finishResize(to: previewFrame)
+        suite.expect(savedFrame() == NSRect(x: 80, y: 140, width: 820, height: 620),
+                     "a user resize with preview saves its actual origin and compact dimensions")
+        reopen()
+        suite.expect(panel.frame == previewFrame,
+                     "reopening with preview restores the final user resize without adding its size twice")
+        let chosen = savedFrame()
+        host.quickPreviewPresented = false
+        host.resize(panel, to: host.preferredPanelSize(visibleFrame: screen),
+                    around: panel.frame, animated: false)
+        suite.expect(savedFrame() == chosen,
+                     "closing the preview does not replace the chosen geometry")
+        host.quickLayout = .cards
+        host.position(panel)
+        panel.setFrameOrigin(NSPoint(x: 25, y: 50))
+        notify(NSWindow.didMoveNotification)
+        notify(NSWindow.didEndLiveResizeNotification)
+        suite.expect(savedFrame() == chosen,
+                     "card placement, movement and resize notifications leave the list geometry intact")
+        host.quickLayout = .list
+        reopen()
+        suite.expect(panel.frame == chosen, "returning from the cards restores the list's chosen frame")
+
+        panel.shown = false
+        panel.setFrame(NSRect(x: 150, y: 150, width: 900, height: 700), display: false)
+        notify(NSWindow.didMoveNotification)
+        notify(NSWindow.didEndLiveResizeNotification)
+        suite.expect(savedFrame() == chosen, "hidden panel callbacks cannot replace the chosen geometry")
+        reopen()
+        suite.expect(panel.frame == chosen, "reopening ignores movements of the hidden panel")
+
+        let otherScreen = NSRect(x: -1440, y: 0, width: 1440, height: 900)
+        PanelPlacementHost.Screen.screens.append(.init(visibleFrame: otherScreen))
+        panel.setFrameOrigin(NSPoint(x: -1100, y: 180))
+        notify(NSWindow.didMoveNotification)
+        let otherFrame = savedFrame()
+        reopen()
+        suite.expect(panel.frame == otherFrame && otherScreen.contains(panel.frame),
+                     "a saved move restores on the other display while the pointer stays on the first")
+        PanelPlacementHost.Screen.screens = screens
+        reopen()
+        let fallback = panel.frame
+        suite.expect(screen.contains(fallback) && abs(fallback.midX - screen.midX) < 1
+                     && savedFrame() == otherFrame,
+                     "disconnecting the saved display falls back without replacing the user's position")
+        for invalid in [Double.infinity, -Double.infinity, Double.nan] {
+            defaults.set(invalid, forKey: DefaultsKey.clipboardHistoryWindowX)
+            reopen()
+            suite.expect(panel.frame == fallback, "a non-finite saved origin uses the default placement")
+        }
+        defaults.set(200.0, forKey: DefaultsKey.clipboardHistoryWindowX)
+        defaults.removeObject(forKey: DefaultsKey.clipboardHistoryWindowY)
+        reopen()
+        suite.expect(panel.frame == fallback, "a partially saved origin uses the default placement")
+    }
+
+    private static func cardClicks(_ suite: TestSuite) {
+        let host = QuickPasteHost()
+        let target = QuickPasteHost.App(isTerminated: false)
+        host.frontmost = target
+        host.pasteTargetApp = target
+        let selected = ClipboardHistoryEntry(text: "Selected")
+        let clicked = ClipboardHistoryEntry(text: "Clicked")
+        host.activateQuickCard(selected, selectingOnly: true)
+        suite.expect(host.quickSelectionID == selected.id && host.quickSelectionIsVisible
+                     && host.copiedCardIDs.isEmpty && !host.shelfIsSlidingOut,
+                     "a modified card click highlights the item and keeps the history open")
+
+        host.activateQuickCard(clicked, selectingOnly: false)
+        suite.expect(host.copiedCardIDs == [clicked.id] && host.shelfIsSlidingOut,
+                     "one plain click immediately copies the clicked card even when another card was highlighted")
+        host.activateQuickCard(selected, selectingOnly: false)
+        host.shelfDidLeave()
+        suite.expect(host.copiedCardIDs == [clicked.id] && host.pasteTargetPIDs == [target.processIdentifier],
+                     "another click during dismissal cannot replace the pending paste or paste twice")
+
+        host.quickWindowPresentationID = UUID()
+        host.pasteTargetApp = target
+        host.activateQuickCard(selected, selectingOnly: false)
+        host.shelfDidLeave()
+        suite.expect(host.copiedCardIDs == [clicked.id, selected.id]
+                     && host.pasteTargetPIDs == [target.processIdentifier, target.processIdentifier],
+                     "a new presentation accepts a fresh single-click paste")
+    }
+
     static func run(_ suite: TestSuite) {
         ClipboardSensitiveTextPreferenceTests.run(suite)
+        cardClicks(suite)
         ClipboardPreviewContract.run(suite)
         ClipboardCaptureRestoreTests.run(suite)
         let source = SourceHost()
@@ -420,6 +662,19 @@ enum ClipboardFeatureTests {
         let initialFoldCount = searchCache.foldCount
         suite.expect(initialFoldCount == testEntries.count, "first search folds every entry exactly once")
 
+        // Golden: a text inside the index limit folds into exactly the
+        // candidate a fresh fold produces, so the rankings compared below are
+        // the naive ones rather than merely similar.
+        let naiveInitialCandidates = testEntries.enumerated().map { index, entry in
+            ClipboardHistorySearchCandidate(index: index,
+                                            text: entry.searchableText(imageLabel: "Image"),
+                                            isPinned: entry.isPinned)
+        }
+        suite.expect(initialCandidates == naiveInitialCandidates,
+                     "a short corpus produces the same candidates as a fresh fold")
+        suite.expect(initialCandidates.allSatisfy { !$0.isIndexTruncated && $0.words != nil },
+                     "every text within the index limit keeps its whole word set")
+
         let testQueries = ["deploy", "dep", "clean", "joao", "сервер", "istanbul", "exact", "missing", ""]
         for q in testQueries {
             let nextCandidates = searchCache.candidates(for: testEntries, stamp: 1, imageLabel: "Image")
@@ -436,6 +691,61 @@ enum ClipboardFeatureTests {
         suite.expect(searchCache.foldCount == initialFoldCount,
                      "keystrokes reuse folded entries without refolding a single one")
 
+        // A card shows a link only for an entry that is one web address.
+        suite.expect(ClipboardHistoryEntry(text: "  https://example.com/home  ").linkURL?.host == "example.com"
+                && ClipboardHistoryEntry(text: "http://example.com/a?b=c").linkURL != nil,
+               "a copied web address reads as a link")
+        suite.expect(ClipboardHistoryEntry(text: "see https://example.com").linkURL == nil
+                && ClipboardHistoryEntry(text: "file:///Users/me/notes.txt").linkURL == nil
+                && ClipboardHistoryEntry(text: "mailto:me@example.com").linkURL == nil
+                && ClipboardHistoryEntry(text: "https://").linkURL == nil
+                && ClipboardHistoryEntry(text: "https://example.com", kind: .files,
+                                         filePaths: ["/tmp/a"]).linkURL == nil,
+               "text around an address, other schemes and non-text entries are not links")
+        // The header takes an icon's vivid color, never its gray or white,
+        // and stays dark enough for white text.
+        func pixels(_ rgba: [(UInt8, UInt8, UInt8, UInt8)]) -> [UInt8] {
+            rgba.flatMap { [$0.0, $0.1, $0.2, $0.3] }
+        }
+        let greenIcon = pixels(Array(repeating: (40, 200, 70, 255), count: 30)
+                               + Array(repeating: (250, 250, 250, 255), count: 30)
+                               + Array(repeating: (0, 0, 0, 0), count: 40))
+        if let tint = ClipboardCardTint.headerColor(rgba: greenIcon) {
+            suite.expect(tint.green > tint.red && tint.green > tint.blue,
+                   "an icon's vivid color wins over its white")
+        } else {
+            suite.expect(false, "an icon with a vivid color yields a header color")
+        }
+        let grayIcon = pixels(Array(repeating: (128, 128, 128, 255), count: 100))
+        suite.expect(ClipboardCardTint.headerColor(rgba: grayIcon) == nil,
+               "a gray icon has no color, so the card falls back to its kind's")
+        for color in [NSColor.green, .systemOrange, .systemPink, .systemBlue, .systemTeal] {
+            guard let rgb = color.usingColorSpace(.sRGB) else { continue }
+            let tint = ClipboardCardTint.readable(.init(red: Double(rgb.redComponent), green: Double(rgb.greenComponent),
+                                                       blue: Double(rgb.blueComponent)))
+            func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let luminance = 0.2126 * linear(tint.red) + 0.7152 * linear(tint.green) + 0.0722 * linear(tint.blue)
+            suite.expect(1.05 / (luminance + 0.05) >= 4.4999, "green and fallback headers contrast with white")
+        }
+        var longCard = ClipboardHistoryEntry(text: String(repeating: "界", count: 100_000))
+        suite.expect(longCard.characterCount == 100_000 && longCard.linkURL == nil, "a long card keeps its count")
+        longCard.text = "🧑🏽‍💻"
+        suite.expect(longCard.characterCount == 1, "a text edit refreshes the cached grapheme count")
+        let duplicate = ClipboardHistoryEntry(id: longCard.id, text: "another note")
+        if let data = try? JSONEncoder().encode([longCard, duplicate]),
+           let saved = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: data) {
+            let recovered = ClipboardHistoryEntry.restoringUniqueIDs(saved)
+            suite.expect(recovered.map(\.text) == [longCard.text, duplicate.text]
+                         && recovered.first?.id == longCard.id && Set(recovered.map(\.id)).count == 2
+                         && recovered.first?.characterCount == 1,
+                         "loading repeated ids preserves both notes and gives each card its own shortcut")
+        } else {
+            suite.expect(false, "the repeated-id fixture survives a history round trip")
+        }
+        let yellow = ClipboardCardTint.readable(ClipboardCardTint.RGB(red: 1, green: 0.85, blue: 0.1))
+        suite.expect(0.2126 * yellow.red + 0.7152 * yellow.green + 0.0722 * yellow.blue <= 0.6201
+                && yellow.red > yellow.green && yellow.green > yellow.blue,
+               "a light color darkens for white text and keeps its hue")
         let newEntry = ClipboardHistoryEntry(text: "Brand new clipboard item")
         testEntries.append(newEntry)
         let updatedCandidates = searchCache.candidates(for: testEntries, stamp: 2, imageLabel: "Image")
@@ -465,7 +775,8 @@ enum ClipboardFeatureTests {
         suite.expect(searchCache.isCached(id: editedID), "edited entry re-folded during next search")
         suite.expect(searchCache.foldCount == foldsAfterAppend + 1, "only the edited entry refolds")
         suite.expect(editedCandidates[0].normalizedText.contains("refactored"), "candidate normalizedText updated after text edit")
-        suite.expect(editedCandidates[0].words.contains("refactored"), "candidate words set updated after text edit")
+        suite.expect(editedCandidates[0].words?.contains("refactored") == true,
+                     "candidate words set updated after text edit")
         let editedRanked = ClipboardHistorySearch.rankedIndexes(candidates: editedCandidates, matching: "refactored")
         suite.expect(editedRanked == [0], "search finds edited text")
 
@@ -535,8 +846,13 @@ enum ClipboardFeatureTests {
         let foldsBeforeSwap = searchCache.foldCount
         testEntries.swapAt(0, 1)
         let swappedCandidates = searchCache.candidates(for: testEntries, stamp: 9, imageLabel: "Image")
-        suite.expect(swappedCandidates[0].text == testEntries[0].text, "candidate 0 reflects swapped entry")
-        suite.expect(swappedCandidates[1].text == testEntries[1].text, "candidate 1 reflects swapped entry")
+        suite.expect(swappedCandidates[0].index == 0 && swappedCandidates[1].index == 1,
+                     "candidate 0 reflects swapped entry")
+        suite.expect(swappedCandidates[0].normalizedText
+                     == ClipboardHistorySearch.normalized(testEntries[0].text)
+                     && swappedCandidates[1].normalizedText
+                     == ClipboardHistorySearch.normalized(testEntries[1].text),
+                     "candidate 1 reflects swapped entry")
         suite.expect(searchCache.cachedEntryCount == testEntries.count, "folded texts reused during swap")
         suite.expect(searchCache.foldCount == foldsBeforeSwap, "reordering entries refolds nothing")
 
@@ -579,6 +895,69 @@ enum ClipboardFeatureTests {
                 suite.expect(matches.first == 42, "finds target entry among 100 long entries")
             }
         }
+
+        // A saved document is indexed only as far as `indexCharacters`, so the
+        // cache stays small however long the entry is. The rest of the text is
+        // left to the deferred pass.
+        let longChunk = "Серверная конфигурация nginx и логи приложения. "
+        let deepMarker = "уникальныймаркервглубинедокумента"
+        var longText = String(repeating: longChunk, count: 3_600)
+        let deepOffset = longText.count
+        longText += deepMarker
+        longText += String(repeating: longChunk, count: 3_600)
+        suite.expect(longText.utf8.count > 300_000 && deepOffset > 100_000,
+                     "the long fixture is a 300 KB document whose marker sits far past the index limit")
+        let longEntry = ClipboardHistoryEntry(text: longText)
+        var longCache = ClipboardHistorySearchCache()
+        let longCandidates = longCache.candidates(for: [longEntry], stamp: 1, imageLabel: "Image")
+        suite.expect(longCache.cachedEntryCount == 1 && longCandidates.count == 1,
+                     "a long entry is cached like any other")
+        suite.expect(longCandidates[0].isIndexTruncated && longCandidates[0].words == nil,
+                     "a long entry is marked truncated and keeps no word set")
+        suite.expect(longCandidates[0].normalizedText.count <= ClipboardHistoryEntry.indexCharacters,
+                     "the folded index text stops at the index limit")
+        suite.expect(ClipboardHistorySearch.rankedIndexes(candidates: longCandidates,
+                                                          matching: "nginx") == [0],
+                     "a match in the indexed opening of a long entry is found at once")
+        suite.expect(ClipboardHistorySearch.rankedIndexes(candidates: longCandidates,
+                                                          matching: deepMarker) == [],
+                     "a match past the index limit is left to the deferred pass")
+        suite.expect(ClipboardHistorySearch.matches(longText, query: deepMarker),
+                     "the deferred pass reads the same deep match in the full text")
+        _ = longCache.candidates(for: [longEntry], stamp: 2, imageLabel: "Image")
+        suite.expect(longCache.foldCount == 1 && longCache.cachedEntryCount == 1,
+                     "a repeat request reuses the long entry's single fold")
+
+        // The limit counts grapheme clusters: a cut inside a decomposed or
+        // composed Character would break the text it indexes.
+        let multilingual = String(repeating: "あ", count: 1500) + " term"
+        let multilingualCandidate = ClipboardHistorySearchCandidate(index: 0, text: multilingual, isPinned: false)
+        suite.expect(!multilingualCandidate.isIndexTruncated && multilingualCandidate.words?.contains("term") == true,
+                     "short multibyte text keeps its word boundaries after passing 4096 bytes")
+        let cut = ClipboardHistorySearchCandidate(index: 0, text: "term      remainder", isPinned: false, limit: 10)
+        let exact = ClipboardHistorySearchCandidate(index: 1, text: "term", isPinned: false)
+        suite.expect(ClipboardHistorySearch.rankedIndexes(candidates: [cut, exact], matching: "term") == [1, 0],
+                     "a trimmed prefix does not take the exact match bonus from a complete entry")
+        let padding = String(repeating: "z", count: 4200)
+        let rankCases: [(texts: [String], pinned: Int?, query: String, order: [Int])] = [
+            ([padding + " xneedlez", "a xneedlez"], 0, "needle", [0, 1]),
+            (["a xneedlez", "a needle " + padding], nil, "needle", [1, 0]),
+            ([padding + " alpha zz beta", padding + " alpha beta"], nil, "alpha beta", [1, 0])
+        ]
+        for example in rankCases {
+            let candidates = example.texts.enumerated().map {
+                ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element, isPinned: $0.offset == example.pinned)
+            }
+            let complete = ClipboardHistorySearch.rankedIndexes(candidates: candidates, matching: example.query,
+                                                                completeText: { example.texts[$0] })
+            suite.expect(complete == example.order, "deep results preserve pin, word and contiguous phrase ranking")
+        }
+        let clusterText = String(repeating: "a👨‍👩‍👧‍👦", count: 3_000)
+        let clusterIndex = ClipboardHistoryEntry.indexedText(clusterText).text
+        suite.expect(clusterIndex.count == ClipboardHistoryEntry.indexCharacters
+                     && clusterIndex.unicodeScalars.count > ClipboardHistoryEntry.indexCharacters
+                     && clusterText.hasPrefix(clusterIndex),
+                     "the index cut keeps every Character whole")
 
         // MARK: Clipboard history color swatches
 
@@ -741,10 +1120,14 @@ enum ClipboardFeatureTests {
                                      backing: .buffered, defer: true)
         let placementScreen = PanelPlacementHost.Screen.pointerVisibleFrame
         placement.position(placementPanel)
+        let placementFullScreen = PanelPlacementHost.Screen.pointerFrame
         suite.expect(!placementPanel.styleMask.contains(.resizable)
-                     && placementPanel.frame == NSRect(x: placementScreen.minX + 16, y: placementScreen.minY + 8,
-                                                       width: placementScreen.width - 32, height: 318),
-               "the cards make a shelf along the bottom of the screen that does not resize")
+                     && placementPanel.frame == NSRect(x: placementFullScreen.minX + 8,
+                                                       y: placementFullScreen.minY + 8,
+                                                       width: placementFullScreen.width - 16,
+                                                       height: ClipboardHistoryWindowSizing.shelfHeight)
+                     && placementPanel.level == .mainMenu,
+               "the cards make a shelf along the screen's bottom edge, over the Dock, that does not resize")
         placement.quickLayout = .list
         placement.position(placementPanel)
         suite.expect(placementPanel.styleMask.contains(.resizable)
@@ -757,6 +1140,47 @@ enum ClipboardFeatureTests {
         placement.position(placementPanel)
         suite.expect(placementPanel.frame.size == NSSize(width: 700, height: 500),
                "the list reopens at the size the user gave it")
+        placementDefaults.set(100.0, forKey: DefaultsKey.clipboardHistoryWindowX)
+        placementDefaults.set(200.0, forKey: DefaultsKey.clipboardHistoryWindowY)
+        placement.position(placementPanel)
+        suite.expect(placementPanel.frame == NSRect(x: 100, y: 200, width: 700, height: 500),
+               "reopening the list reads its saved coordinates and restores its frame")
+        placement.quickLayout = .cards
+        placement.position(placementPanel)
+        suite.expect(placementPanel.frame.minX == placementFullScreen.minX + 8
+                     && placementPanel.frame.minY == placementFullScreen.minY + 8,
+               "saved list coordinates do not move the card shelf")
+        placement.quickLayout = .list
+        placementDefaults.removeObject(forKey: DefaultsKey.clipboardHistoryWindowX)
+        placementDefaults.removeObject(forKey: DefaultsKey.clipboardHistoryWindowY)
+        let otherDisplay = NSRect(x: -1440, y: 0, width: 1440, height: 900)
+        let savedOrigin = NSPoint(x: -1100, y: 180)
+        let restored = ClipboardHistoryWindowPlacement.restoredFrame(
+            origin: savedOrigin, visibleFrames: [placementScreen, otherDisplay],
+            size: { ClipboardHistoryWindowSizing.contentSize(preview: false,
+                        savedWidth: 700, savedHeight: 500, visibleFrame: $0) })
+        suite.expect(restored == NSRect(origin: savedOrigin, size: NSSize(width: 700, height: 500)),
+               "a list reopens on its chosen display even when the pointer is elsewhere")
+        suite.expect(ClipboardHistoryWindowPlacement.restoredFrame(
+            origin: placementScreen.origin, visibleFrames: [placementScreen],
+            size: { _ in compactSize }) == NSRect(origin: placementScreen.origin, size: compactSize),
+               "a chosen position against the display edges is retained")
+        suite.expect(ClipboardHistoryWindowPlacement.restoredFrame(
+            origin: NSPoint(x: -20, y: 180), visibleFrames: [placementScreen],
+            size: { _ in compactSize }) == NSRect(x: 0, y: 180, width: 560, height: 420),
+               "a partly offscreen window stays on its display with its frame brought into view")
+        suite.expect(ClipboardHistoryWindowPlacement.restoredFrame(
+            origin: savedOrigin, visibleFrames: [placementScreen], size: { _ in compactSize }) == nil
+            && ClipboardHistoryWindowPlacement.restoredFrame(
+                origin: NSPoint(x: CGFloat.infinity, y: 100), visibleFrames: [placementScreen],
+                size: { _ in compactSize }) == nil,
+               "a disconnected display or invalid position uses the default placement")
+        suite.expect(ClipboardHistoryWindowPlacement.restoredFrame(
+            origin: NSPoint(x: 600, y: 180), visibleFrames: [placementScreen],
+            size: { ClipboardHistoryWindowSizing.contentSize(preview: true,
+                        savedWidth: 700, savedHeight: 500, visibleFrame: $0) })
+                == NSRect(x: 532, y: 180, width: 980, height: 580),
+               "preview expansion keeps the chosen display and brings the larger window into view")
         placement.quickPreviewPresented = true
         placement.position(placementPanel)
         suite.expect(placementPanel.frame.size == NSSize(width: 980, height: 580),
@@ -802,6 +1226,7 @@ enum ClipboardFeatureTests {
         placement.refreshQuickLayout()
         suite.expect(placement.quickLayout == .cards, "an opening after choosing the cards shows the cards")
         placementDefaults.removePersistentDomain(forName: PanelPlacementHost.UserDefaults.name)
+        panelGeometryPersistence(suite)
 
         // MARK: Clipboard history arrow keys
 
@@ -954,6 +1379,11 @@ enum ClipboardFeatureTests {
                    && !clipboardStrings.historyLayoutList.isEmpty
                    && clipboardStrings.historyLayoutCards != clipboardStrings.historyLayoutList,
                    "\(language.rawValue) clipboard history layout choice is localized")
+            suite.expect([clipboardStrings.cardKindText, clipboardStrings.cardKindLink,
+                          clipboardStrings.cardKindColor, clipboardStrings.cardKindFile]
+                            .allSatisfy { !$0.isEmpty }
+                   && String(format: clipboardStrings.cardCharacterCountFormat, 42).contains("42"),
+                   "\(language.rawValue) clipboard card kinds and character count are localized")
             suite.expect(!clipboardStrings.showSourceAppIconsInList.isEmpty
                          && (language == .enUS || clipboardStrings.showSourceAppIconsInList
                              != FeatureStrings.clipboard(.enUS).showSourceAppIconsInList),
@@ -993,7 +1423,7 @@ enum ClipboardFeatureTests {
             expectFormat(alertStrings.cpuBodyFormat, ["d"], "\(language.rawValue) CPU alert format")
             expectFormat(alertStrings.cpuTemperatureBodyFormat, ["@"],
                          "\(language.rawValue) CPU temperature alert format")
-            expectFormat(alertStrings.diskBodyFormat, ["@", "d"], "\(language.rawValue) disk alert format")
+            expectFormat(alertStrings.diskBodyFormat, ["@", "@"], "\(language.rawValue) disk alert format")
             expectFormat(alertStrings.batteryBodyFormat, ["d"], "\(language.rawValue) battery alert format")
             expectFormat(alertStrings.batteryTemperatureBodyFormat, ["@"],
                          "\(language.rawValue) battery temperature alert format")
@@ -1130,6 +1560,12 @@ enum ClipboardFeatureTests {
                                                             byteLimit: encodedHistoryLimit)
                 && ClipboardHistoryEditing.pinnedEntriesFit(escapingHistory, byteLimit: encodedHistoryLimit),
                "pinned entries are measured as escaped JSON against the saved file, unpinned ones do not count")
+        let recentFits = { (index: Int) in
+            ClipboardHistoryEditing.recentEntryFits(escapingHistory[index].id, in: escapingHistory,
+                                                    byteLimit: encodedHistoryLimit)
+        }
+        suite.expect(recentFits(0) && recentFits(1) && !recentFits(7),
+               "an edit to a recent entry the saved file would drop is detected")
         let largeClipboardPreview = ClipboardHistoryEntry(text: largeClipboardText).preview
         suite.expect(largeClipboardPreview.hasSuffix("…")
                 && largeClipboardPreview.count <= ClipboardHistoryEditing.previewCharacters + 1,
@@ -1282,10 +1718,45 @@ enum ClipboardFeatureTests {
         """.utf8)
         if let legacy = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: legacyClipboardJSON) {
             suite.expect(legacy.count == 1 && legacy[0].kind == .text && legacy[0].text == "hello"
-                   && legacy[0].sourceBundleID == nil,
+                   && legacy[0].sourceBundleID == nil && legacy[0].note == nil,
                    "clipboard histories saved before images, files and source apps decode as text")
         } else {
             suite.expect(false, "clipboard legacy history decodes")
+        }
+        suite.expect(ClipboardHistoryEditing.normalizedNote("  Prod Stripe key \n") == "Prod Stripe key",
+                     "a note is trimmed")
+        suite.expect(ClipboardHistoryEditing.normalizedNote("line one\n\nline two") == "line one line two",
+                     "newlines in a note collapse to one space")
+        suite.expect(ClipboardHistoryEditing.normalizedNote(String(repeating: "a", count: 80))?.count == 60,
+                     "a note is capped at 60 characters")
+        suite.expect(ClipboardHistoryEditing.normalizedNote(" \n ") == nil, "an empty note clears it")
+        var noted = ClipboardHistoryEntry(text: "sk_live_123", note: "Prod Stripe key")
+        if let data = try? JSONEncoder().encode([noted]),
+           let back = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: data) {
+            suite.expect(back.first?.note == "Prod Stripe key", "a note survives save and load")
+        } else { suite.expect(false, "a noted entry round-trips") }
+        suite.expect(noted.searchableText(imageLabel: "Image").contains("Stripe"),
+                     "search text includes the note")
+        noted.note = nil
+        suite.expect(noted.searchableText(imageLabel: "Image") == "sk_live_123",
+                     "an entry without a note searches its content only")
+        // The search index is derived at runtime: an entry saves no index of
+        // its own, so an older build reads the file exactly as it wrote it.
+        let longSavedText = String(repeating: "строка документации\n", count: 400)
+        if let encoded = try? JSONEncoder().encode([ClipboardHistoryEntry(text: longSavedText)]),
+           let rows = try? JSONSerialization.jsonObject(with: encoded) as? [[String: Any]] {
+            suite.expect(rows.count == 1
+                         && Set(rows[0].keys) == ["id", "text", "copiedAt", "kind", "filePaths"],
+                         "a saved history entry carries no search index key")
+        } else {
+            suite.expect(false, "clipboard entry encodes to JSON")
+        }
+        if let encoded = try? JSONEncoder().encode([ClipboardHistoryEntry(text: longSavedText)]),
+           let decoded = try? JSONDecoder().decode([ClipboardHistoryEntry].self, from: encoded) {
+            suite.expect(decoded.first?.text == longSavedText,
+                         "the whole text of a long entry survives a save and load")
+        } else {
+            suite.expect(false, "a long clipboard entry round-trips")
         }
         var editedTextEntry = ClipboardHistoryEntry(text: "before", pinnedAt: Date(timeIntervalSince1970: 42))
         editedTextEntry.sourceBundleID = "com.apple.TextEdit"
@@ -1374,6 +1845,15 @@ enum ClipboardFeatureTests {
                                                                  plainText: "/tmp/example.txt") ?? "",
                     "/tmp/example.txt",
                     "clipboard history ignores non-web URL pasteboard types")
+        suite.expect(ClipboardHistoryPasteboardText.containsHTMLCells(
+                        "<TABLE class='sheet'><TR><TH>total</TH></TR></TABLE>"),
+                     "cell markup may include attributes and a single header cell")
+        for html in ["<p>chart</p>", "<table></table>",
+                     "<table-view><tr><td>chart</td></tr></table-view>",
+                     "<table><tr><td><img src='chart.png'></td></tr></table>"] {
+            suite.expect(!ClipboardHistoryPasteboardText.containsHTMLCells(html),
+                         "rich content and pictures in layout tables keep their image")
+        }
         suite.expect(!ClipboardHistorySensitiveText.looksSensitive("http://localhost:3000/page"),
                "clipboard history does not treat normal web URLs as secrets")
         suite.expect(ClipboardHistorySensitiveText.looksSensitive("https://example.com/callback?token=abc"),
@@ -1622,15 +2102,113 @@ enum ClipboardFeatureTests {
             let host = QuickPasteHost()
             host.trusted = trusted
             let app = QuickPasteHost.App(isTerminated: terminated)
-            host.pasteIntoPreviousApp(app)
-            if !trusted { host.pasteIntoPreviousApp(app) }
+            host.paste(app)
+            if !trusted { host.paste(app) }
             suite.expect(host.events == expected,
                    "quick paste beeps or asks for Accessibility when it cannot paste, found \(host.events)")
         }
+        // The shelf keeps the keyboard while it slides away, so Command-V
+        // waits for it to leave; a shelf that never leaves pastes nothing.
+        let slidingHost = QuickPasteHost()
+        slidingHost.shelfIsSlidingOut = true
+        slidingHost.paste(QuickPasteHost.App(isTerminated: false))
+        suite.expect(slidingHost.events == ["activate"],
+               "a paste from the shelf waits while it slides away, found \(slidingHost.events)")
+        slidingHost.shelfDidLeave()
+        suite.expect(slidingHost.events == ["activate", "paste"] && !slidingHost.shelfIsSlidingOut,
+               "the paste follows once the shelf has left the screen, found \(slidingHost.events)")
+        slidingHost.shelfDidLeave()
+        suite.expect(slidingHost.events == ["activate", "paste"],
+               "a paste waiting for the shelf runs only once")
+        // Command-V goes out about 120 ms after the shelf has left. Right
+        // before it does, the same presentation must still be the closed one
+        // and the picked app must still own the keyboard.
+        func heldPaste(_ change: (QuickPasteHost) -> Void) -> [String] {
+            let host = QuickPasteHost()
+            host.holdsDelayedWork = true
+            host.panel?.isVisible = true
+            host.shelfIsSlidingOut = true
+            host.paste(QuickPasteHost.App(isTerminated: false))
+            host.panel?.isVisible = false
+            host.shelfDidLeave()
+            change(host)
+            host.runDelayedWork()
+            return host.events
+        }
+        let undisturbed = heldPaste { _ in }
+        suite.expect(undisturbed == ["activate", "paste"],
+               "a paste after the slide goes out when nothing changed, found \(undisturbed)")
+        let keyPanel = QuickPasteHost.Panel()
+        keyPanel.isVisible = true
+        keyPanel.isKeyWindow = true
+        suite.expect(heldPaste { $0.keyWindow = keyPanel } == ["activate"],
+                     "opening a nonactivating window during the delay cancels paste despite the same frontmost app")
+        let overlay = QuickPasteHost()
+        overlay.keyWindow = keyPanel
+        overlay.paste(QuickPasteHost.App(isTerminated: false))
+        suite.expect(overlay.events.isEmpty, "a late write leaves an already focused nonactivating window alone")
+        keyPanel.isKeyWindow = false
+        overlay.paste(QuickPasteHost.App(isTerminated: false, processIdentifier: 811))
+        suite.expect(overlay.pasteTargetPIDs == [811], "a resigned panel lets paste reach the captured process")
+        let noPID = QuickPasteHost()
+        noPID.paste(QuickPasteHost.App(isTerminated: false, processIdentifier: -1))
+        suite.expect(noPID.events.isEmpty, "an unavailable process id cannot receive a paste")
+        let changedCopy = heldPaste { $0.clipboardCount += 1 }
+        suite.expect(changedCopy == ["activate"], "replacing the clipboard during the delay prevents a paste")
+        let reopened = heldPaste { host in
+            host.quickWindowPresentationID = UUID()
+            host.panel?.isVisible = true
+        }
+        suite.expect(reopened == ["activate"],
+               "reopening the shelf after its slide ends drops the waiting paste, found \(reopened)")
+        let reopenedOffscreen = heldPaste { host in host.quickWindowPresentationID = UUID() }
+        suite.expect(reopenedOffscreen == ["activate"],
+               "a newer presentation drops the waiting paste before its window is up, found \(reopenedOffscreen)")
+        let stillUp = heldPaste { host in host.panel?.isVisible = true }
+        suite.expect(stillUp == ["activate"],
+               "a history window still on screen gets no paste, found \(stillUp)")
+        let switched = heldPaste { host in
+            host.frontmost = QuickPasteHost.App(isTerminated: false, bundleIdentifier: "com.example.other",
+                                                processIdentifier: 502)
+        }
+        suite.expect(switched == ["activate"],
+               "switching to another app before the paste goes out sends nothing, found \(switched)")
+        let backToSameApp = heldPaste { host in
+            host.frontmost = QuickPasteHost.App(isTerminated: false, processIdentifier: 501)
+        }
+        suite.expect(backToSameApp == ["activate", "paste"],
+               "the app is matched by its process, not its object, found \(backToSameApp)")
+        let quit = heldPaste { host in host.frontmost = nil }
+        suite.expect(quit == ["activate"],
+               "with no app in front the paste is dropped, found \(quit)")
+        // A pick whose copy is still being written when the shelf reopens
+        // carries the older presentation, so its paste never runs.
+        let latePick = QuickPasteHost()
+        let pickedIn = latePick.quickWindowPresentationID
+        latePick.quickWindowPresentationID = UUID()
+        latePick.pasteIntoPreviousApp(QuickPasteHost.App(isTerminated: false), presentation: pickedIn, changeCount: 12)
+        suite.expect(latePick.events.isEmpty,
+               "a copy that lands after the shelf reopened pastes nothing, found \(latePick.events)")
+        let lateTarget = QuickPasteHost.App(isTerminated: false, processIdentifier: 501)
+        let currentApp = QuickPasteHost.App(isTerminated: false, processIdentifier: 502)
+        latePick.frontmost = currentApp
+        latePick.pasteIntoPreviousApp(lateTarget, presentation: latePick.quickWindowPresentationID, changeCount: 12)
+        suite.expect(latePick.events.isEmpty && latePick.frontmost === currentApp,
+                     "switching apps before the clipboard write completes preserves the new focus")
+        for bundleID in ["com.microsoft.rdc.macos", "com.microsoft.rdc.mac"] {
+            let host = QuickPasteHost()
+            host.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: bundleID))
+            suite.expect(host.events == ["activate"],
+                   "quick paste into a remote desktop session leaves the pick on the clipboard, found \(host.events)")
+        }
+        let unnamed = QuickPasteHost()
+        unnamed.paste(QuickPasteHost.App(isTerminated: false, bundleIdentifier: nil))
+        suite.expect(unnamed.events == ["activate", "paste"],
+               "quick paste still pastes into an app without a bundle identifier, found \(unnamed.events)")
         for trusted in [true, false] {
             let host = QuickPasteHost()
             host.trusted = trusted
-            host.pasteIntoPreviousApp(nil)
+            host.paste(nil)
             suite.expect(host.events.isEmpty,
                    "quick paste with no target app stays a silent copy, found \(host.events)")
         }
@@ -1641,16 +2219,32 @@ enum ClipboardFeatureTests {
 /// History mutations run their production observer without touching the system
 /// pasteboard. A saved-text edit must not claim that the clipboard changed.
 enum ClipboardPreviewContract {
+    class CommandSearchFixture {
+        typealias ClipboardHistoryService = Service
+        weak var searchedClipboardHistory: Service?
+        var clipboardHistoryChanges: AnyCancellable?
+        enum Mode { case search }
+        enum Source { case clipboard }
+        let mode = Mode.search
+        let activeCategory: Source? = nil
+        var isVisible = true
+        var enabled = true
+        func isEnabled(_ source: Source) -> Bool { enabled }
+        var render: () -> Void = {}
+        func refreshResults() { render() }
+    }
+
     class Fixture {
         func pruneQuickBatchSelection() {}
         var latestPasteboardEntry: ClipboardHistoryEntry?
         var entriesStamp = 0
         var searchCache = ClipboardHistorySearchCache()
-        var filterCache: (query: String, stamp: Int, imageLabel: String,
-                          result: [ClipboardHistoryEntry])?
+        var filterCache: [ClipboardHistorySearchSurface: ClipboardHistorySearchResults] = [:]
+        var deferredSearchWork: [ClipboardHistorySearchSurface: Task<Void, Never>] = [:]
+        let objectWillChange = PassthroughSubject<Void, Never>()
         var pendingWrite: ((Bool) -> Void)?
-        func writeToPasteboard(_ list: [ClipboardHistoryEntry], completion: @escaping (Bool) -> Void) {
-            pendingWrite = completion
+        func writeToPasteboard(_ list: [ClipboardHistoryEntry], completion: @escaping (Int?) -> Void) {
+            pendingWrite = { completion($0 ? 12 : nil) }
         }
         var encodedHistoryByteLimit = ClipboardHistoryEditing.maxEncodedHistoryBytes
         func trimToLimit() {}
@@ -1666,8 +2260,11 @@ enum ClipboardPreviewContract {
             struct Preferences {
                 var skipSensitive = Defaults.registeredDefaults[
                     DefaultsKey.clipboardHistoryFilterSensitiveText] as? Bool ?? true
+                var includeImages = false
                 func bool(forKey key: String) -> Bool {
-                    key == DefaultsKey.clipboardHistoryFilterSensitiveText && skipSensitive
+                    if key == DefaultsKey.clipboardHistoryFilterSensitiveText { return skipSensitive }
+                    if key == DefaultsKey.clipboardHistoryIncludeImagesFiles { return includeImages }
+                    return false
                 }
             }
             static var standard = Preferences()
@@ -1788,9 +2385,65 @@ enum ClipboardPreviewContract {
                      "an edit that makes the pinned items too large for the saved file is refused")
         suite.expect(service.updateText(heavy[2], to: String(repeating: "\\", count: 1_500)),
                      "an unpinned item can still grow, since saving trims it instead")
+        let beforeNote = service.entries
+        suite.expect(!service.setNote(heavy[2], to: "Kept") && service.entries == beforeNote,
+                     "a note on an unpinned item the saved file would drop is refused")
         service.togglePin(heavy[0])
         suite.expect(service.entries.first { $0.id == heavy[0].id }?.isPinned == false,
                      "unpinning is never refused by the size of the saved file")
+
+        let skipped = ClipboardHistoryEntry(text: String(repeating: "x", count: 4_000))
+        let small = ClipboardHistoryEntry(text: "identifier")
+        service.encodedHistoryByteLimit = 1_200
+        service.setEntries([skipped, small])
+        suite.expect(service.setNote(small, to: "staging"),
+                     "a description can still fit after a larger recent entry is skipped")
+        let saved = ClipboardHistoryEditing.encodedHistory(service.entries, byteLimit: 1_200)
+        suite.expect(saved?.entries.map(\.id) == [small.id] && saved?.entries.first?.note == "staging",
+                     "the saved entry and its description match the edit accepted by the history")
+
+        let noted = ClipboardHistoryEntry(text: "Connection string")
+        var notedPin = ClipboardHistoryEntry(text: "Pinned key")
+        notedPin.pinnedAt = Date()
+        service.encodedHistoryByteLimit = 1_000_000
+        service.setEntries([notedPin, noted])
+        suite.expect(service.setNote(noted, to: "  Staging DB  ")
+                     && service.entries.first { $0.id == noted.id }?.note == "Staging DB",
+                     "a note is stored normalized")
+        suite.expect(service.setNote(noted, to: "Staging DB"), "an unchanged note is accepted")
+        service.promote(noted.text, source: nil, keepsSource: true)
+        suite.expect(service.entries.first { $0.text == noted.text }?.note == "Staging DB",
+                     "copying the same text again keeps its note")
+        let notedImage = ClipboardHistoryEntry(text: "", kind: .image, imageFile: "a.png", imageHash: "AQID",
+                                               imageWidth: 1, imageHeight: 1, note: "Receipt")
+        let notedFiles = ClipboardHistoryEntry(text: "", kind: .files, filePaths: ["/tmp/a.txt"], note: "Spec")
+        service.setEntries([notedImage, notedFiles])
+        service.promoteImage((data: Data([1, 2, 3]), width: 1, height: 1), source: nil, keepsSource: true)
+        service.promoteFiles(["/tmp/a.txt"], source: nil, keepsSource: true)
+        suite.expect(service.entries.first { $0.id == notedImage.id }?.note == "Receipt",
+                     "copying the same image again keeps its note")
+        suite.expect(service.entries.first { $0.id == notedFiles.id }?.note == "Spec",
+                     "copying the same files again keeps their note")
+        suite.expect(notedImage.searchableText(imageLabel: "Image").contains("Receipt")
+                     && !notedImage.contentSearchText(imageLabel: "Image").contains("Receipt"),
+                     "content-only search text leaves the note out")
+        service.setEntries([notedPin, noted])
+        suite.expect(service.setNote(noted, to: "") && service.entries.first { $0.id == noted.id }?.note == nil,
+                     "an empty draft removes the note")
+        suite.expect(!service.setNote(ClipboardHistoryEntry(text: "gone"), to: "x"),
+                     "a note on a missing entry is refused")
+        _ = service.setNote(notedPin, to: "Pinned key note")
+        service.togglePin(notedPin)
+        suite.expect(service.entries.first { $0.id == notedPin.id }.map { !$0.isPinned && $0.note == "Pinned key note" } == true,
+                     "unpinning keeps the note")
+
+        service.setEntries(heavy)
+        service.encodedHistoryByteLimit = 5_000
+        let before = service.entries
+        let accepted = service.setNote(heavy[0], to: String(repeating: "\\", count: 60))
+        suite.expect(before.filter(\.isPinned).allSatisfy { p in service.entries.contains { $0.id == p.id } }
+                     && (accepted || service.entries == before),
+                     "a note never drops a pinned entry")
 
         let counted = ClipboardHistoryEntry(text: "Counted by the confirmation")
         let copiedLater = ClipboardHistoryEntry(text: "Copied while the confirmation was open")
@@ -1831,9 +2484,9 @@ enum ClipboardPreviewContract {
                      "search cache retains exactly remaining pinned entry count without search")
         suite.expect(service.searchCache.candidateCount == 0,
                      "service search candidate list cleared on clearing recent history")
-        service.filterCache = ("recent", service.entriesStamp, "Image", [recentItem])
+        service.filterCache[.quick] = ("recent", service.entriesStamp, "Image", [recentItem])
         service.setEntries([pinnedItem])
-        suite.expect(service.filterCache == nil,
+        suite.expect(service.filterCache.isEmpty,
                      "history mutation drops the retained filtered result texts without a search")
 
         suite.expect(service.updateText(pinnedItem, to: "Modified Alpha content"),
@@ -1863,7 +2516,7 @@ enum ClipboardPreviewContract {
                      "production search ranks the prefix match first")
         suite.expect(service.searchCache.foldCount == foldsAtStart + 3, "production search folds each entry exactly once")
         suite.expect(service.searchCache.candidateCount == 3, "production search populates the candidate cache")
-        suite.expect(service.filterCache?.query == "alpha", "production search caches its result")
+        suite.expect(service.filterCache[.quick]?.query == "alpha", "production search caches its result")
         let keystrokePass = service.filteredEntries(matching: "alph")
         suite.expect(keystrokePass.map(\.text) == firstPass.map(\.text),
                      "keystroke search returns the same ranking")
@@ -1872,7 +2525,7 @@ enum ClipboardPreviewContract {
         let whitespacePass = service.filteredEntries(matching: "   ")
         suite.expect(whitespacePass.count == 3, "whitespace query returns every entry")
         suite.expect(service.searchCache.foldCount == foldsAtStart + 3, "whitespace query performs no folds")
-        suite.expect(service.filterCache?.result.count == 3, "whitespace query caches the full list")
+        suite.expect(service.filterCache[.quick]?.result.count == 3, "whitespace query caches the full list")
         let nonePass = service.filteredEntries(matching: "nomatch")
         suite.expect(nonePass.isEmpty, "unmatched query returns nothing")
         suite.expect(service.searchCache.cachedEntryCount == 3 && service.searchCache.candidateCount == 3,
@@ -1888,7 +2541,11 @@ enum ClipboardPreviewContract {
         let editedPass = service.filteredEntries(matching: "edited")
         suite.expect(editedPass.map(\.text) == ["Beta edited notes"], "search sees the edited text")
         suite.expect(service.searchCache.foldCount == foldsAtStart + 4, "only the edited entry refolds")
+        overlappingSearches(suite)
         searchFolding(suite)
+        if ProcessInfo.processInfo.environment["VORSSAINT_CLIPBOARD_SEARCH_SMOKE"] == "1" {
+            measureSearch(suite)
+        }
         quickSelection(suite)
         promotedSource(suite)
         sensitiveText(suite)
@@ -1969,6 +2626,82 @@ enum ClipboardPreviewContract {
                      "deleting the highlighted entry highlights the one that took its place")
     }
 
+    private static func overlappingSearches(_ suite: TestSuite) {
+        let service = Service()
+        let command = CommandSearch()
+        let firstPanel = ClipboardHistorySearchSurface.view(UUID())
+        let secondPanel = ClipboardHistorySearchSurface.view(UUID())
+        let prefix = String(repeating: "x", count: ClipboardHistoryEntry.indexCharacters) + " "
+        let old = ClipboardHistoryEntry(text: prefix + "find old")
+        let newest = ClipboardHistoryEntry(text: prefix + "find new")
+        service.setEntries([old])
+        var commandRows: [UUID] = []
+        command.observeClipboardSearch(service)
+        command.render = { [weak command] in
+            commandRows = service.filteredEntries(matching: "find", surface: .commandBar,
+                onDeferredResults: { [weak command] in command?.refreshClipboardSearch() }).map(\.id)
+        }
+        command.refreshClipboardSearch()
+        service.setEntries([newest]) // cancels the original tail scan before it can notify the bar
+        var abandoned = 0, surviving = 0
+        _ = service.filteredEntries(matching: "find", surface: firstPanel) { abandoned += 1 }
+        _ = service.filteredEntries(matching: "new", surface: secondPanel) { surviving += 1 }
+        service.cancelSearch(on: firstPanel)
+        let deadline = Date().addingTimeInterval(3)
+        while (commandRows != [newest.id] || surviving == 0) && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        suite.expect(commandRows == [newest.id] && abandoned == 0 && surviving == 1,
+                     "a mutation restarts the visible command bar's cancelled search while closing one panel leaves the other alive")
+        service.setEntries([])
+        let clearedBy = Date().addingTimeInterval(1)
+        while !commandRows.isEmpty && Date() < clearedBy { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        suite.expect(commandRows.isEmpty, "clearing history removes previously searchable command rows without another keystroke")
+        command.stopClipboardSearch()
+        command.isVisible = false
+        var hiddenRefreshes = 0
+        command.render = { hiddenRefreshes += 1 }
+        service.setEntries([old])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        suite.expect(hiddenRefreshes == 0 && command.clipboardHistoryChanges == nil,
+                     "a closed command bar releases its search and ignores later copies")
+    }
+
+    private static func measureSearch(_ suite: TestSuite) {
+        let service = Service()
+        let panelSurface = ClipboardHistorySearchSurface.view(UUID()), islandSurface = ClipboardHistorySearchSurface.view(UUID())
+        let prefix = String(repeating: "alpha ", count: 2048)
+        var documents = (0..<256).map { ClipboardHistoryEntry(text: prefix + "deep target-\($0)!") }
+        service.setEntries(documents)
+        let start = ProcessInfo.processInfo.systemUptime
+        let first = service.filteredEntries(matching: "alpha")
+        let indexed = ProcessInfo.processInfo.systemUptime
+        documents[17].text += " unique edit"
+        service.setEntries(documents)
+        let edited = ProcessInfo.processInfo.systemUptime
+        var command = false, panel = false
+        _ = service.filteredEntries(matching: "unique edit", surface: .commandBar, onDeferredResults: { command = true })
+        _ = service.filteredEntries(matching: "target-93!", surface: panelSurface, onDeferredResults: { panel = true })
+        for step in 0..<32 { _ = service.filteredEntries(matching: "superseded-\(step)", surface: islandSurface) }
+        let deadline = Date().addingTimeInterval(6)
+        while (!command || !panel) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+        let completed = ProcessInfo.processInfo.systemUptime
+        suite.expect(first.count == documents.count && service.searchCache.foldCount == documents.count + 1,
+                     "the 256-document history refolds exactly one edit")
+        suite.expect(command && panel && service.filterCache[.commandBar]?.result.map(\.id) == [documents[17].id]
+                        && service.filterCache[panelSurface]?.result.map(\.id) == [documents[93].id],
+                     "parallel clipboard consumers find their own deep matches under rapid typing")
+        var deliveredAfterClear = false
+        _ = service.filteredEntries(matching: "target-10!", surface: islandSurface, onDeferredResults: { deliveredAfterClear = true })
+        service.setEntries([])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        suite.expect(!deliveredAfterClear && service.filterCache.isEmpty && service.deferredSearchWork.isEmpty
+                         && service.searchCache.cachedEntryCount == 0,
+                     "clearing cancels all jobs and drops the saved documents and result caches")
+        print(String(format: "256 synthetic documents, initial index %.1f ms, edit %.1f ms, concurrent tail results %.1f ms",
+                     (indexed-start)*1000, (edited-indexed)*1000, (completed-edited)*1000))
+    }
+
     /// #1885: typing searches the history once per keystroke, so the folded
     /// text has to be reused between keystrokes and still rank exactly as a
     /// fresh fold would.
@@ -2008,5 +2741,86 @@ enum ClipboardPreviewContract {
                      "a history change folds the new text and drops the old fold")
         suite.expect(service.searchCache.foldCount == foldsBeforeSearch + entries.count + 1,
                      "only the new entry refolds after a history change")
+
+        // A document runs past the index, so the opening is searched at once
+        // and the rest arrives from the deferred pass over the full text.
+        var document = String(repeating: "Серверная конфигурация nginx и логи приложения. ", count: 3_600)
+        let deepMarker = "уникальныймаркервглубинедокумента"
+        document += deepMarker
+        document += String(repeating: " хвост документа", count: 3_600)
+        let documentEntry = ClipboardHistoryEntry(text: document)
+        let shortNote = ClipboardHistoryEntry(text: "Short note about nginx")
+        let deepService = Service()
+        deepService.setEntries([shortNote, documentEntry])
+        suite.expect(deepService.filteredEntries(matching: deepMarker).isEmpty,
+                     "the indexed pass alone cannot see a match deep inside a long entry")
+        let islandSurface = ClipboardHistorySearchSurface.view(UUID())
+        let panelSurface = ClipboardHistorySearchSurface.view(UUID())
+        var refreshedCommandBar = false
+        _ = deepService.filteredEntries(matching: " хвост", surface: .commandBar,
+                                        onDeferredResults: { refreshedCommandBar = true })
+        _ = deepService.filteredEntries(matching: "", surface: islandSurface)
+        var deepMatches = deepService.filteredEntries(matching: deepMarker)
+        let deepDeadline = Date().addingTimeInterval(5)
+        while deepMatches.isEmpty && Date() < deepDeadline {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02))
+            deepMatches = deepService.filteredEntries(matching: deepMarker)
+        }
+        suite.expect(deepMatches.map(\.id) == [documentEntry.id],
+                     "the deferred pass appends the deep match once the typing settles")
+        while !refreshedCommandBar && Date() < deepDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        suite.expect(refreshedCommandBar && deepService.filteredEntries(matching: " хвост", surface: .commandBar)
+                        .map(\.id) == [documentEntry.id],
+                     "the command bar and quick window both receive their deep results while the island browses")
+        let rankedService = Service()
+        let filler = String(repeating: ".", count: ClipboardHistoryEntry.indexCharacters)
+        let partials = (0..<4).map { ClipboardHistoryEntry(text: "a tool-needle-\($0)") }
+        let pinnedDeep = ClipboardHistoryEntry(text: filler + " needle", pinnedAt: Date())
+        let improved = ClipboardHistoryEntry(text: "partial-needle " + filler + " needle")
+        let tied = ClipboardHistoryEntry(text: filler + " needle")
+        let corpus = partials + [pinnedDeep, improved, tied]
+        rankedService.setEntries(corpus)
+        var completedSurfaces = Set<ClipboardHistorySearchSurface>()
+        for surface in [panelSurface, .commandBar] {
+            let instant = rankedService.filteredEntries(matching: "needle", surface: surface) {
+                completedSurfaces.insert(surface)
+            }
+            suite.expect(!instant.contains(pinnedDeep) && instant.contains(improved),
+                         "a search returns prefix matches immediately before ranking the full documents")
+        }
+        let rankedDeadline = Date().addingTimeInterval(3)
+        while completedSurfaces.count < 2 && Date() < rankedDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        let whole = corpus.enumerated().map { ClipboardHistorySearchCandidate(index: $0.offset, text: $0.element.text,
+                                                                              isPinned: $0.element.isPinned, limit: .max) }
+        let expected = ClipboardHistorySearch.rankedIndexes(candidates: whole, matching: "needle").map { corpus[$0].id }
+        for surface in [panelSurface, .commandBar] {
+            let final = rankedService.filteredEntries(matching: "needle", surface: surface).map(\.id)
+            suite.expect(completedSurfaces.contains(surface) && final == expected
+                            && Array(final.prefix(3)) == [pinnedDeep.id, improved.id, tied.id],
+                         "final ranking promotes deep whole words and pins before the command bar limit and breaks ties in history order")
+        }
+        var boundary = ClipboardHistoryEntry(text: String(repeating: "x", count: ClipboardHistoryEntry.indexCharacters))
+        deepService.setEntries([boundary])
+        _ = deepService.filteredEntries(matching: "boundary")
+        boundary.text += " boundary"
+        deepService.setEntries([boundary])
+        var boundaryIDs = deepService.filteredEntries(matching: "boundary").map(\.id)
+        let boundaryDeadline = Date().addingTimeInterval(3)
+        while boundaryIDs.isEmpty && Date() < boundaryDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            boundaryIDs = deepService.filteredEntries(matching: "boundary").map(\.id)
+        }
+        suite.expect(boundaryIDs == [boundary.id], "appending to an exact-length index makes its suffix searchable")
+        _ = deepService.filteredEntries(matching: "absent")
+        deepService.setEntries([])
+        suite.expect(deepService.deferredSearchWork.isEmpty && deepService.filterCache.isEmpty,
+                     "clearing history cancels pending readers and releases every cached search")
+        deepService.setEntries([shortNote, documentEntry])
+        suite.expect(deepService.filteredEntries(matching: "nginx").map(\.id) == [shortNote.id, documentEntry.id],
+                     "an indexed match keeps its place above the deferred one")
     }
 }

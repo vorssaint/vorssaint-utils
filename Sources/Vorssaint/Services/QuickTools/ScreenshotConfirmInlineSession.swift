@@ -164,7 +164,7 @@ final class ScreenshotConfirmInlineSession {
 
     func exportImage() -> ScreenshotRenderer.Export? {
         prepareForExport()
-        return model.exportImage(withBackdrop: false)
+        return model.exportImage(withBackdrop: false, downscaleTo1x: false)
     }
 
     func drawAnnotations(in context: CGContext, selection: CGRect) {
