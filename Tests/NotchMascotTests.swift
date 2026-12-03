@@ -677,29 +677,100 @@ enum NotchMascotTests {
     }
 
     private static func activityTrackContracts(_ suite: TestSuite) {
-        let roomy = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
-                                  cameraWidth: 185, layout: .spacious, compactSideRoom: 300)
-        let agents = roomy.compactAgentGeometry(wing: 57.2)
-        let wing = agents.compactActivityWingWidth
-        let left = NotchMascotSupport.track(overActivity: agents, size: agents.compactActivitySize)
-        let right = NotchMascotSupport.track(overActivity: agents, size: agents.compactActivitySize, side: .right)
-        suite.expect(left.map {
-            $0.width == agents.compactActivitySize.width && $0.hidden == wing...(wing + 185)
-                && $0.rest - $0.size / 2 >= 4 && $0.rest + $0.size / 2 <= wing - 4
-        } == true, "over an activity's strip it comes out whole in the wing on its side of the camera")
-        suite.expect(right.map { $0.mirrored && abs($0.rest - ($0.width - (left?.rest ?? 0))) < 0.01 } == true,
-                     "on the right it comes out in the right wing")
-        var crowded = roomy
-        crowded.compactSideRoom = 30
+        let screen = CGRect(x: -1512, y: 180, width: 1512, height: 982)
+        let cameraWidth: CGFloat = 185
+        func geometry(fit: Double, offset: CGFloat, room: CGFloat = 300) -> NotchGeometry {
+            NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: cameraWidth,
+                          physicalCameraX: screen.midX - cameraWidth / 2 + offset,
+                          layout: .spacious, compactSideRoom: room, cameraFit: NotchCameraFit(width: fit, height: 0))
+        }
+        func fits(_ x: CGFloat, halfWidth: CGFloat, in bounds: ClosedRange<CGFloat>) -> Bool {
+            x - halfWidth >= bounds.lowerBound - 0.001 && x + halfWidth <= bounds.upperBound + 0.001
+        }
+        func checkWings(_ strip: NotchGeometry, hidden: ClosedRange<CGFloat>, label: String) {
+            let size = strip.compactActivitySize
+            guard let left = NotchMascotSupport.track(overActivity: strip, size: size, side: .left),
+                  let right = NotchMascotSupport.track(overActivity: strip, size: size, side: .right) else {
+                return suite.expect(false, "\(label): both wings have room for the mascot")
+            }
+            suite.expect(left.width == size.width && right.width == size.width
+                         && left.hidden == hidden && right.hidden == hidden,
+                         "\(label): both tracks mask the same camera bounds")
+            let leftWing: ClosedRange<CGFloat> = 4...hidden.lowerBound
+            let rightWing = hidden.upperBound...(size.width - 4)
+            suite.expect(!left.mirrored && right.mirrored
+                         && fits(left.rest, halfWidth: left.size / 2, in: leftWing)
+                         && fits(right.rest, halfWidth: right.size / 2, in: rightWing),
+                         "\(label): both complete resting footprints clear the camera and rounded ends")
+            suite.expect(right.leftSide.rest == left.rest
+                         && NotchMascotMotion.path(for: .countdown(5), on: right).x
+                            == NotchMascotMotion.path(for: .countdown(5), on: left).x
+                         && NotchMascotMotion.path(for: .retreat, on: right).x.first == left.rest,
+                         "\(label): the countdown and retreat always use the actual left perch")
+            for (track, opposite, visible) in [(left, right, leftWing), (right, left, rightWing)] {
+                let cameo = NotchMascotMotion.path(for: .cameo(.perk), on: track)
+                // The renderer widens the sprite as it lands and settles.
+                func fitsFrame(_ index: Int, in bounds: ClosedRange<CGFloat>) -> Bool {
+                    let halfWidth = track.size / 2 * (1 + 0.8 * cameo.squash[index])
+                    return fits(cameo.x[index], halfWidth: halfWidth, in: bounds)
+                }
+                suite.expect(cameo.x.indices.first.map { fitsFrame($0, in: hidden) } == true
+                             && cameo.x.indices.last.map { fitsFrame($0, in: hidden) } == true,
+                             "\(label): the cameo starts and ends fully behind the camera on either side")
+                let settled = cameo.x.indices.filter { abs(cameo.x[$0] - track.rest) < 0.001 }
+                suite.expect(!settled.isEmpty && settled.allSatisfy { fitsFrame($0, in: visible) },
+                             "\(label): the whole cameo fits while it lands and stays in its wing")
+                let cross = NotchMascotMotion.path(for: .cross, on: track)
+                let pass = NotchMascotMotion.path(for: .pass, on: track)
+                suite.expect(abs((cross.x.first ?? 0) - opposite.rest) < 0.001
+                             && abs((cross.x.last ?? 0) - track.rest) < 0.001
+                             && pass.x.contains { abs($0 - opposite.rest) < 0.001 },
+                             "\(label): crossings and passes use the two actual perches")
+            }
+        }
+        func checkPhysical(fit: Double, offset: CGFloat, room: CGFloat = 300) {
+            let strip = geometry(fit: fit, offset: offset, room: room).compactAgentGeometry(wing: min(57.2, room))
+            // Compute the mask in screen coordinates from the supplied
+            // physical housing and the fitted gap, then convert to the strip.
+            let fittedHalf = (cameraWidth + CGFloat(fit)) / 2
+            let rawLeft = screen.midX - cameraWidth / 2 + offset
+            let stripLeft = screen.midX - strip.compactActivitySize.width / 2
+            let start = min(screen.midX - fittedHalf, rawLeft - 1.5) - stripLeft
+            let end = max(screen.midX + fittedHalf, rawLeft + cameraWidth + 1.5) - stripLeft
+            checkWings(strip, hidden: start...end, label: "Width \(fit), camera offset \(offset), room \(room)")
+        }
+
+        for fit in [-10.0, 0, 1] {
+            for offset: CGFloat in [-2, 0, 2] { checkPhysical(fit: fit, offset: offset) }
+        }
+        checkPhysical(fit: 4, offset: 0)
+        for offset: CGFloat in [-10, 10] {
+            checkPhysical(fit: -10, offset: offset, room: 45)
+            let tight = geometry(fit: -10, offset: offset, room: 44).compactAgentGeometry(wing: 44)
+            suite.expect([NotchMascotSide.left, .right].allSatisfy {
+                NotchMascotSupport.track(overActivity: tight, size: tight.compactActivitySize, side: $0) == nil
+            }, "an activity keeps both wings when either one is too narrow for a whole visit")
+        }
+        let crowded = geometry(fit: 0, offset: 0, room: 30)
         let cutout = crowded.compactAgentGeometry(wing: 57)
-        suite.expect(NotchMascotSupport.track(overActivity: cutout, size: cutout.compactActivitySize) == nil,
-                     "a strip that keeps to the cutout has no wing for it, so it stays behind the camera")
-        let capsule = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1920, height: 1080), safeAreaTop: 0,
-                                    cameraWidth: 0, silhouette: .capsule)
-        let through = NotchMascotSupport.track(overActivity: capsule,
-                                               size: CGSize(width: 140, height: capsule.stripHeight))
-        suite.expect(capsule.floats && through?.hidden == nil && through?.rest == 70 && through?.mirrored == false,
-                     "over a capsule's activity it comes out in the middle")
+        let footer = crowded.compactCalendarGeometry(wing: 90)
+        suite.expect(!cutout.compactActivityUsesFooter && cutout.compactActivityWingWidth == 0
+                     && NotchMascotSupport.track(overActivity: cutout, size: cutout.compactActivitySize) == nil,
+                     "a strip that keeps to the cutout has no wing for a visit")
+        suite.expect(footer.compactActivityUsesFooter
+                     && NotchMascotSupport.track(overActivity: footer, size: footer.compactActivitySize) == nil,
+                     "a footer keeps its content below the camera without a wing visit")
+        let simulated = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, compactSideRoom: 100)
+            .compactAgentGeometry(wing: 58)
+        let wing = simulated.compactActivityWingWidth
+        checkWings(simulated, hidden: wing...(wing + simulated.compactActivityCameraGap), label: "Simulated notch")
+        let capsule = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, silhouette: .capsule)
+        let size = CGSize(width: 140, height: capsule.stripHeight)
+        for side in [NotchMascotSide.left, .right] {
+            let track = NotchMascotSupport.track(overActivity: capsule, size: size, side: side)
+            suite.expect(track.map { $0.hidden == nil && $0.rest == 70 && !$0.mirrored } == true,
+                         "over a capsule's activity it comes out in the middle for either side")
+        }
     }
 
     private static func reactionContracts(_ suite: TestSuite) {

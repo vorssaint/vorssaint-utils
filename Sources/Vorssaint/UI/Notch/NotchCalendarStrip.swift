@@ -72,7 +72,7 @@ struct NotchCalendarStrip: View {
         HStack(spacing: 6) {
             Self.dot(countdown.event)
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(Font(NotchCompactTypography.title as CTFont))
                 .lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Self.clock(remaining, ongoing: countdown.ongoing)
@@ -83,16 +83,19 @@ struct NotchCalendarStrip: View {
     private var rowInset: CGFloat { max(10, geometry.compactActivityEdgeInset(boxHeight: 9, radius: 0)) }
 
     private func wings(_ countdown: NotchCalendarCountdown, title: String, remaining: String) -> some View {
-        let inset = geometry.compactActivityEdgeInset(boxHeight: 9, radius: 0)
+        let inset = geometry.compactActivityEdgeInset(boxHeight: NotchCompactTypography.title.capHeight, radius: 0)
         return HStack(spacing: 0) {
             HStack(spacing: NotchCalendarSupport.stripTitleSpacing) {
                 Self.dot(countdown.event)
                 Text(title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(Font(NotchCompactTypography.title as CTFont))
                     .lineLimit(1).truncationMode(.tail)
             }
             .padding(.leading, inset)
-            .frame(width: geometry.compactActivityWingWidth, alignment: .trailing)
+            .notchCompactWing(width: geometry.compactActivityWingWidth,
+                              cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
+                              height: geometry.compactActivityContentHeight, alignment: .trailing,
+                              center: geometry.compactActivityCenter)
             .clipped()
             Color.clear.frame(width: geometry.compactActivityCameraGap)
             // The start or end time fills the side the clock alone left
@@ -101,14 +104,17 @@ struct NotchCalendarStrip: View {
                 HStack(spacing: NotchCalendarSupport.stripClockSpacing) {
                     Self.clock(remaining, ongoing: countdown.ongoing)
                     Text(NotchCalendarSupport.timeText(countdown, locale: l10n.language.formattingLocale()))
-                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .font(Font(NotchCompactTypography.reading as CTFont))
                         .foregroundStyle(.white.opacity(0.55))
                         .fixedSize()
                 }
                 Self.clock(remaining, ongoing: countdown.ongoing)
             }
-            .padding(.trailing, inset)
-            .frame(width: geometry.compactActivityWingWidth, alignment: .leading)
+            .padding(.trailing, Self.clockInset(in: geometry))
+            .notchCompactWing(width: geometry.compactActivityWingWidth,
+                              cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
+                              height: geometry.compactActivityContentHeight, alignment: .leading,
+                              center: geometry.compactActivityCenter)
         }
     }
 
@@ -126,8 +132,10 @@ struct NotchCalendarStrip: View {
                     }
                 }
                 .padding(.leading, footer ? max(rowInset, markInset) : markInset)
-                .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
-                       alignment: .leading)
+                .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                  cameraInset: geometry.compactActivityCameraInsets.leading, leading: true,
+                                  height: geometry.compactActivityContentHeight, alignment: .leading,
+                                  center: geometry.compactActivityCenter)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(NotchCompanionMark.label(companion, language: l10n.language))
@@ -135,9 +143,11 @@ struct NotchCalendarStrip: View {
             Color.clear.frame(width: geometry.compactActivityCameraGap)
             Button { service.openCountdownEvent() } label: {
                 Self.clockMark(countdown, remaining: remaining)
-                    .padding(.trailing, footer ? rowInset : geometry.compactActivityEdgeInset(boxHeight: 9, radius: 0))
-                    .frame(width: geometry.compactActivityWingWidth, height: geometry.compactActivityContentHeight,
-                           alignment: .trailing)
+                    .padding(.trailing, footer ? rowInset : Self.clockInset(in: geometry))
+                    .notchCompactWing(width: geometry.compactActivityWingWidth,
+                                      cameraInset: geometry.compactActivityCameraInsets.trailing, leading: false,
+                                      height: geometry.compactActivityContentHeight, alignment: .trailing,
+                                      center: geometry.compactActivityCenter)
                     .contentShape(Rectangle())
             }
             .modifier(countdownAccessibility(countdown, title: title, now: now))
@@ -157,6 +167,10 @@ struct NotchCalendarStrip: View {
         }
     }
 
+    static func clockInset(in geometry: NotchGeometry) -> CGFloat {
+        geometry.compactActivityEdgeInset(boxHeight: NotchCompactTypography.reading.capHeight, radius: 0)
+    }
+
     private static func dot(_ event: NotchCalendarEvent) -> some View {
         Circle().fill(event.color.color).frame(width: NotchCalendarSupport.stripDotWidth,
                                                height: NotchCalendarSupport.stripDotWidth)
@@ -168,8 +182,8 @@ struct NotchCalendarStrip: View {
     /// color, so it never reads as a wait for the next one.
     private static func clock(_ remaining: String, ongoing: Bool) -> some View {
         Text(remaining)
-            .font(.system(size: 13, weight: .medium)).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.8)
+            .font(Font(NotchCompactTypography.reading as CTFont))
+            .lineLimit(1)
             .foregroundStyle(ongoing ? Color.mint : Color.white)
             .modifier(NotchRollingDigits(value: remaining, countsDown: true, everySecond: false))
     }

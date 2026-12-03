@@ -87,9 +87,15 @@ struct NotchView: View {
                                          size: service.surfaceSize)
             } else if service.captureControlsCollapsed {
                 HStack(spacing: 0) {
-                    Image(systemName: options.selectedTool.systemImageName).frame(width: 28)
+                    Image(systemName: options.selectedTool.systemImageName)
+                        .notchCompactWing(width: 28, cameraInset: service.geometry.compactCameraInsets.leading,
+                                          leading: true, height: service.geometry.stripHeight, alignment: .center,
+                                          center: service.geometry.stripHeight / 2)
                     Color.clear.frame(width: service.geometry.cameraWidth)
-                    Image(systemName: "chevron.down").frame(width: 28)
+                    Image(systemName: "chevron.down")
+                        .notchCompactWing(width: 28, cameraInset: service.geometry.compactCameraInsets.trailing,
+                                          leading: false, height: service.geometry.stripHeight, alignment: .center,
+                                          center: service.geometry.stripHeight / 2)
                 }
                 .font(.system(size: 10, weight: .semibold))
                 .frame(maxHeight: .infinity)
@@ -117,7 +123,7 @@ struct NotchView: View {
                     Label(text.dropHint, systemImage: "tray.and.arrow.down")
                 }
             }
-                .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+            .font(Font(NotchCompactTypography.title as CTFont)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .overlay {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -663,7 +669,7 @@ struct NotchRestingStrip: View {
     @AppStorage(DefaultsKey.notchLowBatteryEarlyThreshold) private var earlyBatteryThreshold = NotchSupport.defaultEarlyBatteryThreshold
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var geometry: NotchGeometry { displayGeometry ?? service.geometry }
+    private var geometry: NotchGeometry { displayGeometry ?? service.restingGeometry(for: service.geometry) }
 
     private var batteryTint: Color {
         NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint, threshold: lowBatteryThreshold,
@@ -672,10 +678,52 @@ struct NotchRestingStrip: View {
 
     private var batterySymbol: String { NotchRestingBattery.symbol(for: service.power) }
 
-    /// Centre battery content inside the wing's visible area, past its curved shoulder.
-    private var restingBatteryInset: CGFloat {
-        // Leave enough of the 44-point wing for the full 100% label at every height.
-        min(16, NotchLayout.shoulder(height: geometry.stripHeight) + NotchLayout.compactEdgeGap)
+    @ViewBuilder private func content(leading: Bool) -> some View {
+        switch service.idleContent {
+        case .music:
+            if leading, let artwork = music.artwork {
+                let side = min(22, geometry.stripHeight - 6)
+                Image(nsImage: artwork).resizable().scaledToFill()
+                    .frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            } else if !leading, music.playback?.isPlaying == true {
+                NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 11,
+                                       tint: music.artworkTint?.color ?? .white)
+            }
+        case .battery:
+            if leading {
+                Image(systemName: batterySymbol).font(.system(size: 12)).foregroundStyle(batteryTint)
+            } else if let percent = service.power.chargePercent {
+                Text(AgentFormat.percent(Double(percent) / 100)).font(Font(NotchCompactTypography.reading as CTFont))
+                    .foregroundStyle(batteryTint).lineLimit(1)
+            }
+        case .agents:
+            NotchAgentRestingWing(leading: leading)
+        case .none:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func wing(leading: Bool) -> some View {
+        if geometry.isNotched {
+            if service.idleContent == .agents {
+                let height = leading ? service.restingAgentReadout?.markWidth ?? 0 : NotchCompactTypography.reading.capHeight
+                let radius = leading ? height / 2 : 0
+                let outer = geometry.agentOuterInset(height: height, radius: radius)
+                let inner = geometry.agentCameraInset(leading: leading)
+                NotchAgentRestingWing(leading: leading, availableWidth: geometry.restingWingWidth - outer - inner)
+                    .notchAgentWing(geometry: geometry, width: geometry.restingWingWidth, leading: leading,
+                                    boxHeight: height, radius: radius)
+            } else {
+                NotchRestingWingLayout(geometry: geometry, leading: leading) { content(leading: leading) }
+            }
+        } else {
+            let inset = service.idleContent == .music ? 0
+                : min(16, NotchLayout.shoulder(height: geometry.stripHeight) + NotchLayout.compactEdgeGap)
+            content(leading: leading)
+                .padding(leading ? .leading : .trailing, inset)
+                .frame(width: geometry.restingWingWidth, alignment: leading ? .trailing : .leading)
+        }
     }
 
     /// A visit walks over what the island rests with, which steps aside
@@ -690,55 +738,13 @@ struct NotchRestingStrip: View {
         ZStack {
             HStack(spacing: 0) {
                 if service.idleContent != .none, geometry.restingWingWidth > 0 {
-                    // Each wing keeps its width even when it has nothing to
-                    // show, or the other one slides toward the camera.
-                    ZStack(alignment: .trailing) {
-                        Color.clear
-                        switch service.idleContent {
-                        case .music:
-                            if let artwork = music.artwork {
-                                Image(nsImage: artwork).resizable().scaledToFill()
-                                    .frame(width: min(22, geometry.stripHeight - 6), height: min(22, geometry.stripHeight - 6))
-                                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                            }
-                        case .battery:
-                            Image(systemName: batterySymbol).font(.system(size: 12))
-                                .foregroundStyle(batteryTint)
-                                .padding(.leading, restingBatteryInset)
-                        case .agents:
-                            NotchAgentRestingWing(leading: true)
-                                .padding(.leading, restingBatteryInset)
-                        case .none: EmptyView()
-                        }
-                    }
-                    .frame(width: geometry.restingWingWidth)
-                    .opacity(wingStepsAside(.left) ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wingStepsAside(.left))
+                    wing(leading: true)
+                        .opacity(wingStepsAside(.left) ? 0 : 1)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wingStepsAside(.left))
                     Color.clear.frame(width: geometry.cameraWidth)
-                    ZStack(alignment: .leading) {
-                        Color.clear
-                        switch service.idleContent {
-                        case .music:
-                            if music.playback?.isPlaying == true {
-                                NotchLiveEqualizerBars(bars: 3, barWidth: 2, height: 11,
-                                                       tint: music.artworkTint?.color ?? .white)
-                            }
-                        case .battery:
-                            if let percent = service.power.chargePercent {
-                                Text("\(percent)%").font(.system(size: 9, weight: .medium)).monospacedDigit()
-                                    .foregroundStyle(batteryTint)
-                                    .lineLimit(1)
-                                    .padding(.trailing, restingBatteryInset)
-                            }
-                        case .agents:
-                            NotchAgentRestingWing(leading: false)
-                                .padding(.trailing, restingBatteryInset)
-                        case .none: EmptyView()
-                        }
-                    }
-                    .frame(width: geometry.restingWingWidth)
-                    .opacity(wingStepsAside(.right) ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wingStepsAside(.right))
+                    wing(leading: false)
+                        .opacity(wingStepsAside(.right) ? 0 : 1)
+                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: wingStepsAside(.right))
                 } else { Color.clear }
             }
             if service.mascotShows(on: geometry) {
@@ -748,7 +754,8 @@ struct NotchRestingStrip: View {
                                                                      wing: geometry.restingWingWidth,
                                                                      cameraWidth: geometry.cameraWidth, floats: false,
                                                                      bodyHeight: geometry.stripBodyHeight,
-                                                                     side: service.mascotSide),
+                                                                     side: service.mascotSide,
+                                                                     cameraInsets: geometry.compactCameraInsets),
                                      rests: service.mascotAtRest, visit: service.mascotVisit,
                                      mood: service.mascotRestingMood, reaction: service.mascotReaction,
                                      yieldsToActivities: true)
@@ -767,6 +774,67 @@ struct NotchRestingStrip: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityHidden(true)
+    }
+}
+
+/// Keep the content frame clear of the camera while preserving the wing's
+/// outer position and hit area. Callers choose the content's alignment.
+extension View {
+    @ViewBuilder
+    func notchCompactWing(width: CGFloat, cameraInset: CGFloat, leading: Bool,
+                          height: CGFloat? = nil, alignment: Alignment, center: CGFloat? = nil) -> some View {
+        let usableWidth = max(0, width - cameraInset)
+        Group {
+            if let height, let center {
+                NotchCompactWingContent(width: usableWidth, height: height, center: center,
+                                        horizontal: alignment.horizontal) { self }
+            } else {
+                frame(width: usableWidth, height: height, alignment: alignment)
+            }
+        }
+        .clipped()
+        .frame(width: width, height: height, alignment: leading ? .leading : .trailing)
+    }
+}
+
+/// Position the content within its wing without shifting the wing or its hit area.
+private struct NotchCompactWingContent: Layout {
+    let width: CGFloat
+    let height: CGFloat
+    let center: CGFloat
+    let horizontal: HorizontalAlignment
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        let available = ProposedViewSize(width: bounds.width, height: bounds.height)
+        let y = NotchCompactTypography.center(center, in: bounds.height,
+                                              contentHeight: content.sizeThatFits(available).height,
+                                              padding: NotchLayout.compactEdgeGap)
+        let x: CGFloat = horizontal == .leading ? 0 : horizontal == .trailing ? 1 : 0.5
+        content.place(at: CGPoint(x: bounds.minX + bounds.width * x, y: bounds.minY + y),
+                      anchor: UnitPoint(x: x, y: 0.5), proposal: available)
+    }
+}
+
+/// The same optical center for items that share a resting wing.
+struct NotchRestingWingLayout<Content: View>: View {
+    let geometry: NotchGeometry
+    let leading: Bool
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let insets = geometry.compactCameraInsets
+        content()
+            .frame(maxWidth: .infinity)
+            .padding(leading ? .leading : .trailing, geometry.restingWingOuterInset)
+            .notchCompactWing(width: geometry.restingWingWidth,
+                              cameraInset: leading ? insets.leading : insets.trailing,
+                              leading: leading, height: geometry.stripHeight, alignment: .center,
+                              center: geometry.stripHeight / 2)
     }
 }
 
@@ -884,7 +952,7 @@ struct NotchActivityPicker: View {
                 } label: {
                     Label(combination?.title(language) ?? FeatureStrings.notch(language).combineActivities,
                           systemImage: combination == nil ? "plus" : "checkmark")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Font(NotchCompactTypography.title as CTFont))
                         .foregroundStyle(.white.opacity(combination == nil ? 0.75 : 1))
                         .frame(height: NotchActivityPickerLayout.combinationHeight)
                 }
@@ -903,9 +971,9 @@ struct NotchActivityPicker: View {
                 Button { select(activity) } label: {
                     HStack(spacing: 6) {
                         Image(systemName: activity.symbol)
-                        Text(activity.title(language)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(activity.title(language)).lineLimit(1)
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(Font(NotchCompactTypography.title as CTFont))
                     .padding(.horizontal, 10)
                     .frame(maxWidth: .infinity)
                     .frame(height: NotchActivityPickerLayout.rowHeight)
