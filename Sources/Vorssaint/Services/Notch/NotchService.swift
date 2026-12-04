@@ -1592,7 +1592,7 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func hover(_ entered: Bool) {
+    func hover(_ entered: Bool, afterIslandDrag: Bool = false) {
         guard running, !suspended, !hiddenAtRestInFullscreen || watchesHiddenHover else { removeHoverExitMonitors(); return }
         let point = NSEvent.mouseLocation
         let wasInside = inside
@@ -1675,7 +1675,7 @@ final class NotchService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         } else if holdsNotification
                     || NotchSupport.closesOnPointerExit(expanded: expanded, peeking: peeking, openedByHover: openedByHover,
-                        closeAfterClick: wasInside && closesAfterClick) {
+                        closeAfterClick: (wasInside || afterIslandDrag) && closesAfterClick) {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.hoverWork = nil
@@ -2050,6 +2050,9 @@ final class NotchService: ObservableObject {
 
     func fileDragChanged(_ active: Bool, internalDrag: Bool = false) {
         guard running, !suspended, internalDrag || NotchSupport.routesShelf() else { return }
+        // A drag that began in the island counts as a visit even when AppKit
+        // last reported an exit while the drag still held the page open.
+        let finishedIslandDrag = heldDrag && internalDrag && !active
         heldDrag = active && internalDrag
         if !heldDrag { shelfDragExitWork?.cancel(); shelfDragExitWork = nil }
         if active, !internalDrag, NotchSupport.revealsShelfDrag(), !expanded {
@@ -2057,7 +2060,7 @@ final class NotchService: ObservableObject {
         } else if !active {
             mutatePresentation { dragPlaceholder = false }
             inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
-            if !inside, !pinned { hover(false) }
+            if !inside, !pinned { hover(false, afterIslandDrag: finishedIslandDrag) }
         }
         // The companion in the drop hint watches the file come.
         if active, dragPlaceholder, NotchMascotSupport.isEnabled() {

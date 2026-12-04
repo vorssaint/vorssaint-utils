@@ -172,7 +172,7 @@ enum NotchHoverTests {
             hoverWork?.cancel(); hoverWork = nil
             updateBounds()
         }
-        func mutatePresentation(transitionContent: NotchContentTransition, _ change: () -> Void) { change(); updateBounds() }
+        func mutatePresentation(transitionContent: NotchContentTransition = .none, _ change: () -> Void) { change(); updateBounds() }
         var refreshes = 0, menuSpaceSyncs = 0
         func refreshPresentation() { refreshes += 1; updateBounds() }
         func mascotNoticeBridgeStart(for incoming: NotchNotice) -> CGFloat? { nil }
@@ -969,9 +969,34 @@ enum NotchHoverTests {
         NSEvent.mouseLocation = .zero
         keyboardOpened.open(takeFocus: true)
         keyboardOpened.hover(false)
+        keyboardOpened.fileDragChanged(false, internalDrag: true)
         DispatchQueue.main.advance(1)
         suite.expect(keyboardOpened.closures == 0,
                      "opening with the pointer already elsewhere waits for a real entry and exit")
+
+        for enabled in [false, true] {
+            for droppedInside in [false, true] {
+                let service = fixture()
+                UserDefaults.standard.enabled = false
+                UserDefaults.standard.closeAfterClick = enabled
+                UserDefaults.standard.closeDelay = 0.65
+                service.open(.files, takeFocus: true)
+                service.hover(true)
+                service.fileDragChanged(true, internalDrag: true)
+                leave(service)
+                service.shelfDragMoved(to: NSEvent.mouseLocation)
+                DispatchQueue.main.advance(0.1)
+                if droppedInside {
+                    NSEvent.mouseLocation = CGPoint(x: service.geometry.screen.midX, y: service.geometry.screen.maxY)
+                }
+                service.fileDragChanged(false, internalDrag: true)
+                DispatchQueue.main.advance(0.64)
+                suite.expect(service.expanded, "a fast drop waits for the closing time after release")
+                DispatchQueue.main.advance(0.02)
+                suite.expect(service.closures == (enabled && !droppedInside ? 1 : 0),
+                             "only a drop outside with click-mode closing enabled dismisses the island")
+            }
+        }
 
         for local in [false, true] {
             let clicked = fixture()
