@@ -9,8 +9,10 @@ import EventKit
 private actor NotchCalendarReader {
     private lazy var store = EKEventStore()
 
+    var hasFullAccess: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
+
     func read(interval: DateInterval, excluded: Set<String>) -> [NotchCalendarEvent] {
-        guard !Task.isCancelled, EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
+        guard !Task.isCancelled, hasFullAccess else { return [] }
         let calendars = NotchCalendarSupport.calendarsToRead(store.calendars(for: .event), excluded: excluded,
                                                              identifier: \.calendarIdentifier)
         if calendars?.isEmpty == true { return [] }
@@ -36,7 +38,7 @@ private actor NotchCalendarReader {
     }
 
     func calendars() -> [NotchCalendarChoice] {
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
+        guard hasFullAccess else { return [] }
         return store.calendars(for: .event).map {
             NotchCalendarChoice(id: $0.calendarIdentifier, title: $0.title,
                                 sourceID: $0.source?.sourceIdentifier ?? "", source: $0.source?.title ?? "",
@@ -153,16 +155,17 @@ final class NotchCalendarService: NSObject, ObservableObject {
             })
         }
         permissionSubscription = Permissions.shared.$calendarAccess.removeDuplicates().dropFirst()
-            .sink { [weak self] _ in self?.refresh() }
+            .sink { [weak self] status in self?.refresh(knownAccess: status) }
+        // Access may have changed in System Settings while the island was stopped.
         refresh()
     }
 
-    func refresh() {
+    func refresh(knownAccess: EKAuthorizationStatus? = nil) {
         task?.cancel()
         refreshTimer?.invalidate(); refreshTimer = nil
         generation = UUID()
         guard NotchCalendarSupport.isEnabled(), let reader else { stop(); return }
-        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+        if let knownAccess, knownAccess != .fullAccess {
             events = []; countdown = nil; loading = false
             return
         }
@@ -179,10 +182,12 @@ final class NotchCalendarService: NSObject, ObservableObject {
             let result = await reader.read(interval: interval, excluded: excluded)
             let currentResult = needsCurrentRead
                 ? await reader.read(interval: currentInterval, excluded: excluded) : result
+            guard !Task.isCancelled else { return }
+            let authorized = await reader.hasFullAccess
             guard !Task.isCancelled, let self, self.generation == requested,
                   NotchCalendarSupport.isEnabled() else { return }
             let now = Date()
-            guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else {
+            guard authorized else {
                 self.events = []; self.countdown = nil; self.loading = false; self.task = nil
                 return
             }
