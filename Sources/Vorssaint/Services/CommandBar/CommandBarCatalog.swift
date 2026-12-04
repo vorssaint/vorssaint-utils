@@ -309,6 +309,10 @@ enum CommandBarCatalog {
                           key: DefaultsKey.mouseSpacesGestureEnabled,
                           name: buttons.spacesEnableLabel,
                           id: "toggle.mouseButtonShortcuts.spacesGesture"),
+                    entry(for: feature,
+                          key: DefaultsKey.mouseSidewaysScrollEnabled,
+                          name: buttons.sidewaysEnableLabel,
+                          id: "toggle.mouseButtonShortcuts.sidewaysScroll"),
                 ]
             }
             // Two keys means two different switches; which one a single row
