@@ -52,10 +52,10 @@ enum SettingsFeatureTests {
             DefaultsKey.monitorAlertBattery: true, DefaultsKey.monitorAlertBatteryTemperature: true,
         ], forName: domain)
 
-        func state(battery: Bool = true) -> SettingsSearchState {
+        func state(battery: Bool = true, keyboardLight: Bool = true) -> SettingsSearchState {
             SettingsSearchState(defaults: defaults, hardware: .init(
                 battery: battery, notchedDisplay: true, plainDisplay: false,
-                keyboardLight: true, bluetoothSleep: true, brightnessOSD: true))
+                keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
         }
         for (language, strings) in LocalizationTests.languages {
             let mouse = SettingsDirectory.sections(strings, language: language, state: state())
@@ -266,6 +266,31 @@ enum SettingsFeatureTests {
             verify(displays.volumeKeysToggle, opens: AppFeature.brightness.settingsDestination,
                    commandID: "settings.feature.brightness", shown: enabled && speakers)
         }
+        let activity = FeatureSettingsDestination(notch: .activity)
+        for key in [DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight] {
+            defaults.set(false, forKey: key)
+        }
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false)
+        defaults.set(true, forKey: DefaultsKey.notchVolume)
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity")
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.mixer])
+        defaults.set(false, forKey: DefaultsKey.notchVolume)
+        defaults.set(true, forKey: DefaultsKey.notchBrightness)
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: DefaultsKey.brightnessControlEnabled)
+            verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: enabled)
+        }
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
+        defaults.set(false, forKey: DefaultsKey.notchBrightness)
+        defaults.set(true, forKey: DefaultsKey.notchKeyboardLight)
+        for supported in [false, true] {
+            let items = SettingsDirectory.searchItems(.enUS, language: .enUS, state: state(keyboardLight: supported))
+            let matches = SettingsSearchSupport.groupedMatchingItems(query: notch.levelBelow, items: items, isAvailable: { _ in true })
+                .flatMap(\.suggestions).filter { $0.title == notch.levelBelow }
+            suite.expect(matches.count == (supported ? 1 : 0), "the keyboard light alone offers level placement only on supported hardware")
+        }
+        verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
+
         let colors = FeatureStrings.menuBarAppearance(.enUS)
         for bars in [false, true, false] {
             defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
