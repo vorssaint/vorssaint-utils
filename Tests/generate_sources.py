@@ -1984,7 +1984,10 @@ def main():
           # and text selection have their own production responder-chain tests.
           + declaration(canvas, "    override func sendEvent(").split("        if event.type == .scrollWheel,")[0]
           + "        super.sendEvent(event)\n    }\n"
-          + "}\nfinal class Service: State {\n"
+          + "}\n"
+          + declaration(notch, "    private struct NotchMirror {").replace("private struct", "struct", 1)
+              .replace("NotchWindowHost", "Host")
+          + "final class Service: State {\n"
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private func hostedStatusItemOverlaps(", "    private func syncMirrors()", "    private func mirrorSurface(", "    private func mirrorSideRoom(",
               "    private func closeMirrors()", "    private func updateFullscreenDisplays()",
