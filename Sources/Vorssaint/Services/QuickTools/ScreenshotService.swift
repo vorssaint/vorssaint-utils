@@ -438,10 +438,12 @@ final class ScreenshotService: ObservableObject {
 
     /// The editor decides what is kept, and its Add to Shelf puts the
     /// finished picture there, so the raw capture leaves the Shelf as it
-    /// does when captures open straight in the editor.
-    private func editFromPreview(_ capture: ScreenshotSelectionController.Capture, latestCapture: UUID?) {
+    /// does when captures open straight in the editor. An upload the preview
+    /// started goes along, so throwing the capture away there stops it too.
+    private func editFromPreview(_ capture: ScreenshotSelectionController.Capture, latestCapture: UUID?,
+                                 upload: Task<Void, Never>? = nil) {
         unshelve(latestCapture)
-        openEditor(with: capture)
+        openEditor(with: capture, previewUpload: upload)
     }
 
     private func cancelAutoShelf() {
@@ -489,6 +491,7 @@ final class ScreenshotService: ObservableObject {
                                 dismissInterval: TimeInterval?,
                                 latestCapture: UUID?) {
         var saved = initialSaved
+        var upload: Task<Void, Never>?
         let controller = ScreenshotQuickPreviewController(
             capture: capture,
             strings: strings,
@@ -499,7 +502,7 @@ final class ScreenshotService: ObservableObject {
                 guard let self else { return [] }
                 switch action {
                 case .edit:
-                    self.editFromPreview(capture, latestCapture: latestCapture)
+                    self.editFromPreview(capture, latestCapture: latestCapture, upload: upload)
                     return [.edit]
                 case .pin:
                     ScreenshotPinController.shared.pin(image: capture.image, scale: capture.scale)
@@ -544,6 +547,14 @@ final class ScreenshotService: ObservableObject {
                 return Self.temporaryExportFile(image: export.image, scale: export.scale,
                                                 strings: self.strings)
             },
+            upload: { [weak self] completion in
+                guard let self else {
+                    completion()
+                    return nil
+                }
+                upload = self.uploadDirect(capture, completion: completion)
+                return upload
+            },
             onClose: { [weak self] in self?.preview = nil })
         preview = controller
         controller.show()
@@ -574,13 +585,14 @@ final class ScreenshotService: ObservableObject {
         }
     }
 
-    func openEditor(with capture: ScreenshotSelectionController.Capture) {
+    func openEditor(with capture: ScreenshotSelectionController.Capture,
+                    previewUpload: Task<Void, Never>? = nil) {
         WindowActivationPolicy.retain()
         // Any editor may be showing the latest capture, and what it exports
         // is no longer the stored original, so the shortcut keeps that
         // original back until a newer capture arrives.
         withholdLatestCapture()
-        let editor = ScreenshotEditorController(capture: capture)
+        let editor = ScreenshotEditorController(capture: capture, previewUpload: previewUpload)
         editors.append(editor)
         editor.show()
     }
@@ -915,6 +927,41 @@ final class ScreenshotService: ObservableObject {
                 QuickToolHUD.show(icon: "link", message: self.strings.shareFailedHUD)
                 NSSound.beep()
                 completion(nil)
+            }
+        }
+    }
+
+    private func uploadDirect(_ capture: ScreenshotSelectionController.Capture,
+                              completion: @escaping () -> Void) -> Task<Void, Never> {
+        let destination = CaptureUploadService.shared.destination
+        let downscale = UserDefaults.standard.bool(forKey: DefaultsKey.screenshotDownscale)
+        return Task { @MainActor in
+            defer { completion() }
+            let data = await Task.detached(priority: .userInitiated) {
+                guard let export = Self.flatten(capture, downscaleTo1x: downscale) else {
+                    return nil as Data?
+                }
+                return ScreenshotRenderer.compactPNGData(from: export.image, scale: export.scale)
+            }.value
+            // Trash cancels this task, and may do so after the render or the
+            // transfer has finished but before the task resumes. So the task
+            // checks before acting on either: a trashed capture leaves no link
+            // and no message behind.
+            guard !Task.isCancelled else { return }
+            guard let data else {
+                CaptureUploadService.shared.announce(failure: .invalidArtifact)
+                return
+            }
+            do {
+                let outcome = try await CaptureUploadService.shared.upload(pngData: data,
+                                                                           to: destination)
+                guard !Task.isCancelled else { return }
+                CaptureUploadService.shared.announce(outcome)
+            } catch where error is CancellationError || Task.isCancelled {
+            } catch let failure as CaptureUploadService.Failure {
+                CaptureUploadService.shared.announce(failure: failure)
+            } catch {
+                CaptureUploadService.shared.announce(failure: .unavailable)
             }
         }
     }

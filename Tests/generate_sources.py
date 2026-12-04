@@ -412,6 +412,7 @@ def main():
           + declaration(editor, "    private func continueSelectDrag(").replace("private func", "func", 1)
           + "}\n}\nextension ScreenshotCanvasModelTests.CloseController {\n"
           + declaration(editor, "    func windowShouldClose(")
+          + declaration(editor, "    func discardAndClose()")
           + "}\n")
     write("ScreenshotEditorPaste.swift",
           "import AppKit\nextension ScreenshotCanvasModelTests.Paste {\nfinal class Host: Fixture {\n"
@@ -2589,8 +2590,11 @@ def main():
                                    "    private func copySharedLink()", "    private func scheduleAutoDismiss(",
                                    "    private func copyText()"])
           + "}\nfinal class Editor: EditorState {\n"
-          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift",
-                        "    func share(duration:")
+          + "".join(declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotEditorController.swift", prefix)
+                    for prefix in ["    func share(duration:", "    func upload(completion:"])
+          + "}\nfinal class DirectUploader: DirectUploadState {\n"
+          + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotService.swift",
+                        "    private func uploadDirect(").replace("private func", "func", 1)
           + "}\n@MainActor final class CreationGate: CreationState {\n"
           + declaration("Sources/Vorssaint/Services/QuickTools/ScreenshotShareService.swift",
                         "    func createLink(pngData:")
@@ -3371,6 +3375,18 @@ def main():
               "    private func copySelectedAndDelete(", "    func copyAndDelete()",
               "    private func finishClipboardPublication(", "    private func run(_ output:"])
           + "}\n")
+    # The real upload task and its completion, against an exporter and a
+    # transfer the checks hold back and release; nothing is encoded or sent.
+    write("RecorderUpload.swift", "import Foundation\nextension RecorderUploadTests {\n"
+          + declaration(recorder, "    enum ExportPhase")
+          + declaration(recorder, "    enum UploadOutcome")
+          + "final class Model: ModelState {\n"
+          + "".join(declaration(recorder, prefix).replace("private func", "func", 1) for prefix in [
+              "    func upload(_ selection:", "    private func finishSharing()", "    func cancelExport()"])
+          + "}\nfinal class Controller: ControllerState {\n"
+          + "".join(declaration(recorder, prefix).replace("private var", "var", 1) for prefix in [
+              "    private var selectedExport:", "    func upload()"])
+          + "}\n}\n")
 
     # Same-file extensions exercise private routing and AppKit content without
     # widening production interfaces or presenting an application window.

@@ -105,6 +105,11 @@ enum SettingsFileTests {
             defaults.set("unrelated", forKey: DefaultsKey.screenshotWatermarkStyle)
             let pathsOnly = ["path:/local/editor"]
             defaults.set(pathsOnly, forKey: DefaultsKey.windowLayoutIgnoredApps)
+            let localUpload = CaptureUploadSupport.Destination(
+                url: "https://user:pw@files.example.com/u?token=secret",
+                queryItems: [.init(name: "key", value: "k1")],
+                headers: [.init(name: "Authorization", value: "Bearer local")]).encoded()
+            defaults.set(localUpload, forKey: DefaultsKey.captureUploadDestination)
             let features = launch()
             FeaturePreset.prepareFirstRunAvailability(in: defaults, preserving: features)
             suite.expect(defaults.string(forKey: DefaultsKey.appearance) == "dark"
@@ -112,6 +117,8 @@ enum SettingsFileTests {
                          && defaults.string(forKey: DefaultsKey.screenshotWatermarkStyle) == "unrelated"
                          && defaults.stringArray(forKey: DefaultsKey.windowLayoutIgnoredApps) == pathsOnly,
                          "a partial linked plist changes only declared settings and keeps local snippets")
+            suite.expect(defaults.string(forKey: DefaultsKey.captureUploadDestination) == localUpload,
+                         "a partial linked plist keeps the local upload address, rows and credentials")
             suite.expect(features == [featureKey] && defaults.bool(forKey: featureKey)
                          && defaults.bool(forKey: AppFeature.mixer.availabilityKey),
                          "first-run onboarding keeps both the declared choice and unspecified essential features")
@@ -141,6 +148,7 @@ enum SettingsFileTests {
                 try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
             }
             try exerciseProfiles(at: target, defaults: defaults, launch: { _ = launch() }, suite: suite)
+            try exerciseUploadDestination(at: target, defaults: defaults, launch: { _ = launch() }, suite: suite)
             defaults.set("pointer", forKey: DefaultsKey.notchDisplay)
             let old = try plist([DefaultsKey.appVolumes: ["fixture.app": 0.25], DefaultsKey.smoothScrollStep: 60])
             try old.write(to: target, options: .atomic)
@@ -292,6 +300,31 @@ enum SettingsFileTests {
         let raw = defaults.string(forKey: DefaultsKey.mediaImageProfiles) ?? ""
         let profiles = try JSONDecoder().decode([MediaImageProfile].self, from: Data(raw.utf8))
         suite.expect(profiles == [other, logo], "a renamed and reordered profile keeps the other profile's local logo by id")
+    }
+
+    private static func exerciseUploadDestination(at target: URL, defaults: UserDefaults,
+                                                  launch: () -> Void, suite: TestSuite) throws {
+        typealias Field = CaptureUploadSupport.Field
+        let local = CaptureUploadSupport.Destination(
+            url: "https://user:pw@files.example.com/u?token=secret",
+            queryItems: [Field(name: "key", value: "k1")],
+            headers: [Field(name: "Authorization", value: "Bearer local")])
+        defaults.set(local.encoded(), forKey: DefaultsKey.captureUploadDestination)
+        // A file carries no values, so one that names the same server with a
+        // row added must still keep the address and the values typed here.
+        let fileName = Field(name: "X-File-Name", value: CaptureUploadSupport.fileNamePlaceholder)
+        var declared = CaptureUploadSupport.portable(local)
+        declared.headers.append(fileName)
+        try PropertyListSerialization.data(fromPropertyList: [
+            SettingsBackupSupport.formatVersionKey: 1,
+            SettingsBackupSupport.settingsKey: [DefaultsKey.captureUploadDestination: declared.encoded()],
+        ], format: .xml, options: 0).write(to: target, options: .atomic)
+        launch()
+        var expected = local
+        expected.headers.append(fileName)
+        suite.expect(CaptureUploadSupport.Destination.decoded(
+                         defaults.string(forKey: DefaultsKey.captureUploadDestination)) == expected,
+                     "a settings file naming the upload server keeps the local address and values")
     }
 
     private static func exerciseExternalEdits(of target: URL, defaults: UserDefaults,

@@ -23,6 +23,13 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         case cancelled
     }
 
+    enum UploadOutcome {
+        case uploaded(CaptureUploadService.Outcome)
+        case failed(CaptureUploadService.Failure)
+        case tooLarge
+        case cancelled
+    }
+
     let take: RecorderTakeStore.Take
     let player: AVPlayer
 
@@ -1450,6 +1457,80 @@ final class RecorderEditorModel: ObservableObject, BackdropEditing {
         }
     }
 
+    /// Sent in the format picked in the editor. A video is compressed the way
+    /// a temporary link is, so a recording never lands on a server as
+    /// gigabytes when tens of megabytes would do. The staged copy goes as
+    /// soon as the transfer ends either way.
+    func upload(_ selection: RecorderEditorExportSelection,
+                completion: @escaping (UploadOutcome) -> Void) {
+        guard !isExporting else { return }
+        let destination = CaptureUploadService.shared.destination
+        pause()
+        isExporting = true
+        exportProgress = 0
+        exportPhase = .compressing
+        let exporter = RecorderExporter()
+        self.exporter = exporter
+        let document = document
+        let take = take
+        shareTask = Task { @MainActor [weak self] in
+            let result = await exporter.exportForUpload(
+                take: take,
+                document: document,
+                output: selection.output) { value in
+                    DispatchQueue.main.async { [weak self] in
+                        self?.exportProgress = value
+                    }
+                }
+            guard let self else {
+                result.artifact?.discard()
+                return
+            }
+            if let failure = result.failure {
+                self.finishSharing()
+                switch failure {
+                case .cancelled:
+                    completion(.cancelled)
+                case .tooLargeForSharing:
+                    completion(.tooLarge)
+                default:
+                    completion(.failed(.invalidArtifact))
+                }
+                return
+            }
+            guard let artifact = result.artifact else {
+                self.finishSharing()
+                completion(.failed(.invalidArtifact))
+                return
+            }
+            defer { artifact.discard() }
+            if Task.isCancelled {
+                self.finishSharing()
+                completion(.cancelled)
+                return
+            }
+            self.exportPhase = .uploading
+            self.exportProgress = 1
+            let outcome: UploadOutcome
+            do {
+                let uploaded = try await CaptureUploadService.shared.upload(
+                    recordingAt: artifact.fileURL,
+                    format: selection.format,
+                    to: destination)
+                // The transfer can finish just before a cancel or a discard
+                // reaches it. That upload no longer counts as saved, and its
+                // link stays off the clipboard.
+                outcome = Task.isCancelled ? .cancelled : .uploaded(uploaded)
+            } catch let failure as CaptureUploadService.Failure {
+                outcome = Task.isCancelled ? .cancelled : .failed(failure)
+            } catch {
+                outcome = Task.isCancelled ? .cancelled : .failed(.unavailable)
+            }
+            self.finishSharing()
+            completion(outcome)
+        }
+    }
+
     private func finishSharing() {
         isExporting = false
         exporter = nil
@@ -1474,9 +1555,10 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
     private let model: RecorderEditorModel
     private var window: NSWindow?
     private var keyMonitor: Any?
-    /// True once at least one file has been written from this recording. A
-    /// recording that produced something can be closed without a question; one
-    /// that produced nothing asks first, because closing throws it away.
+    /// True once at least one file has been written from this recording, or a
+    /// server has said it keeps one. A recording that produced something can
+    /// be closed without a question; one that produced nothing asks first,
+    /// because closing throws it away.
     private var exported = false
     private var confirmedClose = false
 
@@ -1644,6 +1726,28 @@ final class RecorderEditorController: NSObject, NSWindowDelegate {
             case .failure(.failed):
                 NSSound.beep()
                 QuickToolHUD.show(icon: "link", message: self.shareStrings.failed)
+            }
+        }
+    }
+
+    func upload() {
+        model.upload(selectedExport) { [weak self] outcome in
+            guard let self else { return }
+            switch outcome {
+            case let .uploaded(result):
+                // Unlike a temporary link, the server keeps the recording, so
+                // it counts as saved the way a written file does. A 202 only
+                // promises to process it later, which can still fail, so
+                // closing keeps asking until a copy is known to be kept.
+                if result.stored { self.exported = true }
+                CaptureUploadService.shared.announce(result)
+            case let .failed(failure):
+                CaptureUploadService.shared.announce(failure: failure)
+            case .tooLarge:
+                NSSound.beep()
+                QuickToolHUD.show(icon: "icloud.and.arrow.up", message: self.shareStrings.tooLarge)
+            case .cancelled:
+                break
             }
         }
     }
