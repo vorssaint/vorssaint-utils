@@ -357,6 +357,8 @@ final class NotchService: ObservableObject {
     /// The display the island is on. The pointer choice keeps it there until
     /// the island rests, so a preference sync never moves an open island.
     private var displayID: CGDirectDisplayID?
+    /// The level over another app's bar on the menu bar, when there is one.
+    private var barLevel: NSWindow.Level?
     private var followsPointer = false
     /// Every other display shows a copy of the closed island.
     private var showsOnAllDisplays = false
@@ -2906,7 +2908,8 @@ final class NotchService: ObservableObject {
             // A simulated cutout yields to the menu bar when it reappears in full screen.
             let rests = restingMenuSpaceFrame != nil
             let level = hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus()
-                ? NotchPanel.fullscreenLevel : (rests ? NotchPanel.restingLevel : NotchPanel.normalLevel)
+                ? NotchPanel.fullscreenLevel
+                : barLevel ?? (rests ? NotchPanel.restingLevel : NotchPanel.normalLevel)
             panel?.setPresentationLevel(level)
         }
         // Preferences can change computed dimensions without publishing a
@@ -4157,6 +4160,7 @@ final class NotchService: ObservableObject {
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
+        syncBarLevel(refresh: false)
     }
 
     /// The island's geometry on a display, before its menus are measured.
@@ -4208,6 +4212,23 @@ final class NotchService: ObservableObject {
         // feedback again, and hand the keys back while it is away.
         if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
+    }
+
+    /// The window server announces no window of another app, so the bars
+    /// are read when an app launches, quits or comes forward.
+    /// Moving to a screen presents the island itself afterwards.
+    private func syncBarLevel(refresh: Bool = true) {
+        guard running, let displayID, let display = NotchAppFullscreen.activeDisplays()[displayID],
+              let windows = NotchAppFullscreen.onScreenWindows() else { return }
+        let frame = geometry.frame(for: geometry.collapsed)
+        let base = NotchPanel.normalLevel.rawValue
+        let over = NotchAppFullscreen.levelOverBars(
+            windows: windows, ownPID: ProcessInfo.processInfo.processIdentifier, display: display,
+            span: frame.minX...frame.maxX, barHeight: geometry.menuBarHeight, base: base)
+        let level = over == base ? nil : NSWindow.Level(rawValue: over)
+        guard level != barLevel else { return }
+        barLevel = level
+        if refresh { refreshPresentation(animated: false) }
     }
 
     private func fullscreenEnvironmentDidChange() {
@@ -4299,6 +4320,10 @@ final class NotchService: ObservableObject {
             self?.fullscreenEnvironmentDidChange()
         }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            // A launching app shows its bar a moment after it is announced.
+            observe(workspace, name) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.syncBarLevel() }
+            }
             observe(workspace, name) { [weak self] in
                 guard let self, self.menuSpaceTimer != nil else { return }
                 self.applyMenuSpace(nil)
@@ -4306,6 +4331,7 @@ final class NotchService: ObservableObject {
             }
         }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.applicationDidActivate() }
+        observe(workspace, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.syncBarLevel() }
         observe(workspace, NSWorkspace.willSleepNotification) { [weak self] in
             self?.updateSession { $0.sleeping = true }
         }
