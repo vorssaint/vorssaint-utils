@@ -269,7 +269,8 @@ final class KeepAwakeManager: ObservableObject {
         }
     }
 
-    private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil) {
+    private func activate(end: Date?, trigger: SessionTrigger, minutes: Int? = nil,
+                          assertionFailureReason: EndReason = .manual) {
         guard !isTerminating, AppFeature.keepAwake.isAvailable else { return }
         clearPowerDisconnectGrace()
         lidSleepGeneration &+= 1
@@ -279,7 +280,7 @@ final class KeepAwakeManager: ObservableObject {
         syncScreenLockMonitoring()
         sessionPausedForScreenLock = screenLocked
             && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        guard sessionPausedForScreenLock || applyAssertions() else { return }
+        guard sessionPausedForScreenLock || applyAssertions(orEndWith: assertionFailureReason) else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
         if trigger != .automation {
@@ -761,7 +762,8 @@ final class KeepAwakeManager: ObservableObject {
                 enabled: enabled,
                 requireAll: automationRequiresAllConditions()) else { return false }
         activeAutomationConditions = matches
-        activate(end: nil, trigger: .automation)
+        // The timer has expired even if the automatic session cannot take over.
+        activate(end: nil, trigger: .automation, assertionFailureReason: .timer)
         return true
     }
 
@@ -779,7 +781,7 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - IOKit assertions
 
-    private func applyAssertions() -> Bool {
+    private func applyAssertions(orEndWith reason: EndReason = .manual) -> Bool {
         if !hasSystemAssertion {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
@@ -815,7 +817,7 @@ final class KeepAwakeManager: ObservableObject {
         guard hasSystemAssertion, allowDisplaySleep || hasDisplayAssertion else {
             // Ending the session writes preferences and schedules another automation evaluation.
             automationSuppressedUntilConditionsClear = automationConditionsHold()
-            deactivate(reason: .manual)
+            deactivate(reason: reason)
             return false
         }
         return true

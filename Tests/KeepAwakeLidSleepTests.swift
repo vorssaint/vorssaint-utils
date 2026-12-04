@@ -282,6 +282,7 @@ enum KeepAwakeLidSleepTests {
         missing.sleepIfLidAlreadyClosed()
         expect(C.calls == 0 && C.closes == 0, "an unavailable sleep service is not called or closed")
         assertionFailures(expect: expect)
+        expiredSessionAtUnlock(expect: expect)
         KeepAwakeClamshellTests.run(expect: expect)
         KeepAwakeDimmingTests.run(expect: expect)
         powerNotifications(expect: expect)
@@ -342,6 +343,30 @@ enum KeepAwakeLidSleepTests {
         expect(!automatic.isActive && !automatic.hasSystemAssertion && !automatic.hasDisplayAssertion
                && automatic.powerAssertions.requests == [system, display, system, display, system, display],
                "a failed unlock releases partial protection and skips an immediate automatic restart")
+    }
+
+    private static func expiredSessionAtUnlock(expect: (Bool, String) -> Void) {
+        for refuseDisplay in [true, false] {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            service.matchingConditions = [.power]
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+            var endReasons: [C.EndReason] = []
+            service.onSessionEnded = { endReasons.append($0) }
+            service.activate(minutes: 15)
+            service.screenLockStateDidChange(locked: true)
+            service.endDate = .distantPast
+            if refuseDisplay { service.powerAssertions.refused = "PreventUserIdleDisplaySleep" }
+            service.screenLockStateDidChange(locked: false)
+            if refuseDisplay {
+                expect(!service.isActive && endReasons == [.timer],
+                       "a refused handoff at unlock delivers the expired timer notification once")
+            } else {
+                expect(service.isActive && service.sessionTrigger == .automation && endReasons.isEmpty,
+                       "a successful handoff at unlock continues without a timer notification")
+            }
+        }
     }
 
     private static func powerNotifications(expect: (Bool, String) -> Void) {
@@ -523,11 +548,11 @@ enum KeepAwakeLidSleepTests {
         C.UserDefaults.standard.set(10, forKey: C.DefaultsKey.batteryLimit)
         C.SystemInfo.battery = (isOnBattery: true, percent: 11)
         evaluate(lowBattery, matching: [])
-        var endReason: C.EndReason?
-        lowBattery.onSessionEnded = { endReason = $0 }
+        var endReasons: [C.EndReason] = []
+        lowBattery.onSessionEnded = { endReasons.append($0) }
         C.SystemInfo.battery = (isOnBattery: true, percent: 10)
         lowBattery.evaluateAutomation()
-        expect(endReason == .battery && !lowBattery.isActive && !lowBattery.assertionsHeld
+        expect(endReasons == [.battery] && !lowBattery.isActive && !lowBattery.assertionsHeld
                 && lowBattery.powerDisconnectEvaluation == nil,
                "reaching the battery cutoff during the delay ends the session and cancels its deadline")
 
