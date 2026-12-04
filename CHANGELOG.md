@@ -7,9 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
+Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. Swipe between Dynamic Island pages, adjust the glass on the closed island or show volume and brightness below an open page. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
 
 ### Added
+- Swipe sideways with two fingers across the top of the open Dynamic Island to change pages. The same gesture works on the page itself outside the music player, where swipes still change tracks. Thanks to @itsonlyjames and @ilim-cell.
+- With Click to open, turn on Close when the pointer leaves to close Dynamic Island after your chosen delay. Thanks to @daifuku700 and @suhrudsh.
+- Give the closed Dynamic Island a glass background and adjust its transparency and frost. The glass darkens on hover, and Reduce Transparency keeps the background solid. Thanks to @In-Vitr0.
+- Turn on Show levels at the bottom to see volume, brightness and keyboard light readings below the open Dynamic Island page. The reading stays in the top row when there is too little room or you are choosing a file drop destination. Thanks to @elchuckobar.
 - Port Manager lists local UDP ports without a connected peer alongside listening TCP ports. Thanks to @bebricoOOOOOOf.
 - Copy an image file in Finder, then open it in the Screenshot Editor from clipboard history. Thanks to @samanyudas.
 - Join Zoom, Teams and Google Meet calls from the Dynamic Island calendar. An optional Join button stays available during the meeting. Thanks to @samueljim.
@@ -33,6 +37,9 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
 
 ### Fixed
+- When Open on hover is off, notification banners in Dynamic Island expire even if the pointer rests on them. With it on, hovering opens the full message. Thanks to @iva-zhu and @itzmail.
+- New Track previews stay centered around the camera when a title or artist name is long. Text that does not fit scrolls within the preview, or ends in an ellipsis when Reduce Motion is on. Thanks to @akshithambekar and @YuvanMichaelVivenzi.
+- Clicking or dragging a Dynamic Island slider now applies the final value once, including for playback and volume. Thanks to @benjaminbourlet.
 - Agent activity picks up a known Codex conversation when it resumes after days of inactivity. Thanks to @pravindurgani.
 - The window switcher keeps its search field inside the panel and readable on light backgrounds. In the icon-row layout, the field follows the selected preview. Thanks to @iva-zhu and @musaAmir.
 - Brightness keys keep working on a monitor the system controls after the Mac wakes. If the system does not answer for the monitor right when the screen comes back, Vorssaint now asks again a few times instead of settling for the monitor's own control, which some monitors lock, for example while showing HDR. Thanks to @Narangor.
@@ -49,7 +56,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
 
 ### Contributors
-Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @btopn, @buylife, @cvrpierre, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641 and @Yeogibeom.
+Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
 
 ## [3.4.5] - 2026-11-25
 
