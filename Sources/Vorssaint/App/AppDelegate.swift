@@ -257,6 +257,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 self.showUpdateHighlights(isReview: true)
                 return
             }
+            // The full-screen meeting reminder with a sample meeting.
+            if CommandLine.arguments.contains("--preview-meeting-reminder") {
+                MeetingReminderService.shared.preview()
+                return
+            }
             // `--preview-whats-new [version]`: the post-update window for an
             // update from that version (this one by default), with the
             // changelog's unreleased notes on top. Nothing is marked as seen.
