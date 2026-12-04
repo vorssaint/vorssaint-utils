@@ -140,6 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             guard let item = self?.statusController?.statusItem, item.isVisible else { return nil }
             return item.button?.window?.frame
         }
+        MenuBarManagerService.shared.mainItemIsDrawn = { [weak self] in
+            self?.statusController?.statusItem.button?.window?.occlusionState.contains(.visible) ?? false
+        }
         MenuBarManagerService.shared.setMainItemCompact = { [weak self] compact in
             self?.statusController?.isCompact = compact
         }
