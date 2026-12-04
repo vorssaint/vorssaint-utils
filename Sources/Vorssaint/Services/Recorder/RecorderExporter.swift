@@ -239,6 +239,7 @@ final class RecorderExporter {
                                              sourceSize: sourceSize,
                                              frameRate: outputFrameRate,
                                              duration: duration,
+                                             timeline: result.timeline,
                                              outputScale: outputScale)
         let composer = plan.map { RecorderComposer(plan: $0) }
         let outputSize = composer?.canvasSize
@@ -582,6 +583,7 @@ final class RecorderExporter {
                                              sourceSize: sourceSize,
                                              frameRate: RecorderSupport.sanitizedFrameRate(frameRate),
                                              duration: duration,
+                                             timeline: result.timeline,
                                              outputScale: CGFloat(document.outputScale(for: .gif)),
                                              outputFormat: .gif)
         let composer = plan.map { RecorderComposer(plan: $0) }
