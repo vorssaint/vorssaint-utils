@@ -441,29 +441,29 @@ enum NotchLayout {
     /// How much the system's island grows on its right while an app records
     /// from a microphone, for the orange privacy indicator.
     static let systemIslandMicrophoneIndicator: CGFloat = 7
-    /// The room content leaves around a pill camera. The system draws the
-    /// housing of its island over every window, so content keeps clear of
-    /// that island at its widest closed, with music and the microphone's
-    /// indicator, 59 and 63.5 points either side of the camera, and a few
-    /// points more.
-    static let systemIslandClearance: CGFloat = 135
+    /// The room content leaves around a pill camera. The system draws its
+    /// island over every window, so content keeps clear of that island at
+    /// its widest closed: showing that the screen is being captured it
+    /// reaches 65.5 and 76.5 points either side of the camera, and content
+    /// stays a few points further.
+    static let systemIslandClearance: CGFloat = 161
 
-    /// How far a pill camera's capsule grows past the system's island at rest
-    /// before it keeps the menu bar's usual margins.
+    /// How much taller than the system's island at rest a pill camera's
+    /// capsule gets before it keeps the menu bar's usual margins.
     static let systemIslandCoverRamp: CGFloat = 10
 
     /// The capsule's inset from the top and the bottom of its surface. A pill
-    /// camera's capsule at the size of the system's island at rest, `rest`,
-    /// takes its place exactly, `gap` from the top. Wider or taller, as soon
-    /// as it shows anything or opens, it reaches the usual margins within a
-    /// few points, since the system's island and the housing drawn over it
-    /// grow too, and stays just clear of the top edge, as a capsule does on
-    /// other displays. Sizes in between blend, so a resize never jumps.
+    /// camera's capsule as tall as the system's island at rest, `rest`, keeps
+    /// that island's top and bottom, `gap` from the edge, however wide it is:
+    /// showing something, it stays level with whatever the system's island
+    /// shows beneath it. Taller, under the pointer or open, it grows past the
+    /// system's island as that one grows too, and ends just clear of the top
+    /// edge, as a capsule does on other displays. Heights in between blend,
+    /// so a resize never jumps.
     static func capsuleInset(gap: CGFloat, rest: CGSize?, size: CGSize) -> CGFloat {
         let gap = max(0, gap)
         guard let rest, gap > capsuleMargin else { return gap }
-        func progress(_ growth: CGFloat) -> CGFloat { min(1, max(0, growth / systemIslandCoverRamp)) }
-        let growth = max(progress(size.width - rest.width), progress(size.height - rest.height))
+        let growth = min(1, max(0, (size.height - rest.height) / systemIslandCoverRamp))
         return gap + (capsuleMargin - gap) * growth
     }
 
@@ -2605,25 +2605,30 @@ struct NotchGeometry: Equatable {
     }
     /// The cover takes the strip's height less an even gap above and below.
     var compactMusicArtworkSide: CGFloat {
-        max(0, min(26, compactActivityContentHeight - NotchLayout.compactEdgeGap * 2))
+        max(0, min(26, (compactActivityCapsule?.height ?? compactActivityContentHeight) - NotchLayout.compactEdgeGap * 2))
     }
     /// A cover that fills the strip keeps the same gap from its end as from
     /// its top and bottom, and its corners share a centre with the strip's
     /// lower corners, so both curves run parallel. A cover well short of a
     /// tall strip keeps the usual edge gap and a tile's own corners.
     private var compactMusicArtworkFills: Bool {
-        compactActivityContentHeight - compactMusicArtworkSide <= NotchLayout.compactEdgeGap * 4
+        (compactActivityCapsule?.height ?? compactActivityContentHeight) - compactMusicArtworkSide
+            <= NotchLayout.compactEdgeGap * 4
+    }
+    /// The gap above and below the cover: inside the capsule around a pill
+    /// camera, which is shorter than the strip it is drawn in.
+    private var compactMusicArtworkGap: CGFloat {
+        ((compactActivityCapsule?.height ?? compactActivityContentHeight) - compactMusicArtworkSide) / 2
     }
     var compactMusicArtworkRadius: CGFloat {
         let side = compactMusicArtworkSide
         guard compactMusicArtworkFills else { return side * 0.28 }
-        let concentric = NotchLayout.surfaceRadius(height: compactActivitySize.height)
-            - (compactActivityContentHeight - side) / 2
-        return min(side / 2, max(side * 0.2, concentric))
+        let corner = compactActivityCapsule.map { NotchLayout.capsuleRadius(height: $0.height) }
+            ?? NotchLayout.surfaceRadius(height: compactActivitySize.height)
+        return min(side / 2, max(side * 0.2, corner - compactMusicArtworkGap))
     }
     var compactMusicArtworkInset: CGFloat {
-        let gap = compactMusicArtworkFills ? (compactActivityContentHeight - compactMusicArtworkSide) / 2
-            : NotchLayout.compactEdgeGap
+        let gap = compactMusicArtworkFills ? compactMusicArtworkGap : NotchLayout.compactEdgeGap
         return compactActivityEdgeInset(boxHeight: compactMusicArtworkSide, radius: compactMusicArtworkRadius, gap: gap)
     }
     var compactMusicBarHeight: CGFloat {
@@ -2748,6 +2753,12 @@ struct NotchGeometry: Equatable {
     var compactActivityShoulder: CGFloat {
         NotchLayout.shoulder(height: compactActivitySize.height)
     }
+    /// A pill camera's strip as it is drawn, a capsule; nil everywhere else,
+    /// and for a footer below the camera.
+    private var compactActivityCapsule: CGRect? {
+        guard let rest = systemIslandRest, let floatingGap, !compactActivityUsesFooter else { return nil }
+        return NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: compactActivitySize), gap: floatingGap, rest: rest)
+    }
     /// Inset that keeps a vertically centred box of `boxHeight`, itself rounded
     /// by `radius`, an even `gap` away from the strip's silhouette.
     /// A strip is barely taller than its corners, so its lower half is one long
@@ -2756,6 +2767,15 @@ struct NotchGeometry: Equatable {
     /// same distance from the arc that its top keeps from the shoulder.
     func compactActivityEdgeInset(boxHeight: CGFloat, radius: CGFloat,
                                   gap: CGFloat = NotchLayout.compactEdgeGap) -> CGFloat {
+        // Around a pill camera the strip is a capsule, so the box keeps the
+        // gap from its round end instead.
+        if let body = compactActivityCapsule {
+            let end = min(NotchLayout.capsuleRadius(height: body.height), body.width / 2)
+            let reach = end - radius - gap
+            let rise = max(0, boxHeight / 2 - radius)
+            let span = reach > rise ? (reach * reach - rise * rise).squareRoot() : 0
+            return max(0, body.minX + max(gap, end - radius - span) - compactActivityHorizontalPadding)
+        }
         let shoulder = compactActivityShoulder
         let corner = min(NotchLayout.surfaceRadius(height: compactActivitySize.height),
                          (compactActivitySize.width - shoulder * 2) / 2)
