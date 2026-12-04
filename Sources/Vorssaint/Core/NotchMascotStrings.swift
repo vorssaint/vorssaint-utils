@@ -16,6 +16,14 @@ struct NotchMascotStrings {
     let egg: String
     let squircle: String
     let pill: String
+    let heart: String
+    let star: String
+    let diamond: String
+    let triangle: String
+    let cloud: String
+    let flower: String
+    let butterfly: String
+    let snowflake: String
     let color: String
     let pearl: String
     let mint: String
@@ -77,6 +85,14 @@ struct NotchMascotStrings {
         case .egg: return egg
         case .squircle: return squircle
         case .pill: return pill
+        case .heart: return heart
+        case .star: return star
+        case .diamond: return diamond
+        case .triangle: return triangle
+        case .cloud: return cloud
+        case .flower: return flower
+        case .butterfly: return butterfly
+        case .snowflake: return snowflake
         }
     }
 
@@ -146,6 +162,8 @@ extension FeatureStrings {
             visitsHint: "Every few minutes it passes through the island with a short animation.",
             style: "Style", minimal: "Minimal", robot: "Robot",
             shape: "Shape", ball: "Ball", egg: "Egg", squircle: "Rounded square", pill: "Pill",
+            heart: "Heart", star: "Star", diamond: "Diamond", triangle: "Triangle", cloud: "Cloud", flower: "Flower",
+            butterfly: "Butterfly", snowflake: "Snowflake",
             color: "Color", pearl: "Pearl", mint: "Mint", peach: "Peach", lilac: "Lilac", lemon: "Lemon", rose: "Rose",
             commandBar: "Command Bar in the island",
             commandBarHint: "With the shortcut, the Command Bar comes out of the island with the companion as its face. It reacts while you search.",
@@ -173,6 +191,8 @@ extension FeatureStrings {
             visitsHint: "A cada poucos minutos ele passa pela ilha com uma animação curta.",
             style: "Estilo", minimal: "Minimalista", robot: "Robô",
             shape: "Forma", ball: "Bolinha", egg: "Ovo", squircle: "Quadrado arredondado", pill: "Pílula",
+            heart: "Coração", star: "Estrela", diamond: "Diamante", triangle: "Triângulo", cloud: "Nuvem", flower: "Flor",
+            butterfly: "Borboleta", snowflake: "Floco de neve",
             color: "Cor", pearl: "Pérola", mint: "Menta", peach: "Pêssego", lilac: "Lilás", lemon: "Limão", rose: "Rosa",
             commandBar: "Barra de comando na ilha",
             commandBarHint: "Com o atalho, a Barra de comando sai da ilha com o companheiro como ícone. Ele reage enquanto você pesquisa.",
@@ -200,6 +220,8 @@ extension FeatureStrings {
             visitsHint: "Cada pocos minutos pasa por la isla con una animación corta.",
             style: "Estilo", minimal: "Minimalista", robot: "Robot",
             shape: "Forma", ball: "Bolita", egg: "Huevo", squircle: "Cuadrado redondeado", pill: "Píldora",
+            heart: "Corazón", star: "Estrella", diamond: "Diamante", triangle: "Triángulo", cloud: "Nube", flower: "Flor",
+            butterfly: "Mariposa", snowflake: "Copo de nieve",
             color: "Color", pearl: "Perla", mint: "Menta", peach: "Melocotón", lilac: "Lila", lemon: "Limón", rose: "Rosa",
             commandBar: "Barra de comandos en la isla",
             commandBarHint: "Con el atajo, la Barra de comandos sale de la isla con el compañero como icono. Reacciona mientras buscas.",
@@ -227,6 +249,8 @@ extension FeatureStrings {
             visitsHint: "Každých pár minút prejde ostrovom s krátkou animáciou.",
             style: "Štýl", minimal: "Minimalistický", robot: "Robot",
             shape: "Tvar", ball: "Guľôčka", egg: "Vajíčko", squircle: "Zaoblený štvorec", pill: "Pilulka",
+            heart: "Srdce", star: "Hviezda", diamond: "Diamant", triangle: "Trojuholník", cloud: "Oblak", flower: "Kvet",
+            butterfly: "Motýľ", snowflake: "Snehová vločka",
             color: "Farba", pearl: "Perleťová", mint: "Mätová", peach: "Broskyňová", lilac: "Orgovánová", lemon: "Citrónová", rose: "Ružová",
             commandBar: "Príkazová lišta na ostrove",
             commandBarHint: "Po stlačení skratky vyjde príkazová lišta z ostrova so spoločníkom ako tvárou. Reaguje, kým hľadáte.",
@@ -254,6 +278,8 @@ extension FeatureStrings {
             visitsHint: "Alle paar Minuten läuft er mit einer kurzen Animation durch die Insel.",
             style: "Stil", minimal: "Minimal", robot: "Roboter",
             shape: "Form", ball: "Kugel", egg: "Ei", squircle: "Abgerundetes Quadrat", pill: "Pille",
+            heart: "Herz", star: "Stern", diamond: "Diamant", triangle: "Dreieck", cloud: "Wolke", flower: "Blume",
+            butterfly: "Schmetterling", snowflake: "Schneeflocke",
             color: "Farbe", pearl: "Perle", mint: "Minze", peach: "Pfirsich", lilac: "Flieder", lemon: "Zitrone", rose: "Rosa",
             commandBar: "Befehlsleiste in der Insel",
             commandBarHint: "Mit dem Kurzbefehl kommt die Befehlsleiste aus der Insel, mit dem Begleiter als Gesicht. Er reagiert, während du suchst.",
@@ -281,6 +307,8 @@ extension FeatureStrings {
             visitsHint: "Toutes les quelques minutes, il traverse l’île avec une courte animation.",
             style: "Style", minimal: "Minimaliste", robot: "Robot",
             shape: "Forme", ball: "Boule", egg: "Œuf", squircle: "Carré arrondi", pill: "Pilule",
+            heart: "Cœur", star: "Étoile", diamond: "Diamant", triangle: "Triangle", cloud: "Nuage", flower: "Fleur",
+            butterfly: "Papillon", snowflake: "Flocon de neige",
             color: "Couleur", pearl: "Perle", mint: "Menthe", peach: "Pêche", lilac: "Lilas", lemon: "Citron", rose: "Rose",
             commandBar: "Barre de commande dans l’île",
             commandBarHint: "Avec le raccourci, la Barre de commande sort de l’île avec le compagnon comme visage. Il réagit pendant que vous cherchez.",
@@ -308,6 +336,8 @@ extension FeatureStrings {
             visitsHint: "Ogni pochi minuti attraversa l’isola con una breve animazione.",
             style: "Stile", minimal: "Minimale", robot: "Robot",
             shape: "Forma", ball: "Pallina", egg: "Uovo", squircle: "Quadrato arrotondato", pill: "Pillola",
+            heart: "Cuore", star: "Stella", diamond: "Diamante", triangle: "Triangolo", cloud: "Nuvola", flower: "Fiore",
+            butterfly: "Farfalla", snowflake: "Fiocco di neve",
             color: "Colore", pearl: "Perla", mint: "Menta", peach: "Pesca", lilac: "Lilla", lemon: "Limone", rose: "Rosa",
             commandBar: "Barra dei comandi nell’isola",
             commandBarHint: "Con la scorciatoia, la Barra dei comandi esce dall’isola con il compagno come volto. Reagisce mentre cerchi.",
@@ -335,6 +365,8 @@ extension FeatureStrings {
             visitsHint: "Раз в несколько минут он пробегает по острову с короткой анимацией.",
             style: "Стиль", minimal: "Минимализм", robot: "Робот",
             shape: "Форма", ball: "Шарик", egg: "Яйцо", squircle: "Скруглённый квадрат", pill: "Пилюля",
+            heart: "Сердце", star: "Звезда", diamond: "Алмаз", triangle: "Треугольник", cloud: "Облако", flower: "Цветок",
+            butterfly: "Бабочка", snowflake: "Снежинка",
             color: "Цвет", pearl: "Жемчуг", mint: "Мята", peach: "Персик", lilac: "Сирень", lemon: "Лимон", rose: "Роза",
             commandBar: "Командная панель на острове",
             commandBarHint: "По сочетанию клавиш Командная панель выходит из острова, а компаньон становится её лицом. Он реагирует, пока вы ищете.",
@@ -362,6 +394,8 @@ extension FeatureStrings {
             visitsHint: "Birkaç dakikada bir kısa bir animasyonla adadan geçer.",
             style: "Stil", minimal: "Sade", robot: "Robot",
             shape: "Şekil", ball: "Top", egg: "Yumurta", squircle: "Yuvarlak kare", pill: "Hap",
+            heart: "Kalp", star: "Yıldız", diamond: "Elmas", triangle: "Üçgen", cloud: "Bulut", flower: "Çiçek",
+            butterfly: "Kelebek", snowflake: "Kar tanesi",
             color: "Renk", pearl: "İnci", mint: "Nane", peach: "Şeftali", lilac: "Leylak", lemon: "Limon", rose: "Gül",
             commandBar: "Komut çubuğu adada",
             commandBarHint: "Kısayolla Komut çubuğu adadan çıkar ve arkadaş onun yüzü olur. Siz ararken tepki verir.",
@@ -389,6 +423,8 @@ extension FeatureStrings {
             visitsHint: "数分ごとに、短いアニメーションでアイランドを通り抜けます。",
             style: "スタイル", minimal: "ミニマル", robot: "ロボット",
             shape: "形", ball: "まる", egg: "たまご", squircle: "角丸の四角", pill: "カプセル",
+            heart: "ハート", star: "星", diamond: "ダイヤモンド", triangle: "三角形", cloud: "雲", flower: "花",
+            butterfly: "蝶", snowflake: "雪の結晶",
             color: "色", pearl: "パール", mint: "ミント", peach: "ピーチ", lilac: "ライラック", lemon: "レモン", rose: "ローズ",
             commandBar: "アイランドのコマンドバー",
             commandBarHint: "ショートカットでコマンドバーがアイランドから現れ、コンパニオンがその顔になります。検索中は反応します。",
@@ -416,6 +452,8 @@ extension FeatureStrings {
             visitsHint: "몇 분마다 짧은 애니메이션으로 아일랜드를 지나갑니다.",
             style: "스타일", minimal: "미니멀", robot: "로봇",
             shape: "모양", ball: "공", egg: "달걀", squircle: "둥근 사각형", pill: "알약",
+            heart: "하트", star: "별", diamond: "다이아몬드", triangle: "삼각형", cloud: "구름", flower: "꽃",
+            butterfly: "나비", snowflake: "눈송이",
             color: "색상", pearl: "펄", mint: "민트", peach: "피치", lilac: "라일락", lemon: "레몬", rose: "로즈",
             commandBar: "아일랜드의 명령 막대",
             commandBarHint: "단축키를 누르면 명령 막대가 아일랜드에서 나오고 컴패니언이 그 얼굴이 됩니다. 검색하는 동안 반응합니다.",
@@ -443,6 +481,8 @@ extension FeatureStrings {
             visitsHint: "每隔几分钟，它会以简短的动画从岛上经过。",
             style: "风格", minimal: "极简", robot: "机器人",
             shape: "形状", ball: "圆球", egg: "鸡蛋", squircle: "圆角方形", pill: "药丸",
+            heart: "心形", star: "星形", diamond: "菱形", triangle: "三角形", cloud: "云朵", flower: "花朵",
+            butterfly: "蝴蝶", snowflake: "雪花",
             color: "颜色", pearl: "珍珠", mint: "薄荷", peach: "蜜桃", lilac: "丁香", lemon: "柠檬", rose: "玫瑰",
             commandBar: "在岛中使用命令栏",
             commandBarHint: "按下快捷键，命令栏会从岛中出现，小伙伴就是它的脸。你搜索时它会做出反应。",
@@ -470,6 +510,8 @@ extension FeatureStrings {
             visitsHint: "每隔幾分鐘，它會以簡短的動畫從動態島經過。",
             style: "風格", minimal: "極簡", robot: "機器人",
             shape: "形狀", ball: "圓球", egg: "雞蛋", squircle: "圓角方形", pill: "藥丸",
+            heart: "心形", star: "星形", diamond: "鑽石", triangle: "三角形", cloud: "雲朵", flower: "花朵",
+            butterfly: "蝴蝶", snowflake: "雪花",
             color: "顏色", pearl: "珍珠", mint: "薄荷", peach: "蜜桃", lilac: "丁香", lemon: "檸檬", rose: "玫瑰",
             commandBar: "在動態島中使用指令列",
             commandBarHint: "按下快速鍵，指令列會從動態島出現，小夥伴就是它的臉。你搜尋時它會做出反應。",
@@ -497,6 +539,8 @@ extension FeatureStrings {
             visitsHint: "每隔幾分鐘，它會以簡短的動畫從動態島經過。",
             style: "風格", minimal: "極簡", robot: "機械人",
             shape: "形狀", ball: "圓球", egg: "雞蛋", squircle: "圓角方形", pill: "藥丸",
+            heart: "心形", star: "星形", diamond: "鑽石", triangle: "三角形", cloud: "雲朵", flower: "花朵",
+            butterfly: "蝴蝶", snowflake: "雪花",
             color: "顏色", pearl: "珍珠", mint: "薄荷", peach: "蜜桃", lilac: "丁香", lemon: "檸檬", rose: "玫瑰",
             commandBar: "在動態島中使用指令列",
             commandBarHint: "按下快捷鍵，指令列會從動態島出現，小夥伴就是它的臉。你搜尋時它會作出反應。",
@@ -524,6 +568,8 @@ extension FeatureStrings {
             visitsHint: "Раз на кілька хвилин він пробігає острівцем із короткою анімацією.",
             style: "Стиль", minimal: "Мінімалізм", robot: "Робот",
             shape: "Форма", ball: "Кулька", egg: "Яйце", squircle: "Заокруглений квадрат", pill: "Пігулка",
+            heart: "Серце", star: "Зірка", diamond: "Діамант", triangle: "Трикутник", cloud: "Хмаринка", flower: "Квітка",
+            butterfly: "Метелик", snowflake: "Сніжинка",
             color: "Колір", pearl: "Перлина", mint: "М’ята", peach: "Персик", lilac: "Бузок", lemon: "Лимон", rose: "Троянда",
             commandBar: "Панель команд в острівці",
             commandBarHint: "За поєднанням клавіш Панель команд виходить з острівця, а компаньйон стає її обличчям. Він реагує, поки ви шукаєте.",
