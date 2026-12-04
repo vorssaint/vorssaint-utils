@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AVFoundation
 import Foundation
 
 enum CameraPreviewLayout {
@@ -12,6 +13,26 @@ enum CameraPreviewLayout {
         let inset = cornerRadius / 2 + borderWidth
         return CGSize(width: max(0, surface.width - 2 * inset),
                       height: max(0, surface.height - 2 * inset))
+    }
+}
+
+/// Which camera a capture uses: the one the system remembers for this app,
+/// otherwise the first available. The preview window and Away mode share it.
+enum CameraDeviceChoice {
+    static func available() -> [AVCaptureDevice] {
+        AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
+            mediaType: .video,
+            position: .unspecified
+        ).devices
+    }
+
+    static func preferred(in devices: [AVCaptureDevice]) -> AVCaptureDevice? {
+        if let preferred = AVCaptureDevice.userPreferredCamera,
+           devices.contains(where: { $0.uniqueID == preferred.uniqueID }) {
+            return preferred
+        }
+        return devices.first
     }
 }
 

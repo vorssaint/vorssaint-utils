@@ -3398,7 +3398,17 @@ enum CommandBarTerminationContract {
             return relaunchAllowed
         }
     }
+    /// Away mode's answer to a quit request, and whether Keep Awake is installed.
+    final class AwayMode {
+        static var shared = AwayMode()
+        var cancelsQuit = false
+        func terminationRequested() -> Bool { cancelsQuit }
+    }
+    enum AppFeature {
+        enum keepAwake { static var isAvailable = false }
+    }
     class Fixture {
+        typealias AwayModeService = AwayMode
         typealias ScreenRecorderService = Recorder
         typealias NSApplication = Application
         typealias CommandBarService = Bar

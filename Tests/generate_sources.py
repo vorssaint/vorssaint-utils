@@ -2999,6 +2999,7 @@ def main():
         "    private var clamshellNeedsRestore:",
         "    private func finishClamshellRestore(",
         "    private func recoverDimmedDisplayIfNeeded(",
+        "    func awayModePreferenceChanged(",
         "    private func syncLidDimmingObserver(",
         "    private func lidStateMayHaveChangedForDimming(",
         "    private func applyDimmingAction(",

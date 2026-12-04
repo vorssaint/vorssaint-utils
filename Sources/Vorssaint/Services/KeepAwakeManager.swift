@@ -1129,20 +1129,31 @@ final class KeepAwakeManager: ObservableObject {
         syncLidDimmingObserver()
     }
 
-    // MARK: - Closed-lid screen dimming
+    // MARK: - Closed-lid dimming and lid events
 
-    /// Runs whenever the closed-lid mode or the dimming preference changes.
-    /// An `IOPMrootDomain` general-interest notification is cheaper than
-    /// polling and is already how `BrightnessService` watches the lid for
+    /// Away mode turned on or off: the lid observer may now be needed or not.
+    func awayModePreferenceChanged() {
+        syncLidDimmingObserver()
+    }
+
+    /// Runs whenever the closed-lid mode or a preference that needs the lid
+    /// changes. An `IOPMrootDomain` general-interest notification is cheaper
+    /// than polling and is already how `BrightnessService` watches the lid for
     /// its own deferred-restoration case; this registers its own interest
     /// independently since the two features dim different things for
-    /// different reasons. A restore still owed keeps the observer armed past
-    /// the mode ending, the same way `BrightnessService`'s own deferred
-    /// display restoration outlives whatever asked for it.
+    /// different reasons. One observer serves both closed-lid dimming and
+    /// Away mode, which is told every change. A restore still owed keeps the
+    /// observer armed past the mode ending, the same way `BrightnessService`'s
+    /// own deferred display restoration outlives whatever asked for it.
     private func syncLidDimmingObserver() {
+        defer {
+            AwayModeService.shared.keepAwakeStateChanged(clamshellActive: clamshellActive,
+                                                         lidClosed: lidClosedForDimming)
+        }
         let armed = clamshellActive && dimScreenOnLidClose
+        let watchesLid = armed || (clamshellActive && AwayModeService.shared.wantsLidEvents)
         if !armed { applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness)) }
-        guard armed || savedDisplayBrightness != nil else {
+        guard watchesLid || savedDisplayBrightness != nil else {
             if lidDimmingNotification != 0 { IOObjectRelease(lidDimmingNotification) }
             lidDimmingNotification = 0
             if let lidDimmingNotificationPort { IONotificationPortDestroy(lidDimmingNotificationPort) }
@@ -1182,7 +1193,8 @@ final class KeepAwakeManager: ObservableObject {
     /// callback already queued when the feature was torn down: it lands here
     /// as a no-op instead of acting on a mode that already ended.
     private func lidStateMayHaveChangedForDimming() {
-        guard (clamshellActive && dimScreenOnLidClose) || savedDisplayBrightness != nil else { return }
+        guard (clamshellActive && (dimScreenOnLidClose || AwayModeService.shared.wantsLidEvents))
+                || savedDisplayBrightness != nil else { return }
         let closed = BrightnessService.lidClosed() ?? false
         guard closed != lidClosedForDimming else { return }
         lidClosedForDimming = closed
@@ -1193,6 +1205,8 @@ final class KeepAwakeManager: ObservableObject {
         } else {
             applyDimmingAction(LidDimmingSupport.restoring(saved: savedDisplayBrightness))
         }
+        // After the display is back, so the countdown starts on a lit screen.
+        AwayModeService.shared.keepAwakeStateChanged(clamshellActive: clamshellActive, lidClosed: closed)
     }
 
     private func applyDimmingAction(_ action: LidDimmingSupport.Action) {
