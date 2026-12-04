@@ -1075,8 +1075,14 @@ enum UpdateFeatureTests {
         let fdReport = fdRoot.appendingPathComponent("report")
         // Opened WITHOUT O_CLOEXEC, the way a plain open() anywhere in the app
         // leaves it — that is the descriptor that must not travel.
-        let holderDescriptor = open(fdHolder.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
-        suite.expect(holderDescriptor >= 3, "fd probe holds a descriptor above stdio")
+        let openedDescriptor = open(fdHolder.path, O_RDWR | O_CREAT | O_TRUNC, 0o644)
+        // sh reserves low descriptors such as 10 while redirecting stderr.
+        // Reusing that number can falsely report inheritance even though the
+        // holder stays empty. F_DUPFD keeps this probe non-CLOEXEC, above the
+        // shell's bookkeeping descriptors, so a real leak still writes it.
+        let holderDescriptor = fcntl(openedDescriptor, F_DUPFD, Int32(100))
+        close(openedDescriptor)
+        suite.expect(holderDescriptor >= 100, "fd probe holds a non-CLOEXEC descriptor outside shell bookkeeping")
         do {
             let probe = "{ /bin/echo leaked >&\(holderDescriptor); } 2>/dev/null; INHERITED=$?; "
                 + "{ /bin/echo stdio; } 2>/dev/null; STDIO=$?; "

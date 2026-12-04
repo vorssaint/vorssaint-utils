@@ -98,6 +98,7 @@ enum NotchDestinationContract {
         var modules: [NotchModule] = []
         var selected = NotchModule.controls
         var selectedMetric: MetricDetailKind?
+        var menuBarReading: MenuBarMetric?
         var expanded = false
         var showsKeyboardFocus = false
         var showingAppPanel = false
@@ -322,12 +323,24 @@ enum NotchDestinationContract {
         for route in ["a metric", "the app panel"] {
             let menuBar = Service()
             menuBar.open(.music)
-            if route == "a metric" { menuBar.showMetric(.cpu, toggle: true) } else { menuBar.openAppPanel(toggle: true) }
+            if route == "a metric" { menuBar.showMetric(.cpu, fromMenuBar: .cpu) } else { menuBar.openAppPanel(toggle: true) }
             let detail = menuBar.selectedMetric == .cpu || menuBar.showingAppPanel
             menuBar.stepBack()
             suite.expect(detail && !menuBar.expanded,
                          "\(route) opened from the menu bar over an open island closes on Escape like the menu panel")
         }
+        let readings = Service()
+        readings.showMetric(.disk, fromMenuBar: .diskUsage)
+        readings.showMetric(.disk, fromMenuBar: .diskActivity)
+        suite.expect(readings.expanded && readings.selectedMetric == .disk && readings.menuBarReading == .diskActivity,
+                     "a different reading sharing the disk detail keeps the island open")
+        readings.showMetric(.disk, fromMenuBar: .diskActivity)
+        suite.expect(!readings.expanded, "clicking the same disk reading again closes the island")
+        readings.showMetric(.disk)
+        readings.showMetric(.disk, fromMenuBar: .diskActivity)
+        suite.expect(readings.expanded && readings.menuBarReading == .diskActivity,
+                     "a disk detail opened inside the island has no stale menu bar reading")
+
         let tile = Service()
         tile.open(.system)
         tile.showMetric(.cpu)
