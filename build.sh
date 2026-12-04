@@ -297,6 +297,11 @@ if (( TEST )); then
         Sources/Vorssaint/Services/Notch/NotchAccessoryConnectionMonitor.swift
         Sources/Vorssaint/Services/QuickTools/CameraPreviewSupport.swift
         Sources/Vorssaint/Core/NotchMusicExtrasStrings.swift
+        Sources/Vorssaint/Services/Notch/NotchTTMLSupport.swift
+        Sources/Vorssaint/UI/Notch/NotchKaraokeLine.swift
+        Sources/Vorssaint/UI/Notch/NotchLyricGapView.swift
+        Sources/Vorssaint/UI/Notch/NotchSyncedLyricsView.swift
+        Sources/Vorssaint/Services/Notch/NotchKaraokeMotion.swift
         Sources/Vorssaint/Core/NotchClipboardSizeStrings.swift
         Sources/Vorssaint/Services/Notch/NotchLyricsSupport.swift
         Sources/Vorssaint/Services/Notch/NotchQueueSupport.swift

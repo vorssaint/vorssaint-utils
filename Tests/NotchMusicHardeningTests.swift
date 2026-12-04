@@ -5,6 +5,7 @@ import Foundation
 import UniformTypeIdentifiers
 
 typealias ProductionLyricsParser = NotchLyricsSupport
+private typealias ProductionTTMLParser = NotchTTMLSupport
 
 /// Production lifecycle bodies are extracted by generate_sources.py. Only the
 /// session, chooser, preference source and network entry point are test doubles.
@@ -39,6 +40,11 @@ enum NotchLyricsContract {
 
         static func parse(_ source: String, duration: Double) -> [NotchLyricLine] {
             ProductionLyricsParser.parse(source, duration: duration)
+        }
+    }
+    enum NotchTTMLSupport {
+        static func decode(_ data: Data, duration: Double) -> NotchLyrics? {
+            ProductionTTMLParser.decode(data, duration: duration)
         }
     }
     typealias NotchLyricsSupport = Preferences
@@ -1002,6 +1008,34 @@ enum NotchMusicHardeningTests {
                 Context.DispatchQueue.main.drain()
                 suite.expect(service.lyrics?.lines.first?.text == "Selected verse" && service.visible,
                        "the real bounded import and parser retain the chosen lyrics for the unchanged song")
+            }
+            let ttml = folder.appendingPathComponent("selected.ttml")
+            let document = """
+            <?xml version="1.0" encoding="UTF-16"?>
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+            <head><metadata><ttm:agent xml:id="a" type="person"/><ttm:agent xml:id="b" type="person"/></metadata></head>
+            <body><div><p begin="1" end="4" ttm:agent="a"><span begin="1" end="2">Local</span> <span begin="2" end="4">words</span></p>
+            <p begin="2" end="4" ttm:agent="b">Duet</p></div></body></tt>
+            """
+            try document.data(using: .utf16)!.write(to: ttml)
+            do {
+                Context.resetPresentation()
+                let service = Context.Service()
+                service.update(playback: playback("same-song"), visible: true)
+                service.importLyrics()
+                guard let panel = service.importPanel else { suite.expect(false, "TTML imports are reachable without online access"); return }
+                panel.url = ttml
+                panel.finish(.OK)
+                Context.DispatchQueue.main.drain()
+                Context.DispatchQueue.worker.drain()
+                Context.DispatchQueue.main.drain()
+                suite.expect(service.state == .ready && service.lyrics?.lines.first?.syllables.count == 2
+                    && service.lyrics?.lines.filter({ !$0.text.isEmpty }).last?.voices.first?.side == .trailing
+                    && service.memory.importedName == "selected.ttml",
+                             "the real file import preserves UTF-16 TTML, word timing, duet metadata and local source identity")
+                service.playbackChanged(playback("different-song"))
+                suite.expect(service.memory.importedName == nil && service.lyrics == nil,
+                             "a track change clears the imported file's data and source label")
             }
             for interruption in 0..<6 {
                 Context.resetPresentation()
