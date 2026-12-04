@@ -11,13 +11,19 @@ import Foundation
 final class NotchMicrophoneActivity {
     static let shared = NotchMicrophoneActivity()
 
+    /// False while stopped.
     private(set) var isActive = false
-    /// Called on the main queue when `isActive` changes.
+    /// Called on the main queue when `isActive` changes while listening.
+    /// Starting and stopping set it without a call: their caller reads it.
     var onChange: ((Bool) -> Void)?
 
     private var started = false
     private var observed: [AudioObjectID] = []
-    private lazy var listListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.reobserve() }
+    private lazy var listListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+        guard let self, self.started else { return }
+        self.observeProcesses()
+        self.update()
+    }
     private lazy var inputListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.update() }
 
     private init() {}
@@ -35,7 +41,8 @@ final class NotchMicrophoneActivity {
         started = true
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &Self.processListAddress,
                                             .main, listListener)
-        reobserve()
+        observeProcesses()
+        isActive = isRecording
     }
 
     func stop() {
@@ -44,17 +51,15 @@ final class NotchMicrophoneActivity {
         AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &Self.processListAddress,
                                                .main, listListener)
         removeInputListeners()
-        set(false)
+        isActive = false
     }
 
-    private func reobserve() {
-        guard started else { return }
+    private func observeProcesses() {
         removeInputListeners()
         observed = Self.processes()
         for process in observed {
             AudioObjectAddPropertyListenerBlock(process, &Self.runningInputAddress, .main, inputListener)
         }
-        update()
     }
 
     private func removeInputListeners() {
@@ -66,18 +71,19 @@ final class NotchMicrophoneActivity {
 
     private func update() {
         guard started else { return }
-        set(observed.contains { process in
+        let active = isRecording
+        guard active != isActive else { return }
+        isActive = active
+        onChange?(active)
+    }
+
+    private var isRecording: Bool {
+        observed.contains { process in
             var running: UInt32 = 0
             var size = UInt32(MemoryLayout<UInt32>.size)
             return AudioObjectGetPropertyData(process, &Self.runningInputAddress, 0, nil, &size, &running) == noErr
                 && running != 0
-        })
-    }
-
-    private func set(_ active: Bool) {
-        guard active != isActive else { return }
-        isActive = active
-        onChange?(active)
+        }
     }
 
     private static func processes() -> [AudioObjectID] {
