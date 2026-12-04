@@ -161,6 +161,17 @@ enum SettingsFeatureTests {
                 .flatMap(\.suggestions).filter { $0.title == label }
                 .map { SettingsSearchSupport.route(for: $0, isAvailable: isAvailable).destination.page })
         }
+        let editor = FeatureStrings.notchEditor(.enUS)
+        suite.expect(pages(of: editor.closeOnPointerExit) == [.notch] && pages(of: editor.closeTime).isEmpty,
+                     "click mode offers the pointer-exit switch before a close time is selected")
+        defaults.set(true, forKey: DefaultsKey.notchCloseOnPointerExit)
+        suite.expect(pages(of: editor.closeTime) == [.notch], "enabling pointer-exit closing offers its delay")
+        defaults.set(true, forKey: DefaultsKey.notchOpenOnHover)
+        suite.expect(pages(of: editor.closeOnPointerExit).isEmpty && pages(of: editor.closeTime).isEmpty,
+                     "hover mode hides click-only options even with the preference saved")
+        defaults.removeObject(forKey: DefaultsKey.notchCloseOnPointerExit)
+        defaults.removeObject(forKey: DefaultsKey.notchOpenOnHover)
+
         let music = FeatureStrings.notchMusicExtras(.enUS)
         let notch = FeatureStrings.notch(.enUS)
         let lowBattery = NotchLowBatteryStrings.localized(.enUS)

@@ -1877,13 +1877,16 @@ def main():
     capsule_music = (prefix + "        switch activity {\n" + music_case
                      + '        default: preconditionFailure("Only music is measured by this fixture")\n'
                      + "        }\n    }\n#sourceLocation()\n")
-    write("NotchHover.swift", "import AppKit\nextension NotchHoverTests {\nfinal class Service: State {\n"
+    write("NotchHover.swift", "import AppKit\n"
+          + declaration("Sources/Vorssaint/UI/Notch/NotchMascotView.swift", "extension Notification.Name {")
+          + "extension NotchHoverTests {\nfinal class Service: State {\n"
           + declaration(notch, "    func show(_ incoming:").replace("NotchSupport.routes(incoming.event)", "true")
             .replace("    func", "    @discardableResult\n    func", 1)
           + "".join(declaration(notch, prefix).replace("    private ", "    ", 1) for prefix in [
               "    private var hiddenUntilHover:", "    private var hiddenAtRestInFullscreen:",
-              "    private var hoverOpeningEnabled:", "    private var watchesHiddenHover:", "    func hover(",
-              "    func shelfDragMoved(",
+              "    private var hoverOpeningEnabled:", "    private var closesAfterClick:",
+              "    private var watchesHiddenHover:", "    func hover(",
+              "    func fileDragChanged(", "    func shelfDragMoved(",
               "    private func syncHoverExitMonitoring(", "    private func removeHoverExitMonitors(",
               "    var showsCompactActivityPicker:",
               "    private func missionControlDidRestore()",
