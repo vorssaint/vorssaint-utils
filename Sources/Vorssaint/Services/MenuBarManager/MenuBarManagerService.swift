@@ -13,9 +13,9 @@ import os
 ///
 /// Up to macOS 26 the hidden divider pushes the items past the left edge of
 /// the display, and a chevron of our own reveals them. On macOS 27 they move
-/// into the system « overflow instead. Our arrow brings them back in place,
-/// beside the others; the system « still shows them its own way, left of the
-/// camera or over the app's menus, and is left alone.
+/// into the system « overflow instead, and that « reveals them: opening it
+/// collapses the divider, so the items come back in place and, where the bar
+/// has room, the « goes away. The shown divider reads » and hides them again.
 final class MenuBarManagerService: ObservableObject {
     static let shared = MenuBarManagerService()
 
@@ -119,7 +119,11 @@ final class MenuBarManagerService: ObservableObject {
     /// first and the divider lands on its left.
     private func makeItems() {
         let names = autosaveNames
-        toggle = makeItem(autosaveName: names.toggle, action: #selector(toggleClicked))
+        // On macOS 27 the system « reveals and the divider itself hides, so
+        // no arrow of ours is needed.
+        if !MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor) {
+            toggle = makeItem(autosaveName: names.toggle, action: #selector(toggleClicked))
+        }
         divider = makeItem(autosaveName: names.divider, action: #selector(toggleClicked))
     }
 
@@ -212,6 +216,8 @@ final class MenuBarManagerService: ObservableObject {
         observers += [
             (local, local.addObserver(forName: NSWindow.didChangeScreenNotification,
                                       object: window, queue: .main) { [weak self] _ in self?.followActiveMenuBar() }),
+            (local, local.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
+                                      object: window, queue: .main) { [weak self] _ in self?.revealIfOverflowOpened() }),
             (local, local.addObserver(forName: NSWindow.didMoveNotification,
                                       object: window, queue: .main) { [weak self] _ in self?.hideIfOverflowClosed() }),
         ]
@@ -239,15 +245,15 @@ final class MenuBarManagerService: ObservableObject {
         }
         // The bar beside the camera is usually full, so the main icon gives
         // up its text before the items come back.
-        mainItemCompact = true
-        setMainItemCompact(true)
+        if divider.button?.window?.screen?.auxiliaryTopRightArea != nil {
+            mainItemCompact = true
+            setMainItemCompact(true)
+        }
         // macOS 27 slides the shrinking divider into place, and an image set
         // now would ride its left edge across the bar. A fixed width keeps
         // the layout from moving again, and the mark appears once it has
         // settled.
         setLength(divider, MenuBarManagerSupport.shownDividerLength)
-        setImage(toggle, symbol: "chevron.compact.right",
-                 description: FeatureStrings.menuBarManager(L10n.shared.language).hideTooltip)
         schedule(after: MenuBarManagerSupport.revealSettleDelay) { [weak self] in
             self?.applyShownAppearance()
         }
@@ -329,6 +335,21 @@ final class MenuBarManagerService: ObservableObject {
         let shownMaxX = screen.frame.maxX - shownFromRight
         self.shownMaxX = shownMaxX
         applyHiddenLength(shownMaxX: shownMaxX, screen: screen)
+    }
+
+    /// While hidden, the divider is only drawn when the system « opens its
+    /// overflow; collapsing it then puts the hidden items back in the bar.
+    private func revealIfOverflowOpened() {
+        guard MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor), isHidden,
+              let window = divider?.button?.window, window.occlusionState.contains(.visible),
+              // A display change or a wake can draw it too; a click on « leaves
+              // the pointer on the bar.
+              MenuBarManagerSupport.pointerIsOnMenuBar(NSEvent.mouseLocation,
+                                                       screenFrames: NSScreen.screens.map(\.frame),
+                                                       barHeight: NSStatusBar.system.thickness)
+        else { return }
+        Self.log.info("the system « opened: revealing the hidden icons in place")
+        show()
     }
 
     /// The divider moves back right of the camera when the system overflow
@@ -459,6 +480,11 @@ final class MenuBarManagerService: ObservableObject {
 
     private func applyShownAppearance() {
         let strings = FeatureStrings.menuBarManager(L10n.shared.language)
+        if MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor) {
+            setImage(divider, symbol: "chevron.right.2", description: strings.hideTooltip)
+            divider?.button?.toolTip = strings.hideTooltip
+            return
+        }
         setImage(divider, symbol: "poweron", description: strings.dividerTooltip)
         divider?.button?.toolTip = strings.dividerTooltip
         setImage(toggle, symbol: "chevron.compact.right", description: strings.hideTooltip)
