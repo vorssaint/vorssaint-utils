@@ -2714,8 +2714,11 @@ struct UpdateBanner: View {
 struct KeepAwakeCard: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var awake = KeepAwakeManager.shared
+    @ObservedObject private var away = AwayModeService.shared
     @ObservedObject private var permissions = Permissions.shared
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration: Int = 0
+    @AppStorage(DefaultsKey.awayModeGraceSeconds) private var awayModeGraceSeconds = Defaults.defaultAwayModeGraceSeconds
+    @AppStorage(DefaultsKey.awayModeRetentionDays) private var awayModeRetentionDays = Defaults.defaultAwayModeRetentionDays
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
     @AppStorage(DefaultsKey.keepAwakeAllowDisplaySleep) private var keepAwakeAllowDisplaySleep = false
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
@@ -2826,15 +2829,63 @@ struct KeepAwakeCard: View {
                           isOn: $awake.clamshellPreferred,
                           disabled: awake.clamshellSetupInProgress,
                           captionIsError: awake.clamshellSetupFailed)
+
+                if awake.clamshellPreferred {
+                    awayModeRows
+                }
             }
             .panelCard()
         }
+        .onChange(of: awayModeRetentionDays) { _, _ in away.retentionChanged() }
         .onAppear {
+            away.refreshTouchID()
+            awayModeGraceSeconds = Defaults.sanitizedAwayModeGraceSeconds(awayModeGraceSeconds)
+            awayModeRetentionDays = Defaults.sanitizedAwayModeRetentionDays(awayModeRetentionDays)
             defaultDuration = Defaults.sanitizedDefaultDuration(defaultDuration)
             keepAwakeIconTint = Defaults.sanitizedKeepAwakeIconTint(keepAwakeIconTint).rawValue
             keepAwakeActiveIcon = Defaults.sanitizedKeepAwakeActiveIcon(keepAwakeActiveIcon).rawValue
             keepAwakeMouseJiggleInterval = Defaults.sanitizedKeepAwakeMouseJiggleInterval(keepAwakeMouseJiggleInterval)
         }
+    }
+
+    private var awayModeRows: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            optionRow(title: awayStrings.title,
+                      caption: awayStrings.caption,
+                      isOn: away.enabledBinding,
+                      disabled: !away.touchIDAvailable && !away.enabled)
+            if away.enabled {
+                HStack(spacing: 8) {
+                    Text(awayStrings.graceTitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    AwayModeGracePicker(seconds: $awayModeGraceSeconds, strings: awayStrings)
+                }
+                HStack(spacing: 8) {
+                    Text(awayStrings.retentionTitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    AwayModeRetentionPicker(days: $awayModeRetentionDays, strings: awayStrings,
+                                            language: l10n.language)
+                }
+                Text(awayStrings.lockNote)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = away.note(strings: awayStrings, permissions: permissions) {
+                Text(note)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var awayStrings: AwayModeStrings {
+        FeatureStrings.awayMode(l10n.language)
     }
 
     private var optionsDisclosure: some View {

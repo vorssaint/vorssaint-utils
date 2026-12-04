@@ -12,6 +12,7 @@ enum Notifier {
         "com.vorssaint.notification.whatsapp-organizer.transaction"
     private static let whatsAppOrganizerCategoryIdentifier =
         "com.vorssaint.notification.whatsapp-organizer"
+    private static let awayModeFolderKey = "com.vorssaint.notification.away-mode.folder"
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                     category: "notifications")
 
@@ -49,6 +50,17 @@ enum Notifier {
         post(title: title, body: body,
              categoryIdentifier: whatsAppOrganizerCategoryIdentifier,
              userInfo: [whatsAppOrganizerTransactionKey: transactionID.uuidString])
+    }
+
+    /// Clicking the notification reveals the episode folder.
+    static func postAwayModeCapture(title: String, body: String, folder: URL) {
+        post(title: title, body: body, categoryIdentifier: nil,
+             userInfo: [awayModeFolderKey: folder.path])
+    }
+
+    static func awayModeFolderPath(from response: UNNotificationResponse) -> String? {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return nil }
+        return response.notification.request.content.userInfo[awayModeFolderKey] as? String
     }
 
     static func whatsAppOrganizerTransactionID(from response: UNNotificationResponse) -> UUID? {

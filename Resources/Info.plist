@@ -74,7 +74,7 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Show your upcoming appointments in the notch. Calendar events stay on this Mac.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Vorssaint shows your camera only in the preview window you open, so you can check how you look before a call. Nothing is recorded or leaves your Mac.</string>
+	<string>Vorssaint shows your camera in the preview window you open, so you can check how you look before a call. Only if you turn on Away mode, it also takes photos saved on this Mac when the lid is opened. Nothing leaves your Mac.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Vorssaint checks local metadata in Downloads to review, organize or trash only confirmed WhatsApp files you choose. The Cleaner also looks for forgotten screenshots when you save screenshots here.</string>
 	<key>NSDesktopFolderUsageDescription</key>
