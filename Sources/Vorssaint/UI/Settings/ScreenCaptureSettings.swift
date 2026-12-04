@@ -33,7 +33,7 @@ struct ScreenCaptureSettings: View {
         // A scrolling capture is routed like any other screenshot.
         case .screenshot, .scrolling: return .screenshot
         case .recording: return .recording
-        case .text, .color: return nil
+        case .text, .qr, .color: return nil
         }
     }
 
@@ -93,6 +93,8 @@ struct ScreenCaptureSettings: View {
                 ScreenRecordingCaptureSettings()
             case .text:
                 ScreenTextCaptureSettings()
+            case .qr:
+                ScreenQRCaptureSettings()
             case .color:
                 ColorCaptureSettings()
             }
@@ -148,6 +150,7 @@ private extension SettingsSectionAnchor {
         case .screenshotScrolling: return .scrolling
         case .screenRecorder: return .recording
         case .screenOCR: return .text
+        case .screenQR: return .qr
         case .colorPicker: return .color
         default: return nil
         }
@@ -222,6 +225,30 @@ private struct ScreenTextCaptureSettings: View {
             Text(l10n.s.ocrName)
         }
         .settingsFormSectionAnchor(.screenOCR)
+    }
+}
+
+private struct ScreenQRCaptureSettings: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var permissions = Permissions.shared
+
+    var body: some View {
+        Section {
+            Button {
+                ScreenTextService.shared.captureQR()
+            } label: {
+                Label(l10n.s.qrScanName, systemImage: "qrcode")
+            }
+            Text(l10n.s.qrScanCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !permissions.screenRecording {
+                PermissionRow(kind: .screenRecording)
+            }
+        } header: {
+            Text(l10n.s.qrScanName)
+        }
+        .settingsFormSectionAnchor(.screenQR)
     }
 }
 
