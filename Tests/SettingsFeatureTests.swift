@@ -235,22 +235,6 @@ enum SettingsFeatureTests {
             verify(displays.volumeKeysToggle, opens: AppFeature.brightness.settingsDestination,
                    commandID: "settings.feature.brightness", shown: enabled && speakers)
         }
-        let colors = FeatureStrings.menuBarAppearance(.enUS)
-        for bars in [false, true, false] {
-            defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
-            verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: bars)
-            verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: !bars)
-        }
-
-        let monitorAlerts = FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts)
-        let alertID = "settings.setting.monitorAlerts"
-        verify(alerts.disk, query: "ssd", opens: monitorAlerts, commandID: alertID)
-        verify(alerts.disk, query: "ssd", opens: monitorAlerts, commandID: alertID, shown: false, without: [.monitorDisk])
-        verify(alerts.diskThreshold, opens: monitorAlerts, commandID: alertID)
-        defaults.set(false, forKey: DefaultsKey.monitorAlertDisk)
-        verify(alerts.diskThreshold, opens: monitorAlerts, commandID: alertID, shown: false)
-        verify(alerts.disk, opens: monitorAlerts, commandID: alertID)
-
         let activity = FeatureSettingsDestination(notch: .activity)
         for key in [DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight] {
             defaults.set(false, forKey: key)
@@ -275,6 +259,22 @@ enum SettingsFeatureTests {
             suite.expect(matches.count == (supported ? 1 : 0), "the keyboard light alone offers level placement only on supported hardware")
         }
         verify(notch.levelBelow, opens: activity, commandID: "settings.notch.activity", shown: false, without: [.brightness])
+
+        let colors = FeatureStrings.menuBarAppearance(.enUS)
+        for bars in [false, true, false] {
+            defaults.set(bars ? "bars" : "values", forKey: DefaultsKey.menuBarMetricAppearance)
+            verify(colors.normalColor, opens: monitor, commandID: "settings.monitor", shown: bars)
+            verify(Strings.enUS.monitorCombineTemperatures, opens: monitor, commandID: "settings.monitor", shown: !bars)
+        }
+
+        let monitorAlerts = FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts)
+        let alertID = "settings.setting.monitorAlerts"
+        verify(alerts.disk, query: "ssd", opens: monitorAlerts, commandID: alertID)
+        verify(alerts.disk, query: "ssd", opens: monitorAlerts, commandID: alertID, shown: false, without: [.monitorDisk])
+        verify(alerts.diskThreshold, opens: monitorAlerts, commandID: alertID)
+        defaults.set(false, forKey: DefaultsKey.monitorAlertDisk)
+        verify(alerts.diskThreshold, opens: monitorAlerts, commandID: alertID, shown: false)
+        verify(alerts.disk, opens: monitorAlerts, commandID: alertID)
 
         let musicDestination = FeatureSettingsDestination(notch: .module(.music))
         verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics")
