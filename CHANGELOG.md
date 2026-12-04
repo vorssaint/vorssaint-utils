@@ -7,9 +7,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
+Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. Swipe between Dynamic Island pages, adjust the glass on the closed island or show volume and brightness below an open page. Clicking a message notification can now open its conversation even when Dynamic Island has hidden the system banner. A slow Calendar service no longer holds up startup. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans. Keep Awake now shows when macOS actually grants the requested sleep protection.
 
 ### Added
+- Swipe sideways with two fingers across the top of the open Dynamic Island to change pages. The same gesture works on the page itself outside the music player, where swipes still change tracks. Thanks to @itsonlyjames and @ilim-cell.
+- With Click to open, turn on Close when the pointer leaves to close Dynamic Island after your chosen delay. Thanks to @daifuku700 and @suhrudsh.
+- Give the closed Dynamic Island a glass background and adjust its transparency and frost. The glass darkens on hover, and Reduce Transparency keeps the background solid. Thanks to @In-Vitr0.
+- Turn on Show levels at the bottom to see volume, brightness and keyboard light readings below the open Dynamic Island page. The reading stays in the top row when there is too little room or you are choosing a file drop destination. Thanks to @elchuckobar.
+- Port Manager lists local UDP ports without a connected peer alongside listening TCP ports. Thanks to @bebricoOOOOOOf.
+- Copy an image file in Finder, then open it in the Screenshot Editor from clipboard history. Thanks to @samanyudas.
+- Join Zoom, Teams and Google Meet calls from the Dynamic Island calendar. An optional Join button stays available during the meeting. Thanks to @samueljim.
+- Copy text from screen now has separate shortcuts for copying text and reading QR codes. Select an area to copy its text or QR contents. If the QR code contains a web link, you can open it from the confirmation. Thanks to @vabhinavrao.
 - Create files from Finder’s New File menu using text, Office and iWork templates or your own files. Enable the Finder extension in System Settings. Thanks to @hexwarrior6 and @buylife.
 - Drag a file from Command Bar search results into Finder to copy it with its original name, or into another app to attach it. Thanks to @Yeogibeom and @tevin-cole.
 - Open the Command Bar emoji grid with its own shortcut, navigate with the arrow keys and choose from three tile sizes. Taking over the system picker’s shortcut requires confirmation. Thanks to @iva-zhu.
@@ -22,12 +30,20 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Record Mac audio, microphone input or both without recording the screen. If you quit during recording or the save folder is unavailable, you can recover the recording in Screen Recorder settings. Thanks to @fakepooh.
 
 ### Changed
+- Window Layout shortcuts skip checking running apps when there are no saved placements. Saved placements stay tied to their original window even when macOS cannot report the process start time. Thanks to @iva-zhu.
 - Click a reading in a combined menu bar item to see its details. Click another reading to switch, or the same one again to close it. Thanks to @wiggly-sheets.
 - The Uninstaller app picker shows how much disk space each app uses. Hover over a row for the last-opened date, or sort by name, size or last use. Thanks to @anthonyonazure.
 - Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
 - Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
 
 ### Fixed
+- Keep Awake stays off if macOS refuses to keep the Mac or its display awake. A failed request also releases any partial sleep protection. Thanks to @D4NH.
+- The menu bar stays responsive while Vorssaint checks calendar access at launch or after returning from System Settings. Thanks to @shaswat28.
+- Clicking a Dynamic Island notification brings its hidden system banner back on screen so macOS can open the conversation. If the banner has expired or changed, Vorssaint opens the source app when available. Thanks to @IORosuOI for diagnosing the offscreen banner.
+- When Open on hover is off, notification banners in Dynamic Island expire even if the pointer rests on them. With it on, hovering opens the full message. Thanks to @iva-zhu and @itzmail.
+- New Track previews stay centered around the camera when a title or artist name is long. Text that does not fit scrolls within the preview, or ends in an ellipsis when Reduce Motion is on. Thanks to @akshithambekar and @YuvanMichaelVivenzi.
+- Clicking or dragging a Dynamic Island slider now applies the final value once, including for playback and volume. Thanks to @benjaminbourlet.
+- Agent activity picks up a known Codex conversation when it resumes after days of inactivity. Thanks to @pravindurgani.
 - The window switcher keeps its search field inside the panel and readable on light backgrounds. In the icon-row layout, the field follows the selected preview. Thanks to @iva-zhu and @musaAmir.
 - Brightness keys keep working on a monitor the system controls after the Mac wakes. If the system does not answer for the monitor right when the screen comes back, Vorssaint now asks again a few times instead of settling for the monitor's own control, which some monitors lock, for example while showing HDR. Thanks to @Narangor.
 - Copy remains available on screenshot previews. Copying again after Save and Copy reuses the saved file when it still matches the capture. Automatic copying skips duplicate work and respects a newer clipboard item. Thanks to @kieled.
@@ -43,7 +59,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
 
 ### Contributors
-Thanks to @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @btopn, @buylife, @cvrpierre, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @qfmmx, @reivorien, @tevin-cole, @victorioustr, @wiggly-sheets, @xandev641 and @Yeogibeom.
+Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @D4NH, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @IORosuOI, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @shaswat28, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
 
 ## [3.4.5] - 2026-11-25
 
