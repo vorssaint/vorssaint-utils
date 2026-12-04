@@ -156,7 +156,8 @@ final class NotchCalendarService: NSObject, ObservableObject {
         }
         permissionSubscription = Permissions.shared.$calendarAccess.removeDuplicates().dropFirst()
             .sink { [weak self] status in self?.refresh(knownAccess: status) }
-        refresh(knownAccess: Permissions.shared.calendarAccess)
+        // Access may have changed in System Settings while the island was stopped.
+        refresh()
     }
 
     func refresh(knownAccess: EKAuthorizationStatus? = nil) {

@@ -82,6 +82,7 @@ enum StartupGatingTests {
         suite.expect(service.contains("await reader.hasFullAccess") && !service.contains("EKEventStore.authorizationStatus"),
                      "the agenda rechecks access before publishing events without asking EventKit on the main thread")
         testCalendarPermission(suite)
+        NotchCalendarRestartTests.run(suite)
         testCommandBarShortcuts(suite)
     }
 
