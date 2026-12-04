@@ -56,6 +56,8 @@ struct NotchCalendarView: View {
                 // The month's name and the way through it head the page from
                 // the island's top row, the same in all three layouts.
                 .notchBand { monthTitle } trailing: { navigation }
+            } else if permissions.calendarAccess == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 permissionCard
             }

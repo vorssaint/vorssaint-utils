@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. Swipe between Dynamic Island pages, adjust the glass on the closed island or show volume and brightness below an open page. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
+Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. Swipe between Dynamic Island pages, adjust the glass on the closed island or show volume and brightness below an open page. A slow Calendar service no longer holds up startup. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans.
 
 ### Added
 - Swipe sideways with two fingers across the top of the open Dynamic Island to change pages. The same gesture works on the page itself outside the music player, where swipes still change tracks. Thanks to @itsonlyjames and @ilim-cell.
@@ -37,6 +37,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - Clipboard and window previews reuse decoded thumbnails, limit retained memory and release images under memory pressure. Thanks to @iva-zhu.
 
 ### Fixed
+- The menu bar stays responsive while Vorssaint checks calendar access at launch or after returning from System Settings. Thanks to @shaswat28.
 - When Open on hover is off, notification banners in Dynamic Island expire even if the pointer rests on them. With it on, hovering opens the full message. Thanks to @iva-zhu and @itzmail.
 - New Track previews stay centered around the camera when a title or artist name is long. Text that does not fit scrolls within the preview, or ends in an ellipsis when Reduce Motion is on. Thanks to @akshithambekar and @YuvanMichaelVivenzi.
 - Clicking or dragging a Dynamic Island slider now applies the final value once, including for playback and volume. Thanks to @benjaminbourlet.
@@ -56,7 +57,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
 
 ### Contributors
-Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
+Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @shaswat28, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
 
 ## [3.4.5] - 2026-11-25
 
