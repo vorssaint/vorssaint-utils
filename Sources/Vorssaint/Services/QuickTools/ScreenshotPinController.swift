@@ -117,6 +117,28 @@ private final class ScreenshotPinWindow: OverlayPanel {
 
     // MARK: Actions
 
+    func resize(byScale scaleFactor: CGFloat) {
+        guard isVisible, scaleFactor.isFinite, scaleFactor > 0 else { return }
+        guard let maxFrame = (screen ?? NSScreen.main)?.visibleFrame else { return }
+        let minScale = max(minSize.width / frame.width, minSize.height / frame.height)
+        let maxScale = min(maxFrame.width / frame.width, maxFrame.height / frame.height)
+        let newScaleFactor = min(max(scaleFactor, minScale), maxScale)
+
+        let aspect = CGFloat(max(1, image.width)) / CGFloat(max(1, image.height))
+        let newWidth = frame.width * newScaleFactor
+        let newHeight = newWidth / aspect
+
+        let newRect = CGRect(
+            x: frame.midX - newWidth / 2,
+            y: frame.midY - newHeight / 2,
+            width: newWidth,
+            height: newHeight
+        )
+
+        let aligned = backingAlignedRect(newRect, options: .alignAllEdgesNearest)
+        setFrame(aligned, display: true)
+    }
+
     func copyImage() {
         guard ScreenshotEditorController.copyImage(
             ScreenshotRenderer.Export(image: image, scale: scale),
@@ -191,6 +213,7 @@ private final class ScreenshotPinWindow: OverlayPanel {
         /// releases its window from inside this view's own event handling,
         /// so a menu item or a second click can arrive with the window gone.
         private weak var pinWindow: ScreenshotPinWindow?
+        private var isHovered = false
 
         init(image: CGImage, window: ScreenshotPinWindow) {
             pinWindow = window
@@ -209,6 +232,39 @@ private final class ScreenshotPinWindow: OverlayPanel {
 
         private var strings: ScreenshotFeatureStrings {
             FeatureStrings.screenshot(L10n.shared.language)
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach { removeTrackingArea($0) }
+            addTrackingArea(NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil))
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            isHovered = true
+        }
+
+        override func mouseExited(with event: NSEvent){
+            isHovered = false
+        }
+
+        override func scrollWheel(with event: NSEvent) {
+            guard isHovered else {
+                super.scrollWheel(with: event)
+                return
+            }
+            let verticalScroll = event.scrollingDeltaY
+            guard verticalScroll != 0 else { return }
+
+            // Scroll with trackpad or Mouse wheel to resize pinned panel.
+            let raw = event.hasPreciseScrollingDeltas ? verticalScroll : verticalScroll * 8
+            let scaleFactor = 1 + raw * 0.005
+            
+            pinWindow?.resize(byScale: scaleFactor)
         }
 
         override func mouseDown(with event: NSEvent) {
