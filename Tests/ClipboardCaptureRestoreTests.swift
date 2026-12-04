@@ -44,7 +44,7 @@ enum ClipboardCaptureRestoreTests {
         var lastChangeCount = 0
         var captureState = ClipboardHistoryCaptureState()
         var panel: NSPanel?
-        var timer: Timer?
+        var pasteboardWatchActive = false
         var retentionTimer: Timer?
         static let pasteboardTimeout: TimeInterval = 5
         var capturedImageSizes: [CGSize] = []

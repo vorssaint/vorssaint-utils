@@ -876,7 +876,7 @@ final class SystemMonitor: ObservableObject {
                 let suppressGPUForUI = suppressImmediateGPU || now < suppressGPUReadsUntil
                 let shouldSampleGPU = !suppressGPUForUI && take(plan.gpuUsageKind)
                 if shouldSampleGPU {
-                    if let rawGPU = Self.readGPUUsage() {
+                    if let rawGPU = self.readGPUUsage() {
                         self.lastGPUUsage = MetricFormat.stabilizedGPUUsage(previous: self.lastGPUUsage,
                                                                             current: rawGPU)
                         self.missedGPUUsageSamples = 0
@@ -1190,9 +1190,38 @@ final class SystemMonitor: ObservableObject {
 
     // MARK: - GPU usage
 
+    /// The accelerator that last answered a utilization read, kept open across
+    /// ticks. Re-matching every IOAccelerator service through the kernel on
+    /// each sample — the previous shape of this read — costs a service search,
+    /// an iterator and several object lifecycles per second for a piece of
+    /// hardware that almost never changes. The entry is re-resolved only when
+    /// a read fails (GPU reset, eGPU removal), where the old enumeration is
+    /// repeated verbatim.
+    private var cachedGPUAccelerator: io_object_t?
+
+    /// Reads "Device Utilization %" off one accelerator entry. The property
+    /// copy alone is the whole per-tick cost once the entry is cached: only
+    /// PerformanceStatistics is fetched, not the whole (large) property tree.
+    private static func gpuUtilization(of entry: io_object_t) -> Double? {
+        guard let ref = IORegistryEntryCreateCFProperty(entry, "PerformanceStatistics" as CFString,
+                                                        kCFAllocatorDefault, 0),
+              let stats = ref.takeRetainedValue() as? [String: Any],
+              let utilization = stats["Device Utilization %"] as? Int
+        else { return nil }
+        return Double(utilization) / 100.0
+    }
+
     /// "Device Utilization %" published by the graphics accelerator
-    /// (AGXAccelerator on Apple Silicon).
-    private static func readGPUUsage() -> Double? {
+    /// (AGXAccelerator on Apple Silicon). Runs on the monitor queue only.
+    private func readGPUUsage() -> Double? {
+        if let cached = cachedGPUAccelerator {
+            if let value = Self.gpuUtilization(of: cached) { return value }
+            // The cached entry stopped answering: drop it and re-resolve below
+            // exactly like an uncached read.
+            IOObjectRelease(cached)
+            cachedGPUAccelerator = nil
+        }
+
         var iterator = io_iterator_t()
         guard IOServiceGetMatchingServices(kIOMainPortDefault,
                                            IOServiceMatching("IOAccelerator"),
@@ -1207,15 +1236,12 @@ final class SystemMonitor: ObservableObject {
         // io_object_t per sampling tick that way.
         while case let entry = IOIteratorNext(iterator), entry != 0 {
             defer { IOObjectRelease(entry) }
-            // Fetch ONLY PerformanceStatistics, not the whole (large) property
-            // tree. Copying every property each tick is what made continuous GPU
-            // sampling for the menu bar expensive.
-            guard let ref = IORegistryEntryCreateCFProperty(entry, "PerformanceStatistics" as CFString,
-                                                            kCFAllocatorDefault, 0),
-                  let stats = ref.takeRetainedValue() as? [String: Any],
-                  let utilization = stats["Device Utilization %"] as? Int
-            else { continue }
-            return Double(utilization) / 100.0
+            guard let value = Self.gpuUtilization(of: entry) else { continue }
+            // Retain a second reference for the cache: the loop's own
+            // reference is released by the defer on return.
+            IOObjectRetain(entry)
+            cachedGPUAccelerator = entry
+            return value
         }
         return nil
     }
