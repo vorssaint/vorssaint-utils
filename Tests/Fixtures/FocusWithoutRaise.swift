@@ -299,7 +299,7 @@ final class OrderingOnPressWindow: NSWindow {
         }
         if trial == .orderOnPress { try require(sourceState["BPresses"] == 0, "B received a press during setup.") }
         var cancelled = false
-        var observedSupersession = false
+        var selectedBeforeResume = false
         var accepted: Bool?
         var orderChanged = false
         func sampleOrder() throws {
@@ -318,7 +318,12 @@ final class OrderingOnPressWindow: NSWindow {
             SpaceWindowBridge.focusWithoutRaise(b, ownerPID: owner, replacing: cross ? nil : sourceFocus,
                 while: {
                     if cancelled {
-                        observedSupersession = true
+                        // send(4) can still be waiting for the fixture when the bridge resumes.
+                        // Its acknowledgement records both the command sequence and AppKit key state.
+                        if let state = self.a.state(), let d = self.ids["D"] {
+                            selectedBeforeResume = state["seq"] == self.a.seq && state["DKey"] == 1
+                                && state["key"] == Int(d) && state["active"] == 1 && front() == owner
+                        }
                         return false
                     }
                     return !interrupted && self.owns(b, self.a) && self.participantIsFront()
@@ -370,7 +375,7 @@ final class OrderingOnPressWindow: NSWindow {
         // This case isolates stacking. The ordinary same-app trial checks focus.
         if trial == .orderOnPress { return orderChanged ? .edgeFailure : .passed }
         if trial == .superseded {
-            try require(observedSupersession, "The bridge did not recheck the cancelled handoff.")
+            try require(selectedBeforeResume, "Could not confirm D was key before the cancelled handoff resumed.")
             return consistentlyFocused && !orderChanged && accepted == false ? .passed : .edgeFailure
         }
         if refused {
@@ -409,44 +414,46 @@ final class OrderingOnPressWindow: NSWindow {
         return 2
     }
     for sig in [SIGINT, SIGTERM, SIGHUP] { signal(sig, stopProbe) }
-    var result: Int32 = 0
+    var confirmedFailure: Int32?
     let trials: [Experiment.Trial] = edgeCases
         ? [.control, .refused, .refusedCross, .orderOnPress, .superseded] : [.control, .same, .cross]
     for trial in trials {
         guard !interrupted, !original.isTerminated, front() == original.processIdentifier else {
             print("INCONCLUSIVE: foreground changed before the next trial; stopping.")
-            return 2
+            return confirmedFailure ?? 2
         }
         let directory = base.appendingPathComponent(trial.rawValue, isDirectory: true)
         // Each run gets fresh state/request files even when a PID is reused.
         do { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false) }
-        catch { print("SKIP: could not create fixture directory."); return 2 }
+        catch { print("SKIP: could not create fixture directory."); return confirmedFailure ?? 2 }
         let experiment = Experiment(directory, original)
+        let completed: Bool
         do {
             try experiment.start()
             switch try experiment.trial(trial) {
             case .edgeFailure:
                 print("EDGE FAILURE: \(trial.rawValue) did not preserve the expected focus and order.")
-                result = 3
+                confirmedFailure = 3
             case .passed:
                 print("PASS: \(trial.rawValue).")
             case .acceptedWithoutFocus:
                 print("REPRODUCED: \(trial.rawValue) handoff reported success with the target app in front " +
                       "and stable stacking order, but neither AppKit nor AX identified B as focused at either sample.")
-                result = 1
+                confirmedFailure = 1
             }
+            completed = true
         } catch {
             print("INCONCLUSIVE \(trial.rawValue): \(error)")
-            result = 2
+            completed = false
         }
         let restored = experiment.restore()
         if !restored || interrupted {
             print("INCONCLUSIVE: interrupted or foreground app changed; stopped fixtures.")
-            return 2
+            return confirmedFailure ?? 2
         }
-        if result == 2 { return result }
+        if !completed { return confirmedFailure ?? 2 }
     }
-    return result
+    return confirmedFailure ?? 0
 }
 
 @main

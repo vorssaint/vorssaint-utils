@@ -15,6 +15,7 @@ window, and the order of a window that raises itself on mouse-down. The last
 case checks stacking alone. Both modes run a positive control.
 Exit 0 passed, 1 reproduced #3660 (accepted, app front, no target focus, order
 preserved at both observations), 2 skipped/inconclusive, 3 edge-case failure.
+A later inconclusive trial preserves an earlier confirmed failure's exit code.
 """
 import argparse
 from contextlib import ExitStack
