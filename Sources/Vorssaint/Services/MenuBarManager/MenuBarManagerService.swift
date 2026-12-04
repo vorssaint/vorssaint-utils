@@ -43,6 +43,17 @@ final class MenuBarManagerService: ObservableObject {
     private var shownFromRight: CGFloat?
     private var rehideTimer: Timer?
     private var pendingWork: DispatchWorkItem?
+    /// A second look at the divider once the bar has settled, kept apart
+    /// from `pendingWork` so a hide or show does not cancel it.
+    private var revealCheck: DispatchWorkItem?
+    /// Until then the bar may still be moving after a change of ours or of
+    /// the active display, and a drawn divider proves nothing.
+    private var layoutSettlesAt = Date.distantPast
+    /// The click that opened the « can land on the divider that replaces it.
+    private var clicksIgnoredUntil = Date.distantPast
+    /// Reveals made without a click in a row; a bar where the hidden divider
+    /// stays drawn would otherwise show and hide forever.
+    private var unclickedReveals = 0
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var mainItemCompact = false
     /// Set while a hide waits for the system overflow to close.
@@ -84,6 +95,9 @@ final class MenuBarManagerService: ObservableObject {
     private func stop() {
         pendingWork?.cancel()
         pendingWork = nil
+        revealCheck?.cancel()
+        revealCheck = nil
+        unclickedReveals = 0
         cancelRehide()
         for (center, token) in observers {
             center.removeObserver(token)
@@ -205,7 +219,10 @@ final class MenuBarManagerService: ObservableObject {
     private func observe() {
         let workspace = NSWorkspace.shared.notificationCenter
         let local = NotificationCenter.default
-        let relayout: (Notification) -> Void = { [weak self] _ in self?.relayoutIfHidden() }
+        let relayout: (Notification) -> Void = { [weak self] _ in
+            self?.holdForLayout()
+            self?.relayoutIfHidden()
+        }
         observers = [
             (local, local.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                       object: nil, queue: .main, using: relayout)),
@@ -215,7 +232,10 @@ final class MenuBarManagerService: ObservableObject {
         guard let window = divider?.button?.window else { return }
         observers += [
             (local, local.addObserver(forName: NSWindow.didChangeScreenNotification,
-                                      object: window, queue: .main) { [weak self] _ in self?.followActiveMenuBar() }),
+                                      object: window, queue: .main) { [weak self] _ in
+                                          self?.holdForLayout()
+                                          self?.followActiveMenuBar()
+                                      }),
             (local, local.addObserver(forName: NSWindow.didChangeOcclusionStateNotification,
                                       object: window, queue: .main) { [weak self] _ in self?.revealIfOverflowOpened() }),
             (local, local.addObserver(forName: NSWindow.didMoveNotification,
@@ -226,6 +246,8 @@ final class MenuBarManagerService: ObservableObject {
     // MARK: - Hiding and revealing
 
     @objc private func toggleClicked() {
+        guard Date() >= clicksIgnoredUntil else { return }
+        unclickedReveals = 0
         if isHidden {
             show()
         } else {
@@ -253,6 +275,7 @@ final class MenuBarManagerService: ObservableObject {
         // now would ride its left edge across the bar. A fixed width keeps
         // the layout from moving again, and the mark appears once it has
         // settled.
+        holdForLayout()
         setLength(divider, MenuBarManagerSupport.shownDividerLength)
         schedule(after: MenuBarManagerSupport.revealSettleDelay) { [weak self] in
             self?.applyShownAppearance()
@@ -270,6 +293,12 @@ final class MenuBarManagerService: ObservableObject {
             mainItemCompact = false
             setMainItemCompact(false)
             schedule(after: MenuBarManagerSupport.revealSettleDelay) { [weak self] in self?.hide() }
+            return
+        }
+        // A divider measured while the bar still moves gives a wrong length.
+        let settling = layoutSettlesAt.timeIntervalSinceNow
+        if settling > 0 {
+            schedule(after: settling) { [weak self] in self?.hide() }
             return
         }
         if !isHidden {
@@ -317,8 +346,13 @@ final class MenuBarManagerService: ObservableObject {
             cameraMaxX: screen?.auxiliaryTopRightArea?.minX,
             chrome: MenuBarManagerSupport.windowChrome)
         Self.log.info("hiding with length \(length, privacy: .public) from \(shownMaxX, privacy: .public) on \(screen?.localizedName ?? "-", privacy: .public)")
+        holdForLayout()
         setLength(divider, length)
         if MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor) {
+            // A « already open when the hide ran keeps the divider drawn and
+            // lays the hidden items out after the app's menus; no occlusion
+            // change would report it.
+            scheduleRevealCheck(after: MenuBarManagerSupport.layoutSettleDelay)
             // The frame settles once macOS has laid the hidden items out.
             schedule(after: 0.5) { [weak self] in
                 guard let self, !self.undoHideIntoSystemOverflow() else { return }
@@ -340,16 +374,55 @@ final class MenuBarManagerService: ObservableObject {
     /// While hidden, the divider is only drawn when the system « opens its
     /// overflow; collapsing it then puts the hidden items back in the bar.
     private func revealIfOverflowOpened() {
-        guard MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor), isHidden,
-              let window = divider?.button?.window, window.occlusionState.contains(.visible),
-              // A display change or a wake can draw it too; a click on « leaves
-              // the pointer on the bar.
-              MenuBarManagerSupport.pointerIsOnMenuBar(NSEvent.mouseLocation,
+        guard MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor), isHidden, dividerIsDrawn else { return }
+        // The active display changing, or our own resize, draws it for a
+        // moment too; once the bar has settled only an open « keeps it drawn.
+        let settling = layoutSettlesAt.timeIntervalSinceNow
+        if settling > 0 {
+            scheduleRevealCheck(after: settling)
+            return
+        }
+        guard MenuBarManagerSupport.pointerIsOnMenuBar(NSEvent.mouseLocation,
                                                        screenFrames: NSScreen.screens.map(\.frame),
                                                        barHeight: NSStatusBar.system.thickness)
-        else { return }
-        Self.log.info("the system « opened: revealing the hidden icons in place")
+        else {
+            scheduleRevealCheck(after: MenuBarManagerSupport.layoutSettleDelay)
+            return
+        }
+        unclickedReveals = 0
+        reveal(reason: "the system « opened")
+    }
+
+    private var dividerIsDrawn: Bool {
+        divider?.button?.window?.occlusionState.contains(.visible) == true
+    }
+
+    private func scheduleRevealCheck(after delay: TimeInterval) {
+        revealCheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.isHidden, self.dividerIsDrawn,
+                  self.layoutSettlesAt.timeIntervalSinceNow <= 0 else { return }
+            guard self.unclickedReveals < MenuBarManagerSupport.maxUnclickedReveals else {
+                Self.log.info("the hidden divider stays drawn; leaving it until the next click")
+                return
+            }
+            self.unclickedReveals += 1
+            self.reveal(reason: "the divider stayed drawn once the bar settled")
+        }
+        revealCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    private func reveal(reason: String) {
+        Self.log.info("\(reason, privacy: .public): revealing the hidden icons in place")
+        revealCheck?.cancel()
+        clicksIgnoredUntil = Date().addingTimeInterval(MenuBarManagerSupport.revealClickGrace)
         show()
+    }
+
+    private func holdForLayout() {
+        let until = Date().addingTimeInterval(MenuBarManagerSupport.layoutSettleDelay)
+        if until > layoutSettlesAt { layoutSettlesAt = until }
     }
 
     /// The divider moves back right of the camera when the system overflow
@@ -390,6 +463,7 @@ final class MenuBarManagerService: ObservableObject {
         else { return }
         let shorter = max(MenuBarManagerSupport.materializationLength, (length / 2).rounded(.down))
         Self.log.info("divider clamped; length \(length, privacy: .public) -> \(shorter, privacy: .public)")
+        holdForLayout()
         setLength(divider, shorter)
         schedule(after: 0.5) { [weak self] in self?.shortenClampedDivider(length: shorter, triesLeft: triesLeft - 1) }
     }
@@ -418,11 +492,25 @@ final class MenuBarManagerService: ObservableObject {
             let barHeight = NSStatusBar.system.thickness
             if MenuBarManagerSupport.pointerIsOnMenuBar(NSEvent.mouseLocation,
                                                         screenFrames: NSScreen.screens.map(\.frame),
-                                                        barHeight: barHeight) {
+                                                        barHeight: barHeight)
+                || Self.anotherAppHasMenuOpen() {
                 self.startRehideTimer(after: MenuBarManagerSupport.rehidePostponeSeconds)
             } else {
                 self.hide()
             }
+        }
+    }
+
+    /// A revealed item's menu would be left open over an item that moved
+    /// into the «. Window layers and owners need no permission to read.
+    private static func anotherAppHasMenuOpen() -> Bool {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                       kCGNullWindowID) as? [[String: Any]] else { return false }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        return windows.contains { window in
+            MenuBarManagerSupport.isOpenMenu(layer: window[kCGWindowLayer as String] as? Int,
+                                             ownerPID: window[kCGWindowOwnerPID as String] as? Int32,
+                                             ownPID: ownPID)
         }
     }
 

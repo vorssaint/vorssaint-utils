@@ -107,6 +107,20 @@ enum MenuBarManagerSupport {
     static let shownDividerLength: CGFloat = 24
     /// How long macOS 27 takes to slide revealed items into place.
     static let revealSettleDelay: TimeInterval = 0.3
+    /// How long the bar may keep moving after a resize of ours or a change
+    /// of the active display. Measured on macOS 27: a display change drew
+    /// the hidden divider 48 ms after its resize.
+    static let layoutSettleDelay: TimeInterval = 0.8
+    /// The click on « that reveals is ignored by the » that appears under it.
+    static let revealClickGrace: TimeInterval = 1.0
+    static let maxUnclickedReveals = 2
+
+    /// Whether a window is an open menu of another app: those sit on the pop
+    /// up menu level.
+    static func isOpenMenu(layer: Int?, ownerPID: Int32?, ownPID: Int32) -> Bool {
+        guard let layer, let ownerPID, ownerPID != ownPID else { return false }
+        return layer == Int(CGWindowLevelForKey(.popUpMenuWindow))
+    }
 
     /// Whether hiding should wait because the pointer is on the menu bar,
     /// where the user is likely reaching for a revealed item.
