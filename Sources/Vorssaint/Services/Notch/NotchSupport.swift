@@ -419,29 +419,85 @@ enum NotchLayout {
     /// activity's wings, closer to the phone's proportions.
     static let capsuleRestingAspect: CGFloat = 5
 
-    /// The capsule of a surface `rect` in size: `gap` inside its top and
-    /// bottom, and as wide as the hanging island's body between its
-    /// shoulders, which content and floating controls are laid out around.
-    static func capsuleBody(in rect: CGRect, gap: CGFloat) -> CGRect {
+    // MARK: Pill camera
+    // Some displays put the camera in a pill below the top edge instead of a
+    // notch hanging from it, and macOS draws its own island around that pill.
+    // The island keeps the hanging island's layouts, which leave the camera
+    // clear, and draws them as a capsule over the system's island.
+
+    /// A camera housing narrower than this many times its height reads as a
+    /// pill: a notch is more than five times as wide as it is tall, about 180
+    /// by 32 points, and a pill's housing about one and a half, 59 by 40.
+    static let pillCameraMaximumAspect: CGFloat = 3
+
+    /// The system's island at rest, which the closed capsule takes exactly:
+    /// the system still draws the camera's housing over every window at
+    /// that size, so a capsule of the same size and place leaves no second
+    /// outline. Measured beside a housing 40 points tall, 1512 by 993 points,
+    /// and scaled with the housing at other resolutions.
+    static let systemIslandReferenceHousing: CGFloat = 40
+    static let systemIslandRestingSize = CGSize(width: 109, height: 33)
+    static let systemIslandRestingTop: CGFloat = 6.5
+    /// How much the system's island grows on its right while an app records
+    /// from a microphone, for the orange privacy indicator.
+    static let systemIslandMicrophoneIndicator: CGFloat = 7
+    /// The room content leaves around a pill camera. The system draws its
+    /// island over every window, so content keeps clear of that island at
+    /// its widest closed: showing that the screen is being captured it
+    /// reaches 65.5 and 76.5 points either side of the camera, and content
+    /// stays a few points further.
+    static let systemIslandClearance: CGFloat = 161
+
+    /// How much taller than the system's island at rest a pill camera's
+    /// capsule gets before it keeps the menu bar's usual margins.
+    static let systemIslandCoverRamp: CGFloat = 10
+
+    /// The capsule's inset from the top and the bottom of its surface. A pill
+    /// camera's capsule as tall as the system's island at rest, `rest`, keeps
+    /// that island's top and bottom, `gap` from the edge, however wide it is:
+    /// showing something, it stays level with whatever the system's island
+    /// shows beneath it. Taller, under the pointer or open, it grows past the
+    /// system's island as that one grows too, and ends just clear of the top
+    /// edge, as a capsule does on other displays. Heights in between blend,
+    /// so a resize never jumps.
+    static func capsuleInset(gap: CGFloat, rest: CGSize?, size: CGSize) -> CGFloat {
+        let gap = max(0, gap)
+        guard let rest, gap > capsuleMargin else { return gap }
+        let growth = min(1, max(0, (size.height - rest.height) / systemIslandCoverRamp))
+        return gap + (capsuleMargin - gap) * growth
+    }
+
+    /// The capsule of a surface `rect` in size: inset from its top and
+    /// bottom by `gap`, or as `capsuleInset` places a pill camera's, and as
+    /// wide as the hanging island's body between its shoulders, which
+    /// content and floating controls are laid out around.
+    static func capsuleBody(in rect: CGRect, gap: CGFloat, rest: CGSize? = nil) -> CGRect {
         let width = max(0, rect.width), height = max(0, rect.height)
         let side = min(shoulder(height: height), width / 2)
-        let inset = min(max(0, gap), height / 2)
+        let inset = min(capsuleInset(gap: gap, rest: rest, size: CGSize(width: width, height: height)), height / 2)
         return CGRect(x: rect.minX + side, y: rect.minY + inset,
                       width: width - side * 2, height: height - inset * 2)
     }
 
     /// The surface a capsule was drawn for, from the bounds it was drawn in,
-    /// so a resize starts from the size on screen.
-    static func capsuleSurface(ofBody body: CGRect, gap: CGFloat) -> CGSize {
-        let height = body.height > 0 ? body.maxY + max(0, gap) : body.minY * 2
-        return CGSize(width: body.width + shoulder(height: height) * 2, height: max(0, height))
+    /// so a resize starts from the size on screen. A pill camera's insets
+    /// depend on that size, so they are settled in a few passes.
+    static func capsuleSurface(ofBody body: CGRect, gap: CGFloat, rest: CGSize? = nil) -> CGSize {
+        var bottom = max(0, gap)
+        var surface = CGSize.zero
+        for _ in 0..<(rest == nil ? 1 : 4) {
+            let height = body.height > 0 ? body.maxY + bottom : body.minY * 2
+            surface = CGSize(width: body.width + shoulder(height: height) * 2, height: max(0, height))
+            bottom = capsuleInset(gap: gap, rest: rest, size: surface)
+        }
+        return surface
     }
 
     /// The capsule outline. Every size, down to a line, has the same elements,
     /// so any two frames of a resize blend, and circular corners make a
     /// strip's ends true half circles that its content can be measured from.
-    static func capsulePath(in rect: CGRect, gap: CGFloat) -> CGPath {
-        let body = capsuleBody(in: rect, gap: gap)
+    static func capsulePath(in rect: CGRect, gap: CGFloat, rest: CGSize? = nil) -> CGPath {
+        let body = capsuleBody(in: rect, gap: gap, rest: rest)
         let corner = min(capsuleRadius(height: body.height), body.width / 2)
         let handle = corner * (1 - 0.55228475)
         let (left, right, top, bottom) = (body.minX, body.maxX, body.minY, body.maxY)
@@ -2275,12 +2331,23 @@ struct NotchGeometry: Equatable {
     /// manual fit and outline clearance, rather than just the hardware inset.
     let cameraHeight: CGFloat
     let isNotched: Bool
+    /// The camera sits in a pill below the top edge, inside the system's
+    /// own island, rather than in a notch hanging from it.
+    let hasPillCamera: Bool
+    /// The system's island at rest around a pill camera, which the closed
+    /// capsule's body takes; zero everywhere else.
+    private let systemIslandWidth: CGFloat
+    private let systemIslandScale: CGFloat
+    /// An app records from a microphone, so the system's island shows its
+    /// privacy indicator and reaches further right.
+    var systemIslandShowsMicrophone = false
     let layout: NotchSize
     let customWidth: CGFloat
     let customHeight: CGFloat
     let menuBarHeight: CGFloat
     /// Nil hangs the island from the top edge. A capsule floats this far
-    /// inside the menu bar, above and below its strips.
+    /// inside the menu bar, above and below its strips. Around a pill camera
+    /// only the outline floats: the layouts stay the hanging island's.
     let floatingGap: CGFloat?
     /// How far a fitted capsule sits below the top of the display, open or closed.
     let floatingDrop: CGFloat
@@ -2322,15 +2389,25 @@ struct NotchGeometry: Equatable {
         isNotched = safeAreaTop.isFinite && safeAreaTop > 0 && cameraWidth.isFinite && cameraWidth > 0
         physicalCamera = isNotched ? CGRect(x: physicalCameraX ?? (screen.midX - cameraWidth / 2),
                                            y: screen.maxY - safeAreaTop, width: cameraWidth, height: safeAreaTop) : nil
+        hasPillCamera = isNotched && cameraWidth < safeAreaTop * NotchLayout.pillCameraMaximumAspect
         // Only a physical camera has an outline to match; a simulated one follows the bar.
         let fit = isNotched ? cameraFit : .zero
-        // A capsule replaces only a simulated cutout. It is as wide as the
+        // Around a pill camera the capsule takes the system's island at rest,
+        // which follows the camera's housing at every resolution, and the
+        // camera fit's width.
+        let islandScale = hasPillCamera ? safeAreaTop / NotchLayout.systemIslandReferenceHousing : 0
+        systemIslandScale = islandScale
+        systemIslandWidth = max(0, NotchLayout.systemIslandRestingSize.width * islandScale + fit.width)
+        // A capsule replaces a simulated cutout. It is as wide as the
         // cutout of the bar it sits in with its usual margins, so a bar hidden
         // on one display and shown on another draws the same capsule on both.
-        let gap: CGFloat? = !isNotched && silhouette == .capsule ? NotchLayout.capsuleGap(barHeight: barHeight) : nil
+        // A pill camera is always drawn as one, where the system's island is.
+        let gap: CGFloat? = hasPillCamera ? NotchLayout.systemIslandRestingTop * islandScale
+            : !isNotched && silhouette == .capsule ? NotchLayout.capsuleGap(barHeight: barHeight) : nil
         floatingGap = gap
-        // A fitted capsule grows from its top edge, keeping its margins.
-        let capsuleFit = gap == nil ? NotchCapsuleFit.zero : capsuleFit
+        // A fitted capsule grows from its top edge, keeping its margins. A
+        // pill camera follows the camera fit instead, as a notch does.
+        let capsuleFit = gap == nil || isNotched ? NotchCapsuleFit.zero : capsuleFit
         floatingDrop = capsuleFit.drop
         capsuleWidthFit = capsuleFit.width
         // The bar ends in a hairline, `barEdge` thick, that reads as its edge:
@@ -2347,13 +2424,20 @@ struct NotchGeometry: Equatable {
         // A simulated cutout sits on the menu bar, where its outline already shows.
         let room = isNotched && outline ? NotchLayout.outlineWidth : 0
         outlineRoom = room
-        self.cameraWidth = min(isNotched ? max(0, cameraWidth + fit.width + room * 2)
+        // Around a pill camera content keeps clear of the system's island,
+        // not just of the camera inside it.
+        let clearance = hasPillCamera ? NotchLayout.systemIslandClearance * islandScale + fit.width + room * 2 : 0
+        self.cameraWidth = min(isNotched ? max(0, cameraWidth + fit.width + room * 2, clearance)
                                : gap == nil ? simulated : (simulated + capsuleFit.width).rounded(),
                                screen.width * 0.7)
         if isNotched {
             // The menu bar can extend slightly below the camera's safe area.
             // Optionally cover its full height before applying a manual fit.
-            let baseHeight = hideMenuBarGap ? max(safeAreaTop, barHeight) : safeAreaTop
+            // A pill's strip keeps the system's island centred, as far from
+            // its bottom as from the top of the display.
+            let baseHeight = hasPillCamera
+                ? (NotchLayout.systemIslandRestingTop * 2 + NotchLayout.systemIslandRestingSize.height) * islandScale
+                : hideMenuBarGap ? max(safeAreaTop, barHeight) : safeAreaTop
             cameraHeight = min(max(0, baseHeight + fit.height + room), 64)
         } else {
             cameraHeight = stripHeight
@@ -2362,8 +2446,33 @@ struct NotchGeometry: Equatable {
         self.compactSideRoom = compactSideRoom
     }
 
-    /// The island floats in the menu bar instead of hanging from the top edge.
-    var floats: Bool { floatingGap != nil }
+    /// The island floats in the menu bar instead of hanging from the top
+    /// edge, and its strips run end to end. A pill camera's capsule keeps
+    /// the hanging island's layouts, which leave the camera clear.
+    var floats: Bool { floatingGap != nil && !isNotched }
+
+    /// Closed around a pill camera, the island is never narrower than the
+    /// system's island at rest: its capsule body takes it exactly, on whole
+    /// points like the window around it.
+    var minimumSurfaceWidth: CGFloat {
+        guard systemIslandWidth > 0 else { return 0 }
+        return (systemIslandWidth + systemIslandIndicatorWidth + NotchLayout.shoulder(height: stripHeight) * 2)
+            .rounded(.up)
+    }
+
+    private var systemIslandIndicatorWidth: CGFloat {
+        systemIslandShowsMicrophone ? NotchLayout.systemIslandMicrophoneIndicator * systemIslandScale : 0
+    }
+
+    /// The bare island sits where the system's does: right of the camera by
+    /// half the privacy indicator the system's grows on that side.
+    var systemIslandShift: CGFloat { systemIslandIndicatorWidth / 2 }
+
+    /// The surface whose capsule takes the system's island at rest exactly;
+    /// nil without a pill camera.
+    var systemIslandRest: CGSize? {
+        systemIslandWidth > 0 ? CGSize(width: minimumSurfaceWidth, height: stripHeight) : nil
+    }
 
     func hasSameMenuBar(as other: NotchGeometry) -> Bool {
         screen == other.screen && cameraWidth == other.cameraWidth && physicalCamera == other.physicalCamera
@@ -2451,14 +2560,19 @@ struct NotchGeometry: Equatable {
         return available >= 44 ? available : 0
     }
     var collapsed: CGSize {
-        CGSize(width: min(screen.width - 24, cameraWidth + restingWingWidth * 2), height: stripHeight)
+        CGSize(width: min(screen.width - 24, max(minimumSurfaceWidth, cameraWidth + restingWingWidth * 2)),
+               height: stripHeight)
     }
     func restingSize(showsContent: Bool) -> CGSize {
         if showsContent { return collapsed }
         // Bare, a capsule is shorter than the gap between an activity's
         // wings, closer to the phone's proportions, and on whole points,
         // as the window around it is.
-        guard floats else { return CGSize(width: cameraWidth, height: cameraHeight) }
+        // Bare around a pill camera, the island takes the system's at rest,
+        // narrower than the room its content would keep.
+        guard floats else {
+            return CGSize(width: hasPillCamera ? minimumSurfaceWidth : cameraWidth, height: cameraHeight)
+        }
         let shoulders = NotchLayout.shoulder(height: stripHeight) * 2
         let capsule = max(NotchLayout.capsuleRestingAspect * stripBodyHeight + capsuleWidthFit, stripBodyHeight * 2)
         return CGSize(width: min(cameraWidth, (capsule + shoulders).rounded()), height: cameraHeight)
@@ -2491,25 +2605,30 @@ struct NotchGeometry: Equatable {
     }
     /// The cover takes the strip's height less an even gap above and below.
     var compactMusicArtworkSide: CGFloat {
-        max(0, min(26, compactActivityContentHeight - NotchLayout.compactEdgeGap * 2))
+        max(0, min(26, (compactActivityCapsule?.height ?? compactActivityContentHeight) - NotchLayout.compactEdgeGap * 2))
     }
     /// A cover that fills the strip keeps the same gap from its end as from
     /// its top and bottom, and its corners share a centre with the strip's
     /// lower corners, so both curves run parallel. A cover well short of a
     /// tall strip keeps the usual edge gap and a tile's own corners.
     private var compactMusicArtworkFills: Bool {
-        compactActivityContentHeight - compactMusicArtworkSide <= NotchLayout.compactEdgeGap * 4
+        (compactActivityCapsule?.height ?? compactActivityContentHeight) - compactMusicArtworkSide
+            <= NotchLayout.compactEdgeGap * 4
+    }
+    /// The gap above and below the cover: inside the capsule around a pill
+    /// camera, which is shorter than the strip it is drawn in.
+    private var compactMusicArtworkGap: CGFloat {
+        ((compactActivityCapsule?.height ?? compactActivityContentHeight) - compactMusicArtworkSide) / 2
     }
     var compactMusicArtworkRadius: CGFloat {
         let side = compactMusicArtworkSide
         guard compactMusicArtworkFills else { return side * 0.28 }
-        let concentric = NotchLayout.surfaceRadius(height: compactActivitySize.height)
-            - (compactActivityContentHeight - side) / 2
-        return min(side / 2, max(side * 0.2, concentric))
+        let corner = compactActivityCapsule.map { NotchLayout.capsuleRadius(height: $0.height) }
+            ?? NotchLayout.surfaceRadius(height: compactActivitySize.height)
+        return min(side / 2, max(side * 0.2, corner - compactMusicArtworkGap))
     }
     var compactMusicArtworkInset: CGFloat {
-        let gap = compactMusicArtworkFills ? (compactActivityContentHeight - compactMusicArtworkSide) / 2
-            : NotchLayout.compactEdgeGap
+        let gap = compactMusicArtworkFills ? compactMusicArtworkGap : NotchLayout.compactEdgeGap
         return compactActivityEdgeInset(boxHeight: compactMusicArtworkSide, radius: compactMusicArtworkRadius, gap: gap)
     }
     var compactMusicBarHeight: CGFloat {
@@ -2634,6 +2753,12 @@ struct NotchGeometry: Equatable {
     var compactActivityShoulder: CGFloat {
         NotchLayout.shoulder(height: compactActivitySize.height)
     }
+    /// A pill camera's strip as it is drawn, a capsule; nil everywhere else,
+    /// and for a footer below the camera.
+    private var compactActivityCapsule: CGRect? {
+        guard let rest = systemIslandRest, let floatingGap, !compactActivityUsesFooter else { return nil }
+        return NotchLayout.capsuleBody(in: CGRect(origin: .zero, size: compactActivitySize), gap: floatingGap, rest: rest)
+    }
     /// Inset that keeps a vertically centred box of `boxHeight`, itself rounded
     /// by `radius`, an even `gap` away from the strip's silhouette.
     /// A strip is barely taller than its corners, so its lower half is one long
@@ -2642,6 +2767,15 @@ struct NotchGeometry: Equatable {
     /// same distance from the arc that its top keeps from the shoulder.
     func compactActivityEdgeInset(boxHeight: CGFloat, radius: CGFloat,
                                   gap: CGFloat = NotchLayout.compactEdgeGap) -> CGFloat {
+        // Around a pill camera the strip is a capsule, so the box keeps the
+        // gap from its round end instead.
+        if let body = compactActivityCapsule {
+            let end = min(NotchLayout.capsuleRadius(height: body.height), body.width / 2)
+            let reach = end - radius - gap
+            let rise = max(0, boxHeight / 2 - radius)
+            let span = reach > rise ? (reach * reach - rise * rise).squareRoot() : 0
+            return max(0, body.minX + max(gap, end - radius - span) - compactActivityHorizontalPadding)
+        }
         let shoulder = compactActivityShoulder
         let corner = min(NotchLayout.surfaceRadius(height: compactActivitySize.height),
                          (compactActivitySize.width - shoulder * 2) / 2)
