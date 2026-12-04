@@ -124,15 +124,19 @@ private final class ScreenshotPinWindow: OverlayPanel {
         let maxScale = min(maxFrame.width / frame.width, maxFrame.height / frame.height)
         let newScaleFactor = min(max(scaleFactor, minScale), maxScale)
 
+        let aspect = CGFloat(max(1, image.width)) / CGFloat(max(1, image.height))
         let newWidth = frame.width * newScaleFactor
-        let newHeight = frame.height * newScaleFactor
+        let newHeight = newWidth / aspect
 
-        let newOrigin = CGPoint(
+        let newRect = CGRect(
             x: frame.midX - newWidth / 2,
-            y: frame.midY - newHeight / 2
+            y: frame.midY - newHeight / 2,
+            width: newWidth,
+            height: newHeight
         )
 
-        setFrame(CGRect(origin: newOrigin, size: CGSize(width: newWidth, height: newHeight)), display: true)
+        let aligned = backingAlignedRect(newRect, options: .alignAllEdgesNearest)
+        setFrame(aligned, display: true)
     }
 
     func copyImage() {
