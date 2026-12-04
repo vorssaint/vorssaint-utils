@@ -24,7 +24,11 @@ enum NotchDestinationContract {
     enum NSWorkspace { static let shared = Workspace() }
     final class Workspace { var frontmostApplication: RunningApplication? }
     struct RunningApplication { let processIdentifier: Int32 }
-    final class Host { func containsHover(_ point: CGPoint) -> Bool { false } }
+    final class Host {
+        var bumps: [Bool] = []
+        func bumpContent(forward: Bool) { bumps.append(forward) }
+        func containsHover(_ point: CGPoint) -> Bool { false }
+    }
     enum NSEvent { static let mouseLocation = CGPoint.zero }
     final class AppDelegate { func closePopover(preservingNotch: Bool) {} }
     final class Application {
@@ -195,6 +199,21 @@ enum NotchDestinationContract {
             pages.open(first)
             suite.expect(pages.transitions == [.reveal, .slideNext, .slidePrevious],
                          "an open page slides to the page after it from the right and to one before it from the left")
+            for takesFocus in [false, true] {
+                let swipe = Service()
+                swipe.modules = pages.modules
+                swipe.open(first, takeFocus: takesFocus)
+                let originalFocusRequests = swipe.panel?.keyRequests
+                swipe.stepPanel(backwards: true)
+                suite.expect(swipe.selected == first && swipe.windowHost?.bumps == [false],
+                             "a swipe at the first page bumps without wrapping")
+                swipe.stepPanel(backwards: false)
+                suite.expect(swipe.selected == pages.modules[1] && swipe.panel?.keyRequests == originalFocusRequests,
+                             "a page swipe moves without requesting keyboard focus")
+                suite.expect(NotchSupport.closesOnPointerExit(expanded: swipe.expanded, peeking: swipe.peeking,
+                                                              openedByHover: swipe.openedByHover) == !takesFocus,
+                             "a page swipe preserves the original pointer-exit policy")
+            }
             pages.open(last, sections: true)
             pages.open(first)
             pages.open(.system, metric: .cpu)

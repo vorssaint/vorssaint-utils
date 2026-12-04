@@ -1414,7 +1414,9 @@ final class NotchService: ObservableObject {
         if !expanded || selected != .calendar || showingSections || showingAppPanel { calendar.revealing = nil }
     }
 
-    func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool = true,
+    /// Passing nil for focus navigates an already open island without changing
+    /// keyboard ownership or whether a pointer exit dismisses it.
+    func open(_ module: NotchModule? = nil, pinned: Bool = false, takeFocus: Bool? = true,
               appPanel: Bool = false, metric: MetricDetailKind? = nil, feedback: Bool = true, sections: Bool = false) {
         guard NotchSupport.isEnabled(), !suspended else { return }
         // The capture controls cover the open page and hold collapsing off, so
@@ -1467,7 +1469,7 @@ final class NotchService: ObservableObject {
             if pinned { self.pinned = true }
             selectedMetric = metric
             peeking = false
-            openedByHover = !takeFocus
+            if let takeFocus { openedByHover = !takeFocus }
             expanded = true
             // The open island covers a mirrored banner, and the inbox keeps
             // the message; a held one must not reappear after collapsing.
@@ -1476,7 +1478,7 @@ final class NotchService: ObservableObject {
         inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
         installEventMonitors()
         syncVisibleConsumers()
-        if takeFocus { panel.makeKey() }
+        if takeFocus == true { panel.makeKey() }
         if feedback, changesPresentation { provideHapticFeedback() }
         if closesCommandBar { commandBarDidClose() }
     }
@@ -4044,7 +4046,7 @@ final class NotchService: ObservableObject {
             windowHost?.bumpContent(forward: !backwards)
             return
         }
-        select(next)
+        open(next, takeFocus: nil)
     }
 
     /// One open page giving way to another slides along the page order;

@@ -261,7 +261,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition = .none,
                  quickAccess: NotchQuickAccessConfiguration? = nil, revealFromHidden: Bool = false,
-                 hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false) {
+                 hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false,
+                 reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setFloatingGap(geometry.floatingGap)
@@ -287,8 +288,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             frameProbe = probe
             probe.attach(level: panel.level, screen: geometry.screen)
         }
-        let canAnimate = animated && !relocationHidden && (isPresented || revealing)
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let canTransition = animated && !relocationHidden && (isPresented || revealing)
+        let canAnimate = canTransition && !reduceMotion
         let previousGutter = quickAccessConfiguration == nil ? 0 : NotchQuickAccessLayout.gutter
         let previousBottom = quickAccessBottomInset(for: targetSize, geometry: currentGeometry)
         let previousFrame = currentGeometry.frame(for: CGSize(width: targetSize.width + previousGutter * 2, height: targetSize.height + previousBottom))
@@ -325,8 +326,11 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             if !isAnimating { quickAccessContainer?.motion.setVisible(quickAccessConfiguration != nil, animated: canAnimate) }
             return
         }
-        if canAnimate { canvas.transitionContent(revealing ? .reveal : transitionContent) }
-        else if animated && changesFrame && (revealing || transitionContent == .reveal) {
+        if canAnimate {
+            canvas.transitionContent(revealing ? .reveal : transitionContent)
+        } else if canTransition, !revealing, transitionContent == .slideNext || transitionContent == .slidePrevious {
+            canvas.transitionContent(.replace)
+        } else if animated && changesFrame && (revealing || transitionContent == .reveal) {
             // Reduce Motion, or a panel that was ordered out, puts the island
             // at its new size at once. Shown at once, the page reached the
             // screen in the resting shape, flushed ahead of the resize, or
@@ -788,7 +792,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     var contentProbeOpacity: Float { canvas.contentProbeOpacity }
     var contentProbeAnimating: Bool { canvas.contentProbeAnimating }
     var contentProbeAlpha: CGFloat { canvas.contentProbeAlpha }
-    var contentProbeReplacing: Bool { canvas.contentProbeReplacing }
+    var contentProbeTransition: CATransition? { canvas.contentProbeTransition }
     var contentProbeBlurred: Bool { canvas.contentProbeBlurred }
     var contentProbeGrowing: Bool { canvas.contentProbeGrowing }
     var contentProbeGrowthDrift: CGFloat { canvas.contentProbeGrowthDrift }
@@ -1354,7 +1358,7 @@ private final class NotchCanvas: NSView {
     var contentProbeOpacity: Float { contentVisibility.presentation()?.opacity ?? contentVisibility.opacity }
     var contentProbeAnimating: Bool { contentVisibility.animation(forKey: "notch.opacity") != nil }
     var contentProbeAlpha: CGFloat { host.alphaValue }
-    var contentProbeReplacing: Bool { host.layer?.animation(forKey: kCATransition) != nil }
+    var contentProbeTransition: CATransition? { host.layer?.animation(forKey: kCATransition) as? CATransition }
     var contentProbeBlurred: Bool { host.layer?.filters?.isEmpty == false }
     var contentProbeGrowing: Bool { host.layer?.animation(forKey: Self.arrivalScaleKey) != nil }
     /// How far growing content's top centre has left the island's.
@@ -1595,8 +1599,7 @@ private final class NotchCanvas: NSView {
         if kind == .replace || kind == .slideNext || kind == .slidePrevious {
             contentVisibility.opacity = 1
             let transition = CATransition()
-            // Sliding is motion; with Reduce Motion the pages cross-fade.
-            if kind != .replace, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if kind != .replace {
                 transition.type = .push
                 transition.subtype = kind == .slideNext ? .fromRight : .fromLeft
                 transition.duration = 0.34
