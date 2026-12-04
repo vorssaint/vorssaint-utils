@@ -3223,17 +3223,37 @@ final class NotchService: ObservableObject {
     private struct NotchMirror {
         let host: NotchWindowHost
         let model: NotchMirrorModel
+
+        init(host: NotchWindowHost, model: NotchMirrorModel) {
+            self.host = host
+            self.model = model
+            // A copy only changes its own glass. Opening or moving the island
+            // belongs to its activation button.
+            host.setHoverHandler { [weak host, weak model] entered in
+                host?.setPointerOver(entered && model?.shown == true)
+            }
+        }
+
+        func markHidden() {
+            model.shown = false
+            host.setPointerOver(false)
+        }
+
+        func close() {
+            markHidden()
+            host.close()
+        }
     }
 
     /// With the island on every display, it follows the pointer as it does
     /// when it only follows it, and each other display shows a copy of what
     /// it shows closed. The copies are drawn for their own displays, a
-    /// capsule or a notch, and they take no part in hovering or notices.
+    /// capsule or a notch, and they do not open on hover or receive notices.
     private func syncMirrors() {
         guard showsOnAllDisplays, running, !suspended, windowHost != nil else { closeMirrors(); return }
         let screens = NSScreen.screens
         for (id, mirror) in mirrors where !screens.contains(where: { $0.notchDisplayID == id }) {
-            mirror.host.close()
+            mirror.close()
             mirrors[id] = nil
             mirrorsHiddenByApp.remove(id)
         }
@@ -3264,7 +3284,7 @@ final class NotchService: ObservableObject {
                 if let mirror = mirrors[id] {
                     if byApp { mirrorsHiddenByApp.insert(id) }
                     if mirror.model.shown {
-                        mirror.model.shown = false
+                        mirror.markHidden()
                         mirror.host.hide(animated: byApp)
                     }
                 }
@@ -3294,6 +3314,9 @@ final class NotchService: ObservableObject {
             mirror.host.setActivationArea(CGRect(origin: .zero, size: size),
                                           title: FeatureStrings.notch(L10n.shared.language).open,
                                           willPress: {}, activate: { [weak self] in self?.bringIsland(to: id) })
+            defer {
+                if revealing { mirror.host.setPointerOver(mirror.host.containsHover(NSEvent.mouseLocation)) }
+            }
             guard !mirror.host.panel.isVisible else { continue }
             // Under the window that is about to leave, so that display keeps
             // an island when the window goes. In front, the copy would cover
@@ -3338,7 +3361,7 @@ final class NotchService: ObservableObject {
 
     private func closeMirrors() {
         guard !mirrors.isEmpty else { return }
-        mirrors.values.forEach { $0.host.close() }
+        mirrors.values.forEach { $0.close() }
         mirrors.removeAll()
         mirrorsHiddenByApp.removeAll()
     }

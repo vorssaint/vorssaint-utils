@@ -251,6 +251,12 @@ enum SettingsFeatureTests {
         verify(alerts.diskThreshold, opens: monitorAlerts, commandID: alertID, shown: false)
         verify(alerts.disk, opens: monitorAlerts, commandID: alertID)
 
+        for enabled in [false, true, false] {
+            defaults.set(enabled, forKey: DefaultsKey.notchRestingGlass)
+            for label in [notch.restingGlassTransparency, notch.restingGlassFrost] {
+                verify(label, opens: FeatureSettingsDestination(notch: .layout), commandID: "settings.notch.layout", shown: enabled)
+            }
+        }
         let musicDestination = FeatureSettingsDestination(notch: .module(.music))
         verify(music.online, opens: musicDestination, commandID: "settings.feature.notchLyrics")
         defaults.set(false, forKey: DefaultsKey.notchLyricsEnabled)
