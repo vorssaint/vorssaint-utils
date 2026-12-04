@@ -166,7 +166,18 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
 
     func open(_ id: UUID) -> ActionResult {
         beginRead()
-        guard let target = validatedTarget(id), actions(target.root).contains("AXPress"), usable else { return .unavailable }
+        guard var target = validatedTarget(id) else { return .unavailable }
+        if hiddenWindows.contains(where: { access.same($0.window, target.window) }) {
+            // Notification Center can accept an off-screen press without opening
+            // the conversation. Restoring the window may rebuild or expire the card.
+            guard actions(target.root).contains("AXPress"), usable, show(target.window),
+                  read() != nil else { return .unavailable }
+            beginRead()
+            guard let restored = validatedTarget(id), access.same(restored.window, target.window),
+                  placement(of: restored.window) == .onScreen else { return .unavailable }
+            target = restored
+        }
+        guard actions(target.root).contains("AXPress"), usable else { return .unavailable }
         return access.press(target.root) ? .handedOff : .uncertain
     }
 
@@ -271,12 +282,13 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
     /// tries again on the next one instead of closing the banner.
     private func hide(_ window: Access.Element) -> Bool? {
         guard !hiddenWindows.contains(where: { $0.restoring && access.same($0.window, window) }) else { return nil }
-        let screens = displays().reduce(CGRect.null) { $0.union($1) }
-        guard !screens.isNull, let read = fetch({ try access.frame(window) }), usable else { return nil }
+        let screens = displays()
+        guard !screens.isEmpty, let read = fetch({ try access.frame(window) }), usable else { return nil }
         guard let frame = read else { return false }
         // Already out of sight.
-        guard frame.intersects(screens) else { return true }
-        let away = CGPoint(x: screens.minX - frame.width - 1_000, y: screens.minY - frame.height - 1_000)
+        guard isVisible(frame, on: screens) else { return true }
+        let bounds = screens.reduce(CGRect.null) { $0.union($1) }
+        let away = CGPoint(x: bounds.minX - frame.width - 1_000, y: bounds.minY - frame.height - 1_000)
         guard access.move(window, to: away) else { return false }
         // The move already happened. Keep its origin before any fallible
         // confirmation, so an unsuccessful rollback cannot lose the window.
@@ -285,7 +297,7 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
         // A window that ignores the move, or lands on a display anyway, goes
         // back to where it was, and its banners are closed instead.
         let moved = fetch({ try access.frame(window) }) ?? nil
-        guard let moved, !moved.intersects(screens) else {
+        guard let moved, !isVisible(moved, on: screens) else {
             _ = access.move(window, to: frame.origin)
             if [.onScreen, .gone].contains(placement(of: window)) {
                 hiddenWindows.removeAll { access.same($0.window, window) }
@@ -318,14 +330,18 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
 
     private enum Placement { case onScreen, offScreen, gone, unknown }
 
+    private func isVisible(_ frame: CGRect, on screens: [CGRect]) -> Bool {
+        screens.contains { !$0.intersection(frame).isEmpty }
+    }
+
     /// Reads outside the traversal budget, so putting windows back never
     /// depends on the reader still being allowed to run.
     private func placement(of window: Access.Element) -> Placement {
-        let screens = displays().reduce(CGRect.null) { $0.union($1) }
-        guard !screens.isNull else { return .unknown }
+        let screens = displays()
+        guard !screens.isEmpty else { return .unknown }
         do {
             guard let frame = try access.frame(window) else { return .gone }
-            return frame.intersects(screens) ? .onScreen : .offScreen
+            return isVisible(frame, on: screens) ? .onScreen : .offScreen
         } catch {
             return .unknown
         }
