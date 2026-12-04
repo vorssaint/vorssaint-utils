@@ -103,6 +103,7 @@ struct AirPodsStereoSettings: View {
         case .activeHighStereo: return "Stereo HFP"
         case .activeLowOrDegraded, .failed: return text.degraded
         case .pendingMicReset: return text.waitingMic
+        case .awaitingProfile: return text.awaitingProfile
         case .pendingAudioPause: return text.waitingAudio
         case .pausedForIdleOrLock: return text.paused
         }

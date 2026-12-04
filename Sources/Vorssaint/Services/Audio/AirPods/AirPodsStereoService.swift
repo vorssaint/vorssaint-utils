@@ -20,6 +20,8 @@ enum AirPodsStereoState: Equatable {
     case activeHighStereo
     case activeLowOrDegraded(sampleRate: Double)
     case pendingMicReset
+    /// The request was accepted, but the bounded wait did not confirm SCO.
+    case awaitingProfile
     /// Output is playing; btfo=1 now would land in 24 kHz Low Stereo, so wait for a pause.
     case pendingAudioPause
     case pausedForIdleOrLock(reason: String)
@@ -36,7 +38,7 @@ enum AirPodsStereoState: Equatable {
         switch self {
         case .enabling, .activeHighStereo, .activeLowOrDegraded:
             return true
-        case .failed, .off, .disabling, .noSupportedDevice, .pendingMicReset, .pendingAudioPause, .pausedForIdleOrLock:
+        case .failed, .off, .disabling, .noSupportedDevice, .pendingMicReset, .awaitingProfile, .pendingAudioPause, .pausedForIdleOrLock:
             return false
         }
     }
@@ -730,7 +732,10 @@ final class AirPodsStereoService: ObservableObject {
             } else if headset.isInSCO {
                 state = .activeLowOrDegraded(sampleRate: headset.nominalSampleRate)
             } else {
-                state = .enabling
+                // A successful property write is not a confirmed Bluetooth
+                // transition. The engine already finished its bounded wait;
+                // retain the request so a late SCO notification can complete it.
+                state = .awaitingProfile
             }
             return
         }

@@ -34,6 +34,7 @@ final class AirPodsTestHardware: AirPodsBluetoothAudioHardwareProviding, @unchec
     var supported = true
     var isDefaultOutput = true
     var writeError: OSStatus = noErr
+    var deferSCOConfirmation = false
     var scoDelay: TimeInterval = 0.05
     var a2dpDelay: TimeInterval = 0.05
     var inputStopDelay: TimeInterval = 0.04
@@ -57,6 +58,11 @@ final class AirPodsTestHardware: AirPodsBluetoothAudioHardwareProviding, @unchec
 
     var profileName: String {
         lock.withLock { AirPodsBluetoothAudioProfile.fourCCString(profile.rawValue) }
+    }
+
+    func confirmSCO() {
+        lock.withLock { profile = .sco; sampleRate = 48_000 }
+        fireListeners()
     }
 
     func reconnect() {
@@ -138,6 +144,7 @@ final class AirPodsTestHardware: AirPodsBluetoothAudioHardwareProviding, @unchec
                 record("btfo=1 ignored (already tsco)")
                 return noErr
             }
+            if deferSCOConfirmation { return noErr }
             linkQueue.asyncAfter(deadline: .now() + scoDelay) { [self] in
                 lock.withLock {
                     profile = .sco
@@ -492,6 +499,24 @@ enum AirPodsStereoTests {
             authorization = .authorized
             service.syncWithPreferences()
             wait("granting permission again resumes optional mic warm-up") { service.isKeeperHolding }
+        }
+
+        scenario { service, hardware, keeper, defaults in
+            hardware.deferSCOConfirmation = true
+            enable(service, defaults)
+            wait("an accepted but unconfirmed switch leaves the transient Switching state") {
+                service.state == .awaitingProfile
+            }
+            suite.expect(!service.state.isTransitioning && !service.state.isActivelyEngaged,
+                         "48 kHz A2DP is not presented as confirmed active Stereo HFP")
+            suite.expect(hardware.btfoWrites == [1] && !keeper.isHolding,
+                         "waiting for confirmation neither loops requests nor opens the microphone")
+            for _ in 0..<10 { hardware.fireListeners() }
+            spin()
+            suite.expect(service.state == .awaitingProfile && hardware.btfoWrites == [1],
+                         "listener callbacks do not restart a completed confirmation wait")
+            hardware.confirmSCO()
+            wait("a late Bluetooth confirmation resolves the waiting status") { service.state == .activeHighStereo }
         }
 
         // One permission applies only to the optional input hold.
