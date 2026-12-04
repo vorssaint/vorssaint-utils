@@ -105,12 +105,20 @@ enum MenuBarManagerTests {
                      "the default rehide delay is one of the choices")
 
         let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        suite.expect(MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 42, ownPID: 7),
+        let menuFrame = CGRect(x: 900, y: 35, width: 440, height: 700)
+        suite.expect(MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 42, ownPID: 7,
+                                                      alpha: 1, bounds: menuFrame),
                      "another app's open menu postpones hiding")
-        suite.expect(!MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 7, ownPID: 7)
-            && !MenuBarManagerSupport.isOpenMenu(layer: 0, ownerPID: 42, ownPID: 7)
-            && !MenuBarManagerSupport.isOpenMenu(layer: nil, ownerPID: 42, ownPID: 7),
+        suite.expect(!MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 7, ownPID: 7,
+                                                       alpha: 1, bounds: menuFrame)
+            && !MenuBarManagerSupport.isOpenMenu(layer: 0, ownerPID: 42, ownPID: 7, alpha: 1, bounds: menuFrame)
+            && !MenuBarManagerSupport.isOpenMenu(layer: nil, ownerPID: 42, ownPID: 7, alpha: 1, bounds: menuFrame),
             "our own menus and ordinary windows do not postpone hiding")
+        suite.expect(!MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 42, ownPID: 7,
+                                                       alpha: 0, bounds: menuFrame)
+            && !MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 42, ownPID: 7,
+                                                 alpha: 1, bounds: .zero),
+            "a transparent or empty window on the menu level never holds hiding off for good")
         suite.expect(MenuBarManagerSupport.layoutSettleDelay > 0.048
             && MenuBarManagerSupport.layoutSettleDelay > MenuBarManagerSupport.revealSettleDelay,
             "the bar is left to settle longer than the measured redraw after a display change")

@@ -314,6 +314,8 @@ final class MenuBarManagerService: ObservableObject {
             return
         }
         if ownIconBlocksHiding || arrowBlocksHiding {
+            // This hide may have cancelled the mark a reveal had queued.
+            if !isHidden { applyShownAppearance() }
             Self.log.info("hide refused: \(self.ownIconBlocksHiding ? "the main icon" : "the arrow", privacy: .public) is left of the divider")
             // A click that does nothing reads as a broken button, so a click
             // of the user's own says why; the automatic hide stays quiet.
@@ -400,8 +402,17 @@ final class MenuBarManagerService: ObservableObject {
     private func scheduleRevealCheck(after delay: TimeInterval) {
         revealCheck?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.isHidden, self.dividerIsDrawn,
-                  self.layoutSettlesAt.timeIntervalSinceNow <= 0 else { return }
+            guard let self, self.isHidden else { return }
+            let settling = self.layoutSettlesAt.timeIntervalSinceNow
+            if settling > 0 {
+                self.scheduleRevealCheck(after: settling)
+                return
+            }
+            guard self.dividerIsDrawn else {
+                // The hide stuck, so the next unclicked reveal starts a new run.
+                self.unclickedReveals = 0
+                return
+            }
             guard self.unclickedReveals < MenuBarManagerSupport.maxUnclickedReveals else {
                 Self.log.info("the hidden divider stays drawn; leaving it until the next click")
                 return
@@ -508,9 +519,13 @@ final class MenuBarManagerService: ObservableObject {
                                                        kCGNullWindowID) as? [[String: Any]] else { return false }
         let ownPID = ProcessInfo.processInfo.processIdentifier
         return windows.contains { window in
-            MenuBarManagerSupport.isOpenMenu(layer: window[kCGWindowLayer as String] as? Int,
-                                             ownerPID: window[kCGWindowOwnerPID as String] as? Int32,
-                                             ownPID: ownPID)
+            let bounds = (window[kCGWindowBounds as String] as? NSDictionary)
+                .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
+            return MenuBarManagerSupport.isOpenMenu(layer: window[kCGWindowLayer as String] as? Int,
+                                                    ownerPID: window[kCGWindowOwnerPID as String] as? Int32,
+                                                    ownPID: ownPID,
+                                                    alpha: window[kCGWindowAlpha as String] as? Double,
+                                                    bounds: bounds)
         }
     }
 

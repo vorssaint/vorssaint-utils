@@ -116,9 +116,12 @@ enum MenuBarManagerSupport {
     static let maxUnclickedReveals = 2
 
     /// Whether a window is an open menu of another app: those sit on the pop
-    /// up menu level.
-    static func isOpenMenu(layer: Int?, ownerPID: Int32?, ownPID: Int32) -> Bool {
-        guard let layer, let ownerPID, ownerPID != ownPID else { return false }
+    /// up menu level. A transparent or empty one there is not a menu anyone
+    /// is reading.
+    static func isOpenMenu(layer: Int?, ownerPID: Int32?, ownPID: Int32,
+                           alpha: Double?, bounds: CGRect?) -> Bool {
+        guard let layer, let ownerPID, ownerPID != ownPID,
+              let alpha, alpha > 0, let bounds, bounds.width > 0, bounds.height > 0 else { return false }
         return layer == Int(CGWindowLevelForKey(.popUpMenuWindow))
     }
 
