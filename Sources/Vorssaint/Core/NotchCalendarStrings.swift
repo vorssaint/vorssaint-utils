@@ -179,6 +179,8 @@ extension FeatureStrings {
             allDay: "Tot el dia",
             untitled: "Esdeveniment sense títol",
             openCalendar: "Obre el Calendari",
+            joinMeeting: "Uneix-te a la reunió",
+            join: "Uneix-te",
             week: "Pròxims 7 dies",
             today: "Avui",
             requestFailed: "No s’ha pogut demanar l’accés al calendari. Torna-ho a provar.",
@@ -196,6 +198,8 @@ extension FeatureStrings {
             removeCountdown: "Elimina el compte enrere",
             timeLeft: "Temps restant de l’esdeveniment actual",
             timeLeftHint: "Mostra l’esdeveniment amb hora en curs a la Dynamic Island tancada durant l’última hora abans que acabi. El títol pot aparèixer a les captures de pantalla.",
+            joinButton: "Botó per unir-se",
+            joinButtonHint: "Mostra un botó per unir-se quan un esdeveniment amb compte enrere té un enllaç de Teams, Zoom o Google Meet. Una reunió en curs es queda a la Dynamic Island fins que s’acaba, perquè t’hi puguis unir tard o tornar-hi a entrar.",
             weekNumbers: "Números de setmana",
             weekNumber: "Setmana %d",
             calendars: "Calendaris visibles")

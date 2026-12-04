@@ -520,6 +520,8 @@ extension NotchStrings {
         playbackPosition: "Posició de reproducció",
         musicHint: "La música i els controls de reproducció apareixen aquí.",
         music: "Música",
+        levelBelow: "Mostra els nivells a la part inferior",
+        levelBelowHint: "Amb la Dynamic Island oberta, el volum, la brillantor i la llum del teclat apareixen en una fila a la vora inferior en lloc de la fila superior.",
         captures: "Captures",
         newTrack: "Cançó nova",
         customizeTools: "Personalitza les eines",
@@ -531,7 +533,13 @@ extension NotchStrings {
         quickAccessRight: "Dreta",
         translucentBackground: "Fons translúcid",
         translucentBackgroundHint: "Quan està oberta, la Dynamic Island difumina el que té al darrere amb el material del sistema.",
-        translucentBackgroundGlassHint: "El Liquid Glass està activat, així que la Dynamic Island el fa servir en lloc d’aquest fons."
+        translucentBackgroundGlassHint: "El Liquid Glass està activat, així que la Dynamic Island el fa servir en lloc d’aquest fons.",
+        restingGlass: "Vidre en lloc de negre",
+        restingGlassHint: "Quan està tancada, la Dynamic Island mostra la pantalla que té al darrere en lloc d’un negre sòlid.",
+        restingGlassTransparency: "Transparència",
+        restingGlassTransparencyHint: "Al 100 %, el vidre no s’enfosqueix.",
+        restingGlassFrost: "Esmerilat",
+        restingGlassFrostHint: "Quant difumina el vidre el que té al darrere. Al 0 %, queda nítid."
     )
 
     static let sk = NotchStrings(

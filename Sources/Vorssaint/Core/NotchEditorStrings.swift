@@ -344,6 +344,7 @@ extension FeatureStrings {
             activationTime: "Temps d’activació",
             activationTimeHint: "Mantén el punter sobre la Dynamic Island durant aquest temps per obrir-la.",
             activationTimeFormat: "%.2f s",
+            closeOnPointerExit: "Tanca quan el punter en surti",
             closeTime: "Temps de tancament",
             closeTimeHint: "Espera aquest temps després que el punter surti de la Dynamic Island abans de tancar-la.",
             enableFeatureFormat: "Activa “%@” a Funcions.",
