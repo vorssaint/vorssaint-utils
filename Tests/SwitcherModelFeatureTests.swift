@@ -3705,7 +3705,9 @@ enum SwitcherModelFeatureTests {
                "window move and resize gestures are opt-in")
         suite.expect(registeredDefaults[DefaultsKey.mouseSpacesGestureEnabled] as? Bool == false
                 && registeredDefaults[DefaultsKey.mouseSpacesGestureButton] as? Int == 0
-                && registeredDefaults[DefaultsKey.mouseSpacesGestureFollowsDrag] as? Bool == false,
+                && registeredDefaults[DefaultsKey.mouseSpacesGestureFollowsDrag] as? Bool == false
+                && registeredDefaults[DefaultsKey.mouseSidewaysScrollEnabled] as? Bool == false
+                && registeredDefaults[DefaultsKey.mouseSidewaysScrollButton] as? Int == 0,
                "the Spaces and Mission Control drag ships off, with no button bound and the plain direction")
         suite.expect(registeredDefaults[DefaultsKey.windowGestureModifiers] as? String == "control+command",
                "window gestures start with the deliberate control-command chord")

@@ -18,6 +18,12 @@ import CoreGraphics
 /// app's ordinary click again the moment the release arrives without the
 /// pointer having gone anywhere. Same tap, because the drags it measures are
 /// events this one already receives.
+///
+/// Another button may turn the wheel sideways while it is held (issue
+/// #4736). Its press is held back the same way and becomes a click again
+/// when no wheel tick arrived before the release. The ticks are turned here,
+/// ahead of Smooth Scrolling and Scroll Direction, and carry the marker the
+/// key-held redirect uses, so those features treat them as already turned.
 final class MouseButtonShortcutService: ObservableObject {
     static let shared = MouseButtonShortcutService()
     /// Marks the press this service hands back to the system, so the tap it
@@ -44,11 +50,15 @@ final class MouseButtonShortcutService: ObservableObject {
     private var mappings: [Int64: GlobalShortcut] = [:]
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var tapIncludesSideWheel = false
+    /// Whether the tap's mask includes the wheel, for side-wheel shortcuts or
+    /// for sideways scrolling. A change rebuilds the tap.
+    private var tapIncludesWheel = false
     /// Set only while the Settings capture row is on screen. The tap stays up
     /// during capture even with no mappings yet, so the row can see the press.
     private var isCapturing = false
-    private var isCapturingSpacesGesture = false
+    /// The capture asks for a button to hold (the Spaces drag or sideways
+    /// scrolling), which accepts the middle button and refuses the side wheel.
+    private var isCapturingHeldButton = false
     /// Buttons whose current press was consumed. The Up and Drag of a gesture
     /// must follow its Down: a mapping removed mid-press must not let half a
     /// gesture leak to the app underneath. Only touched from the tap
@@ -70,6 +80,10 @@ final class MouseButtonShortcutService: ObservableObject {
     /// The held press being watched for such a drag. Only touched from the tap
     /// callback and from preference changes, both on the main thread.
     private var spacesGesture: SpacesGesturePress?
+    /// The button that turns the wheel sideways while held, or nil.
+    private var sidewaysButton: Int64?
+    /// That button's held press, while it is down. Same threading as above.
+    private var sidewaysPress: SidewaysScrollPress?
 
     /// A press on the bound button while it may still turn out to be a drag.
     /// The copy is what goes back to the app when it never does.
@@ -80,6 +94,21 @@ final class MouseButtonShortcutService: ObservableObject {
         /// would send the hand back over Spaces it just left.
         let followsDrag: Bool
         var tracker: MouseSpacesGestureSupport.Tracker
+    }
+
+    /// A press on the sideways button. The copy goes back to the app when no
+    /// wheel tick arrived before the release.
+    private struct SidewaysScrollPress {
+        let button: Int64
+        let down: CGEvent
+        /// True once a tick was turned. The release then belongs here too.
+        var didScroll = false
+    }
+
+    /// The wheel is in the mask for side-wheel shortcuts and while a button
+    /// is bound to sideways scrolling.
+    private var wantsWheelEvents: Bool {
+        wantsSideWheelEvents || sidewaysButton != nil
     }
 
     private init() {
@@ -106,6 +135,7 @@ final class MouseButtonShortcutService: ObservableObject {
             || mappings[MouseButtonShortcutSupport.sideWheelLeftInput] != nil
             || mappings[MouseButtonShortcutSupport.sideWheelRightInput] != nil)
         spacesButton = MouseButtonShortcutSupport.spacesGestureButton()
+        sidewaysButton = MouseButtonShortcutSupport.sidewaysScrollButton()
         let canOwnTap = SessionActivitySupport.tapShouldRun(
             featureWanted: true,
             accessibilityGranted: AXIsProcessTrusted(),
@@ -122,10 +152,14 @@ final class MouseButtonShortcutService: ObservableObject {
         if let spacesGesture, spacesGesture.button != spacesButton {
             flushSpacesPress(proxy: nil, at: nil)
         }
+        if let sidewaysPress, sidewaysPress.button != sidewaysButton {
+            flushSidewaysPress(proxy: nil, at: nil)
+        }
         // Capture holds the tap up by itself: the press being asked for may
         // be the drag's, and the drag's switch is not the shortcut switch.
         // Either capture row only exists while its own switch is on.
         let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil
+            || sidewaysButton != nil
         guard wanted else {
             stop()
             return
@@ -158,18 +192,18 @@ final class MouseButtonShortcutService: ObservableObject {
     /// Settings capture row. Syncs on both edges: the way in may need to
     /// raise the tap before the first mapping exists, and the way out drops
     /// it again when nothing is mapped.
-    func setCapturing(_ capturing: Bool, forSpacesGesture: Bool = false) {
-        let capturesSpaces = capturing && forSpacesGesture
-        guard isCapturing != capturing || isCapturingSpacesGesture != capturesSpaces else { return }
+    func setCapturing(_ capturing: Bool, forHeldButton: Bool = false) {
+        let capturesHeld = capturing && forHeldButton
+        guard isCapturing != capturing || isCapturingHeldButton != capturesHeld else { return }
         isCapturing = capturing
-        isCapturingSpacesGesture = capturesSpaces
+        isCapturingHeldButton = capturesHeld
         Self.isCaptureActive = capturing
         lastInputSeen = nil
         syncWithPreferences()
     }
 
     private func start() {
-        if tap != nil, tapIncludesSideWheel != wantsSideWheelEvents {
+        if tap != nil, tapIncludesWheel != wantsWheelEvents {
             if !consumedButtons.isEmpty {
                 Self.hasActiveSideWheelInterest = false
                 MouseAppExceptions.shared.setSourceTracking(false, for: .buttonShortcuts)
@@ -197,7 +231,7 @@ final class MouseButtonShortcutService: ObservableObject {
         var mask = (CGEventMask(1) << CGEventType.otherMouseDown.rawValue)
             | (CGEventMask(1) << CGEventType.otherMouseUp.rawValue)
             | (CGEventMask(1) << CGEventType.otherMouseDragged.rawValue)
-        if wantsSideWheelEvents {
+        if wantsWheelEvents {
             mask |= CGEventMask(1) << CGEventType.scrollWheel.rawValue
         }
         guard let tap = CGEvent.tapCreate(
@@ -212,14 +246,14 @@ final class MouseButtonShortcutService: ObservableObject {
             },
             userInfo: Unmanaged.passUnretained(self).toOpaque()
         ) else {
-            tapIncludesSideWheel = false
+            tapIncludesWheel = false
             Self.hasActiveSideWheelInterest = false
             MouseAppExceptions.shared.setSourceTracking(false, for: .buttonShortcuts)
             isRunning = false
             return
         }
         self.tap = tap
-        tapIncludesSideWheel = wantsSideWheelEvents
+        tapIncludesWheel = wantsWheelEvents
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         runLoopSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
@@ -254,8 +288,10 @@ final class MouseButtonShortcutService: ObservableObject {
         // holding it disappears, or that click is simply lost.
         if replayPendingSpacesPress {
             flushSpacesPress(proxy: nil, at: nil)
+            flushSidewaysPress(proxy: nil, at: nil)
         } else {
             spacesGesture = nil
+            sidewaysPress = nil
         }
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
@@ -266,7 +302,7 @@ final class MouseButtonShortcutService: ObservableObject {
         }
         tap = nil
         runLoopSource = nil
-        tapIncludesSideWheel = false
+        tapIncludesWheel = false
         consumedButtons.removeAll()
         lastGesturePhaseTimestamp = nil
         sideWheelGesture.reset()
@@ -282,6 +318,7 @@ final class MouseButtonShortcutService: ObservableObject {
             // the app. Keep custody only for buttons that are still physically
             // held; a released button's Up has already bypassed this tap.
             flushSpacesPress(proxy: nil, at: nil)
+            flushSidewaysPress(proxy: nil, at: nil)
             consumedButtons = consumedButtons.filter {
                 MouseButtonShortcutSupport.isPressed(
                     $0, pressedButtons: NSEvent.pressedMouseButtons)
@@ -290,6 +327,7 @@ final class MouseButtonShortcutService: ObservableObject {
             let enabled = AppFeature.mouseButtonShortcuts.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.mouseButtonShortcutsEnabled)
             let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil
+                || sidewaysButton != nil
             let shouldRun = SessionActivitySupport.tapShouldRun(
                 featureWanted: wanted || !consumedButtons.isEmpty,
                 accessibilityGranted: AXIsProcessTrusted(),
@@ -313,6 +351,7 @@ final class MouseButtonShortcutService: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
         if type == .scrollWheel {
+            if turnSidewaysWhileHeld(event) { return Unmanaged.passUnretained(event) }
             return handleSideWheel(event)
         }
         // The press this service gave back to the system. Looking at it again
@@ -333,8 +372,8 @@ final class MouseButtonShortcutService: ObservableObject {
                 // it through would navigate, open a system overlay bound to
                 // that button, or fire its old mapping while the user is
                 // rearranging buttons. The middle button is captured only
-                // for the Spaces drag; shortcut capture leaves it alone.
-                let consumesPress = isCapturingSpacesGesture
+                // for a held job; shortcut capture leaves it alone.
+                let consumesPress = isCapturingHeldButton
                     ? MouseSpacesGestureSupport.canBind(button)
                     : MouseButtonShortcutSupport.canMap(button)
                 // Publishing can finish capture synchronously. Take custody
@@ -352,6 +391,9 @@ final class MouseButtonShortcutService: ObservableObject {
             }
             if button == spacesButton {
                 return armSpacesGesture(event, button: button)
+            }
+            if button == sidewaysButton {
+                return armSidewaysScroll(event, button: button)
             }
             guard let shortcut = MouseButtonShortcutSupport.firesShortcut(
                 for: button,
@@ -377,12 +419,29 @@ final class MouseButtonShortcutService: ObservableObject {
                     // the press was only a click: hand it back first and let
                     // this release close the pair. Below the thresholds this
                     // feature costs the app nothing at all.
-                    replaySpacesPress(gesture.down, proxy: proxy, at: event.location)
+                    replayHeldPress(gesture.down, proxy: proxy, at: event.location)
                     return Unmanaged.passUnretained(event)
                 }
                 // A press that did fire is already held in consumedButtons,
                 // and the release below belongs to it.
             default:
+                return nil
+            }
+        }
+
+        if let press = sidewaysPress, press.button == button {
+            switch type {
+            case .otherMouseUp:
+                sidewaysPress = nil
+                guard press.didScroll else {
+                    // No tick came while it was held, so it was only a click.
+                    replayHeldPress(press.down, proxy: proxy, at: event.location)
+                    return Unmanaged.passUnretained(event)
+                }
+                // A press that scrolled is held in consumedButtons, and the
+                // release below belongs to it.
+            default:
+                // Its press is held back, so the app must not see it drag.
                 return nil
             }
         }
@@ -457,6 +516,52 @@ final class MouseButtonShortcutService: ObservableObject {
         SpaceWindowBridge.pressSpaceShortcut(shortcut)
     }
 
+    // MARK: - Sideways scrolling while a button is held
+
+    /// Holds the sideways button's press back until a wheel tick or the
+    /// release says what it was. Without a copy there is nothing to give back,
+    /// so the press then goes through untouched.
+    private func armSidewaysScroll(_ event: CGEvent, button: Int64) -> Unmanaged<CGEvent>? {
+        guard let down = event.copy() else { return Unmanaged.passUnretained(event) }
+        sidewaysPress = SidewaysScrollPress(button: button, down: down)
+        return nil
+    }
+
+    /// Turns a vertical mouse-wheel tick sideways while the bound button is
+    /// down, the way the key-held redirect does it. The tag tells Smooth
+    /// Scrolling, Scroll Direction and the side-wheel shortcuts that the tick
+    /// is no longer the physical wheel. The trackpad, a wheel that already
+    /// moves sideways and the App Switcher's own wheel browsing are left alone.
+    private func turnSidewaysWhileHeld(_ event: CGEvent) -> Bool {
+        guard var press = sidewaysPress, !isDraining,
+              !AppSwitcher.shared.scrollNavigationActive,
+              event.getIntegerValueField(.eventSourceUserData) != ScrollWheelSupport.syntheticTag,
+              event.getIntegerValueField(.eventSourceUserData) != ScrollWheelSupport.horizontalRedirectTag,
+              isMouseWheel(event),
+              ScrollWheelSupport.isVerticalOnly(event) else { return false }
+        ScrollWheelSupport.moveVerticalToHorizontal(event)
+        event.setIntegerValueField(.eventSourceUserData, value: ScrollWheelSupport.horizontalRedirectTag)
+        if !press.didScroll {
+            press.didScroll = true
+            // The press did something, so its release belongs here too.
+            consumedButtons.insert(press.button)
+        }
+        sidewaysPress = press
+        return true
+    }
+
+    /// Gives up the held sideways press outside its release, by the same rule
+    /// as the drag's: only an unused press whose release is still coming.
+    private func flushSidewaysPress(proxy: CGEventTapProxy?, at point: CGPoint?) {
+        guard let press = sidewaysPress else { return }
+        sidewaysPress = nil
+        guard !press.didScroll,
+              MouseButtonShortcutSupport.isPressed(
+                  press.button, pressedButtons: NSEvent.pressedMouseButtons
+              ) else { return }
+        replayHeldPress(press.down, proxy: proxy, at: point)
+    }
+
     /// Gives up a held press outside the release that would normally close it.
     private func flushSpacesPress(proxy: CGEventTapProxy?, at point: CGPoint?) {
         guard let gesture = spacesGesture else { return }
@@ -469,13 +574,13 @@ final class MouseButtonShortcutService: ObservableObject {
               MouseButtonShortcutSupport.isPressed(
                   gesture.button, pressedButtons: NSEvent.pressedMouseButtons
               ) else { return }
-        replaySpacesPress(gesture.down, proxy: proxy, at: point)
+        replayHeldPress(gesture.down, proxy: proxy, at: point)
     }
 
     /// Puts a held press back into the stream. It carries the release point
     /// and the current time, so the app reads the pair as one short click on
     /// one element however long the button was held.
-    private func replaySpacesPress(_ down: CGEvent, proxy: CGEventTapProxy?, at point: CGPoint?) {
+    private func replayHeldPress(_ down: CGEvent, proxy: CGEventTapProxy?, at point: CGPoint?) {
         if let point { down.location = point }
         down.timestamp = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
         down.setIntegerValueField(.eventSourceUserData, value: Self.replayedPressMarker)
@@ -524,7 +629,9 @@ final class MouseButtonShortcutService: ObservableObject {
         return nil
     }
 
-    private func sideWheelInput(for event: CGEvent) -> Int64? {
+    /// Whether the event comes from a mouse wheel rather than a touch
+    /// surface, noting the touch gesture phases it sees on the way.
+    private func isMouseWheel(_ event: CGEvent) -> Bool {
         let traits = ScrollWheelEventTraits(
             isContinuous: event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0,
             momentumPhase: event.getIntegerValueField(.scrollWheelEventMomentumPhase),
@@ -538,16 +645,21 @@ final class MouseButtonShortcutService: ObservableObject {
         if traits.momentumPhase != 0 || traits.scrollPhase != 0 {
             lastGesturePhaseTimestamp = timestamp
         }
-        guard ScrollWheelSupport.isMouseWheel(
+        return ScrollWheelSupport.isMouseWheel(
             traits,
-            secondsSinceLastGesturePhase: secondsSinceGesturePhase) else { return nil }
+            secondsSinceLastGesturePhase: secondsSinceGesturePhase)
+    }
+
+    private func sideWheelInput(for event: CGEvent) -> Int64? {
+        guard isMouseWheel(event) else { return nil }
+        let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
         // Scroll Direction's tap used to turn the wheel at the HID stage,
         // ahead of this one, so the directions Settings recorded, and the
         // ones that fired, are the turned ones. Reading the same here keeps
         // every saved shortcut on the direction it had.
         let wheel = ScrollInverter.directionApplied(to: event)
         return MouseButtonShortcutSupport.sideWheelInput(
-            isContinuous: traits.isContinuous,
+            isContinuous: isContinuous,
             vertical: (
                 line: Double(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1)),
                 fixedPoint: wheel.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1),

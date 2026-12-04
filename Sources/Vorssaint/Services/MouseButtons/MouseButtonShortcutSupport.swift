@@ -138,18 +138,20 @@ enum MouseButtonShortcutSupport {
         return mappings[button]
     }
 
-    /// Whether this feature currently owns the button, for either of the two
-    /// jobs it can give one: pressing a shortcut, or driving the Spaces and
-    /// Mission Control drag. Mouse navigation asks this from its own tap and
-    /// lets an owned button through, the same contract it already keeps with
-    /// the radial menu; pure defaults reads, so asking never wakes the
-    /// service.
+    /// Whether this feature currently owns the button, for any of the three
+    /// jobs it can give one: pressing a shortcut, driving the Spaces and
+    /// Mission Control drag, or turning the wheel sideways while held. Mouse
+    /// navigation asks this from its own tap and lets an owned button
+    /// through, the same contract it already keeps with the radial menu; pure
+    /// defaults reads, so asking never wakes the service.
     static func claimsButton(_ button: Int64, defaults: UserDefaults = .standard) -> Bool {
         guard defaults.bool(forKey: AppFeature.mouseButtonShortcuts.availabilityKey),
               !RadialMenuSupport.claimsMouseButton(button, defaults: defaults) else { return false }
         // Runs inside a HID tap callback during side-button drags: look up
         // just this button's entry instead of decoding the whole dictionary.
-        return hasActiveShortcut(button, defaults) || spacesGestureButton(defaults) == button
+        if hasActiveShortcut(button, defaults) { return true }
+        let spaces = spacesGestureButton(defaults)
+        return spaces == button || sidewaysScrollButton(defaults, spacesButton: spaces) == button
     }
 
     /// The button the Spaces and Mission Control drag is bound to right now,
@@ -162,6 +164,24 @@ enum MouseButtonShortcutSupport {
             isEnabled: defaults.bool(forKey: DefaultsKey.mouseSpacesGestureEnabled),
             button: Int64(defaults.integer(forKey: DefaultsKey.mouseSpacesGestureButton)),
             hasShortcut: { hasActiveShortcut($0, defaults) },
+            claimedByWheel: { RadialMenuSupport.claimsMouseButton($0, defaults: defaults) })
+    }
+
+    /// The button that turns the wheel sideways while it is held (issue
+    /// #4736), or nil when that switch is off, unbound, or the button already
+    /// has a shortcut, the Spaces drag or the radial menu. Those three keep
+    /// their button, so a binding saved before any of them can never take a
+    /// press away from it. Defaults reads only, like the drag's.
+    static func sidewaysScrollButton(_ defaults: UserDefaults = .standard) -> Int64? {
+        sidewaysScrollButton(defaults, spacesButton: spacesGestureButton(defaults))
+    }
+
+    private static func sidewaysScrollButton(_ defaults: UserDefaults, spacesButton: Int64?) -> Int64? {
+        MouseSpacesGestureSupport.boundButton(
+            isAvailable: defaults.bool(forKey: AppFeature.mouseButtonShortcuts.availabilityKey),
+            isEnabled: defaults.bool(forKey: DefaultsKey.mouseSidewaysScrollEnabled),
+            button: Int64(defaults.integer(forKey: DefaultsKey.mouseSidewaysScrollButton)),
+            hasShortcut: { hasActiveShortcut($0, defaults) || $0 == spacesButton },
             claimedByWheel: { RadialMenuSupport.claimsMouseButton($0, defaults: defaults) })
     }
 

@@ -14,6 +14,7 @@ enum SettingsWindowTests {
         let app = NSApplication.shared
         let defaults = UserDefaults.standard
         let keys = [DefaultsKey.mouseButtonShortcutsEnabled, DefaultsKey.mouseSpacesGestureEnabled,
+                    DefaultsKey.mouseSidewaysScrollEnabled,
                     AppFeature.radialMenu.availabilityKey, AppFeature.scrollInverter.availabilityKey]
         let previous = keys.map { defaults.object(forKey: $0) }
         for key in keys { defaults.set(false, forKey: key) }
