@@ -1890,7 +1890,7 @@ def main():
               "    private func syncHoverExitMonitoring(", "    private func removeHoverExitMonitors(",
               "    var showsCompactActivityPicker:",
               "    private func missionControlDidRestore()",
-              "    private var holdsNotification:", "    private func holdNotification(",
+              "    private var holdsNotification:", "    private var canOpenNotificationOnHover:", "    private func holdNotification(",
               "    private func syncNoticeWithPreferences(",
               "    private func releaseNotification(", "    private func scheduleNoticeDismissal(",
               "    private func dismissNotice(", "    private func endDeparture(", "    private var noticeCanPresent:",

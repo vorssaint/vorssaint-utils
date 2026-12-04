@@ -23,6 +23,8 @@ struct NotchNotice: Equatable {
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
     var minimumWings = NotchNoticeWings.zero
+    /// A centered preview must still cover the point on the banner that opened it.
+    var minimumPreviewWidth: CGFloat = 0
 
     enum ClickTarget: Hashable {
         case event(NotchEvent, title: String, detail: String?)
@@ -1037,8 +1039,8 @@ final class NotchService: ObservableObject {
         if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
         if let notice {
             guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
-            return geometry.notificationPreviewSize(
-                contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
+            return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
+                                                    contentHeight: notice.previewContentHeight)
         }
         if peeking { return geometry.peek }
         if showsCompactActivityPicker { return compactActivityPickerLayout.size }
@@ -1711,6 +1713,7 @@ final class NotchService: ObservableObject {
         // Overlapping tracking areas can report the same presence repeatedly.
         // Keep the first deadline until the pointer actually crosses the boundary.
         if inside == wasInside, let hoverWork, !hoverWork.isCancelled { return }
+        let leavingPendingBanner = wasInside && !inside && hoverWork?.isCancelled == false ? notice?.notificationID : nil
         hoverWork?.cancel(); hoverWork = nil
         // The visible choices replace automatic opening while several
         // activities compete. Clicking the strip still opens its full page.
@@ -1727,7 +1730,12 @@ final class NotchService: ObservableObject {
             }
         }
         if inside {
-            if holdsNotification, let id = notice?.notificationID { holdNotification(id); return }
+            if holdsNotification, let id = notice?.notificationID {
+                // A hold that cannot take the banner, as under a suppressed
+                // hover, leaves the dismissal already scheduled untouched.
+                _ = holdNotification(id)
+                return
+            }
             guard !hoverState.suppressed, (notice == nil || hiddenUntilHover), !expanded, !peeking, !dragPlaceholder,
                   hoverOpeningEnabled else { return }
             if !hiddenInFullscreen, compactActivity != nil, compactActivityGeometry.compactActivityWingWidth > 0,
@@ -1767,7 +1775,7 @@ final class NotchService: ObservableObject {
                 guard self.running, !self.suspended, !self.inside,
                       self.windowHost?.containsHover(NSEvent.mouseLocation) != true,
                       !self.pointerOverChildWindow(NSEvent.mouseLocation) else { return }
-                self.releaseNotification()
+                self.releaseNotification(restarting: leavingPendingBanner)
                 guard !self.pinned, !self.heldDrag, !self.keepsWorkingSurface, self.captureControls == nil,
                       !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation),
                       NotchSupport.closesOnPointerExit(expanded: self.expanded, peeking: self.peeking, openedByHover: self.openedByHover,
@@ -1830,33 +1838,49 @@ final class NotchService: ObservableObject {
         notice?.notificationID != nil && noticeCanPresent && !hiddenUntilHover
     }
 
-    /// A mirrored banner waits under the pointer, as the native one does, and
-    /// a deliberate hover opens its whole message in place.
-    private func holdNotification(_ id: UUID) {
-        noticeWork?.cancel(); noticeWork = nil
-        guard !noticeExpanded, !hoverState.suppressed,
-              UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover) else { return }
+    private var canOpenNotificationOnHover: Bool {
+        !hoverState.suppressed && !pinned && !heldDrag && !keepsWorkingSurface
+            && UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover)
+            && windowHost?.containsHover(NSEvent.mouseLocation) == true
+    }
+
+    /// An open preview stays under the pointer. Until it actually opens, the
+    /// banner keeps a dismissal even if its pending hover is cancelled.
+    @discardableResult
+    private func holdNotification(_ id: UUID) -> Bool {
+        if noticeExpanded { return true }
+        guard canOpenNotificationOnHover, let notice else { return false }
+        // Entering just before expiry still leaves time for a deliberate hover.
+        scheduleNoticeDismissal(after: notice.event.duration)
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.hoverWork = nil
-            guard self.running, !self.suspended, self.inside, !self.hoverState.suppressed, !self.pinned, !self.heldDrag,
-                  !self.keepsWorkingSurface, self.holdsNotification, self.notice?.notificationID == id, !self.noticeExpanded,
-                  UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover),
-                  self.geometry.contains(NSEvent.mouseLocation, in: self.surfaceSize) else { return }
-            self.mutatePresentation(transitionContent: .reveal) { self.peeking = false; self.noticeExpanded = true }
+            guard self.running, !self.suspended, self.inside, self.holdsNotification,
+                  self.notice?.notificationID == id, !self.noticeExpanded, self.canOpenNotificationOnHover else { return }
+            self.noticeWork?.cancel(); self.noticeWork = nil
+            let offset = abs(NSEvent.mouseLocation.x - self.geometry.screen.midX)
+            // The camera stays centered. Leave the pointer inside the visible
+            // body of the card where its shoulder (or rounded capsule) ends.
+            let inset = NotchLayout.shoulder + (self.geometry.floats ? NotchLayout.maximumCapsuleRadius : 0)
+            self.mutatePresentation(transitionContent: .reveal) {
+                self.notice?.minimumPreviewWidth = ceil(2 * (offset + inset + 1))
+                self.peeking = false
+                self.noticeExpanded = true
+            }
             self.provideHapticFeedback()
         }
         hoverWork = work
         let delay = NotchSupport.sanitizedHoverDelay(UserDefaults.standard.double(forKey: DefaultsKey.notchHoverDelay))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        return true
     }
 
     /// Leaving closes an opened preview; a banner that was only held gets its
     /// full time again, so a quick pass over it never cuts it short.
-    private func releaseNotification() {
-        guard let notice, notice.notificationID != nil else { return }
+    private func releaseNotification(restarting pendingID: UUID? = nil) {
+        guard let notice, let id = notice.notificationID, pendingID == nil || pendingID == id else { return }
         if noticeExpanded { dismissNotice() }
-        else if noticeWork == nil { scheduleNoticeDismissal(after: notice.event.duration) }
+        else if noticeWork == nil || pendingID != nil { scheduleNoticeDismissal(after: notice.event.duration) }
     }
 
     private func syncNoticeWithPreferences() {
@@ -2451,6 +2475,11 @@ final class NotchService: ObservableObject {
     func show(_ incoming: NotchNotice) -> Bool {
         guard showsSystemFeedback, NotchSupport.routes(incoming.event),
               NotchSupport.shouldReplace(notice?.event, with: incoming.event, held: noticeExpanded) else { return false }
+        // A replacement can see the pointer outside before the old banner's
+        // tracking exit. Its pending opening must not restart the new timer.
+        if inside, holdsNotification, !noticeExpanded {
+            hoverWork?.cancel(); hoverWork = nil
+        }
         noticeWork?.cancel(); noticeWork = nil
         var incoming = incoming
         if incoming.notification != nil, let shown = notice, shown.notification != nil, noticeCanPresent, !noticeExpanded {
@@ -2458,6 +2487,7 @@ final class NotchService: ObservableObject {
         }
         let keepsPreview = noticeExpanded && incoming.notificationID != nil
             && windowHost?.containsHover(NSEvent.mouseLocation) == true
+        if keepsPreview, let shown = notice { incoming.minimumPreviewWidth = shown.minimumPreviewWidth }
         // Slider and key bursts only replace the displayed value. They never
         // restart a window resize or enqueue another layout animation.
         let transition: NotchContentTransition = !noticeCanPresent ? .none
@@ -2471,11 +2501,13 @@ final class NotchService: ObservableObject {
         }
         if let mascotFrom { bridgeMascotIntoNotice(incoming, from: mascotFrom) }
         // A banner arriving under the pointer is held at once, whether the
-        // pointer was already inside or an opening was pending.
+        // pointer was already inside or an opening was pending. A hold that
+        // cannot take it, as with "Open on hover" off or a suppressed hover,
+        // leaves it its timer.
         if let id = incoming.notificationID, holdsNotification, windowHost?.containsHover(NSEvent.mouseLocation) == true {
             hoverWork?.cancel(); hoverWork = nil
             inside = true
-            holdNotification(id)
+            if !holdNotification(id) { scheduleNoticeDismissal(after: incoming.event.duration) }
         } else {
             scheduleNoticeDismissal(after: incoming.event.duration)
         }
