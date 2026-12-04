@@ -224,6 +224,7 @@ extension ClipboardFeatureStrings {
         historyLayoutCards: "카드",
         historyLayoutList: "목록",
         showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시",
+        focusRecentWhenOpening: "열 때 최근 항목에 초점 맞추기",
         addNote: "설명 추가…",
         editNote: "설명 편집…",
         noteTitle: "설명"
@@ -557,6 +558,7 @@ struct ClipboardFeatureStrings {
     let historyLayoutCards: String
     let historyLayoutList: String
     let showSourceAppIconsInList: String
+    let focusRecentWhenOpening: String
     let addNote: String
     let editNote: String
     let noteTitle: String
@@ -630,6 +632,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Cards",
         historyLayoutList: "List",
         showSourceAppIconsInList: "Show source app icons in list view",
+        focusRecentWhenOpening: "Focus recent items when opening",
         addNote: "Add Description…",
         editNote: "Edit Description…",
         noteTitle: "Description"
@@ -704,6 +707,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Cartões",
         historyLayoutList: "Lista",
         showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista",
+        focusRecentWhenOpening: "Focar nos itens recentes ao abrir",
         addNote: "Adicionar descrição…",
         editNote: "Editar descrição…",
         noteTitle: "Descrição"
@@ -778,6 +782,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Kartlar",
         historyLayoutList: "Liste",
         showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster",
+        focusRecentWhenOpening: "Açılışta son öğelere odaklan",
         addNote: "Açıklama Ekle…",
         editNote: "Açıklamayı Düzenle…",
         noteTitle: "Açıklama"
@@ -852,6 +857,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Карточки",
         historyLayoutList: "Список",
         showSourceAppIconsInList: "Показывать значки исходных приложений в списке",
+        focusRecentWhenOpening: "При открытии переходить к недавним элементам",
         addNote: "Добавить описание…",
         editNote: "Изменить описание…",
         noteTitle: "Описание"
@@ -926,6 +932,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Tarjetas",
         historyLayoutList: "Lista",
         showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista",
+        focusRecentWhenOpening: "Centrar los elementos recientes al abrir",
         addNote: "Añadir descripción…",
         editNote: "Editar descripción…",
         noteTitle: "Descripción"
@@ -1000,6 +1007,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Karty",
         historyLayoutList: "Zoznam",
         showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
+        focusRecentWhenOpening: "Pri otvorení zamerať nedávne položky",
         addNote: "Pridať popis…",
         editNote: "Upraviť popis…",
         noteTitle: "Popis"
@@ -1074,6 +1082,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Karten",
         historyLayoutList: "Liste",
         showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen",
+        focusRecentWhenOpening: "Beim Öffnen zuletzt kopierte Einträge anzeigen",
         addNote: "Beschreibung hinzufügen…",
         editNote: "Beschreibung bearbeiten…",
         noteTitle: "Beschreibung"
@@ -1148,6 +1157,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Cartes",
         historyLayoutList: "Liste",
         showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste",
+        focusRecentWhenOpening: "Afficher les éléments récents à l’ouverture",
         addNote: "Ajouter une description…",
         editNote: "Modifier la description…",
         noteTitle: "Description"
@@ -1222,6 +1232,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "Schede",
         historyLayoutList: "Elenco",
         showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco",
+        focusRecentWhenOpening: "Mostra gli elementi recenti all’apertura",
         addNote: "Aggiungi descrizione…",
         editNote: "Modifica descrizione…",
         noteTitle: "Descrizione"
@@ -1296,6 +1307,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "カード",
         historyLayoutList: "リスト",
         showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示",
+        focusRecentWhenOpening: "開くときに最近の項目を優先",
         addNote: "説明を追加…",
         editNote: "説明を編集…",
         noteTitle: "説明"
@@ -1370,6 +1382,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
         showSourceAppIconsInList: "在列表中显示来源应用图标",
+        focusRecentWhenOpening: "打开时优先显示最近项目",
         addNote: "添加说明…",
         editNote: "编辑说明…",
         noteTitle: "说明"
@@ -1444,6 +1457,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        focusRecentWhenOpening: "開啟時優先顯示最近項目",
         addNote: "新增說明…",
         editNote: "編輯說明…",
         noteTitle: "說明"
@@ -1518,6 +1532,7 @@ struct ClipboardFeatureStrings {
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
         showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        focusRecentWhenOpening: "開啟時優先顯示最近項目",
         addNote: "新增說明…",
         editNote: "編輯說明…",
         noteTitle: "說明"
@@ -3397,6 +3412,7 @@ extension ClipboardFeatureStrings {
         historyLayoutCards: "Картки",
         historyLayoutList: "Список",
         showSourceAppIconsInList: "Показувати значки вихідних програм у списку",
+        focusRecentWhenOpening: "Під час відкриття переходити до нещодавніх елементів",
         addNote: "Додати опис…",
         editNote: "Змінити опис…",
         noteTitle: "Опис"

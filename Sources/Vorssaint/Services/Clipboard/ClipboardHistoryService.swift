@@ -71,6 +71,11 @@ final class ClipboardHistoryService: ObservableObject {
     /// Read again on every opening, so the window's frame and its content
     /// always agree, even if the setting changes while it is open.
     @Published private(set) var quickLayout = ClipboardHistoryLayout.current()
+    /// Kept for this presentation so changing Settings cannot change what
+    /// Return pastes while the user is browsing the open window.
+    @Published private(set) var quickFocusRecentWhenOpening = UserDefaults.standard.bool(
+        forKey: DefaultsKey.clipboardHistoryFocusRecentWhenOpening
+    )
     /// ⌘ held over the shelf: its cards show their ⌘1 to ⌘9.
     @Published private(set) var quickCommandHeld = false
 
@@ -465,7 +470,7 @@ final class ClipboardHistoryService: ObservableObject {
 
     var selectedQuickEntry: ClipboardHistoryEntry? {
         let matches = filteredQuickEntries
-        return matches.first { $0.id == quickSelectionID } ?? matches.first
+        return matches.isEmpty ? nil : matches[selectedQuickIndex(in: matches)]
     }
 
     func isQuickBatchSelected(_ entry: ClipboardHistoryEntry) -> Bool {
@@ -1371,7 +1376,7 @@ final class ClipboardHistoryService: ObservableObject {
         if preferNotch, NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard() { return }
         let panel = ensurePanel()
         rememberPasteTarget()
-        refreshQuickLayout()
+        refreshQuickPreferences()
         quickQuery = ""
         clearQuickBatchSelection()
         resetQuickSelection()
@@ -1611,11 +1616,12 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
-    /// Read on every opening, so a layout picked in Settings applies the next
-    /// time the window opens.
-    private func refreshQuickLayout() {
+    /// Read on every opening, so window choices apply on the next opening.
+    private func refreshQuickPreferences() {
         let layout = ClipboardHistoryLayout.current(in: UserDefaults.standard)
         if quickLayout != layout { quickLayout = layout }
+        let focusRecent = UserDefaults.standard.bool(forKey: DefaultsKey.clipboardHistoryFocusRecentWhenOpening)
+        if quickFocusRecentWhenOpening != focusRecent { quickFocusRecentWhenOpening = focusRecent }
     }
 
     /// The list keeps room for the batch actions and the preview while the
@@ -1958,9 +1964,12 @@ final class ClipboardHistoryService: ObservableObject {
         }
     }
 
-    /// A highlighted entry that left the results falls back to the first.
+    /// A missing highlight falls back to the configured opening target, or
+    /// the highest-ranked search result when there is a query.
     private func selectedQuickIndex(in matches: [ClipboardHistoryEntry]) -> Int {
-        matches.firstIndex { $0.id == quickSelectionID } ?? 0
+        matches.firstIndex { $0.id == quickSelectionID }
+            ?? ClipboardHistorySelection.defaultIndex(in: matches, query: quickQuery,
+                                                      focusRecent: quickFocusRecentWhenOpening) ?? 0
     }
 }
 
