@@ -444,6 +444,29 @@ enum SwitcherAccessibilitySnapshotTests {
                         && dialog.minimizeButton?.singleReads[kAXEnabledAttribute as String] == 1,
                      "normal-level dialogs still require a working minimize button after their shared attribute read")
 
+        // Premiere Pro 2026 names its project window a layout area that reads as a dialog.
+        func layoutArea(_ id: CGWindowID, minimizable: Bool, minimized: Bool = false) -> Window {
+            let window = Window(id, attributes: [kAXRoleAttribute as String: "AXLayoutArea",
+                                                 kAXSubroleAttribute as String: "AXDialog",
+                                                 kAXMinimizedAttribute as String: minimized])
+            if minimizable {
+                window.minimizeButton = Window(nil, attributes: [kAXEnabledAttribute as String: true])
+            }
+            return window
+        }
+        let premiere = "com.adobe.PremierePro.26"
+        let project = snapshot([layoutArea(1, minimizable: true), layoutArea(2, minimizable: false)],
+                               bundleIdentifier: premiere)
+        suite.expect(project?.ordered.map(\.id) == [1] && project?.rejectedWindowIDs == [2],
+                     "a media app's minimizable layout area is its project window, and its dialogs stay out")
+        let parked = snapshot([layoutArea(1, minimizable: false, minimized: true)], bundleIdentifier: premiere)
+        suite.expect(parked?.byID[1]?.isMinimized == true,
+                     "a media app's minimized layout area stays listed")
+        let foreign = snapshot([layoutArea(1, minimizable: true), Window(2)],
+                               bundleIdentifier: "com.example.editor")
+        suite.expect(foreign?.ordered.map(\.id) == [2],
+                     "a layout area from an unrelated app is not read as a window")
+
         suite.expect(Reader.accessibilityWindows(for: 1, normalLevelWindowIDs: [], screenFrames: [],
                                                 isCancelled: { true }) == nil,
                      "a cancelled snapshot does not publish a partial answer")

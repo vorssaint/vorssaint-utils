@@ -143,7 +143,7 @@ final class WindowMaximizer: ObservableObject {
               !isExcluded(pid: candidate.pid),
               let element = elementAt(point: point),
               let window = topLevelWindow(from: element),
-              role(of: window) == (kAXWindowRole as String),
+              isNamedWindow(window),
               pid(of: window) == candidate.pid,
               !boolAttribute(window, "AXFullScreen"),
               let buttonFrame = greenButtonFrame(in: window, containing: point),
@@ -300,17 +300,30 @@ final class WindowMaximizer: ObservableObject {
         return CFEqual(element, AXUIElementCreateApplication(pid))
     }
 
+    /// For an element another element named as its window. Premiere Pro 2026
+    /// gives its project window the layout area role; the parent walk below
+    /// keeps asking for the window role, since a layout area can also sit
+    /// inside a window.
+    private func isNamedWindow(_ element: AXUIElement) -> Bool {
+        let role = role(of: element)
+        if role == (kAXWindowRole as String) { return true }
+        guard role == "AXLayoutArea", let pid = pid(of: element) else { return false }
+        return SwitcherSupport.describesWindow(
+            role: role,
+            bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier)
+    }
+
     private func topLevelWindow(from element: AXUIElement) -> AXUIElement? {
         guard !isApplicationElement(element) else { return nil }
         if role(of: element) == (kAXWindowRole as String) { return element }
 
         if let window = elementAttribute(element, kAXWindowAttribute as String) {
             AXUIElementSetMessagingTimeout(window, 0.35)
-            if role(of: window) == (kAXWindowRole as String) { return window }
+            if isNamedWindow(window) { return window }
         }
         if let window = elementAttribute(element, kAXTopLevelUIElementAttribute as String) {
             AXUIElementSetMessagingTimeout(window, 0.35)
-            if role(of: window) == (kAXWindowRole as String) { return window }
+            if isNamedWindow(window) { return window }
         }
 
         // The chain above a window is the application element itself, so an
