@@ -6,9 +6,12 @@ under GPL-3.0-or-later unless stated otherwise.
 ## Getting started
 
 You need macOS 14 or newer, Apple Silicon and the Xcode Command Line Tools.
-The project builds with `build.sh`, without an Xcode project or external package
-dependencies. `Package.swift` supports editor indexing; it does not assemble or
-sign the app bundle.
+The project builds with `build.sh`, without an Xcode project. The only Swift
+package dependency is `Packages/DictationEngine`, which wraps WhisperKit in a
+`DictationHelper` helper process for offline dictation. `Sources/Vorssaint`
+must not import WhisperKit or DictationEngine — it talks to the helper over
+JSON lines. `Package.swift` supports editor indexing; it does not assemble or
+sign the app bundle. `build.sh` builds and embeds `DictationHelper`.
 
 ```sh
 git clone https://github.com/vorssaint/vorssaint-utils.git

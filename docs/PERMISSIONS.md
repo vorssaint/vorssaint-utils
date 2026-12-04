@@ -70,11 +70,14 @@ The color picker also uses this permission for Vorssaint's magnifier and keyboar
 
 **Why it comes up.** macOS asks before an app can record your microphone.
 
-**What uses it.** The screen recorder, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor.
+**What uses it.**
 
-**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice.
+- **Screen recorder**, only when you turn on microphone audio. Your voice is kept on a separate track so you can adjust or remove it in the editor.
+- **Dictation**, only while you hold the push-to-talk shortcut. Audio is transcribed on this Mac and discarded when the session ends.
 
-**Optional.** Yes. Microphone audio stays in the recording on your Mac unless you explicitly create a temporary link for the finished video.
+**If you say no.** Screen recording still works without your microphone. System audio remains a separate choice. Dictation cannot start until microphone access is granted.
+
+**Optional.** Yes. Microphone audio stays on your Mac unless you explicitly create a temporary link for a finished recording. Dictation never uploads audio.
 
 ## Camera
 
