@@ -147,8 +147,8 @@ enum NotchHoverTests {
             if fullscreenCompact { return geometry.restingSize(showsContent: false) }
             if let notice {
                 guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
-                return geometry.notificationPreviewSize(
-                    contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
+                return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
+                                                        contentHeight: notice.previewContentHeight)
             }
             if expanded { return geometry.expanded }
             if peeking { return geometry.peek }
@@ -2015,6 +2015,26 @@ enum NotchHoverTests {
             DispatchQueue.main.advance(0.26)
             expect(held.noticeExpanded && held.notice?.notificationID == fresh.notificationID && held.noticeWork == nil,
                    "the replacement opens at either shifted edge and stays readable")
+            expect(held.windowHost?.containsHover(NSEvent.mouseLocation) == true,
+                   "the centered preview covers the pointer that opened it")
+            held.hover(false) // AppKit re-evaluates tracking as the panel resizes.
+            DispatchQueue.main.advance(3.1)
+            expect(held.noticeExpanded && held.notice?.notificationID == fresh.notificationID,
+                   "the stationary pointer keeps its preview past the exit and dismissal deadlines")
+            let next = banner("Next")
+            expect(held.show(next) && held.noticeExpanded && held.windowHost?.containsHover(NSEvent.mouseLocation) == true,
+                   "shorter replacement content keeps the previously opened edge in the card")
+            let card = held.windowHost!.rect
+            for step in 1...5 {
+                let t = CGFloat(step) / 5
+                NSEvent.mouseLocation = CGPoint(x: x + (card.midX - x) * t, y: frame.midY + (card.midY - frame.midY) * t)
+                held.hover(true)
+                DispatchQueue.main.advance(0.3)
+                expect(held.noticeExpanded, "the whole path from the triggering edge into the card holds the preview")
+            }
+            leave(held)
+            DispatchQueue.main.advance(0.3)
+            expect(held.notice == nil, "leaving the widened card still dismisses it")
         }
     }
 }

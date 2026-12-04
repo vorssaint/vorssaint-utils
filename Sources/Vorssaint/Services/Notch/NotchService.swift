@@ -22,6 +22,8 @@ struct NotchNotice: Equatable {
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
     var minimumWings = NotchNoticeWings.zero
+    /// A centered preview must still cover the point on the banner that opened it.
+    var minimumPreviewWidth: CGFloat = 0
 
     enum ClickTarget: Hashable {
         case event(NotchEvent, title: String, detail: String?)
@@ -976,8 +978,8 @@ final class NotchService: ObservableObject {
         if dragPlaceholder { return CGSize(width: geometry.peek.width, height: geometry.safeContentTop + 66) }
         if let notice {
             guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
-            return geometry.notificationPreviewSize(
-                contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
+            return geometry.notificationPreviewSize(minimumWidth: notice.minimumPreviewWidth,
+                                                    contentHeight: notice.previewContentHeight)
         }
         if peeking { return geometry.peek }
         if showsCompactActivityPicker { return compactActivityPickerLayout.size }
@@ -1751,7 +1753,15 @@ final class NotchService: ObservableObject {
             guard self.running, !self.suspended, self.inside, self.holdsNotification,
                   self.notice?.notificationID == id, !self.noticeExpanded, self.canOpenNotificationOnHover else { return }
             self.noticeWork?.cancel(); self.noticeWork = nil
-            self.mutatePresentation(transitionContent: .reveal) { self.peeking = false; self.noticeExpanded = true }
+            let offset = abs(NSEvent.mouseLocation.x - self.geometry.screen.midX)
+            // The camera stays centered. Leave the pointer inside the visible
+            // body of the card where its shoulder (or rounded capsule) ends.
+            let inset = NotchLayout.shoulder + (self.geometry.floats ? NotchLayout.maximumCapsuleRadius : 0)
+            self.mutatePresentation(transitionContent: .reveal) {
+                self.notice?.minimumPreviewWidth = ceil(2 * (offset + inset + 1))
+                self.peeking = false
+                self.noticeExpanded = true
+            }
             self.provideHapticFeedback()
         }
         hoverWork = work
@@ -2368,6 +2378,7 @@ final class NotchService: ObservableObject {
         }
         let keepsPreview = noticeExpanded && incoming.notificationID != nil
             && windowHost?.containsHover(NSEvent.mouseLocation) == true
+        if keepsPreview, let shown = notice { incoming.minimumPreviewWidth = shown.minimumPreviewWidth }
         // Slider and key bursts only replace the displayed value. They never
         // restart a window resize or enqueue another layout animation.
         let transition: NotchContentTransition = !noticeCanPresent ? .none

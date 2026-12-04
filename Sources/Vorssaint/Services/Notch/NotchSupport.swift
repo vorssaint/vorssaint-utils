@@ -399,7 +399,8 @@ enum NotchLayout {
     }
 
     /// A closed capsule is round at its ends; an open one keeps the island's corners.
-    static func capsuleRadius(height: CGFloat) -> CGFloat { min(max(0, height) / 2, 28) }
+    static let maximumCapsuleRadius: CGFloat = 28
+    static func capsuleRadius(height: CGFloat) -> CGFloat { min(max(0, height) / 2, maximumCapsuleRadius) }
 
     /// The bare capsule at rest is shorter than the gap between an
     /// activity's wings, closer to the phone's proportions.
@@ -2655,15 +2656,14 @@ struct NotchGeometry: Equatable {
         let wings = noticeWings(preferred)
         return (wings.trailing - wings.leading) / 2
     }
-    /// A held notification opens as a card about as wide as a native banner,
-    /// never wider than the island itself.
+    /// A preview uses its ordinary card width unless a pointer near the tip
+    /// of an asymmetric banner needs more room to reach the centered card.
     var notificationPreviewWidth: CGFloat { min(max(400, cameraWidth + 200), expandedWidth) }
-    var notificationPreviewContentWidth: CGFloat {
-        max(0, notificationPreviewWidth - NotchLayout.horizontalInset * 2)
-    }
-    func notificationPreviewSize(contentHeight: CGFloat) -> CGSize {
-        let height = safeContentTop + max(0, contentHeight) + NotchLayout.bottomInset
-        return CGSize(width: notificationPreviewWidth, height: min(height, screen.height - 48))
+    func notificationPreviewSize(minimumWidth: CGFloat = 0, contentHeight: (CGFloat) -> CGFloat) -> CGSize {
+        let width = max(notificationPreviewWidth, min(minimumWidth, screen.width - 24))
+        let contentWidth = max(0, width - NotchLayout.horizontalInset * 2)
+        let height = safeContentTop + max(0, contentHeight(contentWidth)) + NotchLayout.bottomInset
+        return CGSize(width: width, height: min(height, screen.height - 48))
     }
     var peek: CGSize {
         CGSize(width: min(screen.width - 24, max(cameraWidth + 110, 340)), height: safeContentTop + 52)
