@@ -103,8 +103,9 @@ enum MenuBarManagerSupport {
         return Double((screenFrame.maxX - anchor.minX + gap).rounded())
     }
 
-    /// The shown divider's width on macOS 27, where it is given a fixed one.
-    static let shownDividerLength: CGFloat = 24
+    /// The shown divider's width on macOS 27, where it is given a fixed one:
+    /// the » draws 12 points wide, and this keeps its gaps those of a glyph.
+    static let shownDividerLength: CGFloat = 16
     /// How long macOS 27 takes to slide revealed items into place.
     static let revealSettleDelay: TimeInterval = 0.3
     /// How long the bar may keep moving after a resize of ours or a change
