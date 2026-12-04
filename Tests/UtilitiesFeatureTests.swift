@@ -863,6 +863,51 @@ enum UtilitiesFeatureTests {
                     RadialMenuItem(kind: .submenu, children: [radialLayout]),
                 ]),
                "window-layout slices keep a valid placement and its automatic icon")
+        let radialAppleShortcut = RadialMenuItem(kind: .appleShortcut,
+                                                 payload: "56D2BEE7-9B6F-4AD4-8226-CE7F125A6473")
+        suite.expect(RadialMenuSupport.decode(RadialMenuSupport.encode([radialAppleShortcut]))
+                    == [radialAppleShortcut]
+                && radialAppleShortcut.effectiveSymbolName != RadialMenuItem(kind: .shortcut).effectiveSymbolName,
+               "Shortcuts slices round-trip with an icon of their own")
+        suite.expect(RadialMenuSupport.sanitized([
+            RadialMenuItem(kind: .appleShortcut, payload: ""),
+            RadialMenuItem(kind: .appleShortcut, payload: "Paste Date"),
+        ]).isEmpty,
+               "a Shortcuts slice needs an identifier")
+        suite.expect(!RadialMenuSupport.needsAccessibility([radialAppleShortcut])
+                && RadialMenuSupport.containsAppleShortcut([
+                    RadialMenuItem(kind: .submenu, children: [radialAppleShortcut]),
+                ])
+                && !RadialMenuSupport.containsAppleShortcut([RadialMenuItem(kind: .shortcut)]),
+               "Shortcuts slices are found inside submenus and run without Accessibility")
+        let listedShortcuts = RadialMenuSupport.appleShortcuts(fromList: """
+        Paste Date (56D2BEE7-9B6F-4AD4-8226-CE7F125A6473)
+        Notes (Work) (E7A3B8DF-CE96-42DB-9CA3-F0687CC061A3)
+        Error: not a shortcut
+        (75EB7506-7DA9-4F8E-9F84-B999E25C2B06)
+        Half (not-an-identifier)
+
+        """)
+        suite.expect(listedShortcuts == [
+            RadialAppleShortcut(id: "56D2BEE7-9B6F-4AD4-8226-CE7F125A6473", name: "Paste Date"),
+            RadialAppleShortcut(id: "E7A3B8DF-CE96-42DB-9CA3-F0687CC061A3", name: "Notes (Work)"),
+        ],
+               "the Shortcuts list keeps names with parentheses and skips lines without an identifier")
+        suite.expect(RadialMenuSupport.appleShortcuts(fromList: "").isEmpty,
+               "an empty Shortcuts library lists nothing")
+        var shortcutLibrary = RadialAppleShortcutLibrary()
+        shortcutLibrary.record(status: 1, output: "Error: could not connect")
+        suite.expect(shortcutLibrary.lastReadFailed && !shortcutLibrary.hasLoaded
+                && shortcutLibrary.shortcuts.isEmpty,
+               "a failed first read of the Shortcuts list is reported, not shown as an empty library")
+        shortcutLibrary.record(status: 0, output: "Paste Date (56D2BEE7-9B6F-4AD4-8226-CE7F125A6473)\n")
+        suite.expect(!shortcutLibrary.lastReadFailed && shortcutLibrary.hasLoaded
+                && shortcutLibrary.shortcuts.map(\.name) == ["Paste Date"],
+               "a retry that answers clears the failure and lists the shortcuts")
+        shortcutLibrary.record(status: -1, output: "")
+        suite.expect(shortcutLibrary.lastReadFailed
+                && shortcutLibrary.shortcuts.map(\.name) == ["Paste Date"],
+               "a later failed or timed-out read keeps the names from the last good read")
         suite.expect(RadialMenuMediaKey.playPause.auxKeyType == 16
                 && RadialMenuMediaKey.previousTrack.auxKeyType == 20
                 && RadialMenuMediaKey.nextTrack.auxKeyType == 19
