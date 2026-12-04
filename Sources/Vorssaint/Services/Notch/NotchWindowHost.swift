@@ -99,8 +99,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
         canvas.fileDropEnded = { [weak self] in self?.fileDropDidEnd() }
-        canvas.setFloatingGap(geometry.floatingGap)
         canvas.systemIslandRest = geometry.systemIslandRest
+        canvas.setFloatingGap(geometry.floatingGap)
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
@@ -291,8 +291,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
                  reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
-        canvas.setFloatingGap(geometry.floatingGap)
         canvas.systemIslandRest = geometry.systemIslandRest
+        canvas.setFloatingGap(geometry.floatingGap)
         hidesWhenSettled = hideWhenSettled
         if relocationHidden { panel.holdsWave = !hideWhenSettled }
         if hideWhenSettled {

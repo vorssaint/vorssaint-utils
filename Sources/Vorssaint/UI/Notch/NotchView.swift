@@ -190,7 +190,8 @@ struct NotchView: View {
                                         combination: service.compactCompanion.map {
                                             NotchActivityCombination(primary: activity, companion: $0)
                                         },
-                                        columns: layout.columns, language: l10n.language,
+                                        columns: layout.columns, capsule: service.geometry.hasPillCamera,
+                                        language: l10n.language,
                                         select: service.selectCompactActivity, combine: service.selectCompactCombination)
                         .padding(.horizontal, NotchActivityPickerLayout.horizontalInset)
                         .padding(.vertical, NotchActivityPickerLayout.verticalInset)
@@ -857,6 +858,8 @@ struct NotchActivityPicker: View {
     let combinations: [NotchActivityCombination]
     let combination: NotchActivityCombination?
     let columns: Int
+    /// Around a pill camera the island is a capsule, and so are its choices.
+    var capsule = false
     let language: AppLanguage
     let select: (NotchCompactActivity) -> Void
     let combine: (NotchActivityCombination) -> Void
@@ -886,6 +889,8 @@ struct NotchActivityPicker: View {
         }
     }
 
+    private var choiceRadius: CGFloat { capsule ? NotchActivityPickerLayout.rowHeight / 2 : 8 }
+
     private var individualChoices: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: NotchActivityPickerLayout.spacing),
                                  count: columns), spacing: NotchActivityPickerLayout.spacing) {
@@ -903,14 +908,14 @@ struct NotchActivityPicker: View {
                     .foregroundStyle(chosen ? Color.black : Color.white)
                     .background {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.12))
+                            RoundedRectangle(cornerRadius: choiceRadius).fill(Color.white.opacity(0.12))
                             if chosen {
-                                RoundedRectangle(cornerRadius: 8).fill(Color.white)
+                                RoundedRectangle(cornerRadius: choiceRadius).fill(Color.white)
                                     .matchedGeometryEffect(id: "choice", in: choice)
                             }
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(RoundedRectangle(cornerRadius: choiceRadius))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(activity.title(language))
