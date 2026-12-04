@@ -16,6 +16,10 @@ struct MouseButtonShortcutsSection: View {
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
     @AppStorage(DefaultsKey.mouseSpacesGestureButton) private var spacesButton = 0
     @AppStorage(DefaultsKey.mouseSpacesGestureFollowsDrag) private var spacesFollowsDrag = false
+    @AppStorage(DefaultsKey.mouseSpacesGestureUp) private var spacesUp = MouseSpacesGestureSupport.OverviewChoice.missionControl.rawValue
+    @AppStorage(DefaultsKey.mouseSpacesGestureDown) private var spacesDown = MouseSpacesGestureSupport.OverviewChoice.appExpose.rawValue
+    @AppStorage(DefaultsKey.mouseSpacesGestureClick) private var spacesClick = MouseSpacesGestureSupport.ClickChoice.missionControl.rawValue
+    @AppStorage(DefaultsKey.mouseSpacesGestureClickShortcut) private var spacesClickShortcut = ""
 
     @State private var mappings = MouseButtonShortcutSupport.decode(
         UserDefaults.standard.dictionary(forKey: DefaultsKey.mouseButtonShortcuts) as? [String: String])
@@ -100,6 +104,7 @@ struct MouseButtonShortcutsSection: View {
                         Toggle(text.spacesFollowsDragLabel, isOn: $spacesFollowsDrag)
                             .labelsHidden()
                     }
+                    verticalGestures
                     if !spacesCommandsAreReachable {
                         Text(text.spacesShortcutsOffNote)
                             .font(.caption)
@@ -124,6 +129,76 @@ struct MouseButtonShortcutsSection: View {
     }
 
     // MARK: - Rows
+
+    /// The click row's id in the shared recording state; no mouse button has it.
+    private static let clickShortcutRow: Int64 = -1
+
+    private var verticalGestures: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text.spacesVerticalTitle)
+            Text(text.spacesVerticalCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            overviewRow(text.spacesUpLabel, selection: $spacesUp)
+            overviewRow(text.spacesDownLabel, selection: $spacesDown)
+            HStack(spacing: 8) {
+                Text(text.spacesClickLabel)
+                Spacer()
+                if spacesClick == MouseSpacesGestureSupport.ClickChoice.shortcut.rawValue {
+                    clickShortcutRecorder
+                }
+                Picker(text.spacesClickLabel, selection: $spacesClick) {
+                    Text(text.spacesChoiceShortcut).tag(MouseSpacesGestureSupport.ClickChoice.shortcut.rawValue)
+                    Text(text.spacesChoiceMissionControl).tag(MouseSpacesGestureSupport.ClickChoice.missionControl.rawValue)
+                    Text(text.spacesChoiceAppExpose).tag(MouseSpacesGestureSupport.ClickChoice.appExpose.rawValue)
+                    Text(text.spacesChoiceNone).tag(MouseSpacesGestureSupport.ClickChoice.nothing.rawValue)
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            if let recordError, recordErrorButton == Self.clickShortcutRow {
+                Text(recordError)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if recordingButton == Self.clickShortcutRow {
+                Text(ShortcutRecordingCaption.text(l10n.s, canClear: false))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func overviewRow(_ title: String, selection: Binding<String>) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Spacer()
+            Picker(title, selection: selection) {
+                Text(text.spacesChoiceMissionControl).tag(MouseSpacesGestureSupport.OverviewChoice.missionControl.rawValue)
+                Text(text.spacesChoiceAppExpose).tag(MouseSpacesGestureSupport.OverviewChoice.appExpose.rawValue)
+                Text(text.spacesChoiceNone).tag(MouseSpacesGestureSupport.OverviewChoice.nothing.rawValue)
+            }
+            .labelsHidden()
+            .fixedSize()
+        }
+    }
+
+    private var clickShortcutRecorder: some View {
+        let shortcut = GlobalShortcut(storageValue: spacesClickShortcut)
+        let row = Self.clickShortcutRow
+        return ShortcutRecorderButton(shortcut: shortcut ?? GlobalShortcut.keepAwakeDefault,
+                                      isEnabled: true,
+                                      waitingTitle: l10n.s.shortcutPressKeys,
+                                      emptyTitle: shortcut == nil ? text.setShortcutButton : nil,
+                                      notCapturedAction: { setRecordError(l10n.s.shortcutNotCaptured, row) },
+                                      recordingChanged: { recording in
+                                          recordingButton = recording ? row : nil
+                                          if recording { setRecordError(nil, row) }
+                                      },
+                                      invalidAction: { setRecordError(l10n.s.shortcutInvalid, row) },
+                                      captureAction: { spacesClickShortcut = $0.storageValue })
+            .frame(width: 108)
+    }
 
     private func mappingRow(_ button: Int64, shortcut: GlobalShortcut?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -266,7 +341,10 @@ struct MouseButtonShortcutsSection: View {
     /// four commands the drag asks for. With all four switched off there is
     /// nothing left to press, which is worth saying out loud.
     private var spacesCommandsAreReachable: Bool {
-        SpaceWindowBridge.spaceShortcut(.left) != nil
+        // The live pan drives the Dock directly; only a click that opens an
+        // overview still asks with the shortcut.
+        (MouseSpacesPan.isAvailable && spacesClick == MouseSpacesGestureSupport.ClickChoice.shortcut.rawValue)
+            || SpaceWindowBridge.spaceShortcut(.left) != nil
             || SpaceWindowBridge.spaceShortcut(.right) != nil
             || SpaceWindowBridge.overviewShortcut(.missionControl) != nil
             || SpaceWindowBridge.overviewShortcut(.appExpose) != nil

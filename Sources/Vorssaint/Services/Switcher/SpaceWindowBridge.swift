@@ -546,9 +546,9 @@ enum SpaceWindowBridge {
     }
 
     /// The two Mission Control overviews, by their system symbolic hotkey ids
-    /// (32 is "Mission Control", 33 is "Application windows"). The window
-    /// server refuses software-simulated touch gestures, so an overview is
-    /// opened the same way the keyboard opens it (issue #1012).
+    /// (32 is "Mission Control", 33 is "Application windows"). Before macOS
+    /// 27 the drag gesture opens an overview the same way the keyboard opens
+    /// it (issue #1012); from 27 it drives the Dock's swipe (`DockSwipe`).
     enum SpaceOverview {
         case missionControl
         case appExpose

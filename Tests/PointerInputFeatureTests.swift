@@ -2049,6 +2049,108 @@ enum PointerInputFeatureTests {
                 && overviewPress.didFire,
                "an overview is a toggle, so one press opens it exactly once")
 
+        // MARK: Live pan support (macOS 27 and later)
+
+        typealias Pan = MouseSpacesPanSupport
+        suite.expect(Pan.committedAxis(dx: 49, dy: 0) == nil
+                && Pan.committedAxis(dx: 50, dy: 0) == .horizontal
+                && Pan.committedAxis(dx: -50, dy: 10) == .horizontal
+                && Pan.committedAxis(dx: 0, dy: -50) == .vertical
+                && Pan.committedAxis(dx: 60, dy: 60) == nil
+                && Pan.committedAxis(dx: .nan, dy: 0) == nil,
+               "a swipe commits along a clear axis once it travels the swipe distance")
+        suite.expect(Pan.committedAxis(dx: 200, dy: 69) == .horizontal
+                && Pan.committedAxis(dx: 200, dy: 71) == nil
+                && Pan.committedAxis(dx: 100, dy: 39) == .horizontal
+                && Pan.committedAxis(dx: 100, dy: 41) == nil,
+               "the cross-axis allowance is the larger of the deadzone and 35% of the main axis")
+        suite.expect(Pan.settleDuration(speed: 100) == 0 && Pan.settleDuration(speed: 1) == 4
+                && abs(Pan.commitSettle - 0.367) < 0.001 && Pan.snapBackSettle == 0,
+               "a release glides onto a new Space briefly and returns at the Dock's own speed")
+        suite.expect(Pan.spaceSpan(spaces: 1) == 2 && Pan.spaceSpan(spaces: 2) == 2
+                && Pan.spaceSpan(spaces: 5) == 1.25,
+               "one Space spans the Dock progress its display's Space count gives it")
+        let spaces = Pan.SpaceState(current: 2, ordered: [1, 2, 3])
+        suite.expect(Pan.Room(spaces) == Pan.Room(previous: 1, next: 1)
+                && Pan.Room(Pan.SpaceState(current: 9, ordered: [1, 2])) == nil,
+               "the room is counted from the Space showing, and an unknown Space gives none")
+        let middle = Pan.Room(previous: 1, next: 1)
+        let firstSpace = Pan.Room(previous: 0, next: 2)
+        suite.expect(abs(Pan.reach(2, span: 1.25, room: middle) - 1.2375) < 1e-9
+                && abs(Pan.reach(1, span: 1.25, room: firstSpace) - 0.1875) < 1e-9
+                && Pan.crossed(1.2375, span: 1.25, room: middle) == 1
+                && Pan.crossed(-1.2375, span: 1.25, room: firstSpace) == -1
+                && Pan.crossed(1, span: 1.25, room: middle) == nil,
+               "a fast hand never shows past the next Space, and an edge only stretches a little")
+        suite.expect(Pan.release(offset: 0.8, lastDelta: 0, span: 1.25, room: middle)
+                    == .init(phase: .ended, target: 1.25, settle: Pan.commitSettle)
+                && Pan.release(offset: 0.3, lastDelta: 0, span: 1.25, room: middle).phase == .cancelled
+                && Pan.release(offset: 0.3, lastDelta: 0.02, span: 1.25, room: middle).phase == .ended
+                && Pan.release(offset: 0.3, lastDelta: -0.02, span: 1.25, room: middle).phase == .cancelled
+                && Pan.release(offset: 0.8, lastDelta: 0, span: 1.25, room: firstSpace).phase == .cancelled,
+               "a release lands on the nearest Space, a flick onward always switches, and an edge returns")
+
+        var panned = Pan.Pan(axis: .horizontal, span: 1.25, room: middle)
+        var showing: UInt64 = 2
+        let state = { Pan.SpaceState(current: showing, ordered: [1, 2, 3]) }
+        suite.expect(panned.push(0.5, now: 0, state: state) == [.init(phase: .began, progress: 0.5, velocity: 0)]
+                && panned.push(0.5, now: 0.01, state: state) == [.init(phase: .changed, progress: 1, velocity: 0)],
+               "a pan begins one Dock swipe and follows the hand with it")
+        let handOver = panned.push(0.5, now: 0.02, state: state)
+        suite.expect(handOver.count == 2 && handOver[1].phase == .ended
+                && handOver[1].velocity == Pan.relaySpeed && panned.relay?.left == 2
+                && panned.push(0.1, now: 0.03, state: state).isEmpty,
+               "near the next Space the swipe hands over and waits for the Dock to switch")
+        showing = 1
+        let resumed = panned.push(0.1, now: 0.5, state: state)
+        // Past the hand-over and on toward a Space that is not there: the
+        // carried travel only stretches the edge.
+        suite.expect(resumed.first?.phase == .began && panned.room == Pan.Room(previous: 0, next: 2)
+                && abs((resumed.first?.progress ?? 0) - Pan.reach(1.5 - 1.2375 + 0.2, span: 1.25,
+                                                                  room: panned.room)) < 1e-9,
+               "after the switch a new swipe carries on with the travel made meanwhile")
+        let letGo = panned.finish(animated: true, now: 0.6, state: state)
+        suite.expect(letGo.frames.isEmpty
+                && letGo.ending == .post(.init(phase: .cancelled, progress: panned.offset, velocity: 0))
+                && panned.finish(animated: true, now: 0.7, state: state).ending == .none,
+               "letting go at an edge returns at the Dock's own speed, once")
+        var gliding = Pan.Pan(axis: .horizontal, span: 1.25, room: middle)
+        _ = gliding.push(-0.9, now: 0, state: state)
+        suite.expect(gliding.finish(animated: true, now: 0.01, state: state).ending
+                    == .settle(from: -0.9, .init(phase: .ended, target: -1.25, settle: Pan.commitSettle)),
+               "letting go past the commit distance glides onto the next Space")
+        var neverMoved = Pan.Pan(axis: .vertical, span: 1, room: middle)
+        suite.expect(neverMoved.finish(animated: true, now: 0, state: state).ending == .none,
+               "a pan that never moved posts nothing")
+        var quick = Pan.Pan(axis: .vertical, span: 1, room: middle)
+        _ = quick.push(0.6, now: 0, state: state)
+        suite.expect(quick.finish(animated: false, now: 0.01, state: state).ending
+                    == .post(.init(phase: .ended, progress: 0.6, velocity: Pan.dockSettleSpeed)),
+               "without a glide the Dock settles a committed swipe itself")
+
+
+        typealias Gesture = MouseSpacesGestureSupport
+        suite.expect(Gesture.overviewProgress(handUp: 0.4, up: .missionControl, down: .appExpose) == 0.4
+                && Gesture.overviewProgress(handUp: -0.4, up: .missionControl, down: .appExpose) == -0.4
+                && Gesture.overviewProgress(handUp: 0.4, up: .appExpose, down: .missionControl) == -0.4
+                && Gesture.overviewProgress(handUp: -0.4, up: .missionControl, down: .missionControl) == 0.4
+                && Gesture.overviewProgress(handUp: -0.4, up: .missionControl, down: .nothing) == 0,
+               "each vertical side of the pan opens what it was set to, or stays shut")
+        let choiceDefaults = UserDefaults(suiteName: "com.vorssaint.tests.spaces-choices.\(UUID().uuidString)")!
+        suite.expect(Gesture.Choices(defaults: choiceDefaults) == Gesture.Choices()
+                && Gesture.Choices().up == .missionControl && Gesture.Choices().down == .appExpose
+                && Gesture.Choices().click == .missionControl,
+               "up opens Mission Control, down App Exposé and a click Mission Control unless set otherwise")
+        choiceDefaults.set("sideways", forKey: DefaultsKey.mouseSpacesGestureUp)
+        choiceDefaults.set("none", forKey: DefaultsKey.mouseSpacesGestureDown)
+        choiceDefaults.set("command:11", forKey: DefaultsKey.mouseSpacesGestureClickShortcut)
+        let read = Gesture.Choices(defaults: choiceDefaults)
+        suite.expect(read.up == .missionControl && read.down == .nothing
+                && read.clickShortcut == GlobalShortcut(keyCode: 11, modifiers: [.command])
+                && read.mapped(.appExpose) == nil && read.mapped(.missionControl) == .missionControl
+                && read.mapped(.spaceLeft) == .spaceLeft,
+               "stored choices are read back, and an unknown one falls back to its default")
+
         var bothAxes = MouseSpacesGestureSupport.Tracker(origin: .zero)
         suite.expect(bothAxes.advance(to: CGPoint(x: spaceStep, y: overviewStep * 2), now: 0) == .appExpose,
                "a step past both thresholds is read as the axis that went furthest past its own")
@@ -2107,14 +2209,13 @@ enum PointerInputFeatureTests {
         suite.expect(spacesServiceCode.contains("if button == spacesButton {")
                 && spacesServiceCode.contains("return armSpacesGesture(event, button: button)"),
                "the bound button's press is held back by the tap that already receives its drags")
-        suite.expect(spacesServiceCode.contains("guard gesture.tracker.didFire else {")
-                && spacesServiceCode.contains(
-                    "replaySpacesPress(gesture.down, proxy: proxy, at: event.location)"),
-               "a press that never fired goes back, so a tap on that button keeps its ordinary click")
+        suite.expect(spacesServiceCode.contains("guard gesture.didFire else {")
+                && spacesServiceCode.contains("performSpacesClick()"),
+               "a press that never fired is the gesture's click")
         suite.expect(spacesServiceCode.contains("SpaceWindowBridge.spaceShortcut(.left)")
                 && spacesServiceCode.contains("SpaceWindowBridge.overviewShortcut(.missionControl)")
-                && !spacesServiceCode.contains("DockSwipe"),
-               "the drag asks with the system's own registered combinations, never a simulated gesture")
+                && spacesServiceCode.contains("MouseSpacesPan("),
+               "the drag asks with the system's own registered combinations unless the Dock's own swipe can follow it")
 
         let spaceBridgeCode = ((try? String(
             contentsOfFile: "Sources/Vorssaint/Services/Switcher/SpaceWindowBridge.swift",
