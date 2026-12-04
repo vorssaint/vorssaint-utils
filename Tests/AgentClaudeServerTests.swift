@@ -22,6 +22,11 @@ enum AgentClaudeServerTests {
         var claudeAccountAttempted = Date.distantPast
         var claudeAccountFailure: AgentClaudeServer.Failure?
         var claudeAccountUnreachable = 0
+        var opencodeLimitsRequest: AgentOpenCodeRequest?
+        var opencodeLimitsAttempted = Date.distantPast
+        var opencodeLimitsFailure: AgentOpenCodeServer.Failure?
+        var opencodeUnreachable = 0
+        var opencodeOnlineLimits = true
         var home = FileManager.default.temporaryDirectory
         var enabled: Set<AgentProvider> = [.claude]
         var claudeOrganization: String? = "account"
@@ -319,6 +324,25 @@ enum AgentClaudeServerTests {
         let offline = !host.claudeLimitsDue(at: now + 86_400, pageShows: true)
         host.networkChanged(online: true)
         suite.expect(offline && wait() == 300, "nothing asks Claude Code while the Mac is offline, and back online the wait starts over")
+        // OpenCode Go shares the network transition: a reconnect clears both
+        // the failure and the run of unanswered checks, so its wait starts
+        // over from the shortest one too.
+        host.providers = [.opencode]
+        host.opencodeLimitsAttempted = now
+        host.opencodeLimitsFailure = .unreachable
+        host.opencodeUnreachable = 3
+        host.networkChanged(online: false)
+        let opencodeOffline = !host.openCodeLimitsDue(at: now + 86_400, pageShows: true)
+        host.networkChanged(online: true)
+        suite.expect(opencodeOffline && host.opencodeLimitsFailure == nil && host.opencodeUnreachable == 0
+                        && host.openCodeLimitsDue(at: now + 300, pageShows: true)
+                        && !host.openCodeLimitsDue(at: now + 299, pageShows: true),
+                     "nothing asks OpenCode while the Mac is offline, and back online its wait starts over")
+        host.opencodeOnlineLimits = false
+        suite.expect(!host.openCodeLimitsDue(at: now + 86_400, pageShows: true),
+                     "OpenCode's online limits are not asked while the switch is off")
+        host.opencodeOnlineLimits = true
+        host.providers = [.claude]
         for _ in 0..<3 { host.noteClaudeCheck(.unreachable) }
         host.noteClaudeCheck(nil)
         host.noteClaudeCheck(.unreachable)
