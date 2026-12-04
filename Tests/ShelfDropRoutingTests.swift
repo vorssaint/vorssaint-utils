@@ -62,6 +62,12 @@ enum ShelfDropRoutingContract {
         weak var directMediaDropWorkspace: AnyObject?
         var choosingFileDropDestination = false
         var targetsMediaDrop = false
+        var targetsAirDrop = false
+        var fileDropDestinations: [NotchFileDropDestination] = []
+        var airDropOffered = false
+        var airDropSends = 0
+        func offersAirDropDrop(for pasteboard: NSPasteboard) -> Bool { airDropOffered }
+        func sendToAirDrop(_ pasteboard: NSPasteboard) -> Bool { airDropSends += 1; return true }
         var pinned = false
         var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900), safeAreaTop: 32, cameraWidth: 180)
         var expandedGeometry: NotchGeometry { geometry }
@@ -276,6 +282,36 @@ enum ShelfDropRoutingTests {
             notch.endFileDrop()
             suite.expect(!notch.choosingFileDropDestination && Context.NotchFileToolsService.shared.mediaSession == nil,
                    "leaving a drag never creates a media workspace")
+
+            // AirDrop joins the destinations when the AirDrop box is on.
+            for (input, media) in [(note, false), (image, true)] {
+                for target in [NotchFileDropDestination.shelf, .media, .airDrop] where media || target != .media {
+                    reset()
+                    board.clearContents()
+                    board.writeObjects([input as NSURL])
+                    let airDrop = Context.Notch()
+                    airDrop.airDropOffered = true
+                    airDrop.beginFileDrop(board)
+                    let expected: [NotchFileDropDestination] = media ? [.shelf, .media, .airDrop] : [.shelf, .airDrop]
+                    suite.expect(airDrop.choosingFileDropDestination && airDrop.fileDropDestinations == expected,
+                           "a file drag offers AirDrop after the shelf and any media destination")
+                    let area = NotchFileToolsSupport.dropArea(for: target, among: expected,
+                                                              in: airDrop.geometry, size: airDrop.surfaceSize)!
+                    _ = airDrop.updateFileDrop(at: CGPoint(x: area.midX, y: area.midY))
+                    suite.expect(airDrop.targetsAirDrop == (target == .airDrop)
+                            && airDrop.targetsMediaDrop == (target == .media),
+                           "the pointer's column decides the destination")
+                    let files = Context.NotchFileToolsService.shared
+                    suite.expect(airDrop.accept(board), "a drop on any offered destination is accepted")
+                    suite.expect(airDrop.airDropSends == (target == .airDrop ? 1 : 0)
+                            && Context.ShelfService.shared.ordinaryAccepts == (target == .shelf ? 1 : 0)
+                            && (files.mediaSession != nil) == (target == .media),
+                           "a drop reaches only the destination under the pointer: \(target)")
+                    suite.expect(!airDrop.choosingFileDropDestination && !airDrop.targetsAirDrop
+                            && airDrop.fileDropDestinations.isEmpty,
+                           "a finished AirDrop-offering drop clears its destinations")
+                }
+            }
 
             for initiallyPinned in [false, true] {
                 reset()

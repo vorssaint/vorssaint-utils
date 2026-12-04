@@ -619,6 +619,11 @@ extension Strings {
         shelfActionOpen: "Otvoriť",
         shelfActionOpenWith: "Otvoriť v aplikácii",
         shelfActionShare: "Zdieľať",
+        shelfAirDropDropHere: "Pustite na odoslanie",
+        shelfAirDropHelp: "Pustite sem súbory a odošlite ich cez AirDrop. Kliknutím odošlete súbory z police.",
+        shelfAirDropToggle: "Zobraziť pole AirDrop vedľa police",
+        shelfAirDropCaption: "Súbory pustené na pole idú priamo do AirDrop, kde vyberiete príjemcu. V polici sa neuchovávajú.",
+        shelfAirDropUnavailable: "AirDrop nie je k dispozícii. Zapnite ho v Ovládacom centre.",
         shelfActionPin: "Pripnúť",
         shelfActionUnpin: "Odopnúť",
 
