@@ -1928,6 +1928,8 @@ def main():
                                                 "NotchSupport.routes(.track, in: ReviewDefaults.current)")
     music_visibility = music_visibility.replace("UserDefaults.standard", "ReviewDefaults.current!")
     music_visibility = music_visibility.replace("calendar: hasCalendarActivity", "calendar: false")
+    music_visibility = music_visibility.replace("alarm: hasAlarmActivity", "alarm: false")
+    music_visibility = music_visibility.replace("alarmStripWing(in: geometry)", "NotchAlarmSupport.stripWingRange.lowerBound")
     music_visibility = music_visibility.replace("playback?.isPlaying == true)",
                                                 "playback?.isPlaying == true, in: ReviewDefaults.current)")
     music_visibility = music_visibility.replace("captureControls: captureControls != nil)",
@@ -3431,6 +3433,37 @@ def main():
           + (ROOT / hud).read_text() + "\n"
           + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+
+    alarm_service = "Sources/Vorssaint/Services/Notch/NotchAlarmService.swift"
+    alarm_methods = "".join(
+        declaration(alarm_service, prefix).replace("    private func", "    func", 1)
+        for prefix in [
+            "    func setSleeping(",
+            "    func addAlarm(",
+            "    func updateAlarm(",
+            "    func setEnabled(",
+            "    func snooze(",
+            "    func dismiss(",
+            "    func handleTimeZoneChange(",
+            "    private func reconcileNow(",
+            "    private func presentNextPendingOrSnoozed(",
+            "    private func enqueuePending(",
+            "    private func enqueueSnoozed(",
+            "    private func removeQueuedAlarm(",
+            "    private func startRinging(",
+            "    private func scheduleActiveStateTimer(",
+            "    private func scheduleNextAlarmTimer(",
+            "    private func scheduleStateTimer(",
+        ]
+    )
+    alarm_methods = (alarm_methods
+                     .replace("NotchTimerSupport.isEnabled()", "featureEnabled")
+                     .replace("NotchAlarmSupport.volume()", "1.0")
+                     .replace("NotchService.shared.surfaceAlarmRinging()", "surfaceAlarmRinging()"))
+    write("NotchAlarmServiceMethods.swift", "import Foundation\n"
+          + "extension NotchAlarmTests.ServiceHost {\n"
+          + alarm_methods
+          + "}\n")
 
 
 if __name__ == "__main__":

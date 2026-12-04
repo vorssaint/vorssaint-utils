@@ -552,8 +552,8 @@ enum NotchActivityTests {
         }
         defaults.set("countdown", forKey: DefaultsKey.notchTimerMode)
         suite.expect(NotchTimerSupport.savedMode(in: defaults) == .timer, "an unknown saved mode falls back to the countdown")
-        suite.expect(NotchTimerMode.allCases.last == .stopwatch && NotchTimerMode.allCases.first == .timer,
-               "the stopwatch joins the mode row after the existing modes, keeping their positions")
+        suite.expect(NotchTimerMode.allCases.last == .alarm && NotchTimerMode.allCases.first == .timer,
+               "the alarm joins the mode row after the existing modes, keeping their positions")
 
         for width: CGFloat in [360, 480, 560] {
             let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1470, height: 956), safeAreaTop: 32,
@@ -582,7 +582,7 @@ enum NotchActivityTests {
         let button = NotchBand.sectionsButtonRoom
         let chevron = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold))?.size.width ?? 0
-        let glyph = ["timer", "stopwatch"].compactMap {
+        let glyph = ["timer", "stopwatch", "alarm"].compactMap {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: layout.labelSize, weight: .medium))?.size.width
         }.max() ?? 0
@@ -611,8 +611,8 @@ enum NotchActivityTests {
         let cameras: [CGFloat] = [0, 156, 170, 180, 185, 190, 200, 208, 210, 224]
         for language in AppLanguage.allCases {
             let text = FeatureStrings.notchActivities(language)
-            let labels = [text.timer, text.pomodoro, text.stopwatch]
-            suite.expect(Set(labels).count == 3 && labels.allSatisfy { !$0.isEmpty },
+            let labels = [text.timer, text.pomodoro, text.stopwatch, text.alarm]
+            suite.expect(Set(labels).count == 4 && labels.allSatisfy { !$0.isEmpty },
                    "each mode has its own name: \(language)")
             let widths = labels.map { ($0 as NSString).size(withAttributes: [.font: font]).width }
             let named = (widths.max() ?? 0) + layout.menuSpacing + chevron + layout.labelPadding * 2

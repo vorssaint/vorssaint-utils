@@ -577,6 +577,10 @@ final class NotchService: ObservableObject {
     /// The companion needs the menu bar measured to know where its wings fit.
     private var mascotWantsRoom: Bool { NotchMascotSupport.isEnabled() }
 
+    var hasAlarmActivity: Bool {
+        NotchAlarmSupport.showsActivity(NotchAlarmService.shared.state)
+    }
+
     var hasTimerActivity: Bool {
         NotchTimerSupport.showsActivity(NotchTimerService.shared.session)
     }
@@ -620,9 +624,9 @@ final class NotchService: ObservableObject {
     }
 
     var compactActivities: [NotchCompactActivity] {
-        NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
-                                      agents: hasAgentActivity, calendar: hasCalendarActivity,
-                                      music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
+        NotchSupport.compactActivities(alarm: hasAlarmActivity, timer: hasTimerActivity, watch: hasWatchActivity,
+                                      downloads: hasDownloadActivity, agents: hasAgentActivity,
+                                      calendar: hasCalendarActivity, music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
     }
 
     var showsCompactActivityPicker: Bool {
@@ -735,6 +739,8 @@ final class NotchService: ObservableObject {
         }
         switch activity {
         case .music: return geometry.compactMusicGeometry
+        case .alarm:
+            return geometry.compactAlarmGeometry(wing: alarmStripWing(in: geometry))
         case .timer:
             return geometry.compactTimerGeometry(showsDownloads: companion == .downloads,
                                                  wing: timerStripWing(for: companion, in: geometry))
@@ -815,6 +821,21 @@ final class NotchService: ObservableObject {
             ? NotchCalendarSupport.stripJoinSpacing + NotchCalendarSupport.stripJoinWidth
             : 0
         return inset + max(titleSide, clockSide + joinSide)
+    }
+
+    private func alarmStripWing(in geometry: NotchGeometry) -> CGFloat {
+        let provisional = geometry.compactAlarmGeometry(wing: NotchAlarmSupport.stripWingRange.lowerBound)
+        let height = provisional.compactActivityContentHeight
+        let alarm = NotchAlarmService.shared
+        let size = NotchTimerSupport.stripTextSize(height: height)
+        let text = NotchAlarmSupport.compactText(for: alarm.state, at: Date(),
+                                                 locale: Locale(identifier: L10n.shared.language.rawValue))
+        let reading = (NotchAgentSupport.readingShape(text) as NSString).size(withAttributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+        ]).width.rounded(.up) + provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
+        let iconSide = NotchTimerSupport.stripIconSize(height: height)
+        let mark = iconSide + provisional.compactActivityEdgeInset(boxHeight: iconSide, radius: iconSide / 2)
+        return max(reading, mark) + NotchTimerSupport.stripCameraGap
     }
 
     /// The wider of the two sides, the timer's reading or what shares the
@@ -982,8 +1003,9 @@ final class NotchService: ObservableObject {
                                      systemCards: NotchSupport.systemCardCount(hasBattery: PowerSampler.hasInternalBattery,
                                                                                fans: SystemMonitor.shared.snapshot.fanSpeeds.count),
                                      toolCount: toolCount, capturePreviewHeight: capturePreviewHeight,
-                                     timerHasSession: NotchTimerService.shared.session.hasSession,
-                                     timerMode: NotchTimerService.shared.session.hasSession
+                                     timerHasSession: NotchTimerSupport.savedMode() != .alarm && NotchTimerService.shared.session.hasSession,
+                                     timerMode: NotchTimerSupport.savedMode() == .alarm ? .alarm
+                                        : NotchTimerService.shared.session.hasSession
                                         ? NotchTimerService.shared.session.mode : NotchTimerSupport.savedMode(),
                                      agentsHeight: module == .agents && !detail && !panel
                                         ? agentsContentHeight(width: geometry.contentWidth) : nil)
@@ -1179,6 +1201,12 @@ final class NotchService: ObservableObject {
                                        companion: companion, workingAgents: working,
                                        downloadPercent: download?.fraction != nil, geometry: geometry, language: language,
                                        calendarLeadTime: NotchCalendarService.shared.countdownLeadTime)
+        case .alarm:
+            let alarm = NotchAlarmService.shared
+            return layout.alarmSurface(reading: NotchAlarmSupport.compactText(for: alarm.state, at: Date(),
+                                                                               locale: Locale(identifier: language.rawValue)),
+                                       isRinging: alarm.state.isRinging,
+                                       geometry: geometry)
         case .downloads:
             return layout.downloadSurface(name: download?.name ?? FeatureStrings.notchFiles(language).downloadsTitle,
                                           hasProgress: download?.fraction != nil, geometry: geometry, language: language)
@@ -1260,7 +1288,10 @@ final class NotchService: ObservableObject {
             installObservers()
         }
         syncShortcut()
-        if !NotchTimerSupport.isEnabled() { NotchTimerService.shared.stop() }
+        if !NotchTimerSupport.isEnabled() {
+            NotchTimerService.shared.stop()
+            NotchAlarmService.shared.stop()
+        }
         // A watch keeps reading while the island is away, as on the lock
         // screen, and says so with a notification if it cannot show itself.
         NotchWatchService.shared.syncWithPreferences()
@@ -1274,6 +1305,8 @@ final class NotchService: ObservableObject {
         guard !suspended else {
             if session.canRunTimer { NotchTimerService.shared.syncWithPreferences() }
             else { NotchTimerService.shared.suspend() }
+            if !session.sleeping && session.onConsole { NotchAlarmService.shared.syncWithPreferences() }
+            else { NotchAlarmService.shared.setSleeping(session.sleeping) }
             NotchLockScreenService.shared.sync(session)
             return
         }
@@ -1295,6 +1328,7 @@ final class NotchService: ObservableObject {
         syncPointerFollowing()
         syncGestures()
         NotchTimerService.shared.syncWithPreferences()
+        NotchAlarmService.shared.syncWithPreferences()
         NotchAccessoryService.shared.syncWithPreferences()
         let signature = NotchEvent.allCases.map { String(NotchSupport.routes($0)) }.joined()
             + NotchSupport.idleContent().rawValue + String(NotchSupport.watchesMusicActivity())
@@ -1380,6 +1414,7 @@ final class NotchService: ObservableObject {
         guard running else { return }
         running = false
         NotchTimerService.shared.stop()
+        NotchAlarmService.shared.stop()
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
         let cancelCapture = captureControlsCancel
@@ -1694,6 +1729,18 @@ final class NotchService: ObservableObject {
         guard mode != NotchTimerSupport.savedMode() else { return }
         UserDefaults.standard.set(mode.rawValue, forKey: DefaultsKey.notchTimerMode)
         refreshPresentation(transitionContent: .replace)
+    }
+
+    func surfaceAlarmRinging() {
+        guard running, NotchTimerSupport.isEnabled() else { return }
+        if !expanded {
+            if notice != nil { dismissNotice() }
+            if compactActivities.contains(.alarm) {
+                activitySelection.select(.alarm, available: compactActivities)
+            }
+        }
+        reactMascot(.surprised)
+        refreshPresentation()
     }
 
     @discardableResult
@@ -4657,6 +4704,16 @@ final class NotchService: ObservableObject {
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
                     self?.refreshPresentation()
+                }.store(in: &subscriptions)
+            NotchAlarmService.shared.$state.removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.syncMenuSpaceMonitoring()
+                    self?.objectWillChange.send()
+                    self?.refreshPresentation()
+                }.store(in: &subscriptions)
+            NotchAlarmService.shared.$alarms.removeDuplicates().receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    self?.objectWillChange.send()
                 }.store(in: &subscriptions)
         }
         if modules.contains(.watch) {

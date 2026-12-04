@@ -136,8 +136,10 @@ struct MetricsTests {
             }),
             ("transient-paste", { TransientPasteTests.run(suite) }),
             ("notch-music", { NotchMusicExtrasTests.run(suite) }),
+            ("notch-alarm", { NotchAlarmTests.run(suite) }),
             ("notch", {
                 NotchTests.run(suite)
+                NotchAlarmTests.run(suite)
                 NotchCompactTests.run(suite)
                 NotchCapsuleTests.run(suite)
                 PlainTextLineMoverTests.run(suite)
