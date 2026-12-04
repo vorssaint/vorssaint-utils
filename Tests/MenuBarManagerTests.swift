@@ -104,6 +104,21 @@ enum MenuBarManagerTests {
         suite.expect(MenuBarManagerSupport.rehideChoices.contains(MenuBarManagerSupport.defaultRehideSeconds),
                      "the default rehide delay is one of the choices")
 
+        let menuLevel = Int(CGWindowLevelForKey(.popUpMenuWindow))
+        suite.expect(MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 42, ownPID: 7),
+                     "another app's open menu postpones hiding")
+        suite.expect(!MenuBarManagerSupport.isOpenMenu(layer: menuLevel, ownerPID: 7, ownPID: 7)
+            && !MenuBarManagerSupport.isOpenMenu(layer: 0, ownerPID: 42, ownPID: 7)
+            && !MenuBarManagerSupport.isOpenMenu(layer: nil, ownerPID: 42, ownPID: 7),
+            "our own menus and ordinary windows do not postpone hiding")
+        suite.expect(MenuBarManagerSupport.layoutSettleDelay > 0.048
+            && MenuBarManagerSupport.layoutSettleDelay > MenuBarManagerSupport.revealSettleDelay,
+            "the bar is left to settle longer than the measured redraw after a display change")
+        suite.expect(MenuBarManagerSupport.revealClickGrace >= 0.5
+            && MenuBarManagerSupport.revealClickGrace
+                < TimeInterval(MenuBarManagerSupport.rehideChoices.filter { $0 > 0 }.min() ?? 5),
+            "a second click on « does not hide again, and a later click on » still does")
+
 
         suite.expect(AppFeature.menuBarManager.energyProfile == .idle,
                      "nothing runs while icons are hidden: the system « and » show and hide them")
