@@ -213,6 +213,10 @@ final class AgentUsageStore {
                      turn file: String?, subagent: Bool) {
         var delta = record.tokens
         var extra = record.cost ?? 0
+        var previousRecord: AgentUsageRecord?
+        var finalCost = record.cost
+        var finalTokensTotal = record.tokens.total
+        var finalRequests = record.requests
         if let position = index[key] {
             if key.hasPrefix("cursor-transcript:"), record.provider == .cursor {
                 updateCursorResponse(record, at: position, from: source)
@@ -259,6 +263,8 @@ final class AgentUsageStore {
                            record.date >= turn.started.addingTimeInterval(-1) {
                             waiting[file] = nil
                             turn.cost += extra
+                            adjustCostCounts(&turn, removing: old,
+                                             addingCost: newCost, tokensTotal: old.tokens.total, requests: old.requests)
                             turns[file] = turn
                         }
                     }
@@ -299,6 +305,10 @@ final class AgentUsageStore {
                                 output: merged.output - old.tokens.output,
                                 reasoning: merged.reasoning - old.tokens.reasoning)
             extra = (newCost ?? 0) - (old.cost ?? 0)
+            previousRecord = old
+            finalCost = newCost
+            finalTokensTotal = merged.total
+            finalRequests = old.requests
             billables[position] = combined
             records[position].date = date
             records[position].tokens = merged
@@ -322,12 +332,34 @@ final class AgentUsageStore {
         waiting[file] = nil
         turn.tokens += delta
         turn.cost += extra
+        adjustCostCounts(&turn, removing: previousRecord,
+                         addingCost: finalCost, tokensTotal: finalTokensTotal, requests: finalRequests)
         turn.lastActivity = max(turn.lastActivity, record.date)
         if !subagent {
             if !record.model.isEmpty { turn.model = record.model }
             if !record.project.isEmpty { turn.project = record.project }
         }
         turns[file] = turn
+    }
+
+    private func adjustCostCounts(_ turn: inout AgentLiveSession, removing old: AgentUsageRecord?,
+                                  addingCost newCost: Double?, tokensTotal: Int, requests: Int) {
+        if let old {
+            if old.cost != nil {
+                turn.pricedResponses = max(0, turn.pricedResponses - 1)
+            } else if old.tokens.total > 0 {
+                turn.unpricedResponses = max(0, turn.unpricedResponses - 1)
+            } else if old.requests > 0 {
+                turn.unmeteredResponses = max(0, turn.unmeteredResponses - 1)
+            }
+        }
+        if newCost != nil {
+            turn.pricedResponses += 1
+        } else if tokensTotal > 0 {
+            turn.unpricedResponses += 1
+        } else if requests > 0 {
+            turn.unmeteredResponses += 1
+        }
     }
 
     /// A copied Codex response may be missing the settings that selected its tier.
@@ -396,15 +428,35 @@ final class AgentUsageStore {
     func reprice() {
         summary.invalidate()
         for position in records.indices {
-            guard !records[position].reportedCost else { continue }
+            // Older Antigravity responses carry no tokens, so their cost stays unavailable.
+            guard !records[position].reportedCost,
+                  records[position].provider != .antigravity || billables[position].tokens.total > 0 else { continue }
             let billable = billables[position]
             let date = billable.hasEventTimestamp ? records[position].date : nil
             let priced = AgentPricing.cost(billable, model: records[position].model, at: date)
             // A zero OpenCode recorded for a model the list still does not
             // know stays that reply's cost.
             let recordedZero = records[position].provider == .opencode && records[position].cost == 0
-            records[position].cost = priced.cost ?? (recordedZero ? 0 : nil)
+            let oldRecord = records[position]
+            let newCost = priced.cost ?? (recordedZero ? 0 : nil)
+            records[position].cost = newCost
             records[position].savings = priced.savings
+            if oldRecord.cost != newCost {
+                let extra = (newCost ?? 0) - (oldRecord.cost ?? 0)
+                for file in sources[position] {
+                    if var turn = turns[file], oldRecord.date >= turn.started.addingTimeInterval(-1) {
+                        turn.cost = max(0, turn.cost + extra)
+                        adjustCostCounts(&turn, removing: oldRecord, addingCost: newCost,
+                                         tokensTotal: oldRecord.tokens.total, requests: oldRecord.requests)
+                        turns[file] = turn
+                    } else if var turn = waiting[file], oldRecord.date >= turn.started.addingTimeInterval(-1) {
+                        turn.cost = max(0, turn.cost + extra)
+                        adjustCostCounts(&turn, removing: oldRecord, addingCost: newCost,
+                                         tokensTotal: oldRecord.tokens.total, requests: oldRecord.requests)
+                        waiting[file] = turn
+                    }
+                }
+            }
         }
     }
 
@@ -422,6 +474,13 @@ final class AgentUsageStore {
 
     func clearLimits(_ provider: AgentProvider) {
         limits[provider] = nil
+    }
+
+    /// What every provider cost from `day` on, for the daily budget. A cost
+    /// that is not known, as for Antigravity responses without tokens,
+    /// counts as nothing.
+    func spent(since day: Date) -> Double {
+        records.lazy.filter { $0.date >= day }.reduce(0.0) { $0 + ($1.cost ?? 0) }
     }
 
     /// A turn that has written nothing for this long is not being worked on:
@@ -530,7 +589,8 @@ final class AgentUsageStore {
             Saved.Record(key: keys[$0], record: records[$0], billable: billables[$0], sources: sources[$0])
         }
         return Saved(records: kept,
-                     limits: limits.values.sorted { $0.provider.rawValue < $1.provider.rawValue },
+                     // Antigravity quota pools stay in memory only, never in the archive.
+                     limits: limits.values.filter { $0.provider != .antigravity }.sorted { $0.provider.rawValue < $1.provider.rawValue },
                      codexPlan: codexPlan, codexPlanObserved: codexPlanObserved,
                      turns: turns.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id },
                      waiting: waiting.values.filter { $0.provider != .opencode }.sorted { $0.id < $1.id })
@@ -545,7 +605,8 @@ final class AgentUsageStore {
             index[entry.key] = position
             if entry.record.provider == .cursor { cursorKeyCountChanged(for: entry.record.session, by: 1) }
         }
-        limits = Dictionary(saved.limits.map { ($0.provider, $0) }, uniquingKeysWith: { $1 })
+        limits = Dictionary(saved.limits.filter { $0.provider != .antigravity }.map { ($0.provider, $0) },
+                            uniquingKeysWith: { $1 })
         codexPlan = saved.codexPlan
         codexPlanObserved = saved.codexPlanObserved
         turns = Dictionary(saved.turns.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
@@ -639,9 +700,16 @@ struct AgentLogRoot: Equatable {
         let claude = providers.contains(.claude) ? claudeProfile.logURLs(home: home).map {
             AgentLogRoot(provider: .claude, url: canonical($0))
         } : []
-        return claude + [(AgentProvider.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
-         (.opencode, ".local/share/opencode"), (.copilot, ".copilot/session-state"),
-         (.cursor, ".cursor/projects")].compactMap { provider, path in
+        let other: [(AgentProvider, String)] = [
+            (.codex, ".codex/sessions"), (.codex, ".codex/archived_sessions"),
+            (.opencode, ".local/share/opencode"),
+            (.copilot, ".copilot/session-state"),
+            (.cursor, ".cursor/projects"),
+            (.antigravity, ".gemini/antigravity/brain"),
+            (.antigravity, ".gemini/antigravity-ide/brain"),
+            (.antigravity, ".gemini/antigravity-cli/brain")
+        ]
+        return claude + other.compactMap { provider, path in
             guard providers.contains(provider) else { return nil }
             return AgentLogRoot(provider: provider, url: canonical(home.appending(path: path, directoryHint: .isDirectory)))
         }
@@ -675,6 +743,10 @@ struct AgentLogRoot: Equatable {
             guard (3...4).contains(parts.count), !parts[0].isEmpty, !parts[0].hasPrefix("."),
                   parts[1] == "agent-transcripts", !parts[2].isEmpty, !parts[2].hasPrefix(".") else { return false }
             return parts.count == 3 || parts[3] == parts[2] + ".jsonl"
+        }
+        if provider == .antigravity {
+            return parts.count == 4 && !parts[0].isEmpty && !parts[0].hasPrefix(".")
+                && parts[1...] == [".system_generated", "logs", "transcript.jsonl"]
         }
         return true
     }
@@ -783,6 +855,7 @@ final class AgentLogCursor {
     let parent: String?
     /// Replies still being written and the rows read last, for a database.
     var openCode = AgentOpenCodeProgress()
+    let session: String
     var offset: UInt64 = 0
     var identity: UInt64 = 0
     var pending = Data()
@@ -805,13 +878,21 @@ final class AgentLogCursor {
     private var codexParentLog: String?
     private var codexParentSearch = -1
 
-    init(path: String, provider: AgentProvider, cursorRoot: URL? = nil) {
+    /// `roots` are the folders being read; an Antigravity log uses them when
+    /// given and otherwise derives its conversation from the transcript path.
+    init(path: String, provider: AgentProvider, cursorRoot: URL? = nil, roots: [AgentLogRoot]? = nil) {
         self.path = path
         self.provider = provider
         cursorAccess = provider == .cursor ? cursorRoot.map { CursorTranscriptAccess(root: $0) } : nil
         let parent = provider == .claude ? AgentLogCursor.parent(of: path) : nil
         self.parent = parent
-        if provider == .cursor { CursorReader.adopt(path: path, into: &state) }
+        let session = AgentLogCursor.session(of: path, provider: provider, roots: roots)
+        self.session = session
+        if provider == .cursor {
+            CursorReader.adopt(path: path, into: &state)
+        } else if !session.isEmpty {
+            state.session = session
+        }
     }
 
     /// The log whose turn a Codex subagent's responses count toward. It can
@@ -847,6 +928,37 @@ final class AgentLogCursor {
         return true
     }
 
+    /// Derives an Antigravity conversation ID from `roots` when given, or
+    /// directly from the validated transcript path without resolving any
+    /// provider directories on disk.
+    static func session(of path: String, provider: AgentProvider, roots: [AgentLogRoot]? = nil) -> String {
+        guard provider == .antigravity else { return "" }
+        if let root = roots?.first(where: { $0.provider == .antigravity && path.hasPrefix($0.url.path + "/") }) {
+            let relative = String(path.dropFirst(root.url.path.count + 1))
+            if let first = relative.split(separator: "/").first, !first.isEmpty {
+                return String(first)
+            }
+        }
+        let parts = path.split(separator: "/")
+        if parts.count >= 4, parts.suffix(3) == [".system_generated", "logs", "transcript.jsonl"] {
+            let conversation = parts[parts.count - 4]
+            if !conversation.isEmpty, !conversation.hasPrefix(".") {
+                return String(conversation)
+            }
+        }
+        if let brainIndex = parts.firstIndex(of: "brain"), brainIndex + 1 < parts.count {
+            return String(parts[brainIndex + 1])
+        }
+        if parts.count >= 2, (path as NSString).lastPathComponent == "transcript.jsonl" {
+            if let sgIndex = parts.firstIndex(of: ".system_generated"), sgIndex > 0 {
+                return String(parts[sgIndex - 1])
+            }
+            return String(parts[parts.count - 2])
+        }
+        // Keep distinct non-standard paths from colliding on empty session IDs.
+        return path
+    }
+
     /// Where reading stopped, at a line boundary: a line still being written
     /// is read again whole from the file.
     struct Saved: Equatable {
@@ -880,7 +992,7 @@ final class AgentLogCursor {
         offset = 0
         pending = Data()
         discarding = false
-        state = AgentLogState()
+        state = AgentLogState(session: session)
         cursorPromptFingerprint = nil
         cursorPrefix = CursorTranscriptPrefix()
         cachedCoverage = nil
@@ -1165,6 +1277,18 @@ enum AgentLogReader {
                 let sessions = (try? FileManager.default.contentsOfDirectory(
                     at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
                 for session in sessions { include(session.appending(path: "events.jsonl"), from: root) }
+                continue
+            }
+            // Antigravity keeps chunks, artifacts and media beside each
+            // conversation's transcript. List only the conversation folders
+            // and check the fixed transcript path so unrelated files do not
+            // hold up startup or rescans.
+            if root.provider == .antigravity {
+                let conversations = (try? FileManager.default.contentsOfDirectory(
+                    at: root.url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+                for conversation in conversations {
+                    include(conversation.appending(path: ".system_generated/logs/transcript.jsonl"), from: root)
+                }
                 continue
             }
             guard let enumerator = FileManager.default.enumerator(at: root.url, includingPropertiesForKeys: keys,
