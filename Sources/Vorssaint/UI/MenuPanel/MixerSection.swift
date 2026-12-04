@@ -1047,10 +1047,9 @@ private struct MixerRow: View {
 
     /// Warm accent to flag the boost range, darkened in Light Mode for contrast.
     private var boostColor: Color { PanelMetricColor.orange(for: colorScheme) }
-    /// Tie the visual state to the displayed percentage, so "amber" and ">100%"
-    /// always agree and the reset hides exactly when the row reads 100%.
+    /// Tie the boost color to the displayed percentage.
     private var isBoosting: Bool { (app.volume * 100).rounded() > 100 }
-    private var isAtUnity: Bool { (app.volume * 100).rounded() == 100 }
+    private var canResetVolume: Bool { mixer.canResetVolume(for: app) }
 
     /// SoundSource-sized icon spanning the row's two lines (issue #166); the
     /// bitmap must be requested at this size or the upscale looks blurry.
@@ -1140,11 +1139,11 @@ private struct MixerRow: View {
                                     .foregroundStyle(isBoosting ? boostColor : Color.secondary)
                             }
                         } onCommit: {
-                            mixer.setVolume($0, for: app)
+                            mixer.setVolume($0, for: app, keepingUnityTap: false)
                         }
 
                         Button {
-                            mixer.setVolume(1, for: app)
+                            mixer.resetVolume(for: app)
                         } label: {
                             Image(systemName: "arrow.counterclockwise")
                                 .font(.system(size: 9.5, weight: .semibold))
@@ -1153,8 +1152,8 @@ private struct MixerRow: View {
                         }
                         .buttonStyle(.plain)
                         .help(l10n.s.mixerResetTooltip)
-                        .opacity(isAtUnity ? 0 : 1)
-                        .disabled(isAtUnity)
+                        .opacity(canResetVolume ? 1 : 0)
+                        .disabled(!canResetVolume)
 
                         Button {
                             mixer.toggleMute(app)

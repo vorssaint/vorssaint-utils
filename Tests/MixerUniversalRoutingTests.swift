@@ -239,6 +239,8 @@ enum MixerUniversalRoutingContract {
         }
         var lastAudibleVolume: [String: Double] = [:]
         func isUnity(_ value: Double) -> Bool { MixerRoutingSupport.isUnity(value) }
+        func engineCapturesTarget(_ app: MixerApp, engine: Bool) -> Bool { engine }
+        func existingNativeUnityEvidence(for app: MixerApp) -> Bool? { engines[app.id] }
         func reconcileEngines(with apps: [MixerApp]) {}
         var sessionRoutes: [String: String] = [:]
         var sessionVolumes: [String: Double] = [:]
@@ -255,7 +257,11 @@ enum MixerUniversalRoutingContract {
             if let key = app.persistenceID { savedRoutes[key] = uid }
             else { sessionRoutes[app.id] = uid }
         }
-        func applyRouting(for app: MixerApp) { applied.append(app) }
+        var keepsUnityTap = false
+        func applyRouting(for app: MixerApp, keepingUnityTap: Bool = true) {
+            applied.append(app)
+            keepsUnityTap = keepingUnityTap
+        }
         func chooseAirPlaySpeaker(for app: MixerApp) {}
         func clearPermissionIfNoActiveAdjustments() {}
     }
@@ -271,7 +277,7 @@ enum MixerUniversalRoutingContract {
         MixerApp(id: id, persistenceID: persistenceID, ownerPid: 77, name: "Game",
                  audioObjects: objects, isPlaying: playing, isBypassed: bypassed,
                  selectedOutputDeviceUID: selectedUID, effectiveOutputDeviceUID: "airpods",
-                 outputDeviceUnavailable: false, volume: 1)
+                 outputDeviceUnavailable: false, volume: 1, nativeOutputMatchesDefault: true)
     }
 
     // The workspace can return a regular application whose reported pid is -1.
@@ -385,6 +391,47 @@ enum MixerUniversalRoutingContract {
         suite.expect(mixer.apps == [zoom] && mixer.applied.isEmpty,
                      "the override cannot enable taps for apps with a permanent bypass")
         Preferences.standard.arrays = [:]
+    }
+
+    private static func nativeUnityRoutes(_ suite: TestSuite) {
+        let oldLevels = Preferences.standard.savedLevels, oldDevices = Mixer.deviceLists
+        defer { Preferences.standard.savedLevels = oldLevels; Mixer.deviceLists = oldDevices }
+        let app = row("native-memory", objects: [100, 200], persistenceID: "native-memory")
+        let request = Mixer.RefreshRequest(savedVolumes: ["native-memory": 1])
+        Preferences.standard.savedLevels = request.savedVolumes
+        for (devices, expected) in [([100: [20], 200: [20]], true),
+                                    ([100: [10], 200: [20]], false),
+                                    ([100: [20], 200: []], false),
+                                    ([100: [20, 10], 200: [20]], false)] as [([AudioObjectID: [AudioObjectID]], Bool)] {
+            Mixer.deviceLists = devices
+            let rows = Mixer.applyingNativeUnityRoutes(to: [app], request: request, defaultDeviceID: 20)
+            suite.expect(rows.first?.nativeOutputMatchesDefault == expected,
+                         "remembered unity uses known HAL output scope for every process, including mixed or unreadable routes")
+        }
+        Mixer.deviceLists = [100: [20], 200: [20]]
+        suite.expect(Mixer.applyingNativeUnityRoutes(to: [app], request: request, defaultDeviceID: nil)
+            .first?.nativeOutputMatchesDefault == false, "unknown system output cannot authorize a unity preparation")
+        suite.expect(Mixer.applyingNativeUnityRoutes(to: [app], request: request, defaultDeviceID: 99)
+            .first?.nativeOutputMatchesDefault == false, "aggregate leaves do not substitute for the exact target of native-unity admission")
+        var moved = app
+        moved.nativeOutputMatchesDefault = false
+        let mixer = Mixer()
+        suite.expect(!mixer.appNeedsEngine(moved),
+                     "remembered100 never builds a new tap for audio playing on another or unknown native output")
+        mixer.engines[app.id] = false
+        suite.expect(!mixer.appNeedsEngine(moved),
+                     "an existing unscoped mixdown cannot bypass lost native route evidence at unity")
+        suite.expect(!mixer.appNeedsEngine(app),
+                     "known current engine mismatch overrides an older matching HAL snapshot at unity")
+        mixer.engines[app.id] = true
+        suite.expect(mixer.appNeedsEngine(moved),
+                     "a valid device-scoped existing unity path remains prepared even without a native output read")
+        mixer.engines.removeAll()
+        suite.expect(mixer.appNeedsEngine(app), "known matching native playback prepares remembered100 after restart")
+        moved.volume = 0.5
+        suite.expect(mixer.appNeedsEngine(moved), "explicit attenuation retains intentional processing despite native route changes")
+        moved.volume = 1; moved.selectedOutputDeviceUID = "airpods"
+        suite.expect(mixer.appNeedsEngine(moved), "explicit device routing retains intentional processing at unity")
     }
 
     static func driverUpdates(_ suite: TestSuite) {
@@ -559,9 +606,11 @@ enum MixerUniversalRoutingContract {
             let request = Mixer.RefreshRequest(savedVolumes: volume.map { [id: $0] } ?? [:],
                                                hiddenRowIDs: hidden ? [id] : [],
                                                savedOutputs: output.map { [id: $0] } ?? [:])
-            return Mixer.processRows(for: objects, request: request,
+            var result = Mixer.processRows(for: objects, request: request,
                                      availableUIDs: ["speakers", "airpods"], defaultUID: "speakers")
                 .first { $0.id == id }
+            result?.nativeOutputMatchesDefault = true // This fixture represents matching native playback.
+            return result
         }
         func needsEngine(_ app: MixerApp?) -> Bool {
             guard let app else { return false }
@@ -708,6 +757,7 @@ enum MixerUniversalRoutingContract {
         Preferences.standard.values = [:]
         Preferences.standard.arrays = [:]
         distinctProcessVolumes(suite)
+        nativeUnityRoutes(suite)
         unownedAudioRow(suite)
         unownedAudioBetweenSounds(suite)
         unownedUniversalRoute(suite)
@@ -982,6 +1032,13 @@ enum MixerUniversalRoutingContract {
 
         mixer.volumes = [:]
         mixer.apps = [wine]
+        mixer.setVolume(0.6, for: wine)
+        mixer.setVolume(1, for: mixer.apps[0])
+        suite.expect(mixer.keepsUnityTap && mixer.volumes["Wine Game"] == 1,
+                     "crossing unity retains the playing tap and remembers the explicit control choice")
+        mixer.resetVolume(for: mixer.apps[0])
+        suite.expect(!mixer.keepsUnityTap && mixer.appNeedsEngine(mixer.apps[0]),
+                     "resetting to unity preserves explicitly remembered control during playback")
         mixer.setOutputDeviceUID("airpods", for: wine)
         suite.expect(mixer.savedRoutes == ["Wine Game": "airpods"]
                      && mixer.apps[0].selectedOutputDeviceUID == "airpods"
@@ -990,7 +1047,12 @@ enum MixerUniversalRoutingContract {
                      "a named bare process applies its route by persistence identity, not its PID row key")
         suite.expect(mixer.appNeedsEngine(mixer.apps[0]) && mixer.rowMayBeTapped(mixer.apps[0]),
                      "an explicit AirPods choice is enforced at 100 percent even while AirPods are the default")
+        mixer.resetVolume(for: mixer.apps[0])
+        suite.expect(!mixer.keepsUnityTap && mixer.appNeedsEngine(mixer.apps[0]),
+                     "resetting gain preserves an explicitly chosen device")
         mixer.setOutputDeviceUID(nil, for: mixer.apps[0])
+        suite.expect(!mixer.keepsUnityTap && mixer.appNeedsEngine(mixer.apps[0]),
+                     "returning to the default device retains separately remembered volume control")
         suite.expect(mixer.savedRoutes.isEmpty && mixer.apps[0].selectedOutputDeviceUID == nil,
                      "clearing a named process's explicit route removes the stored choice immediately")
         let unnamed = row("process:88", persistenceID: nil)

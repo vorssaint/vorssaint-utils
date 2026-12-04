@@ -601,6 +601,20 @@ enum MixerRoutingSupport {
             && targetOutputDeviceUID == defaultOutputDeviceUID
     }
 
+    /// Whether a tap already playing an app stays up when its slider lands on
+    /// 100% and nothing else needs it.
+    ///
+    /// The tapped copy runs about 28 ms behind the app's own output, and the
+    /// system switches between the two without a ramp, so dropping the tap
+    /// while the app plays cuts the sound for a moment every time a slider
+    /// passes through 100% (issue #3536). While retained at unity, the tap
+    /// still adds its latency. Reset bypasses this implicit retention, while
+    /// a separately remembered volume choice or explicit route remains valid.
+    /// Idle unity processing can be released without forgetting that choice.
+    static func keepsTapAtUnity(volume: Double, isPlaying: Bool, engineMatchesRoute: Bool) -> Bool {
+        isUnity(volume) && isPlaying && engineMatchesRoute
+    }
+
     /// The last gate before a tap is built: a row is tapped only when the user
     /// explicitly set its volume (including 100%), chose its output, or asked
     /// to move all audio to an output that this process did not follow. Merely listing an app never
