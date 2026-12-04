@@ -744,6 +744,7 @@ struct NotchSettings: View {
                     switchRow("cursorarrow", text.hoverInFullscreen, isOn: $hoverInFullscreen)
                         .padding(.leading, settingsRowTextInset)
                 }
+                NotchHiddenAppsList()
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     // A mode this version no longer offers is treated as automatic, as the island does.
                     choice(text.automatic, symbol: "display.2",

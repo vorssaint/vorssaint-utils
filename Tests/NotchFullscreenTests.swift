@@ -64,10 +64,29 @@ enum NotchFullscreenTests {
     }
     enum NotchAppFullscreen {
         static var covered: Set<CGDirectDisplayID> = []
-        static func coveredDisplays() -> Set<CGDirectDisplayID> { covered }
+        static var owners: [CGDirectDisplayID: pid_t] = [:]
+        static var frontmostPID: pid_t?
+        static var reads = 0
+        struct Reading: Equatable {
+            var displays: Set<CGDirectDisplayID> = []
+            var owners: [CGDirectDisplayID: pid_t] = [:]
+            var frontmostPID: pid_t?
+        }
+        static func read() -> Reading {
+            reads += 1
+            return Reading(displays: covered, owners: owners, frontmostPID: frontmostPID)
+        }
     }
     class State {
         var running = true, suspended = false, hiddenInFullscreen = false
+        var hiddenForApp = false
+        var hiddenAppRules: [String: NotchHiddenAppRule] = [:]
+        /// The rule each running app was listed with, by process.
+        var listedApps: [pid_t: NotchHiddenAppRule] = [:]
+        func hidesForApp(owner: pid_t?, frontmostPID: pid_t?, displayFullscreen: Bool) -> Bool {
+            NotchHiddenApps.hides(rule: owner.flatMap { listedApps[$0] }, displayFullscreen: displayFullscreen,
+                                  ownerIsFrontmost: owner != nil && owner == frontmostPID)
+        }
         var hoverEmphasized = false
         var panel: Bool? = true
         var windowHost: Host? = Host()
@@ -100,6 +119,8 @@ enum NotchFullscreenTests {
             NSScreen.screensHaveSeparateSpaces = true
             SpaceWindowBridge.value = nil
             NotchAppFullscreen.covered = []
+            NotchAppFullscreen.owners = [:]
+            NotchAppFullscreen.frontmostPID = nil
             NotchService.shared = Service()
             PreciseVolumeRollerService.shared.stop()
         }
@@ -179,7 +200,10 @@ enum NotchFullscreenTests {
                      "fullscreen hover is a separate opt-in included in settings backup")
         appFullscreenChecks(topology, suite)
         fullscreenMotionChecks(topology, suite)
+        hiddenAppChecks(topology, suite)
+        hiddenAppMotionChecks(suite)
         appFullscreenWindowChecks(suite)
+        displayOwnerChecks(suite)
         volumeLaunchChecks(suite)
         volumeLifecycleChecks(topology, suite)
     }
@@ -252,6 +276,148 @@ enum NotchFullscreenTests {
         change()
         suite.expect(service.refreshAnimations.suffix(1) == [false] && service.refreshReveals.suffix(1) == [false],
                      "full screen last held by a Space ends at once, whatever began it")
+    }
+
+    /// A listed app keeps the island away entirely (issue #4715), whatever
+    /// "Hide content in full screen" says, while unlisted apps keep it.
+    private static func hiddenAppChecks(_ topology: Topology, _ suite: TestSuite) {
+        defer {
+            UserDefaults.standard.enabled = false
+            SpaceWindowBridge.value = nil
+            NotchAppFullscreen.covered = []
+            NotchAppFullscreen.owners = [:]
+            NotchAppFullscreen.frontmostPID = nil
+        }
+        UserDefaults.standard.enabled = false
+        SpaceWindowBridge.value = topology
+        let idle = Service()
+        SpaceWindowBridge.reads = 0
+        NotchAppFullscreen.reads = 0
+        idle.updateFullscreenVisibility(displayID: 1)
+        suite.expect(SpaceWindowBridge.reads == 0 && NotchAppFullscreen.reads == 0,
+                     "with the option off and no listed app, nothing reads Spaces or windows")
+
+        let service = Service()
+        service.hiddenAppRules = ["com.example.game": .fullScreen]
+        service.listedApps = [42: .fullScreen]
+        NotchAppFullscreen.covered = [1]
+        NotchAppFullscreen.owners = [1: 42]
+        NotchAppFullscreen.frontmostPID = 42
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(service.hiddenInFullscreen && service.hiddenForApp && !service.hiddenByFullscreenSpace
+                     && service.collapses == 1 && service.notice == nil,
+                     "a listed app in its own full screen hides the island entirely with the option off")
+        NotchAppFullscreen.owners = [1: 50]
+        NotchAppFullscreen.frontmostPID = 50
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(!service.hiddenInFullscreen && !service.hiddenForApp,
+                     "an unlisted app's own full screen keeps the island while the option is off")
+        UserDefaults.standard.enabled = true
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(service.hiddenInFullscreen && !service.hiddenForApp,
+                     "an unlisted app keeps today's full-screen hiding, cutout included")
+        NotchAppFullscreen.owners = [1: 42]
+        NotchAppFullscreen.frontmostPID = 42
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(service.hiddenInFullscreen && service.hiddenForApp,
+                     "a listed app takes the cutout away with the option on as well")
+        UserDefaults.standard.enabled = false
+
+        NotchAppFullscreen.covered = []
+        NotchAppFullscreen.owners = [2: 42]
+        service.updateFullscreenVisibility(displayID: 2)
+        suite.expect(service.hiddenInFullscreen && service.hiddenForApp && service.hiddenByFullscreenSpace,
+                     "a listed app in a full-screen Space hides the island as a Space does")
+        NotchAppFullscreen.covered = [2]
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(!service.hiddenInFullscreen && !service.hiddenForApp,
+                     "a listed app in full screen on another display leaves the island's display alone")
+        NotchAppFullscreen.covered = []
+        NotchAppFullscreen.owners = [1: 42]
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(!service.hiddenInFullscreen,
+                     "an app listed for full screen keeps the island while it is in a window")
+
+        service.listedApps = [42: .always]
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(service.hiddenInFullscreen && service.hiddenForApp,
+                     "an app listed to always hide keeps the island away while it is in front in a window")
+        NotchAppFullscreen.frontmostPID = 50
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(!service.hiddenInFullscreen && !service.hiddenForApp,
+                     "a window of an app listed to always hide keeps the island once another app is frontmost")
+        NotchAppFullscreen.covered = [1]
+        service.updateFullscreenVisibility(displayID: 1)
+        suite.expect(service.hiddenInFullscreen && service.hiddenForApp,
+                     "an app listed to always hide still hides in full screen from behind another app's focus")
+    }
+
+    /// Passing between the option's cutout and a listed app's absence
+    /// redraws the island even though it stays hidden in full screen.
+    private static func hiddenAppMotionChecks(_ suite: TestSuite) {
+        defer {
+            UserDefaults.standard.enabled = false
+            NotchAppFullscreen.covered = []
+            NotchAppFullscreen.owners = [:]
+            NotchAppFullscreen.frontmostPID = nil
+        }
+        UserDefaults.standard.enabled = true
+        let service = Service()
+        service.hiddenAppRules = ["com.example.game": .fullScreen]
+        service.listedApps = [42: .fullScreen]
+        service.screenUpdate = { [unowned service] in service.updateFullscreenVisibility(displayID: 1) }
+        NotchAppFullscreen.covered = [1]
+        NotchAppFullscreen.owners = [1: 50]
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(service.hiddenInFullscreen && !service.hiddenForApp && service.refreshes == 1,
+                     "an unlisted app's full screen hides content under the option")
+        NotchAppFullscreen.owners = [1: 42]
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(service.hiddenForApp && service.refreshes == 2 && service.collapses == 1,
+                     "a listed app taking the display over redraws the island without dismissing it again")
+        NotchAppFullscreen.owners = [1: 50]
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(service.hiddenInFullscreen && !service.hiddenForApp && service.refreshes == 3,
+                     "an unlisted app taking the display back returns the option's cutout")
+        service.fullscreenEnvironmentDidChange()
+        suite.expect(service.refreshes == 3, "an unchanged reading leaves a transition on screen alone")
+        UserDefaults.standard.enabled = false
+        let listedOnly = Service()
+        listedOnly.hiddenAppRules = ["com.example.game": .fullScreen]
+        listedOnly.listedApps = [42: .fullScreen]
+        listedOnly.screenUpdate = { [unowned listedOnly] in listedOnly.updateFullscreenVisibility(displayID: 1) }
+        NotchAppFullscreen.owners = [1: 42]
+        listedOnly.fullscreenEnvironmentDidChange()
+        suite.expect(listedOnly.hiddenForApp && listedOnly.refreshAnimations == [true],
+                     "a listed app alone runs the full-screen work, easing the island away from its own full screen")
+    }
+
+    /// The app in front on each display, read from the same window lists.
+    private static func displayOwnerChecks(_ suite: TestSuite) {
+        typealias Real = VorssaintTests.NotchAppFullscreen
+        let built = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let external = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+        let displays: [CGDirectDisplayID: CGRect] = [1: built, 2: external]
+        func window(_ bounds: CGRect, pid: pid_t, layer: Int = 0, number: CGWindowID = 1) -> Real.WindowInfo {
+            Real.WindowInfo(number: number, ownerPID: pid, layer: layer, alpha: 1, bounds: bounds)
+        }
+        func owners(_ windows: [Real.WindowInfo], front: pid_t?) -> [CGDirectDisplayID: pid_t] {
+            Real.coveredDisplays(windows: windows, frontmostPID: front, ownPID: 7, displays: displays,
+                                 menuBarHidden: false, confirmed: []).owners
+        }
+        suite.expect(owners([window(built, pid: 42, layer: 25)], front: 42) == [1: 42],
+                     "a game's raised full-screen window owns its display with no normal window")
+        let editor = window(CGRect(x: 100, y: 100, width: 800, height: 600), pid: 50, number: 2)
+        let browser = window(CGRect(x: 1600, y: 100, width: 900, height: 700), pid: 60, number: 3)
+        suite.expect(owners([editor, browser], front: 50) == [1: 50, 2: 60],
+                     "each display is owned by the app with the topmost normal window there")
+        suite.expect(owners([window(built, pid: 42, layer: 25), editor], front: 42) == [1: 42],
+                     "a covering window owns its display over a normal window under it")
+        suite.expect(owners([window(built, pid: 7, layer: 25), editor], front: 50) == [1: 50],
+                     "the island's own windows never own a display")
+        suite.expect(owners([window(built, pid: 80, layer: 20, number: 9), editor], front: 50) == [1: 50],
+                     "the Dock's full-display window never owns a display")
+        suite.expect(owners([], front: 50).isEmpty, "a display with no windows has no owner")
     }
 
     /// Window lists recorded from GLFW full screen (Minecraft) and ordinary
@@ -331,7 +497,7 @@ enum NotchFullscreenTests {
         let dock = w(21, dockPID, 20, a)
         let appOnB = w(30, otherPID, 0, CGRect(x: 3500, y: 250, width: 1200, height: 800))
         func read(_ windows: [Real.WindowInfo], front: pid_t, hidden: Bool, confirmed: Set<CGWindowID>)
-            -> (displays: Set<CGDirectDisplayID>, confirmed: Set<CGWindowID>) {
+            -> (displays: Set<CGDirectDisplayID>, confirmed: Set<CGWindowID>, owners: [CGDirectDisplayID: pid_t]) {
             Real.coveredDisplays(windows: windows, frontmostPID: front, ownPID: 7, displays: displays,
                                  menuBarHidden: hidden, confirmed: confirmed)
         }
@@ -347,6 +513,8 @@ enum NotchFullscreenTests {
         let moved = read(focusB, front: otherPID, hidden: false, confirmed: first.confirmed)
         suite.expect(moved.displays == [1] && moved.confirmed == [10],
                      "focus on another display keeps the confirmed full-screen window covered")
+        suite.expect(moved.owners == [1: vlcPID, 2: otherPID],
+                     "the video owns its display while the app clicked on the other display owns that one")
         let sameAppOnB = w(31, vlcPID, 0, appOnB.bounds)
         let sameApp = read([sameAppOnB, video], front: vlcPID, hidden: false, confirmed: first.confirmed)
         suite.expect(sameApp.displays == [1] && sameApp.confirmed == [10],

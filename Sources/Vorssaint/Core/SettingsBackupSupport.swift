@@ -258,7 +258,7 @@ enum SettingsBackupSupport {
 
     static func portableSettings(_ settings: [String: Any]) -> [String: Any] {
         let media = portableMediaSettings(portableNotchDisplay(settings))
-        let exceptions = portableWindowLayoutIgnoredApps(portableMouseExceptions(media))
+        let exceptions = portableNotchHiddenApps(portableWindowLayoutIgnoredApps(portableMouseExceptions(media)))
         return exportedAppVolumes(portableThumbnailPauseLists(exceptions))
     }
 
@@ -272,8 +272,8 @@ enum SettingsBackupSupport {
         else { return nil }
         let allowed = exportKeys()
         let filtered = settings.filter { allowed.contains($0.key) && valueLooksRight($0.key, $0.value) }
-        return portableNotchDisplay(portableThumbnailPauseLists(portableWindowLayoutIgnoredApps(
-            portableMouseExceptions(portableMediaSettings(filtered)))))
+        return portableNotchDisplay(portableThumbnailPauseLists(portableNotchHiddenApps(portableWindowLayoutIgnoredApps(
+            portableMouseExceptions(portableMediaSettings(filtered))))))
     }
 
     /// 3.4.1 and earlier play a saved app volume as the gain itself. A backup
@@ -473,6 +473,26 @@ enum SettingsBackupSupport {
             settings[key] = portable
         }
         return settings
+    }
+
+    private static func portableNotchHiddenApps(_ source: [String: Any]) -> [String: Any] {
+        var settings = source
+        if let rules = settings[DefaultsKey.notchHiddenApps] as? [String: Any] {
+            // Executable paths belong to this Mac; only bundle IDs travel in backups.
+            settings[DefaultsKey.notchHiddenApps] = notchHiddenAppEntries(in: rules, paths: false)
+        }
+        return settings
+    }
+
+    /// The island's listed apps named by path, or by bundle ID.
+    static func notchHiddenAppEntries(in rules: [String: Any]?, paths: Bool) -> [String: Any] {
+        (rules ?? [:]).filter { MouseAppExceptionSupport.isExecutablePathIdentity($0.key) == paths }
+    }
+
+    /// The restored list with this Mac's path entries put back. An entry the
+    /// backup names the same way keeps the backup's rule.
+    static func restoredNotchHiddenApps(restored: [String: Any], carried: [String: Any]) -> [String: Any] {
+        restored.merging(carried) { restoredRule, _ in restoredRule }
     }
 
     private static func portableWindowLayoutIgnoredApps(_ source: [String: Any]) -> [String: Any] {
