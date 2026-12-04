@@ -490,34 +490,71 @@ final class ShelfService: ObservableObject {
                     self.beginDragGesture(with: event)
                 }
                 self.dragBeganInDock = self.dragBeganInDock || self.eventBelongsToDock(event)
-                if NotchSupport.routesShelf() {
-                    if self.automaticOpenAllowed, self.isContentDragActive() {
-                        NotchService.shared.fileDragChanged(true)
-                    }
-                    self.startDockedWatchdog()
-                    return
-                }
-                let defaults = UserDefaults.standard
-                if defaults.bool(forKey: DefaultsKey.shelfShakeToOpen) {
-                    self.handleDrag(event)
-                }
-                if defaults.bool(forKey: DefaultsKey.shelfShiftToOpen) {
-                    self.handleShiftDrag(event)
-                }
-                if defaults.bool(forKey: DefaultsKey.shelfDropZoneEnabled) {
-                    self.handleDragForDock(event)
-                }
-                if defaults.bool(forKey: DefaultsKey.shelfEdgeDragEnabled) {
-                    self.handleDragForEdge(at: event.timestamp)
-                }
-                // Every open gesture gets the button watchdog, not just one
-                // that engaged the drop zone: a mouse-up swallowed by the
-                // drag machinery or one of our own windows would otherwise
-                // leave the gesture open with a stale baseline, and the next
-                // orphan window-move drag would read as fresh content.
-                self.startDockedWatchdog()
+                self.dragMoved(at: event.timestamp, shiftDown: event.modifierFlags.contains(.shift))
             }
         }
+    }
+
+    /// One step of a drag in progress, from the global monitor or from one of
+    /// our own drag sources: runs every open trigger the settings turn on.
+    private func dragMoved(at timestamp: TimeInterval, shiftDown: Bool) {
+        if NotchSupport.routesShelf() {
+            if automaticOpenAllowed, isContentDragActive() {
+                NotchService.shared.fileDragChanged(true)
+            }
+            startDockedWatchdog()
+            return
+        }
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: DefaultsKey.shelfShakeToOpen) {
+            handleDrag(at: timestamp)
+        }
+        if defaults.bool(forKey: DefaultsKey.shelfShiftToOpen) {
+            handleShiftDrag(shiftDown: shiftDown, at: timestamp)
+        }
+        if defaults.bool(forKey: DefaultsKey.shelfDropZoneEnabled) {
+            handleDragForDock(at: timestamp)
+        }
+        if defaults.bool(forKey: DefaultsKey.shelfEdgeDragEnabled) {
+            handleDragForEdge(at: timestamp)
+        }
+        // Every open gesture gets the button watchdog, not just one
+        // that engaged the drop zone: a mouse-up swallowed by the
+        // drag machinery or one of our own windows would otherwise
+        // leave the gesture open with a stale baseline, and the next
+        // orphan window-move drag would read as fresh content.
+        startDockedWatchdog()
+    }
+
+    // MARK: - Drags from our own windows
+
+    /// A drag that starts in one of our own windows, such as a file row in the
+    /// Command Bar, never reaches the global monitor: those events belong to
+    /// this app. Its drag source reports the drag here instead, so shaking,
+    /// Shift, the docked shelf, the screen edges and the island open the Shelf
+    /// for it the same way they do for a drag from Finder (issue #4483).
+    ///
+    /// Call before the dragging session starts, so the session's write to the
+    /// drag pasteboard reads as fresh content.
+    func ownDragWillBegin() {
+        guard mouseMonitor != nil else { return }
+        dragGesture = .tracking
+        dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount
+        dragBeganInDock = false
+        dragSourceBundleIdentifier = Bundle.main.bundleIdentifier
+        shakeSamples.removeAll()
+    }
+
+    func ownDragMoved(shiftDown: Bool) {
+        guard mouseMonitor != nil, dragGesture != .idle else { return }
+        dragMoved(at: ProcessInfo.processInfo.systemUptime, shiftDown: shiftDown)
+    }
+
+    func ownDragEnded() {
+        guard mouseMonitor != nil, dragGesture != .idle else { return }
+        closeDragGesture()
+        endDockedDrag()
+        endEdgePeekDrag()
     }
 
     private func stopDragMonitor() {
@@ -541,8 +578,7 @@ final class ShelfService: ObservableObject {
 
     /// Detects a back-and-forth shake of the pointer during a drag: enough
     /// horizontal direction reversals and travel in a short window.
-    private func handleDrag(_ event: NSEvent) {
-        let t = event.timestamp
+    private func handleDrag(at t: TimeInterval) {
         shakeSamples.append((t, NSEvent.mouseLocation.x))
         shakeSamples.removeAll { t - $0.t > 0.5 }
         guard shakeSamples.count >= 5 else { return }
@@ -574,12 +610,12 @@ final class ShelfService: ObservableObject {
     /// drag, the same summon as the shake without the gesture. Mouse events
     /// carry the modifier state, so this needs no keyboard monitoring; with
     /// the pointer perfectly still it waits for the next drag event.
-    private func handleShiftDrag(_ event: NSEvent) {
-        let opens = dragGesture.shouldOpenWithShift(shiftDown: event.modifierFlags.contains(.shift)) {
+    private func handleShiftDrag(shiftDown: Bool, at timestamp: TimeInterval) {
+        let opens = dragGesture.shouldOpenWithShift(shiftDown: shiftDown) {
             isContentDragActive() && automaticOpenAllowed
         }
         guard opens else { return }
-        lastSummon = event.timestamp
+        lastSummon = timestamp
         shakeSamples.removeAll()
         DispatchQueue.main.async { [weak self] in self?.summon() }
     }
@@ -701,7 +737,7 @@ final class ShelfService: ObservableObject {
     /// panel comes up instead (shake, shortcut, or now an edge peek), that
     /// panel is the target and `syncDockedShelf` steps the docked one aside
     /// for as long as the classic panel is visible, one shelf at a time.
-    private func handleDragForDock(_ event: NSEvent) {
+    private func handleDragForDock(at timestamp: TimeInterval) {
         guard dockedFeatureOn, automaticOpenAllowed, !isVisible,
               !isInternalDragActive, isContentDragActive() else { return }
         // Drag events still flowing means the drag is alive: a pending end
@@ -710,7 +746,7 @@ final class ShelfService: ObservableObject {
         dockedEndWork = nil
         var changed = false
         if !dockedDragActive { dockedDragActive = true; changed = true }
-        if updateDockedProximity(at: event.timestamp) { changed = true }
+        if updateDockedProximity(at: timestamp) { changed = true }
 
         startDockedWatchdog()
         if changed { scheduleDockedSync() }

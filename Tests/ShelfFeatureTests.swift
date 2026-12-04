@@ -623,6 +623,49 @@ enum ShelfFeatureTests {
         suite.expect(dockedWatchdog.contains("updateDockedProximity(")
                 && dockedWatchdog.contains("handleDragForEdge(at:"),
                "the drag watchdog finishes dock and edge dwells after pointer movement stops")
+
+        // Issue #4483: a file dragged out of the Command Bar is our own drag,
+        // so the global monitor never sees it. Its drag source reports the
+        // drag instead, and both paths run the same open triggers.
+        func body(_ source: String, after start: String, until end: String = "\n    func ") -> String {
+            source.components(separatedBy: start).dropFirst().first?
+                .components(separatedBy: end).first ?? ""
+        }
+        let globalMonitor = body(shelfServiceSource, after: "private func startDragMonitor()",
+                                 until: "\n    private func ")
+        let sharedDragStep = body(shelfServiceSource, after: "private func dragMoved(at timestamp:",
+                                  until: "\n    // MARK: ")
+        let ownDragBegin = body(shelfServiceSource, after: "func ownDragWillBegin()")
+        let ownDragStep = body(shelfServiceSource, after: "func ownDragMoved(")
+        let ownDragEnd = body(shelfServiceSource, after: "func ownDragEnded()",
+                              until: "\n    private func ")
+        suite.expect(globalMonitor.contains("self.dragMoved(at:")
+                && ownDragStep.contains("dragMoved(at:")
+                && ["handleDrag(at:", "handleShiftDrag(shiftDown:", "handleDragForDock(at:",
+                    "handleDragForEdge(at:", "fileDragChanged(true)"].allSatisfy(sharedDragStep.contains),
+               "drags from other apps and from our own windows run the same Shelf open triggers")
+        suite.expect(ownDragBegin.contains("guard mouseMonitor != nil")
+                && ownDragBegin.contains("dragBaselineChangeCount = NSPasteboard(name: .drag).changeCount")
+                && ownDragStep.contains("guard mouseMonitor != nil, dragGesture != .idle")
+                && ownDragEnd.contains("closeDragGesture()") && ownDragEnd.contains("endDockedDrag()")
+                && ownDragEnd.contains("endEdgePeekDrag()"),
+               "an own drag opens a gesture only while a trigger is on, and closes it like a mouse-up")
+        let commandBarDragSource = body(
+            (try? String(contentsOfFile: "Sources/Vorssaint/UI/CommandBar/CommandBarView.swift",
+                         encoding: .utf8)) ?? "",
+            after: "private final class FileDragSource", until: "\n}\n")
+        let willBegin = commandBarDragSource.range(of: "ShelfService.shared.ownDragWillBegin()")
+        let sessionStart = commandBarDragSource.range(of: "view.beginDraggingSession(")
+        suite.expect(willBegin != nil && sessionStart != nil
+                && willBegin!.lowerBound < sessionStart!.lowerBound,
+               "a Command Bar file drag reaches the Shelf before its session writes the drag pasteboard")
+        suite.expect(commandBarDragSource.contains("movedTo screenPoint: NSPoint")
+                && commandBarDragSource.contains("ShelfService.shared.ownDragMoved(")
+                && commandBarDragSource.contains("ShelfService.shared.ownDragEnded()"),
+               "a Command Bar file drag reports its moves and its end to the Shelf")
+        suite.expect(commandBarDragSource.contains("DefaultsKey.shelfEnabled")
+                && commandBarDragSource.contains("if reportsToShelf { ShelfService.shared.ownDragWillBegin() }"),
+               "a Command Bar file drag leaves the Shelf service alone while the Shelf is off")
         let explicitShelfClose = shelfServiceSource
             .components(separatedBy: "func close()")
             .dropFirst().first?.components(separatedBy: "\n    func noteInteraction").first ?? ""
