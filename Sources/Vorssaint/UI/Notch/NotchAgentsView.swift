@@ -19,6 +19,8 @@ struct NotchAgentsView: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsLMStudio) private var lmstudio = true
+    @AppStorage(DefaultsKey.notchAgentsOllama) private var ollama = true
 
     private var text: NotchAgentStrings { FeatureStrings.notchAgents(l10n.language) }
     private var chosenPeriod: AgentPeriod { AgentPeriod(rawValue: period) ?? .today }
@@ -33,7 +35,7 @@ struct NotchAgentsView: View {
     /// Only agents that left something on this Mac, or whose accounts were
     /// added, get cards.
     private var providers: [AgentProvider] {
-        _ = (claude, codex, opencode, copilot, cursor)
+        _ = (claude, codex, opencode, copilot, cursor, lmstudio, ollama)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
                                                hasClaudeAccount: !usage.claudeProfile.isDefault)
     }
@@ -467,6 +469,44 @@ private struct NotchAgentLimitsCard: View {
                 Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
                 lastUsed
             }
+        } else if provider.isLocal {
+            let todayUsage = snapshot.usage(.today).byProvider[provider]
+            let monthUsage = snapshot.usage(.month).byProvider[provider]
+            let activePeriod: AgentPeriod = (todayUsage?.tokens.total ?? 0) > 0 ? .today : .month
+            let localUsage = activePeriod == .today ? todayUsage : monthUsage
+            if let localUsage, localUsage.tokens.total > 0 || localUsage.requests > 0 {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 5) {
+                        Text(text.period(activePeriod))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                        Spacer(minLength: 2)
+                        Text(text.tokens(AgentFormat.tokens(localUsage.tokens.total)))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    HStack(spacing: 4) {
+                        Text("↑\(AgentFormat.tokens(localUsage.tokens.prompt)) ↓\(AgentFormat.tokens(localUsage.tokens.output))")
+                            .font(.system(size: 9.5))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if let rate = localUsage.tokens.cacheHitRate, rate > 0 {
+                            Text("· " + text.cached(AgentFormat.percent(rate)))
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 2)
+                        lastUsed
+                    }
+                }
+            } else {
+                Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                lastUsed
+            }
         } else {
             Text(text.waitingForLimits).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
             lastUsed
@@ -806,7 +846,7 @@ private struct NotchAgentShareCard: View {
                 .fill(tint.opacity(0.85))
                 .frame(width: max(3, 44 * weight / peak), height: 4)
                 .frame(width: 44, alignment: .leading)
-            Text(byCost ? amount : tokens)
+            Text(byCost && share.provider?.isLocal != true ? amount : tokens)
                 .font(.system(size: 10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(.secondary)

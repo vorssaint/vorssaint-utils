@@ -93,6 +93,18 @@ struct AgentLogState: Equatable {
     /// Claude's shell commands still waiting for their result, by tool call.
     /// They run on the Mac, so the turn goes on without the network.
     var runningCommands: Set<String> = []
+    /// Multi-line LM Studio server-log parser state.
+    var lmStudioInPrediction = false
+    var lmStudioInUsage = false
+    var lmStudioInCompletionDetails = false
+    var lmStudioInPromptDetails = false
+    var lmStudioPredictionDate: Date? = nil
+    var lmStudioPredictionModel = ""
+    var lmStudioPredictionID = ""
+    var lmStudioCachedTokens = 0
+    var lmStudioPromptTokens = 0
+    var lmStudioCompletionTokens = 0
+    var lmStudioReasoningTokens = 0
 
     mutating func setUnmeteredResponse(_ response: CursorUnmeteredResponse?, id: String) {
         let previous = cursorUnmeteredResponses[id]
@@ -295,6 +307,16 @@ enum AgentLogParser {
                let found = resolveHyphenatedPath(base: next, tokens: tokens.dropFirst(length)) { return found }
         }
         return nil
+    }
+
+    // MARK: Local models (LM Studio & Ollama)
+
+    static func parseLMStudio(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
+        LMStudioReader().parse(line, state: &state, now: now)
+    }
+
+    static func parseOllama(_ line: Data, state: inout AgentLogState, now: Date) -> [AgentLogEntry] {
+        OllamaReader().parse(line, state: &state, now: now)
     }
 
     static func copilotEvent(_ type: String) -> Bool {
