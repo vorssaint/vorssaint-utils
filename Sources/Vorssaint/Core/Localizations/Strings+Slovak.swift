@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "Navigácia",
         mouseNavigationEnable: "Používať bočné tlačidlá na Späť a Dopredu",
         mouseNavigationCaption: "Zmení tlačidlá Späť a Dopredu na myši na navigačné príkazy vo Finderi, prehliadačoch a kompatibilných aplikáciách.",
+        mouseNavigationSwipeFallback: "Potiahnutie, ak aplikácia nemá príkaz",
+        mouseNavigationSwipeFallbackCaption: "V aplikáciách bez Späť alebo Dopredu v ponukách pošle potiahnutie dvoma prstami ako na trackpade. Funguje v aplikáciách s vlastnou históriou, napríklad v Nastaveniach systému.",
         middleClickSection: "Stredné kliknutie na trackpade",
         middleClickEnable: "Kliknutie tromi prstami funguje ako stredné kliknutie",
         middleClickEnableCaption: "Stlačenie trackpadu tromi prstami funguje ako kliknutie kolieskom myši: otvorí odkazy na novej karte, zatvorí karty a urobí všetko ostatné, čo stredné tlačidlo.",

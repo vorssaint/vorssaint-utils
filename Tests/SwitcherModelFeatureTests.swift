@@ -2606,6 +2606,9 @@ enum SwitcherModelFeatureTests {
                "shelf automatic exclusions start empty")
         suite.expect(registeredDefaults[DefaultsKey.mouseNavigationEnabled] as? Bool == false,
                "mouse side-button navigation is opt-in")
+        suite.expect(registeredDefaults[DefaultsKey.mouseNavigationSwipeFallback] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.mouseNavigationSwipeFallback),
+               "the side-button swipe fallback is opt-in and travels with settings backups")
         suite.expect(registeredDefaults[DefaultsKey.mouseAccelerationDisabled] as? Bool == false
                 && registeredDefaults[DefaultsKey.panelControlMouseAcceleration] as? Bool == true,
                "mouse acceleration control is opt-in and visible in the panel when installed")

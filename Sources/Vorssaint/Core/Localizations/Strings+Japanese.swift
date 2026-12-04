@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "ナビゲーション",
         mouseNavigationEnable: "サイドボタンで戻ると進むを操作",
         mouseNavigationCaption: "マウスの戻るボタンと進むボタンを、Finder、ブラウザ、対応アプリのナビゲーション操作に変換します。",
+        mouseNavigationSwipeFallback: "コマンドがないアプリではスワイプを使う",
+        mouseNavigationSwipeFallbackCaption: "メニューに「戻る」や「進む」がないアプリでは、代わりにトラックパッドの2本指スワイプを送ります。システム設定など、独自の履歴を持つアプリで動作します。",
         middleClickSection: "トラックパッドの中クリック",
         middleClickEnable: "3本指クリックを中クリックにする",
         middleClickEnableCaption: "トラックパッドを3本指で押すと、マウスのホイールクリックと同じように動作します。リンクを新しいタブで開く、タブを閉じるなど、中ボタンでできることすべてに使えます。",
