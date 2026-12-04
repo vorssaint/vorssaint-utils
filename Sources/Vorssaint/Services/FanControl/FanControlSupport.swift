@@ -136,17 +136,30 @@ enum FanControlErrorCode: String, Codable, Equatable, Error, Sendable {
 }
 
 struct FanControlResponse: Codable, Equatable, Sendable {
+    // Advertised by status even if the helper cannot read fan telemetry.
+    var supportsUnregisterPreparation: Bool?
     let succeeded: Bool
     let snapshot: FanControlSnapshot
     let error: FanControlErrorCode?
+    // Advertised by an accepted Apply. Older helpers omit this key.
+    let supportsOwnedRestore: Bool?
+    // Present only when this request caused the stop. The snapshot is global.
+    let localStopReason: FanControlStopReason?
+    // The failed Apply made no manual change or rolled its own writes back.
+    let retryableApply: Bool?
 
-    static func success(_ snapshot: FanControlSnapshot) -> FanControlResponse {
-        FanControlResponse(succeeded: true, snapshot: snapshot, error: nil)
+    static func success(_ snapshot: FanControlSnapshot,
+                        supportsOwnedRestore: Bool? = nil) -> FanControlResponse {
+        FanControlResponse(succeeded: true, snapshot: snapshot, error: nil,
+                           supportsOwnedRestore: supportsOwnedRestore, localStopReason: nil, retryableApply: nil)
     }
 
     static func failure(_ error: FanControlErrorCode,
-                        snapshot: FanControlSnapshot = .empty) -> FanControlResponse {
-        FanControlResponse(succeeded: false, snapshot: snapshot, error: error)
+                        snapshot: FanControlSnapshot = .empty,
+                        localStopReason: FanControlStopReason? = nil,
+                        retryableApply: Bool? = nil) -> FanControlResponse {
+        FanControlResponse(succeeded: false, snapshot: snapshot, error: error,
+                           supportsOwnedRestore: nil, localStopReason: localStopReason, retryableApply: retryableApply)
     }
 }
 
@@ -285,6 +298,24 @@ enum FanControlPolicy {
         updated.append(point)
         updated.sort { $0.temperature < $1.temperature }
         guard validCurve(FanControlCurve(sensor: .hottestSoC, points: updated)) else { return nil }
+        return updated
+    }
+
+    static func addingCurvePoint(to points: [FanControlCurvePoint],
+                                 at temperature: Int) -> [FanControlCurvePoint]? {
+        guard points.count < maximumCurvePointCount,
+              let index = points.firstIndex(where: { $0.temperature > temperature }),
+              index > 0 else { return nil }
+        let lower = points[index - 1]
+        let upper = points[index]
+        guard lower.temperature < temperature else { return nil }
+
+        let progress = Double(temperature - lower.temperature)
+            / Double(upper.temperature - lower.temperature)
+        let level = Double(lower.coolingLevel) + Double(upper.coolingLevel - lower.coolingLevel) * progress
+        let steppedLevel = Int((level / Double(coolingLevelStep)).rounded()) * coolingLevelStep
+        var updated = points
+        updated.insert(FanControlCurvePoint(temperature: temperature, coolingLevel: steppedLevel), at: index)
         return updated
     }
 

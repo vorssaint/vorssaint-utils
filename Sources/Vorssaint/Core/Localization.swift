@@ -355,7 +355,11 @@ struct Strings {
     let ocrName: String
     let ocrCaption: String
     let ocrCopied: String
+    let copiedToClipboard: String
     let ocrNoText: String
+    let qrScanName: String
+    let qrScanCaption: String
+    let qrScanNone: String
     let colorPickerName: String
     let colorPickerCaption: String
     let colorPickerFormatLabel: String
@@ -370,6 +374,9 @@ struct Strings {
     let micUnmutedHUD: String
     let micMutePartialHUD: String
     let micUnmutePartialHUD: String
+    let micRestoreExhaustedHUD: String
+    let micManualRestore: String
+    let micManualRestoreChecked: String
     let micMuteMenuBarToggle: String
     let micMuteMenuBarCaption: String
     let pastePlainName: String
@@ -497,6 +504,12 @@ struct Strings {
     let uninstallerChoose: String
     let uninstallerPickerTitle: String
     let uninstallerPickerSearch: String
+    let uninstallerLastUsedFormat: String   // + date
+    let uninstallerNeverUsed: String
+    let uninstallerSortName: String
+    let uninstallerSortSize: String
+    let uninstallerSizeUnavailable: String
+    let uninstallerSortLastUsed: String
     let uninstallerPickerEmpty: String
     let uninstallerEmptyNote: String
     let uninstallerFDANote: String
@@ -726,6 +739,8 @@ struct Strings {
     let shelfStep3: String
     let shelfShakeToggle: String
     let shelfShakeCaption: String
+    let shelfShiftToggle: String
+    let shelfShiftCaption: String
     let shelfDropZoneToggle: String
     let shelfDropZoneCaption: String
     let shelfDropZoneCaptionTopCenter: String
@@ -799,6 +814,7 @@ struct Strings {
     let mixerOutputUnavailable: String
     let mixerOutputFallback: String
     let mixerBypassedCaption: String
+    let mixerOtherAudioName: String
     let mixerOutputTooltip: String
     let mixerAirPlayChooseSpeaker: String
     let mixerSystemOutputTitle: String
@@ -1528,7 +1544,11 @@ extension Strings {
         ocrName: "Copiar texto da tela",
         ocrCaption: "Selecione uma área da tela e o texto reconhecido é copiado, pronto para colar.",
         ocrCopied: "Texto copiado",
+        copiedToClipboard: "Copiado para a área de transferência",
         ocrNoText: "Nenhum texto encontrado",
+        qrScanName: "Escanear QR code",
+        qrScanCaption: "Selecione uma área da tela. Se houver um QR code, o conteúdo aparece para copiar ou abrir o link.",
+        qrScanNone: "Nenhum QR code encontrado",
         colorPickerName: "Conta-gotas de cor",
         colorPickerCaption: "Capture a cor de qualquer pixel da tela e copie no formato que preferir.",
         colorPickerFormatLabel: "Formato copiado",
@@ -1536,13 +1556,16 @@ extension Strings {
         colorPickerPickNow: "Capturar cor",
         micMuteName: "Silenciar microfone",
         micUnmuteName: "Reativar microfone",
-        micMuteCaption: "Usa os controles de silenciamento ou volume de entrada de cada microfone. A Siri e alguns apps ainda podem ouvir você. Não bloqueia todo acesso ao microfone.",
+        micMuteCaption: "Tenta acionar as chaves de silenciamento disponíveis e zerar o volume das entradas que permitem ajuste. Um aviso indica que algum microfone pode continuar captando. A Siri e alguns apps ainda podem ouvir você.",
         micMuteFollowCallAppsToggle: "Permitir que apps de chamada reativem o microfone",
         micMuteFollowCallAppsCaption: "Quando um app está gravando e o microfone em uso é reativado, o Vorssaint restaura todos os microfones que silenciou. Um ajuste automático de ganho também pode causar isso.",
         micMutedHUD: "Silenciamento ativado",
         micUnmutedHUD: "Silenciamento desativado",
-        micMutePartialHUD: "Alguns microfones não puderam ser silenciados",
-        micUnmutePartialHUD: "Alguns microfones continuam silenciados",
+        micMutePartialHUD: "Não foi possível confirmar o silenciamento em todos os microfones",
+        micUnmutePartialHUD: "Não foi possível confirmar a restauração de todos os microfones",
+        micRestoreExhaustedHUD: "Não foi possível confirmar a restauração automática. Confira se o microfone está mudo e ajuste o volume de entrada no mixer.",
+        micManualRestore: "Não foi possível confirmar todos os ajustes do microfone. Confira o botão de mudo e o nível de entrada de cada canal. Se precisar, use o mixer ou os ajustes de Som.",
+        micManualRestoreChecked: "Já conferi o microfone",
         micMuteMenuBarToggle: "Mostrar na barra de menus enquanto ativo",
         micMuteMenuBarCaption: "O microfone vermelho na barra de menus indica que o recurso está ativo. Isso não garante que todos os apps deixem de captar áudio.",
         pastePlainName: "Colar como texto puro",
@@ -1666,6 +1689,12 @@ extension Strings {
         uninstallerChoose: "Escolher app…",
         uninstallerPickerTitle: "Escolher app",
         uninstallerPickerSearch: "Buscar apps",
+        uninstallerLastUsedFormat: "Último uso: %@",
+        uninstallerNeverUsed: "Nenhum uso recente registrado",
+        uninstallerSortName: "Nome",
+        uninstallerSortSize: "Tamanho",
+        uninstallerSizeUnavailable: "Tamanho indisponível",
+        uninstallerSortLastUsed: "Último uso",
         uninstallerPickerEmpty: "Nenhum app encontrado",
         uninstallerEmptyNote: "Nada é removido sem a sua confirmação.",
         uninstallerFDANote: "Conceda Acesso Total ao Disco para uma análise mais completa.",
@@ -1891,6 +1920,8 @@ extension Strings {
         shelfStep3: "Arraste cada item de volta para qualquer app quando precisar.",
         shelfShakeToggle: "Abrir sacudindo o mouse durante o arraste",
         shelfShakeCaption: "Sacuda o ponteiro rapidamente segurando um item para chamar a área perto do cursor.",
+        shelfShiftToggle: "Abrir apertando Shift durante o arraste",
+        shelfShiftCaption: "Aperte Shift segurando um item para chamar a área perto do cursor.",
         shelfDropZoneToggle: "Guardar arquivos na barra de menus ao arrastar",
         shelfDropZoneCaption: "Ao arrastar um arquivo, a área aparece embaixo do ícone na barra de menus. O que você soltar fica guardado ali, num botão que você encolhe e abre com um clique e que some quando a área fica vazia.",
         shelfDropZoneCaptionTopCenter: "Ao arrastar um arquivo, a área aparece como um selo no topo, no centro da tela. O que você soltar fica guardado ali, num selo que você abre com um clique e que some quando a área fica vazia.",
@@ -1957,6 +1988,7 @@ extension Strings {
         mixerOutputUnavailable: "Saída indisponível",
         mixerOutputFallback: "Usando o padrão até esse dispositivo voltar.",
         mixerBypassedCaption: "Este app controla o próprio áudio.",
+        mixerOtherAudioName: "Outros / Áudio do sistema",
         mixerOutputTooltip: "Escolher saída",
         mixerAirPlayChooseSpeaker: "Escolher alto-falante AirPlay…",
         mixerSystemOutputTitle: "Saída",
@@ -2326,7 +2358,7 @@ extension Strings {
         cleanerCatDeveloper: "Lixo de desenvolvimento",
         cleanerCatTrash: "Lixeira",
         cleanerLeftoversNote: "Encontrados por análise e começam desmarcados. Confira o caminho antes de marcar.",
-        cleanerLoginItemsNote: "A entrada em Itens de Início some depois de reiniciar o Mac.",
+        cleanerLoginItemsNote: "Itens que exigem autorização de administrador ficam no lugar. Depois de remover um item, pode ser preciso reiniciar o Mac para atualizar a lista.",
         cleanerTrashNote: "Esvaziar a Lixeira é permanente.",
         cleanerCatDeviceBackups: "Backups de iPhone",
         cleanerDeviceBackupsCaption: "Backups antigos de iPhone e iPad ocupam boa parte do que o macOS chama de Outros. Remova só os que você não precisa mais; um novo backup é feito quando o aparelho for conectado de novo.",
@@ -2661,7 +2693,11 @@ extension Strings {
         ocrName: "Copy text from screen",
         ocrCaption: "Select an area of the screen and the recognized text is copied, ready to paste.",
         ocrCopied: "Text copied",
+        copiedToClipboard: "Copied to clipboard",
         ocrNoText: "No text found",
+        qrScanName: "Scan QR code",
+        qrScanCaption: "Select an area of the screen. A QR code in it is shown so you can copy it or open the link.",
+        qrScanNone: "No QR code found",
         colorPickerName: "Color picker",
         colorPickerCaption: "Grab the color of any pixel on screen and copy it in your favorite format.",
         colorPickerFormatLabel: "Copied format",
@@ -2669,13 +2705,16 @@ extension Strings {
         colorPickerPickNow: "Pick color",
         micMuteName: "Mute microphone",
         micUnmuteName: "Unmute microphone",
-        micMuteCaption: "Uses each microphone’s mute or input-volume controls. Siri and some apps may still hear you. This is not a privacy lock.",
+        micMuteCaption: "Tries to engage each available mute switch and set each adjustable input volume to zero. A warning means an input may still be live. Siri and some apps may still hear you.",
         micMuteFollowCallAppsToggle: "Allow call apps to unmute the microphone",
         micMuteFollowCallAppsCaption: "If a microphone reopens while an app is recording from it, Vorssaint restores all microphones it muted. An automatic gain change can also trigger this.",
         micMutedHUD: "Mic Mute on",
         micUnmutedHUD: "Mic Mute off",
-        micMutePartialHUD: "Some microphones could not be muted",
-        micUnmutePartialHUD: "Some microphones are still muted",
+        micMutePartialHUD: "Couldn’t confirm mute on every microphone",
+        micUnmutePartialHUD: "Couldn’t confirm every microphone was restored",
+        micRestoreExhaustedHUD: "Automatic restore could not be confirmed. Check the microphone’s mute switch and adjust its input volume in the mixer.",
+        micManualRestore: "Some microphone settings could not be verified. Check the mute switch and each channel’s input level. Use the mixer or Sound settings as needed.",
+        micManualRestoreChecked: "I’ve checked the microphone",
         micMuteMenuBarToggle: "Show in the menu bar while Mic Mute is on",
         micMuteMenuBarCaption: "The red mic in the menu bar indicates that Mic Mute is on. It does not guarantee that all apps stop capturing audio.",
         pastePlainName: "Paste as plain text",
@@ -2799,6 +2838,12 @@ extension Strings {
         uninstallerChoose: "Choose app…",
         uninstallerPickerTitle: "Choose app",
         uninstallerPickerSearch: "Search apps",
+        uninstallerLastUsedFormat: "Last used: %@",
+        uninstallerNeverUsed: "No recent use recorded",
+        uninstallerSortName: "Name",
+        uninstallerSortSize: "Size",
+        uninstallerSizeUnavailable: "Size unavailable",
+        uninstallerSortLastUsed: "Last used",
         uninstallerPickerEmpty: "No apps found",
         uninstallerEmptyNote: "Nothing is removed without your confirmation.",
         uninstallerFDANote: "Grant Full Disk Access for a more thorough scan.",
@@ -3024,6 +3069,8 @@ extension Strings {
         shelfStep3: "Drag each item back out to any app when you need it.",
         shelfShakeToggle: "Open by shaking the mouse while dragging",
         shelfShakeCaption: "Shake the pointer quickly while holding an item to summon it near the cursor.",
+        shelfShiftToggle: "Open by pressing Shift while dragging",
+        shelfShiftCaption: "Press Shift while holding an item to summon the shelf near the cursor.",
         shelfDropZoneToggle: "Keep dragged files in the menu bar",
         shelfDropZoneCaption: "While you drag a file, the shelf appears below the menu bar icon. Whatever you drop is kept right there, in a button you shrink and open with a click that goes away once the shelf is empty.",
         shelfDropZoneCaptionTopCenter: "While you drag a file, the shelf appears as a badge at the top center of the screen. Whatever you drop is kept right there, in a badge you open with a click that goes away once the shelf is empty.",
@@ -3090,6 +3137,7 @@ extension Strings {
         mixerOutputUnavailable: "Output unavailable",
         mixerOutputFallback: "Using default until this device returns.",
         mixerBypassedCaption: "This app manages its own audio.",
+        mixerOtherAudioName: "Other / System audio",
         mixerOutputTooltip: "Choose output",
         mixerAirPlayChooseSpeaker: "Choose AirPlay speaker…",
         mixerSystemOutputTitle: "Output",
@@ -3459,7 +3507,7 @@ extension Strings {
         cleanerCatDeveloper: "Developer junk",
         cleanerCatTrash: "Trash",
         cleanerLeftoversNote: "Found by analysis and left unchecked. Check the path before ticking.",
-        cleanerLoginItemsNote: "The entry under Login Items disappears after restarting the Mac.",
+        cleanerLoginItemsNote: "Items that need administrator approval stay in place. After an item is removed, you may need to restart your Mac to refresh the list.",
         cleanerTrashNote: "Emptying the Trash is permanent.",
         cleanerCatDeviceBackups: "iPhone backups",
         cleanerDeviceBackupsCaption: "Old iPhone and iPad backups take a big slice of the storage macOS calls Other. Remove only the ones you no longer need; a new backup is made when you plug the device in again.",

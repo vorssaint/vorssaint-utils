@@ -13,8 +13,7 @@ struct CommandBarEntry: Identifiable {
         case color(ColorValue)
     }
 
-    /// Why Return will not do the main thing yet. The row says so in one
-    /// sentence instead of failing silently.
+    /// Setup, permission or status information the action needs to show.
     enum Trouble {
         /// The feature is installed but its switch is off; Return opens the
         /// Settings page where it lives.
@@ -22,6 +21,8 @@ struct CommandBarEntry: Identifiable {
         /// A system permission is missing; Return runs anyway, which is what
         /// triggers the system prompt.
         case needsPermission
+        /// The action is available, but its result needs the user's attention.
+        case warning(String)
     }
 
     let id: String
@@ -403,10 +404,19 @@ enum CommandBarCatalog {
                 id: "action.screenOCR",
                 title: s.ocrName,
                 subtitle: area(.screenOCR, under: s.ocrName),
+                keywords: "OCR recognize text copy text text recognition",
                 icon: .symbol("text.viewfinder"),
                 shortcut: roleShortcut(.screenOCR),
                 trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
                 run: { _ in afterBeat { ScreenTextService.shared.capture() } }))
+            entries.append(CommandBarEntry(
+                id: "action.screenQR",
+                title: s.qrScanName,
+                subtitle: area(.screenOCR, under: s.qrScanName),
+                icon: .symbol("qrcode"),
+                shortcut: roleShortcut(.screenQR),
+                trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
+                run: { _ in afterBeat { ScreenTextService.shared.captureQR() } }))
         }
         if AppFeature.colorPicker.isAvailable {
             entries.append(CommandBarEntry(
@@ -542,14 +552,15 @@ enum CommandBarCatalog {
         }
 
         if AppFeature.micMute.isAvailable {
-            let muted = MicMuteService.shared.isMuted
+            let micMute = MicMuteService.shared
             entries.append(CommandBarEntry(
                 id: "action.micMute",
-                title: muted ? s.micUnmuteName : s.micMuteName,
+                title: micMute.isMuted ? s.micUnmuteName : s.micMuteName,
                 subtitle: area(.micMute),
-                icon: .symbol(muted ? "mic.slash.fill" : "mic"),
+                icon: .symbol(micMute.controlSymbol),
                 shortcut: roleShortcut(.micMute),
-                isActive: muted,
+                isActive: micMute.isMuted,
+                trouble: micMute.warning.map { .warning($0.message) },
                 run: { _ in MicMuteService.shared.toggle() }))
         }
 
@@ -807,7 +818,7 @@ enum CommandBarCatalog {
             keywords: bar.kindEmoji,
             icon: .symbol("face.smiling"),
             keepsBarOpen: true,
-            run: { _ in CommandBarService.shared.setCategory(.emoji) }))
+            run: { _ in CommandBarService.shared.openEmojiGrid() }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {
             let killStrings = FeatureStrings.killProcess(language)
@@ -1833,7 +1844,7 @@ enum CommandBarCatalog {
         return CommandBarEntry(
             id: "clipboard.\(entry.id.uuidString)",
             title: entry.kind == .image
-                ? entry.searchableText(imageLabel: imageLabel)
+                ? entry.contentSearchText(imageLabel: imageLabel)
                 : entry.preview,
             subtitle: bar.kindClipboard,
             keywords: matchingQuery,
