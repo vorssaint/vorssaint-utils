@@ -146,7 +146,7 @@ enum NotchHoverTests {
         var surfaceSize: CGSize {
             if fullscreenCompact { return geometry.restingSize(showsContent: false) }
             if let notice {
-                guard noticeExpanded else { return geometry.noticeSize(wingWidth: notice.preferredWingWidth) }
+                guard noticeExpanded else { return geometry.noticeSize(wings: notice.wings(in: geometry)) }
                 return geometry.notificationPreviewSize(
                     contentHeight: notice.previewContentHeight(width: geometry.notificationPreviewContentWidth))
             }
@@ -180,7 +180,13 @@ enum NotchHoverTests {
         func bridgeMascotHome(from: CGFloat) {}
         func syncMenuSpaceMonitoring() { menuSpaceSyncs += 1 }
         func provideHapticFeedback() { feedbacks += 1 }
-        func updateBounds() { windowHost?.rect = geometry.frame(for: surfaceSize) }
+        func updateBounds() {
+            var presented = geometry
+            if let notice, !noticeExpanded, !geometry.floats, !fullscreenCompact, !expanded, !dragPlaceholder, captureControls == nil {
+                presented.surfaceShift = geometry.noticeShift(notice.wings(in: geometry))
+            }
+            windowHost?.rect = presented.frame(for: surfaceSize)
+        }
     }
 
     static func run(_ suite: TestSuite) {
@@ -1647,9 +1653,9 @@ enum NotchHoverTests {
     private static func notificationContracts(fixture: (Bool) -> Service, leave: (Service) -> Void,
                                               expect: (Bool, String) -> Void) {
         let volume = NotchNotice(event: .volume, title: "Volume", detail: "50%", symbol: "speaker.wave.2.fill", level: 0.5)
-        func banner(_ body: String = "Hello") -> NotchNotice {
-            NotchNotice(event: .systemNotification, title: "Alex", detail: body, symbol: "bell.fill",
-                        notification: NotchNotificationContent(app: "Chat", title: "Alex", subtitle: "", body: body),
+        func banner(_ body: String = "Hello", title: String = "Alex") -> NotchNotice {
+            NotchNotice(event: .systemNotification, title: title, detail: body, symbol: "bell.fill",
+                        notification: NotchNotificationContent(app: "Chat", title: title, subtitle: "", body: body),
                         notificationID: UUID())
         }
         func arrive(_ service: Service, _ notice: NotchNotice = banner()) {
@@ -1661,8 +1667,8 @@ enum NotchHoverTests {
             let service = fixture(physical)
             arrive(service)
             service.hover(true)
-            expect(service.noticeWork == nil && service.notice != nil,
-                   "a banner under the pointer waits there like a native one instead of timing out")
+            expect(service.hoverWork != nil && service.notice != nil,
+                   "a banner under the pointer waits for a deliberate hover")
             DispatchQueue.main.advance(0.20)
             expect(!service.noticeExpanded && service.openings == 0, "the preview honors the activation delay")
             DispatchQueue.main.advance(0.06)
@@ -1738,6 +1744,40 @@ enum NotchHoverTests {
         DispatchQueue.main.advance(0.2)
         expect(suppressedArrival.notice == nil,
                "then expires under the suppressed pointer that never left")
+
+        for cancelDuringDelay in [false, true] {
+            let pending = fixture(true)
+            arrive(pending)
+            pending.hover(true)
+            DispatchQueue.main.advance(0.1)
+            if cancelDuringDelay {
+                pending.keepsWorkingSurface = true
+                pending.hover(true)
+            } else {
+                UserDefaults.standard.enabled = false
+                pending.syncNoticeWithPreferences()
+            }
+            DispatchQueue.main.advance(0.2)
+            expect(!pending.noticeExpanded && pending.noticeWork != nil,
+                   "losing hover eligibility keeps the compact banner on a timer")
+            DispatchQueue.main.advance(3)
+            expect(pending.notice == nil, "a declined or cancelled hover cannot leave a banner stuck")
+        }
+
+        let stale = fixture(true)
+        arrive(stale)
+        stale.hover(true)
+        DispatchQueue.main.advance(0.1)
+        // The new arrival sees the pointer outside before the next tracking event.
+        NSEvent.mouseLocation = CGPoint(x: stale.geometry.screen.minX, y: stale.geometry.screen.minY)
+        let replacement = banner("New message")
+        expect(stale.show(replacement), "a new timed notification replaces the pending hover")
+        stale.hover(false)
+        DispatchQueue.main.advance(2.95)
+        expect(stale.notice?.notificationID == replacement.notificationID && !stale.noticeExpanded,
+               "the old hover never opens or dismisses the replacement")
+        DispatchQueue.main.advance(0.1)
+        expect(stale.notice == nil, "the replacement expires on its own original deadline")
 
         let preview = fixture(false)
         UserDefaults.standard.expands = false
@@ -1827,6 +1867,13 @@ enum NotchHoverTests {
         DispatchQueue.main.advance(5)
         expect(whileInside.notice?.notificationID == freshInside.notificationID && whileInside.noticeExpanded,
                "replacing a held notification inside keeps the new message readable")
+        UserDefaults.standard.enabled = false
+        whileInside.syncNoticeWithPreferences()
+        let stillHeld = banner("Replacement after disabling hover")
+        expect(whileInside.show(stillHeld), "a replacement can update the already open preview")
+        DispatchQueue.main.advance(3.1)
+        expect(whileInside.notice?.notificationID == stillHeld.notificationID && whileInside.noticeExpanded,
+               "disabling future hover openings preserves a message already being read")
         leave(whileInside)
         DispatchQueue.main.advance(0.2)
         expect(whileInside.notice == nil, "leaving the replacement closes its preview")
@@ -1939,24 +1986,35 @@ enum NotchHoverTests {
         let burst = fixture(false)
         leave(burst)
         expect(burst.show(wide) && burst.show(banner("ok")), "precondition: a burst replaces the banner")
-        expect(burst.surfaceSize == burst.geometry.noticeSize(wingWidth: wide.preferredWingWidth),
+        expect(burst.surfaceSize == burst.geometry.noticeSize(wings: wide.wings(in: burst.geometry)),
                "a message replacing a banner still on screen keeps its width")
         DispatchQueue.main.advance(3.1)
         let alone = banner("ok")
         expect(burst.notice == nil && burst.show(alone) && alone.preferredWingWidth < wide.preferredWingWidth
-               && burst.surfaceSize == burst.geometry.noticeSize(wingWidth: alone.preferredWingWidth),
+               && burst.surfaceSize == burst.geometry.noticeSize(wings: alone.wings(in: burst.geometry)),
                "the next message on its own takes only the width it needs")
-        let held = fixture(false)
-        leave(held)
-        expect(held.show(wide), "precondition: a wide banner is shown")
-        let frame = held.geometry.frame(for: held.surfaceSize)
-        NSEvent.mouseLocation = CGPoint(x: frame.maxX - 4, y: frame.midY)
-        held.hover(true)
-        expect(held.show(banner("ok")) && held.windowHost?.containsHover(NSEvent.mouseLocation) == true
-               && held.noticeWork == nil,
-               "a message arriving over a banner held near its end stays under the pointer")
-        DispatchQueue.main.advance(0.26)
-        expect(held.noticeExpanded && held.notice?.detail == "ok" && held.noticeWork == nil,
-               "a message arriving under a resting pointer opens in place and stays held there")
+        for original in [wide, banner("ok", title: String(repeating: "Long sender ", count: 8))] {
+            let held = fixture(true)
+            leave(held)
+            expect(held.show(original), "precondition: an asymmetric banner is shown")
+            let frame = held.windowHost!.rect
+            let wings = original.wings(in: held.geometry)
+            let x = wings.leading > wings.trailing ? frame.minX + 4 : frame.maxX - 4
+            NSEvent.mouseLocation = CGPoint(x: x, y: frame.midY)
+            expect(held.windowHost?.containsHover(NSEvent.mouseLocation) == true
+                   && !held.geometry.contains(NSEvent.mouseLocation, in: held.surfaceSize),
+                   "the tip of the wider wing is outside a centered hit area")
+            DispatchQueue.main.advance(2.9)
+            held.hover(true)
+            DispatchQueue.main.advance(0.16)
+            expect(held.notice?.notificationID == original.notificationID && !held.noticeExpanded,
+                   "entering near expiry still gives the pointer its activation delay")
+            let fresh = banner("ok")
+            expect(held.show(fresh) && held.windowHost?.containsHover(NSEvent.mouseLocation) == true,
+                   "a replacement keeps the wider wing under the pointer")
+            DispatchQueue.main.advance(0.26)
+            expect(held.noticeExpanded && held.notice?.notificationID == fresh.notificationID && held.noticeWork == nil,
+                   "the replacement opens at either shifted edge and stays readable")
+        }
     }
 }
