@@ -161,6 +161,12 @@ enum SettingsFeatureTests {
                 .flatMap(\.suggestions).filter { $0.title == label }
                 .map { SettingsSearchSupport.route(for: $0, isAvailable: isAvailable).destination.page })
         }
+        let clock = FeatureStrings.worldClock(.enUS)
+        suite.expect(pages(of: clock.menuBarLimit, query: "time zone") == [.monitor]
+                        && pages(of: clock.showLabels) == [.monitor],
+                     "searching \"time zone\" offers World Clock on the Monitor page")
+        suite.expect(pages(of: clock.menuBarLimit, query: "time zone", without: [.worldClock]).isEmpty,
+                     "World Clock's settings are not offered while it is off")
         let editor = FeatureStrings.notchEditor(.enUS)
         suite.expect(pages(of: editor.closeOnPointerExit) == [.notch] && pages(of: editor.closeTime).isEmpty,
                      "click mode offers the pointer-exit switch before a close time is selected")
