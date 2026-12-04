@@ -139,6 +139,8 @@ enum MenuBarManagerTests {
             "a second click on « does not hide again, and a later click on » still does")
 
 
+        suite.expect(MenuBarManagerSupport.roomWatchInterval >= 1 && MenuBarManagerSupport.roomWatchTolerance > 0,
+                     "the check for room on a full bar stays rare enough to leave the feature idle")
         suite.expect(AppFeature.menuBarManager.energyProfile == .idle,
                      "nothing runs while icons are hidden: the system « and » show and hide them")
 

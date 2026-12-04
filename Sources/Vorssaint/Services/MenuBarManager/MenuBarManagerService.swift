@@ -364,6 +364,7 @@ final class MenuBarManagerService: ObservableObject {
             self.holdForLayout()
             self.schedule(after: MenuBarManagerSupport.layoutSettleDelay) { [weak self] in self?.hide() }
         }
+        roomWatch?.tolerance = MenuBarManagerSupport.roomWatchTolerance
     }
 
     private func stopRoomWatch() {
