@@ -61,7 +61,7 @@ enum CommandBarExpressions {
     /// reading "in" as inches only right after a number.
     static let conversionWords: Set<String> = [
         "to", "in", "into", "as", "em", "para", "pra", "en", "a", "nach", "zu",
-        "à", "su", "->", ">", "→",
+        "à", "su", "ke", "->", ">", "→",
     ]
 
     // MARK: - Entry point
@@ -556,7 +556,7 @@ enum CommandBarExpressions {
         case "trillion": return .scaleWord(1e12)
         case "quadrillion": return .scaleWord(1e15)
         case "timespan", "duration": return .timespan
-        case "into", "as", "em", "para", "pra", "en", "a", "nach", "zu", "à", "su":
+        case "into", "as", "em", "para", "pra", "en", "a", "nach", "zu", "à", "su", "ke":
             return .to
         case "in": return .inKeyword
         case "log":
