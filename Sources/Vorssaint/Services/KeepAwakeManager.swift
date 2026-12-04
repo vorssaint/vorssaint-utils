@@ -224,7 +224,7 @@ final class KeepAwakeManager: ObservableObject {
     func syncWithPreferences() {
         guard !isTerminating else { return }
         syncAutomationMonitoring()
-        if isActive, !sessionPausedForScreenLock { applyAssertions() }
+        if isActive, !sessionPausedForScreenLock, !applyAssertions() { return }
         syncMouseJiggleTimer()
     }
 
@@ -279,7 +279,7 @@ final class KeepAwakeManager: ObservableObject {
         syncScreenLockMonitoring()
         sessionPausedForScreenLock = screenLocked
             && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        if !sessionPausedForScreenLock { applyAssertions() }
+        guard sessionPausedForScreenLock || applyAssertions() else { return }
         sessionTrigger = trigger
         sessionMinutes = minutes
         if trigger != .automation {
@@ -482,8 +482,7 @@ final class KeepAwakeManager: ObservableObject {
             return
         }
         startBatteryWatch()
-        guard isActive else { return }
-        applyAssertions()
+        guard isActive, applyAssertions() else { return }
         syncMouseJiggleTimer()
         if clamshellPreferred { applyClamshellPreference() }
     }
@@ -780,7 +779,7 @@ final class KeepAwakeManager: ObservableObject {
 
     // MARK: - IOKit assertions
 
-    private func applyAssertions() {
+    private func applyAssertions() -> Bool {
         if !hasSystemAssertion {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleSystemSleep" as CFString,
@@ -790,6 +789,8 @@ final class KeepAwakeManager: ObservableObject {
             if ok == kIOReturnSuccess {
                 systemAssertion = id
                 hasSystemAssertion = true
+            } else {
+                Self.log.error("Could not keep the Mac awake (IOKit status \(ok)).")
             }
         }
         let allowDisplaySleep = UserDefaults.standard.bool(
@@ -798,7 +799,7 @@ final class KeepAwakeManager: ObservableObject {
         if allowDisplaySleep, hasDisplayAssertion {
             IOPMAssertionRelease(displayAssertion)
             hasDisplayAssertion = false
-        } else if !allowDisplaySleep, !hasDisplayAssertion {
+        } else if hasSystemAssertion, !allowDisplaySleep, !hasDisplayAssertion {
             var id = IOPMAssertionID(0)
             let ok = IOPMAssertionCreateWithName("PreventUserIdleDisplaySleep" as CFString,
                                                  IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -807,8 +808,17 @@ final class KeepAwakeManager: ObservableObject {
             if ok == kIOReturnSuccess {
                 displayAssertion = id
                 hasDisplayAssertion = true
+            } else {
+                Self.log.error("Could not keep the display awake (IOKit status \(ok)).")
             }
         }
+        guard hasSystemAssertion, allowDisplaySleep || hasDisplayAssertion else {
+            // Ending the session writes preferences and schedules another automation evaluation.
+            automationSuppressedUntilConditionsClear = automationConditionsHold()
+            deactivate(reason: .manual)
+            return false
+        }
+        return true
     }
 
     private func releaseAssertions() {
