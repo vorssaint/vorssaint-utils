@@ -8,7 +8,7 @@ import Carbon.HIToolbox
 /// doubles. Feature choices live only in a disposable test preferences domain.
 enum NotchDestinationContract {
     enum ReviewDefaults { static var current: UserDefaults! }
-    enum NotchContentTransition { case none, reveal, replace }
+    enum NotchContentTransition { case none, reveal, replace, slideNext, slidePrevious }
     /// Like AppKit while Vorssaint stays active, makeKey and resignKey leave
     /// the app's key window as it was; tests set that record by hand.
     final class Panel {
@@ -24,7 +24,11 @@ enum NotchDestinationContract {
     enum NSWorkspace { static let shared = Workspace() }
     final class Workspace { var frontmostApplication: RunningApplication? }
     struct RunningApplication { let processIdentifier: Int32 }
-    final class Host { func containsHover(_ point: CGPoint) -> Bool { false } }
+    final class Host {
+        var bumps: [Bool] = []
+        func bumpContent(forward: Bool) { bumps.append(forward) }
+        func containsHover(_ point: CGPoint) -> Bool { false }
+    }
     enum NSEvent { static let mouseLocation = CGPoint.zero }
     final class AppDelegate { func closePopover(preservingNotch: Bool) {} }
     final class Application {
@@ -128,7 +132,11 @@ enum NotchDestinationContract {
         var presentationTearDowns = 0
         var captureControlsCancel: (() -> Void)?
         var captureClose: (() -> Void)?
-        func mutatePresentation(transitionContent: NotchContentTransition, _ change: () -> Void) { change() }
+        var transitions: [NotchContentTransition] = []
+        func mutatePresentation(transitionContent: NotchContentTransition, _ change: () -> Void) {
+            transitions.append(transitionContent)
+            change()
+        }
         func installEventMonitors() {}
         func syncVisibleConsumers() { requestedDetail = selectedMetric }
         func provideHapticFeedback() {}
@@ -184,6 +192,37 @@ enum NotchDestinationContract {
                      "opening a page in place of the Command Bar closes the bar once")
         barHost.open(.controls)
         suite.expect(barHost.commandBarClosings == 1, "opening a page without the bar leaves the bar alone")
+        let pages = Service()
+        pages.modules = NotchSupport.modules(in: defaults)
+        if let first = pages.modules.first, let last = pages.modules.last, first != last {
+            pages.open(first)
+            pages.open(last)
+            pages.open(first)
+            suite.expect(pages.transitions == [.reveal, .slideNext, .slidePrevious],
+                         "an open page slides to the page after it from the right and to one before it from the left")
+            for takesFocus in [false, true] {
+                let swipe = Service()
+                swipe.modules = pages.modules
+                swipe.open(first, takeFocus: takesFocus)
+                let originalFocusRequests = swipe.panel?.keyRequests
+                swipe.stepPanel(backwards: true)
+                suite.expect(swipe.selected == first && swipe.windowHost?.bumps == [false],
+                             "a swipe at the first page bumps without wrapping")
+                swipe.stepPanel(backwards: false)
+                suite.expect(swipe.selected == pages.modules[1] && swipe.panel?.keyRequests == originalFocusRequests,
+                             "a page swipe moves without requesting keyboard focus")
+                suite.expect(NotchSupport.closesOnPointerExit(expanded: swipe.expanded, peeking: swipe.peeking,
+                                                              openedByHover: swipe.openedByHover) == !takesFocus,
+                             "a page swipe preserves the original pointer-exit policy")
+            }
+            pages.open(last, sections: true)
+            pages.open(first)
+            pages.open(.system, metric: .cpu)
+            suite.expect(pages.transitions.suffix(3) == [.replace, .replace, .replace],
+                         "the gallery and details fade in and out instead of sliding")
+        } else {
+            suite.expect(false, "the default island offers more than one page to slide between")
+        }
         for resting in [NotchIdleContent.none, .music] {
             defaults.set(resting.rawValue, forKey: DefaultsKey.notchIdleContent)
             defaults.set(false, forKey: DefaultsKey.notchShowPlayingMusic)

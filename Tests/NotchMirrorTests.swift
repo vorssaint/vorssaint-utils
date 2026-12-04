@@ -24,22 +24,49 @@ enum NotchMirrorContract {
         static func == (left: NSScreen, right: NSScreen) -> Bool { left === right }
     }
     enum NotchContentTransition { case none, replace }
-    final class Panel {
+    class PanelState {
+        static let restingLevel = NotchPanel.restingLevel
+        var visibilityDidChange: (() -> Void)?
+        var orderedBelowWindow: Int?
+        var handleScroll: ((NSEvent) -> Bool)?
+        var presses = 0
+        var opensOnPress = false
+
         var isVisible = false
         var sharingType = NSWindow.SharingType.readOnly
         var orders = 0
         var orderedBelow = 0
         var windowNumber = 1
+        var frame = CGRect.zero
+        var level = NSWindow.Level.normal
+        var ignoresMouseEvents = false
+        // AppKit raises a clicked panel before the control handles its press.
+        func sendEvent(_ event: NSEvent) {
+            guard event.type == .leftMouseDown else { return }
+            presses += 1
+            order(.above, relativeTo: 0)
+            if opensOnPress { level = NotchPanel.normalLevel }
+        }
+        func orderBack(_ sender: Any?) { order(.below, relativeTo: 0) }
         func orderFrontRegardless() { isVisible = true; orders += 1 }
         func order(_ place: NSWindow.OrderingMode, relativeTo otherWindow: Int) {
             isVisible = true
             orders += 1
-            if place == .below { orderedBelow += 1 }
+            if place == .below {
+                orderedBelow += 1
+                orderedBelowWindow = otherWindow
+            } else {
+                orderedBelowWindow = nil
+            }
         }
     }
     final class Host {
         let panel = Panel()
         var presented: [(size: CGSize, geometry: NotchGeometry, animated: Bool, transition: NotchContentTransition)] = []
+        let isAnimating = false
+        let hidesWhenSettled = false
+        func settle() {}
+        func setMouseEventsIgnored(_ ignored: Bool) { panel.ignoresMouseEvents = ignored }
         var hides = 0, closes = 0
         var hideAnimations: [Bool] = [], reveals: [Bool] = []
         var outline: (enabled: Bool, color: NSColor)?
@@ -49,12 +76,20 @@ enum NotchMirrorContract {
         var settled: [() -> Void] = []
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition,
                      revealFromHidden: Bool = false) {
+            panel.frame = geometry.frame(for: size)
             presented.append((size, geometry, animated, transitionContent))
             reveals.append(revealFromHidden)
         }
         func hide(animated: Bool) { hides += 1; hideAnimations.append(animated); panel.isVisible = false }
         func close() { closes += 1; panel.isVisible = false }
         func setOutline(enabled: Bool, color: NSColor) { outline = (enabled, color) }
+        func setRestingGlass(_ enabled: Bool) {}
+        var hover: ((Bool) -> Void)?
+        var pointerOver = false
+        var pointerInside = false
+        func setHoverHandler(_ handler: @escaping (Bool) -> Void) { hover = handler }
+        func setPointerOver(_ over: Bool) { pointerOver = over }
+        func containsHover(_ point: CGPoint) -> Bool { panel.isVisible && pointerInside }
         func setActivationArea(_ rect: CGRect, title: String, willPress: @escaping () -> Void, activate: @escaping () -> Void) {
             activationRect = rect
             self.activate = activate
@@ -62,10 +97,6 @@ enum NotchMirrorContract {
         func whenSettled(_ action: @escaping () -> Void) {
             if settling { settled.append(action) } else { action() }
         }
-    }
-    struct NotchMirror {
-        let host: Host
-        let model: NotchMirrorModel
     }
     enum SpaceWindowBridge {
         static var fullscreen: Set<CGDirectDisplayID> = []
@@ -85,6 +116,7 @@ enum NotchMirrorContract {
         var mirrorHeldForArrival: CGDirectDisplayID?
         var displayID: CGDirectDisplayID? = 1
         var mirrors: [CGDirectDisplayID: NotchMirror] = [:]
+        var hostedStatusFrames: [CGDirectDisplayID: [CGRect]] = [:]
         var fullscreenDisplays: Set<CGDirectDisplayID> = []
         var fullscreenSpaceDisplays: Set<CGDirectDisplayID> = []
         var mirrorsHiddenByApp: Set<CGDirectDisplayID> = []
@@ -130,7 +162,27 @@ enum NotchMirrorContract {
         func move(to screen: NSScreen) { displayID = screen.notchDisplayID; moves.append(screen.notchDisplayID) }
     }
 
+    private static func adjacentPressOrdering(_ suite: TestSuite) {
+        let panel = Panel()
+        panel.setPresentationLevel(Panel.restingLevel)
+        panel.orderFrontRegardless()
+        guard let click = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [],
+                                             timestamp: 1, windowNumber: 0, context: nil,
+                                             eventNumber: 1, clickCount: 1, pressure: 1) else {
+            suite.expect(false, "the adjacent click fixture creates a mouse press")
+            return
+        }
+        panel.sendEvent(click)
+        suite.expect(panel.presses == 1 && panel.orderedBelowWindow == 0,
+                     "a click beside a status item leaves the resting panel behind it after AppKit raises the panel")
+        panel.opensOnPress = true
+        panel.sendEvent(click)
+        suite.expect(panel.presses == 2 && panel.orderedBelowWindow == nil && panel.level == NotchPanel.normalLevel,
+                     "when the same click opens the island, the open panel keeps its raised position")
+    }
+
     static func run(_ suite: TestSuite) {
+        adjacentPressOrdering(suite)
         defer {
             NSScreen.screens = []
             NSScreen.screensHaveSeparateSpaces = true
@@ -158,6 +210,37 @@ enum NotchMirrorContract {
         suite.expect(capsule?.host.presented.count == 1 && service.made.count == 1,
                      "an island that changes nothing a copy shows leaves the copy as it is")
 
+        NSScreen.screensHaveSeparateSpaces = true
+        let hosted = Service()
+        hosted.coversMenus = true
+        hosted.syncMirrors()
+        let copy = hosted.mirrors[2]!
+        let target = copy.host.panel.frame
+        suite.expect(copy.host.panel.level == NotchPanel.restingLevel && !copy.host.panel.ignoresMouseEvents,
+                     "a resting mirror leaves native status items above it and keeps accepting uncovered clicks")
+        hosted.hostedStatusFrames = [2: [target]]
+        hosted.syncMirrors()
+        suite.expect(!copy.model.shown && !copy.host.panel.isVisible,
+                     "a hosted status item under a simulated mirror takes the original click")
+        hosted.hostedStatusFrames = [1: [target]]
+        hosted.syncMirrors()
+        suite.expect(copy.model.shown && copy.host.panel.isVisible && !copy.host.panel.ignoresMouseEvents,
+                     "moving the reported item to another display restores the same mirror")
+        hosted.compactActivity = .timer
+        hosted.syncMirrors()
+        suite.expect(copy.host.panel.level == NotchPanel.normalLevel && !copy.host.panel.ignoresMouseEvents,
+                     "an activity regains its interactive panel level on the mirrored display")
+        NSScreen.screensHaveSeparateSpaces = false
+
+        service.expanded = true
+        capsule?.host.hover?(true)
+        suite.expect(capsule?.host.pointerOver == true && service.windowHost?.pointerOver == false
+                     && service.opened == 0 && service.collapses == 0 && service.moves.isEmpty,
+                     "hovering a copy darkens only its glass while the island stays open on the other display")
+        capsule?.host.hover?(false)
+        suite.expect(capsule?.host.pointerOver == false, "leaving a copy restores its resting glass")
+        service.expanded = false
+
         service.outlineEnabled = true
         service.compactActivity = .timer
         service.syncMirrors()
@@ -176,12 +259,24 @@ enum NotchMirrorContract {
         trading.syncMirrors()
         let underneath = trading.mirrors[1]
         suite.expect(kept?.model.shown == true && kept?.host.hides == 0
-                     && underneath?.model.shown == true && underneath?.host.panel.orderedBelow == 1,
+                     && underneath?.model.shown == true && underneath?.host.panel.orderedBelow == 1
+                     && underneath?.host.panel.orderedBelowWindow == 0,
                      "while the island moves, the copy it is joining stays up and the one it leaves sits underneath")
         trading.mirrorHeldForArrival = nil
         trading.syncMirrors()
         suite.expect(kept?.model.shown == false && kept?.host.hides == 1 && underneath?.model.shown == true,
                      "the copy steps aside once the island has arrived on its display")
+        let activeTrade = Service()
+        activeTrade.compactActivity = .timer
+        activeTrade.syncMirrors()
+        activeTrade.windowHost?.panel.isVisible = true
+        activeTrade.windowHost?.panel.windowNumber = 47
+        activeTrade.mirrorHeldForArrival = 2
+        activeTrade.displayID = 2
+        activeTrade.syncMirrors()
+        suite.expect(activeTrade.mirrors[1]?.host.panel.orderedBelow == 1
+                     && activeTrade.mirrors[1]?.host.panel.orderedBelowWindow == 47,
+                     "a copy showing activity trades below the live panel, without dropping behind the status bar")
         arrivalVisibilityContracts(suite)
 
         // The island follows the pointer to the external display.
@@ -200,13 +295,20 @@ enum NotchMirrorContract {
         suite.expect(notch?.model.geometry.compactSideRoom == builtInBase.compactSideRoom,
                      "an island that may cover menus gives its copy the room of an empty bar")
 
+        notch?.host.hover?(true)
         service.hidesUntilHover = true
         service.syncMirrors()
+        notch?.host.hover?(true)
+        suite.expect(notch?.host.pointerOver == false, "hiding a copy drops its hover and ignores a late entry")
+        notch?.host.pointerInside = true
         suite.expect(notch?.model.shown == false && notch?.host.hides == 1,
                      "an island hidden until the pointer reaches it hides its copies too")
         service.hidesUntilHover = false
         service.syncMirrors()
-        suite.expect(notch?.model.shown == true, "a copy returns with the island at rest")
+        suite.expect(notch?.model.shown == true && notch?.host.pointerOver == true,
+                     "a returning copy reflects a stationary pointer already over it")
+        notch?.host.pointerInside = false
+        notch?.host.hover?(false)
 
         service.hidesInFullscreen = true
         SpaceWindowBridge.fullscreen = [1]

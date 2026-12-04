@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AVFoundation
+import AppKit
 import CoreMedia
 import os.log
 import VideoToolbox
@@ -26,17 +27,29 @@ final class RecorderWriter {
     /// and return a fully prepared writer before any capture starts.
     static func prepare(url: URL,
                         pixelSize: CGSize,
+                        audioOnly: Bool = false,
                         frameRate: Int,
                         capturesSystemAudio: Bool,
                         capturesMicrophone: Bool,
                         pauseClock: RecorderPauseClock,
                         completion: @escaping (RecorderWriter?) -> Void) {
         preparationQueue.async {
-            let writer = RecorderWriter(url: url, pixelSize: pixelSize, frameRate: frameRate,
+            let writer = RecorderWriter(url: url, pixelSize: pixelSize, audioOnly: audioOnly, frameRate: frameRate,
                                         capturesSystemAudio: capturesSystemAudio,
                                         capturesMicrophone: capturesMicrophone, pauseClock: pauseClock)
-            DispatchQueue.main.async { completion(writer) }
+            if audioOnly {
+                onMainRunLoop { completion(writer) }
+            } else {
+                DispatchQueue.main.async { completion(writer) }
+            }
         }
+    }
+
+    /// Audio preparation and finalization must still reach the main thread
+    /// while AppKit is waiting for a deferred termination reply.
+    static func onMainRunLoop(_ work: @escaping () -> Void) {
+        RunLoop.main.perform(inModes: [.default, .modalPanel]) { work() }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
     enum AppendOutcome {
@@ -46,12 +59,14 @@ final class RecorderWriter {
     }
 
     private let writer: AVAssetWriter
-    private let videoInput: AVAssetWriterInput
+    private let videoInput: AVAssetWriterInput?
     private let systemAudioInput: AVAssetWriterInput?
     private let microphoneInput: AVAssetWriterInput?
     private let pauseClock: RecorderPauseClock
     private var systemAudioConverter: AVAudioConverter?
     private var microphoneConverter: AVAudioConverter?
+    private let writesM4A: Bool
+    private var m4aAudioEnd: CMTime = .zero
 
     private var lastVideoSample: CMSampleBuffer?
     private var lastVideoTime: CMTime = .zero
@@ -63,45 +78,74 @@ final class RecorderWriter {
     /// reported as a failure instead of leaving an unplayable file behind.
     private(set) var videoFrameCount = 0
 
+    private(set) var systemAudioBufferCount = 0
+    private(set) var microphoneBufferCount = 0
+
+    var didFail: Bool { failed || loggedInvalidAudio || writer.status == .failed }
+
+    var hasRequiredMedia: Bool {
+        if videoInput != nil { return videoFrameCount > 0 }
+        return (systemAudioInput == nil || systemAudioBufferCount > 0)
+            && (microphoneInput == nil || microphoneBufferCount > 0)
+            && (systemAudioInput != nil || microphoneInput != nil)
+    }
+
+    var hasAnyMedia: Bool {
+        if videoInput != nil { return videoFrameCount > 0 }
+        return systemAudioBufferCount > 0 || microphoneBufferCount > 0
+    }
+
     var url: URL { writer.outputURL }
 
     init?(url: URL,
           pixelSize: CGSize,
+          audioOnly: Bool = false,
           frameRate: Int,
           capturesSystemAudio: Bool,
           capturesMicrophone: Bool,
           pauseClock: RecorderPauseClock) {
-        guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return nil }
-        // A recording that outlives a crash is worth the few extra bytes a
-        // fragmented file costs.
-        writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
+        guard !audioOnly || capturesSystemAudio || capturesMicrophone else { return nil }
+        let container = RecorderTakeStore.AudioContainer(systemAudio: capturesSystemAudio,
+                                                         microphone: capturesMicrophone)
+        let writesM4A = audioOnly && container == .m4a
+        guard let writer = try? AVAssetWriter(outputURL: url,
+                                              fileType: writesM4A ? .m4a : .mov) else { return nil }
+        // Fragmented MOV preserves recoverable media if the app is interrupted.
+        // Plain M4A uses its standard AAC container metadata and finalization.
+        if !writesM4A {
+            writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
+        }
 
-        let width = Int(pixelSize.width)
-        let height = Int(pixelSize.height)
-        let settings = Self.videoSettings(width: width,
-                                          height: height,
-                                          frameRate: frameRate,
-                                          codec: .hevc)
-        let resolved = writer.canApply(outputSettings: settings, forMediaType: .video)
-            && Self.hevcEncodes(width: width, height: height)
-            ? settings
-            : Self.videoSettings(width: width,
-                                 height: height,
-                                 frameRate: frameRate,
-                                 codec: .h264)
-        guard writer.canApply(outputSettings: resolved, forMediaType: .video) else { return nil }
+        var videoInput: AVAssetWriterInput?
+        if !audioOnly {
+            let width = Int(pixelSize.width)
+            let height = Int(pixelSize.height)
+            let settings = Self.videoSettings(width: width,
+                                              height: height,
+                                              frameRate: frameRate,
+                                              codec: .hevc)
+            let resolved = writer.canApply(outputSettings: settings, forMediaType: .video)
+                && Self.hevcEncodes(width: width, height: height)
+                ? settings
+                : Self.videoSettings(width: width,
+                                     height: height,
+                                     frameRate: frameRate,
+                                     codec: .h264)
+            guard writer.canApply(outputSettings: resolved, forMediaType: .video) else { return nil }
 
-        let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
-        videoInput.expectsMediaDataInRealTime = true
-        guard writer.canAdd(videoInput) else { return nil }
-        writer.add(videoInput)
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: resolved)
+            videoInput = input
+            input.expectsMediaDataInRealTime = true
+            guard writer.canAdd(input) else { return nil }
+            writer.add(input)
+        }
 
         var systemAudioInput: AVAssetWriterInput?
         if capturesSystemAudio {
             let input = AVAssetWriterInput(mediaType: .audio,
                                            outputSettings: Self.audioSettings)
             input.expectsMediaDataInRealTime = true
-            input.metadata = RecorderAudioSource.system.trackMetadata
+            if !writesM4A { input.metadata = RecorderAudioSource.system.trackMetadata }
             if writer.canAdd(input) {
                 writer.add(input)
                 systemAudioInput = input
@@ -113,14 +157,19 @@ final class RecorderWriter {
             let input = AVAssetWriterInput(mediaType: .audio,
                                            outputSettings: Self.audioSettings)
             input.expectsMediaDataInRealTime = true
-            input.metadata = RecorderAudioSource.microphone.trackMetadata
+            if !writesM4A { input.metadata = RecorderAudioSource.microphone.trackMetadata }
             if writer.canAdd(input) {
                 writer.add(input)
                 microphoneInput = input
             }
         }
 
+        if audioOnly {
+            guard !capturesSystemAudio || systemAudioInput != nil,
+                  !capturesMicrophone || microphoneInput != nil else { return nil }
+        }
         self.writer = writer
+        self.writesM4A = writesM4A
         self.videoInput = videoInput
         self.systemAudioInput = systemAudioInput
         self.microphoneInput = microphoneInput
@@ -235,6 +284,7 @@ final class RecorderWriter {
             // Hold the first captured image over startup latency. Keep the
             // shared origin and every later timestamp so audio stays aligned.
             let videoTime: CMTime = videoFrameCount == 0 ? .zero : shifted
+            guard let videoInput else { return .dropped }
             guard videoInput.isReadyForMoreMediaData else { return .notReady }
             guard let retimed = RecorderSampleTiming.retimed(sampleBuffer, to: videoTime)
             else { return .dropped }
@@ -252,7 +302,7 @@ final class RecorderWriter {
             guard systemAudioInput.isReadyForMoreMediaData else { return .notReady }
             guard
                   let interleaved = Self.interleavedAudioSample(sampleBuffer, converter: &systemAudioConverter),
-                  let retimed = RecorderSampleTiming.retimed(interleaved, to: shifted)
+                  let retimed = audioSample(interleaved, at: shifted)
             else {
                 reportInvalidAudio(kind)
                 return .dropped
@@ -261,13 +311,15 @@ final class RecorderWriter {
                 failed = true
                 return .dropped
             }
+            if writesM4A { m4aAudioEnd = shifted + CMSampleBufferGetDuration(interleaved) }
+            systemAudioBufferCount += 1
             return .appended
         case .microphone:
             guard let microphoneInput else { return .dropped }
             guard microphoneInput.isReadyForMoreMediaData else { return .notReady }
             guard
                   let interleaved = Self.interleavedAudioSample(sampleBuffer, converter: &microphoneConverter),
-                  let retimed = RecorderSampleTiming.retimed(interleaved, to: shifted)
+                  let retimed = audioSample(interleaved, at: shifted)
             else {
                 reportInvalidAudio(kind)
                 return .dropped
@@ -276,8 +328,66 @@ final class RecorderWriter {
                 failed = true
                 return .dropped
             }
+            if writesM4A { m4aAudioEnd = shifted + CMSampleBufferGetDuration(interleaved) }
+            microphoneBufferCount += 1
             return .appended
         }
+    }
+
+    /// AVFoundation's M4A writer joins AAC samples across timestamp gaps.
+    /// Supply the missing frames explicitly. The pause clock has already
+    /// removed paused time before this method runs.
+    private func audioSample(_ sample: CMSampleBuffer, at time: CMTime) -> CMSampleBuffer? {
+        guard writesM4A, time > m4aAudioEnd else {
+            return RecorderSampleTiming.retimed(sample, to: time)
+        }
+        guard let format = CMSampleBufferGetFormatDescription(sample),
+              let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(format)?.pointee,
+              let sampleRate = CMTimeScale(exactly: asbd.mSampleRate), sampleRate > 0 else { return nil }
+        let gap = CMTimeConvertScale(time - m4aAudioEnd, timescale: sampleRate, method: .roundTowardZero)
+        guard gap.value > 0 else { return RecorderSampleTiming.retimed(sample, to: time) }
+        guard let source = CMSampleBufferGetDataBuffer(sample), let frames = Int(exactly: gap.value)
+        else { return nil }
+        let bytesPerFrame = Int(asbd.mBytesPerFrame)
+        let sampleCount = CMSampleBufferGetNumSamples(sample)
+        let (sourceBytes, sourceOverflow) = sampleCount.multipliedReportingOverflow(by: bytesPerFrame)
+        let (frameCount, countOverflow) = frames.addingReportingOverflow(sampleCount)
+        guard !sourceOverflow, !countOverflow, sourceBytes == CMBlockBufferGetDataLength(source)
+        else { return nil }
+
+        // Reuse a one-second zero block across the prefix so a late source
+        // does not require a separate allocation for every silent frame.
+        let (silenceBytes, silenceOverflow) = min(frames, Int(sampleRate)).multipliedReportingOverflow(by: bytesPerFrame)
+        guard !silenceOverflow, silenceBytes > 0 else { return nil }
+        var silence: CMBlockBuffer?
+        var joined: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault,
+            memoryBlock: nil, blockLength: silenceBytes, blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil, offsetToData: 0, dataLength: silenceBytes, flags: 0,
+            blockBufferOut: &silence) == noErr, let silence,
+            CMBlockBufferFillDataBytes(with: 0, blockBuffer: silence,
+                offsetIntoDestination: 0, dataLength: silenceBytes) == noErr,
+            CMBlockBufferCreateEmpty(allocator: kCFAllocatorDefault, capacity: 0,
+                flags: 0, blockBufferOut: &joined) == noErr, let joined else { return nil }
+
+        var remaining = frames
+        while remaining > 0 {
+            let count = min(remaining, Int(sampleRate))
+            guard CMBlockBufferAppendBufferReference(joined, targetBBuf: silence,
+                offsetToData: 0, dataLength: count * bytesPerFrame, flags: 0) == noErr else { return nil }
+            remaining -= count
+        }
+        guard CMBlockBufferAppendBufferReference(joined, targetBBuf: source,
+            offsetToData: 0, dataLength: sourceBytes, flags: 0) == noErr else { return nil }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: sampleRate),
+            presentationTimeStamp: time - gap, decodeTimeStamp: .invalid)
+        var frameSize = bytesPerFrame
+        var result: CMSampleBuffer?
+        guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: joined,
+            formatDescription: format, sampleCount: frameCount, sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &frameSize,
+            sampleBufferOut: &result) == noErr else { return nil }
+        return result
     }
 
     private func reportInvalidAudio(_ kind: RecorderCaptureEngine.Kind) {
@@ -362,11 +472,11 @@ final class RecorderWriter {
     /// person pressed stop, otherwise a recording that ended on a still screen
     /// would be as short as its last change instead of as long as it felt.
     func finish(at wallClockEnd: CMTime) async -> Bool {
-        guard started, !failed, videoFrameCount > 0 else {
+        guard started, !failed, hasAnyMedia else {
             writer.cancelWriting()
             return false
         }
-        if let lastVideoSample {
+        if let lastVideoSample, let videoInput {
             let end = CMTime(
                 seconds: pauseClock.elapsed(at: wallClockEnd.seconds),
                 preferredTimescale: 600_000_000)
@@ -377,7 +487,7 @@ final class RecorderWriter {
             writer.endSession(atSourceTime: end)
         }
         lastVideoSample = nil
-        videoInput.markAsFinished()
+        videoInput?.markAsFinished()
         systemAudioInput?.markAsFinished()
         microphoneInput?.markAsFinished()
         await writer.finishWriting()

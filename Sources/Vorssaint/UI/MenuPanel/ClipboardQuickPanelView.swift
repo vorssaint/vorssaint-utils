@@ -634,7 +634,7 @@ private struct QuickEntryView: View, Equatable {
                     .help(app.name)
                     .accessibilityLabel(app.name)
             }
-            entryContent(entry)
+            contentWithNote { entryBody(entry) }
             Spacer(minLength: 8)
             entryTrailing(entry, isHovered: isHovered)
         }
@@ -664,7 +664,7 @@ private struct QuickEntryView: View, Equatable {
             cardHeader
             // A fixed box: however much the content asks for, the header and
             // the footer keep their places.
-            cardBody
+            contentWithNote { cardBody }
                 .frame(width: Self.cardSize.width, height: bodyHeight, alignment: .topLeading)
                 .clipped()
             cardFooter
@@ -835,7 +835,7 @@ private struct QuickEntryView: View, Equatable {
                         .padding(10)
                         .help(path)
                 } else {
-                    entryContent(entry)
+                    entryBody(entry)
                         .padding(11)
                 }
             }
@@ -948,7 +948,27 @@ private struct QuickEntryView: View, Equatable {
     }
 
     @ViewBuilder
-    private func entryContent(_ entry: ClipboardHistoryEntry) -> some View {
+    private func contentWithNote<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if let note = entry.note {
+            VStack(alignment: .leading, spacing: 3) {
+                SearchHighlightText.text(note, tokens: tokens, fontSize: 11.5)
+                    .font(.system(size: 11.5))
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, isRow ? 0 : 11)
+                    .padding(.top, isRow ? 0 : 8)
+                    .layoutPriority(1)
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private func entryBody(_ entry: ClipboardHistoryEntry) -> some View {
         switch entry.kind {
         case .text:
             HStack(alignment: isRow ? .center : .top, spacing: 8) {
@@ -1026,7 +1046,7 @@ private struct QuickEntryView: View, Equatable {
     private func entryTrailing(_ entry: ClipboardHistoryEntry, isHovered: Bool) -> some View {
         if isHovered {
             HStack(spacing: 4) {
-                if entry.kind == .image, AppFeature.screenshot.isAvailable {
+                if ClipboardHistoryImageSupport.canEdit(entry), AppFeature.screenshot.isAvailable {
                     Button { history.editImage(entry) } label: {
                         Image(systemName: "pencil")
                             .font(.system(size: 10.5, weight: .semibold))
@@ -1094,6 +1114,7 @@ private struct QuickEntryView: View, Equatable {
         Button(entry.isPinned ? text.unpin : text.pin) {
             history.togglePin(entry)
         }
+        Button(entry.note == nil ? text.addNote : text.editNote) { history.promptNote(for: entry) { history.historyWindow } }
         Button(text.moveUp) {
             history.move(entry, .up)
         }
