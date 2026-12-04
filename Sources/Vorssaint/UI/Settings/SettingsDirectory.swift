@@ -384,7 +384,8 @@ enum SettingsDirectory {
                                        featureKeywords: [
                                         (.monitorMemory, [s.monitorMemoryPressureDot, s.monitorMemoryMetricLabel]),
                                         (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit]),
-                                        (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
+                                        (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle,
+                                                       s.monitorAverageFanRPM, s.monitorAverageFanRPMCaption]),
                                        ], terms: [
                                         .init([s.monitorCombineTemperatures], when: !state.bars),
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,
