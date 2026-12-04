@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Summary
-Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. Swipe between Dynamic Island pages, adjust the glass on the closed island or show volume and brightness below an open page. Clicking a message notification can now open its conversation even when Dynamic Island has hidden the system banner. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans. Keep Awake now shows when macOS actually grants the requested sleep protection.
+Create documents in Finder, drag files out of the Command Bar, or open its emoji grid with a shortcut. The volume mixer can control apps such as the iOS Simulator, and clipboard history has larger cards and searchable descriptions for recent copies. Screen Recorder can now capture audio on its own. You can also copy text or the contents of a QR code with separate capture shortcuts and join a meeting from the Dynamic Island calendar. Swipe between Dynamic Island pages, adjust the glass on the closed island or show volume and brightness below an open page. Clicking a message notification can now open its conversation even when Dynamic Island has hidden the system banner. A slow Calendar service no longer holds up startup. This update also improves the window switcher, menu bar readings, app removal and controls for displays and fans. Keep Awake now shows when macOS actually grants the requested sleep protection.
 
 ### Added
 - Swipe sideways with two fingers across the top of the open Dynamic Island to change pages. The same gesture works on the page itself outside the music player, where swipes still change tracks. Thanks to @itsonlyjames and @ilim-cell.
@@ -38,6 +38,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 
 ### Fixed
 - Keep Awake stays off if macOS refuses to keep the Mac or its display awake. A failed request also releases any partial sleep protection. Thanks to @D4NH.
+- The menu bar stays responsive while Vorssaint checks calendar access at launch or after returning from System Settings. Thanks to @shaswat28.
 - Clicking a Dynamic Island notification brings its hidden system banner back on screen so macOS can open the conversation. If the banner has expired or changed, Vorssaint opens the source app when available. Thanks to @IORosuOI for diagnosing the offscreen banner.
 - When Open on hover is off, notification banners in Dynamic Island expire even if the pointer rests on them. With it on, hovering opens the full message. Thanks to @iva-zhu and @itzmail.
 - New Track previews stay centered around the camera when a title or artist name is long. Text that does not fit scrolls within the preview, or ends in an ellipsis when Reduce Motion is on. Thanks to @akshithambekar and @YuvanMichaelVivenzi.
@@ -58,7 +59,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
 
 ### Contributors
-Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @IORosuOI, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
+Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @IORosuOI, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @shaswat28, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
 
 ## [3.4.5] - 2026-11-25
 
