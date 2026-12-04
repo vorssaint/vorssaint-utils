@@ -59,7 +59,7 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - A resting Dynamic Island lets menu bar items receive their clicks and drags, including on displays that show a copy of the island. Thanks to @qfmmx.
 
 ### Contributors
-Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @IORosuOI, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @shaswat28, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
+Thanks to @akshithambekar, @Anest2009, @anthonyonazure, @asdafasgaed, @Bald-M, @bebricoOOOOOOf, @benjaminbourlet, @btopn, @buylife, @cvrpierre, @D4NH, @daifuku700, @elchuckobar, @emreertunc, @erdmee, @fakepooh, @hexwarrior6, @ilim-cell, @In-Vitr0, @IORosuOI, @itsonlyjames, @itzmail, @iva-zhu, @kieled, @KushagraIndurkhya, @Mahmutakin99, @morhaf-ko, @muratozturkdev, @musaAmir, @Narangor, @pravindurgani, @qfmmx, @reivorien, @samanyudas, @samueljim, @shaswat28, @suhrudsh, @tevin-cole, @vabhinavrao, @victorioustr, @wiggly-sheets, @xandev641, @Yeogibeom and @YuvanMichaelVivenzi.
 
 ## [3.4.5] - 2026-11-25
 
