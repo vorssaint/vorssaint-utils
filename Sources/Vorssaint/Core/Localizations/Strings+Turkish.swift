@@ -840,6 +840,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Pil sıcaklığı",
         monitorShowPeripheralBattery: "Çevre birimi pili",
         peripheralBatteryNoDevices: "Aygıt bulunamadı",
+        peripheralBatteryOrderCaption: "İlk iki pil menü çubuğunda görünür.",
+        peripheralBatteryOrderReset: "Varsayılan sıralamayı kullan",
         monitorGraphsSection: "Grafikler",
 
         updateBannerTitle: "Güncelleme var",

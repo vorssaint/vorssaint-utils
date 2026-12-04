@@ -841,6 +841,8 @@ extension Strings {
         monitorShowBatteryTemperature: "배터리 온도",
         monitorShowPeripheralBattery: "주변 기기 배터리",
         peripheralBatteryNoDevices: "주변 기기를 찾을 수 없습니다",
+        peripheralBatteryOrderCaption: "처음 두 배터리가 메뉴 막대에 표시됩니다.",
+        peripheralBatteryOrderReset: "기본 순서 사용",
         monitorGraphsSection: "그래프",
 
         updateBannerTitle: "업데이트를 사용할 수 있습니다",

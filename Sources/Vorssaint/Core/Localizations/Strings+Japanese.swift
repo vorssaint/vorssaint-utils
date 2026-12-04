@@ -840,6 +840,8 @@ extension Strings {
         monitorShowBatteryTemperature: "バッテリー温度",
         monitorShowPeripheralBattery: "周辺機器のバッテリー",
         peripheralBatteryNoDevices: "周辺機器が見つかりません",
+        peripheralBatteryOrderCaption: "最初の 2 つのバッテリーがメニューバーに表示されます。",
+        peripheralBatteryOrderReset: "既定の順序を使用",
         monitorGraphsSection: "グラフ",
 
         updateBannerTitle: "アップデートが利用できます",
