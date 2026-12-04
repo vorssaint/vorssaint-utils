@@ -14,6 +14,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsOpenCode) private var opencode = true
     @AppStorage(DefaultsKey.notchAgentsCopilot) private var copilot = true
     @AppStorage(DefaultsKey.notchAgentsCursor) private var cursor = true
+    @AppStorage(DefaultsKey.notchAgentsAntigravityQuota) private var antigravityQuota = false
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
     @AppStorage(DefaultsKey.notchAgentsHiddenCards) private var hiddenCards = ""
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var limitDisplay = NotchAgentLimitDisplay.remaining.rawValue
@@ -52,6 +53,11 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
+            // The card can be the only source; turned off, it hands that back
+            // to an agent, so one has to be on first.
+            switchRow(NotchAgentCard.limits.symbol, text.antigravityQuotaTitle, isOn: $antigravityQuota,
+                      locked: antigravityQuota
+                        && !NotchAgentSupport.keepsSource(agentsOn: agentsOn, antigravityQuota: false, limitsShown: limitsShown))
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 
@@ -168,7 +174,7 @@ struct NotchAgentsSettingsControls: View {
         // Cards and agents set the page's height, and the live reading the
         // closed island's width, which the island follows.
         .onChange(of: [cardOrder, hiddenCards, String(claude), String(codex), String(opencode), String(copilot),
-                       String(cursor), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
+                       String(cursor), String(antigravityQuota), String(liveActivity), readout, limitDisplay, limitFocus]) { _, _ in
             NotchService.shared.syncWithPreferences()
         }
     }
@@ -261,11 +267,17 @@ struct NotchAgentsSettingsControls: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 12)
-            // One agent stays on; turning the section off stops all.
+            // One source stays on, the Gemini card included; turning the
+            // section off stops all.
             Toggle(provider.displayName, isOn: isOn).labelsHidden().toggleStyle(.switch)
-                .disabled(isOn.wrappedValue && [claude, codex, opencode, copilot, cursor].filter { $0 }.count <= 1)
+                .disabled(isOn.wrappedValue
+                          && !NotchAgentSupport.keepsSource(agentsOn: agentsOn - 1, antigravityQuota: antigravityQuota,
+                                                            limitsShown: limitsShown))
         }
     }
+
+    private var agentsOn: Int { [claude, codex, opencode, copilot, cursor].filter { $0 }.count }
+    private var limitsShown: Bool { cardBinding(.limits).wrappedValue }
 
     /// Where the logs live is checked when the page opens, not on every draw.
     private func findRoots() {
@@ -273,9 +285,9 @@ struct NotchAgentsSettingsControls: View {
         roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
     }
 
-    private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {
+    private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>, locked: Bool = false) -> some View {
         SettingsRow(symbol: symbol, title: title) {
-            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch)
+            Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).disabled(locked)
         }
     }
 
@@ -283,6 +295,9 @@ struct NotchAgentsSettingsControls: View {
         Binding {
             !hiddenCards.split(separator: ",").contains(Substring(card.rawValue))
         } set: { shown in
+            // The Limits card stays while the Gemini card in it is the only source.
+            if !shown, card == .limits,
+               !NotchAgentSupport.keepsSource(agentsOn: agentsOn, antigravityQuota: antigravityQuota, limitsShown: false) { return }
             var hidden = Set(hiddenCards.split(separator: ",").map(String.init))
             if shown { hidden.remove(card.rawValue) } else { hidden.insert(card.rawValue) }
             hiddenCards = hidden.sorted().joined(separator: ",")
