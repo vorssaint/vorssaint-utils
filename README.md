@@ -71,6 +71,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 ### Sound
 
 - **Volume mixer.** Set volume per app, boost quiet audio past 100%, and pin or reorder favorites. No audio driver required.
+- **AirPods stereo microphone.** Keep compatible AirPods in 48 kHz stereo while using their microphone, with optional mic warm-up and idle, sleep and lock controls in Sound settings. Requires Apple silicon, macOS 26 or later, and AirPods Pro 2 or later or AirPods 4. See [compatibility and testing notes](docs/AIRPODS-STEREO.md).
 - **Per app output.** Play music through speakers while a call uses your headset.
 - **Output switcher.** Switch audio outputs with a shortcut and lower the volume when headphones disconnect.
 - **Microphone tools.** Choose a preferred input and adjust its level on supported devices. One shortcut turns on Mic Mute, which tries to engage every available mute switch and set each adjustable input volume to zero. The menu bar indicator shows when Mic Mute is on. A warning appears if a microphone’s controls cannot confirm mute. Siri and some apps may still hear you even when those controls report mute.

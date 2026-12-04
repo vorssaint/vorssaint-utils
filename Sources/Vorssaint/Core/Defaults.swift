@@ -288,6 +288,14 @@ enum DefaultsKey {
     // Set only while Vorssaint owes a Bluetooth restore, so a Mac shut down
     // while asleep still gets it back on the next launch.
     static let bluetoothSleepRestorePending = "bluetoothSleepRestorePending"
+    static let airPodsStereoEnabled = "airPodsStereoEnabled"
+    static let airPodsInstantMic = "airPodsInstantMic"
+    static let airPodsPauseOnSleep = "airPodsPauseOnSleep"
+    static let airPodsPauseOnLock = "airPodsPauseOnLock"
+    static let airPodsKeepPlaying = "airPodsKeepPlaying"
+    static let airPodsIdleMinutes = "airPodsIdleMinutes"
+    static let airPodsOutputUID = "airPodsOutputUID"
+
     static let musicBlockEnabled = "musicBlockEnabled"
     static let musicBlockReplacementPath = "musicBlockReplacementPath"  // app bundle path ("" = none)
     static let musicBlockPlayReplacement = "musicBlockPlayReplacement" // play after Play/Pause opens the replacement
@@ -1470,6 +1478,13 @@ enum Defaults {
         DefaultsKey.bluetoothSleepEnabled: false,
         DefaultsKey.bluetoothSleepRestoreOnWake: true,
         DefaultsKey.bluetoothSleepRestorePending: false,
+        DefaultsKey.airPodsStereoEnabled: false,
+        DefaultsKey.airPodsInstantMic: false,
+        DefaultsKey.airPodsPauseOnSleep: true,
+        DefaultsKey.airPodsPauseOnLock: false,
+        DefaultsKey.airPodsKeepPlaying: true,
+        DefaultsKey.airPodsIdleMinutes: 10,
+        DefaultsKey.airPodsOutputUID: "",
         DefaultsKey.musicBlockEnabled: false,
         DefaultsKey.musicBlockReplacementPath: "",
         DefaultsKey.musicBlockPlayReplacement: true,
