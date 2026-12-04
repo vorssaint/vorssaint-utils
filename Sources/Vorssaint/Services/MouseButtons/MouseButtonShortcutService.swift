@@ -70,6 +70,8 @@ final class MouseButtonShortcutService: ObservableObject {
     /// The held press being watched for such a drag. Only touched from the tap
     /// callback and from preference changes, both on the main thread.
     private var spacesGesture: SpacesGesturePress?
+    /// The live pan the held press drives. Main thread, like the tap.
+    private var spacesPan: MouseSpacesPan?
 
     /// A press on the bound button while it may still turn out to be a drag.
     /// The copy is what goes back to the app when it never does.
@@ -80,6 +82,18 @@ final class MouseButtonShortcutService: ObservableObject {
         /// would send the hand back over Spaces it just left.
         let followsDrag: Bool
         var tracker: MouseSpacesGestureSupport.Tracker
+        /// Whether this press drives the Dock's own swipe (macOS 27 and later)
+        /// rather than the keyboard shortcuts. Read once, at the press.
+        var pans: Bool
+        /// Pointer travel before the press counted as a swipe, from the
+        /// events' deltas, which keep coming at a screen edge.
+        var travel = CGVector.zero
+        /// The axis a live pan settled on; nil until the press swiped.
+        var panAxis: MouseSpacesGestureSupport.Axis?
+
+        /// True once the press has done something, so its release belongs to
+        /// the gesture rather than being a click.
+        var didFire: Bool { tracker.didFire || panAxis != nil }
     }
 
     private init() {
@@ -250,6 +264,8 @@ final class MouseButtonShortcutService: ObservableObject {
     private func tearDownTap(replayPendingSpacesPress: Bool = true) {
         Self.hasActiveSideWheelInterest = false
         MouseAppExceptions.shared.setSourceTracking(false, for: .buttonShortcuts)
+        // A live pan settles in place and gives the pointer back.
+        endSpacesPan(animated: false)
         // A press still held back has to go back to the app before the tap
         // holding it disappears, or that click is simply lost.
         if replayPendingSpacesPress {
@@ -368,17 +384,18 @@ final class MouseButtonShortcutService: ObservableObject {
         if let gesture = spacesGesture, gesture.button == button {
             switch type {
             case .otherMouseDragged:
-                advanceSpacesGesture(to: event.location)
+                advanceSpacesGesture(event)
                 return nil
             case .otherMouseUp:
                 spacesGesture = nil
-                guard gesture.tracker.didFire else {
+                endSpacesPan(animated: true)
+                guard gesture.didFire else {
                     // The pointer never went far enough to mean anything, so
-                    // the press was only a click: hand it back first and let
-                    // this release close the pair. Below the thresholds this
-                    // feature costs the app nothing at all.
-                    replaySpacesPress(gesture.down, proxy: proxy, at: event.location)
-                    return Unmanaged.passUnretained(event)
+                    // the press was a click. The button belongs to the
+                    // gesture: its click does what Settings chose, and the
+                    // app sees neither half.
+                    performSpacesClick()
+                    return nil
                 }
                 // A press that did fire is already held in consumedButtons,
                 // and the release below belongs to it.
@@ -418,31 +435,106 @@ final class MouseButtonShortcutService: ObservableObject {
     /// arriving while one is still held means that release never came, so the
     /// stale copy is dropped rather than replayed at a spot the pointer left.
     private func armSpacesGesture(_ event: CGEvent, button: Int64) -> Unmanaged<CGEvent>? {
+        // The pan of a press whose release never came has nothing left to follow.
+        endSpacesPan(animated: true)
         guard let down = event.copy() else { return Unmanaged.passUnretained(event) }
         spacesGesture = SpacesGesturePress(
             button: button,
             down: down,
             followsDrag: UserDefaults.standard.bool(forKey: DefaultsKey.mouseSpacesGestureFollowsDrag),
-            tracker: .init(origin: event.location))
+            tracker: .init(origin: event.location),
+            pans: spacesPanAvailable)
         return nil
     }
 
-    private func advanceSpacesGesture(to point: CGPoint) {
+    private func advanceSpacesGesture(_ event: CGEvent) {
         guard var gesture = spacesGesture else { return }
-        let action = gesture.tracker.advance(to: point,
-                                             now: ProcessInfo.processInfo.systemUptime)
-        spacesGesture = gesture
-        guard let action else { return }
-        // The press has done something, so its release belongs here too and
-        // the app never receives half a click.
-        consumedButtons.insert(gesture.button)
-        perform(MouseSpacesGestureSupport.resolved(action, followsDrag: gesture.followsDrag))
+        guard gesture.pans else {
+            let action = gesture.tracker.advance(to: event.location,
+                                                 now: ProcessInfo.processInfo.systemUptime)
+            spacesGesture = gesture
+            guard let action else { return }
+            // The press has done something, so its release belongs here too and
+            // the app never receives half a click. A direction set to nothing
+            // still ends the click.
+            consumedButtons.insert(gesture.button)
+            let choices = MouseSpacesGestureSupport.Choices(defaults: UserDefaults.standard)
+            if let chosen = choices.mapped(MouseSpacesGestureSupport.resolved(action, followsDrag: gesture.followsDrag)) {
+                perform(chosen)
+            }
+            return
+        }
+        let dx = CGFloat(event.getIntegerValueField(.mouseEventDeltaX))
+        let dy = CGFloat(event.getIntegerValueField(.mouseEventDeltaY))
+        guard gesture.panAxis != nil else {
+            // Distance alone tells a swipe from a click: no hold time to wait out.
+            gesture.travel.dx += dx
+            gesture.travel.dy += dy
+            let choices = MouseSpacesGestureSupport.Choices(defaults: UserDefaults.standard)
+            guard let axis = MouseSpacesPanSupport.committedAxis(dx: gesture.travel.dx,
+                                                                 dy: gesture.travel.dy),
+                  // A direction set to nothing never swipes; the press stays a click.
+                  axis == .horizontal || choices.overview(goingUp: gesture.travel.dy < 0) != .nothing
+            else {
+                spacesGesture = gesture
+                return
+            }
+            guard beginSpacesPan(axis, choices: choices) else {
+                // No pan on this display: the same press carries on as the
+                // shortcut gesture, measured from where it began.
+                gesture.pans = false
+                spacesGesture = gesture
+                advanceSpacesGesture(event)
+                return
+            }
+            gesture.panAxis = axis
+            spacesGesture = gesture
+            consumedButtons.insert(gesture.button)
+            return
+        }
+        // The Dock's swipe follows the hand; the plain direction pushes the
+        // desk the other way, as the shortcut gesture does.
+        pushSpacesPan(dx: gesture.followsDrag ? dx : -dx, dy: dy)
     }
 
-    /// Spaces and the overviews are asked for the way the keyboard asks for
-    /// them. The window server refuses software-simulated touch gestures, and
-    /// the combination it registered for that command is the one thing it
-    /// still accepts (issue #1012). A command whose shortcut the user switched
+    private var spacesPanAvailable: Bool { MouseSpacesPan.isAvailable }
+
+    private func beginSpacesPan(_ axis: MouseSpacesGestureSupport.Axis,
+                                choices: MouseSpacesGestureSupport.Choices) -> Bool {
+        spacesPan?.end(animated: true)
+        spacesPan = MouseSpacesPan(axis: axis, up: choices.up, down: choices.down)
+        return spacesPan != nil
+    }
+
+
+    /// A press without a drag does what Settings chose for the click.
+    private func performSpacesClick() {
+        let choices = MouseSpacesGestureSupport.Choices(defaults: UserDefaults.standard)
+        switch choices.click {
+        case .shortcut:
+            if let shortcut = choices.clickShortcut { post(shortcut) }
+        case .missionControl:
+            perform(.missionControl)
+        case .appExpose:
+            perform(.appExpose)
+        case .nothing:
+            break
+        }
+    }
+
+    private func pushSpacesPan(dx: CGFloat, dy: CGFloat) {
+        spacesPan?.push(dx: Double(dx), dy: Double(dy))
+    }
+
+    /// Lets the live pan go, if there is one; it settles on a Space.
+    private func endSpacesPan(animated: Bool) {
+        spacesPan?.end(animated: animated)
+        spacesPan = nil
+    }
+
+    /// Without the live pan (before macOS 27), Spaces and the overviews are
+    /// asked for the way the keyboard asks for them: the combination the
+    /// window server registered for that command (issue #1012). A command whose shortcut the user switched
     /// off in System Settings reads as nil, and the gesture stays silent
     /// rather than pressing something else.
     private func perform(_ action: MouseSpacesGestureSupport.Action) {
@@ -459,13 +551,14 @@ final class MouseButtonShortcutService: ObservableObject {
 
     /// Gives up a held press outside the release that would normally close it.
     private func flushSpacesPress(proxy: CGEventTapProxy?, at point: CGPoint?) {
+        endSpacesPan(animated: true)
         guard let gesture = spacesGesture else { return }
         spacesGesture = nil
         // Handing the press back only closes into a whole click while a
         // release is still coming. With the button already up, that release
         // reached the app on its own, and the press would be left down with
         // nothing to lift it. A press that already fired owes nothing back.
-        guard !gesture.tracker.didFire,
+        guard !gesture.didFire,
               MouseButtonShortcutSupport.isPressed(
                   gesture.button, pressedButtons: NSEvent.pressedMouseButtons
               ) else { return }
