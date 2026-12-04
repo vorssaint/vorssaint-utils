@@ -1559,6 +1559,12 @@ final class ClipboardHistoryService: ObservableObject {
         keyUp.postToPid(targetPID)
     }
 
+    /// Above the Dock and above floating panels of the app the paste goes back
+    /// to, such as iTerm2's hotkey window, which stays key while this panel is
+    /// open and sits at up to the status bar's level. The panel closes on any
+    /// click outside, so it never lingers over other work.
+    private static let panelLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+
     private func ensurePanel() -> NSPanel {
         if let panel { return panel }
         let panel = ClipboardShelfPanel(contentRect: .zero,
@@ -1578,7 +1584,7 @@ final class ClipboardHistoryService: ObservableObject {
         // rows. The title bar strip still drags the window.
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
-        panel.level = .floating
+        panel.level = Self.panelLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let sizeLimit = ClipboardPanelSizeLimit(minimumContentSize: { [weak self] in self?.panelMinimumContentSize() },
                                                visibleFrame: { $0.screen?.visibleFrame ?? NSScreen.pointerVisibleFrame })
@@ -1660,8 +1666,7 @@ final class ClipboardHistoryService: ObservableObject {
         switch quickLayout {
         case .cards:
             panel.styleMask.remove(.resizable)
-            // The Dock's level is below the main menu's.
-            panel.level = .mainMenu
+            panel.level = Self.panelLevel
             // The shelf draws its own rounded glass or material; the window
             // behind it stays clear so the desktop shows through the glass.
             panel.isOpaque = false
@@ -1673,7 +1678,7 @@ final class ClipboardHistoryService: ObservableObject {
                            display: true,
                            animate: false)
         case .list:
-            panel.level = .floating
+            panel.level = Self.panelLevel
             panel.isOpaque = true
             panel.backgroundColor = .windowBackgroundColor
             panel.styleMask.insert(.resizable)
