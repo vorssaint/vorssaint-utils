@@ -72,6 +72,8 @@ struct AgentLogState: Equatable {
     var copilotReportedRequests: [String: Int] = [:]
     var copilotTurnID: String?
     var copilotFinalResponse = false
+    /// The Muse run whose turn is open, so only its own end closes it.
+    var museRunID: String?
     /// The prompt ordinal and optional timestamp identify the turn when Cursor rewrites the file.
     var cursorPromptCount = 0
     var cursorPromptTimestamp: Date?
