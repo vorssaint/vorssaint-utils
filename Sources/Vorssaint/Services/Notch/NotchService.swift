@@ -1400,7 +1400,6 @@ final class NotchService: ObservableObject {
         NotchTimerService.shared.stop()
         NotchAccessoryService.shared.stop()
         NotchWatchService.shared.stop()
-        // Its listeners start with the first pill camera's geometry.
         NotchMicrophoneActivity.shared.stop()
         let cancelCapture = captureControlsCancel
         endCaptureControls()
@@ -2941,8 +2940,8 @@ final class NotchService: ObservableObject {
             if hiddenInFullscreen && !geometry.isNotched && !NotchSupport.coversMenus() {
                 panel?.setPresentationLevel(NotchPanel.fullscreenLevel)
             } else if coversSystemIsland {
-                // The system island stands where no status item can, so even at
-                // rest the island stays over it rather than behind the items.
+                // The system's island stands over the status items, so the
+                // island covering it stays above them even at rest.
                 panel?.setPresentationLevel(NotchPanel.systemIslandLevel)
             } else if #available(macOS 27, *), let camera = geometry.physicalCamera,
                       resting == camera, hoverOpeningEnabled, displayHasMenuBar,
@@ -4287,6 +4286,10 @@ final class NotchService: ObservableObject {
         let screen = screens[index]
         displayID = screen.notchDisplayID
         var next = baseGeometry(for: screen)
+        // Around a pill camera the bare island follows the system's, which
+        // grows for the microphone's privacy indicator.
+        if next.hasPillCamera { NotchMicrophoneActivity.shared.start() } else { NotchMicrophoneActivity.shared.stop() }
+        next.systemIslandShowsMicrophone = NotchMicrophoneActivity.shared.isActive
         let sameMenuBar = next.hasSameMenuBar(as: geometry)
         if sameMenuBar { next.compactSideRoom = geometry.compactSideRoom }
         let access = NotchQuickAccessConfiguration.current()
@@ -4336,7 +4339,7 @@ final class NotchService: ObservableObject {
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             cameraWidth = max(0, right.minX - left.maxX)
         } else { cameraWidth = 0 }
-        var geometry = NotchGeometry(screen: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
+        return NotchGeometry(screen: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                              cameraWidth: cameraWidth, physicalCameraX: screen.auxiliaryTopLeftArea?.maxX,
                              layout: NotchSize(rawValue: UserDefaults.standard.string(forKey: DefaultsKey.notchSize) ?? "") ?? .spacious,
                              menuBarHeight: menuBarMeasurements.height(
@@ -4350,13 +4353,6 @@ final class NotchService: ObservableObject {
                              hideMenuBarGap: UserDefaults.standard.bool(forKey: DefaultsKey.notchHideMenuBarGap),
                              outline: UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled),
                              barEdge: 1 / max(1, screen.backingScaleFactor))
-        // Around a pill camera the bare island follows the system's, which
-        // grows for the microphone's privacy indicator.
-        if geometry.hasPillCamera {
-            NotchMicrophoneActivity.shared.start()
-            geometry.systemIslandShowsMicrophone = NotchMicrophoneActivity.shared.isActive
-        }
-        return geometry
     }
 
     private func updateFullscreenVisibility(displayID: CGDirectDisplayID) {
@@ -4516,7 +4512,8 @@ final class NotchService: ObservableObject {
             self?.reactMascot(.wakeUp)
         }
         NotchMicrophoneActivity.shared.onChange = { [weak self] active in
-            guard let self, self.running, self.geometry.hasPillCamera else { return }
+            // A suspended island reads it again as its display comes back.
+            guard let self, self.running, !self.suspended else { return }
             self.geometry.systemIslandShowsMicrophone = active
             self.refreshPresentation()
         }
