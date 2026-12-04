@@ -40,4 +40,23 @@ enum BetterDisplayOSD {
         let displayID = payload.displayID.flatMap { $0 > 0 && $0 <= Int(UInt32.max) ? CGDirectDisplayID($0) : nil }
         return BrightnessReading(displayID: displayID, level: min(max(value / maxValue, 0), 1))
     }
+
+    enum Surface: Equatable {
+        /// The overlay option is on: the island when it routes brightness,
+        /// the overlay otherwise, as for the brightness keys.
+        case overlay
+        /// The overlay option is off and the island routes brightness.
+        case island
+    }
+
+    /// Where a broadcast is shown, or nil to drop it. Both surfaces belong to
+    /// the Brightness feature, under the condition the island routes its
+    /// brightness notices on, so a feature that is removed or switched off
+    /// shows nothing, even with its overlay option still stored as on.
+    static func surface(in defaults: UserDefaults = .standard) -> Surface? {
+        guard AppFeature.brightness.isAvailable(in: defaults),
+              defaults.bool(forKey: DefaultsKey.brightnessControlEnabled) else { return nil }
+        if defaults.bool(forKey: DefaultsKey.brightnessOSDEnabled) { return .overlay }
+        return NotchSupport.routes(.brightness, in: defaults) ? .island : nil
+    }
 }

@@ -50,5 +50,48 @@ enum BetterDisplayOSDTests {
         for (json, label) in ignored {
             suite.expect(BetterDisplayOSD.brightness(fromJSON: json) == nil, "ignores \(label)")
         }
+
+        surfaces(suite)
+    }
+
+    /// The surface follows the Brightness feature, the overlay option and
+    /// the island's brightness route, read from a scratch defaults domain.
+    private static func surfaces(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.betterdisplay-osd"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        for (key, value) in Defaults.registeredDefaults where key.hasPrefix("notch") { defaults.set(value, forKey: key) }
+        for (key, value) in AppFeature.availabilityDefaults { defaults.set(value, forKey: key) }
+
+        func set(brightness: Bool = true, control: Bool = true, overlay: Bool, island: Bool) {
+            defaults.set(brightness, forKey: AppFeature.brightness.availabilityKey)
+            defaults.set(control, forKey: DefaultsKey.brightnessControlEnabled)
+            defaults.set(overlay, forKey: DefaultsKey.brightnessOSDEnabled)
+            defaults.set(island, forKey: DefaultsKey.notchEnabled)
+        }
+
+        set(overlay: false, island: true)
+        suite.expect(BetterDisplayOSD.surface(in: defaults) == .island, "the island shows it with the overlay off")
+        set(overlay: true, island: true)
+        suite.expect(BetterDisplayOSD.surface(in: defaults) == .overlay,
+                     "the overlay option tries the island first, as for the brightness keys")
+        set(overlay: true, island: false)
+        suite.expect(BetterDisplayOSD.surface(in: defaults) == .overlay, "overlay only: the overlay shows it")
+        set(overlay: false, island: false)
+        suite.expect(BetterDisplayOSD.surface(in: defaults) == nil, "island off and overlay off: dropped")
+        set(overlay: false, island: true)
+        defaults.set(false, forKey: DefaultsKey.notchBrightness)
+        suite.expect(BetterDisplayOSD.surface(in: defaults) == nil, "an island without brightness notices drops it")
+        defaults.set(true, forKey: DefaultsKey.notchBrightness)
+
+        for island in [true, false] {
+            set(brightness: false, overlay: true, island: island)
+            suite.expect(BetterDisplayOSD.surface(in: defaults) == nil,
+                         "brightness removed: a stored overlay option shows nothing (island \(island ? "on" : "off"))")
+            set(control: false, overlay: true, island: island)
+            suite.expect(BetterDisplayOSD.surface(in: defaults) == nil,
+                         "brightness switched off: a stored overlay option shows nothing (island \(island ? "on" : "off"))")
+        }
     }
 }

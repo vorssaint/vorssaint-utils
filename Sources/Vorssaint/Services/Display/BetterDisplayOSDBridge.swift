@@ -6,7 +6,8 @@ import AppKit
 /// Shows brightness that BetterDisplay adjusts in the island, or in the
 /// brightness overlay when that is on, so one surface reports every change.
 /// It only listens: nothing is sent back to BetterDisplay, and a broadcast
-/// is dropped when neither surface would show it.
+/// is dropped when neither surface would show it, as with Brightness
+/// removed or switched off.
 final class BetterDisplayOSDBridge: NSObject {
     static let shared = BetterDisplayOSDBridge()
 
@@ -23,11 +24,14 @@ final class BetterDisplayOSDBridge: NSObject {
         guard let json = notification.object as? String,
               let reading = BetterDisplayOSD.brightness(fromJSON: json) else { return }
         DispatchQueue.main.async {
-            if UserDefaults.standard.bool(forKey: DefaultsKey.brightnessOSDEnabled) {
+            switch BetterDisplayOSD.surface() {
+            case .overlay:
                 // Tries the island first, then the overlay on that display.
                 BrightnessOSD.show(displayID: reading.displayID ?? CGMainDisplayID(), level: reading.level)
-            } else {
+            case .island:
                 _ = NotchService.shared.showBrightness(reading.level)
+            case nil:
+                break
             }
         }
     }
