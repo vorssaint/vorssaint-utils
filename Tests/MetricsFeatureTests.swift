@@ -538,6 +538,49 @@ enum MetricsFeatureTests {
         let menuMetric = PeripheralBatterySupport.menuBarMetric(for: [keyboard, mouse])
         suite.expect(menuMetric?.label == "MOU" && menuMetric?.value == "24%+1",
                "peripheral battery menu metric shows the lowest device and extra count")
+
+        // MARK: Bluetooth menu devices
+
+        let menuDevices = BluetoothMenuSupport.devices(fromSystemProfilerJSON: bluetoothJSON)
+        suite.expect(menuDevices.map(\.name) == ["AirPods Pro", "soundcore Space Q45", "Travel Pointer", "Old Mouse"],
+               "bluetooth menu lists connected devices first, then by name")
+        suite.expect(menuDevices.first { $0.name == "Old Mouse" }?.isConnected == false,
+               "bluetooth menu keeps paired devices that are not connected")
+        let menuRows = BluetoothMenuSupport.rows(menuDevices, disconnectedLabel: "Not connected")
+        suite.expect(menuRows.first { $0.title == "soundcore Space Q45" }?.detail == "100%",
+               "bluetooth menu shows the battery of a connected device")
+        suite.expect(menuRows.first { $0.title == "Travel Pointer" }?.detail == "—",
+               "bluetooth menu shows a dash when a connected device reports no battery")
+        suite.expect(menuRows.first { $0.title == "Old Mouse" }?.detail == "Not connected",
+               "bluetooth menu labels a paired device that is not connected")
+        let duplicatedJSON = Data("""
+        {"SPBluetoothDataType":[{"device_connected":[
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ],"device_not_connected":[
+          {"Travel Pointer":{"device_address":"F0:00:00:00:00:01","device_minorType":"Mouse"}}
+        ]}]}
+        """.utf8)
+        suite.expect(BluetoothMenuSupport.devices(fromSystemProfilerJSON: duplicatedJSON).count == 1,
+               "bluetooth menu keeps one row per device address")
+        suite.expect(menuRows.first { $0.title == "AirPods Pro" }?.address == "E5:04:BE:68:C2:93",
+               "bluetooth menu keeps the address a click needs")
+        let connectedRow = menuRows.first { $0.title == "soundcore Space Q45" }!
+        suite.expect(BluetoothMenuSupport.actionTitle(connectedRow, connect: "Connect", disconnect: "Disconnect")
+                     == "Disconnect soundcore Space Q45 — 100%",
+               "bluetooth menu leads a connected row with the verb that disconnects")
+        let pairedRow = menuRows.first { $0.title == "Old Mouse" }!
+        suite.expect(BluetoothMenuSupport.actionTitle(pairedRow, connect: "Connect", disconnect: "Disconnect")
+                     == "Connect Old Mouse — Not connected",
+               "bluetooth menu leads a paired row with the verb that connects")
+        suite.expect(BluetoothMenuSupport.menuTitle(pairedRow, connect: "Connect", disconnect: "Disconnect", canAct: false)
+                     == "Old Mouse — Not connected",
+               "bluetooth menu keeps the plain reading when a row cannot act")
+        suite.expect(BluetoothMenuSupport.menuTitle(connectedRow, connect: "Connect", disconnect: "Disconnect", canAct: true)
+                     == "Disconnect soundcore Space Q45 — 100%",
+               "bluetooth menu promises the click only when the row can act")
+        suite.expect(BluetoothDeviceActions.action(isConnected: true) == .disconnect
+                     && BluetoothDeviceActions.action(isConnected: false) == .connect,
+               "bluetooth actions disconnect a connected device and connect a paired one")
         suite.expect(PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: 300,
             lastStartedAt: -.greatestFiniteMagnitude,
