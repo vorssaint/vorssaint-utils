@@ -82,13 +82,6 @@ final class FinderCutPaste: ObservableObject {
     private static let syntheticPasteMarker: Int64 = 0x564F5249
     private static let maxRawImageBytes = 64 * 1024 * 1024
 
-    // ANSI virtual key codes.
-    private enum Key {
-        static let x: Int64 = 7
-        static let c: Int64 = 8
-        static let v: Int64 = 9
-    }
-
     private init() {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
     }
@@ -272,10 +265,10 @@ final class FinderCutPaste: ObservableObject {
         else { return Unmanaged.passUnretained(event) }
 
         let flags = event.flags
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         guard flags.contains(.maskCommand),
               !flags.contains(.maskControl), !flags.contains(.maskAlternate),
-              keyCode == Key.x || keyCode == Key.c || keyCode == Key.v
+              FinderCutPasteKeySupport.command(
+                  forKeyCode: event.getIntegerValueField(.keyboardEventKeycode)) != nil
         else { return Unmanaged.passUnretained(event) }
 
         var verdict: Unmanaged<CGEvent>?
@@ -296,24 +289,25 @@ final class FinderCutPaste: ObservableObject {
         guard Permissions.shared.accessibility else { return Unmanaged.passUnretained(event) }
 
         let flags = event.flags
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let command = FinderCutPasteKeySupport.command(
+            forKeyCode: event.getIntegerValueField(.keyboardEventKeycode))
 
         guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.finderBundleID,
               AXIsProcessTrusted(),
               !isEditingText()
         else { return Unmanaged.passUnretained(event) }
 
-        switch keyCode {
-        case Key.x:
+        switch command {
+        case .cut:
             guard cutPasteEnabled else { return Unmanaged.passUnretained(event) }
             // Finder has no native cut for files, so swallowing ⌘X is safe.
             cutAsync()
             return nil
-        case Key.c:
+        case .copy:
             // Copying something else supersedes a pending cut; let Finder copy.
             if cutPasteEnabled, !marked.isEmpty { clearMarks() }
             return Unmanaged.passUnretained(event)
-        case Key.v:
+        case .paste:
             if cutPasteEnabled, !marked.isEmpty {
                 if NSPasteboard.general.changeCount == markedChangeCount {
                     guard !moveInProgress else { return nil }
@@ -421,10 +415,12 @@ final class FinderCutPaste: ObservableObject {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPID else { return }
         let source = CGEventSource(stateID: .hidSystemState)
         source?.userData = Self.syntheticPasteMarker
+        // The key that is ⌘V on this layout: on Dvorak the QWERTY V key is ⌘K.
+        let paste = CGKeyCode(FinderCutPasteKeySupport.keyCode(for: .paste))
         guard let keyDown = CGEvent(keyboardEventSource: source,
-                                    virtualKey: CGKeyCode(Key.v), keyDown: true),
+                                    virtualKey: paste, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source,
-                                  virtualKey: CGKeyCode(Key.v), keyDown: false)
+                                  virtualKey: paste, keyDown: false)
         else { return }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
