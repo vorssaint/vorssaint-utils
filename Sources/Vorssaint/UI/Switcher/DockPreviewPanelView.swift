@@ -15,6 +15,7 @@ struct DockPreviewPanelView: View {
             currentAppName: service.currentAppName,
             isPinned: service.isPinned,
             orientation: service.orientation,
+            layout: service.layout,
             onPreview: service.preview,
             onEndPreview: service.endPreview,
             onCommit: service.commit,
@@ -49,6 +50,7 @@ struct DockPreviewPinnedPanelView: View {
             currentAppName: panel.currentAppName,
             isPinned: true,
             orientation: .bottom,
+            layout: panel.layout,
             onPreview: panel.preview,
             onEndPreview: panel.endPreview,
             onCommit: panel.commit,
@@ -81,6 +83,7 @@ private struct DockPreviewPanelContent: View {
     let currentAppName: String?
     let isPinned: Bool
     let orientation: DockPreviewOrientation
+    let layout: DockPreviewSupport.Layout
     let onPreview: (SwitcherItem) -> Void
     let onEndPreview: (SwitcherItem) -> Void
     let onCommit: (SwitcherItem) -> Void
@@ -114,50 +117,48 @@ private struct DockPreviewPanelContent: View {
                     panelHeader(proxy: proxy)
                 }
                 ScrollView(stacksVertically ? .vertical : .horizontal, showsIndicators: false) {
-                    cardRun {
-                        ForEach(windows) { window in
-                            DockPreviewCard(
-                                window: window,
-                                preview: window.previewWindowID.flatMap { previews[$0] },
-                                isSelected: selectedWindowID == window.windowID,
-                                isPanelPinned: isPinned,
-                                onTogglePinned: onTogglePinned,
-                                closeActionTitle: closeActionTitle,
-                                onCommit: {
-                                    onCommit(window)
-                                },
-                                onClose: {
-                                    onCloseWindow(window)
-                                },
-                                onMiddleClick: { onMiddleClick(window) },
-                                onToggleMinimized: {
-                                    onToggleMinimized(window)
-                                }
-                            )
-                            .id(window.id)
-                            .gesture(
-                                DragGesture(minimumDistance: DockPreviewSupport.dragLiftDistance,
-                                            coordinateSpace: .global)
-                                    .onChanged { _ in
-                                        if draggingWindowID == nil {
-                                            draggingWindowID = window.windowID
-                                            onBeginDrag(window)
-                                        }
-                                        guard draggingWindowID == window.windowID else { return }
-                                        onUpdateDrag()
+                    cardRun { window in
+                        DockPreviewCard(
+                            window: window,
+                            preview: window.previewWindowID.flatMap { previews[$0] },
+                            isSelected: selectedWindowID == window.windowID,
+                            isPanelPinned: isPinned,
+                            onTogglePinned: onTogglePinned,
+                            closeActionTitle: closeActionTitle,
+                            onCommit: {
+                                onCommit(window)
+                            },
+                            onClose: {
+                                onCloseWindow(window)
+                            },
+                            onMiddleClick: { onMiddleClick(window) },
+                            onToggleMinimized: {
+                                onToggleMinimized(window)
+                            }
+                        )
+                        .id(window.id)
+                        .gesture(
+                            DragGesture(minimumDistance: DockPreviewSupport.dragLiftDistance,
+                                        coordinateSpace: .global)
+                                .onChanged { _ in
+                                    if draggingWindowID == nil {
+                                        draggingWindowID = window.windowID
+                                        onBeginDrag(window)
                                     }
-                                    .onEnded { _ in
-                                        guard draggingWindowID == window.windowID else { return }
-                                        draggingWindowID = nil
-                                        onEndDrag(window)
-                                    }
-                            )
-                            .onHover { hovering in
-                                if hovering {
-                                    onPreview(window)
-                                } else {
-                                    onEndPreview(window)
+                                    guard draggingWindowID == window.windowID else { return }
+                                    onUpdateDrag()
                                 }
+                                .onEnded { _ in
+                                    guard draggingWindowID == window.windowID else { return }
+                                    draggingWindowID = nil
+                                    onEndDrag(window)
+                                }
+                        )
+                        .onHover { hovering in
+                            if hovering {
+                                onPreview(window)
+                            } else {
+                                onEndPreview(window)
                             }
                         }
                     }
@@ -168,12 +169,10 @@ private struct DockPreviewPanelContent: View {
                 // A panel that already shows every window has nothing to
                 // scroll, and a scroll view that can move steals the drag that
                 // carries a window out of the panel.
-                .scrollDisabled(showsEveryWindow)
+                .scrollDisabled(layout.visibleCardCount >= windows.count)
             }
         }
-        .frame(width: stacksVertically ? DockPreviewSupport.cardWidth
-                   + DockPreviewSupport.panelPadding * 2 : nil,
-               height: stacksVertically ? nil : cardRunHeight)
+        .frame(width: layout.panelSize.width, height: layout.panelSize.height)
         .background(HUDBackdrop(cornerRadius: 18,
                                 opacity: DockPreviewSupport.sanitizedBackgroundOpacity(backgroundOpacity)))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -193,29 +192,30 @@ private struct DockPreviewPanelContent: View {
         DockPreviewSupport.showsPanelHeader(isPinned: isPinned)
     }
 
-    /// The panel is sized by the service against the real screen; this only
-    /// keeps the content from collapsing before the first capture lands, so a
-    /// nominal screen is enough for it.
-    private var showsEveryWindow: Bool {
-        DockPreviewSupport.visibleCardCount(
-            itemCount: windows.count,
-            screenVisibleFrame: NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900),
-            orientation: orientation,
-            isPinned: isPinned
-        ) >= windows.count
-    }
-
-    private var cardRunHeight: CGFloat {
-        DockPreviewSupport.cardHeight + DockPreviewSupport.panelPadding * 2
-            + (showsHeader ? DockPreviewSupport.panelHeaderHeight : 0)
-    }
-
+    // The panel has at most twelve cards. Keep them in ordinary stacks so
+    // ScrollViewReader can reveal every card along either scrolling axis.
     @ViewBuilder
-    private func cardRun<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func cardRun<Content: View>(@ViewBuilder content: @escaping (SwitcherItem) -> Content) -> some View {
         if stacksVertically {
-            VStack(spacing: DockPreviewSupport.cardSpacing) { content() }
+            HStack(alignment: .top, spacing: DockPreviewSupport.cardSpacing) {
+                ForEach(0..<layout.columns, id: \.self) { column in
+                    VStack(spacing: DockPreviewSupport.cardSpacing) {
+                        ForEach(Array(windows.dropFirst(column * layout.rows).prefix(layout.rows))) { window in
+                            content(window)
+                        }
+                    }
+                }
+            }
         } else {
-            HStack(spacing: DockPreviewSupport.cardSpacing) { content() }
+            VStack(alignment: .leading, spacing: DockPreviewSupport.cardSpacing) {
+                ForEach(0..<layout.rows, id: \.self) { row in
+                    HStack(spacing: DockPreviewSupport.cardSpacing) {
+                        ForEach(Array(windows.dropFirst(row * layout.columns).prefix(layout.columns))) { window in
+                            content(window)
+                        }
+                    }
+                }
+            }
         }
     }
 

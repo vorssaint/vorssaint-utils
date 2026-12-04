@@ -43,6 +43,7 @@ enum DockPreviewPositionTests {
         var activeDockPreferences: DockPreviewPreferences?
         var currentSessionPID: Int32? = 20
         var orientation: DockPreviewOrientation = .bottom
+        var layout = DockPreviewSupport.layout(itemCount: 0, screenVisibleFrame: .zero, isPinned: false)
         var windows = [1, 2, 3]
         var pendingHover: DockHit?
         var pendingHide = false
@@ -68,7 +69,58 @@ enum DockPreviewPositionTests {
         func startDockVisibilityTimerIfNeeded() { visibilityWatchRequests += 1 }
     }
 
+    private static func checkWrapping(_ suite: TestSuite) {
+        let screen = CGRect(x: -1200, y: 100, width: 1200, height: 900)
+        func layout(_ count: Int, _ maxRows: Int, _ orientation: DockPreviewOrientation = .bottom,
+                    pinned: Bool = false, screen: CGRect = screen) -> DockPreviewSupport.Layout {
+            DockPreviewSupport.layout(itemCount: count, screenVisibleFrame: screen, isPinned: pinned,
+                                      orientation: orientation, maxRows: maxRows,
+                                      cardWidth: 300, cardHeight: 220)
+        }
+        let single = layout(6, 1)
+        let wrapped = layout(6, 2)
+        suite.expect(single.rows == 1 && single.visibleCardCount == 3,
+                     "default Dock preview keeps its single scrolling row")
+        suite.expect(wrapped.rows == 2 && wrapped.columns == 3 && wrapped.visibleCardCount == 6,
+                     "six large previews wrap into two rows of three without scrolling")
+        suite.expect(wrapped.panelSize.width == single.panelSize.width
+                     && wrapped.panelSize.height > single.panelSize.height,
+                     "wrapping expands panel height while staying within the screen width")
+        suite.expect(layout(2, 4).rows == 1,
+                     "cards that fit do not create unnecessary rows")
+        suite.expect(layout(12, 2).visibleCardCount == 6,
+                     "overflow beyond the row limit retains scrolling")
+        for orientation: DockPreviewOrientation in [.left, .right] {
+            let side = layout(6, 2, orientation)
+            suite.expect(side.rows == 3 && side.columns == 2 && side.visibleCardCount == 6,
+                         "side Docks wrap into extra columns")
+        }
+        let pinned = layout(6, 2, .right, pinned: true)
+        suite.expect(pinned.rows == 2 && pinned.columns == 3
+                     && pinned.panelSize.height == wrapped.panelSize.height + DockPreviewSupport.panelHeaderHeight,
+                     "pinned panels use horizontal wrapping and include their header")
+        let short = layout(6, 4, screen: CGRect(x: 0, y: 0, width: 1200, height: 320))
+        suite.expect(short.rows == 1 && short.visibleCardCount == 3,
+                     "a short display limits wrapping to rows that actually fit")
+        suite.expect(layout(0, 2).rows == 1 && layout(0, 2).columns == 1,
+                     "empty transient panels keep a valid grid")
+        suite.expect(DockPreviewSupport.sanitizedMaxRows(-1) == 1
+                     && DockPreviewSupport.sanitizedMaxRows(99) == 4,
+                     "invalid saved row limits are clamped")
+        let tiny = layout(6, 4, screen: CGRect(x: 0, y: 0, width: 200, height: 150))
+        suite.expect(tiny.panelSize.width <= 180 && tiny.panelSize.height <= 135,
+                     "even a display smaller than one card keeps the panel within bounds")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.dockPreviewMaxRows),
+                     "the Dock preview row limit participates in settings backup")
+        let backup = SettingsBackupSupport.payload(appVersion: "test") { key in
+            key == DefaultsKey.dockPreviewMaxRows ? 2 : nil
+        }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: backup)?[DefaultsKey.dockPreviewMaxRows] as? Int == 2,
+                     "settings backup preserves the selected row limit")
+    }
+
     static func run(_ suite: TestSuite) {
+        checkWrapping(suite)
         let screen = CGRect(x: -1440, y: 120, width: 1440, height: 900)
         let icons: [(DockPreviewOrientation, CGRect)] = [
             (.bottom, CGRect(x: -780, y: 120, width: 80, height: 80)),

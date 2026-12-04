@@ -23,6 +23,8 @@ final class DockPreviewService: ObservableObject {
     @Published private(set) var dockAutohide = false
     @Published private(set) var windows: [SwitcherItem] = []
     @Published private(set) var previews: [CGWindowID: CGImage] = [:]
+    @Published private(set) var layout = DockPreviewSupport.layout(
+        itemCount: 0, screenVisibleFrame: .zero, isPinned: false)
     @Published private(set) var selectedWindowID: CGWindowID?
     @Published private(set) var currentAppName: String?
     @Published private(set) var isPinned = false
@@ -67,6 +69,7 @@ final class DockPreviewService: ObservableObject {
     private var dockPIDCache: pid_t?
     private var cachedPreferences: DockPreviewPreferences?
     private var currentSpaceOnly = false
+    private var maxRows = DockPreviewSupport.configuredMaxRows
     private var spaceChangeObserver: NSObjectProtocol?
 
     private init() {}
@@ -76,6 +79,12 @@ final class DockPreviewService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        let freshMaxRows = DockPreviewSupport.configuredMaxRows
+        if freshMaxRows != maxRows {
+            maxRows = freshMaxRows
+            resizePanelForCurrentWindows()
+            for pinned in pinnedPanels.values { pinned.resizePanel() }
+        }
         if !UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewKeepDockVisible),
            dockAutohideHold.isHolding {
             endSession()
@@ -934,13 +943,13 @@ final class DockPreviewService: ObservableObject {
     private func showPanel(for hit: DockHit, itemCount: Int) {
         let panel = ensurePanel()
         let screenVisibleFrame = visibleFrameForScreen(containing: hit.iconFrame)
-        let size = DockPreviewSupport.panelSize(itemCount: itemCount,
-                                                screenVisibleFrame: screenVisibleFrame,
-                                                isPinned: false,
-                                                orientation: hit.preferences.orientation)
+        layout = DockPreviewSupport.layout(itemCount: itemCount,
+                                           screenVisibleFrame: screenVisibleFrame,
+                                           isPinned: false,
+                                           orientation: hit.preferences.orientation)
         let gap = hit.preferences.autohide ? DockPreviewSupport.autohidePanelGap : DockPreviewSupport.panelGap
         let frame = DockPreviewSupport.panelFrame(anchor: hit.iconFrame,
-                                                  panelSize: size,
+                                                  panelSize: layout.panelSize,
                                                   screenVisibleFrame: screenVisibleFrame,
                                                   orientation: hit.preferences.orientation,
                                                   gap: gap)
@@ -968,13 +977,13 @@ final class DockPreviewService: ObservableObject {
         else { return }
 
         let screenVisibleFrame = visibleFrameForScreen(containing: iconFrame)
-        let size = DockPreviewSupport.panelSize(itemCount: windows.count,
-                                                screenVisibleFrame: screenVisibleFrame,
-                                                isPinned: false,
-                                                orientation: preferences.orientation)
+        layout = DockPreviewSupport.layout(itemCount: windows.count,
+                                           screenVisibleFrame: screenVisibleFrame,
+                                           isPinned: false,
+                                           orientation: preferences.orientation)
         let gap = preferences.autohide ? DockPreviewSupport.autohidePanelGap : DockPreviewSupport.panelGap
         var frame = DockPreviewSupport.panelFrame(anchor: iconFrame,
-                                                  panelSize: size,
+                                                  panelSize: layout.panelSize,
                                                   screenVisibleFrame: screenVisibleFrame,
                                                   orientation: preferences.orientation,
                                                   gap: gap)
@@ -1136,6 +1145,7 @@ final class DockPreviewService: ObservableObject {
         pinnedPanelWindows[pinned.id] = panel
 
         panel.setFrame(frame, display: true, animate: false)
+        pinned.resizePanel()
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
         panel.orderFrontRegardless()
     }
@@ -1506,6 +1516,8 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     let id = UUID()
     @Published private(set) var windows: [SwitcherItem]
     @Published private(set) var previews: [CGWindowID: CGImage]
+    @Published private(set) var layout = DockPreviewSupport.layout(
+        itemCount: 0, screenVisibleFrame: .zero, isPinned: false)
     @Published private(set) var selectedWindowID: CGWindowID?
     let currentAppName: String?
 
@@ -1778,13 +1790,13 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         }
     }
 
-    private func resizePanel() {
+    func resizePanel() {
         guard let panel else { return }
-        let size = DockPreviewSupport.panelSize(itemCount: windows.count,
-                                                screenVisibleFrame: visibleFrameForScreen(containing: panel.frame),
-                                                isPinned: true)
+        layout = DockPreviewSupport.layout(itemCount: windows.count,
+                                           screenVisibleFrame: visibleFrameForScreen(containing: panel.frame),
+                                           isPinned: true)
         var frame = panel.frame
-        frame.size = size
+        frame.size = layout.panelSize
         panel.setFrame(clampedPanelFrame(frame), display: true, animate: true)
         panel.contentViewController?.view.layoutSubtreeIfNeeded()
     }
