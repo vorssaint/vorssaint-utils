@@ -481,8 +481,16 @@ enum MonitorVolumeKeySettingsTests {
         service = connect(raw: 40, muted: nil, settings: .init(stepPercent: 1, minimumPercent: 3, maximumPercent: 5))
         let claimedMute = press(.mute)
         service.finish()
-        suite.expect(!claimedMute && service.writes.isEmpty && Keys.NotchService.shared.shownLevels.isEmpty,
-                     "the mute key passes through without feedback when only volume is supported")
+        suite.expect(claimedMute && service.writes == [Write(volume, 0)]
+                     && Keys.AppVolumeMixer.shared.systemOutputMuted == true
+                     && Keys.NotchService.shared.shownLevels == [0],
+                     "the mute key silences a volume-only monitor via 0x62=0 and reports muted")
+        let claimedUnmute = press(.mute)
+        service.finish()
+        suite.expect(claimedUnmute && service.writes == [Write(volume, 0), Write(volume, 5)]
+                     && Keys.AppVolumeMixer.shared.systemOutputMuted == false
+                     && Keys.NotchService.shared.shownLevels == [0, 0.05],
+                     "unmuting a volume-only monitor clamps its saved level to the key ceiling")
 
         let defaults = MonitorVolumeKeySettings(stepPercent: .nan, minimumPercent: -1, maximumPercent: 0)
         suite.expect(defaults.stepPercent == 6.25 && defaults.minimumPercent == 0 && defaults.maximumPercent == 100,

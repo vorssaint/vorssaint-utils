@@ -1192,25 +1192,39 @@ enum MixerOutputAdjustmentContract {
         speakers = DisplaySpeakerVolumeTests.connect(mixer, raw: 80, muted: nil)
         var muteResult: Mixer.OutputKeyResult?
         mixer.requestOutputMuteToggle { muteResult = $0 }
-        // Also exercise the explicit panel setter, which can bypass the toggle.
-        sliderDone = nil
-        mixer.requestOutputAdjustment(volume: 0, muted: true) { sliderDone = $0 }
         speakers.finish()
-        suite.expect(muteResult == .fallback && sliderDone == false && speakers.writes.isEmpty
-                     && mixer.systemOutputMuted == nil && mixer.systemOutputVolume == 0.8,
-                     "a volume-only monitor offers no mute and rejects an explicit mute request")
-        mixer.requestOutputAdjustment(volume: 0) { sliderDone = $0 }
+        suite.expect(muteResult == .applied && speakers.writes == [SpeakerWrite(volumeCode, 0)]
+                     && mixer.systemOutputMuted == true && mixer.systemOutputVolume == 0,
+                     "a volume-only monitor mutes via 0x62=0 and reports muted")
+        muteResult = nil
+        mixer.requestOutputMuteToggle { muteResult = $0 }
+        speakers.finish()
+        suite.expect(muteResult == .applied && speakers.writes == [SpeakerWrite(volumeCode, 0), SpeakerWrite(volumeCode, 80)]
+                     && mixer.systemOutputMuted == false && mixer.systemOutputVolume == 0.8,
+                     "a second mute toggle restores the saved pre-mute volume")
+        speakers.writes = []
+        sliderDone = nil
+        mixer.requestOutputAdjustment(volume: nil, muted: true) { sliderDone = $0 }
         speakers.finish()
         suite.expect(sliderDone == true && speakers.writes == [SpeakerWrite(volumeCode, 0)]
-                     && mixer.systemOutputMuted == nil && mixer.systemOutputVolume == 0,
-                     "a volume-only slider confirms the zero setting without claiming silence")
-        mixer.requestOutputAdjustment(volume: 0.02)
-        var unsupportedUnmute: Bool?
-        mixer.requestOutputAdjustment(muted: false) { unsupportedUnmute = $0 }
+                     && mixer.systemOutputMuted == true && mixer.systemOutputVolume == 0,
+                     "the panel mute button silences a volume-only monitor via 0x62=0")
+        sliderDone = nil
+        mixer.requestOutputAdjustment(volume: nil, muted: false) { sliderDone = $0 }
         speakers.finish()
-        suite.expect(unsupportedUnmute == false && speakers.writes == [SpeakerWrite(volumeCode, 0), SpeakerWrite(volumeCode, 2)]
-                     && mixer.systemOutputVolume == 0.02 && mixer.systemOutputMuted == nil,
-                     "an unsupported unmute cannot supersede a pending positive volume setting")
+        suite.expect(sliderDone == true && speakers.writes == [SpeakerWrite(volumeCode, 0), SpeakerWrite(volumeCode, 80)]
+                     && mixer.systemOutputMuted == false && mixer.systemOutputVolume == 0.8,
+                     "the panel unmute button restores the saved pre-mute volume")
+        // A range change invalidates the saved raw restore value.
+        speakers.writes = []
+        mixer.requestOutputMuteToggle()
+        speakers.finish()
+        speakers.maximum = 20
+        muteResult = nil
+        mixer.requestOutputMuteToggle { muteResult = $0 }
+        speakers.finish()
+        suite.expect(muteResult == .applied && speakers.raw == 1 && mixer.systemOutputMuted == false,
+                     "a new device range cannot inherit the old raw restore value and steps gently from zero")
         speakers = DisplaySpeakerVolumeTests.connect(mixer, raw: 0, muted: false, unmutedReads: 0)
         speakers.nativeMuted = true
         firstSlider = nil
@@ -1238,13 +1252,17 @@ enum MixerOutputAdjustmentContract {
         suite.expect(sliderDone == true && speakers.nativeMuted == false && speakers.refreshes == 0,
                      "a monitor discovered while muted can confirm release with zero")
         speakers = DisplaySpeakerVolumeTests.connect(mixer, raw: 0, muted: nil)
+        suite.expect(mixer.systemOutputMuted == true, "a volume-only monitor discovered at zero reports muted")
         muteResult = nil
         mixer.requestOutputMuteToggle { muteResult = $0 }
-        suite.expect(muteResult == .fallback && speakers.writes.isEmpty && mixer.systemOutputMuted == nil,
-                     "zero on a volume-only monitor cannot unmute to a guessed volume")
+        speakers.finish()
+        suite.expect(muteResult == .applied && speakers.raw == 6 && mixer.systemOutputMuted == false,
+                     "unmuting from zero without a saved level steps gently up by one default step")
+        speakers = DisplaySpeakerVolumeTests.connect(mixer, raw: 0, muted: nil)
         mixer.requestOutputStep(level: { $0 + 0.01 }, raises: true)
         speakers.finish()
-        suite.expect(speakers.raw == 1, "a fine raise at zero remains available on a volume-only monitor")
+        suite.expect(speakers.raw == 1 && mixer.systemOutputMuted == false,
+                     "a fine raise at zero remains available on a volume-only monitor")
 
         speakers = DisplaySpeakerVolumeTests.connect(mixer, raw: 1, maximum: 20, muted: false)
         for _ in 0..<3 { mixer.requestOutputStep(level: { $0 + 0.01 }, raises: true) }
