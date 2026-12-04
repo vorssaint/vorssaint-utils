@@ -115,6 +115,18 @@ enum MenuBarManagerSupport {
     /// The click on « that reveals is ignored by the » that appears under it.
     static let revealClickGrace: TimeInterval = 1.0
     static let maxUnclickedReveals = 2
+    /// How often the main icon is checked while the divider is off the bar.
+    static let roomWatchInterval: TimeInterval = 0.5
+    /// Looks in a row that must find room before the divider comes back.
+    static let roomyLooksBeforeHiding = 2
+
+    /// macOS 27 keeps the items that do not fit beside the camera in its
+    /// overflow: parked under the camera or behind the «, undrawn, or drawn
+    /// left of the camera while the overflow is open. Only a main icon drawn
+    /// right of the camera shows room on the bar.
+    static func hasRoomBesideCamera(mainFrameMinX: CGFloat, mainIsDrawn: Bool, cameraMaxX: CGFloat) -> Bool {
+        mainIsDrawn && mainFrameMinX >= cameraMaxX
+    }
 
     /// Whether a window is an open menu of another app: those sit on the pop
     /// up menu level. A transparent or empty one there is not a menu anyone

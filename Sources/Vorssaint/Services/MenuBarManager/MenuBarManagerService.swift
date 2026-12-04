@@ -33,6 +33,9 @@ final class MenuBarManagerService: ObservableObject {
     /// Narrows the main icon to its glyph while hidden icons are shown, so
     /// they find room beside the arrow instead of staying in the system «.
     var setMainItemCompact: (Bool) -> Void = { _ in }
+    /// Whether macOS draws the main icon: an item left in the system
+    /// overflow keeps its frame but is drawn only while that overflow is open.
+    var mainItemIsDrawn: () -> Bool = { true }
 
     private var divider: NSStatusItem?
     private var toggle: NSStatusItem?
@@ -42,6 +45,9 @@ final class MenuBarManagerService: ObservableObject {
     /// display.
     private var shownFromRight: CGFloat?
     private var rehideTimer: Timer?
+    /// Runs only while the divider is off a bar without room beside the
+    /// camera, to bring it back once there is room again.
+    private var roomWatch: Timer?
     private var pendingWork: DispatchWorkItem?
     /// A second look at the divider once the bar has settled, kept apart
     /// from `pendingWork` so a hide or show does not cancel it.
@@ -93,6 +99,7 @@ final class MenuBarManagerService: ObservableObject {
     }
 
     private func stop() {
+        stopRoomWatch()
         pendingWork?.cancel()
         pendingWork = nil
         revealCheck?.cancel()
@@ -257,6 +264,7 @@ final class MenuBarManagerService: ObservableObject {
 
     func show() {
         guard let divider else { return }
+        stopRoomWatch()
         pendingWork?.cancel()
         isHidden = false
         guard MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor) else {
@@ -271,6 +279,14 @@ final class MenuBarManagerService: ObservableObject {
             mainItemCompact = true
             setMainItemCompact(true)
         }
+        // A bar without room beside the camera keeps the items in the
+        // system overflow anyway, and a divider shrinking in place would
+        // first slide them under the pointer, leaving tooltips behind.
+        if !barHasRoomBesideCamera() {
+            cancelRehide()
+            takeDividerOffBar()
+            return
+        }
         // macOS 27 slides the shrinking divider into place, and an image set
         // now would ride its left edge across the bar. A fixed width keeps
         // the layout from moving again, and the mark appears once it has
@@ -278,12 +294,85 @@ final class MenuBarManagerService: ObservableObject {
         holdForLayout()
         setLength(divider, MenuBarManagerSupport.shownDividerLength)
         schedule(after: MenuBarManagerSupport.revealSettleDelay) { [weak self] in
-            self?.applyShownAppearance()
+            self?.finishReveal()
         }
         scheduleRehide()
     }
 
+    /// Without room beside the camera macOS keeps its overflow open and lays
+    /// the items out left of it, with its own » to close it. A second » of
+    /// ours there would only repeat it.
+    private func finishReveal() {
+        guard !isHidden else { return }
+        guard let window = divider?.button?.window,
+              MenuBarManagerSupport.wasCarriedPastCamera(frameMinX: window.frame.minX,
+                                                         cameraMinX: window.screen?.auxiliaryTopLeftArea?.maxX)
+        else {
+            applyShownAppearance()
+            return
+        }
+        cancelRehide()
+        takeDividerOffBar()
+    }
+
+    /// The items that do not fit beside the camera stay in the system
+    /// overflow with or without the divider, and even a point-wide divider
+    /// gets a gap of its own among them. So it leaves the bar, the system «
+    /// and » do the showing and hiding, and it comes back to hide once there
+    /// is room again.
+    private func takeDividerOffBar() {
+        guard let divider,
+              let cameraMaxX = divider.button?.window?.screen?.auxiliaryTopRightArea?.minX else { return }
+        Self.log.info("no room beside the camera: the system « and » show and hide the icons")
+        hidesWhenOverflowCloses = false
+        divider.button?.image = nil
+        divider.button?.toolTip = nil
+        divider.isVisible = false
+        holdForLayout()
+        startRoomWatch(cameraMaxX: cameraMaxX)
+    }
+
+    private func barHasRoomBesideCamera() -> Bool {
+        guard let cameraMaxX = divider?.button?.window?.screen?.auxiliaryTopRightArea?.minX else { return true }
+        return mainItemIsDrawn(besideCameraEndingAt: cameraMaxX)
+    }
+
+    private func mainItemIsDrawn(besideCameraEndingAt cameraMaxX: CGFloat) -> Bool {
+        guard let frame = mainItemFrame() else { return false }
+        return MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: frame.minX, mainIsDrawn: mainItemIsDrawn(),
+                                                         cameraMaxX: cameraMaxX)
+    }
+
+    private func startRoomWatch(cameraMaxX: CGFloat) {
+        stopRoomWatch()
+        var roomyLooks = 0
+        roomWatch = Timer.scheduledTimer(withTimeInterval: MenuBarManagerSupport.roomWatchInterval,
+                                         repeats: true) { [weak self] _ in
+            guard let self else { return }
+            // While the divider is off the bar there is no window of ours to
+            // say where it would land, only the main icon.
+            guard self.layoutSettlesAt.timeIntervalSinceNow <= 0,
+                  self.mainItemIsDrawn(besideCameraEndingAt: cameraMaxX) else {
+                roomyLooks = 0
+                return
+            }
+            roomyLooks += 1
+            guard roomyLooks >= MenuBarManagerSupport.roomyLooksBeforeHiding else { return }
+            Self.log.info("room beside the camera again: the divider comes back to hide the icons")
+            self.stopRoomWatch()
+            self.divider?.isVisible = true
+            self.holdForLayout()
+            self.schedule(after: MenuBarManagerSupport.layoutSettleDelay) { [weak self] in self?.hide() }
+        }
+    }
+
+    private func stopRoomWatch() {
+        roomWatch?.invalidate()
+        roomWatch = nil
+    }
+
     func hide() {
+        stopRoomWatch()
         guard let divider, let window = divider.button?.window else { return }
         pendingWork?.cancel()
         cancelRehide()
@@ -332,7 +421,7 @@ final class MenuBarManagerService: ObservableObject {
         if MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor),
            let cameraMaxX = screen?.auxiliaryTopRightArea?.minX, shownMaxX < cameraMaxX {
             Self.log.info("hide waits: the system overflow holds the divider at \(shownMaxX, privacy: .public)")
-            hidesWhenOverflowCloses = true
+            takeDividerOffBar()
             return
         }
         hidesWhenOverflowCloses = false
@@ -584,8 +673,10 @@ final class MenuBarManagerService: ObservableObject {
     private func applyShownAppearance() {
         let strings = FeatureStrings.menuBarManager(L10n.shared.language)
         if MenuBarManagerSupport.usesOverflowMenu(osMajor: osMajor) {
+            // No tooltip: the » slides away under the pointer when clicked,
+            // and a tooltip left behind would float over the next item.
             setImage(divider, symbol: "chevron.right.2", description: strings.hideTooltip)
-            divider?.button?.toolTip = strings.hideTooltip
+            divider?.button?.toolTip = nil
             return
         }
         setImage(divider, symbol: "poweron", description: strings.dividerTooltip)

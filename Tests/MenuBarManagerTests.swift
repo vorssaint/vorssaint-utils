@@ -71,6 +71,17 @@ enum MenuBarManagerTests {
             && !MenuBarManagerSupport.wasCarriedPastCamera(frameMinX: -908, cameraMinX: nil),
             "a divider right of the camera, or on a display without one, is left alone")
 
+        // Measured on the notched display, camera up to 848.5: with the bar
+        // full the main icon was drawn at 601 while the system overflow was
+        // open and parked undrawn at 795 or 880 once it closed; with room it
+        // was drawn at 893.
+        suite.expect(!MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: 601, mainIsDrawn: true, cameraMaxX: 848.5)
+            && !MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: 795, mainIsDrawn: false, cameraMaxX: 848.5)
+            && !MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: 880, mainIsDrawn: false, cameraMaxX: 848.5),
+            "a main icon in the system overflow, open or closed, shows no room beside the camera")
+        suite.expect(MenuBarManagerSupport.hasRoomBesideCamera(mainFrameMinX: 893, mainIsDrawn: true, cameraMaxX: 848.5),
+                     "a main icon drawn right of the camera shows room for the hidden items")
+
         suite.expect(MenuBarManagerSupport.seedPosition(
             leftOf: CGRect(x: 1400, y: 1049, width: 129, height: 33), screenFrame: display, gap: 2) == 522,
             "new items are seeded just left of the main icon, counted from the right edge")
