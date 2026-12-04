@@ -73,8 +73,13 @@ enum TextSnippetExpansionTests {
         func paste(_ text: String,
                    willPostShortcut: (() -> Void)? = nil,
                    didPostShortcut: (() -> Void)? = nil,
-                   didFail: (() -> Void)? = nil) -> Bool {
+                   didFail: (() -> Void)? = nil,
+                   canPost: (() -> Bool)? = nil) -> Bool {
             log.append("modifiers up")
+            guard canPost?() != false else {
+                didFail?()
+                return true
+            }
             willPostShortcut?()
             log.append("paste \(text)")
             didPostShortcut?()
@@ -90,6 +95,15 @@ enum TextSnippetExpansionTests {
             ownWindowIsKey = false
         }
         defer { reset() }
+        reset()
+        var isTarget = true
+        _ = postExpansion(deleteCount: 0, typedTrigger: "", text: "secret\nnext line",
+                          trailingKeyCode: nil, trailingFlags: [], canPost: {
+            defer { isTarget = false }
+            return isTarget
+        })
+        suite.expect(log == ["modifiers up"], "a delayed paste cancels after the destination changes")
+
         let completion = (range: NSRange(location: 6, length: 2), textLength: 8)
         let deletes = { (count: Int) in Array(repeating: "⌫", count: count) }
 
