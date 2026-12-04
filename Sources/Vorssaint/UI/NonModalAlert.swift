@@ -36,6 +36,8 @@ final class NonModalAlert: NSObject {
                         retaining retained: [AnyObject] = [],
                         show: (NSWindow) -> Void = { window in
                             window.center()
+                            window.orderFrontRegardless()
+                            NSApp.activate(ignoringOtherApps: true)
                             window.makeKeyAndOrderFront(nil)
                         },
                         completion: @escaping (NSApplication.ModalResponse) -> Void) -> NonModalAlert {
@@ -53,6 +55,8 @@ final class NonModalAlert: NSObject {
         alert.layout()
         alert.window.level = .modalPanel
         alert.window.hidesOnDeactivate = false
+        // Let the alert activate and take clicks over full-screen Spaces.
+        alert.window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         open.append(presentation)
         show(alert.window)
         return presentation
