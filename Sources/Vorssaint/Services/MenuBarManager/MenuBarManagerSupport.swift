@@ -116,7 +116,10 @@ enum MenuBarManagerSupport {
     static let revealClickGrace: TimeInterval = 1.0
     static let maxUnclickedReveals = 2
     /// How often the main icon is checked while the divider is off the bar.
-    static let roomWatchInterval: TimeInterval = 0.5
+    /// A full bar can stay that way for good, so the check is rare and lets
+    /// the system coalesce it with other wakeups.
+    static let roomWatchInterval: TimeInterval = 2
+    static let roomWatchTolerance: TimeInterval = 1
     /// Looks in a row that must find room before the divider comes back.
     static let roomyLooksBeforeHiding = 2
 
