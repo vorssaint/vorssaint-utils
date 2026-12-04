@@ -56,6 +56,8 @@ struct AgentBillable: Equatable {
     /// Inference pinned to the United States.
     var domestic = false
     var webSearches = 0
+    /// The log counts cache writes without saying how long they are kept.
+    var cacheWriteTierUnknown = false
 }
 
 /// Every price the island knows, kept out of the code: a copy ships with the
@@ -283,6 +285,8 @@ enum AgentPricing {
         guard id.hasPrefix(family) else { return false }
         let rest = id.dropFirst(family.count)
         guard let next = rest.first else { return true }
+        // Kimi's suffixes name separately priced variants, never snapshots.
+        if family.hasPrefix("kimi-") || family.hasPrefix("k3") { return false }
         guard next == "-" || next == "_" || next == ":" else { return false }
         let number = rest.dropFirst().prefix { $0.isNumber }
         return number.isEmpty || number.count >= 4
@@ -294,6 +298,9 @@ enum AgentPricing {
         let list = self.list
         guard let price = price(for: model, in: list) else { return (nil, 0) }
         let tokens = billable.tokens
+        // Better no figure than one at a retention rate the log never named.
+        if billable.cacheWriteTierUnknown, tokens.cacheWrite > 0,
+           price.cacheWrite != price.cacheWriteLong { return (nil, 0) }
         let long = min(max(0, billable.longCacheWrite), tokens.cacheWrite)
         var multiplier: Double
         switch billable.serviceTier {
@@ -326,6 +333,7 @@ enum AgentPricing {
     /// Readable model names: "claude-opus-5-5" reads "Opus 5.5" and
     /// "gpt-6-astra" reads "GPT-6 Astra". Built from the name itself, so a
     /// model no list knows yet still reads well.
+    /// "kimi-k3.1-pro" reads "Kimi K3.1 Pro".
     static func displayName(_ model: String) -> String {
         let id = normalized(model)
         guard !id.isEmpty else { return "" }
@@ -342,6 +350,11 @@ enum AgentPricing {
             let version = versions.joined(separator: ".")
             let name = [words.first?.capitalized ?? "", version] + words.dropFirst().map(\.capitalized)
             return name.filter { !$0.isEmpty }.joined(separator: " ")
+        }
+        if id.hasPrefix("kimi-") {
+            var parts = id.dropFirst(5).split(separator: "-").map(String.init)
+            parts.removeAll { $0 == "latest" }
+            return (["Kimi"] + parts.map(\.capitalized)).joined(separator: " ")
         }
         guard id.hasPrefix("gpt-") else { return id }
         var parts = id.dropFirst(4).split(separator: "-").map(String.init)

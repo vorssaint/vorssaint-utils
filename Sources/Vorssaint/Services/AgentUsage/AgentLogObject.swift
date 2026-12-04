@@ -105,6 +105,9 @@ struct AgentLogObject {
         self.fields = fields
     }
 
+    /// The names of this object's own fields, for a map keyed by identifier.
+    var keys: [String] { Array(fields.keys) }
+
     func value(_ key: String) -> Any? {
         guard let range = fields[key] else { return nil }
         if data[range.lowerBound] == 0x22 { return Self.string(data, range: range) }
