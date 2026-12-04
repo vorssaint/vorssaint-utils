@@ -640,7 +640,7 @@ struct NotchSettings: View {
                                available: true, reservesReason: reserves)
                 }
                 if accessoriesEnabled { Text(FeatureStrings.notchActivities(l10n.language).accessoryDescription).font(.caption).foregroundStyle(.secondary) }
-                if volume || brightness || keyboardLight {
+                if (volume && volumeAvailable) || (brightness && brightnessAvailable) || (keyboardLight && keyboardLightAvailable) {
                     switchRow("arrow.down.to.line", text.levelBelow, caption: text.levelBelowHint, isOn: $levelBelow)
                 }
                 if enabled, (volume || brightness || keyboardLight), !permissions.accessibility { PermissionRow(kind: .accessibility) }

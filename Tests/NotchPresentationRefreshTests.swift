@@ -453,21 +453,21 @@ enum NotchPresentationRefreshContract {
         // wiring is checked in the source.
         let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
                                     encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
-        suite.expect(service.contains("varsize=pageExpandedSizesize.height+=levelRowHeightreturnsize")
+        suite.expect(service.contains("varexpandedSize:CGSize{expandedSize(for:pageExpandedSize)}")
                      && service.contains("varcontentSize:CGSize{expandedGeometry.contentSize(for:pageExpandedSize)}")
-                     && service.contains("NotchLayout.levelRowHeight(shown:levelRowVisible,event:notice?.event,hasLevel:notice?.level!=nil,pageHeight:pageExpandedSize.height,limit:levelRowLimit)"),
-                     "the island applies the row rule to the page it shows now and leaves the page its size")
+                     && service.contains("pageHeight:page.height,limit:levelRowLimit)"),
+                     "the service reuses the measured page for the extra row and keeps the content at its own size")
         suite.expect(service.contains("returngeometry.layout==.custom?min(limit,geometry.customHeight):limit"),
                      "a custom height bounds the row as it bounds the page")
         suite.expect(service.contains("musicDetailVisible=falselevelRowVisible=false"),
                      "stopping the island forgets the row")
         let view = ((try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchView.swift",
                                  encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
-        suite.expect(view.contains("privatevarreadsBelow:Bool{levelBelow&&!service.choosingFileDropDestination&&service.levelRowFits}")
-                     && view.contains("privatevartopFeedback:NotchNotice?{readsBelow?nil:headerFeedback}")
-                     && view.contains("privatevarbottomFeedback:NotchNotice?{readsBelow?headerFeedback:nil}")
-                     && !view.contains("elseifletfeedback=headerFeedback") && view.contains("letfeedback=topFeedback"),
-                     "a reading shows either over the top row or below the page, never both")
+        suite.expect(view.contains("letreadsBelow=feedback!=nil&&levelBelow&&!service.choosingFileDropDestination&&service.levelRowFits(pageHeight:pageSize.height)")
+                     && view.contains("lettopFeedback=readsBelow?nil:feedback")
+                     && view.contains("letbottomFeedback=readsBelow?feedback:nil")
+                     && view.contains("bandRow(items,band:band,wraps:wraps,feedback:topFeedback)"),
+                     "a visible reading goes into one row and its fit uses the already measured page")
         suite.expect(view.contains(".onChange(of:bottomFeedback!=nil,initial:true){_,showsinservice.setLevelRowVisible(shows)}"),
                      "the island grows exactly while the reading shows below")
     }

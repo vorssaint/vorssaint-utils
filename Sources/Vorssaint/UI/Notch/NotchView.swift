@@ -280,10 +280,18 @@ struct NotchView: View {
     /// click away anywhere on it, and Settings on Command-Comma too.
     private var expanded: some View {
         let geometry = service.expandedGeometry
-        let band = NotchBand(geometry: geometry, contentWidth: service.contentSize.width)
+        let pageSize = service.pageExpandedSize
+        let contentSize = geometry.contentSize(for: pageSize)
+        let expandedSize = service.expandedSize(for: pageSize)
+        let band = NotchBand(geometry: geometry, contentWidth: contentSize.width)
+        let feedback = headerFeedback
+        let readsBelow = feedback != nil && levelBelow && !service.choosingFileDropDestination
+            && service.levelRowFits(pageHeight: pageSize.height)
+        let topFeedback = readsBelow ? nil : feedback
+        let bottomFeedback = readsBelow ? feedback : nil
         let wraps = geometry.pageTop == .wrapsCamera
         return page
-            .frame(width: service.contentSize.width, height: service.contentSize.height, alignment: .top)
+            .frame(width: contentSize.width, height: contentSize.height, alignment: .top)
             .clipShape(NotchPageClip(top: geometry.pageTopInset))
             // With no title on screen, VoiceOver still names the page.
             .accessibilityElement(children: .contain)
@@ -296,7 +304,7 @@ struct NotchView: View {
             .padding(.top, geometry.pageTopInset - geometry.headerTopInset)
             .overlayPreferenceValue(NotchBandKey.self, alignment: .top) { items in
                 if geometry.headerRowHeight > 0 {
-                    bandRow(items, band: band, wraps: wraps)
+                    bandRow(items, band: band, wraps: wraps, feedback: topFeedback)
                 } else if let feedback = topFeedback {
                     // With no row, the reading covers the page's top corner on
                     // the side a row would give it, for the moment it shows.
@@ -311,7 +319,7 @@ struct NotchView: View {
             .padding(.horizontal, NotchLayout.horizontalInset)
             .padding(.top, geometry.headerTopInset)
             .padding(.bottom, NotchLayout.bottomInset)
-            .frame(width: service.expandedSize.width, height: service.expandedSize.height, alignment: .top)
+            .frame(width: expandedSize.width, height: expandedSize.height, alignment: .top)
             // The island grows by the row while the reading shows there.
             .overlay(alignment: .bottom) {
                 if let feedback = bottomFeedback {
@@ -358,8 +366,7 @@ struct NotchView: View {
     /// The row: the island's way back or to the sections leads it, and an
     /// update or the pin ends it, around what the page puts there. A page
     /// that wraps the camera lays out the leading side itself.
-    private func bandRow(_ items: NotchBandItems, band: NotchBand, wraps: Bool) -> some View {
-        let feedback = topFeedback
+    private func bandRow(_ items: NotchBandItems, band: NotchBand, wraps: Bool, feedback: NotchNotice?) -> some View {
         // Across a full row the home page's levels fill the leading side, so
         // a reading takes the trailing end and they make room for it.
         let homeRow = !band.besideCamera && service.selected == .controls && !showsDetail
@@ -519,15 +526,6 @@ struct NotchView: View {
             || (service.selected == .captures && service.captureContent != nil)
             || (service.selected == .tools && launcher.isEditing && launcher.activeUtility == nil)
     }
-
-    /// A level reading goes below the page when chosen there and the island
-    /// has room to grow by its row. A file drag keeps the page's own drop
-    /// targets, so the reading stays at the top meanwhile.
-    private var readsBelow: Bool { levelBelow && !service.choosingFileDropDestination && service.levelRowFits }
-
-    private var topFeedback: NotchNotice? { readsBelow ? nil : headerFeedback }
-
-    private var bottomFeedback: NotchNotice? { readsBelow ? headerFeedback : nil }
 
     private var headerFeedback: NotchNotice? {
         guard let notice = service.notice, notice.level != nil,

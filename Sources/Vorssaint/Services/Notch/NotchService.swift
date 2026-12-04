@@ -841,31 +841,30 @@ final class NotchService: ObservableObject {
     /// The open island, with the row a level reading takes below the page
     /// while it shows there.
     var expandedSize: CGSize {
-        var size = pageExpandedSize
-        size.height += levelRowHeight
+        expandedSize(for: pageExpandedSize)
+    }
+
+    func expandedSize(for page: CGSize) -> CGSize {
+        var size = page
+        size.height += NotchLayout.levelRowHeight(shown: levelRowVisible, event: notice?.event, hasLevel: notice?.level != nil,
+                                                  pageHeight: page.height, limit: levelRowLimit)
         return size
     }
 
     /// Whether the island can grow by a level row within the display and a
     /// custom height, as the page itself does. Where it cannot, the reading
     /// keeps the top row and the page keeps its size.
-    var levelRowFits: Bool { NotchLayout.levelRowFits(pageHeight: pageExpandedSize.height, limit: levelRowLimit) }
+    func levelRowFits(pageHeight: CGFloat) -> Bool {
+        NotchLayout.levelRowFits(pageHeight: pageHeight, limit: levelRowLimit)
+    }
 
     /// The display, or a custom height, bounds the open island.
     private var levelRowLimit: CGFloat {
-        let geometry = expandedGeometry
         let limit = geometry.screen.height - 48 - geometry.quickAccessBottomInset
         return geometry.layout == .custom ? min(limit, geometry.customHeight) : limit
     }
 
-    /// The row a level reading takes below the page. Read against the page
-    /// shown now, so a page change never asks for a row that no longer fits.
-    private var levelRowHeight: CGFloat {
-        NotchLayout.levelRowHeight(shown: levelRowVisible, event: notice?.event, hasLevel: notice?.level != nil,
-                                   pageHeight: pageExpandedSize.height, limit: levelRowLimit)
-    }
-
-    private var pageExpandedSize: CGSize {
+    var pageExpandedSize: CGSize {
         if showingSections {
             return geometry.sectionPickerSize(count: filteredSections.count)
         }
