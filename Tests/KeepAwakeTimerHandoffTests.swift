@@ -9,6 +9,7 @@ import Foundation
 /// question the automation asks itself: under All, one matching condition is
 /// not a session (issue #1587).
 enum KeepAwakeTimerHandoffContract {
+    enum EndReason { case timer }
     enum SessionTrigger { case manual, launch, automation }
     enum AppFeature {
         static let keepAwake = Feature()
