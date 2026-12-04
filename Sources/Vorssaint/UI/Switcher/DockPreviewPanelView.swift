@@ -10,6 +10,7 @@ struct DockPreviewPanelView: View {
     var body: some View {
         DockPreviewPanelContent(
             windows: service.windows,
+            appWindowIDs: service.appWindowIDs,
             previews: service.previews,
             selectedWindowID: service.selectedWindowID,
             currentAppName: service.currentAppName,
@@ -44,6 +45,7 @@ struct DockPreviewPinnedPanelView: View {
     var body: some View {
         DockPreviewPanelContent(
             windows: panel.windows,
+            appWindowIDs: panel.appWindowIDs,
             previews: panel.previews,
             selectedWindowID: panel.selectedWindowID,
             currentAppName: panel.currentAppName,
@@ -76,6 +78,7 @@ struct DockPreviewPinnedPanelView: View {
 
 private struct DockPreviewPanelContent: View {
     let windows: [SwitcherItem]
+    let appWindowIDs: [CGWindowID]
     let previews: [CGWindowID: CGImage]
     let selectedWindowID: CGWindowID?
     let currentAppName: String?
@@ -100,9 +103,15 @@ private struct DockPreviewPanelContent: View {
     @AppStorage(DefaultsKey.minimalWindowPreviews) private var minimalPreviews = false
     @AppStorage(DefaultsKey.dockPreviewBackgroundOpacity) private var backgroundOpacity = 1.0
     @AppStorage(DefaultsKey.dockPreviewQuitAppOnClose) private var quitAppOnClose = false
+    @AppStorage(DefaultsKey.dockPreviewQuitOnLastWindowOnly) private var quitOnLastWindowOnly = false
 
-    private var closeActionTitle: String {
-        DockPreviewSupport.closeAction(quitAppOnClose: quitAppOnClose) == .quitApp
+    /// Decided like the click, from the app's windows on every desktop, so a
+    /// window the desktop filter hides keeps the card saying close.
+    private func closeActionTitle(for window: SwitcherItem) -> String {
+        DockPreviewSupport.closeAction(quitAppOnClose: quitAppOnClose,
+                                       quitOnLastWindowOnly: quitOnLastWindowOnly,
+                                       selectedWindowID: window.windowID,
+                                       appWindowIDs: appWindowIDs) == .quitApp
             ? l10n.s.panelQuit
             : l10n.s.dockPreviewCloseWindow
     }
@@ -122,7 +131,7 @@ private struct DockPreviewPanelContent: View {
                                 isSelected: selectedWindowID == window.windowID,
                                 isPanelPinned: isPinned,
                                 onTogglePinned: onTogglePinned,
-                                closeActionTitle: closeActionTitle,
+                                closeActionTitle: closeActionTitle(for: window),
                                 onCommit: {
                                     onCommit(window)
                                 },

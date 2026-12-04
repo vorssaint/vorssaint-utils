@@ -133,8 +133,18 @@ enum DockPreviewSupport {
             && buttonNumber == 2 && !isHidden && visibleRect.contains(point)
     }
 
-    static func closeAction(quitAppOnClose: Bool) -> DockPreviewCloseAction {
-        quitAppOnClose ? .quitApp : .closeWindow
+    /// With `quitOnLastWindowOnly`, × quits only when `appWindowIDs`, a fresh
+    /// lookup of the app's windows on every desktop, holds the selected window
+    /// and nothing else. A failed lookup comes back empty, and a stale card can
+    /// leave a different window as the only one: both close the selected window.
+    static func closeAction(quitAppOnClose: Bool,
+                            quitOnLastWindowOnly: Bool = false,
+                            selectedWindowID: CGWindowID? = nil,
+                            appWindowIDs: [CGWindowID] = []) -> DockPreviewCloseAction {
+        guard quitAppOnClose else { return .closeWindow }
+        guard quitOnLastWindowOnly else { return .quitApp }
+        guard let selectedWindowID, appWindowIDs == [selectedWindowID] else { return .closeWindow }
+        return .quitApp
     }
 
     /// Reorders Dock Preview cards. Last-use keeps the enumerator’s MRU order;
@@ -153,9 +163,15 @@ enum DockPreviewSupport {
 
 
     static func performCloseAction(quitAppOnClose: Bool,
+                                   quitOnLastWindowOnly: Bool = false,
+                                   selectedWindowID: CGWindowID? = nil,
+                                   appWindowIDs: [CGWindowID] = [],
                                    requestQuit: () -> Bool,
                                    closeWindow: () -> Void) {
-        if closeAction(quitAppOnClose: quitAppOnClose) == .quitApp,
+        if closeAction(quitAppOnClose: quitAppOnClose,
+                       quitOnLastWindowOnly: quitOnLastWindowOnly,
+                       selectedWindowID: selectedWindowID,
+                       appWindowIDs: appWindowIDs) == .quitApp,
            requestQuit() {
             return
         }
