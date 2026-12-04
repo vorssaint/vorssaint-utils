@@ -648,6 +648,7 @@ if (( TEST )); then
     test_status=0
     ./build/metrics-tests "${TEST_ARGS[@]}" || test_status=$?
     if (( ${#TEST_ARGS} == 0 )); then
+        ./Tests/AirPodsVirtualVolumeCompatTests.sh || test_status=1
         ./Tests/PreferenceCleanupTests.sh || test_status=1
         ./Tests/UninstallSpacesTests.sh || test_status=1
         ./Tests/FinderExtensionUninstallTests.sh || test_status=1

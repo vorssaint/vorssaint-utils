@@ -5,6 +5,7 @@
 
 import AudioToolbox
 import CoreAudio
+import CoreAudioTapCompat
 import Foundation
 
 /// Undocumented CoreAudio selectors implemented by Apple's BTAudioHALPlugin.driver.
@@ -381,17 +382,11 @@ final class AirPodsCoreAudioBluetoothHardware: AirPodsBluetoothAudioHardwareProv
 
     func getVirtualMainVolume(_ deviceID: AudioDeviceID) -> Float? {
         guard deviceID != 0 else { return nil }
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-            mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        if AudioObjectHasProperty(deviceID, &address) {
-            var volume: Float32 = 0
-            var size = UInt32(MemoryLayout<Float32>.size)
-            if AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &volume) == noErr {
-                return volume.isFinite ? min(max(volume, 0), 1) : nil
-            }
+        var volume: Float32 = 0
+        // AHS synthesizes this virtual control. Querying vmvc through the
+        // raw AudioObject API can skip its channel aggregation/scaling.
+        if VorssaintReadVirtualMainVolume(deviceID, &volume) == noErr {
+            return volume.isFinite ? min(max(volume, 0), 1) : nil
         }
         if let main = getChannelVolume(deviceID, element: kAudioObjectPropertyElementMain) {
             return main
@@ -404,16 +399,7 @@ final class AirPodsCoreAudioBluetoothHardware: AirPodsBluetoothAudioHardwareProv
     }
 
     func hasSettableVirtualMainVolume(_ deviceID: AudioDeviceID) -> Bool {
-        guard deviceID != 0 else { return false }
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-            mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        guard AudioObjectHasProperty(deviceID, &address) else { return false }
-        var settable: DarwinBoolean = false
-        let status = AudioObjectIsPropertySettable(deviceID, &address, &settable)
-        return status == noErr && settable.boolValue
+        deviceID != 0 && VorssaintCanSetVirtualMainVolume(deviceID)
     }
 
     func hasSettableVolume(_ deviceID: AudioDeviceID, element: AudioObjectPropertyElement) -> Bool {
@@ -465,20 +451,7 @@ final class AirPodsCoreAudioBluetoothHardware: AirPodsBluetoothAudioHardwareProv
     func setVirtualMainVolume(_ deviceID: AudioDeviceID, volume: Float) -> OSStatus {
         guard volume.isFinite else { return kAudioHardwareIllegalOperationError }
         guard deviceID != 0 else { return kAudioHardwareBadDeviceError }
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-            mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var value: Float32 = min(max(volume, 0.0), 1.0)
-        return AudioObjectSetPropertyData(
-            deviceID,
-            &address,
-            0,
-            nil,
-            UInt32(MemoryLayout<Float32>.size),
-            &value
-        )
+        return VorssaintWriteVirtualMainVolume(deviceID, min(max(volume, 0), 1))
     }
 
     func addPropertyListener(
