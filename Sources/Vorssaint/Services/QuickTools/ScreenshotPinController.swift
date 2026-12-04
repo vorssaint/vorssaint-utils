@@ -245,9 +245,7 @@ private final class ScreenshotPinWindow: OverlayPanel {
         }
 
         override func mouseEntered(with event: NSEvent) {
-            // Allow resize
             isHovered = true
-            // Show panel {close, drag, copy}
         }
 
         override func mouseExited(with event: NSEvent){
