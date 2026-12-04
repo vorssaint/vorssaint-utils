@@ -1004,6 +1004,7 @@ enum BrightnessSupport {
         _ change: SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, hasEndpointID: Bool,
         keySettings: MonitorVolumeKeySettings, unmuteCeiling: (UInt16) -> UInt16, canVerifyUnmute: () -> Bool,
         needsUnmute: inout Bool, confirmedZeroUnmute: inout Bool,
+        onIgnoredNativeMute: (() -> Void)? = nil,
         read: (UInt8) -> VCPReading?, write: (UInt8, UInt16) -> UInt16?
     ) -> (level: SpeakerLevel, muted: Bool?, accepted: Bool)? {
         guard let initial = SpeakerLevel(read(audioVolumeCode)) else { return nil }
@@ -1125,7 +1126,14 @@ enum BrightnessSupport {
             // Some firmware restores its own stored level on unmute. A level
             // change must still be present after that last command.
             let final = SpeakerLevel(read(audioVolumeCode))
-            guard readMute(afterUnmute: true) == false, let final, !requestsLevel || final == confirmed,
+            let afterMute = readMute(afterUnmute: true)
+            if afterMute == true, muted == true, requestsLevel, let onIgnoredNativeMute, let final,
+               final == confirmed,
+               final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) {
+                onIgnoredNativeMute()
+                return (final, nil, true)
+            }
+            guard afterMute == false, let final, !requestsLevel || final == confirmed,
                   final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) else {
                 if muted == true || initial.raw == 0 { recoverAfterUnmute() }
                 return nil
