@@ -335,6 +335,9 @@ enum NotchAgentSupport {
             case .live:
                 let working = snapshot.live.contains { providers.contains($0.provider) }
                 return [NotchAgentTile(card: .live, provider: nil, idleProviderCount: working ? 0 : providers.count)]
+            // Only Claude and Codex logs say which skills were started.
+            case .skills: return providers.contains { $0 == .claude || $0 == .codex }
+                ? [NotchAgentTile(card: .skills, provider: nil)] : []
             default: return [NotchAgentTile(card: card, provider: nil)]
             }
         }
