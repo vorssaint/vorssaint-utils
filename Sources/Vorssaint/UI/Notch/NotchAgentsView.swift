@@ -910,7 +910,7 @@ private struct NotchAgentTokenRings: View {
         }
         .help(reading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: reading))
+        .accessibilityLabel(Text(verbatim: AgentFormat.tokens(ring.tokens.total) + "\n" + reading))
     }
 
     /// Each kind's count for one ring, with its reasoning where known.
