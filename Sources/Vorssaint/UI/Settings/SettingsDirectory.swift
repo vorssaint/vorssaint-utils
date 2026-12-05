@@ -30,11 +30,14 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
             DefaultsKey.notchHideInFullscreen, DefaultsKey.notchHoverInFullscreen, DefaultsKey.notchOpenOnHover,
+            DefaultsKey.notchCloseOnPointerExit,
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
+            DefaultsKey.notchRestingGlass,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
             DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
+            DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
         ].filter { defaults.bool(forKey: $0) })
     }
 
@@ -208,6 +211,7 @@ enum SettingsDirectory {
             keywords: [s.showMenuBarIcon, FeatureStrings.generalSettings(language).menuBarIconTitle,
                        FeatureStrings.generalSettings(language).iconMissingTitle, "SF Symbols"]))
         items.append(SettingsSearchSupport.scrollingScreenshotItem(language: language))
+        items.append(SettingsSearchSupport.qrScanItem(s))
         let alerts = FeatureStrings.monitorAlerts(language)
         items.append(SettingsSearchItem(
             id: .setting(.monitorAlerts), destination: FeatureSettingsDestination(.monitor, sectionAnchor: .monitorAlerts),
@@ -265,6 +269,9 @@ enum SettingsDirectory {
         let tintedBattery = batteryRest && state.on(DefaultsKey.notchLowBatteryTint)
         let islandTerms: [SettingsSearchTerms] = [
             .init([notchEditor.layout, notch.size, notch.translucentBackground, notch.showOutline], notch: .layout),
+            .init([notch.restingGlass], notch: .layout),
+            .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
+                  when: state.on(DefaultsKey.notchRestingGlass)),
             .init([notch.width, notch.maximumHeight], notch: .layout, when: state.customSize),
             .init([notch.cameraFit, notch.hideMenuBarGap, notch.width, notch.height],
                   notch: .layout, when: state.hardware.notchedDisplay),
@@ -276,7 +283,8 @@ enum SettingsDirectory {
                    notchMusic.enableLyrics, notchMusic.browserCovers, notchMusic.enableQueue, notchMusic.liveEqualizer,
                    "music"], notch: .module(.music)),
             .init([notchMusic.online], feature: .notchLyrics, notch: .module(.music), when: state.on(DefaultsKey.notchLyricsEnabled)),
-            .init([notchCalendar.countdown, notchCalendar.countdownLead, notchCalendar.timeLeft, notchCalendar.weekNumbers],
+            .init([notchCalendar.countdown, notchCalendar.countdownLead, notchCalendar.timeLeft,
+                   notchCalendar.joinButton, notchCalendar.joinMeeting, notchCalendar.weekNumbers],
                   feature: .notchCalendar, notch: .module(.calendar)),
             .init([FeatureStrings.notchNotifications(language).hideSystemBanner], feature: .notchNotifications, notch: .module(.notifications)),
             .init([activities.soundEnabled, activities.hideTimerCountdown], feature: .notchTimer, notch: .module(.timer)),
@@ -295,6 +303,10 @@ enum SettingsDirectory {
                   notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsClaude)),
             .init([notchEditor.activity, notchEditor.resting, notch.coverMenus, notchEditor.feedback, notch.inputSource,
                    notch.newTrack, lockScreen.title, lockScreen.sounds, lockScreen.show], notch: .activity),
+            .init([notch.levelBelow], feature: .mixer, notch: .activity, when: state.on(DefaultsKey.notchVolume)),
+            .init([notch.levelBelow], feature: .brightness, notch: .activity,
+                  when: (state.on(DefaultsKey.notchBrightness) && state.on(DefaultsKey.brightnessControlEnabled))
+                      || (state.on(DefaultsKey.notchKeyboardLight) && state.hardware.keyboardLight)),
             .init([notchLowBattery.title], feature: .monitorPower, notch: .activity, when: batteryRest),
             .init([notchLowBattery.threshold, notchLowBattery.early, notchLowBattery.menuBar],
                   feature: .monitorPower, notch: .activity, when: tintedBattery),
@@ -307,7 +319,10 @@ enum SettingsDirectory {
                    notchEditor.hideMenuBarIcon], notch: .behavior),
             .init([notchEditor.hiddenShowsActivity], notch: .behavior, when: hover && state.on(DefaultsKey.notchHideUntilHover)),
             .init([notchEditor.activationTime], notch: .behavior, when: hoverDelay),
-            .init([notchEditor.closeTime], notch: .behavior, when: hoverDelay && state.on(DefaultsKey.notchHoverExpands)),
+            .init([notchEditor.closeOnPointerExit], notch: .behavior, when: !hover),
+            .init([notchEditor.closeTime], notch: .behavior,
+                  when: (hoverDelay && state.on(DefaultsKey.notchHoverExpands))
+                      || (!hover && state.on(DefaultsKey.notchCloseOnPointerExit))),
             .init([notch.hoverInFullscreen], notch: .behavior, when: hideFullscreen),
         ] + [AppFeature.screenshot, .screenRecorder, .screenOCR, .colorPicker].map {
             SettingsSearchTerms([notch.captureActivity], feature: $0, notch: .module(.captures))

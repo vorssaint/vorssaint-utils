@@ -143,6 +143,8 @@ enum NotchPresentationRefreshContract {
             outlineEnabled = enabled
             outlineColor = color
         }
+        func setRestingGlass(_ enabled: Bool) {}
+        func setPointerOver(_ over: Bool) {}
         func present(size: CGSize, geometry: NotchGeometry, animated: Bool,
                      transitionContent: NotchContentTransition, quickAccess: NotchQuickAccessConfiguration?,
                      revealFromHidden: Bool, usesGlass: Bool, steady: Bool) {
@@ -264,6 +266,8 @@ enum NotchPresentationRefreshContract {
         var surfaceShift: CGFloat = 0
         var musicStripFitsInPlace = false
         var musicStripShowsControl = false
+        var calendarJoinHovered = false
+        var calendarStripJoinsOnActivate = false
         var namedMusicWings: NotchNoticeWings?
         var musicStripNamesSong = false
         var musicStripStandIn: NotchCompactMusicSnapshot?
@@ -302,6 +306,8 @@ enum NotchPresentationRefreshContract {
         func toggle() { expanded.toggle() }
         var countdownOpenings = 0
         func openCountdownEvent() { countdownOpenings += 1; expanded = true }
+        var meetingJoins = 0
+        func joinCountdownMeeting() { meetingJoins += 1 }
         func collapse() { expanded = false }
         var edgeClicksEnabled = false
         func syncScreenEdgeClicks() { edgeClicksEnabled = true }
@@ -373,6 +379,28 @@ enum NotchPresentationRefreshContract {
         pressing.windowHost?.willPress?()
         suite.expect(pressing.hoverState.suppressed, "a press that opens the island still holds hover back")
 
+        // A capsule's Join icon sits under the same activation overlay: a rest
+        // on it joins the meeting instead of opening Calendar.
+        let joining = Service()
+        joining.expanded = false
+        joining.geometry = capsule.geometry
+        joining.compactActivityIsVisible = true
+        joining.compactActivity = .calendar
+        joining.calendarStripJoinsOnActivate = true
+        joining.refreshPresentation(animated: false)
+        joining.windowHost?.activate?()
+        suite.expect(joining.meetingJoins == 1 && joining.countdownOpenings == 0 && !joining.expanded,
+                     "a click on a capsule's Join icon opens the meeting in place")
+        joining.calendarStripJoinsOnActivate = false
+        joining.windowHost?.activate?()
+        suite.expect(joining.meetingJoins == 1 && joining.countdownOpenings == 1 && joining.expanded,
+                     "anywhere else the calendar capsule opens the event as before")
+        joining.expanded = false
+        joining.calendarStripJoinsOnActivate = true
+        joining.refreshPresentation(animated: false)
+        joining.windowHost?.willPress?()
+        suite.expect(!joining.hoverState.suppressed, "pressing Join leaves hover as it was")
+
         // Whatever takes the strip's place ends the part under the pointer, and
         // with the pointer off the island, the strip's name and held song.
         for hide: (Service) -> Void in [{ $0.expanded = true; $0.compactActivityIsVisible = false },
@@ -429,9 +457,62 @@ enum NotchPresentationRefreshContract {
                      "a held song standing in for a reading without a name leaves as the strip showed it, named")
     }
 
+    /// Level readings below the page: off until chosen, and while one shows
+    /// there the island grows by its row and the page keeps its height.
+    private static func levelBelowChecks(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-level-below"
+        let defaults = Foundation.UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchLevelBelow] as? Bool == false
+                     && !NotchSupport.levelReadingBelow(in: defaults),
+                     "level readings keep the top row until the user moves them below")
+        defaults.set(true, forKey: DefaultsKey.notchLevelBelow)
+        suite.expect(NotchSupport.levelReadingBelow(in: defaults), "the switch moves level readings below the page")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLevelBelow),
+                     "the level placement travels in backup")
+        let row = NotchLayout.levelBelowRowHeight
+        suite.expect(row == 28 + NotchLayout.spacing, "the row below holds the reading's capsule and the gap above it")
+        func grows(shown: Bool = true, event: NotchEvent? = .volume, level: Bool = true,
+                   page: CGFloat = 300, limit: CGFloat = 600) -> CGFloat {
+            NotchLayout.levelRowHeight(shown: shown, event: event, hasLevel: level, pageHeight: page, limit: limit)
+        }
+        suite.expect(grows() == row && grows(event: .brightness) == row && grows(event: .keyboardLight) == row,
+                     "a volume, brightness or keyboard light reading below grows the island by its row")
+        suite.expect(grows(shown: false) == 0, "without a reading below, the island keeps its size")
+        suite.expect(grows(event: nil) == 0 && grows(level: false) == 0 && grows(event: .accessory) == 0,
+                     "a reading that ended or a notice of another kind leaves no row")
+        suite.expect(grows(page: 600 - row) == row && grows(page: 600 - row + 1) == 0,
+                     "the row fits up to the limit and never pushes the island past it")
+        suite.expect(NotchLayout.levelRowFits(pageHeight: 560, limit: 600) && !NotchLayout.levelRowFits(pageHeight: 561, limit: 600),
+                     "where the row does not fit, the reading keeps the top row")
+        // The service is a singleton driven by live key events, so its
+        // wiring is checked in the source.
+        let service = ((try? String(contentsOfFile: "Sources/Vorssaint/Services/Notch/NotchService.swift",
+                                    encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(service.contains("varexpandedSize:CGSize{expandedSize(for:pageExpandedSize)}")
+                     && service.contains("varcontentSize:CGSize{expandedGeometry.contentSize(for:pageExpandedSize)}")
+                     && service.contains("pageHeight:page.height,limit:levelRowLimit)"),
+                     "the service reuses the measured page for the extra row and keeps the content at its own size")
+        suite.expect(service.contains("returngeometry.layout==.custom?min(limit,geometry.customHeight):limit"),
+                     "a custom height bounds the row as it bounds the page")
+        suite.expect(service.contains("musicDetailVisible=falselevelRowVisible=false"),
+                     "stopping the island forgets the row")
+        let view = ((try? String(contentsOfFile: "Sources/Vorssaint/UI/Notch/NotchView.swift",
+                                 encoding: .utf8)) ?? "").filter { !$0.isWhitespace }
+        suite.expect(view.contains("letreadsBelow=feedback!=nil&&levelBelow&&!service.choosingFileDropDestination&&service.levelRowFits(pageHeight:pageSize.height)")
+                     && view.contains("lettopFeedback=readsBelow?nil:feedback")
+                     && view.contains("letbottomFeedback=readsBelow?feedback:nil")
+                     && view.contains("bandRow(items,band:band,wraps:wraps,feedback:topFeedback)"),
+                     "a visible reading goes into one row and its fit uses the already measured page")
+        suite.expect(view.contains(".onChange(of:bottomFeedback!=nil,initial:true){_,showsinservice.setLevelRowVisible(shows)}"),
+                     "the island grows exactly while the reading shows below")
+    }
+
     static func run(_ suite: TestSuite) {
         compactMusicDepartureChecks(suite)
         mascotYieldChecks(suite)
+        levelBelowChecks(suite)
         UserDefaults.standard.hides = false
         UserDefaults.standard.outline = false
         defer {
