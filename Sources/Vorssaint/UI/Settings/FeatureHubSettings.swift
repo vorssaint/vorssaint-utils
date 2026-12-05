@@ -959,7 +959,8 @@ struct PermissionsPortalSections: View {
             case .unknown: return .unknown
             }
         case .calendar:
-            return permissions.calendarAccess == .fullAccess ? .granted : .missing
+            guard let access = permissions.calendarAccess else { return .unknown }
+            return access == .fullAccess ? .granted : .missing
         case .camera:
             switch permissions.camera {
             case .granted: return .granted
