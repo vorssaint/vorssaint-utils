@@ -34,7 +34,7 @@ struct SettingsSearchState: Equatable {
             DefaultsKey.notchHideUntilHover, DefaultsKey.notchHoverExpands, DefaultsKey.notchAgentsClaude,
             DefaultsKey.notchRestingGlass,
             DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsLimitAlert,
-            DefaultsKey.notchCommandBar, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
+            DefaultsKey.notchCommandBar, DefaultsKey.notchLightsEnabled, DefaultsKey.notchMascotVisits, DefaultsKey.monitorAlertCPU,
             DefaultsKey.monitorAlertCPUTemperature, DefaultsKey.monitorAlertDisk,
             DefaultsKey.monitorAlertBattery, DefaultsKey.monitorAlertBatteryTemperature,
             DefaultsKey.notchVolume, DefaultsKey.notchBrightness, DefaultsKey.notchKeyboardLight,
@@ -260,6 +260,7 @@ enum SettingsDirectory {
         }
 #endif
         let mascot = FeatureStrings.notchMascot(language)
+        let notchLights = NotchLightsStrings.localized(language)
         let activities = FeatureStrings.notchActivities(language)
         let lockScreen = FeatureStrings.notchLockScreen(language)
         let hover = state.on(DefaultsKey.notchOpenOnHover)
@@ -307,6 +308,12 @@ enum SettingsDirectory {
             .init([notch.levelBelow], feature: .brightness, notch: .activity,
                   when: (state.on(DefaultsKey.notchBrightness) && state.on(DefaultsKey.brightnessControlEnabled))
                       || (state.on(DefaultsKey.notchKeyboardLight) && state.hardware.keyboardLight)),
+            .init([notchLights.title, notchLights.enable, "laser", "halo", "edge wave"], notch: .activity),
+            .init([notchLights.style, notchLights.outlineTheme, notchLights.restingOutline, notchLights.armWidth,
+                   notchLights.thickness, notchLights.entry, notchLights.motion, notchLights.transition,
+                   notchLights.edgeWave, notchLights.lightSurface, notchLights.levelBars, notchLights.agentActivity,
+                   notchLights.musicActivity, notchLights.copySweep, notchLights.notices, notchLights.fullWidthLine, notchLights.preview],
+                  notch: .activity, when: state.on(DefaultsKey.notchLightsEnabled)),
             .init([notchLowBattery.title], feature: .monitorPower, notch: .activity, when: batteryRest),
             .init([notchLowBattery.threshold, notchLowBattery.early, notchLowBattery.menuBar],
                   feature: .monitorPower, notch: .activity, when: tintedBattery),
