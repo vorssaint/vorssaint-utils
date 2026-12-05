@@ -3431,6 +3431,7 @@ def main():
               "    private func isSnapped(",
               "    private func cancelSettle(",
               "    private func edgeSnapTarget(",
+              "    private func edgeSnapPreviewTarget(",
               "    private var edgeSnapLayout:",
               "    private func scheduleEdgeSnapStillCheck()",
               "    private func armEdgeSnapStillCheck(",
