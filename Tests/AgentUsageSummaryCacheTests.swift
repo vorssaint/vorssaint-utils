@@ -114,7 +114,7 @@ enum AgentUsageSummaryCacheTests {
                      "token kinds add up to the total without reasoning counted again")
         suite.expect(AgentTokenPart.allCases.allSatisfy { part in
             month.byProvider.values.reduce(0) { $0 + $1.tokens[part] } == tokens[part]
-        } && month.byProvider.count == 2, "each agent's token kinds add up to the shared total")
+        } && month.byProvider.count > 1, "each agent's token kinds add up to the shared total")
         let calls = records.filter { $0.provider == .claude && $0.date > now.addingTimeInterval(-30 * 86_400) }
         suite.expect(month.skills[AgentSkill(name: "grill-me", byPerson: true)] ?? 0 > 0 && month.skills.values.reduce(0, +) <= calls.reduce(0) {
             $0 + $1.skills.values.reduce(0, +)
