@@ -1893,6 +1893,19 @@ enum ScreenshotSupport {
         }
     }
 
+    /// Arrow thickness in image points at 1x, set with a slider. The
+    /// default matches the medium preset other shapes start from.
+    static let arrowWidthRange: ClosedRange<CGFloat> = 1...30
+    static let defaultArrowWidth: CGFloat = StrokeID.medium.width
+
+    /// A stored or passed width kept within the slider's range, on half-point
+    /// steps; an unreadable one falls back to the default.
+    static func sanitizedArrowWidth(_ width: CGFloat) -> CGFloat {
+        guard width.isFinite, width > 0 else { return defaultArrowWidth }
+        let stepped = (width * 2).rounded() / 2
+        return min(max(stepped, arrowWidthRange.lowerBound), arrowWidthRange.upperBound)
+    }
+
     /// Text point sizes at 1x, offered as presets. Text has its own size
     /// instead of borrowing the shape thickness, so a thin arrow can sit
     /// beside a large label.
@@ -2061,6 +2074,9 @@ enum ScreenshotSupport {
         var text: String
         var color: ColorID
         var stroke: StrokeID
+        /// A continuous line width that replaces the preset one. Arrows set
+        /// it from the thickness slider; other marks keep their preset.
+        var strokeWidth: CGFloat?
         var textSize: Int
         var blurLevel: Int
         var blurStyle: BlurStyleID
@@ -2079,6 +2095,7 @@ enum ScreenshotSupport {
              text: String = "",
              color: ColorID = .red,
              stroke: StrokeID = .medium,
+             strokeWidth: CGFloat? = nil,
              textSize: Int = ScreenshotSupport.defaultTextSize,
              blurLevel: Int = BlurStrength.defaultLevel,
              blurStyle: BlurStyleID = .pixelate,
@@ -2095,6 +2112,7 @@ enum ScreenshotSupport {
             self.text = text
             self.color = color
             self.stroke = stroke
+            self.strokeWidth = strokeWidth.map(ScreenshotSupport.sanitizedArrowWidth)
             self.textSize = textSize
             self.blurLevel = blurLevel
             self.blurStyle = blurStyle
@@ -2108,6 +2126,11 @@ enum ScreenshotSupport {
             self.imageAsset = imageAsset
             self.renderReferenceSize = renderReferenceSize
         }
+
+        /// Line width in image points at 1x.
+        var lineWidth: CGFloat {
+            strokeWidth ?? stroke.width
+        }
     }
 
     /// The style values the editor controls should show for a picked mark.
@@ -2115,6 +2138,7 @@ enum ScreenshotSupport {
         let color: ColorID?
         let stroke: StrokeID?
         let arrowStyle: ArrowStyleID?
+        var strokeWidth: CGFloat? = nil
         var textSize: Int? = nil
         var blurLevel: Int? = nil
         var blurStyle: BlurStyleID? = nil
@@ -2124,9 +2148,11 @@ enum ScreenshotSupport {
     static func selectionStyle(for annotation: Annotation) -> SelectionStyle {
         switch annotation.tool {
         case .arrow:
+            // Arrows answer with their continuous width instead of a preset.
             return SelectionStyle(color: annotation.color,
-                                  stroke: annotation.stroke,
-                                  arrowStyle: annotation.arrowStyle)
+                                  stroke: nil,
+                                  arrowStyle: annotation.arrowStyle,
+                                  strokeWidth: annotation.lineWidth)
         case .line, .rect, .ellipse, .freehand:
             return SelectionStyle(color: annotation.color,
                                   stroke: annotation.stroke,
@@ -2669,6 +2695,300 @@ enum ScreenshotSupport {
         let t = max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
         let projection = CGPoint(x: start.x + t * dx, y: start.y + t * dy)
         return hypot(point.x - projection.x, point.y - projection.y)
+    }
+
+    // MARK: - Curved arrows
+
+    /// An arrow keeps its tail and tip in `points[0]` and `points[1]`. A
+    /// bent arrow adds `points[2]`, the bend handle: the shaft is the
+    /// circular arc through the tail, the handle and the tip, so it stays
+    /// smooth wherever the handle goes. Arrows saved with two points stay
+    /// straight and draw exactly as before.
+    static func arrowBendHandle(_ points: [CGPoint]) -> CGPoint? {
+        guard points.count >= 2 else { return nil }
+        if points.count >= 3 { return points[2] }
+        return midpoint(points[0], points[1])
+    }
+
+    /// The arc a bent arrow follows, or nil while it is straight: two points,
+    /// or a handle on the line through the ends.
+    static func arrowArc(_ points: [CGPoint]) -> ArrowArc? {
+        guard points.count >= 3 else { return nil }
+        return ArrowArc(tail: points[0], bend: points[2], tip: points[1])
+    }
+
+    /// The deepest bend the handle allows, as a share of the distance
+    /// between the ends: a little past a semicircle.
+    static let arrowMaximumBend: CGFloat = 0.8
+
+    /// The arrow for a bend handle dragged to `pointer`. The handle stays
+    /// halfway between the ends, and the drag only sets how far and to which
+    /// side the shaft bows, so the arc stays even instead of swinging into a
+    /// loop when the pointer nears an end. Within `tolerance` of the straight
+    /// line the arrow straightens again, so a bend is easy to undo.
+    static func arrowPoints(tail: CGPoint, tip: CGPoint, bend pointer: CGPoint,
+                            straightenWithin tolerance: CGFloat) -> [CGPoint] {
+        let chord = CGPoint(x: tip.x - tail.x, y: tip.y - tail.y)
+        let length = hypot(chord.x, chord.y)
+        guard length > 0 else { return [tail, tip] }
+        let normal = CGPoint(x: -chord.y / length, y: chord.x / length)
+        let middle = midpoint(tail, tip)
+        let reach = (pointer.x - middle.x) * normal.x + (pointer.y - middle.y) * normal.y
+        let depth = min(max(reach, -length * arrowMaximumBend), length * arrowMaximumBend)
+        guard abs(depth) > tolerance else { return [tail, tip] }
+        let points = [tail, tip, CGPoint(x: middle.x + normal.x * depth, y: middle.y + normal.y * depth)]
+        return arrowArc(points) == nil ? [tail, tip] : points
+    }
+
+    /// Where the bend goes when an end of a bent arrow moves: it keeps its
+    /// place relative to the shaft, so the arc stretches and turns with the
+    /// arrow instead of staying behind.
+    static func arrowPointsMovingEnds(_ points: [CGPoint],
+                                      tail: CGPoint,
+                                      tip: CGPoint) -> [CGPoint] {
+        guard points.count >= 3 else { return [tail, tip] }
+        let old = CGPoint(x: points[1].x - points[0].x, y: points[1].y - points[0].y)
+        let lengthSquared = old.x * old.x + old.y * old.y
+        guard lengthSquared > 0 else { return [tail, tip] }
+        let relative = CGPoint(x: points[2].x - points[0].x, y: points[2].y - points[0].y)
+        let along = (relative.x * old.x + relative.y * old.y) / lengthSquared
+        let across = (old.x * relative.y - old.y * relative.x) / lengthSquared
+        let new = CGPoint(x: tip.x - tail.x, y: tip.y - tail.y)
+        let bend = CGPoint(x: tail.x + along * new.x - across * new.y,
+                           y: tail.y + along * new.y + across * new.x)
+        return [tail, tip, bend]
+    }
+
+    /// The arrow's shaft as a polyline, for hit-testing. A straight arrow is
+    /// its two ends.
+    static func arrowPolyline(_ points: [CGPoint]) -> [CGPoint] {
+        guard points.count >= 2 else { return points }
+        guard let arc = arrowArc(points) else { return [points[0], points[1]] }
+        return arc.samples(from: 0, to: 1)
+    }
+
+    /// Distance from a point to an arrow's shaft, straight or bent.
+    static func distance(from point: CGPoint, toArrow points: [CGPoint]) -> CGFloat {
+        let line = arrowPolyline(points)
+        guard line.count >= 2 else {
+            return line.first.map { hypot(point.x - $0.x, point.y - $0.y) } ?? .infinity
+        }
+        var best = CGFloat.infinity
+        for index in 1..<line.count {
+            best = min(best, distance(from: point, toSegment: line[index - 1], line[index]))
+        }
+        return best
+    }
+
+    /// The filled arrow's outline for any shaft.
+    static func arrowSilhouette(points: [CGPoint], strokeWidth: CGFloat) -> CGPath {
+        guard points.count >= 2 else { return CGMutablePath() }
+        guard let arc = arrowArc(points) else {
+            return arrowSilhouette(from: points[0], to: points[1], strokeWidth: strokeWidth)
+        }
+        let curve = CurvedArrow(arc: arc, strokeWidth: strokeWidth)
+        let shaft = CGMutablePath()
+        arc.add(to: shaft, from: 0, to: curve.shaftEnd)
+        let outline = shaft.copy(strokingWithWidth: strokeWidth,
+                                 lineCap: .round, lineJoin: .round, miterLimit: 10)
+        let head = CGMutablePath()
+        head.addLines(between: [curve.head.left, arc.tip, curve.head.right])
+        head.closeSubpath()
+        // One contour, like the straight silhouette, so the fill and its
+        // shadow never show a seam where the head meets the shaft.
+        return outline.union(head)
+    }
+
+    /// The stroked arrow styles for any shaft; nil for the filled style.
+    static func arrowStrokePath(points: [CGPoint],
+                                strokeWidth: CGFloat,
+                                style: ArrowStyleID,
+                                seed: UInt64) -> CGPath? {
+        guard points.count >= 2 else { return nil }
+        guard let arc = arrowArc(points) else {
+            return arrowStrokePath(from: points[0], to: points[1],
+                                   strokeWidth: strokeWidth, style: style, seed: seed)
+        }
+        let curve = CurvedArrow(arc: arc, strokeWidth: strokeWidth)
+        let path = CGMutablePath()
+        switch style {
+        case .filled:
+            return nil
+        case .outline:
+            arc.add(to: path, from: 0, to: curve.shaftEnd)
+            path.addLines(between: [curve.head.left, arc.tip, curve.head.right])
+            path.closeSubpath()
+        case .open, .scribbly:
+            // The last stretch runs straight along the head, so the shaft
+            // ends exactly in the tip between the wings. The hand-drawn
+            // wobble is for straight arrows; a bent one draws as open.
+            arc.add(to: path, from: 0, to: curve.shaftEnd)
+            path.addLine(to: arc.tip)
+            path.addLines(between: [curve.head.left, arc.tip, curve.head.right])
+        case .doubleEnded:
+            path.move(to: arc.tail)
+            path.addLine(to: arc.point(at: curve.shaftStart))
+            arc.add(to: path, from: curve.shaftStart, to: curve.shaftEnd, connected: true)
+            path.addLine(to: arc.tip)
+            path.addLines(between: [curve.head.left, arc.tip, curve.head.right])
+            path.addLines(between: [curve.tailHead.left, arc.tail, curve.tailHead.right])
+        }
+        return path
+    }
+
+    /// The circle through a bent arrow's tail, bend handle and tip, walked
+    /// from the tail (`u` = 0) through the handle to the tip (`u` = 1).
+    struct ArrowArc {
+        let tail: CGPoint
+        let tip: CGPoint
+        let center: CGPoint
+        let radius: CGFloat
+        let startAngle: CGFloat
+        /// Signed: positive walks toward increasing angles.
+        let sweep: CGFloat
+
+        init?(tail: CGPoint, bend: CGPoint, tip: CGPoint) {
+            let ax = tail.x, ay = tail.y
+            let bx = bend.x, by = bend.y
+            let cx = tip.x, cy = tip.y
+            let d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by))
+            let chord = hypot(cx - ax, cy - ay)
+            // Nearly in line: no arc worth drawing, and the circle would be
+            // huge and numerically unstable.
+            guard chord > 0.001, abs(d) > 1e-6,
+                  ScreenshotSupport.distance(from: bend, toSegment: tail, tip) > 0.5
+            else { return nil }
+            let a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy
+            let center = CGPoint(x: (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d,
+                                 y: (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d)
+            let radius = hypot(ax - center.x, ay - center.y)
+            guard radius.isFinite, radius < chord * 1000 else { return nil }
+            func angle(_ p: CGPoint) -> CGFloat { atan2(p.y - center.y, p.x - center.x) }
+            func positive(_ value: CGFloat) -> CGFloat {
+                let turn = 2 * CGFloat.pi
+                let wrapped = value.truncatingRemainder(dividingBy: turn)
+                return wrapped < 0 ? wrapped + turn : wrapped
+            }
+            let start = angle(tail)
+            let toTip = positive(angle(tip) - start)
+            let toBend = positive(angle(bend) - start)
+            self.tail = tail
+            self.tip = tip
+            self.center = center
+            self.radius = radius
+            startAngle = start
+            // Go the way round that passes the handle.
+            sweep = toBend < toTip ? toTip : toTip - 2 * .pi
+        }
+
+        var length: CGFloat { abs(sweep) * radius }
+
+        func point(at u: CGFloat) -> CGPoint {
+            let angle = startAngle + sweep * u
+            return CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+        }
+
+        /// The unit direction of travel at `u`.
+        func tangent(at u: CGFloat) -> CGPoint {
+            let angle = startAngle + sweep * u
+            let sign: CGFloat = sweep >= 0 ? 1 : -1
+            return CGPoint(x: -sin(angle) * sign, y: cos(angle) * sign)
+        }
+
+        /// Points along the arc about every 2 points of length.
+        func samples(from start: CGFloat, to end: CGFloat) -> [CGPoint] {
+            let count = max(2, min(400, Int(ceil(length * abs(end - start) / 2))))
+            return (0...count).map { point(at: start + (end - start) * CGFloat($0) / CGFloat(count)) }
+        }
+
+        func add(to path: CGMutablePath, from start: CGFloat, to end: CGFloat,
+                 connected: Bool = false) {
+            let first = point(at: start)
+            if !connected { path.move(to: first) }
+            path.addArc(center: center, radius: radius,
+                        startAngle: startAngle + sweep * start,
+                        endAngle: startAngle + sweep * end,
+                        clockwise: sweep < 0)
+        }
+
+        /// The parameter whose point lies `chord` away from the end it walks
+        /// back from: the tip, or with `fromTail` the tail.
+        func parameter(chordFromEnd chord: CGFloat, fromTail: Bool = false) -> CGFloat {
+            let end = fromTail ? tail : tip
+            let steps = max(64, min(1024, Int(length / 2)))
+            var previousU: CGFloat = fromTail ? 0 : 1
+            var previousDistance: CGFloat = 0
+            for index in 1...steps {
+                let fraction = CGFloat(index) / CGFloat(steps)
+                let u = fromTail ? fraction : 1 - fraction
+                let p = point(at: u)
+                let distance = hypot(end.x - p.x, end.y - p.y)
+                if distance >= chord {
+                    let span = distance - previousDistance
+                    let t = span > 0 ? (chord - previousDistance) / span : 0
+                    return previousU + (u - previousU) * t
+                }
+                previousU = u
+                previousDistance = distance
+            }
+            return fromTail ? 1 : 0
+        }
+    }
+
+    /// The pieces of a bent arrow. The head is aimed from the point where
+    /// the shaft enters its base, not along the curve at the very tip, so
+    /// on a tight bend the shaft still meets the middle of the head's base
+    /// instead of bulging out beside it.
+    struct CurvedArrow {
+        let arc: ArrowArc
+        let strokeWidth: CGFloat
+        let head: (left: CGPoint, right: CGPoint)
+        let tailHead: (left: CGPoint, right: CGPoint)
+        /// Where the shaft ends and the head's base begins, as arc parameters.
+        let shaftEnd: CGFloat
+        let shaftStart: CGFloat
+
+        init(arc: ArrowArc, strokeWidth: CGFloat) {
+            self.arc = arc
+            self.strokeWidth = strokeWidth
+            let length = arc.length
+            // The same head size a straight arrow of this length gets.
+            let probe = ScreenshotSupport.arrowHead(from: CGPoint(x: -length, y: 0), to: .zero,
+                                                    strokeWidth: strokeWidth)
+            let base = -ScreenshotSupport.midpoint(probe.left, probe.right).x
+            shaftEnd = arc.parameter(chordFromEnd: base)
+            shaftStart = arc.parameter(chordFromEnd: base, fromTail: true)
+            func headAimed(from entry: CGPoint, at end: CGPoint) -> (left: CGPoint, right: CGPoint) {
+                let behind = ScreenshotSupport.pointBehind(end, awayFrom: entry, fallback: entry,
+                                                           distance: length)
+                return ScreenshotSupport.arrowHead(from: behind, to: end, strokeWidth: strokeWidth)
+            }
+            head = headAimed(from: arc.point(at: shaftEnd), at: arc.tip)
+            tailHead = headAimed(from: arc.point(at: shaftStart), at: arc.tail)
+        }
+
+        var headBase: CGPoint { ScreenshotSupport.midpoint(head.left, head.right) }
+    }
+
+    static func midpoint(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+        CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+    }
+
+    /// A point `distance` behind `point`, on the line that comes to it from
+    /// `awayFrom`; `fallback` gives the direction when the two coincide.
+    static func pointBehind(_ point: CGPoint, awayFrom: CGPoint, fallback: CGPoint,
+                            distance: CGFloat) -> CGPoint {
+        var dx = point.x - awayFrom.x
+        var dy = point.y - awayFrom.y
+        var length = hypot(dx, dy)
+        if length < 0.001 {
+            dx = point.x - fallback.x
+            dy = point.y - fallback.y
+            length = hypot(dx, dy)
+        }
+        guard length >= 0.001 else { return CGPoint(x: point.x - distance, y: point.y) }
+        return CGPoint(x: point.x - dx / length * distance,
+                       y: point.y - dy / length * distance)
     }
 
     // MARK: - Redaction

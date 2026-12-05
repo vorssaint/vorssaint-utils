@@ -765,6 +765,7 @@ enum DefaultsKey {
     static let screenshotLastBlurTextOnly = "screenshotLastBlurTextOnly"
     static let screenshotSpotlightDim = "screenshotSpotlightDim"
     static let screenshotLastArrowStyle = "screenshotLastArrowStyle"
+    static let screenshotLastArrowWidth = "screenshotLastArrowWidth"
     static let screenshotLastSticker = "screenshotLastSticker"
     static let screenshotAnnotationShadows = "screenshotAnnotationShadows"
     static let screenshotToolOrder = "screenshotToolOrder"
@@ -2035,6 +2036,7 @@ enum Defaults {
         DefaultsKey.screenshotLastBlurTextOnly: false,
         DefaultsKey.screenshotSpotlightDim: Double(ScreenshotSupport.defaultSpotlightDim),
         DefaultsKey.screenshotLastArrowStyle: "filled",
+        DefaultsKey.screenshotLastArrowWidth: Double(ScreenshotSupport.defaultArrowWidth),
         DefaultsKey.screenshotLastSticker: "check",
         DefaultsKey.screenshotAnnotationShadows: false,
         DefaultsKey.screenshotToolOrder: ScreenshotSupport.Tool.defaultOrderStorage,
