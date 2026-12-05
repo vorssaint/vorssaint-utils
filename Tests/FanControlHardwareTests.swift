@@ -124,6 +124,15 @@ enum FanControlHardwareContract {
         }
     }
 
+    private static func holdFailure(_ hardware: FanControlHardware, fraction: Double) -> FanControlHardwareError? {
+        do {
+            try hardware.holdCooling(fraction: fraction)
+            return nil
+        } catch {
+            return error as? FanControlHardwareError
+        }
+    }
+
     /// Runs the production watchdog against the production SMC write policy.
     private final class WatchdogHardware: FanControlRecoveryContract.FanControlHardware {
         let hardware: FanControlHardware
@@ -132,6 +141,7 @@ enum FanControlHardwareContract {
         override func readTemperatures() -> FanControlTemperatureSample { hardware.readTemperatures() }
         override func coolingIsIntact() -> Bool { hardware.coolingIsIntact() }
         override func holdCooling(level: Int) throws { try hardware.holdCooling(level: level) }
+        override func holdCooling(fraction: Double) throws { try hardware.holdCooling(fraction: fraction) }
         override func restoreAutomatic() -> Bool { hardware.restoreAutomatic() }
     }
 
@@ -164,8 +174,61 @@ enum FanControlHardwareContract {
                      "a missing GPU reading and a reclaimed fan restore both fans on the first tick without any manual write")
     }
 
+    private static func checkAdaptiveHardware(_ suite: TestSuite) {
+        let (partialUpdate, partialState) = fresh()
+        suite.expect((try? partialUpdate.startCooling(fraction: 0.5)) != nil,
+                     "the fractional update fixture starts manual control")
+        partialState.rejectWrite = { $0.key == "F1Tg" && $0.value > 0 }
+        suite.expect(operationFails { try partialUpdate.updateCooling(fraction: 0.75) }
+                        && partialState.automatic
+                        && partialState.writes.contains { $0.key == "F0md" && $0.value == 0 }
+                        && partialState.writes.contains { $0.key == "F1md" && $0.value == 0 },
+                     "a fractional target failure on the second fan restores all fans instead of leaving mixed targets")
+
+        let (refusedHold, refusedHoldState) = fresh()
+        suite.expect((try? refusedHold.startCooling(fraction: 0.5)) != nil,
+                     "the refused fractional hold fixture starts manual control")
+        refusedHoldState.rejectWrite = { $0.key == "F0Tg" }
+        suite.expect(holdFailure(refusedHold, fraction: 0.75) == .operationFailed
+                        && refusedHold.coolingIsIntact(),
+                     "a refused first fractional write is retryable while both fans still hold their previous targets")
+        refusedHoldState.rejectWrite = { $0.key == "F1Tg" }
+        suite.expect(holdFailure(refusedHold, fraction: 0.75) == .unsafeControlState
+                        && refusedHoldState.values["F0Tg"] == 4_650
+                        && refusedHoldState.values["F1Tg"] == 3_500,
+                     "updating only the first fan with a fractional target requires immediate automatic recovery")
+
+        let (directMax, directMaxState) = fresh()
+        let startedMax = try? directMax.startCooling(fraction: 1.0)
+        let firstMaxTargets = (0..<2).compactMap { index in
+            directMaxState.writes.first { $0.key == "F\(index)Tg" }?.value
+        }
+        suite.expect(startedMax?.count == 2
+                        && firstMaxTargets == [5_800, 5_800]
+                        && !directMaxState.writes.contains { $0.key.hasSuffix("Tg") && $0.value == 1_660 }
+                        && directMax.coolingIsIntact(),
+                     "starting adaptive control at maximum fraction writes the full target directly without a ten-percent step")
+
+        let (fallback, fallbackState) = fresh()
+        var initialModes: Set<String> = ["F0md", "F1md"]
+        fallbackState.rejectWrite = { $0.value == 1 && initialModes.remove($0.key) != nil }
+        let startedFallback = try? fallback.startCooling(fraction: 1.0)
+        let postProtectiveTargets = (0..<2).compactMap { index -> Double? in
+            guard let modeIndex = fallbackState.writes.lastIndex(where: {
+                $0.key == "F\(index)md" && $0.value == 1
+            }) else { return nil }
+            return fallbackState.writes[(modeIndex + 1)...].first { $0.key == "F\(index)Tg" }?.value
+        }
+        suite.expect(startedFallback?.count == 2
+                        && postProtectiveTargets == [5_800, 5_800]
+                        && !fallbackState.writes.contains { $0.key.hasSuffix("Tg") && $0.value == 1_660 }
+                        && fallback.coolingIsIntact(),
+                     "starting adaptive control through the stopped-fan fallback writes the fraction target immediately after protective start")
+    }
+
     static func run(_ suite: TestSuite) {
         sensorLossDuringReclaim(suite)
+        checkAdaptiveHardware(suite)
         let (healthy, healthyState) = fresh()
         let started = try? healthy.startCooling(level: 50)
         suite.expect(started?.count == 2 && started?.allSatisfy(\.isManuallyControlled) == true
