@@ -538,8 +538,8 @@ enum NotchDestinationContract {
                "Notch Tasks opens on its home page by default")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHomeModule] as? String == NotchModule.tasks.rawValue,
                "the home page is the Tasks line")
-        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchOpensActivity] as? Bool == false,
-               "a playing activity does not replace the task line on open")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchOpensActivity] as? Bool == true,
+               "opening the visible activity stays the default, so music and agents keep their page")
         // The contracts below exercise the upstream opening behavior.
         defaults.set(NotchModule.controls.rawValue, forKey: DefaultsKey.notchHomeModule)
         defaults.set(true, forKey: DefaultsKey.notchOpensActivity)

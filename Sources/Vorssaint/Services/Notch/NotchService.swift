@@ -1375,6 +1375,9 @@ final class NotchService: ObservableObject {
     func toggleFromShortcut() {
         guard acceptsUserInteraction else { return }
         if captureControls != nil { expandCaptureControls(); return }
+        // The shortcut is the capture key: it opens the task line even while
+        // music or agents hold the closed island.
+        if !expanded, modules.contains(.tasks) { open(.tasks); return }
         toggle()
     }
 

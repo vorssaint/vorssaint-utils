@@ -1832,8 +1832,10 @@ enum NotchSupport {
     static func compactActivities(timer: Bool, watch: Bool = false, tasks: Bool = false, downloads: Bool, agents: Bool,
                                   calendar: Bool, music: Bool, keepAwake: Bool = false) -> [NotchCompactActivity] {
         let candidates: [(Bool, NotchCompactActivity)] = [
-            (timer, .timer), (watch, .watch), (tasks, .tasks), (downloads, .downloads), (agents, .agents),
-            (calendar, .calendar), (music, .music), (keepAwake, .keepAwake)
+            // Tasks wait behind every live activity: music and agents keep
+            // the closed island, and the count shows only when it is free.
+            (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
+            (calendar, .calendar), (music, .music), (tasks, .tasks), (keepAwake, .keepAwake)
         ]
         return candidates.compactMap { $0.0 ? $0.1 : nil }
     }

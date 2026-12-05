@@ -1626,10 +1626,11 @@ enum Defaults {
         DefaultsKey.notchHoverDelay: NotchSupport.defaultHoverDelay,
         DefaultsKey.notchCloseDelay: NotchSupport.defaultCloseDelay,
         DefaultsKey.notchCloseOnPointerExit: false,
-        // Notch Tasks: the island opens on the task line, whatever is playing.
+        // Notch Tasks: the island opens on the task line. A visible activity
+        // (music, agents) still opens its own page; the shortcut always opens Tasks.
         DefaultsKey.notchReturnHome: true,
         DefaultsKey.notchHomeModule: NotchModule.tasks.rawValue,
-        DefaultsKey.notchOpensActivity: false,
+        DefaultsKey.notchOpensActivity: true,
         DefaultsKey.notchHiddenModules: "",
         DefaultsKey.notchModuleOrder: "",
         DefaultsKey.notchQuickAccessLayout: Data(),
