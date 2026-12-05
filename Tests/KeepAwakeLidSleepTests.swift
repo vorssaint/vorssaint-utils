@@ -6,6 +6,16 @@ import Foundation
 /// Runs the production retry body without sleeping the computer. Native facts,
 /// transport and time are controlled; the sleep policy itself is production.
 enum KeepAwakeLidSleepContract {
+    typealias IOPMAssertionID = UInt32
+    typealias IOPMAssertionLevel = UInt32
+    static let kIOPMAssertionLevelOn = 255
+
+    final class PowerAssertions {
+        var refused: String?
+        var requests: [String] = []
+        var releases: [IOPMAssertionID] = []
+    }
+
     struct Instant {
         static func now() -> Instant { Instant() }
         static func + (lhs: Instant, rhs: Double) -> Instant { lhs }
@@ -145,6 +155,24 @@ enum KeepAwakeLidSleepContract {
     }
 }
 
+extension KeepAwakeLidSleepContract.Service {
+    var assertionsHeld: Bool { hasSystemAssertion }
+    var assertionReleases: Int { powerAssertions.releases.count }
+
+    func IOPMAssertionCreateWithName(_ type: CFString, _ level: UInt32, _ reason: CFString,
+                                     _ id: inout UInt32) -> Int {
+        let type = type as String
+        powerAssertions.requests.append(type)
+        guard type != powerAssertions.refused else { return 1 }
+        id = UInt32(powerAssertions.requests.count)
+        return 0
+    }
+
+    func IOPMAssertionRelease(_ id: UInt32) {
+        powerAssertions.releases.append(id)
+    }
+}
+
 enum KeepAwakeLidSleepTests {
     private typealias C = KeepAwakeLidSleepContract
 
@@ -253,10 +281,92 @@ enum KeepAwakeLidSleepTests {
         let missing = C.reset(); C.port = 0
         missing.sleepIfLidAlreadyClosed()
         expect(C.calls == 0 && C.closes == 0, "an unavailable sleep service is not called or closed")
+        assertionFailures(expect: expect)
+        expiredSessionAtUnlock(expect: expect)
         KeepAwakeClamshellTests.run(expect: expect)
         KeepAwakeDimmingTests.run(expect: expect)
         powerNotifications(expect: expect)
         powerDisconnectDelay(expect: expect)
+    }
+
+    private static func assertionFailures(expect: (Bool, String) -> Void) {
+        let system = "PreventUserIdleSystemSleep"
+        let display = "PreventUserIdleDisplaySleep"
+        let prefs = C.UserDefaults.standard
+        for refused in [system, display] {
+            let service = C.reset()
+            service.powerAssertions.refused = refused
+            service.activate(minutes: 15)
+            expect(!service.isActive && service.sessionTrigger == nil && service.endTimer == nil
+                   && prefs.object(forKey: C.DefaultsKey.keepAwakeSessionEnd) == nil && C.Sudoers.calls.isEmpty,
+                   "refusing \(refused) leaves no active or saved manual session")
+            expect(service.powerAssertions.requests == (refused == system ? [system] : [system, display])
+                   && service.powerAssertions.releases == (refused == system ? [] : [1]),
+                   "refusing \(refused) releases exactly the acquired protections")
+        }
+
+        let running = C.reset()
+        running.clamshellPreferred = false
+        running.powerAssertions.refused = display
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakeAllowDisplaySleep)
+        running.activate(minutes: 15)
+        expect(running.isActive && running.powerAssertions.requests == [system],
+               "allowing display sleep requires only the system assertion")
+        prefs.set(false, forKey: C.DefaultsKey.keepAwakeAllowDisplaySleep)
+        running.syncWithPreferences()
+        expect(!running.isActive && running.powerAssertions.releases == [1] && running.endTimer == nil
+               && prefs.object(forKey: C.DefaultsKey.keepAwakeSessionEnd) == nil,
+               "a failed change to display protection ends the existing session")
+
+        let automatic = C.reset()
+        automatic.clamshellPreferred = false
+        automatic.recoveryCompleted = true
+        automatic.matchingConditions = [.power]
+        automatic.powerAssertions.refused = display
+        automatic.evaluateAutomation()
+        automatic.evaluateAutomation()
+        expect(!automatic.isActive && automatic.activeAutomationConditions.isEmpty
+               && automatic.powerAssertions.requests == [system, display],
+               "failed automation waits for a new match before retrying")
+        automatic.matchingConditions = []
+        automatic.evaluateAutomation()
+        automatic.powerAssertions.refused = nil
+        automatic.matchingConditions = [.power]
+        automatic.evaluateAutomation()
+        expect(automatic.isActive && automatic.sessionTrigger == .automation,
+               "a fresh automation match can acquire the protections after a failure")
+
+        prefs.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+        automatic.screenLockStateDidChange(locked: true)
+        automatic.powerAssertions.refused = display
+        automatic.screenLockStateDidChange(locked: false)
+        expect(!automatic.isActive && !automatic.hasSystemAssertion && !automatic.hasDisplayAssertion
+               && automatic.powerAssertions.requests == [system, display, system, display, system, display],
+               "a failed unlock releases partial protection and skips an immediate automatic restart")
+    }
+
+    private static func expiredSessionAtUnlock(expect: (Bool, String) -> Void) {
+        for refuseDisplay in [true, false] {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            service.matchingConditions = [.power]
+            C.UserDefaults.standard.set(true, forKey: C.DefaultsKey.keepAwakePauseWhenLocked)
+            var endReasons: [C.EndReason] = []
+            service.onSessionEnded = { endReasons.append($0) }
+            service.activate(minutes: 15)
+            service.screenLockStateDidChange(locked: true)
+            service.endDate = .distantPast
+            if refuseDisplay { service.powerAssertions.refused = "PreventUserIdleDisplaySleep" }
+            service.screenLockStateDidChange(locked: false)
+            if refuseDisplay {
+                expect(!service.isActive && endReasons == [.timer],
+                       "a refused handoff at unlock delivers the expired timer notification once")
+            } else {
+                expect(service.isActive && service.sessionTrigger == .automation && endReasons.isEmpty,
+                       "a successful handoff at unlock continues without a timer notification")
+            }
+        }
     }
 
     private static func powerNotifications(expect: (Bool, String) -> Void) {
@@ -438,11 +548,11 @@ enum KeepAwakeLidSleepTests {
         C.UserDefaults.standard.set(10, forKey: C.DefaultsKey.batteryLimit)
         C.SystemInfo.battery = (isOnBattery: true, percent: 11)
         evaluate(lowBattery, matching: [])
-        var endReason: C.EndReason?
-        lowBattery.onSessionEnded = { endReason = $0 }
+        var endReasons: [C.EndReason] = []
+        lowBattery.onSessionEnded = { endReasons.append($0) }
         C.SystemInfo.battery = (isOnBattery: true, percent: 10)
         lowBattery.evaluateAutomation()
-        expect(endReason == .battery && !lowBattery.isActive && !lowBattery.assertionsHeld
+        expect(endReasons == [.battery] && !lowBattery.isActive && !lowBattery.assertionsHeld
                 && lowBattery.powerDisconnectEvaluation == nil,
                "reaching the battery cutoff during the delay ends the session and cancels its deadline")
 

@@ -145,10 +145,12 @@ enum MenuPanelRecoveryTests {
     final class StatusController {
         var held = false
         let button: NSStatusBarButton? = NSStatusBarButton()
+        var drawnPoint: CGPoint?
+        func localPoint(_ point: CGPoint, on screen: NSScreen, in button: NSStatusBarButton) -> CGPoint? { drawnPoint }
         func setMicBadgeHeld(_ value: Bool) { held = value }
     }
     typealias MetricDetailKind = String
-    struct MenuBarMetric { let detailKind: String }
+    struct MenuBarMetric: Equatable { let detailKind: String }
     enum Module { case system }
     enum NotchSupport {
         static func routesAppPanel() -> Bool { false }
@@ -157,7 +159,7 @@ enum MenuPanelRecoveryTests {
     final class NotchService {
         static let shared = NotchService()
         var acceptsSystemFeedback = false
-        func showMetric(_ metric: String, toggle: Bool) {}
+        func showMetric(_ metric: String, fromMenuBar reading: MenuBarMetric) {}
     }
     final class MenuPanelFocus {
         static var shared = MenuPanelFocus()
@@ -227,8 +229,17 @@ enum MenuPanelRecoveryTests {
         weak var fadingPopoverWindow: NSWindow?
         var popoverIsReopening = false
         var metricAnchorSwitchSerial = 0
+        private var storedMetricReading: MenuBarMetric?
+        var activeMetricReading: MenuBarMetric? {
+            get {
+                guard MenuPanelFocus.shared.activeMetric != nil else { return nil }
+                return storedMetricReading
+            }
+            set { storedMetricReading = newValue }
+        }
         var scheduledReanchors = 0
-        func scheduleMetricAnchorSwitch(to metric: String, anchoredTo button: NSStatusBarButton) {
+        func scheduleMetricAnchorSwitch(to metric: String, anchoredTo button: NSStatusBarButton,
+                                        anchorRect: NSRect) {
             scheduledReanchors += 1
         }
         var popoverCloseIsAppRequested = false
@@ -432,6 +443,17 @@ enum MenuPanelRecoveryTests {
             expect(NSScreen.screens[0].visibleFrame.contains(freshSettings.frame),
                    "Settings stays reachable if the requested display disconnects before placement")
         }
+        do {
+            let host = setup(present: false)
+            let button = host.statusController.button!
+            button.bounds.size.width = 120
+            host.statusController.drawnPoint = CGPoint(x: 80, y: 15)
+            host.lastStatusClick = (CGPoint(x: 744, y: 1065), Date())
+            let reading = CGRect(x: 60, y: 0, width: 30, height: 30)
+            host.showPopover(anchor: button, anchorRect: reading, animate: false, activate: false)
+            expect(host.popoverAnchor?.tipX == 739 && host.popoverAnchor?.overridesSoundFrame == true,
+                   "a click overlapping a stale wide window anchors under the drawn reading's center")
+        }
         for invalidEvent in [nil, event(.keyDown), event(age: 1), event(age: -1)] {
             let host = setup(present: false)
             host.lastStatusClick = (CGPoint(x: 1100, y: 1065), Date())
@@ -511,7 +533,9 @@ enum MenuPanelRecoveryTests {
                 completions += 1
                 completedBeforeReopen = !host.popover.isShown && host.popover.attempts == 1
             })
-            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"), anchoredTo: host.statusController.button!)
+            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
+                                     anchoredTo: host.statusController.button!,
+                                     anchorRect: host.statusController.button!.bounds)
             expect(completions == 1 && completedBeforeReopen && host.popoverCloseCompletions.isEmpty,
                    "a missing close callback completes the old action once before the next presentation")
             expect(host.popover.isShown && !host.popoverIsClosing && !host.popoverCloseIsAppRequested
@@ -605,7 +629,8 @@ enum MenuPanelRecoveryTests {
             host.popover.showNotifies = { [unowned host] in
                 host.popoverWillClose(Notification(name: Notification.Name("oldAnchorWillClose")))
             }
-            host.reanchorMetricPopover(to: "cpu", anchoredTo: host.statusController.button!)
+            host.reanchorMetricPopover(to: "cpu", anchoredTo: host.statusController.button!, anchorRect: host.statusController.button!.bounds)
+            host.activeMetricReading = MenuBarMetric(detailKind: "cpu")
             host.popover.showNotifies = nil
             host.popoverDidClose(Notification(name: Notification.Name("oldAnchorDidClose")))
             expect(host.popover.isShown && host.monitors && host.popoverIsClosing == fading
@@ -617,7 +642,9 @@ enum MenuPanelRecoveryTests {
             if fading {
                 NSAnimationContext.finish()
             } else {
-                host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"), anchoredTo: host.statusController.button!)
+                host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
+                                     anchoredTo: host.statusController.button!,
+                                     anchorRect: host.statusController.button!.bounds)
             }
             expect(!host.popover.isShown && !host.monitors && !host.popoverIsClosing,
                    "a reanchored metric still closes on its second click or pending fade \(fading)")
@@ -745,15 +772,33 @@ enum MenuPanelRecoveryTests {
             if interruptFade {
                 host.closePopoverNow(animated: true, reason: .statusItem, completion: nil)
             }
-            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"), anchoredTo: host.statusController.button!)
+            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
+                                     anchoredTo: host.statusController.button!,
+                                     anchorRect: host.statusController.button!.bounds)
             expect(MenuPanelFocus.shared.request == "cpu" && MenuPanelFocus.shared.activeMetric == "cpu",
                    "opening a metric keeps its view request and toggle identity with interrupted fade \(interruptFade)")
-            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"), anchoredTo: host.statusController.button!)
+            host.showMetricPanel(for: MenuBarMetric(detailKind: "cpu"),
+                                     anchoredTo: host.statusController.button!,
+                                     anchorRect: host.statusController.button!.bounds)
             expect(!host.popover.isShown && host.scheduledReanchors == 0,
                    "the next click on the same metric closes it with interrupted fade \(interruptFade)")
             NSAnimationContext.finish()
             expect(!host.popover.isShown && MenuPanelFocus.shared.activeMetric == nil,
                    "the metric stays closed when the old fade finishes")
+        }
+        do {
+            let host = setup(present: false)
+            let reading = MenuBarMetric(detailKind: "cpu")
+            host.showMetricPanel(for: reading, anchoredTo: host.statusController.button!,
+                                 anchorRect: host.statusController.button!.bounds)
+            expect(host.popover.isShown && MenuPanelFocus.shared.activeMetric == "cpu" && host.popover.attempts == 1,
+                   "clicking a reading opens its detail")
+            MenuPanelFocus.shared.clearMetricFocus()
+            host.showMetricPanel(for: reading, anchoredTo: host.statusController.button!,
+                                 anchorRect: host.statusController.button!.bounds)
+            expect(host.popover.isShown && MenuPanelFocus.shared.activeMetric == "cpu"
+                   && host.scheduledReanchors == 1,
+                   "going back and clicking the same reading reopens its detail instead of closing the panel")
         }
         for interruptFade in [false, true] {
             let (host, source) = trackingSetup()

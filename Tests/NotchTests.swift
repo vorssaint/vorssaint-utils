@@ -1090,6 +1090,35 @@ enum NotchTests {
         let size = narrow.noticeSize(wingWidth: long.preferredWingWidth)
         suite.expect(size.width <= narrow.screen.width - 24 && size.height == narrow.menuBarHeight,
                "long device names cannot push a notice past a narrow display")
+        let shortTrack = NotchNotice(event: .track, title: "Song", detail: "Artist", symbol: "music.note")
+        let titleHeavy = NotchNotice(event: .track, title: String(repeating: "Long title ", count: 20),
+                                    detail: "Artist", symbol: "music.note")
+        let artistHeavy = NotchNotice(event: .track, title: "Song",
+                                     detail: String(repeating: "Long artist ", count: 20), symbol: "music.note")
+        suite.expect(shortTrack.preferredWings.leading == shortTrack.preferredWings.trailing
+                     && shortTrack.preferredWingWidth < 160,
+                     "short tracks grow both sides together without taking the maximum width")
+        for track in [NotchNotice(event: .track, title: "Song for tonight", detail: "Artist", symbol: "music.note"),
+                      NotchNotice(event: .track, title: "Song", detail: "A longer artist name", symbol: "music.note")] {
+            let wings = track.preferredWings
+            suite.expect(wings.leading == wings.trailing && wings.widest > shortTrack.preferredWingWidth
+                         && wings.widest < 160,
+                         "either field grows both wings together before reaching the cap")
+        }
+        for track in [titleHeavy, artistHeavy] {
+            suite.expect(track.preferredWings == NotchNoticeWings(leading: 160, trailing: 160),
+                         "a long title or artist caps both New Track wings equally at 160 points")
+            for geometry in [narrow, NotchGeometry(screen: CGRect(x: 0, y: 0, width: 420, height: 480),
+                                                   safeAreaTop: 32, cameraWidth: 210),
+                             NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 180),
+                             NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0)] {
+                let wings = track.wings(in: geometry)
+                suite.expect(wings.leading == wings.trailing && geometry.noticeShift(wings) == 0
+                             && geometry.noticeSize(wings: wings).width <= geometry.screen.width - 24,
+                             "New Track stays centered and within physical and simulated display bounds")
+            }
+        }
+        suite.expect(NotchEvent.track.duration == 3, "New Track keeps its three-second preview")
         notificationBannerContracts(suite, screen: screen)
     }
 
@@ -1369,6 +1398,52 @@ enum NotchTests {
         setFrame(fastSlot, for: hostItem)
         setFrame(movedSlot, for: hostSlot)
         suite.expect(room() == 27, "the host's recovered window geometry restores clearance while the owner still times out")
+    }
+
+    private static func menuSpaceOverlapContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let barHeight: CGFloat = 24
+        let island = CGRect(x: 692, y: screen.maxY - barHeight, width: 56, height: barHeight)
+        suite.expect(NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 1,
+                                                              screen: screen, barHeight: barHeight),
+                     "an expanded Ice item is a click target")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 5016, height: 24, alpha: 1,
+                                                               screen: screen, barHeight: barHeight),
+                     "Ice's screen-wide hidden divider never counts as a click target")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 0,
+                                                               screen: screen, barHeight: barHeight),
+                     "a transparent status window cannot block the island")
+        suite.expect(!NotchMenuBarLayout.isClickableStatusItem(width: 33, height: 24, alpha: 1,
+                                                               screen: screen, barHeight: 0),
+                     "a window taller than the menu bar is not a status item")
+        let camera = CGRect(x: 675, y: 876, width: 90, height: 24)
+        func visible(_ item: CGRect) -> CGRect? {
+            NotchMenuBarLayout.visibleStatusItem(item, screen: screen, barHeight: barHeight, physicalCamera: camera)
+        }
+        let hidden = CGRect(x: 685, y: 875, width: 22, height: 26)
+        let protruding = CGRect(x: 667, y: 875, width: 22, height: 26)
+        suite.expect(visible(hidden) == nil && visible(protruding) == CGRect(x: 667, y: 876, width: 22, height: 24),
+                     "only complete physical camera coverage hides a status window, after clipping it to the menu bar")
+        let behindCamera = CGRect(x: 677, y: 879, width: 5, height: 8)
+        let besideCamera = behindCamera.offsetBy(dx: -8, dy: 0)
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(behindCamera, statusItems: [protruding], physicalCamera: camera)
+                     && NotchMenuBarLayout.statusItemOverlaps(besideCamera, statusItems: [protruding], physicalCamera: camera),
+                     "the exposed portion of a partially hidden status item owns the overlap, its covered portion does not")
+        let upperScreen = screen.offsetBy(dx: 0, dy: screen.height)
+        suite.expect(NotchMenuBarLayout.visibleStatusItem(protruding, screen: upperScreen, barHeight: barHeight,
+                                                          physicalCamera: nil) == nil,
+                     "two vertically stacked displays do not share their status windows")
+        suite.expect(NotchMenuBarLayout.visibleStatusItem(hidden, screen: screen, barHeight: barHeight,
+                                                          physicalCamera: nil) != nil,
+                     "a software cutout never makes a real menu item disappear")
+        let expandedItem = CGRect(x: 700, y: screen.maxY - barHeight, width: 33, height: barHeight)
+        let clearItem = CGRect(x: 817, y: screen.maxY - barHeight, width: 33, height: barHeight)
+        suite.expect(NotchMenuBarLayout.statusItemOverlaps(island, statusItems: [expandedItem]),
+                     "an item in the island's footprint is detected")
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: [clearItem]),
+                     "the gap beside the island stays free")
+        suite.expect(!NotchMenuBarLayout.statusItemOverlaps(island, statusItems: []),
+                     "an empty bar never hides the island")
     }
 
     private static func menuBarHeightContracts(_ suite: TestSuite) {
@@ -1841,6 +1916,61 @@ enum NotchTests {
                "stopping the island releases its shortcut")
     }
 
+    private static func restingGlassContracts(_ suite: TestSuite) {
+        let domain = "com.vorssaint.tests.notch-resting-glass"
+        let defaults = UserDefaults(suiteName: domain)!
+        defaults.removePersistentDomain(forName: domain)
+        defer { defaults.removePersistentDomain(forName: domain) }
+        // Registering would reach every suite in the process, so the
+        // registered values are copied into this one instead.
+        for key in [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint, DefaultsKey.notchRestingGlassFrost] {
+            if let value = Defaults.registeredDefaults[key] { defaults.set(value, forKey: key) }
+        }
+        suite.expect(!NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
+                && NotchRestingGlass.tint(in: defaults) == NotchRestingGlass.defaultTint
+                && NotchRestingGlass.frost(in: defaults) == NotchRestingGlass.defaultFrost,
+               "the closed island stays black until resting glass is turned on")
+        defaults.set(true, forKey: DefaultsKey.notchRestingGlass)
+        suite.expect(NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: false)
+                && !NotchRestingGlass.isEnabled(in: defaults, reduceTransparency: true),
+               "resting glass follows its switch and yields to Reduce Transparency")
+        defaults.set(0, forKey: DefaultsKey.notchRestingGlassTint)
+        defaults.set(0, forKey: DefaultsKey.notchRestingGlassFrost)
+        suite.expect(NotchRestingGlass.tint(in: defaults) == 0 && NotchRestingGlass.frost(in: defaults) == 0,
+               "a fully clear island keeps zero tint and zero frost")
+        defaults.set(1.7, forKey: DefaultsKey.notchRestingGlassTint)
+        defaults.set(-0.4, forKey: DefaultsKey.notchRestingGlassFrost)
+        suite.expect(NotchRestingGlass.tint(in: defaults) == 1 && NotchRestingGlass.frost(in: defaults) == 0,
+               "stored levels outside 0...1 are clamped")
+        let hovered = NotchRestingGlass.surface(tint: 0, frost: 0, pointerOver: true)
+        let resting = NotchRestingGlass.surface(tint: 0, frost: 0, pointerOver: false)
+        suite.expect(hovered.tint == NotchRestingGlass.hoverTint && hovered.frost == 1
+                && resting.tint == 0 && resting.frost == 0
+                && NotchRestingGlass.surface(tint: 0.9, frost: 0.2, pointerOver: true).tint == 0.9,
+               "hovering darkens light glass to readable frosted glass and never lightens a darker one")
+        suite.expect(NotchRestingGlass.drawn(enabled: true, commandBarOpen: false)
+                && !NotchRestingGlass.drawn(enabled: true, commandBarOpen: true)
+                && !NotchRestingGlass.drawn(enabled: false, commandBarOpen: false),
+               "the Command Bar keeps the open island black under resting glass")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 0) == 0
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 0.5) == 0.5
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: 1) == 1,
+               "with Liquid Glass and Translucent background off, opening covers resting glass in black as it opens")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: false, openSurfaceDrawn: false, openness: 1) == 0
+                && NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: true, openness: 1) == 0
+                && NotchRestingGlass.openBlack(restingGlass: false, opening: true, openSurfaceDrawn: false, openness: 1) == 0,
+               "the closed island keeps its glass, and an open glass or translucent surface draws itself")
+        suite.expect(NotchRestingGlass.openBlack(restingGlass: true, opening: true, openSurfaceDrawn: false, openness: .nan) == 1,
+               "an opening whose progress is not a number settles on black")
+        suite.expect(NotchRestingGlass.level(.nan, fallback: 0.35) == 0.35
+                && NotchRestingGlass.level(.infinity, fallback: 1) == 1,
+               "a level that is not a number falls back")
+        let keys: Set<String> = [DefaultsKey.notchRestingGlass, DefaultsKey.notchRestingGlassTint,
+                                 DefaultsKey.notchRestingGlassFrost]
+        suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: keys),
+               "resting glass and its levels travel in backup")
+    }
+
     static func run(_ suite: TestSuite) {
         shortcutContracts(suite)
         let previewStrip: CGFloat = 37
@@ -1863,6 +1993,7 @@ enum NotchTests {
         }
         suite.expect(stripIsBlack(islandHeight: previewStrip + 62) && stripIsBlack(islandHeight: 400),
                "the strip stays black at every island height, tall or at the preview's")
+        restingGlassContracts(suite)
 
         NotchMissionControlPollingTests.run(suite)
         activitySelectionContracts(suite)
@@ -1882,6 +2013,7 @@ enum NotchTests {
         simulatedDisplayContracts(suite)
         menuSpaceReuseContracts(suite)
         statusItemDiscoveryContracts(suite)
+        menuSpaceOverlapContracts(suite)
         menuBarHeightContracts(suite)
         physicalStripContracts(suite)
         cameraFitContracts(suite)
@@ -2178,6 +2310,7 @@ enum NotchTests {
                && !defaults.bool(forKey: DefaultsKey.notchOpenOnHover),
                "a new island starts spacious and opens by click")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchHideUntilHover), "hidden hover is opt-in")
+        suite.expect(!defaults.bool(forKey: DefaultsKey.notchCloseOnPointerExit), "pointer-exit closing after a click is opt-in")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchOutlineEnabled), "the island outline is opt-in")
         suite.expect(!defaults.bool(forKey: DefaultsKey.notchHideMenuBarGap),
                      "the island matches the physical notch's height unless covering the gap below it is chosen")
@@ -2665,13 +2798,21 @@ enum NotchTests {
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
-                                DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
+                                DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
                                 DefaultsKey.notchMicrophone, DefaultsKey.notchBrightness, DefaultsKey.notchBattery,
                                 DefaultsKey.notchClipboard, DefaultsKey.notchClipboardWindow, DefaultsKey.notchCapture,
                                 DefaultsKey.notchTrackChange, DefaultsKey.notchMusicActivity, DefaultsKey.notchHideInCaptures, DefaultsKey.panelControlNotch,
                                 AppFeature.notch.availabilityKey]
         suite.expect(SettingsBackupSupport.exportKeys().isSuperset(of: keys), "every portable notch preference travels in backup")
+        for enabled in [false, true] {
+            let backup = SettingsBackupSupport.sanitizedSettings(from: [
+                SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
+                SettingsBackupSupport.settingsKey: [DefaultsKey.notchCloseOnPointerExit: enabled],
+            ])
+            suite.expect(backup?[DefaultsKey.notchCloseOnPointerExit] as? Bool == enabled,
+                         "backup preserves either pointer-exit closing choice")
+        }
         let restored = SettingsBackupSupport.sanitizedSettings(from: [
             SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
             SettingsBackupSupport.settingsKey: [DefaultsKey.notchEnabled: true,
@@ -2827,6 +2968,8 @@ enum NotchTests {
                "notch settings disappear when uninstalled")
 
         for language in AppLanguage.allCases {
+            suite.expect(!FeatureStrings.notchEditor(language).closeOnPointerExit.isEmpty,
+                         "pointer-exit closing has a label in every app language")
             for child in Mirror(reflecting: FeatureStrings.notch(language)).children {
                 let value = child.value as? String ?? ""
                 suite.expect(!value.isEmpty && !value.contains("—"),
@@ -3790,11 +3933,92 @@ enum NotchTests {
                                                                  DefaultsKey.notchCalendarCountdown,
                                                                  DefaultsKey.notchCalendarCountdownLead,
                                                                  DefaultsKey.notchCalendarTimeLeft,
+                                                                 DefaultsKey.notchCalendarJoinButton,
                                                                  DefaultsKey.notchCalendarWeekNumbers,
                                                                  AppFeature.notchCalendar.availabilityKey]),
                "calendar preferences travel in backup")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchCalendarExcluded),
                      "hidden calendars travel in backup")
+        let zoom = URL(string: "https://us02web.zoom.us/j/123456789")!
+        let teams = URL(string: "https://teams.microsoft.com/l/meetup-join/19%3ameeting")!
+        let meet = URL(string: "https://meet.google.com/abc-defg-hij")!
+        let maps = URL(string: "https://maps.google.com/?q=office")!
+        let officeTeams = URL(string: "https://teams.office.com/l/meetup-join/19%3ameeting")!
+        let teamsHelp = URL(string: "https://aka.ms/JoinTeamsMeeting")!
+        let zoomPricing = URL(string: "https://zoom.us/pricing")!
+        let meetLanding = URL(string: "https://meet.google.com/landing")!
+        for url in [zoom, teams, meet, officeTeams] {
+            suite.expect(NotchCalendarSupport.isMeetingURL(url), "recognizes the meeting link \(url)")
+        }
+        for link in [
+            "https://zoom.us/wc/join/123456789", "https://zoom.us/wc/123456789/join",
+            "https://zoom.com/wc/123456789/start", "https://company.zoom.us/my/team.room",
+            "https://zoomgov.com/w/123456789",
+            "zoommtg://zoom.us/join?confno=123456789", "zoomus://zoom.us/join?action=join&confno=123456789",
+            "https://teams.live.com/meet/123456789?p=abcd", "https://teams.microsoft.com/meet/123456789",
+            "https://teams.microsoft.com/meetup-join/19%3ameeting/0",
+            "msteams://teams.microsoft.com/l/meetup-join/19%3ameeting/0",
+            "ms-teams://teams.microsoft.com/meet/123456789", "msteams:/l/meetup-join/19%3ameeting/0",
+            "https://meet.google.com/lookup/standup", "googlemeet://meet.google.com/abc-defg-hij",
+        ] {
+            suite.expect(NotchCalendarSupport.isMeetingURL(URL(string: link)!), "recognizes the meeting link \(link)")
+        }
+        for link in [
+            maps.absoluteString, zoomPricing.absoluteString, meetLanding.absoluteString, teamsHelp.absoluteString,
+            "https://aka.ms/teams", "https://aka.ms/something-else",
+            "https://teams.microsoft.com/", "https://teams.microsoft.com/l/meetup-join/",
+            "https://teams.microsoft.com/l/chat/0/0",
+            "msteams://teams.microsoft.com/l/chat/0/0?users=a@example.com",
+            "msteams://example.com/l/meetup-join/19%3ameeting/0",
+            "https://meet.google.com/", "https://meet.google.com/new", "https://meet.google.com/not-a-meeting",
+            "https://meet.google.com/abc-defg-123", "googlemeet://meet.google.com/landing",
+            "zoommtg://zoom.us/join", "zoomus://zoom.us/settings", "https://zoom.us/j/help",
+            "ftp://zoom.us/j/123456789", "file://meet.google.com/abc-defg-hij",
+        ] {
+            let url = URL(string: link)!
+            suite.expect(!NotchCalendarSupport.isMeetingURL(url)
+                         && NotchCalendarSupport.meetingURL(url: url, location: "", notes: meet.absoluteString) == meet,
+                         "a non-meeting link yields to the call in the notes: \(link)")
+        }
+        suite.expect(NotchCalendarSupport.firstMeetingURL(in: "\(zoom.absoluteString)\nMeeting ID: 123456789") == zoom
+                     && NotchCalendarSupport.firstMeetingURL(in: "\(meet.absoluteString)?authuser=1 see you there")
+                        == URL(string: meet.absoluteString + "?authuser=1")
+                     && NotchCalendarSupport.firstMeetingURL(in: "meet.google.com/abc-defg-hij") == meet,
+                     "notes starting with a meeting link keep its query and leave out trailing prose")
+        suite.expect(NotchCalendarSupport.meetingURL(url: maps, location: "Zoom", notes: "Join \(zoom.absoluteString)") == zoom
+                     && NotchCalendarSupport.meetingURL(url: nil, location: teams.absoluteString, notes: nil) == teams
+                     && NotchCalendarSupport.meetingURL(url: meet, location: "", notes: nil) == meet
+                     && NotchCalendarSupport.meetingURL(url: maps, location: "Conference Room", notes: "Agenda") == nil
+                     && NotchCalendarSupport.meetingURL(url: zoomPricing, location: "",
+                                                        notes: "Join \(zoom.absoluteString)") == zoom
+                     && NotchCalendarSupport.meetingURL(url: meetLanding, location: "",
+                                                        notes: "Join \(meet.absoluteString)") == meet
+                     && NotchCalendarSupport.meetingURL(
+                        url: nil, location: "Microsoft Teams Meeting",
+                        notes: #"<a href="\#(teams.absoluteString)">Click here to join the meeting</a>"#) == teams
+                     && NotchCalendarSupport.meetingURL(
+                        url: nil, location: "",
+                        notes: "Join: https://example.com/x?a=1&amp;b=2 https://meet.google.com/abc-defg-hij") == meet,
+                     "a meeting link is taken from the event URL, location or notes, including Outlook HTML")
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        suite.expect(!NotchCalendarSupport.showsJoinButton(in: defaults),
+                     "the closed-island Join control starts off")
+        defaults.set(true, forKey: DefaultsKey.notchCalendarJoinButton)
+        suite.expect(NotchCalendarSupport.showsJoinButton(in: defaults),
+                     "Join follows its own opt-in while Calendar is enabled")
+        let joinEvent = NotchCalendarEvent(id: "join", title: "Standup", calendar: "Work",
+                                           start: Date(), end: Date().addingTimeInterval(1800),
+                                           allDay: false, location: "", meetingURL: zoom)
+        suite.expect(NotchCalendarSupport.showsJoinButton(for: NotchCalendarCountdown(event: joinEvent, ongoing: false),
+                                                          in: defaults)
+                     && !NotchCalendarSupport.showsJoinButton(
+                        for: NotchCalendarCountdown(event: NotchCalendarEvent(
+                            id: "plain", title: "Focus", calendar: "Work", start: Date(),
+                            end: Date().addingTimeInterval(1800), allDay: false, location: ""),
+                                                    ongoing: false), in: defaults),
+                     "Join appears on the closed island only when the countdown event has a meeting link")
+        defaults.set(false, forKey: DefaultsKey.notchCalendarJoinButton)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
         suite.expect(NotchCalendarSupport.excludedCalendars(in: defaults).isEmpty,
                      "every calendar starts shown")
         let calendars = ["work", "home", "birthdays"]
@@ -3923,6 +4147,44 @@ enum NotchTests {
         suite.expect(transition([meeting], starts: false, ends: true) == meeting.end
                      && transition([meeting], starts: false) == nil,
                      "a refresh is scheduled when the current event ends, and none when nothing is followed")
+        // Join keeps a call under way for its whole duration, even early in a
+        // long meeting where time left would still be silent, and ahead of a
+        // later start so you can join late or rejoin without opening Calendar.
+        // Still early in a two-hour call: time left would stay silent, Join keeps it.
+        let liveCall = NotchCalendarEvent(id: "live call", title: "Live", calendar: "Work",
+                                          start: now.addingTimeInterval(-600), end: now.addingTimeInterval(hour + 600),
+                                          allDay: false, location: "", meetingURL: zoom)
+        let plainLive = event("plain live", -600, hour + 600)
+        suite.expect(NotchCalendarSupport.countdown([liveCall, afterGap], now: now, starts: true, ends: false,
+                                                    joins: true, leadTime: hour)
+                        == NotchCalendarCountdown(event: liveCall, ongoing: true),
+                     "Join keeps a call under way ahead of a later start")
+        suite.expect(NotchCalendarSupport.countdown([plainLive, afterGap], now: now, starts: true, ends: false,
+                                                    joins: true, leadTime: hour)
+                        == NotchCalendarCountdown(event: afterGap, ongoing: false),
+                     "Join does not hold a meeting under way that has no call link")
+        suite.expect(NotchCalendarSupport.countdown([liveCall], now: now, starts: false, ends: false,
+                                                    joins: true, leadTime: hour)
+                        == NotchCalendarCountdown(event: liveCall, ongoing: true),
+                     "Join alone follows a call under way without countdown or time left")
+        suite.expect(NotchCalendarCountdown(event: liveCall, ongoing: true)
+                        .isShown(at: now, leadTime: hour, joinsThroughEnd: true)
+                     && !NotchCalendarCountdown(event: liveCall, ongoing: true).isShown(at: now, leadTime: hour),
+                     "Join shows a call for its whole duration; time left still waits for its hour")
+        suite.expect(NotchCalendarSupport.countdownTransition([liveCall], now: now, starts: false, ends: false,
+                                                              joins: true, leadTime: hour) == liveCall.end,
+                     "Join schedules a refresh when the call under way ends")
+        defaults.set(true, forKey: DefaultsKey.notchEnabled)
+        defaults.set(false, forKey: DefaultsKey.notchCalendarTimeLeft)
+        defaults.set(true, forKey: DefaultsKey.notchCalendarJoinButton)
+        suite.expect(NotchCalendarSupport.follows(NotchCalendarCountdown(event: liveCall, ongoing: true),
+                                                  chosen: false, in: defaults),
+                     "Join alone follows a call under way")
+        suite.expect(!NotchCalendarSupport.follows(NotchCalendarCountdown(event: plainLive, ongoing: true),
+                                                   chosen: false, in: defaults),
+                     "without a call link, Join does not replace time left for an event under way")
+        defaults.set(false, forKey: DefaultsKey.notchCalendarJoinButton)
+        defaults.set(false, forKey: DefaultsKey.notchEnabled)
         chosenCountdownContracts(suite, defaults: defaults, now: now)
         let posix = Locale(identifier: "en_US_POSIX")
         let endText = NotchCalendarSupport.timeText(NotchCalendarCountdown(event: meeting, ongoing: true), locale: posix)
@@ -3945,6 +4207,8 @@ enum NotchTests {
         suite.expect(physical.compactCalendarGeometry(wing: 90).compactActivityWingWidth == 90
                      && physical.compactCalendarGeometry(wing: 30).compactActivityWingWidth == 72
                      && physical.compactCalendarGeometry(wing: 500).compactActivityWingWidth == 120
+                     && NotchGeometry(screen: physical.screen, safeAreaTop: 32, cameraWidth: 180, compactSideRoom: 180)
+                        .compactCalendarGeometry(wing: 500, showsJoin: true).compactActivityWingWidth == 140
                      && NotchGeometry(screen: physical.screen, safeAreaTop: 32, cameraWidth: 180, compactSideRoom: 80)
                         .compactCalendarGeometry(wing: 100).compactActivityWingWidth == 80,
                      "the countdown wings fit the wider of the title and the clock, within the menus' room")
