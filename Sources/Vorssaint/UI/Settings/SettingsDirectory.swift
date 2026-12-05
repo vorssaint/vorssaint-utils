@@ -627,6 +627,13 @@ enum SettingsDirectory {
                                       keywords: SuperKeySource.allCases.map {
                                           FeatureStrings.superKey(language).sourceLabel($0)
                                       }),
+                SettingsDirectoryItem(page: .layoutFix,
+                                      title: FeatureStrings.layoutFix(language).pageTitle,
+                                      icon: "arrow.left.arrow.right.square",
+                                      keywords: [FeatureStrings.layoutFix(language).enableToggle,
+                                                 FeatureStrings.layoutFix(language).triggerSection,
+                                                 FeatureStrings.layoutFix(language).trySection,
+                                                 FeatureStrings.layoutFix(language).layoutsSection]),
                 SettingsDirectoryItem(page: .textSnippets,
                                       title: FeatureStrings.snippets(language).pageTitle,
                                       icon: "text.append",
