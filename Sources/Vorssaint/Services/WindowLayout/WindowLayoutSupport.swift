@@ -35,7 +35,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
     case topLeftSixth, topCenterSixth, topRightSixth
     case bottomLeftSixth, bottomCenterSixth, bottomRightSixth
     case topLeft, topRight, bottomLeft, bottomRight
-    case maximize, marginMaximize, fullScreen, center
+    case maximize, marginMaximize, maximizeHeight, fullScreen, center
     case previousDisplay, nextDisplay, restore
 
     var id: String { rawValue }
@@ -49,7 +49,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         .topLeftSixth, .topCenterSixth, .topRightSixth,
         .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
         .topLeft, .topRight, .bottomLeft, .bottomRight,
-        .maximize, .marginMaximize, .fullScreen, .center, .restore,
+        .maximize, .marginMaximize, .maximizeHeight, .fullScreen, .center, .restore,
         .previousDisplay, .nextDisplay,
     ]
 
@@ -113,6 +113,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return 68
         case .rightMiddleQuarter: return 69
         case .rightQuarter: return 70
+        case .maximizeHeight: return 71
         }
     }
 
@@ -134,6 +135,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRight: return DefaultsKey.windowLayoutShortcutBottomRight
         case .maximize: return DefaultsKey.windowLayoutShortcutMaximize
         case .marginMaximize: return DefaultsKey.windowLayoutShortcutMarginMaximize
+        case .maximizeHeight: return DefaultsKey.windowLayoutShortcutMaximizeHeight
         case .fullScreen: return DefaultsKey.windowLayoutShortcutFullScreen
         case .center: return DefaultsKey.windowLayoutShortcutCenter
         case .restore: return DefaultsKey.windowLayoutShortcutRestore
@@ -194,7 +196,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
                 .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
                 .topQuarter, .upperMiddleQuarter, .lowerMiddleQuarter, .bottomQuarter,
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
-                .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds:
+                .marginMaximize, .maximizeHeight, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds:
             // New actions must never claim a system-wide combination unasked.
             return nil
         }
@@ -249,6 +251,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRight: return text.bottomRight
         case .maximize: return text.maximize
         case .marginMaximize: return text.marginMaximize
+        case .maximizeHeight: return text.maximizeHeight
         case .fullScreen: return text.fullScreen
         case .center: return text.center
         case .restore: return text.restore
@@ -316,6 +319,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .bottomRightSixth, .bottomRight: return "arrow.down.right"
         case .maximize: return "arrow.up.left.and.arrow.down.right"
         case .marginMaximize: return "rectangle.inset.filled"
+        case .maximizeHeight: return "arrow.up.and.down"
         case .fullScreen: return "rectangle.fill"
         case .center: return "scope"
         case .previousDisplay: return "arrow.left.to.line"
@@ -577,7 +581,7 @@ enum WindowLayoutGeometry {
                                      windowGap: CGFloat) -> CGRect {
         guard windowGap > 0 else { return rect }
         switch action {
-        case .maximize, .marginMaximize, .fullScreen, .center, .restore,
+        case .maximize, .marginMaximize, .maximizeHeight, .fullScreen, .center, .restore,
                 .previousDisplay, .nextDisplay:
             return rect
         default:
@@ -725,6 +729,11 @@ enum WindowLayoutGeometry {
             let fraction = CGFloat(WindowLayoutMargin.sanitizedPercent(marginPercent) / 100)
             return visibleFrame.insetBy(dx: visibleFrame.width * fraction,
                                         dy: visibleFrame.height * fraction).integral
+        case .maximizeHeight:
+            // Only the height changes: the window keeps its own width and
+            // horizontal position, so the frame's sides are never read.
+            return CGRect(x: current.minX, y: visibleFrame.minY,
+                          width: current.width, height: visibleFrame.height).integral
         case .center:
             let width = min(current.width, visibleFrame.width)
             let height = min(current.height, visibleFrame.height)
@@ -812,14 +821,21 @@ enum WindowLayoutGeometry {
         case .marginMaximize, .center:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.midY - size.height / 2
+        case .maximizeHeight:
+            origin.x = targetRect.minX
+            origin.y = targetRect.maxY - size.height
         case .maximize, .previousDisplay, .nextDisplay, .restore, .fullScreen:
             break
         }
 
-        if size.width <= visibleFrame.width {
-            origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - size.width)
-        } else {
-            origin.x = visibleFrame.minX
+        // Maximize height never moves a window sideways, so one hanging off
+        // the screen edge stays where it was put.
+        if action != .maximizeHeight {
+            if size.width <= visibleFrame.width {
+                origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - size.width)
+            } else {
+                origin.x = visibleFrame.minX
+            }
         }
         if size.height <= visibleFrame.height {
             origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - size.height)
@@ -922,6 +938,10 @@ enum WindowLayoutGeometry {
             return abs(actualRect.midX - targetRect.midX) <= anchorTolerance
                 && abs(actualRect.midY - targetRect.midY) <= anchorTolerance
                 && overlap > 0.82
+        case .maximizeHeight:
+            return abs(actualRect.minX - targetRect.minX) <= anchorTolerance
+                && fullHeight
+                && overlap > 0.45
         case .center:
             return abs(actualRect.midX - targetRect.midX) <= anchorTolerance
                 && abs(actualRect.midY - targetRect.midY) <= anchorTolerance

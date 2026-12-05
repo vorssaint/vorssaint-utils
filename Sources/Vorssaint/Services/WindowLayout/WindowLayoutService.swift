@@ -814,7 +814,7 @@ final class WindowLayoutService: ObservableObject {
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
                 .topLeftSixth, .topCenterSixth, .topRightSixth,
                 .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
-                .topLeft, .topRight, .bottomLeft, .bottomRight, .marginMaximize:
+                .topLeft, .topRight, .bottomLeft, .bottomRight, .marginMaximize, .maximizeHeight:
             return true
         default:
             return false

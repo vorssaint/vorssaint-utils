@@ -284,6 +284,14 @@ enum WindowLayoutFeatureTests {
                 && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutCenterTwoThirds] as? String
                     == WindowLayoutAction.clearedShortcutStorageValue,
                "center two thirds starts with no combination of its own")
+        suite.expect(WindowLayoutAction.allCases.contains(.maximizeHeight)
+                && WindowLayoutAction.maximizeHeight.shortcutID == 71
+                && WindowLayoutAction(shortcutID: 71) == .maximizeHeight,
+               "maximize height exists and answers to its own shortcut id")
+        suite.expect(WindowLayoutAction.maximizeHeight.defaultShortcut == nil
+                && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutMaximizeHeight] as? String
+                    == WindowLayoutAction.clearedShortcutStorageValue,
+               "maximize height starts with no combination of its own")
         let verticalLayouts: [(WindowLayoutAction, UInt32, String)] = [
             (.topQuarter, 66, DefaultsKey.windowLayoutShortcutTopQuarter),
             (.upperMiddleQuarter, 58, DefaultsKey.windowLayoutShortcutUpperMiddleQuarter),
@@ -1004,6 +1012,42 @@ enum WindowLayoutFeatureTests {
                                          screenGap: 32)
                == WindowLayoutGeometry.rect(for: .center, current: currentWindow, visibleFrame: visibleFrame),
                "centering keeps the window's size under a screen gap instead of clamping to the inset frame")
+        let maximizeHeightTarget = CGRect(x: 200, y: 40, width: 800, height: 860)
+        suite.expect(WindowLayoutGeometry.rect(for: .maximizeHeight, current: currentWindow, visibleFrame: visibleFrame)
+               == maximizeHeightTarget,
+               "maximize height fills the screen top to bottom and keeps the window's width and place")
+        suite.expect(WindowLayoutGeometry.rect(for: .maximizeHeight, current: currentWindow, visibleFrame: visibleFrame,
+                                         windowGap: 16, screenGap: 32)
+               == CGRect(x: 200, y: 72, width: 800, height: 796),
+               "maximize height takes the screen gap top and bottom and gives up no width to either gap")
+        let overhangingWindow = CGRect(x: 1000, y: 200, width: 800, height: 500)
+        let overhangingTarget = WindowLayoutGeometry.rect(for: .maximizeHeight, current: overhangingWindow,
+                                                          visibleFrame: visibleFrame)
+        suite.expect(overhangingTarget == CGRect(x: 1000, y: 40, width: 800, height: 860)
+                && WindowLayoutGeometry.anchoredRect(for: .maximizeHeight,
+                                                     targetRect: overhangingTarget,
+                                                     actualSize: overhangingTarget.size,
+                                                     visibleFrame: visibleFrame) == overhangingTarget,
+               "maximize height leaves a window hanging off the screen edge where it was sideways")
+        suite.expect(WindowLayoutGeometry.anchoredRect(for: .maximizeHeight,
+                                                       targetRect: maximizeHeightTarget,
+                                                       actualSize: CGSize(width: 800, height: 600),
+                                                       visibleFrame: visibleFrame)
+               == CGRect(x: 200, y: 300, width: 800, height: 600),
+               "a window that cannot grow to the full height stays against the top")
+        suite.expect(WindowLayoutGeometry.accepts(actualRect: maximizeHeightTarget,
+                                                  targetRect: maximizeHeightTarget,
+                                                  action: .maximizeHeight,
+                                                  anchorTolerance: 36)
+                && !WindowLayoutGeometry.accepts(actualRect: currentWindow,
+                                                 targetRect: maximizeHeightTarget,
+                                                 action: .maximizeHeight,
+                                                 anchorTolerance: 36)
+                && !WindowLayoutGeometry.accepts(actualRect: maximizeHeightTarget.offsetBy(dx: 200, dy: 0),
+                                                 targetRect: maximizeHeightTarget,
+                                                 action: .maximizeHeight,
+                                                 anchorTolerance: 36),
+               "maximize height counts as placed only once the window spans the height where it stood")
         suite.expect(WindowLayoutGeometry.screenGapFrame(CGRect(x: 0, y: 0, width: 100, height: 100), screenGap: 128)
                == CGRect(x: 10, y: 10, width: 80, height: 80),
                "an oversized screen gap keeps 80pt of layout space instead of inverting the frame")
