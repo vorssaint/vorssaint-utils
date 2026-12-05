@@ -739,9 +739,12 @@ enum ShelfPasteboardSupport {
         let utType = UTType(type)
         var name = fallbackBase
         if let sourceURL, sourceURL.scheme == "http" || sourceURL.scheme == "https" {
-            // lastPathComponent percent-decodes, so %2F or %00 can reappear
-            // here, and the store refuses a name past the file system's limit.
-            let component = sourceURL.lastPathComponent
+            // Split before decoding: Foundation versions disagree on whether
+            // lastPathComponent splits at a decoded %2F. Decoding can still
+            // bring back "/" or %00, and the store refuses an overlong name.
+            let encodedPath = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+            let component = encodedPath.split(separator: "/").last
+                .flatMap { String($0).removingPercentEncoding } ?? ""
             if !component.isEmpty, !component.hasPrefix("."), component.utf8.count <= 200,
                !component.unicodeScalars.contains(where: { $0 == "/" || CharacterSet.controlCharacters.contains($0) }) {
                 name = component
