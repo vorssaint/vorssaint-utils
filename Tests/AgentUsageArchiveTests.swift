@@ -331,12 +331,14 @@ enum AgentUsageArchiveTests {
             ("AgentUsageArchive.Contents", labels(contents), ["providers", "store", "cursors"]),
             ("AgentUsageStore", labels(first),
              ["records", "billables", "sources", "index", "cursorCopies", "cursorUsageRevisions", "cursorUsageGeneration",
-              "summary", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting", "registered", "settled", "replies", "reportsTransitions"]),
+              "summary", "limits", "limitsRevision", "codexPlan", "codexPlanObserved", "turns", "waiting", "registered",
+              "settled", "replies", "reportsTransitions"]),
             ("AgentUsageStore.Saved", labels(sample),
              ["records", "limits", "codexPlan", "codexPlanObserved", "turns", "waiting"]),
             ("AgentUsageStore.Saved.Record", labels(sampleRecord), ["key", "record", "billable", "sources"]),
             ("AgentUsageRecord", labels(sampleRecord.record),
-             ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings", "reportedCost"]),
+             ["provider", "date", "model", "project", "session", "requests", "tokens", "cost", "savings",
+              "reportedCost", "servingProvider"]),
             ("AgentBillable", labels(sampleRecord.billable),
              ["tokens", "isAggregate", "longCacheWrite", "serviceTier", "hasEventTimestamp", "assumesStandardTier", "domestic", "webSearches"]),
             ("AgentTokens", labels(sampleRecord.record.tokens), ["input", "cacheWrite", "cacheRead", "output", "reasoning"]),
@@ -409,12 +411,18 @@ enum AgentUsageArchiveTests {
         }
 
         let first = AgentUsageStore()
-        let contents = saving(first, launch(first))
+        let cursors = launch(first)
+        first.setLimits(AgentLimits(provider: .opencode, windows: [
+            AgentLimitWindow(id: "opencode.rolling", kind: .session, minutes: 300, scope: nil,
+                             usedPercent: 40, resetsAt: nil)], observedAt: now, source: .account))
+        let contents = saving(first, cursors)
         suite.expect(first.records.filter { $0.provider == .opencode }.count == 2
                         && first.turns["\(database)#s_k"] != nil
                         && !contents.store.records.contains { $0.record.provider == .opencode }
-                        && !(contents.store.turns + contents.store.waiting).contains { $0.provider == .opencode },
-                     "nothing OpenCode gave is saved, not even the turn of a reply still being written")
+                        && !(contents.store.turns + contents.store.waiting).contains { $0.provider == .opencode }
+                        && contents.store.limits.contains { $0.provider == .opencode
+                            && $0.windows.map(\.id) == ["opencode.rolling"] },
+                     "nothing OpenCode's database gave is saved, while its allowance is kept as the other agents' limits are")
 
         // The reply completes while the app is closed.
         NotchAgentTests.openCodeExec(database, """
@@ -538,5 +546,36 @@ enum AgentUsageArchiveSaveTests {
                      "a log replaced or written again while the app ran is left out of saved progress, as is OpenCode's database")
         suite.expect(host.store.records.count == 1 && AgentUsageArchive.saved.last?.store.records.isEmpty == true,
                      "what OpenCode's database gave stays out of saved progress")
+
+        let openCodeOnly = Host()
+        openCodeOnly.enabled = [.opencode]
+        openCodeOnly.saveProgress()
+        let settled = AgentUsageArchive.saved.count
+        let allowance = AgentLimits(provider: .opencode, windows: [
+            AgentLimitWindow(id: "opencode.rolling", kind: .session, minutes: 300, scope: nil,
+                             usedPercent: 40, resetsAt: Date(timeIntervalSince1970: 1_800_000_000))],
+            observedAt: Date(timeIntervalSince1970: 1_799_000_000), source: .account)
+        openCodeOnly.store.setLimits(allowance)
+        openCodeOnly.saveProgress()
+        suite.expect(AgentUsageArchive.saved.count == settled + 1,
+                     "an OpenCode allowance marks the archive dirty even when no log moved")
+        func resumedAllowance() -> AgentLimits? {
+            guard let contents = AgentUsageArchive.saved.last else { return nil }
+            let data = AgentUsageProductionArchive.encode(contents, build: "1.0-test")
+            guard let decoded = AgentUsageProductionArchive.decode(data, build: "1.0-test") else { return nil }
+            return AgentUsageProductionArchive.resume(decoded, logs: [], since: .distantPast).store.limits[.opencode]
+        }
+        suite.expect(resumedAllowance()?.windows.map(\.usedPercent) == [40],
+                     "the saved OpenCode allowance resumes with the next launch")
+        openCodeOnly.store.updateLimits(AgentLimits(provider: .opencode, windows: allowance.windows,
+            observedAt: allowance.observedAt.addingTimeInterval(60), source: .account))
+        openCodeOnly.saveProgress()
+        suite.expect(AgentUsageArchive.saved.count == settled + 2
+                        && resumedAllowance()?.observedAt == allowance.observedAt.addingTimeInterval(60),
+                     "a newer OpenCode allowance is saved and resumed")
+        openCodeOnly.store.clearLimits(.opencode)
+        openCodeOnly.saveProgress()
+        suite.expect(AgentUsageArchive.saved.count == settled + 3 && resumedAllowance() == nil,
+                     "clearing the OpenCode allowance removes it from the saved progress")
     }
 }

@@ -28,6 +28,8 @@ Create documents in Finder, drag files out of the Command Bar, or open its emoji
 - The volume mixer groups audio processes without a regular app owner under Other / System audio. You can mute them, change their volume or route them to another output. Thanks to @KushagraIndurkhya and @btopn.
 - Add a description to a clipboard history item from its menu. You can find the item by its description in clipboard history or the Command Bar, even after you copy it again. Thanks to @victorioustr.
 - Record Mac audio, microphone input or both without recording the screen. If you quit during recording or the save folder is unavailable, you can recover the recording in Screen Recorder settings. Thanks to @fakepooh.
+- AI Agents shows OpenCode's rolling five-hour and weekly allowance on its Limits card, beside the camera and in limit alerts, as it shows Codex's.
+- AI Agents prices OpenCode Go's models from the rates OpenCode publishes, so their API value shows instead of $0.00.
 
 ### Changed
 - Window Layout shortcuts skip checking running apps when there are no saved placements. Saved placements stay tied to their original window even when macOS cannot report the process start time. Thanks to @iva-zhu.
