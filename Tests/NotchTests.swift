@@ -2762,6 +2762,42 @@ enum NotchTests {
         defaults.set(false, forKey: DefaultsKey.notchClipboardWindow)
         suite.expect(!NotchSupport.routesClipboardWindow(in: defaults), "clipboard can still use its separate window")
         defaults.set(true, forKey: DefaultsKey.notchClipboardWindow)
+        defaults.set(true, forKey: DefaultsKey.shelfEnabled)
+        for module in [NotchModule.tools, .clipboard, .files, .scratchpad] {
+            guard let keys = NotchSupport.separateWindowKeys(for: module) else {
+                suite.expect(false, "\(module.rawValue) has a Where things open row"); continue
+            }
+            suite.expect(Defaults.registeredDefaults[keys.always] as? Bool == false,
+                   "Always starts off, so picking \(module.rawValue) in the island opens its page as before")
+            suite.expect(!NotchSupport.opensSeparately(module, in: defaults),
+                   "picking \(module.rawValue) in the island opens its island page by default")
+            defaults.set(true, forKey: keys.always)
+            suite.expect(!NotchSupport.opensSeparately(module, in: defaults),
+                   "Always means nothing while \(module.rawValue) still opens in the island")
+            defaults.set(false, forKey: keys.island)
+            suite.expect(NotchSupport.opensSeparately(module, in: defaults),
+                   "Always with a separate window opens \(module.rawValue) there from the island too")
+            defaults.set(false, forKey: keys.always)
+            suite.expect(!NotchSupport.opensSeparately(module, in: defaults),
+                   "without Always a separate \(module.rawValue) window is still only for its shortcut")
+            defaults.set(true, forKey: keys.island)
+        }
+        // The Shelf can be installed but switched off: its island page still
+        // opens, its own panel does not, so Always must not take the page away.
+        defaults.set(true, forKey: DefaultsKey.notchShelfAlways)
+        defaults.set(false, forKey: DefaultsKey.notchShelf)
+        defaults.set(false, forKey: DefaultsKey.shelfEnabled)
+        suite.expect(NotchSupport.modules(in: defaults).contains(.files) && !NotchSupport.opensSeparately(.files, in: defaults),
+               "with the Shelf switched off, Always still opens the Files page in the island")
+        defaults.set(true, forKey: DefaultsKey.shelfEnabled)
+        suite.expect(NotchSupport.opensSeparately(.files, in: defaults),
+               "once the Shelf is switched on, Always opens its own panel again")
+        defaults.removeObject(forKey: DefaultsKey.shelfEnabled)
+        defaults.set(false, forKey: DefaultsKey.notchShelfAlways)
+        defaults.set(true, forKey: DefaultsKey.notchShelf)
+        suite.expect([NotchModule.captures, .controls, .music, .downloads].allSatisfy {
+            NotchSupport.separateWindowKeys(for: $0) == nil && !NotchSupport.opensSeparately($0, in: defaults)
+        }, "sections without a window of their own always open in the island")
         defaults.set("clipboard,unknown", forKey: DefaultsKey.notchHiddenModules)
         suite.expect(!NotchSupport.routesClipboardWindow(in: defaults), "hidden clipboard keeps the ordinary history available")
         suite.expect(!NotchSupport.routes(.clipboard, in: defaults), "hidden module cannot leak an activity")
@@ -2797,6 +2833,8 @@ enum NotchTests {
                                 DefaultsKey.notchCustomWidth, DefaultsKey.notchCustomHeight, DefaultsKey.notchHapticFeedback,
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
+                                DefaultsKey.notchQuickPanelAlways, DefaultsKey.notchClipboardWindowAlways,
+                                DefaultsKey.notchShelfAlways, DefaultsKey.notchScratchpadAlways,
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
                                 DefaultsKey.notchOpenOnHover, DefaultsKey.notchHoverDelay, DefaultsKey.notchCloseDelay, DefaultsKey.notchCloseOnPointerExit, DefaultsKey.notchHideUntilHover, DefaultsKey.notchHiddenModules,
                                 DefaultsKey.notchModuleOrder, DefaultsKey.notchQuickAccessLayout, DefaultsKey.notchQuickAccessSide, DefaultsKey.notchQuickAccessSecond, DefaultsKey.notchQuickAccessThird, DefaultsKey.notchVolume,
