@@ -28,6 +28,10 @@ enum AgentUsageEventDeliveryTests {
         let events = Events()
         let store = AgentUsageStore()
         var budgetDay: Date?
+        var paused = false
+        /// Account checks a finished Claude Code turn asked for.
+        var turnChecks = 0
+        func checkClaudeAfterTurn() { turnChecks += 1 }
     }
 
     static func run(_ suite: TestSuite) {
@@ -136,6 +140,17 @@ enum AgentUsageEventDeliveryTests {
         suite.expect(host.events.values.isEmpty, "delivery still respects disabled providers")
         host.providers = [.claude, .codex, .copilot]
         NotchAgentSupport.minimum = 30
+        host.turnChecks = 0
+        host.report(finished)
+        drain()
+        suite.expect(host.turnChecks == 1,
+                     "a finished Claude Code turn checks the account even when its notice is too short to show")
+        host.paused = true
+        host.report(finished)
+        host.report(.finished(provider: .codex, duration: 20, cost: 0, tokens: 1, project: "example"))
+        drain()
+        suite.expect(host.turnChecks == 1, "no account check while paused, nor for another agent's turn")
+        host.paused = false
         host.report(finished)
         NotchAgentSupport.threshold = nil
         host.report(events[1])
