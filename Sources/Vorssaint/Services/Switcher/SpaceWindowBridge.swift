@@ -335,10 +335,11 @@ enum SpaceWindowBridge {
 
     /// Whether the window server holds the window minimized in the Dock, even
     /// for an app Accessibility cannot read. Nil when the query is unavailable
-    /// or withholds tags, and before macOS 26, where the tag has not been
+    /// or withholds tags. False before macOS 26, where the tag has not been
     /// observed. A window absent from a successful query no longer exists.
     static func isMinimized(_ windowID: CGWindowID) -> Bool? {
-        guard #available(macOS 26.0, *), let windows = windowTags(of: [windowID]) else { return nil }
+        guard #available(macOS 26.0, *) else { return false }
+        guard let windows = windowTags(of: [windowID]) else { return nil }
         guard let tags = windows[windowID] else { return false }
         guard tags != 0 else { return nil }
         return SpaceHopSupport.isMinimized(windowTags: tags)
