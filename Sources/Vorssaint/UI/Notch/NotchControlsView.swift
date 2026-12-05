@@ -546,6 +546,8 @@ private struct NotchCalendarTile: View {
     }
 }
 
+/// A click starts the last pick, or stops the running session. The chevron
+/// beside the circle offers another length.
 private struct NotchAwakeButton: View {
     @ObservedObject private var service = KeepAwakeManager.shared
     @ObservedObject private var l10n = L10n.shared
@@ -553,6 +555,43 @@ private struct NotchAwakeButton: View {
         NotchActionTile(symbol: service.isActive ? "cup.and.saucer.fill" : "cup.and.saucer",
                         title: l10n.s.keepAwakeTitle, active: service.isActive,
                         accent: .awake, action: service.toggle)
+            .overlay(alignment: .top) { NotchKeepAwakeDurationButton(iconSize: 40) }
+    }
+}
+
+/// The chevron beside a Keep Awake tile's icon, in Controls and in Tools. It
+/// pops up the panel's session durations, so another length is a click away
+/// without the menu bar. As with the panel chips, the running pick is checked
+/// and choosing it again stops the session. Overlay it on the tile's top edge.
+struct NotchKeepAwakeDurationButton: View {
+    /// The tile's icon, which the chevron matches in height and sits beside.
+    let iconSize: CGFloat
+    @ObservedObject private var awake = KeepAwakeManager.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        NotchMenuButton(title: l10n.s.durationLabel, items: items, cornerRadius: 9) {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, height: iconSize)
+                .contentShape(Rectangle())
+        }
+        // Half the icon plus half the chevron: beside the icon however wide
+        // the rail makes the tile.
+        .offset(x: iconSize / 2 + 9)
+        .help(l10n.s.durationLabel)
+    }
+
+    private var items: [NotchMenuItem] {
+        // An automation's session belongs to its rule, as in the panel: no
+        // preset is its pick.
+        let pick = awake.isActive && awake.sessionTrigger != .automation ? awake.sessionMinutes : nil
+        return DurationPicker.choices.map { minutes in
+            NotchMenuItem(title: DurationPicker.title(for: minutes, l10n.s), checked: pick == minutes) {
+                if pick == minutes { awake.toggle() } else { awake.activate(minutes: minutes) }
+            }
+        }
     }
 }
 
