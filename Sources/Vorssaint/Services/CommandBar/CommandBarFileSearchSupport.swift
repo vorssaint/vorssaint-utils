@@ -181,6 +181,61 @@ enum CommandBarFileSearchSupport {
         return result
     }
 
+    // MARK: - What Return runs
+
+    /// The script types issue #576 asked the bar to run. Anything else keeps
+    /// going to the app that opens it, however its permission bits look.
+    static let scriptExtensions: Set<String> = ["sh", "command"]
+
+    /// Whether the file is one of those script types, whatever its bits say.
+    /// The bar offers to inspect these instead of running them, because the
+    /// app that opens a `.command` by default is the terminal that runs it.
+    static func isScriptFile(atPath path: String) -> Bool {
+        scriptExtensions.contains((path as NSString).pathExtension.lowercased())
+    }
+
+    /// Whether Return should execute a file the bar found instead of handing
+    /// it to the app that opens it (issue #576). Only the requested script
+    /// types run, and only when the file itself carries the executable bit.
+    /// The bit alone is not the question: some external filesystems set it on
+    /// every document they hand out, and running those would beep at a person
+    /// who meant to open one.
+    static func runsOnReturn(atPath path: String) -> Bool {
+        isScriptFile(atPath: path) && isExecutableFile(atPath: path)
+    }
+
+    /// Whether a file can be executed at all: a regular file with the bit. A
+    /// directory holds nothing to run — only search bits, which never read as
+    /// executable. These get an explicit Run action, so a binary Return does
+    /// not run stays reachable from the row's own panel.
+    static func isExecutableFile(atPath path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory),
+              !isDirectory.boolValue else { return false }
+        return FileManager.default.isExecutableFile(atPath: path)
+    }
+
+    // MARK: - What inspects a script
+
+    /// The application that shows a file's contents instead of acting on
+    /// them (issue #576). Handing a `.command` to its default application
+    /// runs it in a terminal, so the editor is the app this Mac opens plain
+    /// text with — the person's own editor when they chose one, TextEdit
+    /// otherwise — and never the app that would run this file. A plain text
+    /// handler that also runs the file falls through to the system editor.
+    static func editorApplication(textHandler: URL?,
+                                  fileHandler: URL?,
+                                  systemEditor: URL?) -> URL? {
+        func isSameApplication(_ lhs: URL, _ rhs: URL) -> Bool {
+            lhs.standardizedFileURL == rhs.standardizedFileURL
+        }
+        if let textHandler,
+           fileHandler.map({ isSameApplication($0, textHandler) }) != true {
+            return textHandler
+        }
+        return systemEditor
+    }
+
     // MARK: - What is stored
 
     /// One path or pattern per line, which is what makes the lists readable in
