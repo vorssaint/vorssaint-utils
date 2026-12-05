@@ -278,6 +278,8 @@ final class NotchService: ObservableObject {
     /// size only then.
     private(set) var running = false
     private var session = NotchSessionState()
+    /// Brings the island back if a logout, restart or shut down is cancelled.
+    private var powerOffRecovery: DispatchWorkItem?
     private var suspended: Bool { !session.canPresent }
     @Published private(set) var hiddenInFullscreen = false {
         didSet {
@@ -1391,6 +1393,7 @@ final class NotchService: ObservableObject {
         NotchLockScreenService.shared.close()
         observers.forEach { $0.0.removeObserver($0.1) }
         observers.removeAll()
+        powerOffRecovery?.cancel(); powerOffRecovery = nil
         session = NotchSessionState()
         if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
@@ -3759,6 +3762,26 @@ final class NotchService: ObservableObject {
         readMenuSpace()
     }
 
+    /// Takes the island off screen before macOS takes the menu bar and the
+    /// camera area away for a logout, restart or shut down, so it is never
+    /// laid out again against a screen being torn down.
+    private func hideForPowerOff() {
+        // Off screen first: the full teardown takes a few hundred milliseconds,
+        // during which the island would still be drawn.
+        panel?.orderOut(nil)
+        screenRefreshWork?.cancel(); screenRefreshWork = nil
+        if !session.poweringOff { updateSession { $0.poweringOff = true } }
+        // An app that refuses to quit cancels the power off, sometimes without
+        // any notice, so the island comes back on its own after a while.
+        powerOffRecovery?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.powerOffRecovery = nil
+            self?.updateSession { $0.poweringOff = false }
+        }
+        powerOffRecovery = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: work)
+    }
+
     private func screenParametersDidChange() {
         screenEdgePress = nil
         guard running, !suspended else { return }
@@ -4318,6 +4341,24 @@ final class NotchService: ObservableObject {
         }
         observe(workspace, NSWorkspace.screensDidWakeNotification) { [weak self] in
             self?.updateSession { $0.displaysSleeping = false }
+        }
+        observe(workspace, NSWorkspace.willPowerOffNotification) { [weak self] in
+            self?.hideForPowerOff()
+        }
+        // loginwindow announces a logout, restart or shut down as soon as it is
+        // confirmed, seconds before willPowerOff, which only comes once the
+        // other apps have quit. The menu bar starts leaving at that first
+        // moment, so the island goes then.
+        let loginwindow = DistributedNotificationCenter.default()
+        for name in ["com.apple.logoutInitiated", "com.apple.restartInitiated", "com.apple.shutdownInitiated"] {
+            observe(loginwindow, Notification.Name(name)) { [weak self] in
+                self?.hideForPowerOff()
+            }
+        }
+        observe(loginwindow, Notification.Name("com.apple.logoutCancelled")) { [weak self] in
+            guard let self else { return }
+            self.powerOffRecovery?.cancel(); self.powerOffRecovery = nil
+            self.updateSession { $0.poweringOff = false }
         }
         observe(workspace, NSWorkspace.sessionDidResignActiveNotification) { [weak self] in
             self?.updateSession { $0.onConsole = false }
