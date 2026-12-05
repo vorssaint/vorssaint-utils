@@ -236,6 +236,7 @@ enum DefaultsKey {
     static let ddcVolumeStep = "ddcVolumeStep" // Double percent of the monitor's range per key press
     static let ddcVolumeMinimum = "ddcVolumeMinimum" // Int percent the volume keys stop at
     static let ddcVolumeMaximum = "ddcVolumeMaximum" // Int percent the volume keys stop at
+    static let displayPresetsEnabled = "displayPresetsEnabled" // preset menu (XDR, Studio Display) next to the sliders
     static let brightnessKeyStep = "brightnessKeyStep" // BrightnessSupport.KeyStep raw value
     static let displayBrightnessShortcutsEnabled = "displayBrightnessShortcutsEnabled"
     static let displayBrightnessDecreaseShortcut = "displayBrightnessDecreaseShortcut"
@@ -1460,6 +1461,8 @@ enum Defaults {
         DefaultsKey.ddcVolumeStep: MonitorVolumeKeySettings.defaultStepPercent,
         DefaultsKey.ddcVolumeMinimum: 0,
         DefaultsKey.ddcVolumeMaximum: 100,
+        // Only displays with presets show the menu, so it can start on.
+        DefaultsKey.displayPresetsEnabled: true,
         DefaultsKey.brightnessKeyStep: BrightnessSupport.KeyStep.standard.rawValue,
         DefaultsKey.displayBrightnessShortcutsEnabled: false,
         DefaultsKey.displayBrightnessDecreaseShortcut: "shift+command:27",
