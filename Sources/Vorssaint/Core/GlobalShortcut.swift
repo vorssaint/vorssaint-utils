@@ -652,7 +652,7 @@ struct GlobalShortcut: Equatable, Hashable {
     /// physical keyboard, so the caps stay put. A plain layout is still asked
     /// directly, which keeps AZERTY, QWERTZ and the non-Latin layouts showing
     /// their own keys (issue #1047).
-    private static func currentLayoutData() -> Data? {
+    static func currentLayoutData() -> Data? {
         guard Thread.isMainThread else { return nil }
         let source = inputMethodIsActive
             ? TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue()
