@@ -161,6 +161,9 @@ enum NotchNotificationTests {
         defaults.set(true, forKey: DefaultsKey.notchNotificationsEnabled)
         suite.expect(NotchSupport.routes(.systemNotification, in: defaults), "turning message mirroring back on enables new banners")
         suite.expect(!NotchNotificationSupport.dismissesNative(in: defaults), "native banners remain intact by default")
+        let hintWords = FeatureStrings.notchNotifications(.enUS).hideSystemBannerHint.lowercased().split { !$0.isLetter }
+        expect(hintWords.contains("desktop") && (hintWords.contains("app") || hintWords.contains("apps")),
+               "the banner setting names the per-app desktop alerts needed for mirroring")
         defaults.set(true, forKey: DefaultsKey.notchDismissNativeNotifications)
         suite.expect(NotchNotificationSupport.dismissesNative(in: defaults), "native closing requires both notification opt-ins")
         defaults.set(false, forKey: AppFeature.notchNotifications.availabilityKey)
@@ -207,19 +210,23 @@ enum NotchNotificationTests {
             for layout in NotchSize.allCases {
                 let geometry = NotchGeometry(screen: screen, safeAreaTop: physical ? 32 : 0,
                                              cameraWidth: physical ? 180 : 0, layout: layout, customWidth: 360)
-                let size = geometry.notificationPreviewSize(contentHeight: 180)
+                var measuredWidth: CGFloat = 0
+                let size = geometry.notificationPreviewSize { measuredWidth = $0; return 180 }
                 expect(size.width == min(400, geometry.expandedWidth) && size.width <= geometry.expandedWidth
                        && size.height == geometry.safeContentTop + 180 + NotchLayout.bottomInset
                        && screen.contains(geometry.frame(for: size)),
                        "the preview card is about a native banner wide, never wider than the island, and hugs its message")
-                expect(geometry.notificationPreviewContentWidth == size.width - NotchLayout.horizontalInset * 2,
+                expect(measuredWidth == size.width - NotchLayout.horizontalInset * 2,
                        "the measured text width is the card width minus the island's insets")
-                expect(geometry.notificationPreviewSize(contentHeight: 5_000).height <= screen.height - 48,
+                expect(geometry.notificationPreviewSize { _ in 5_000 }.height <= screen.height - 48,
                        "an overlong message cannot push the card past the display")
             }
         }
         let narrow = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 640, height: 480), safeAreaTop: 32, cameraWidth: 210)
-        let narrowSize = narrow.notificationPreviewSize(contentHeight: 180)
+        let maximum = narrow.notificationPreviewSize(minimumWidth: 10_000) { _ in 180 }
+        expect(maximum.width == narrow.screen.width - 24 && narrow.screen.contains(narrow.frame(for: maximum)),
+               "a widened preview remains centered inside the available display")
+        let narrowSize = narrow.notificationPreviewSize { _ in 180 }
         expect(narrowSize.width == max(400, narrow.cameraWidth + 200) && narrowSize.width <= narrow.expandedWidth
                && narrow.screen.contains(narrow.frame(for: narrowSize)),
                "a wide camera keeps its clearance on either side of the card within a narrow display")

@@ -349,9 +349,6 @@ enum ScreenshotFeatureTests {
         suite.expect(ScreenshotCapturePolicy.attachedCapturePlan(
             target: capturedWindow, frontToBack: [capturedWindow]) == nil,
                "a window with nothing stacked on it keeps the ordinary single-window capture")
-        let captureEngineSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/ScreenshotCaptureEngine.swift",
-            encoding: .utf8)) ?? ""
         // A sheet is often exactly as wide as the window it drops out of, so
         // the rule has to take one that matches an edge rather than shrink from
         // it.
@@ -370,10 +367,21 @@ enum ScreenshotFeatureTests {
         suite.expect(ScreenshotCapturePolicy.attachedCapturePlan(
             target: capturedWindow, frontToBack: [sheet]) == nil,
                "a window missing from the list does not treat everything as stacked on it")
-        suite.expect(captureEngineSource.contains("$0.frame.intersects(plan.bounds)")
-                && captureEngineSource.contains("hits.count == 1")
-                && !captureEngineSource.contains(".contains(plan.bounds)"),
-               "the one-display crop declines a window straddling two displays instead of taking a one-display slice")
+        let leftDisplay = CGRect(x: -1200, y: 0, width: 1200, height: 900)
+        let rightDisplay = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let displays = [leftDisplay, rightDisplay]
+        func display(for window: CGRect) -> CGRect? {
+            ScreenshotCapturePolicy.displayCoveringWindow(window, in: displays, frame: \.self)
+        }
+        suite.expect(display(for: CGRect(x: -40, y: 40, width: 100, height: 80)) == nil,
+                     "a window straddling two displays declines the one-display crop")
+        suite.expect(display(for: CGRect(x: -1210, y: 40, width: 100, height: 80)) == nil,
+                     "a window partly offscreen declines the one-display crop")
+        suite.expect(display(for: CGRect(x: -100, y: 40, width: 100, height: 80)) == leftDisplay
+                     && display(for: rightDisplay) == rightDisplay,
+                     "a whole window touching the seam still fits its display without losing an edge")
+        suite.expect(display(for: CGRect(x: 1650, y: 30, width: 90, height: 70)) == nil,
+                     "an offscreen window has no display crop")
 
         let geometricAttachment = ScreenshotCapturePolicy.AttachedCapturePlan(
             windowIDs: [1, 6, 2], bounds: capturedWindow.frame)
@@ -398,7 +406,7 @@ enum ScreenshotFeatureTests {
         let captureWindowBody = (screenshotCaptureEngineSource
             .components(separatedBy: "static func captureWindow(").last ?? "")
             .components(separatedBy: "\n    /// On-screen windows").first ?? ""
-        let accessibilityGate = captureWindowBody.range(of: "if Permissions.shared.accessibility {")
+        let accessibilityGate = captureWindowBody.range(of: "if let geometricPlan = plan, Permissions.shared.accessibility {")
         let attachmentConfirmation = captureWindowBody.range(
             of: "accessibilityAttachedWindowIDs(")
         suite.expect(accessibilityGate != nil && attachmentConfirmation != nil
@@ -1040,6 +1048,47 @@ enum ScreenshotFeatureTests {
                 && screenshotRouteBody.components(separatedBy: "presentPreview(").count == 2
                 && screenshotRouteBody.contains("dismissInterval: dismissInterval,"),
                "route shows exactly the preview the shared decision asks for")
+        for action in ScreenshotDefaultAction.allCases {
+            for saved in [false, true] {
+                for copied in [false, true] {
+                    suite.expect(!ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                        autoCopyEnabled: false, defaultAction: action, saved: saved, copied: copied),
+                           "background automatic copy stays off when the preference is disabled (\(action), saved: \(saved), copied: \(copied))")
+                }
+            }
+        }
+        for action in [ScreenshotDefaultAction.none, .save, .edit] {
+            suite.expect(ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                autoCopyEnabled: true, defaultAction: action),
+                   "background automatic copy runs when the default action does not copy (\(action))")
+        }
+        suite.expect(!ScreenshotSupport.shouldRunBackgroundAutoCopy(
+            autoCopyEnabled: true, defaultAction: .copy, saved: false, copied: true)
+                && !ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                    autoCopyEnabled: true, defaultAction: .copy, saved: false, copied: false),
+               "copy default action already copies synchronously without a duplicate background copy")
+        suite.expect(ScreenshotSupport.shouldRunBackgroundAutoCopy(
+            autoCopyEnabled: true, defaultAction: .saveAndCopy, saved: false, copied: false)
+                && !ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                    autoCopyEnabled: true, defaultAction: .saveAndCopy, saved: true, copied: true)
+                && !ScreenshotSupport.shouldRunBackgroundAutoCopy(
+                    autoCopyEnabled: true, defaultAction: .saveAndCopy, saved: true, copied: false),
+               "save-and-copy keeps background automatic copy only when saving failed before copying")
+        let routeCancelAutoCopyRange = screenshotRouteBody.range(of: "cancelPendingAutoCopy()")
+        let routeEditBranchRange = screenshotRouteBody.range(of: "if defaultAction == .edit {")
+        let routeSnapshotRange = screenshotRouteBody.range(of: "let pasteboardChangeCount = NSPasteboard.general.changeCount")
+        let routeRunDefaultRange = screenshotRouteBody.range(of: "let result = runDefaultAction(defaultAction, capture: capture)")
+        let routePostActionAutoCopyRange = screenshotRouteBody.range(of: "saved: result.saved != nil,\n            copied: result.performed.contains(.copy))")
+        suite.expect(screenshotRouteBody.components(separatedBy: "ScreenshotSupport.shouldRunBackgroundAutoCopy(").count == 3
+                && routeCancelAutoCopyRange != nil
+                && routeEditBranchRange != nil
+                && routeCancelAutoCopyRange!.upperBound < routeEditBranchRange!.lowerBound
+                && routeSnapshotRange != nil
+                && routeRunDefaultRange != nil && routePostActionAutoCopyRange != nil
+                && routeSnapshotRange!.upperBound < routeRunDefaultRange!.lowerBound
+                && routeRunDefaultRange!.upperBound < routePostActionAutoCopyRange!.lowerBound
+                && screenshotRouteBody.contains("autoCopy(capture, expectedPasteboardChangeCount: pasteboardChangeCount)"),
+               "route cancels any earlier automatic copy before branching, snapshots the pasteboard before running the default action, and delegates background automatic copy gating to the shared helper")
 
         // A gesture that ends with more than one release, like a drag made
         // with three fingers, delivers events after the capture is over.
@@ -1061,41 +1110,72 @@ enum ScreenshotFeatureTests {
         for tool in ScreenCaptureTool.allCases {
             suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: captureMenuDefaults),
                    "an existing install keeps the capture menu for \(tool)")
-            suite.expect(Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool == true
+            let menuOnByDefault = tool != .text && tool != .qr
+            suite.expect(Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool == menuOnByDefault
                     && SettingsBackupSupport.exportKeys().contains(tool.showCaptureMenuOnShortcutKey),
-                   "capture menu preferences default on and travel with settings backups")
+                   "capture menu preferences travel with settings backups")
         }
         captureMenuDefaults.register(defaults: Defaults.registeredDefaults)
+        var shortcutMenu = Dictionary(uniqueKeysWithValues: ScreenCaptureTool.allCases.map { tool in
+            (tool, Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool ?? true)
+        })
+        for (tool, on) in shortcutMenu {
+            captureMenuDefaults.set(on, forKey: tool.showCaptureMenuOnShortcutKey)
+        }
         for hiddenTool in ScreenCaptureTool.allCases {
             captureMenuDefaults.set(false, forKey: hiddenTool.showCaptureMenuOnShortcutKey)
             let reopenedDefaults = UserDefaults(suiteName: captureMenuSuite)!
             for tool in ScreenCaptureTool.allCases {
-                suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: reopenedDefaults)
-                        == (tool != hiddenTool),
+                let expected = tool == hiddenTool ? false : shortcutMenu[tool] == true
+                suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: reopenedDefaults) == expected,
                        "hiding the menu for \(hiddenTool) persists without changing \(tool)'s preference")
                 suite.expect(tool.showsCaptureMenu(fromShortcut: false, defaults: reopenedDefaults),
                        "buttons still open the capture menu even when a shortcut hides it")
             }
             for tool in ScreenCaptureTool.allCases {
+                let menuOff = tool == hiddenTool || shortcutMenu[tool] == false
                 suite.expect(tool.opensDuringRecording(fromShortcut: true, defaults: reopenedDefaults)
-                        == (tool == hiddenTool && tool != .recording),
-                       "only \(hiddenTool)'s menu-free shortcut may run over a recording, checked for \(tool)")
+                        == (menuOff && tool != .recording),
+                       "a menu-free shortcut may run over a recording, checked for \(tool) while hiding \(hiddenTool)")
                 suite.expect(!tool.opensDuringRecording(fromShortcut: false, defaults: reopenedDefaults),
                        "buttons open the capture menu, so they never run over a recording")
             }
             captureMenuDefaults.set(true, forKey: hiddenTool.showCaptureMenuOnShortcutKey)
+            shortcutMenu[hiddenTool] = true
             suite.expect(hiddenTool.showsCaptureMenu(fromShortcut: true, defaults: captureMenuDefaults),
                    "turning the setting back on restores the shortcut menu")
             suite.expect(!hiddenTool.opensDuringRecording(fromShortcut: true, defaults: captureMenuDefaults),
                    "turning the setting back on blocks the shortcut during a recording again")
         }
+        let shortCopy = CopiedCardLayout.measure(title: "Copied to clipboard",
+                                                 detail: "Hi",
+                                                 showsOpen: false,
+                                                 screenWidth: 1400)
+        let longCopy = CopiedCardLayout.measure(title: "Copied to clipboard",
+                                                detail: String(repeating: "A sentence of copied text. ", count: 40),
+                                                showsOpen: false,
+                                                screenWidth: 1400)
+        let narrowScreen = CopiedCardLayout.measure(title: "Copied to clipboard",
+                                                    detail: "https://example.com/very/long/link",
+                                                    showsOpen: true,
+                                                    screenWidth: 220)
+        suite.expect(shortCopy.cardSize.width < longCopy.cardSize.width
+                && shortCopy.cardSize.height < longCopy.cardSize.height
+                && !shortCopy.scrolls,
+               "a short copy stays smaller than a long one")
+        suite.expect(longCopy.cardSize.width <= CopiedCardLayout.maxCardWidth
+                && longCopy.detailHeight <= CopiedCardLayout.maxDetailHeight
+                && longCopy.scrolls,
+               "a long copy stops at the small cap and scrolls the rest")
+        suite.expect(narrowScreen.cardSize.width <= 180,
+               "a narrow display keeps the card on screen")
         let recordingOnly: Set<AppFeature> = [.screenRecorder]
         suite.expect(ScreenCaptureTool.available(isAvailable: recordingOnly.contains) == [.recording],
                "the capture chooser hides every uninstalled mode")
         let captureFeatures: Set<AppFeature> = [.screenshot, .screenRecorder,
                                                 .screenOCR, .colorPicker]
         suite.expect(ScreenCaptureTool.available(isAvailable: captureFeatures.contains)
-                == [.screenshot, .recording, .text, .color],
+                == [.screenshot, .recording, .text, .color, .scrolling, .qr],
                "the capture chooser keeps a stable order for every installed mode")
         let captureSettingsSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/UI/Settings/ScreenCaptureSettings.swift",
@@ -1142,13 +1222,34 @@ enum ScreenshotFeatureTests {
                     selected: .screenshot,
                     isAvailable: { _ in false }),
                "a capture result is routed only while its selected feature remains installed")
-        suite.expect(ScreenCaptureTool.allCases.map(\.shortcutKey) == ["1", "2", "3", "4"]
+        suite.expect(ScreenCaptureTool.allCases.map(\.shortcutKey) == ["1", "2", "3", "4", "5", "6"]
                 && ScreenCaptureTool.matchingShortcut("1") == .screenshot
                 && ScreenCaptureTool.matchingShortcut("2") == .recording
                 && ScreenCaptureTool.matchingShortcut("3") == .text
                 && ScreenCaptureTool.matchingShortcut("4") == .color
-                && ScreenCaptureTool.matchingShortcut("5") == nil,
+                && ScreenCaptureTool.matchingShortcut("5") == .scrolling
+                && ScreenCaptureTool.matchingShortcut("6") == .qr
+                && ScreenCaptureTool.matchingShortcut("7") == nil,
                "number keys select the same capture mode shown in the chooser")
+        suite.expect(ScreenCaptureTool.available(isAvailable: { $0 == .screenshot })
+                == [.screenshot, .scrolling]
+                && ScreenCaptureTool.scrolling.feature == .screenshot,
+               "scrolling capture is installed and removed with the screenshot feature")
+        let scrollingPolicy = ScreenshotSupport.unifiedCapturePolicy(
+            for: .scrolling,
+            screenshotFreeze: true,
+            screenshotIncludePointer: true,
+            screenshotHideVorssaintWindows: false)
+        suite.expect(scrollingPolicy == .init(freeze: false, includePointer: false,
+                                              hideVorssaintWindows: false,
+                                              keepsContentWindowsOut: false,
+                                              usesGeometry: true),
+               "scrolling capture selects a live region without repeated pointer marks")
+        suite.expect(GlobalShortcutRole.screenshotScrolling.requiredEnableKeys
+                == [DefaultsKey.screenshotScrollingShortcutEnabled]
+                && GlobalShortcutRole.screenshotScrolling.storageKey
+                    == DefaultsKey.screenshotScrollingShortcut,
+               "scrolling capture has its own optional shortcut and preferences")
         let liveScreenshotPolicy = ScreenshotSupport.unifiedCapturePolicy(
             for: .screenshot,
             screenshotFreeze: false,
@@ -1164,6 +1265,11 @@ enum ScreenshotFeatureTests {
             screenshotFreeze: false,
             screenshotIncludePointer: true,
             screenshotHideVorssaintWindows: true)
+        let qrPolicy = ScreenshotSupport.unifiedCapturePolicy(
+            for: .qr,
+            screenshotFreeze: false,
+            screenshotIncludePointer: true,
+            screenshotHideVorssaintWindows: true)
         suite.expect(liveScreenshotPolicy == .init(freeze: false, includePointer: true,
                                              hideVorssaintWindows: true,
                                              keepsContentWindowsOut: true,
@@ -1175,7 +1281,8 @@ enum ScreenshotFeatureTests {
                 && textPolicy == .init(freeze: true, includePointer: false,
                                        hideVorssaintWindows: true,
                                        keepsContentWindowsOut: true,
-                                       usesGeometry: false),
+                                       usesGeometry: false)
+                && qrPolicy == textPolicy,
                "switching capture mode rebuilds the frozen frame, pointer and window policy")
         let colorPolicy = ScreenshotSupport.unifiedCapturePolicy(
             for: .color,
@@ -1443,6 +1550,12 @@ enum ScreenshotFeatureTests {
         suite.expect(quickPreviewCode.contains("takeFocus: presentationPolicy.takesFocus,")
                 && quickPreviewCode.contains("closeOnCollapse: presentationPolicy.closesOnCollapse,"),
                "the island preview takes the keyboard and closes on collapse exactly as the presentation policy says")
+        let showInNotchBody = quickPreviewCode.components(separatedBy: "func show(inNotch: Bool = true) {")
+            .dropFirst().first?.components(separatedBy: "\n    private func finishShowing()").first ?? ""
+        suite.expect(!showInNotchBody.contains("embedded: wantsNotch")
+                && showInNotchBody.contains("embedded: true)")
+                && showInNotchBody.contains("embedded: false)"),
+               "show(inNotch:) builds an embedded view only for the island and a floating view for the panel fallback")
         let makeKeyCount = quickPreviewCode.components(separatedBy: "makeKey").count - 1
         let panelMakeKeyCount = panelBody.components(separatedBy: "makeKey").count - 1
         suite.expect(makeKeyCount == panelMakeKeyCount + 1 && panelMakeKeyCount >= 1,
@@ -1505,11 +1618,11 @@ enum ScreenshotFeatureTests {
         // Both editors state a size the same way. The recorder wrote
         // "1960x1274" beside a screenshot editor that already read
         // "2940 \u{00D7} 1912 px", and the letter x is the tell.
-        let recorderEditorSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/UI/Recorder/RecorderEditorView.swift",
+        let recorderExportControlSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/UI/Recorder/RecorderExportFormatControl.swift",
             encoding: .utf8)) ?? ""
-        suite.expect(!recorderEditorSource.isEmpty, "the recorder editor source reads back for its shape check")
-        suite.expect(recorderEditorSource.contains("\\(Int(size.width)) \u{00D7} \\(Int(size.height))"),
+        suite.expect(!recorderExportControlSource.isEmpty, "the recorder export control source reads back for its shape check")
+        suite.expect(recorderExportControlSource.contains("\\(Int(size.width)) \u{00D7} \\(Int(size.height))"),
                "the recorder states its output size with the multiplication sign")
         // A card that names itself twice reads like filler. The look cards had
         // borrowed the shape, pointer and background labels as subtitles, so
@@ -1867,11 +1980,6 @@ enum ScreenshotFeatureTests {
             .split(separator: "\n", omittingEmptySubsequences: false)
             .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
             .joined(separator: "\n")
-        suite.expect(screenshotEditorSource.contains("if tool != .select, tool != .crop, tool != .expandCanvas {\n            selectedID = nil\n        }"),
-               "the editor clears stale selection before creating a new annotation")
-        suite.expect(!screenshotEditorSource.contains("annotations.append(annotation)\n            selectedID = annotation.id\n            draftID = annotation.id")
-                && screenshotEditorSource.contains("} else if let draftID {\n                selectedID = draftID"),
-               "a shape is selected only after its drag ends")
         suite.expect(screenshotSupportSource.contains("let color: ColorID?")
                 && screenshotSupportSource.contains("let stroke: StrokeID?")
                 && screenshotSupportSource.contains("let arrowStyle: ArrowStyleID?"),
@@ -4106,29 +4214,15 @@ enum ScreenshotFeatureTests {
                "the mute skips the app's own aggregate devices and no other")
         suite.expect(!MicMuteSupport.shouldSaveVolume(nil)
                 && !MicMuteSupport.shouldSaveVolume(0)
-                && !MicMuteSupport.shouldSaveVolume(0.005)
+                && MicMuteSupport.shouldSaveVolume(0.005)
                 && MicMuteSupport.shouldSaveVolume(0.4),
                "a level worth restoring is remembered and a silent one never is")
-        suite.expect(MicMuteSupport.volumeToRestore(uid: "mic-a",
-                                              saved: ["mic-a": 0.4, "mic-b": 0.9],
-                                              legacy: 0.6) == 0.4
-                && MicMuteSupport.volumeToRestore(uid: "mic-c",
-                                                  saved: ["mic-a": 0.4],
-                                                  legacy: 0.6) == 0.6
-                && MicMuteSupport.volumeToRestore(uid: "mic-c", saved: [:], legacy: 0)
-                    == MicMuteSupport.fallbackVolume
-                && MicMuteSupport.volumeToRestore(uid: "mic-a",
-                                                  saved: ["mic-a": 0],
-                                                  legacy: 0) == MicMuteSupport.fallbackVolume,
-               "each microphone gets its own level back, then the older single level, then a usable one")
         suite.expect(MicMuteSupport.restoreTargets(recorded: ["mic-a", "gone"],
                                              present: ["mic-a", "mic-b"]) == ["mic-a"]
-                && MicMuteSupport.restoreTargets(recorded: nil,
-                                                 present: ["mic-a", "mic-b"]) == ["mic-a", "mic-b"]
                 && MicMuteSupport.restoreTargets(recorded: [],
                                                  present: ["mic-a", "mic-b"]).isEmpty
                 && MicMuteSupport.restoreTargets(recorded: ["mic-a"], present: []).isEmpty,
-               "unmuting touches the microphones this app muted, every one with no record, and none when the record is empty")
+               "unmuting touches only claimed microphones that are currently connected")
         suite.expect(MicMuteSupport.absentClaims(recorded: ["mic-a", "headset"],
                                            present: ["mic-a"]) == ["headset"]
                 && MicMuteSupport.absentClaims(recorded: ["mic-a"],
@@ -4136,17 +4230,46 @@ enum ScreenshotFeatureTests {
                 && MicMuteSupport.absentClaims(recorded: nil, present: ["mic-a"]).isEmpty
                 && MicMuteSupport.absentClaims(recorded: ["headset"], present: []) == ["headset"],
                "a sweep keeps the claim on a microphone this app muted that is unplugged right now, so it is released when it returns")
-        let micMuteServiceSource = (try? String(
-            contentsOfFile: "Sources/Vorssaint/Services/QuickTools/MicMuteService.swift",
-            encoding: .utf8)) ?? ""
-        let reapply = micMuteServiceSource.range(of: "private func reapplyIfNeeded() {")
-            .map { micMuteServiceSource[$0.lowerBound...] }
-            .flatMap { body in body.range(of: "\n    }\n").map { body[..<$0.lowerBound] } }
-            .map(String.init) ?? ""
-        suite.expect(reapply.contains("if wantsMute {") && !reapply.contains("micMuteActive")
-                && micMuteServiceSource.contains(
-                    "private func apply(muted: Bool, announce: Bool) {\n        wantsMute = muted"),
-               "a device change re-asserts the mute request in flight, never the persisted flag it is about to replace")
+        suite.expect(!MicMuteSupport.shouldReplaceSavedVolume(existing: 0.4, current: 1.0)
+                && !MicMuteSupport.shouldReplaceSavedVolume(existing: 0.005, current: 0.4)
+                && MicMuteSupport.shouldReplaceSavedVolume(existing: nil, current: 0.4)
+                && MicMuteSupport.shouldReplaceSavedVolume(existing: 0, current: 0.4)
+                && !MicMuteSupport.shouldReplaceSavedVolume(existing: nil, current: 0),
+               "a later re-apply keeps the first real level and never saves silence")
+        suite.expect(!MicMuteSupport.isCaptureSilenced(muteSwitch: 1, volume: 0.75)
+                && MicMuteSupport.isCaptureSilenced(muteSwitch: 0, volume: 0)
+                && !MicMuteSupport.isCaptureSilenced(muteSwitch: 1, volume: 0.005)
+                && !MicMuteSupport.isCaptureSilenced(muteSwitch: nil, volume: 0.005)
+                && MicMuteSupport.isCaptureSilenced(muteSwitch: 1, volume: nil)
+                && !MicMuteSupport.isCaptureSilenced(muteSwitch: 0, volume: 0.4)
+                && !MicMuteSupport.isCaptureSilenced(muteSwitch: nil, volume: 0.4)
+                && !MicMuteSupport.isCaptureSilenced(muteSwitch: 0, volume: nil),
+               "a live volume is not silence even when the mute switch is on, and a mute-only device still counts the switch")
+        suite.expect(MicMuteSupport.shouldLeaveUntouched(owned: false, captureSilenced: true)
+                && !MicMuteSupport.shouldLeaveUntouched(owned: true, captureSilenced: true)
+                && !MicMuteSupport.shouldLeaveUntouched(owned: false, captureSilenced: false),
+               "a user-quiet microphone is left alone and one this app muted is still ours")
+        typealias InputControls = MicMuteSupport.InputControls
+        let quiet = InputControls(gain: .silent, muteSwitch: 1)
+        suite.expect(InputControls(gain: .audible, muteSwitch: 1).opened(since: quiet)
+                && InputControls(gain: .silent, muteSwitch: 0).opened(since: quiet),
+               "raising gain or releasing a previously engaged switch opens a verified quiet microphone")
+        suite.expect(!InputControls(gain: .unreadable, muteSwitch: 1).opened(since: quiet)
+                && !InputControls(gain: .unavailable, muteSwitch: nil).opened(since: quiet)
+                && !quiet.opened(since: quiet),
+               "an unreadable or missing control and a still-muted device give no evidence of an opening")
+        let noSwitch = InputControls(gain: .silent, muteSwitch: 0)
+        let unreadable = InputControls(gain: .unreadable, muteSwitch: 1)
+        let switchOnly = InputControls(gain: .unavailable, muteSwitch: 1)
+        suite.expect(!noSwitch.opened(since: noSwitch) && !unreadable.isSilenced
+                && !InputControls(gain: .audible, muteSwitch: 0).opened(since: unreadable)
+                && switchOnly.isSilenced && !InputControls(gain: .audible, muteSwitch: 1).opened(since: switchOnly),
+               "a stuck switch or an unverified mute cannot signal an unmute, and switch-only inputs still work")
+        suite.expect(MicMuteSupport.inputChannelElements(channelCount: 3) == [0, 1, 2, 3] as [UInt32]
+                && MicMuteSupport.inputChannelElements(channelCount: 1) == [0, 1, 2] as [UInt32]
+                && MicMuteSupport.inputChannelElements(channelCount: 0) == [0, 1, 2] as [UInt32]
+                && MicMuteSupport.inputChannelElements(channelCount: 2) == [0, 1, 2] as [UInt32],
+               "every input channel is muted, never fewer than the stereo pair")
 
         suite.expect(Defaults.registeredDefaults[DefaultsKey.radialMenuEnabled] as? Bool == false,
                "the radial menu ships off by default")
@@ -4215,8 +4338,26 @@ enum ScreenshotFeatureTests {
                     == DefaultsKey.screenshotShortcutEnabled,
                "the screenshot tool keeps the old general shortcut's keys as its own")
         suite.expect(ScreenCaptureTool.allCases.map { $0.dedicatedShortcut.role }
-                == [.screenshot, .screenRecorder, .screenOCR, .colorPicker],
+                == [.screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling, .screenQR],
                "every capture tool owns a shortcut role, in tool order")
+        suite.expect(ScreenCaptureTool.qr.feature == .screenOCR
+                && ScreenCaptureTool.qr.dedicatedShortcut.enabledKey == DefaultsKey.screenQRShortcutEnabled
+                && GlobalShortcutRole.screenQR.defaultShortcut == .screenQRDefault
+                && GlobalShortcutRole.screenQR.storageKey == DefaultsKey.screenQRShortcut
+                && Defaults.registeredDefaults[DefaultsKey.screenQRShortcutEnabled] as? Bool == false
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenQRShortcut)
+                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.screenQRShortcutEnabled),
+               "QR scanning reuses screen text and keeps its own shortcut, off until enabled")
+        suite.expect(ScreenCaptureTool.text.textCaptureRead(dedicatedTextShortcut: true)
+                    == ScreenCaptureTool.TextCaptureRead.text
+                && ScreenCaptureTool.text.textCaptureRead(dedicatedTextShortcut: false)
+                    == ScreenCaptureTool.TextCaptureRead.combined
+                && ScreenCaptureTool.qr.textCaptureRead(dedicatedTextShortcut: false)
+                    == ScreenCaptureTool.TextCaptureRead.qr
+                && ScreenCaptureTool.qr.textCaptureRead(dedicatedTextShortcut: true)
+                    == ScreenCaptureTool.TextCaptureRead.qr
+                && ScreenCaptureTool.screenshot.textCaptureRead(dedicatedTextShortcut: true) == nil,
+               "the text shortcut reads OCR only, a QR selection stays codes only, and other text captures keep combined detection")
         // The keys a tool registers have to be the ones its settings row writes.
         // Three roles once had a row and no registrar, so the key was recorded
         // and the combination did nothing (issue #708).

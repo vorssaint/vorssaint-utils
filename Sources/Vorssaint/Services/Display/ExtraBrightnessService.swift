@@ -18,8 +18,10 @@ import QuartzCore
 /// panel's headroom, so the overlay bootstraps itself: it starts with a
 /// small boost and ramps up as the reported headroom rises.
 ///
-/// Everything is public API and macOS stays in charge of the panel: thermal
-/// or power pressure can shrink the headroom at any time and the poll adapts.
+/// Rendering uses public APIs; window placement uses the island's runtime-
+/// resolved private Space helper, with the previous placement as a fallback.
+/// macOS controls the panel: thermal or power pressure can shrink the
+/// headroom at any time and the poll adapts.
 /// The overlay dies with the app, so no display state can outlive a crash.
 /// No windows, timers or observers exist while the feature is off.
 final class ExtraBrightnessService: ObservableObject {
@@ -43,9 +45,21 @@ final class ExtraBrightnessService: ObservableObject {
     /// dropped out on XDR hardware when only the first frame was shown).
     private var triggerWindow: NSWindow?
     private var triggerLayer: CAMetalLayer?
+    /// A Space of the overlay's own (the island's helper), holding every
+    /// window above. On macOS 27 Mission Control drops each window of the
+    /// current desktop that a larger window above covers, see-through or
+    /// not, so any screen-sized overlay on the desktop emptied that desktop's
+    /// thumbnail down to the wallpaper (#3292). Here the overlay belongs to
+    /// no desktop and is never counted. Rebuilt with the windows, which must
+    /// join before they first show. Nil when the symbols are missing: the
+    /// windows then stay on every desktop as before.
+    private var overlaySpace: NotchOverlaySpace?
     private var metalDevice: MTLDevice?
     private var commandQueue: MTLCommandQueue?
     private var pollTimer: Timer?
+    private var nativeCaptureActive = false
+    private var nativeCaptureCheckPending = false
+    private var nativeCaptureGeneration = 0
     private var screenObserver: NSObjectProtocol?
     private var workspaceObservers: [NSObjectProtocol] = []
     /// While the screens sleep the compositor stops recycling drawables and
@@ -149,11 +163,13 @@ final class ExtraBrightnessService: ObservableObject {
         // sliders or alerts tracks the mouse; the default mode alone pauses
         // there, long enough for the grant to lapse.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.checkNativeCapture()
             self?.renderIfNeeded()
         }
         timer.tolerance = 0.05
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
+        checkNativeCapture()
         renderIfNeeded()
     }
 
@@ -165,6 +181,9 @@ final class ExtraBrightnessService: ObservableObject {
         guard pollTimer != nil || !overlayWindows.isEmpty || screenObserver != nil else { return }
         pollTimer?.invalidate()
         pollTimer = nil
+        nativeCaptureGeneration &+= 1
+        nativeCaptureCheckPending = false
+        nativeCaptureActive = false
         if !preservingObservers { removeObserver() }
         overlayWindows.forEach { $0.orderOut(nil) }
         overlayWindows = []
@@ -173,6 +192,8 @@ final class ExtraBrightnessService: ObservableObject {
         triggerWindow?.orderOut(nil)
         triggerWindow = nil
         triggerLayer = nil
+        overlaySpace?.close()
+        overlaySpace = nil
         commandQueue = nil
         metalDevice = nil
         renderedFactor = 1.0
@@ -214,10 +235,13 @@ final class ExtraBrightnessService: ObservableObject {
         screensAsleep = false
     }
 
-    /// The windows are resident on every Space, so a desktop or fullscreen change
-    /// normally needs nothing beyond a fresh present. Rebuilding stays as the
-    /// fallback for what can still move the ground under it: a different
-    /// built-in display, or AppKit reporting that a window is not there.
+    /// The windows sit in their own Space (or, without it, on every Space), so
+    /// a desktop or fullscreen change normally needs nothing beyond a fresh
+    /// present. Rebuilding stays as the fallback for what can still move the
+    /// ground under it: a different built-in display, or AppKit reporting
+    /// that a desktop-resident window is not there. AppKit never reports
+    /// windows of the own Space as on the active Space, so that check would
+    /// rebuild, and blink the boost, on every switch.
     private func handleActiveSpaceChange() {
         guard pollTimer != nil else { return }
         guard let screen = Self.builtInXDRScreen() else {
@@ -227,6 +251,7 @@ final class ExtraBrightnessService: ObservableObject {
         if !overlayWindows.isEmpty, let triggerWindow,
            ExtraBrightnessSupport.canReuseSpaceWindows(
                sameDisplay: overlayDisplayID == Self.displayID(of: screen),
+               inOwnSpace: overlaySpace != nil,
                overlayOnActiveSpace: overlayWindows.allSatisfy(\.isOnActiveSpace),
                triggerOnActiveSpace: triggerWindow.isOnActiveSpace) {
             renderIfNeeded()
@@ -303,6 +328,23 @@ final class ExtraBrightnessService: ObservableObject {
         return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.AppStore"
     }
 
+    private func checkNativeCapture() {
+        guard !screensAsleep, !nativeCaptureCheckPending else { return }
+        nativeCaptureCheckPending = true
+        let generation = nativeCaptureGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let captureWindows = ExtraBrightnessSupport.nativeCaptureWindowNumbers()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.nativeCaptureGeneration == generation else { return }
+                self.nativeCaptureCheckPending = false
+                let active = ExtraBrightnessSupport.nativeCaptureSelectorReceivesInput(captureWindows)
+                guard self.nativeCaptureActive != active else { return }
+                self.nativeCaptureActive = active
+                self.renderIfNeeded()
+            }
+        }
+    }
+
     /// The windows belong to every Space and sit out Exposé. Bound to a single
     /// Space it travelled with that Space: swiping to another desktop slid the
     /// overlay off screen for the whole animation, taking the boost with it
@@ -328,6 +370,9 @@ final class ExtraBrightnessService: ObservableObject {
         overlayWindows.forEach { $0.orderOut(nil) }
         overlayWindows = []
         overlayLayers = []
+        triggerWindow?.orderOut(nil)
+        overlaySpace?.close()
+        overlaySpace = NotchOverlaySpace()
 
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue() else { return }
@@ -343,8 +388,8 @@ final class ExtraBrightnessService: ObservableObject {
             window.ignoresMouseEvents = true
             window.isReleasedWhenClosed = false
             window.animationBehavior = .none
-            // Screenshots and recordings must show the real content, not the
-            // boosted composite (the overlay would wash captures out).
+            // Legacy capture paths should not include the boosted composite;
+            // the native window picker can still select this window.
             window.sharingType = .none
             window.collectionBehavior = Self.overlayCollectionBehavior
 
@@ -374,6 +419,7 @@ final class ExtraBrightnessService: ObservableObject {
         // First frame before the windows show: a rebuild mid-boost must come
         // up already multiplying, never with an empty (neutral) layer.
         render(factor: renderedFactor, waitUntilScheduled: true)
+        overlayWindows.forEach { overlaySpace?.add($0) }
         overlayWindows.forEach { $0.orderFrontRegardless() }
         showTrigger(on: screen, device: device, queue: queue)
     }
@@ -414,6 +460,7 @@ final class ExtraBrightnessService: ObservableObject {
         triggerWindow = window
         triggerLayer = layer
         presentTrigger(waitUntilScheduled: true)
+        overlaySpace?.add(window)
         window.orderFrontRegardless()
     }
 
@@ -463,7 +510,7 @@ final class ExtraBrightnessService: ObservableObject {
         // third-party app's own in-app purchase flow — that would not make
         // the App Store frontmost, and neither signal here is confirmed to
         // catch it; that path is still untested and may still be affected.
-        guard !Self.systemAuthorizationUIIsActive() else {
+        guard !Self.systemAuthorizationUIIsActive(), !nativeCaptureActive else {
             overlayWindows.forEach { $0.orderOut(nil) }
             triggerWindow?.orderOut(nil)
             return

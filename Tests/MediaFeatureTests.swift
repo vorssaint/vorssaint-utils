@@ -123,6 +123,12 @@ enum MediaFeatureTests {
         let legacyResize = legacyResizeJSON.data(using: .utf8).flatMap { try? JSONDecoder().decode(MediaImageResizeMode.self, from: $0) }
         suite.expect(legacyResize?.exactMode == .stretch,
                "Image resize profiles created before exact fit/fill decode with stretch")
+        suite.expect(MediaImageWatermark(kind: .text, text: "Sample", margin: 0).margin == 0,
+               "Image watermark keeps a margin of zero chosen in the stepper")
+        suite.expect(MediaImageWatermark().margin == 32
+               && MediaImageWatermark(margin: 48).margin == 48
+               && MediaImageWatermark(margin: 5_000).margin == 2000,
+               "Image watermark margin defaults to 32 and keeps chosen values within 2000")
         suite.expect(MediaSupport.imageDecodeMaxPixel(sourceSize: CGSize(width: 1_000, height: 100),
                                                 targetSize: CGSize(width: 100, height: 100),
                                                 resizeMode: .exact(width: 100, height: 100, mode: .fit)) == 100,
@@ -334,6 +340,31 @@ enum MediaFeatureTests {
         suite.expect(MediaSupport.fileURLsReferToSameItem(originalURL, hardLinkURL)
                && MediaSupport.fileURLsReferToSameItem(originalURL, symbolicLinkURL),
                "Media outputs reject hard links and symbolic links to the input")
+        suite.expect(MediaTool.imageCompressor.acceptsInputs([originalURL, symbolicLinkURL])
+               && MediaTool.textExtractor.acceptsInputs([symbolicLinkURL]),
+               "Image tools accept a regular image through a symbolic link")
+        let videoTarget = uniqueDir.appendingPathComponent("Movie.mp4")
+        let changingLink = uniqueDir.appendingPathComponent("Selected.jpg")
+        do {
+            try Data([0]).write(to: videoTarget)
+            try FileManager.default.createSymbolicLink(at: changingLink, withDestinationURL: originalURL)
+            suite.expect(MediaTool.textExtractor.acceptsInputs([changingLink]),
+                   "The initial selection reads the image behind the link")
+            try FileManager.default.removeItem(at: changingLink)
+            try FileManager.default.createSymbolicLink(at: changingLink, withDestinationURL: videoTarget)
+            suite.expect(MediaTool.videoCompressor.acceptsInputs([changingLink])
+                   && MediaTool.gifMaker.acceptsInputs([changingLink])
+                   && !MediaTool.imageCompressor.acceptsInputs([originalURL, changingLink]),
+                   "A retargeted link follows the movie's type and rejects the whole mixed image batch")
+            try FileManager.default.removeItem(at: videoTarget)
+            suite.expect(!MediaTool.videoCompressor.acceptsInputs([changingLink]),
+                   "A selected link stops qualifying when its target disappears")
+            try FileManager.default.createDirectory(at: videoTarget, withIntermediateDirectories: false)
+            suite.expect(!MediaTool.videoCompressor.acceptsInputs([changingLink]),
+                   "A directory with a movie extension cannot qualify through a link")
+        } catch {
+            suite.expect(false, "Media input link fixture failed: \(error)")
+        }
         let abandonedStage = try! MediaSupport.temporaryOutputURL(for: destinationURL)
         try? Data("partial".utf8).write(to: abandonedStage)
         MediaSupport.discardStagedOutput(abandonedStage)

@@ -193,6 +193,8 @@ enum ReleaseDigestTests {
     private static func checkClassifier(_ suite: TestSuite) {
         // Real entries from the 3.4.x notes.
         let cases: [(String, String, [AppFeature])] = [
+            ("Added", "Scroll Zoom supports configurable modifiers.", [.scrollZoom]),
+            ("Fixed", "Pinch Zoom responds to isolated wheel ticks.", [.scrollZoom]),
             ("Added", "The window switcher can limit how many items sit in a row and wraps the rest. Settings → Window switcher → Options → Maximum columns.", [.switcher]),
             ("Fixed", "Dock clicks and Dock Preview act on the right instance when an app runs as several processes.", [.dockPreview, .dockClick]),
             ("Fixed", "Settings → Features no longer jumps or goes blank when a feature is installed or removed while scrolled down.", []),
@@ -259,6 +261,8 @@ enum ReleaseDigestTests {
         let untracked = AppFeature.allCases.filter { !WhatsNewInfo.featuresBeforeTracking.contains($0.rawValue) }
         suite.expect(WhatsNewInfo.newFeatures(known: nil, isSupported: { _ in true }) == untracked,
                      "without a record, features added after tracking began are new")
+        suite.expect(WhatsNewInfo.newFeatures(known: nil, isSupported: { _ in true }).contains(.finderNewFile),
+                     "Finder New File is new to users without a saved feature history")
     }
 
     private static func checkSections(_ suite: TestSuite) {

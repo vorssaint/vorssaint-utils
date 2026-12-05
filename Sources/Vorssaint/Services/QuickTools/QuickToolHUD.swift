@@ -12,14 +12,13 @@ enum QuickToolHUD {
     private static var scrollingPanel: ScrollingCapturePanel?
     private static var scrollingModel: ScrollingCaptureHUDModel?
     private static var dismissWork: DispatchWorkItem?
-    /// How wide a message is allowed to get, on either of this file's two
-    /// message panels. A confirmation is read at a
-    /// glance, so anything past this is a preview rather than the whole value;
-    /// a short one still sizes to itself and is not padded out to this width.
+    /// Confirmations size to their text up to this width. Persistent capture
+    /// instructions wrap at this width and grow vertically to remain readable.
     fileprivate static let messageWidthLimit: CGFloat = 360
     /// Bumped by every show(). A dismiss whose fade-out was overtaken by a
     /// newer show() must not order the panel out from its completion handler.
     private static var generation = 0
+    private static var collapsesOnDismiss = false
 
     /// The confirmation panel, when one is on screen. A recording in progress
     /// leaves it out of the picture; nothing else needs to know it exists.
@@ -35,9 +34,32 @@ enum QuickToolHUD {
         return scrollingPanel.windowNumber
     }
 
-    static func show(icon: String, message: String, swatch: NSColor? = nil) {
+    /// The screen-text and QR confirmation. The title says the copy succeeded
+    /// and the detail is the text or link that landed on the clipboard. It
+    /// stays long enough to read, then folds away on its own.
+    static func showCopied(title: String, detail: String, openURL: URL? = nil) {
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { show(icon: icon, message: message, swatch: swatch) }
+            DispatchQueue.main.async { showCopied(title: title, detail: detail, openURL: openURL) }
+            return
+        }
+        let screenWidth = NSScreen.pointerVisibleFrame.width
+        let layout = CopiedCardLayout.measure(title: title,
+                                              detail: detail,
+                                              showsOpen: openURL != nil,
+                                              screenWidth: screenWidth)
+        let content = CopiedConfirmationView(title: title,
+                                             detail: detail,
+                                             openURL: openURL,
+                                             layout: layout) {
+            if let openURL { NSWorkspace.shared.open(openURL) }
+            dismiss()
+        }
+        present(AnyView(content), dismissAfter: 5, acceptsMouse: true, collapses: true)
+    }
+
+    static func show(icon: String, message: String, swatch: NSColor? = nil, showsFullMessage: Bool = false) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { show(icon: icon, message: message, swatch: swatch, showsFullMessage: showsFullMessage) }
             return
         }
         let content = HStack(spacing: 8) {
@@ -66,15 +88,19 @@ enum QuickToolHUD {
                 // on the second line is cut at a line break, not inside one,
                 // and middle truncation leaves no mark at all there — the
                 // preview then reads as the whole of what was copied.
-                .lineLimit(2)
+                .lineLimit(showsFullMessage ? nil : 2)
                 .truncationMode(.tail)
+                // The hosting panel measures its ideal size before showing.
+                // Give full instructions a width at which Text can wrap.
+                .fixedSize(horizontal: false, vertical: showsFullMessage)
+                .frame(width: showsFullMessage ? messageWidthLimit : nil, alignment: .leading)
                 .frame(maxWidth: messageWidthLimit, alignment: .leading)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-        present(AnyView(content), dismissAfter: 1.5)
+        present(AnyView(content), dismissAfter: showsFullMessage ? 4 : 1.5)
     }
 
     static func showCountdown(_ value: Int) {
@@ -101,6 +127,7 @@ enum QuickToolHUD {
     static func showScrollingCapture(message: String,
                                      finishTitle: String,
                                      cancelTitle: String,
+                                     avoiding scrollPoint: CGPoint?,
                                      onFinish: @escaping () -> Void,
                                      onCancel: @escaping () -> Void) {
         guard Thread.isMainThread else {
@@ -108,6 +135,7 @@ enum QuickToolHUD {
                 showScrollingCapture(message: message,
                                      finishTitle: finishTitle,
                                      cancelTitle: cancelTitle,
+                                     avoiding: scrollPoint,
                                      onFinish: onFinish,
                                      onCancel: onCancel)
             }
@@ -129,12 +157,8 @@ enum QuickToolHUD {
         let size = host.fittingSize
         let panel = ensureScrollingPanel()
         panel.contentView = host
-        let frame = NSScreen.pointerVisibleFrame
-        panel.setFrame(NSRect(x: frame.midX - size.width / 2,
-                              y: frame.maxY - size.height - 24,
-                              width: size.width,
-                              height: size.height),
-                       display: true)
+        panel.setFrame(ScreenshotSupport.scrollingControlsFrame(
+            size: size, visibleFrame: NSScreen.pointerVisibleFrame, avoiding: scrollPoint), display: true)
         panel.orderFrontRegardless()
         panel.makeKey()
     }
@@ -163,13 +187,17 @@ enum QuickToolHUD {
 
     private static func present(_ content: AnyView,
                                 dismissAfter: Double,
-                                windowShadow: Bool = true) {
+                                windowShadow: Bool = true,
+                                acceptsMouse: Bool = false,
+                                collapses: Bool = false) {
         let host = NSHostingController(rootView: content)
         host.view.layoutSubtreeIfNeeded()
         let size = host.view.fittingSize
 
         let panel = ensurePanel()
         panel.hasShadow = windowShadow
+        panel.ignoresMouseEvents = !acceptsMouse
+        collapsesOnDismiss = collapses
         panel.contentViewController = host
 
         let frame = NSScreen.pointerVisibleFrame
@@ -195,13 +223,25 @@ enum QuickToolHUD {
     private static func dismiss() {
         guard let panel else { return }
         let dismissed = generation
+        let collapse = collapsesOnDismiss
+        let start = panel.frame
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.22
+            context.duration = collapse ? 0.28 : 0.22
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
+            if collapse {
+                panel.animator().setFrame(NSRect(x: start.minX,
+                                                 y: start.maxY - 8,
+                                                 width: start.width,
+                                                 height: 8),
+                                          display: true)
+            }
         }, completionHandler: {
             guard generation == dismissed else { return }
             panel.orderOut(nil)
             panel.contentViewController = nil
+            panel.ignoresMouseEvents = true
+            collapsesOnDismiss = false
             dismissWork = nil
         })
     }
@@ -243,6 +283,56 @@ enum QuickToolHUD {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+    }
+}
+
+/// Success line plus the value that was copied. The success line stays
+/// centered. The value keeps its own alignment and grows only up to a small
+/// cap, then scrolls so the start and the end both remain reachable.
+private struct CopiedConfirmationView: View {
+    let title: String
+    let detail: String
+    let openURL: URL?
+    let layout: CopiedCardLayout.Measurement
+    let open: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CopiedCardLayout.spacing) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.green)
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+
+            ScrollView {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.primary.opacity(0.86))
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: layout.contentWidth, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: layout.contentWidth, height: layout.detailHeight)
+            .scrollDisabled(!layout.scrolls)
+
+            if openURL != nil {
+                HStack {
+                    Spacer(minLength: 0)
+                    Button(L10n.shared.s.qrResultOpen, action: open)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(width: layout.cardSize.width, height: layout.cardSize.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -309,12 +399,8 @@ private struct ScrollingCaptureHUDView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.message)
                     .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(2)
-                    // Same panel geometry as the confirmation above, so the
-                    // same bound: this one is laid out from fittingSize and
-                    // centred on it too.
-                    .truncationMode(.tail)
-                    .frame(maxWidth: QuickToolHUD.messageWidthLimit, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: QuickToolHUD.messageWidthLimit, alignment: .leading)
                 Text("\(model.height) px")
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.secondary)

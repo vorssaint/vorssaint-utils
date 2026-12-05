@@ -20,13 +20,12 @@ struct ScreenRecordingCaptureSettings: View {
     @AppStorage(DefaultsKey.recorderSaveFolder) private var saveFolder = ""
     @AppStorage(DefaultsKey.recorderOpenEditor) private var opensEditor = true
     @AppStorage(DefaultsKey.recorderAutomaticZoom) private var automaticZoom = true
-    @AppStorage(DefaultsKey.recorderGIFSize) private var gifSizeRaw =
-        RecorderSupport.GIFSize.medium.rawValue
     @AppStorage(DefaultsKey.recorderGIFFrameRate) private var gifFrameRate = 12
     @AppStorage(DefaultsKey.recorderSharingEnabled) private var sharingEnabled = true
     @State private var showsMoreOptions = false
     @State private var showingSharedLinks = false
     @State private var showingSharePrivacy = false
+    @State private var pendingDiscard: RecorderTakeStore.Take?
 
     private var strings: RecorderFeatureStrings {
         FeatureStrings.recorder(l10n.language)
@@ -46,8 +45,19 @@ struct ScreenRecordingCaptureSettings: View {
                 Button {
                     ScreenRecorderService.shared.toggle()
                 } label: {
-                    Label(service.isRecording ? strings.stopButton : strings.startButton,
-                          systemImage: service.isRecording ? "stop.circle" : "record.circle")
+                    Label(service.hasActiveCapture ? strings.stopButton : strings.startButton,
+                          systemImage: service.hasActiveCapture ? "stop.circle" : "record.circle")
+                }
+                Button {
+                    service.recordAudio(systemAudio: systemAudio, microphone: microphone)
+                } label: {
+                    Label(strings.audioRecordButton, systemImage: "waveform")
+                }
+                .disabled(service.hasActiveCapture || (!systemAudio && !microphone))
+                if service.isRecording {
+                    Button(service.isPaused ? strings.resumeButton : strings.pauseButton) {
+                        service.togglePause()
+                    }
                 }
                 Text(service.isRecording
                      ? RecorderSupport.elapsedLabel(seconds: service.elapsedSeconds)
@@ -65,6 +75,27 @@ struct ScreenRecordingCaptureSettings: View {
                 Text(strings.pageTitle)
             }
             .settingsFormSectionAnchor(.screenRecorder)
+
+            if !service.recoverableAudio.isEmpty {
+                Section(strings.unsavedAudioTitle) {
+                    ForEach(service.recoverableAudio, id: \.id) { take in
+                        HStack {
+                            Label {
+                                if let date = RecorderTakeStore.shared.finishedAt(take) {
+                                    Text(date, format: .dateTime.year().month().day().hour().minute().second())
+                                } else {
+                                    Text(take.videoURL.lastPathComponent)
+                                }
+                            } icon: {
+                                Image(systemName: "waveform")
+                            }
+                            Spacer()
+                            Button(strings.saveButton) { service.saveAudio(take) }
+                            Button(strings.discardButton, role: .destructive) { pendingDiscard = take }
+                        }
+                    }
+                }
+            }
 
             Section {
                 Picker(strings.countdownLabel, selection: $countdown) {
@@ -121,9 +152,12 @@ struct ScreenRecordingCaptureSettings: View {
                     Group {
                         VStack(alignment: .leading, spacing: 4) {
                             Picker(strings.qualityLabel, selection: $qualityRaw) {
-                                Text(strings.qualitySmall).tag(RecorderSupport.Quality.small.rawValue)
-                                Text(strings.qualityBalanced).tag(RecorderSupport.Quality.balanced.rawValue)
-                                Text(strings.qualityHigh).tag(RecorderSupport.Quality.high.rawValue)
+                                Text(strings.qualitySmall)
+                                    .tag(RecorderSupport.Quality.small.rawValue)
+                                Text(strings.qualityBalanced)
+                                    .tag(RecorderSupport.Quality.balanced.rawValue)
+                                Text(strings.qualityHigh)
+                                    .tag(RecorderSupport.Quality.high.rawValue)
                             }
                             Text(strings.qualityCaption)
                                 .font(.caption)
@@ -133,12 +167,6 @@ struct ScreenRecordingCaptureSettings: View {
                             ForEach(RecorderSupport.frameRates, id: \.self) { rate in
                                 Text(String(format: strings.frameRateFormat, rate)).tag(rate)
                             }
-                        }
-                        .pickerStyle(.segmented)
-                        Picker(strings.gifSizeLabel, selection: $gifSizeRaw) {
-                            Text(strings.gifSizeSmall).tag(RecorderSupport.GIFSize.small.rawValue)
-                            Text(strings.gifSizeMedium).tag(RecorderSupport.GIFSize.medium.rawValue)
-                            Text(strings.gifSizeLarge).tag(RecorderSupport.GIFSize.large.rawValue)
                         }
                         .pickerStyle(.segmented)
                         Picker(strings.gifFrameRateLabel, selection: $gifFrameRate) {
@@ -184,7 +212,17 @@ struct ScreenRecordingCaptureSettings: View {
                 Text(screenshotStrings.shareSectionTitle)
             }
         }
-        .onAppear { sharing.refresh() }
+        .onAppear {
+            sharing.refresh()
+            service.refreshRecoverableAudio()
+        }
+        .confirmationDialog(strings.discardTitle, isPresented: Binding(
+            get: { pendingDiscard != nil },
+            set: { if !$0 { pendingDiscard = nil } }
+        ), titleVisibility: .visible, presenting: pendingDiscard) { take in
+            Button(strings.discardButton, role: .destructive) { service.discardAudio(take) }
+            Button(strings.cancelButton, role: .cancel) {}
+        }
         .sheet(isPresented: $showingSharedLinks) {
             RecorderSharedLinksView()
         }
