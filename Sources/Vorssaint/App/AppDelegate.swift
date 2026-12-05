@@ -86,6 +86,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        #if VORSSAINT_DEVELOPMENT
+        if CommandLine.arguments.contains("--demo-agent-cards") {
+            // The argument domain is in memory only, so demo settings never
+            // replace the developer app's saved preferences.
+            let defaults = UserDefaults.standard
+            var overrides = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+            for key in [DefaultsKey.notchEnabled, DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude,
+                        DefaultsKey.notchAgentsCodex, DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot] {
+                overrides[key] = true
+            }
+            overrides[DefaultsKey.notchAgentsHiddenCards] = ""
+            defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+            defaults.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+            AgentUsageService.shared.syncWithPreferences()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                NotchService.shared.open(.agents, pinned: true)
+            }
+        }
+        #endif
         // Before any window exists, so nothing is ever built with the wrong
         // appearance and then repainted.
         AppAppearanceController.shared.apply()

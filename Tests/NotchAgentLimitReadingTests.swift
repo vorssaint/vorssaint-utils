@@ -6,6 +6,15 @@ import SwiftUI
 
 typealias NotchControlSurface = NotchCompactTests.NotchControlSurface
 
+/// The island's card expansion needs its service; offscreen readings only see the card.
+extension View {
+    func notchCardHover(enabled: Bool = true) -> some View { self }
+    func notchExpansionTap(id: String, enabled: Bool = true) -> some View { self }
+    func notchExpandable<Expanded: View>(id: String, title: String, preferredSize: CGSize = .zero,
+                                         surface: NotchControlSurface? = nil, header: AnyView? = nil,
+                                         @ViewBuilder expanded: () -> Expanded) -> some View { self }
+}
+
 /// The production reading, without the account service or an open island.
 /// Accessibility frames also catch a full label attached to a shorter fallback.
 enum NotchAgentLimitReadingTests {
