@@ -1667,7 +1667,7 @@ def main():
           + "".join(declaration(agent_view, "private struct " + name + ":").replace("private struct", "struct", 1)
                     .replace("@State private var hovered: Date?", "@State var hovered: Date? = nil")
                     for name in ["NotchAgentLimitReading", "NotchAgentTrendCard", "NotchAgentActivityCard",
-                                 "NotchAgentShareCard"])
+                                 "NotchAgentShareCard", "NotchAgentTokenRings", "NotchAgentDonut"])
           + declaration(agent_view, "private struct NotchAgentInlineLabel:")
           + "}\n")
     recorder = "Sources/Vorssaint/Services/Recorder/RecorderEditorController.swift"

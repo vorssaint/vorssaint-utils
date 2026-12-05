@@ -800,9 +800,9 @@ enum NotchAgentTests {
         var strict = AgentLogState()
         let mention = line(#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"see <name>other</name> in /s/other/SKILL.md"}]}}"#)
         let check = line(#"{"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"test -f /s/checked/SKILL.md && ls /s/listed/SKILL.md\"}"}}"#)
-        let aborted = line(#"{"type":"event_msg","payload":{"type":"turn_aborted","duration_ms":10}}"#)
+        let abort = line(#"{"type":"event_msg","payload":{"type":"turn_aborted","duration_ms":10}}"#)
         var strictEntries: [AgentLogEntry] = []
-        for data in [started, invoked, aborted, started, mention, check, record] {
+        for data in [started, invoked, abort, started, mention, check, record] {
             strictEntries += AgentLogParser.parseCodex(data, state: &strict, now: now)
         }
         guard case .usage(_, let strictRecord, _)? = strictEntries.last else {
