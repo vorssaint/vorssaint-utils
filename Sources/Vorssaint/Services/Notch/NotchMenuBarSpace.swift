@@ -43,6 +43,81 @@ enum NotchMenuBarSpace {
                                                    barHeight: geometry.menuBarHeight, menuItems: menuItems,
                                                    statusItems: measured, physicalCamera: geometry.physicalCamera)
     }
+
+    /// On modern systems Window Server may expose a single window for the bar.
+    /// Its AX host has a direct child for each slot. Read each bar once, keeping
+    /// individual positive results even if a different slot cannot be measured.
+    static func hostedStatusItems(bars: [CGDirectDisplayID: CGRect], primaryTop: CGFloat) -> [CGDirectDisplayID: [CGRect]] {
+        let reader = NotchMenuBarAXReader(primaryTop: primaryTop)
+        var result: [CGDirectDisplayID: [CGRect]] = [:]
+        for host in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent") {
+            let app = AXUIElementCreateApplication(host.processIdentifier)
+            guard let windows = reader.children(app, attribute: kAXWindowsAttribute), windows.count <= 32 else { continue }
+            for window in windows {
+                guard let bounds = reader.frame(window),
+                      let (id, bar) = bars.first(where: { (_, bar) in
+                          abs(bounds.minX - bar.minX) <= 1 && abs(bounds.maxX - bar.maxX) <= 1
+                              && abs(bounds.maxY - bar.maxY) <= 1 && bounds.minY <= bar.midY
+                              && bounds.height <= bar.height + 2
+                      }),
+                      let slots = reader.children(window), slots.count <= 128 else { continue }
+                for slot in slots {
+                    guard let frame = reader.frame(slot),
+                          NotchMenuBarLayout.isClickableStatusItem(width: frame.width, height: frame.height, alpha: 1,
+                                                                  screen: bar, barHeight: bar.height),
+                          bar.contains(CGPoint(x: frame.midX, y: frame.midY)) else { continue }
+                    result[id, default: []].append(frame.intersection(bar))
+                }
+            }
+        }
+        return result
+    }
+
+    /// Whether a visible status item covers `frame`. CG-only, so an idle
+    /// island can react before the AX menu measurement runs again.
+    static func statusItemOverlaps(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
+                                   primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil) -> Bool? {
+        guard let items = clickableStatusItems(screen: screen, barHeight: barHeight, primaryTop: primaryTop,
+                                               ownWindow: ownWindow, physicalCamera: physicalCamera) else { return nil }
+        return NotchMenuBarLayout.statusItemOverlaps(frame, statusItems: items.map { $0.frame }, physicalCamera: physicalCamera)
+    }
+
+    /// The window number of the clickable status item under `point`, or nil.
+    /// CG-only, like `statusItemOverlaps`.
+    static func statusItem(at point: CGPoint, screen: CGRect, barHeight: CGFloat,
+                           primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect? = nil) -> Int? {
+        guard physicalCamera?.contains(point) != true else { return nil }
+        return clickableStatusItems(screen: screen, barHeight: barHeight, primaryTop: primaryTop,
+                             ownWindow: ownWindow, physicalCamera: physicalCamera)?.first { $0.frame.contains(point) }?.window
+    }
+
+    /// On-screen status windows that can take a click, in screen coordinates.
+    /// The same filters serve both the footprint check and the click check.
+    private static func clickableStatusItems(screen: CGRect, barHeight: CGFloat,
+                                             primaryTop: CGFloat, ownWindow: Int, physicalCamera: CGRect?) -> [(window: Int, frame: CGRect)]? {
+        guard let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+        var statusItems: [(window: Int, frame: CGRect)] = []
+        for window in windows {
+            guard let number = window[kCGWindowNumber as String] as? Int, number != ownWindow,
+                  let layer = window[kCGWindowLayer as String] as? Int, layer == statusLevel,
+                  let bounds = window[kCGWindowBounds as String] as? [String: CGFloat],
+                  let x = bounds["X"], let y = bounds["Y"],
+                  let width = bounds["Width"], let height = bounds["Height"],
+                  NotchMenuBarLayout.isClickableStatusItem(
+                      width: width, height: height,
+                      alpha: (window[kCGWindowAlpha as String] as? Double) ?? 1,
+                      screen: screen, barHeight: barHeight)
+            else { continue }
+            let rect = CGRect(x: x, y: primaryTop - y - height, width: width, height: height)
+            if let visible = NotchMenuBarLayout.visibleStatusItem(rect, screen: screen, barHeight: barHeight,
+                                                                  physicalCamera: physicalCamera) {
+                statusItems.append((number, visible))
+            }
+        }
+        return statusItems
+    }
 }
 
 /// Geometry-only reads, all sharing one deadline across every app, child and attribute.
