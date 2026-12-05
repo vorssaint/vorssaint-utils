@@ -534,12 +534,15 @@ enum NotchDestinationContract {
     }
 
     private static func reopeningContracts(defaults: UserDefaults, suite: TestSuite) {
-        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchReturnHome] as? Bool == false,
-               "returning home is opt-in and preserves the existing opening behavior")
-        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHomeModule] as? String == NotchModule.controls.rawValue,
-               "the previously available home option keeps Controls as its initial destination")
-        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchOpensActivity] as? Bool == true,
-               "opening the visible activity stays the default")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchReturnHome] as? Bool == true,
+               "Notch Tasks opens on its home page by default")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchHomeModule] as? String == NotchModule.tasks.rawValue,
+               "the home page is the Tasks line")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchOpensActivity] as? Bool == false,
+               "a playing activity does not replace the task line on open")
+        // The contracts below exercise the upstream opening behavior.
+        defaults.set(NotchModule.controls.rawValue, forKey: DefaultsKey.notchHomeModule)
+        defaults.set(true, forKey: DefaultsKey.notchOpensActivity)
         for returnHome in [false, true] {
             defaults.set(returnHome, forKey: DefaultsKey.notchReturnHome)
             let payload = SettingsBackupSupport.payload(appVersion: "test") {
@@ -598,6 +601,7 @@ enum NotchDestinationContract {
             defaults.set("", forKey: DefaultsKey.notchHiddenModules)
         }
         for destination in NotchReopeningDestination.allCases {
+            defaults.set(true, forKey: DefaultsKey.notchOpensActivity)
             defaults.set(destination.rawValue, forKey: DefaultsKey.notchHomeModule)
             let service = Service()
             service.open(.files)

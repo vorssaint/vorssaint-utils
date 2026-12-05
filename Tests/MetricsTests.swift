@@ -202,6 +202,10 @@ struct MetricsTests {
                 QuitProtectionRoutingContract.QuitProtectionService.tapRecoveryChecks(suite)
             }),
             ("scratchpad", { ScratchpadMarkTests.run { suite.expect($0, $1) } }),
+            ("tasks", {
+                TaskLineParserTests.run(suite)
+                LocalTaskStoreTests.run(suite)
+            }),
             ("recording", {
                 RecorderPreparationTests.run(suite)
                 RecorderSampleTimingTests.run(suite)

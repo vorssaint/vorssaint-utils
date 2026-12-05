@@ -91,6 +91,7 @@ enum NotchMusicVisibilityTests {
         var dragPlaceholder = false
         var hasTimerActivity = false
         var hasWatchActivity = false
+        var hasTaskActivity = false
         var hasDownloadActivity = false
         var downloadName: String?
         var hasAgentActivity = false
@@ -102,6 +103,8 @@ enum NotchMusicVisibilityTests {
         func agentStripWing(in geometry: NotchGeometry) -> CGFloat { agentStripWing }
         var watchStripWing: CGFloat = 60
         func watchStripWing(in geometry: NotchGeometry) -> CGFloat { watchStripWing }
+        var taskStripWing: CGFloat = 44
+        func taskStripWing(in geometry: NotchGeometry) -> CGFloat { taskStripWing }
         var calendarStripWing: CGFloat = 120
         var calendarStripShowsJoin = false
         func calendarStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry,

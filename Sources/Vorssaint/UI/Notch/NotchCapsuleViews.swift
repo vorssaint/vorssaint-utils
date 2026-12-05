@@ -429,7 +429,7 @@ private struct NotchCapsuleCompanionMark: View {
                     NotchCapsuleCalendarStrip.clockMark(countdown, now: context.date)
                 }
             }
-        case .timer, .keepAwake, .watch:
+        case .timer, .keepAwake, .watch, .tasks:
             EmptyView()
         }
     }
@@ -560,6 +560,37 @@ struct NotchCapsuleWatchStrip: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(FeatureStrings.notchWatch(l10n.language).title)
         .accessibilityValue(watch.headline)
+        .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+}
+
+/// The capsule's row: the tasks mark, then how many are overdue or due
+/// today. A click anywhere opens the island on the Tasks page.
+struct NotchCapsuleTasksStrip: View {
+    @ObservedObject var service: NotchService
+    let size: CGSize
+    /// Another display's capsule, when the island shows on every display.
+    var displayGeometry: NotchGeometry? = nil
+    @ObservedObject private var store = LocalTaskStore.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        let geometry = displayGeometry ?? service.geometry
+        NotchCapsuleRow(size: size, geometry: geometry) {
+            HStack(spacing: CapsuleLayout.spacing) {
+                Image(systemName: NotchModule.tasks.symbol)
+                    .font(.system(size: CapsuleLayout.symbolSize, weight: .medium))
+                    .foregroundStyle(NotchTasksStrip.tint)
+                    .frame(width: CapsuleLayout.symbolWidth)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text("\(NotchTaskSupport.dueCount(tasks: store.tasks, now: context.date, calendar: .current))")
+                        .font(Font(CapsuleLayout.levelFont as CTFont))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(FeatureStrings.notchTasks(l10n.language).title)
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
 }

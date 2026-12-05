@@ -386,7 +386,7 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 81, "feature catalog has 81 features")
+        suite.expect(AppFeature.allCases.count == 82, "feature catalog has 82 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
@@ -399,7 +399,7 @@ enum FeatureCatalogTests {
             "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
             "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode", "mediaTools",
             "cleaner", "uninstaller", "homebrew", "appUpdates", "screenshot", "cameraPreview",
-            "radialMenu", "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch", "notchMascot",
+            "radialMenu", "scratchpad", "commandBar", "screenRecorder", "wallpaper", "killProcess", "portManager", "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories", "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch", "notchMascot", "notchTasks",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
             "connectedDevices", "fanControl",
         ], "feature ids are stable (they persist inside availability keys)")
@@ -577,6 +577,7 @@ enum FeatureCatalogTests {
             "scratchpad", "commandBar", "screenRecorder",
             "notch", "notchCalendar", "notchNotifications", "notchGestures", "notchTimer", "notchAccessories",
             "notchLyrics", "notchQueue", "notchLiveEqualizer", "notchDownloads", "notchAgents", "notchWatch",
+            "notchTasks",
             "monitorCPU", "monitorGPU", "monitorMemory", "monitorNetwork", "monitorDisk", "monitorPower",
             "connectedDevices",
         ]
@@ -643,6 +644,27 @@ enum FeatureCatalogTests {
             suite.expect(false, "Watch availability suite can be created")
         }
 
+        let tasksSuiteName = "com.vorssaint.tests.notch-tasks-availability.\(UUID().uuidString)"
+        if let tasksDefaults = UserDefaults(suiteName: tasksSuiteName) {
+            Defaults.migrateNotchTasksAvailability(in: tasksDefaults)
+            suite.expect(tasksDefaults.object(forKey: AppFeature.notchTasks.availabilityKey) == nil,
+                   "Tasks keeps its installed default where the island was never left out")
+            // A first-run setup saved every feature it knew, Tasks not yet among them.
+            for feature in AppFeature.features(in: .dynamicIsland) where feature != .notchTasks {
+                tasksDefaults.set(false, forKey: feature.availabilityKey)
+            }
+            Defaults.migrateNotchTasksAvailability(in: tasksDefaults)
+            suite.expect(tasksDefaults.object(forKey: AppFeature.notchTasks.availabilityKey) as? Bool == false,
+                   "a setup that left the island out keeps Tasks out after updating")
+            tasksDefaults.set(true, forKey: AppFeature.notchTasks.availabilityKey)
+            Defaults.migrateNotchTasksAvailability(in: tasksDefaults)
+            suite.expect(tasksDefaults.object(forKey: AppFeature.notchTasks.availabilityKey) as? Bool == true,
+                   "a Tasks install chosen later is never undone by the migration")
+            tasksDefaults.removePersistentDomain(forName: tasksSuiteName)
+        } else {
+            suite.expect(false, "Tasks availability suite can be created")
+        }
+
         // The Features page offers installed switches that were never turned
         // on. Only switches nothing else leans on qualify, and only while
         // they are off and were never saved.
@@ -694,7 +716,7 @@ enum FeatureCatalogTests {
         suite.expect(AppFeature.features(in: .dynamicIsland) == [
             .notch, .notchCalendar, .notchNotifications, .notchGestures, .notchTimer,
             .notchAccessories, .notchLyrics, .notchQueue, .notchLiveEqualizer, .notchDownloads, .notchAgents, .notchWatch,
-            .notchMascot,
+            .notchMascot, .notchTasks,
         ], "the Dynamic Island heads its own hub section, followed by its extensions")
         suite.expect(AppFeature.dynamicIslandExtensions
                 == Array(AppFeature.features(in: .dynamicIsland).dropFirst()),
@@ -744,7 +766,8 @@ enum FeatureCatalogTests {
                "the recorder choice explains both permissions it needs")
         suite.expect(AppFeature.cleaner.onboardingPermissions.isEmpty
                 && AppFeature.cameraPreview.onboardingPermissions.isEmpty
-                && AppFeature.notchWatch.onboardingPermissions.isEmpty,
+                && AppFeature.notchWatch.onboardingPermissions.isEmpty
+                && AppFeature.notchTasks.onboardingPermissions.isEmpty,
                "contextual grants are not requested during first setup")
         suite.expect(AppFeature.fanControl.group == .monitor
                 && AppFeature.fanControl.enabledKeys.isEmpty

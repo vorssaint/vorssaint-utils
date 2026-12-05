@@ -585,6 +585,19 @@ final class NotchService: ObservableObject {
         NotchWatchSupport.isEnabled() && NotchWatchService.shared.isActive
     }
 
+    /// Tasks with no due date wait on the page; the closed island only
+    /// shows what is overdue or due today.
+    var hasTaskActivity: Bool {
+        NotchTaskSupport.isEnabled()
+            && NotchTaskSupport.dueCount(tasks: LocalTaskStore.shared.tasks,
+                                         now: Date(), calendar: .current) > 0
+    }
+
+    var taskStripCount: Int {
+        NotchTaskSupport.dueCount(tasks: LocalTaskStore.shared.tasks,
+                                  now: Date(), calendar: .current)
+    }
+
     var hasDownloadActivity: Bool {
         NotchSupport.routes(.download)
             && NotchDownloadService.shared.items.contains { $0.active && !$0.completed }
@@ -620,7 +633,8 @@ final class NotchService: ObservableObject {
     }
 
     var compactActivities: [NotchCompactActivity] {
-        NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
+        NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, tasks: hasTaskActivity,
+                                      downloads: hasDownloadActivity,
                                       agents: hasAgentActivity, calendar: hasCalendarActivity,
                                       music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
     }
@@ -743,6 +757,8 @@ final class NotchService: ObservableObject {
             return geometry.compactDownloadGeometry(wing: NotchDownloadSupport.compactWing(for: name, in: geometry))
         case .agents: return geometry.compactAgentGeometry(wing: agentStripWing(in: geometry))
         case .watch: return geometry.compactWatchGeometry(wing: watchStripWing(in: geometry))
+        // Its count beside a mark, with the timer's wings, like the watch.
+        case .tasks: return geometry.compactTimerGeometry(showsDownloads: false, wing: taskStripWing(in: geometry))
         case .calendar:
             let showsJoin = calendarStripShowsJoin
             let wing = calendarStripWing(for: companion, in: geometry, showsJoin: showsJoin)
@@ -751,6 +767,20 @@ final class NotchService: ObservableObject {
         case .keepAwake: return geometry.compactTimerGeometry(showsDownloads: false, wing: keepAwakeStripWing(in: geometry))
         default: return geometry
         }
+    }
+
+    /// The wider side for open tasks: their mark at one end, the count at
+    /// the other, measured with the strip's fonts like the watch.
+    private func taskStripWing(in geometry: NotchGeometry) -> CGFloat {
+        let provisional = geometry.compactTimerGeometry(showsDownloads: false,
+                                                        wing: NotchTimerSupport.stripWingRange.lowerBound)
+        let size = NotchTimerSupport.stripTextSize(height: provisional.compactActivityContentHeight)
+        let reading = ("\(taskStripCount)" as NSString).size(withAttributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+        ]).width.rounded(.up)
+        let mark = min(13, NotchTimerSupport.stripIconSize(height: provisional.compactActivityContentHeight))
+        let inset = provisional.compactActivityEdgeInset(boxHeight: size * 0.72, radius: 0)
+        return mark + inset + reading + inset + NotchTimerSupport.stripCameraGap
     }
 
     /// The wider side: the eye at the left end, or the reading, or the
@@ -1203,6 +1233,8 @@ final class NotchService: ObservableObject {
         case .watch:
             let watch = NotchWatchService.shared
             return layout.watchSurface(reading: watch.headline, thumbnail: watch.showsThumbnail, geometry: geometry)
+        case .tasks:
+            return layout.taskSurface(count: taskStripCount, geometry: geometry)
         case .keepAwake:
             let reading = KeepAwakeManager.shared.endDate.map {
                 NotchKeepAwakeSupport.compactText(until: $0, now: Date(), locale: Locale(identifier: language.rawValue))
