@@ -3403,7 +3403,7 @@ enum NotchAgentTests {
                         .map(\.card) == [.live], "another provider's usage cannot unlock Cursor history")
         cursorHistory.days[0].byProvider[.cursor] = usage
         suite.expect(NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor], snapshot: cursorHistory)
-                        .map(\.card) == [.spend, .live, .trend, .models, .projects, .activity],
+                        .map(\.card) == [.spend, .live, .trend, .models, .providers, .projects, .activity],
                      "recorded Cursor tokens enable history without offering plan limits or resets")
         let allProviders = AgentProvider.allCases
         let active = AgentLiveSession(id: "active", provider: .cursor, started: .now, lastActivity: .now,

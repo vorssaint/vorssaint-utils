@@ -190,7 +190,7 @@ enum NotchAgentLimitReadingTests {
         for (project, value) in [("partial", tokens + " · ≥ " + AgentFormat.cost(1.25) + " · " + text.partialCostNote),
                                  ("complete", tokens + " · " + AgentFormat.cost(2)),
                                  ("unpriced", tokens + " · — · " + text.partialCostNote)] {
-            let reading = project + " · " + value
+            let reading = project + " · " + text.requests + ": 1 · " + value
             suite.expect(readings.filter { $0 == reading }.count == 1,
                          "a token-ranked project announces its own cost coverage: \(project), got \(readings)")
         }
