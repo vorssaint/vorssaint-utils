@@ -31,6 +31,20 @@ enum NotchNotificationTests {
         let content = NotchNotificationSupport.content(from: texts)!
         suite.expect(content.app == "Chat" && content.title == "Alex" && content.body == "Hello",
                "notifications keep application, conversation and message separate")
+        let message = NotchNotificationContent(app: "Chat", title: "Alex", subtitle: "Team", body: "Hello")
+        let hidden = message.shown(hidingContent: true, language: .enUS)
+        suite.expect(hidden.app == "Chat" && hidden.title.isEmpty && hidden.subtitle.isEmpty
+                     && hidden.body == FeatureStrings.notchNotifications(.enUS).contentHidden
+                     && hidden.compactTitle == "Chat" && !hidden.accessibilityText.contains("Hello")
+                     && !hidden.accessibilityText.contains("Alex"),
+               "hidden content keeps the app and leaves no title, subtitle or text, VoiceOver included")
+        suite.expect(message.shown(hidingContent: false, language: .enUS) == message,
+               "without hidden content the message shows as it came")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchNotificationsHideContent] as? Bool == false,
+               "notification content shows by default")
+        suite.expect(AppLanguage.allCases.allSatisfy { !FeatureStrings.notchNotifications($0).contentHidden.isEmpty
+                     && !FeatureStrings.notchNotifications($0).hideContent.isEmpty },
+               "every language names hidden content")
         suite.expect(NotchNotificationSupport.content(from: texts + [Text(identifier: "title", value: "Sam")]) == nil,
                "stacked senders are never combined into one notification")
         suite.expect(NotchNotificationSupport.content(from: texts + [Text(identifier: "body", value: "Second")]) == nil,

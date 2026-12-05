@@ -18,6 +18,20 @@ struct NotchNotificationContent: Equatable, Sendable {
     var accessibilityText: String {
         [app, title, subtitle, body].filter { !$0.isEmpty }.joined(separator: ", ")
     }
+
+    /// Whether the island shows only the app, as the user chose in Settings.
+    static func hidesContent(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchNotificationsHideContent)
+    }
+
+    /// The message as the island may show it: the app, and a placeholder in
+    /// place of its title and text while content is hidden.
+    func shown(hidingContent: Bool = NotchNotificationContent.hidesContent(),
+               language: AppLanguage = L10n.shared.language) -> NotchNotificationContent {
+        guard hidingContent else { return self }
+        return NotchNotificationContent(app: app, title: "", subtitle: "",
+                                         body: FeatureStrings.notchNotifications(language).contentHidden)
+    }
 }
 
 struct NotchSystemNotification: Equatable, Identifiable, Sendable {
