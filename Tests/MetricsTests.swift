@@ -134,6 +134,7 @@ struct MetricsTests {
                 CommandBarFeatureTests.run(suite)
                 CommandBarSelectionTests.run(suite)
             }),
+            ("pomodoro", { NotchPomodoroTests.run(suite) }),
             ("transient-paste", { TransientPasteTests.run(suite) }),
             ("notch-music", { NotchMusicExtrasTests.run(suite) }),
             ("notch", {
