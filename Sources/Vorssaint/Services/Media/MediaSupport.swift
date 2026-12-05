@@ -11,6 +11,29 @@ enum MediaTool: String, CaseIterable, Identifiable {
     case videoCompressor, gifMaker, imageCompressor, textExtractor
 
     var id: String { rawValue }
+
+    var inputTypes: [UTType] {
+        switch self {
+        case .videoCompressor, .gifMaker:
+            return [.movie, .video, .mpeg4Movie, .quickTimeMovie]
+        case .imageCompressor, .textExtractor:
+            return [.image]
+        }
+    }
+
+    func acceptsInputs(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty, self == .imageCompressor || urls.count == 1 else { return false }
+        return urls.allSatisfy { url in
+            guard url.isFileURL else { return false }
+            // Follow the selected link for its current type, keeping the user's
+            // original URL for display and output naming.
+            var current = url.resolvingSymlinksInPath()
+            current.removeAllCachedResourceValues()
+            guard let values = try? current.resourceValues(forKeys: [.contentTypeKey, .isRegularFileKey]),
+                  values.isRegularFile == true else { return false }
+            return MediaSupport.inputMatchesTool(contentType: values.contentType, inputTypes: inputTypes)
+        }
+    }
 }
 
 /// A cancelled duration lookup remains resumable, while a successful lookup

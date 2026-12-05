@@ -84,6 +84,8 @@ struct NotchStrings {
     let playbackPosition: String
     let musicHint: String
     let music: String
+    let levelBelow: String
+    let levelBelowHint: String
     let captures: String
     let newTrack: String
     let customizeTools: String
@@ -96,6 +98,12 @@ struct NotchStrings {
     let translucentBackground: String
     let translucentBackgroundHint: String
     let translucentBackgroundGlassHint: String
+    let restingGlass: String
+    let restingGlassHint: String
+    let restingGlassTransparency: String
+    let restingGlassTransparencyHint: String
+    let restingGlassFrost: String
+    let restingGlassFrostHint: String
 }
 
 extension FeatureStrings {
@@ -203,6 +211,8 @@ extension NotchStrings {
         playbackPosition: "Playback position",
         musicHint: "Your music and playback controls appear here.",
         music: "Music",
+        levelBelow: "Show levels at the bottom",
+        levelBelowHint: "With Dynamic Island open, volume, brightness and keyboard light appear in a row along its bottom edge instead of the top row.",
         captures: "Captures",
         newTrack: "New track",
         customizeTools: "Customize tools",
@@ -214,7 +224,13 @@ extension NotchStrings {
         quickAccessRight: "Right",
         translucentBackground: "Translucent background",
         translucentBackgroundHint: "When open, Dynamic Island blurs what is behind it with the system’s own material.",
-        translucentBackgroundGlassHint: "Liquid Glass is on, so Dynamic Island uses it instead."
+        translucentBackgroundGlassHint: "Liquid Glass is on, so Dynamic Island uses it instead.",
+        restingGlass: "Glass instead of black",
+        restingGlassHint: "When closed, Dynamic Island shows the screen behind it instead of solid black.",
+        restingGlassTransparency: "Transparency",
+        restingGlassTransparencyHint: "At 100%, the glass is not darkened.",
+        restingGlassFrost: "Frost",
+        restingGlassFrostHint: "How strongly the glass blurs what is behind it. At 0%, it stays clear."
     )
 
     static let nl = NotchStrings(
@@ -298,6 +314,8 @@ extension NotchStrings {
         playbackPosition: "Afspeelpositie",
         musicHint: "Je muziek en afspeelbediening verschijnen hier.",
         music: "Muziek",
+        levelBelow: "Toon niveaus onderaan",
+        levelBelowHint: "Als Dynamic Island is geopend, verschijnen volume, helderheid en toetsenbordverlichting in een rij langs de onderrand in plaats van in de bovenste rij.",
         captures: "Opnamen",
         newTrack: "Nieuw nummer",
         customizeTools: "Pas hulpmiddelen aan",
@@ -309,7 +327,13 @@ extension NotchStrings {
         quickAccessRight: "Rechts",
         translucentBackground: "Doorschijnende achtergrond",
         translucentBackgroundHint: "Als Dynamic Island open is, vervaagt het de achtergrond met het eigen systeemmateriaal.",
-        translucentBackgroundGlassHint: "Liquid Glass staat aan en wordt daarom door Dynamic Island gebruikt."
+        translucentBackgroundGlassHint: "Liquid Glass staat aan en wordt daarom door Dynamic Island gebruikt.",
+        restingGlass: "Glas in plaats van zwart",
+        restingGlassHint: "Als Dynamic Island is gesloten, toont het het scherm erachter in plaats van een effen zwarte achtergrond.",
+        restingGlassTransparency: "Transparantie",
+        restingGlassTransparencyHint: "Bij 100% wordt het glas niet donkerder gemaakt.",
+        restingGlassFrost: "Vervaging",
+        restingGlassFrostHint: "Hoe sterk het glas de achtergrond vervaagt. Bij 0% blijft de achtergrond scherp."
     )
 
     static let ptBR = NotchStrings(
@@ -393,6 +417,8 @@ extension NotchStrings {
         playbackPosition: "Posição da reprodução",
         musicHint: "Sua música e os controles de reprodução aparecem aqui.",
         music: "Música",
+        levelBelow: "Mostrar níveis embaixo",
+        levelBelowHint: "Com a Dynamic Island aberta, volume, brilho e luz do teclado aparecem numa linha na borda inferior, em vez da linha superior.",
         captures: "Capturas",
         newTrack: "Nova música",
         customizeTools: "Personalizar ferramentas",
@@ -404,7 +430,13 @@ extension NotchStrings {
         quickAccessRight: "Direito",
         translucentBackground: "Fundo translúcido",
         translucentBackgroundHint: "Quando aberta, a Dynamic Island desfoca o que está atrás dela com o material do próprio sistema.",
-        translucentBackgroundGlassHint: "O Liquid Glass está ativado, então a Dynamic Island o usa no lugar."
+        translucentBackgroundGlassHint: "O Liquid Glass está ativado, então a Dynamic Island o usa no lugar.",
+        restingGlass: "Vidro em vez de preto",
+        restingGlassHint: "Fechada, a Dynamic Island mostra a tela atrás dela em vez de preto sólido.",
+        restingGlassTransparency: "Transparência",
+        restingGlassTransparencyHint: "Em 100%, o vidro não é escurecido.",
+        restingGlassFrost: "Fosco",
+        restingGlassFrostHint: "Quanto o vidro desfoca o que está atrás dele. Em 0%, ele fica nítido."
     )
 
     static let es = NotchStrings(
@@ -488,6 +520,8 @@ extension NotchStrings {
         playbackPosition: "Posición de reproducción",
         musicHint: "Tu música y los controles de reproducción aparecen aquí.",
         music: "Música",
+        levelBelow: "Mostrar niveles abajo",
+        levelBelowHint: "Con la Dynamic Island abierta, el volumen, el brillo y la luz del teclado aparecen en una fila en el borde inferior en lugar de la fila superior.",
         captures: "Capturas",
         newTrack: "Nueva canción",
         customizeTools: "Personalizar herramientas",
@@ -499,7 +533,13 @@ extension NotchStrings {
         quickAccessRight: "Derecho",
         translucentBackground: "Fondo translúcido",
         translucentBackgroundHint: "Al abrirse, Dynamic Island desenfoca lo que hay detrás con el material del propio sistema.",
-        translucentBackgroundGlassHint: "Liquid Glass está activado, así que Dynamic Island lo usa en su lugar."
+        translucentBackgroundGlassHint: "Liquid Glass está activado, así que Dynamic Island lo usa en su lugar.",
+        restingGlass: "Cristal en lugar de negro",
+        restingGlassHint: "Cerrada, Dynamic Island muestra la pantalla que hay detrás en lugar de negro sólido.",
+        restingGlassTransparency: "Transparencia",
+        restingGlassTransparencyHint: "Al 100 %, el cristal no se oscurece.",
+        restingGlassFrost: "Esmerilado",
+        restingGlassFrostHint: "Cuánto desenfoca el cristal lo que hay detrás. Al 0 %, queda nítido."
     )
 
     static let sk = NotchStrings(
@@ -583,6 +623,8 @@ extension NotchStrings {
         playbackPosition: "Pozícia prehrávania",
         musicHint: "Tu sa zobrazí vaša hudba a ovládanie prehrávania.",
         music: "Hudba",
+        levelBelow: "Zobraziť úrovne dole",
+        levelBelowHint: "Pri otvorenom Dynamic Island sa hlasitosť, jas a podsvietenie klávesnice zobrazia v riadku pri dolnom okraji namiesto horného riadku.",
         captures: "Snímky",
         newTrack: "Nová skladba",
         customizeTools: "Prispôsobiť nástroje",
@@ -594,7 +636,13 @@ extension NotchStrings {
         quickAccessRight: "Vpravo",
         translucentBackground: "Priesvitné pozadie",
         translucentBackgroundHint: "Otvorený Dynamic Island rozmazáva obsah za sebou pomocou systémového materiálu.",
-        translucentBackgroundGlassHint: "Liquid Glass je zapnuté, preto ho Dynamic Island používa namiesto systémového materiálu."
+        translucentBackgroundGlassHint: "Liquid Glass je zapnuté, preto ho Dynamic Island používa namiesto systémového materiálu.",
+        restingGlass: "Sklo namiesto čiernej",
+        restingGlassHint: "Zatvorený Dynamic Island zobrazuje obrazovku za sebou namiesto plnej čiernej.",
+        restingGlassTransparency: "Priehľadnosť",
+        restingGlassTransparencyHint: "Pri 100 % sa sklo nestmavuje.",
+        restingGlassFrost: "Matnosť",
+        restingGlassFrostHint: "Ako silno sklo rozmazáva obsah za sebou. Pri 0 % zostáva čisté."
     )
 
     static let de = NotchStrings(
@@ -678,6 +726,8 @@ extension NotchStrings {
         playbackPosition: "Wiedergabeposition",
         musicHint: "Deine Musik und die Wiedergabesteuerung erscheinen hier.",
         music: "Musik",
+        levelBelow: "Pegel unten anzeigen",
+        levelBelowHint: "Bei geöffneter Dynamic Island erscheinen Lautstärke, Helligkeit und Tastaturbeleuchtung in einer Zeile am unteren Rand statt in der oberen Zeile.",
         captures: "Aufnahmen",
         newTrack: "Neuer Titel",
         customizeTools: "Werkzeuge anpassen",
@@ -689,7 +739,13 @@ extension NotchStrings {
         quickAccessRight: "Rechts",
         translucentBackground: "Durchscheinender Hintergrund",
         translucentBackgroundHint: "Geöffnet zeichnet Dynamic Island den Hintergrund mit dem Material des Systems unscharf.",
-        translucentBackgroundGlassHint: "Liquid Glass ist aktiv, daher verwendet Dynamic Island stattdessen Liquid Glass."
+        translucentBackgroundGlassHint: "Liquid Glass ist aktiv, daher verwendet Dynamic Island stattdessen Liquid Glass.",
+        restingGlass: "Glas statt Schwarz",
+        restingGlassHint: "Geschlossen zeigt Dynamic Island den Bildschirm dahinter statt einer schwarzen Fläche.",
+        restingGlassTransparency: "Transparenz",
+        restingGlassTransparencyHint: "Bei 100 % wird das Glas nicht abgedunkelt.",
+        restingGlassFrost: "Frost",
+        restingGlassFrostHint: "Wie stark das Glas verwischt, was dahinter liegt. Bei 0 % bleibt es klar."
     )
 
     static let fr = NotchStrings(
@@ -773,6 +829,8 @@ extension NotchStrings {
         playbackPosition: "Position de lecture",
         musicHint: "Votre musique et ses commandes apparaissent ici.",
         music: "Musique",
+        levelBelow: "Afficher les niveaux en bas",
+        levelBelowHint: "Lorsque Dynamic Island est ouverte, le volume, la luminosité et l’éclairage du clavier s’affichent sur une ligne en bas plutôt que dans la ligne du haut.",
         captures: "Captures",
         newTrack: "Nouveau morceau",
         customizeTools: "Personnaliser les outils",
@@ -784,7 +842,13 @@ extension NotchStrings {
         quickAccessRight: "Droite",
         translucentBackground: "Fond translucide",
         translucentBackgroundHint: "Ouverte, Dynamic Island floute ce qui se trouve derrière avec le matériau du système.",
-        translucentBackgroundGlassHint: "Liquid Glass est activé, Dynamic Island l’utilise donc à la place."
+        translucentBackgroundGlassHint: "Liquid Glass est activé, Dynamic Island l’utilise donc à la place.",
+        restingGlass: "Verre au lieu du noir",
+        restingGlassHint: "Fermée, Dynamic Island laisse voir l’écran derrière elle au lieu d’un noir uni.",
+        restingGlassTransparency: "Transparence",
+        restingGlassTransparencyHint: "À 100 %, le verre n’est pas assombri.",
+        restingGlassFrost: "Givre",
+        restingGlassFrostHint: "Intensité du flou de ce qui se trouve derrière le verre. À 0 %, il reste net."
     )
 
     static let it = NotchStrings(
@@ -868,6 +932,8 @@ extension NotchStrings {
         playbackPosition: "Posizione di riproduzione",
         musicHint: "La tua musica e i controlli di riproduzione appaiono qui.",
         music: "Musica",
+        levelBelow: "Mostra i livelli in basso",
+        levelBelowHint: "Con Dynamic Island aperta, volume, luminosità e illuminazione della tastiera compaiono in una riga sul bordo inferiore invece che in quella superiore.",
         captures: "Catture",
         newTrack: "Nuovo brano",
         customizeTools: "Personalizza strumenti",
@@ -879,7 +945,13 @@ extension NotchStrings {
         quickAccessRight: "Destra",
         translucentBackground: "Sfondo traslucido",
         translucentBackgroundHint: "Quando è aperta, Dynamic Island sfoca ciò che si trova dietro con il materiale del sistema.",
-        translucentBackgroundGlassHint: "Liquid Glass è attivo, quindi Dynamic Island usa quello."
+        translucentBackgroundGlassHint: "Liquid Glass è attivo, quindi Dynamic Island usa quello.",
+        restingGlass: "Vetro invece del nero",
+        restingGlassHint: "Da chiusa, Dynamic Island mostra lo schermo dietro di sé invece del nero pieno.",
+        restingGlassTransparency: "Trasparenza",
+        restingGlassTransparencyHint: "Al 100% il vetro non viene scurito.",
+        restingGlassFrost: "Satinatura",
+        restingGlassFrostHint: "Quanto il vetro sfoca ciò che c’è dietro. Allo 0% resta nitido."
     )
 
     static let ru = NotchStrings(
@@ -963,6 +1035,8 @@ extension NotchStrings {
         playbackPosition: "Позиция воспроизведения",
         musicHint: "Здесь появятся музыка и управление воспроизведением.",
         music: "Музыка",
+        levelBelow: "Показывать уровни внизу",
+        levelBelowHint: "Когда Dynamic Island открыт, громкость, яркость и подсветка клавиатуры появляются в строке у нижнего края, а не в верхней строке.",
         captures: "Снимки",
         newTrack: "Новый трек",
         customizeTools: "Настроить инструменты",
@@ -974,7 +1048,13 @@ extension NotchStrings {
         quickAccessRight: "Справа",
         translucentBackground: "Полупрозрачный фон",
         translucentBackgroundHint: "Открытый Dynamic Island размывает то, что под ним, системным материалом.",
-        translucentBackgroundGlassHint: "Включено Liquid Glass, поэтому Dynamic Island использует его."
+        translucentBackgroundGlassHint: "Включено Liquid Glass, поэтому Dynamic Island использует его.",
+        restingGlass: "Стекло вместо чёрного",
+        restingGlassHint: "В закрытом виде Dynamic Island показывает экран за собой вместо сплошного чёрного.",
+        restingGlassTransparency: "Прозрачность",
+        restingGlassTransparencyHint: "При 100% стекло не затемняется.",
+        restingGlassFrost: "Матовость",
+        restingGlassFrostHint: "Насколько стекло размывает то, что под ним. При 0% оно остаётся чистым."
     )
 
     static let tr = NotchStrings(
@@ -1058,6 +1138,8 @@ extension NotchStrings {
         playbackPosition: "Oynatma konumu",
         musicHint: "Müziğiniz ve oynatma denetimleri burada görünür.",
         music: "Müzik",
+        levelBelow: "Seviyeleri altta göster",
+        levelBelowHint: "Dynamic Island açıkken ses, parlaklık ve klavye ışığı üst satır yerine alt kenardaki bir satırda görünür.",
         captures: "Yakalamalar",
         newTrack: "Yeni şarkı",
         customizeTools: "Araçları özelleştir",
@@ -1069,7 +1151,13 @@ extension NotchStrings {
         quickAccessRight: "Sağ",
         translucentBackground: "Yarı saydam arka plan",
         translucentBackgroundHint: "Dynamic Island açıkken arkasındakini sistemin kendi malzemesiyle bulanıklaştırır.",
-        translucentBackgroundGlassHint: "Liquid Glass açık olduğundan Dynamic Island onu kullanır."
+        translucentBackgroundGlassHint: "Liquid Glass açık olduğundan Dynamic Island onu kullanır.",
+        restingGlass: "Siyah yerine cam",
+        restingGlassHint: "Dynamic Island kapalıyken düz siyah yerine arkasındaki ekranı gösterir.",
+        restingGlassTransparency: "Saydamlık",
+        restingGlassTransparencyHint: "%100’de cam karartılmaz.",
+        restingGlassFrost: "Buzlu cam",
+        restingGlassFrostHint: "Camın arkasındakini ne kadar bulanıklaştırdığı. %0’da net kalır."
     )
 
     static let ja = NotchStrings(
@@ -1153,6 +1241,8 @@ extension NotchStrings {
         playbackPosition: "再生位置",
         musicHint: "再生中の音楽と操作ボタンがここに表示されます。",
         music: "ミュージック",
+        levelBelow: "レベルを下に表示",
+        levelBelowHint: "Dynamic Islandを開いているとき、音量、明るさ、キーボードのバックライトを上の行ではなく下端の行に表示します。",
         captures: "キャプチャ",
         newTrack: "新しい曲",
         customizeTools: "ツールをカスタマイズ",
@@ -1164,7 +1254,13 @@ extension NotchStrings {
         quickAccessRight: "右",
         translucentBackground: "半透明の背景",
         translucentBackgroundHint: "開いた Dynamic Island の背後をシステムの素材でぼかします。",
-        translucentBackgroundGlassHint: "Liquid Glass がオンのため、Dynamic Island はそちらを使います。"
+        translucentBackgroundGlassHint: "Liquid Glass がオンのため、Dynamic Island はそちらを使います。",
+        restingGlass: "黒の代わりにガラス",
+        restingGlassHint: "閉じた Dynamic Island を黒一色ではなく、背後の画面が見えるガラスで表示します。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "100% ではガラスを暗くしません。",
+        restingGlassFrost: "すりガラス",
+        restingGlassFrostHint: "背後をぼかす強さです。0% では透明なままです。"
     )
 
     static let ko = NotchStrings(
@@ -1248,6 +1344,8 @@ extension NotchStrings {
         playbackPosition: "재생 위치",
         musicHint: "재생 중인 음악과 재생 제어가 여기에 표시됩니다.",
         music: "음악",
+        levelBelow: "수준을 아래에 표시",
+        levelBelowHint: "Dynamic Island가 열려 있을 때 음량, 밝기, 키보드 백라이트를 위쪽 행 대신 아래쪽 가장자리 행에 표시합니다.",
         captures: "캡처",
         newTrack: "새 곡",
         customizeTools: "도구 사용자화",
@@ -1259,7 +1357,13 @@ extension NotchStrings {
         quickAccessRight: "오른쪽",
         translucentBackground: "반투명 배경",
         translucentBackgroundHint: "열린 Dynamic Island가 시스템 재질로 뒤쪽을 흐리게 표시합니다.",
-        translucentBackgroundGlassHint: "Liquid Glass가 켜져 있어 Dynamic Island가 대신 사용합니다."
+        translucentBackgroundGlassHint: "Liquid Glass가 켜져 있어 Dynamic Island가 대신 사용합니다.",
+        restingGlass: "검정 대신 유리",
+        restingGlassHint: "닫힌 Dynamic Island가 검은색 대신 뒤쪽 화면을 비춰 보여 줍니다.",
+        restingGlassTransparency: "투명도",
+        restingGlassTransparencyHint: "100%에서는 유리를 어둡게 하지 않습니다.",
+        restingGlassFrost: "반투명 효과",
+        restingGlassFrostHint: "유리가 뒤쪽을 흐리게 하는 정도입니다. 0%에서는 선명하게 유지됩니다."
     )
 
     static let zhHans = NotchStrings(
@@ -1343,6 +1447,8 @@ extension NotchStrings {
         playbackPosition: "播放进度",
         musicHint: "音乐和播放控制会显示在这里。",
         music: "音乐",
+        levelBelow: "在底部显示级别",
+        levelBelowHint: "Dynamic Island 展开时，音量、亮度和键盘背光显示在底部的一行，而不是顶部一行。",
         captures: "截图",
         newTrack: "新歌曲",
         customizeTools: "自定义工具",
@@ -1354,7 +1460,13 @@ extension NotchStrings {
         quickAccessRight: "右侧",
         translucentBackground: "半透明背景",
         translucentBackgroundHint: "展开的 Dynamic Island 会用系统材质模糊其背后的内容。",
-        translucentBackgroundGlassHint: "Liquid Glass 已开启，Dynamic Island 将改用 Liquid Glass。"
+        translucentBackgroundGlassHint: "Liquid Glass 已开启，Dynamic Island 将改用 Liquid Glass。",
+        restingGlass: "以玻璃代替黑色",
+        restingGlassHint: "收起时，Dynamic Island 显示其后方的屏幕，而不是纯黑色。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "为 100% 时玻璃不会变暗。",
+        restingGlassFrost: "磨砂",
+        restingGlassFrostHint: "玻璃模糊后方内容的程度。为 0% 时保持清晰。"
     )
 
     static let zhTW = NotchStrings(
@@ -1438,6 +1550,8 @@ extension NotchStrings {
         playbackPosition: "播放進度",
         musicHint: "音樂與播放控制會顯示在這裡。",
         music: "音樂",
+        levelBelow: "在底部顯示等級",
+        levelBelowHint: "Dynamic Island 展開時，音量、亮度和鍵盤背光會顯示在底部的一列，而非頂部一列。",
         captures: "擷取",
         newTrack: "新歌曲",
         customizeTools: "自訂工具",
@@ -1449,7 +1563,13 @@ extension NotchStrings {
         quickAccessRight: "右側",
         translucentBackground: "半透明背景",
         translucentBackgroundHint: "展開的 Dynamic Island 會以系統材質模糊背後的內容。",
-        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。"
+        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。",
+        restingGlass: "以玻璃取代黑色",
+        restingGlassHint: "收合時，Dynamic Island 會顯示後方的螢幕，而非純黑色。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "設為 100% 時玻璃不會變暗。",
+        restingGlassFrost: "霧面",
+        restingGlassFrostHint: "玻璃模糊後方內容的程度。設為 0% 時保持清晰。"
     )
 
     static let zhHK = NotchStrings(
@@ -1533,6 +1653,8 @@ extension NotchStrings {
         playbackPosition: "播放進度",
         musicHint: "音樂和播放控制會顯示在這裡。",
         music: "音樂",
+        levelBelow: "在底部顯示等級",
+        levelBelowHint: "Dynamic Island 展開時，音量、亮度和鍵盤背光會顯示在底部的一列，而非頂部一列。",
         captures: "擷取",
         newTrack: "新歌曲",
         customizeTools: "自訂工具",
@@ -1544,7 +1666,13 @@ extension NotchStrings {
         quickAccessRight: "右側",
         translucentBackground: "半透明背景",
         translucentBackgroundHint: "展開的 Dynamic Island 會以系統材質模糊背後的內容。",
-        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。"
+        translucentBackgroundGlassHint: "Liquid Glass 已開啟，Dynamic Island 會改用 Liquid Glass。",
+        restingGlass: "以玻璃取代黑色",
+        restingGlassHint: "收合時，Dynamic Island 會顯示後方的螢幕，而非純黑色。",
+        restingGlassTransparency: "透明度",
+        restingGlassTransparencyHint: "設為 100% 時玻璃不會變暗。",
+        restingGlassFrost: "霧面",
+        restingGlassFrostHint: "玻璃模糊後方內容的程度。設為 0% 時保持清晰。"
     )
 
     static let uk = NotchStrings(
@@ -1628,6 +1756,8 @@ extension NotchStrings {
         playbackPosition: "Позиція відтворення",
         musicHint: "Ваша музика та елементи керування відтворенням з’являються тут.",
         music: "Музика",
+        levelBelow: "Показувати рівні внизу",
+        levelBelowHint: "Коли Dynamic Island відкрито, гучність, яскравість і підсвічування клавіатури з’являються в рядку біля нижнього краю, а не у верхньому рядку.",
         captures: "Зйомки",
         newTrack: "Новий трек",
         customizeTools: "Налаштувати інструменти",
@@ -1639,7 +1769,13 @@ extension NotchStrings {
         quickAccessRight: "Праворуч",
         translucentBackground: "Напівпрозоре тло",
         translucentBackgroundHint: "Відкритий Dynamic Island розмиває вміст позаду за допомогою системного матеріалу.",
-        translucentBackgroundGlassHint: "Liquid Glass увімкнено, тому Dynamic Island використовує його."
+        translucentBackgroundGlassHint: "Liquid Glass увімкнено, тому Dynamic Island використовує його.",
+        restingGlass: "Скло замість чорного",
+        restingGlassHint: "У закритому вигляді Dynamic Island показує екран позаду замість суцільного чорного.",
+        restingGlassTransparency: "Прозорість",
+        restingGlassTransparencyHint: "Зі 100% скло не затемнюється.",
+        restingGlassFrost: "Матовість",
+        restingGlassFrostHint: "Наскільки скло розмиває вміст позаду. При 0% воно залишається чистим."
     )
 
 }
