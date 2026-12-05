@@ -1240,7 +1240,7 @@ enum ScreenshotSupport {
     /// behind an overflow button, as toolbar items that do not fit do.
     struct ToolRailLayout: Equatable {
         var rowHeight: CGFloat = 29
-        var spacing: CGFloat = 2
+        var spacing: CGFloat = 1.5
         /// Tools shown as buttons. The ones after them are in the overflow menu.
         var visibleTools: Int
 
@@ -1252,7 +1252,7 @@ enum ScreenshotSupport {
             // Every tool and the gear.
             if Self.chromeHeight + CGFloat(toolCount + 1) * (rowHeight + spacing) <= height { return }
             // Compact rows still hold all of them in the shortest editor.
-            rowHeight = 23
+            rowHeight = 22
             spacing = 1
             let rows = Int(((height - Self.chromeHeight) / (rowHeight + spacing)).rounded(.down))
             if rows >= toolCount + 1 { return }
@@ -1628,7 +1628,7 @@ enum ScreenshotSupport {
         // Case order is the default rail order and therefore the default
         // mapping for keys 1 through 9. Put the common actions first.
         case select, arrow, pixelate, crop, text, sticker, rect, highlight,
-             freehand, line, ellipse, counter, redact, spotlight, expandCanvas, image
+             freehand, line, ellipse, counter, redact, spotlight, magnifier, expandCanvas, image
 
         /// Content-only image annotations never appear in the tool rail.
         static var editorTools: [Tool] { allCases.filter { $0 != .image } }
@@ -1643,7 +1643,8 @@ enum ScreenshotSupport {
         var dragsRect: Bool {
             switch self {
             case .rect, .ellipse, .highlight, .pixelate, .redact, .spotlight: return true
-            case .select, .arrow, .line, .freehand, .text, .sticker, .counter, .crop, .expandCanvas, .image:
+            case .select, .arrow, .line, .freehand, .text, .sticker, .counter, .crop, .expandCanvas, .image,
+                 .magnifier:
                 return false
             }
         }
@@ -1909,6 +1910,16 @@ enum ScreenshotSupport {
         up ? textSizes.first(where: { $0 > size }) : textSizes.last(where: { $0 < size })
     }
 
+    /// How much a magnifier enlarges what it covers, offered on half steps.
+    static let magnificationRange: ClosedRange<CGFloat> = 1.5...6
+    static let defaultMagnification: CGFloat = 2
+
+    static func sanitizedMagnification(_ value: CGFloat) -> CGFloat {
+        guard value.isFinite, value > 0 else { return defaultMagnification }
+        let stepped = (value * 2).rounded() / 2
+        return min(max(stepped, magnificationRange.lowerBound), magnificationRange.upperBound)
+    }
+
     /// How dark a spotlight turns everything outside its regions, from 0
     /// (untouched) to 1 (black).
     static let defaultSpotlightDim: CGFloat = 0.5
@@ -2067,6 +2078,8 @@ enum ScreenshotSupport {
         /// A blur area that covers only the text recognized inside it.
         var blurTextOnly: Bool
         var arrowStyle: ArrowStyleID
+        /// How much a magnifier's lens enlarges its source circle.
+        var magnification: CGFloat
         var scribbleSeed: UInt64
         var number: Int
         var imageAsset: ImageAsset?
@@ -2084,6 +2097,7 @@ enum ScreenshotSupport {
              blurStyle: BlurStyleID = .pixelate,
              blurTextOnly: Bool = false,
              arrowStyle: ArrowStyleID = .filled,
+             magnification: CGFloat = ScreenshotSupport.defaultMagnification,
              scribbleSeed: UInt64? = nil,
              number: Int = 0,
              imageAsset: ImageAsset? = nil,
@@ -2100,6 +2114,7 @@ enum ScreenshotSupport {
             self.blurStyle = blurStyle
             self.blurTextOnly = blurTextOnly
             self.arrowStyle = arrowStyle
+            self.magnification = ScreenshotSupport.sanitizedMagnification(magnification)
             self.scribbleSeed = scribbleSeed
                 ?? (arrowStyle == .scribbly
                     ? ScreenshotSupport.randomScribbleSeed()
@@ -2119,6 +2134,7 @@ enum ScreenshotSupport {
         var blurLevel: Int? = nil
         var blurStyle: BlurStyleID? = nil
         var blurTextOnly: Bool? = nil
+        var magnification: CGFloat? = nil
     }
 
     static func selectionStyle(for annotation: Annotation) -> SelectionStyle {
@@ -2140,6 +2156,11 @@ enum ScreenshotSupport {
             return SelectionStyle(color: annotation.color,
                                   stroke: nil,
                                   arrowStyle: nil)
+        case .magnifier:
+            return SelectionStyle(color: annotation.color,
+                                  stroke: annotation.stroke,
+                                  arrowStyle: nil,
+                                  magnification: annotation.magnification)
         case .pixelate:
             return SelectionStyle(color: nil,
                                   stroke: nil,
@@ -2669,6 +2690,177 @@ enum ScreenshotSupport {
         let t = max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared))
         let projection = CGPoint(x: start.x + t * dx, y: start.y + t * dy)
         return hypot(point.x - projection.x, point.y - projection.y)
+    }
+
+    // MARK: - Magnifier
+
+    /// A magnifier is a source ellipse on the capture, stored as its bounding
+    /// rectangle in `rect`, and a lens centered on `points[0]` that shows the
+    /// source enlarged. The lens is the source scaled by the magnification,
+    /// so it shows exactly the source area. A line joins the facing edges of
+    /// the two ellipses along the line between their centers.
+    struct MagnifierGeometry: Equatable {
+        let sourceCenter: CGPoint
+        /// The source's horizontal and vertical radii.
+        let sourceRadii: CGSize
+        let lensCenter: CGPoint
+        let magnification: CGFloat
+
+        var lensRadii: CGSize {
+            CGSize(width: sourceRadii.width * magnification, height: sourceRadii.height * magnification)
+        }
+        var sourceRect: CGRect { ScreenshotSupport.ellipseRect(center: sourceCenter, radii: sourceRadii) }
+        var lensRect: CGRect { ScreenshotSupport.ellipseRect(center: lensCenter, radii: lensRadii) }
+
+        /// The connector between the ellipses' edges, or nil while they
+        /// touch or overlap along it.
+        var connector: (start: CGPoint, end: CGPoint)? {
+            let dx = lensCenter.x - sourceCenter.x
+            let dy = lensCenter.y - sourceCenter.y
+            let distance = hypot(dx, dy)
+            guard distance > 0 else { return nil }
+            let unit = CGPoint(x: dx / distance, y: dy / distance)
+            let sourceReach = ScreenshotSupport.ellipseReach(radii: sourceRadii, direction: unit)
+            let lensReach = ScreenshotSupport.ellipseReach(radii: lensRadii, direction: unit)
+            guard distance > sourceReach + lensReach else { return nil }
+            return (CGPoint(x: sourceCenter.x + unit.x * sourceReach,
+                            y: sourceCenter.y + unit.y * sourceReach),
+                    CGPoint(x: lensCenter.x - unit.x * lensReach,
+                            y: lensCenter.y - unit.y * lensReach))
+        }
+
+        /// The grip on the source's right edge, which sets its width.
+        var widthHandle: CGPoint {
+            CGPoint(x: sourceCenter.x + sourceRadii.width, y: sourceCenter.y)
+        }
+        /// The grip on the source's bottom edge, which sets its height.
+        var heightHandle: CGPoint {
+            CGPoint(x: sourceCenter.x, y: sourceCenter.y + sourceRadii.height)
+        }
+        /// The grip on the source's lower-right edge, which scales it and
+        /// keeps its shape.
+        var sizeHandle: CGPoint {
+            let diagonal = 1 / 2.squareRoot()
+            return CGPoint(x: sourceCenter.x + sourceRadii.width * diagonal,
+                           y: sourceCenter.y + sourceRadii.height * diagonal)
+        }
+    }
+
+    static func magnifierGeometry(_ annotation: Annotation) -> MagnifierGeometry? {
+        guard annotation.tool == .magnifier else { return nil }
+        let source = annotation.rect.standardized
+        guard source.width > 0, source.height > 0 else { return nil }
+        let center = CGPoint(x: source.midX, y: source.midY)
+        return MagnifierGeometry(sourceCenter: center,
+                                 sourceRadii: CGSize(width: source.width / 2, height: source.height / 2),
+                                 lensCenter: annotation.points.first ?? center,
+                                 magnification: annotation.magnification)
+    }
+
+    /// The bounding rectangle of an ellipse.
+    static func ellipseRect(center: CGPoint, radii: CGSize) -> CGRect {
+        CGRect(x: center.x - radii.width, y: center.y - radii.height,
+               width: radii.width * 2, height: radii.height * 2)
+    }
+
+    /// A circular source's bounding square.
+    static func magnifierSourceRect(center: CGPoint, radius: CGFloat) -> CGRect {
+        ellipseRect(center: center, radii: CGSize(width: radius, height: radius))
+    }
+
+    /// How far an ellipse's edge lies from its center along a unit direction.
+    static func ellipseReach(radii: CGSize, direction: CGPoint) -> CGFloat {
+        guard radii.width > 0, radii.height > 0 else { return 0 }
+        let x = direction.x / radii.width, y = direction.y / radii.height
+        let k = (x * x + y * y).squareRoot()
+        return k > 0 ? 1 / k : 0
+    }
+
+    /// The distance from a point to an ellipse's edge, measured along the
+    /// line from its center: negative inside, positive outside.
+    static func ellipseEdgeDistance(from point: CGPoint, center: CGPoint, radii: CGSize) -> CGFloat {
+        let dx = point.x - center.x, dy = point.y - center.y
+        let distance = hypot(dx, dy)
+        guard distance > 0 else { return -min(radii.width, radii.height) }
+        return distance - ellipseReach(radii: radii,
+                                       direction: CGPoint(x: dx / distance, y: dy / distance))
+    }
+
+    /// The smallest source radius a magnifier keeps, in image points at 1x.
+    static let magnifierMinimumRadius: CGFloat = 6
+    /// The source radius a click places, in image points at 1x.
+    static let magnifierDefaultRadius: CGFloat = 28
+
+    /// Where a new lens goes: diagonally beside its source, up and to the
+    /// right first, at the first corner where it fits on the canvas; clamped
+    /// to the canvas when none does.
+    static func defaultLensCenter(sourceCenter: CGPoint,
+                                  sourceRadii: CGSize,
+                                  lensRadii: CGSize,
+                                  within bounds: CGRect) -> CGPoint {
+        let sourceRadius = max(sourceRadii.width, sourceRadii.height)
+        let lensRadius = max(lensRadii.width, lensRadii.height)
+        let gap = max(12, sourceRadius * 0.6)
+        let reach = (sourceRadius + lensRadius + gap) / 2.squareRoot()
+        let candidates = [CGPoint(x: 1, y: -1), CGPoint(x: -1, y: -1),
+                          CGPoint(x: 1, y: 1), CGPoint(x: -1, y: 1)].map {
+            CGPoint(x: sourceCenter.x + $0.x * reach, y: sourceCenter.y + $0.y * reach)
+        }
+        let fits = { (center: CGPoint) in
+            bounds.insetBy(dx: lensRadii.width, dy: lensRadii.height).contains(center)
+        }
+        if let first = candidates.first(where: fits) { return first }
+        let inner = bounds.insetBy(dx: min(lensRadii.width, bounds.width / 2),
+                                   dy: min(lensRadii.height, bounds.height / 2))
+        return CGPoint(x: min(max(candidates[0].x, inner.minX), inner.maxX),
+                       y: min(max(candidates[0].y, inner.minY), inner.maxY))
+    }
+
+    static func defaultLensCenter(sourceCenter: CGPoint,
+                                  sourceRadius: CGFloat,
+                                  lensRadius: CGFloat,
+                                  within bounds: CGRect) -> CGPoint {
+        defaultLensCenter(sourceCenter: sourceCenter,
+                          sourceRadii: CGSize(width: sourceRadius, height: sourceRadius),
+                          lensRadii: CGSize(width: lensRadius, height: lensRadius),
+                          within: bounds)
+    }
+
+    /// Which part of a magnifier a press lands on.
+    enum MagnifierPart: Equatable {
+        case lens, source, connector
+        /// The source's right, bottom and lower-right grips.
+        case sourceWidth, sourceHeight, sourceSize
+    }
+
+    static func magnifierPart(at point: CGPoint,
+                              of annotation: Annotation,
+                              tolerance: CGFloat) -> MagnifierPart? {
+        guard let geometry = magnifierGeometry(annotation) else { return nil }
+        // The nearest grip within reach wins, so small sources stay usable.
+        let grips: [(MagnifierPart, CGPoint)] = [(.sourceWidth, geometry.widthHandle),
+                                                 (.sourceHeight, geometry.heightHandle),
+                                                 (.sourceSize, geometry.sizeHandle)]
+        if let grip = grips
+            .map({ ($0.0, hypot(point.x - $0.1.x, point.y - $0.1.y)) })
+            .filter({ $0.1 <= tolerance })
+            .min(by: { $0.1 < $1.1 }) {
+            return grip.0
+        }
+        // The lens is drawn above the source, so it answers first.
+        if ellipseEdgeDistance(from: point, center: geometry.lensCenter, radii: geometry.lensRadii)
+            <= tolerance / 2 {
+            return .lens
+        }
+        if ellipseEdgeDistance(from: point, center: geometry.sourceCenter, radii: geometry.sourceRadii)
+            <= tolerance / 2 {
+            return .source
+        }
+        if let line = geometry.connector,
+           distance(from: point, toSegment: line.start, line.end) <= tolerance {
+            return .connector
+        }
+        return nil
     }
 
     // MARK: - Redaction

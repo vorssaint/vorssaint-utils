@@ -15,6 +15,9 @@ enum ScreenshotCanvasModelTests {
         var color: ScreenshotSupport.ColorID = .red
         var stroke: ScreenshotSupport.StrokeID = .medium
         var arrowStyle: ScreenshotSupport.ArrowStyleID = .filled
+        var magnification = ScreenshotSupport.defaultMagnification
+        var magnifierDragPart: ScreenshotSupport.MagnifierPart?
+        var magnificationUndoID: UUID?
         var sticker: ScreenshotSupport.StickerID = .check
         var textSize = 24
         var blurLevel = ScreenshotSupport.BlurStrength.defaultLevel
@@ -432,6 +435,119 @@ enum ScreenshotCanvasModelTests {
                      "the copy keeps every pixel")
     }
 
+    /// Places, moves, resizes and zooms a magnifier through the editor's
+    /// own drag handling.
+    private static func editingMagnifiers(_ suite: TestSuite) {
+        let host = Host(image: frame(width: 400, height: 300))
+        host.tool = .magnifier
+        // The drag frames the source corner to corner like the ellipse
+        // tool, and the lens only appears on release.
+        host.beginDrag(at: CGPoint(x: 80, y: 180))
+        host.continueDrag(to: CGPoint(x: 120, y: 230))
+        let framing = host.annotations.last
+        suite.expect(framing?.rect == CGRect(x: 80, y: 180, width: 40, height: 50)
+                     && framing?.points.isEmpty == true,
+                     "while a magnifier is framed it follows the drag freely and shows no lens yet")
+        host.continueDrag(to: CGPoint(x: 120, y: 215), constrained: true)
+        host.endDrag(at: CGPoint(x: 120, y: 215), isTap: false)
+        guard let mark = host.annotations.last,
+              let placed = ScreenshotSupport.magnifierGeometry(mark) else {
+            suite.expect(false, "dragging with the magnifier tool places a magnifier")
+            return
+        }
+        suite.expect(placed.sourceCenter == CGPoint(x: 100, y: 200)
+                     && placed.sourceRadii == CGSize(width: 20, height: 20)
+                     && placed.lensRadii == CGSize(width: 40, height: 40) && placed.connector != nil
+                     && mark.points.count == 1
+                     && host.selectedID == mark.id && host.undoStack.count == 1,
+                     "Shift keeps the framed source a circle, and the release puts the lens beside it")
+
+        let free = Host(image: frame(width: 400, height: 300))
+        free.tool = .magnifier
+        free.beginDrag(at: CGPoint(x: 70, y: 230))
+        free.continueDrag(to: CGPoint(x: 10, y: 250))
+        free.endDrag(at: CGPoint(x: 10, y: 250), isTap: false)
+        let oval = free.annotations.last.flatMap(ScreenshotSupport.magnifierGeometry)
+        suite.expect(oval?.sourceCenter == CGPoint(x: 40, y: 240)
+                     && oval?.sourceRadii == CGSize(width: 30, height: 10)
+                     && oval?.lensRadii == CGSize(width: 60, height: 20)
+                     && free.annotations.last?.points.count == 1,
+                     "a free drag frames an elliptical source in any direction, with a lens of the same shape")
+        free.beginDrag(at: CGPoint(x: 300, y: 100))
+        free.continueDrag(to: CGPoint(x: 302, y: 104))
+        free.endDrag(at: CGPoint(x: 302, y: 104), isTap: false)
+        let sliver = free.annotations.last.flatMap(ScreenshotSupport.magnifierGeometry)
+        suite.expect(free.annotations.count == 2
+                     && sliver?.sourceRadii == CGSize(width: ScreenshotSupport.magnifierMinimumRadius,
+                                                      height: ScreenshotSupport.magnifierMinimumRadius),
+                     "a tiny drag still leaves a magnifier of the smallest size")
+
+        func drag(_ from: CGPoint, _ to: CGPoint) {
+            host.beginDrag(at: from)
+            host.continueDrag(to: to)
+            host.endDrag(at: to, isTap: false)
+        }
+        func geometry() -> ScreenshotSupport.MagnifierGeometry? {
+            host.annotations.first { $0.id == mark.id }.flatMap(ScreenshotSupport.magnifierGeometry)
+        }
+
+        drag(placed.lensCenter, CGPoint(x: placed.lensCenter.x + 60, y: placed.lensCenter.y))
+        suite.expect(geometry()?.lensCenter == CGPoint(x: placed.lensCenter.x + 60, y: placed.lensCenter.y)
+                     && geometry()?.sourceCenter == placed.sourceCenter,
+                     "dragging the lens moves only the lens")
+        drag(CGPoint(x: 95, y: 200), CGPoint(x: 75, y: 210))
+        suite.expect(geometry()?.sourceCenter == CGPoint(x: 80, y: 210)
+                     && geometry()?.lensCenter.x == placed.lensCenter.x + 60,
+                     "dragging the source circle moves only the source")
+        drag(CGPoint(x: 100, y: 210), CGPoint(x: 110, y: 210))
+        suite.expect(geometry()?.sourceRadii == CGSize(width: 30, height: 20)
+                     && geometry()?.lensRadii == CGSize(width: 60, height: 40),
+                     "dragging the source's right grip widens it into an ellipse, and the lens follows")
+        drag(CGPoint(x: 80, y: 230), CGPoint(x: 80, y: 240))
+        suite.expect(geometry()?.sourceRadii == CGSize(width: 30, height: 30),
+                     "dragging the source's bottom grip sets its height")
+
+        let history = host.undoStack.count
+        for zoom in [2.5, 3, 4] as [CGFloat] {
+            host.magnification = zoom
+            host.applyMagnificationToSelection()
+        }
+        suite.expect(geometry()?.lensRadii == CGSize(width: 120, height: 120)
+                     && host.undoStack.count == history + 1,
+                     "a zoom slider drag enlarges the lens in one undo step")
+        host.undo()
+        suite.expect(geometry()?.magnification == 2,
+                     "undo restores the zoom from before the slider drag")
+
+        let lens = geometry()?.lensCenter ?? .zero
+        suite.expect(host.hitTest(lens) == mark.id
+                     && host.hitTest(lens, includeShapeInteriors: false) == nil,
+                     "a lens is picked whole, while its inside stays free for a new text")
+
+        host.selectedID = nil
+        host.tool = .magnifier
+        host.beginDrag(at: CGPoint(x: 300, y: 60))
+        host.endDrag(at: CGPoint(x: 300, y: 60), isTap: true)
+        let clicked = host.annotations.last.flatMap(ScreenshotSupport.magnifierGeometry)
+        suite.expect(host.annotations.count == 2
+                     && clicked?.sourceCenter == CGPoint(x: 300, y: 60)
+                     && clicked?.sourceRadii == CGSize(width: ScreenshotSupport.magnifierDefaultRadius,
+                                                       height: ScreenshotSupport.magnifierDefaultRadius),
+                     "a click places a magnifier of the default size on the click")
+
+        // The diagonal grip scales an ellipse and keeps its shape, even
+        // where another magnifier's lens lies over it.
+        host.selectedID = mark.id
+        drag(CGPoint(x: 80, y: 240), CGPoint(x: 80, y: 230))
+        guard let oval = geometry() else { return }
+        let grip = oval.sizeHandle
+        drag(grip, CGPoint(x: 80 + (grip.x - 80) * 2, y: 210 + (grip.y - 210) * 2))
+        suite.expect(geometry().map { abs($0.sourceRadii.width - 60) < 0.001
+                                      && abs($0.sourceRadii.height - 40) < 0.001
+                                      && $0.sourceCenter == CGPoint(x: 80, y: 210) } == true,
+                     "dragging the diagonal grip scales the ellipse around its center, keeping its shape")
+    }
+
     static func run(_ suite: TestSuite) {
         historyStopsByBytes(suite)
         closingWithInlineText(suite)
@@ -446,6 +562,7 @@ enum ScreenshotCanvasModelTests {
         spotlightAfterExpansion(suite)
         spotlightPastTheEdge(suite)
         leavingExpansion(suite)
+        editingMagnifiers(suite)
         let base = ScreenshotCanvasSupportTests.image(width: 40, height: 40)
         let host = Host(image: base)
         let pasted = ScreenshotCanvasSupportTests.image(width: 20, height: 10)

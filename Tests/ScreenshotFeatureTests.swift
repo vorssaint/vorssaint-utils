@@ -3343,11 +3343,12 @@ enum ScreenshotFeatureTests {
                 && ScreenshotSupport.joinedWords(recognizedWords, selected: []).isEmpty,
                "out of range or empty selections copy nothing")
         let defaultScreenshotTools = ScreenshotSupport.Tool.editorTools
-        suite.expect(defaultScreenshotTools.count == 15
+        suite.expect(defaultScreenshotTools.count == 16
                 && Array(defaultScreenshotTools.prefix(9))
                     == [.select, .arrow, .pixelate, .crop, .text, .sticker,
                         .rect, .highlight, .freehand],
                "the screenshot rail leads with the nine most useful numbered tools")
+        magnifierChecks(suite)
         suite.expect(ScreenshotSupport.Tool.spotlight.dragsRect
                 && ScreenshotSupport.Tool.spotlight.resizesWithHandles
                 && ScreenshotSupport.selectionStyle(
@@ -3357,8 +3358,8 @@ enum ScreenshotFeatureTests {
         let customScreenshotTools = ScreenshotSupport.Tool.ordered(
             from: "crop,arrow,arrow,invalid")
         suite.expect(Array(customScreenshotTools.prefix(2)) == [.crop, .arrow]
-                && customScreenshotTools.count == 15
-                && Set(customScreenshotTools).count == 15,
+                && customScreenshotTools.count == 16
+                && Set(customScreenshotTools).count == 16,
                "a saved screenshot tool order drops invalid duplicates and appends missing tools")
         suite.expect(ScreenshotSupport.Tool.shortcutTool(number: 1,
                                                    orderRaw: nil,
@@ -4379,6 +4380,137 @@ enum ScreenshotFeatureTests {
     /// The island follows "Show in screenshots and videos" in Vorssaint's own
     /// captures too, area selections included, except while it is the tool
     /// taking the picture.
+    /// The magnifier's geometry, its placement, the parts a press can hold,
+    /// and an export whose lens shows the capture enlarged.
+    private static func magnifierChecks(_ suite: TestSuite) {
+        suite.expect(ScreenshotSupport.sanitizedMagnification(.nan) == 2
+                && ScreenshotSupport.sanitizedMagnification(1) == 1.5
+                && ScreenshotSupport.sanitizedMagnification(9) == 6
+                && ScreenshotSupport.sanitizedMagnification(2.3) == 2.5,
+               "magnifier zoom stays on half steps from 1.5× to 6×")
+        let mark = ScreenshotSupport.Annotation(
+            tool: .magnifier,
+            rect: ScreenshotSupport.magnifierSourceRect(center: CGPoint(x: 50, y: 150), radius: 10),
+            points: [CGPoint(x: 150, y: 50)], color: .blue, stroke: .large, magnification: 3)
+        guard let geometry = ScreenshotSupport.magnifierGeometry(mark), let line = geometry.connector else {
+            suite.expect(false, "a magnifier has a source, a lens and a line between them")
+            return
+        }
+        suite.expect(geometry.lensRadii == CGSize(width: 30, height: 30)
+                && abs(hypot(line.start.x - 50, line.start.y - 150) - 10) < 0.001
+                && abs(hypot(line.end.x - 150, line.end.y - 50) - 30) < 0.001,
+               "the lens is the source enlarged, and the line joins the two circles' edges")
+        var touching = mark
+        touching.points = [CGPoint(x: 70, y: 150)]
+        suite.expect(ScreenshotSupport.magnifierGeometry(touching)?.connector == nil,
+               "overlapping circles draw no line")
+        suite.expect(ScreenshotSupport.selectionStyle(for: mark)
+                == ScreenshotSupport.SelectionStyle(color: .blue, stroke: .large, arrowStyle: nil,
+                                                    magnification: 3),
+               "a picked magnifier shows its color, line thickness and zoom")
+        let parts = [CGPoint(x: 150, y: 50), CGPoint(x: 50, y: 152), CGPoint(x: 60, y: 150),
+                     CGPoint(x: 90, y: 110), CGPoint(x: 300, y: 300)].map {
+            ScreenshotSupport.magnifierPart(at: $0, of: mark, tolerance: 4)
+        }
+        suite.expect(parts == [.lens, .source, .sourceWidth, .connector, nil],
+               "a press picks the lens, the source, its edge grip, the line, or nothing")
+
+        // A 40×20 source: the lens keeps its shape, the line meets both
+        // ellipses' edges, and each grip sits on the source's edge.
+        let oval = ScreenshotSupport.Annotation(
+            tool: .magnifier,
+            rect: ScreenshotSupport.ellipseRect(center: CGPoint(x: 100, y: 100),
+                                                radii: CGSize(width: 20, height: 10)),
+            points: [CGPoint(x: 250, y: 100)], color: .red, stroke: .medium, magnification: 2)
+        let ovalGeometry = ScreenshotSupport.magnifierGeometry(oval)
+        let ovalLine = ovalGeometry?.connector
+        suite.expect(ovalGeometry?.lensRadii == CGSize(width: 40, height: 20)
+                && ovalGeometry?.lensRect == CGRect(x: 210, y: 80, width: 80, height: 40)
+                && ovalLine.map { abs($0.start.x - 120) < 0.001 && abs($0.end.x - 210) < 0.001 } == true,
+               "an elliptical source gets a lens of the same shape, joined edge to edge")
+        var tallOval = oval
+        tallOval.points = [CGPoint(x: 100, y: 160)]
+        let tallLine = ScreenshotSupport.magnifierGeometry(tallOval)?.connector
+        suite.expect(tallLine.map { abs($0.start.y - 110) < 0.001 && abs($0.end.y - 140) < 0.001 } == true,
+               "the line meets each ellipse's edge in the direction of the other")
+        let diagonal = 1 / 2.squareRoot()
+        let ovalParts = [CGPoint(x: 100, y: 110), CGPoint(x: 100 + 20 * diagonal, y: 100 + 10 * diagonal),
+                         CGPoint(x: 120, y: 100), CGPoint(x: 100, y: 95), CGPoint(x: 100, y: 86),
+                         CGPoint(x: 112, y: 96)].map {
+            ScreenshotSupport.magnifierPart(at: $0, of: oval, tolerance: 4)
+        }
+        suite.expect(ovalParts == [.sourceHeight, .sourceSize, .sourceWidth, .source, nil, .source],
+               "an ellipse's grips set its height, its size and its width, and its inside follows its shape")
+
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let upRight = ScreenshotSupport.defaultLensCenter(sourceCenter: CGPoint(x: 100, y: 200),
+                                                          sourceRadius: 20, lensRadius: 40, within: bounds)
+        let corner = ScreenshotSupport.defaultLensCenter(sourceCenter: CGPoint(x: 380, y: 20),
+                                                         sourceRadius: 20, lensRadius: 40, within: bounds)
+        suite.expect(upRight.x > 100 && upRight.y < 200
+                && corner.x < 380 && corner.y > 20
+                && bounds.insetBy(dx: 40, dy: 40).contains(corner),
+               "a new lens goes up and to the right, or to another side that fits on the canvas")
+
+        // A 40×40 capture, white with a 2×2 red block at (10, 10). A 4× lens
+        // over it shows the block 8×8 (lens pixels 24 to 31), with crisp edges.
+        let size = 40
+        var source = [UInt8](repeating: 255, count: size * size * 4)
+        for y in 10..<12 { for x in 10..<12 {
+            let offset = (y * size + x) * 4
+            source[offset + 1] = 0; source[offset + 2] = 0
+        } }
+        guard let provider = CGDataProvider(data: Data(source) as CFData),
+              let capture = CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+                                    bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                    provider: provider, decode: nil, shouldInterpolate: false,
+                                    intent: .defaultIntent)
+        else {
+            suite.expect(false, "the magnifier test capture builds")
+            return
+        }
+        let lensMark = ScreenshotSupport.Annotation(
+            tool: .magnifier,
+            rect: ScreenshotSupport.magnifierSourceRect(center: CGPoint(x: 11, y: 11), radius: 2),
+            points: [CGPoint(x: 28, y: 28)], color: .black, stroke: .small, magnification: 4)
+        func render(_ mark: ScreenshotSupport.Annotation) -> [UInt8]? {
+            var pixels = [UInt8](repeating: 0, count: size * size * 4)
+            let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: size, height: size,
+                                              bitsPerComponent: 8, bytesPerRow: size * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { return false }
+                context.translateBy(x: 0, y: CGFloat(size))
+                context.scaleBy(x: 1, y: -1)
+                ScreenshotRenderer.drawAnnotations([mark], in: context,
+                                                   blurSources: ScreenshotRenderer.BlurSources(image: capture),
+                                                   imageSize: CGSize(width: size, height: size), scale: 1,
+                                                   annotationShadowsEnabled: false)
+                return true
+            }
+            return drawn ? pixels : nil
+        }
+        let pixels = render(lensMark) ?? []
+        func rgb(_ x: Int, _ y: Int, in pixels: [UInt8]) -> [UInt8] {
+            let offset = (y * size + x) * 4
+            guard pixels.count >= offset + 3 else { return [] }
+            return Array(pixels[offset..<offset + 3])
+        }
+        var framing = lensMark
+        framing.points = []
+        let framed = render(framing) ?? []
+        suite.expect(!framed.isEmpty && rgb(26, 26, in: framed) == [0, 0, 0]
+                && rgb(28, 28, in: framed) == [0, 0, 0],
+               "a magnifier still being framed draws its outline and no lens")
+        suite.expect(!pixels.isEmpty
+                && rgb(26, 26, in: pixels) == [255, 0, 0] && rgb(29, 29, in: pixels) == [255, 0, 0]
+                && rgb(24, 27, in: pixels) == [255, 0, 0] && rgb(31, 28, in: pixels) == [255, 0, 0]
+                && rgb(32, 28, in: pixels) == [255, 255, 255] && rgb(33, 28, in: pixels) == [255, 255, 255],
+               "the exported lens shows the capture under the source, enlarged with crisp pixels")
+    }
+
     private static func islandCaptureChecks(_ suite: TestSuite) {
         let island: CGWindowID = 20, copy: CGWindowID = 21, editor: CGWindowID = 11, overlay: CGWindowID = 12
         let islandWindows: Set<CGWindowID> = [island, copy]
