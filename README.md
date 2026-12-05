@@ -145,11 +145,11 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 
 ### Capture and create
 
-- **Screen capture.** Switch between screenshots, recording, text recognition and color picking in one selector with a pixel magnifier.
+- **Screen capture.** Switch between screenshots, recording, text recognition, QR scanning and color picking in one selector with a pixel magnifier.
 - **Screenshot.** Capture an area, window, screen or scrolling page. Annotate, crop, redact, add backgrounds and watermarks, pin captures, send them through the Share menu or share an expiring link.
 - **Screen recording.** Record with separate system-audio and microphone tracks. Trim, cut, add automatic zooms, blur private details and export video or GIFs, or share an expiring link.
 - **Camera preview.** Check your camera in a floating mirror or Dynamic Island before a call.
-- **Copy text from screen.** Recognize text offline from any screen area, or read a QR code.
+- **Copy text from screen.** Recognize text offline from any screen area. A separate shortcut copies the contents of a QR code. If the code contains a web link, you can open it from the confirmation.
 - **Color picker.** Copy a screen color as HEX, RGB, HSL or SwiftUI code.
 - **Media tools.** Compress and edit videos, batch-convert images, add watermarks, make GIFs and extract text, all locally.
 
@@ -165,7 +165,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 ### Energy and display
 
 - **Keep awake.** Keep your Mac working on a timer, with the lid closed, or while selected apps, power or external displays are present.
-- **Displays.** Control individual displays and brightness, with hardware control where supported, half or quarter steps for the brightness keys, optional extra dimming below a monitor's minimum, software dimming as a fallback, and the volume and mute of a monitor's built-in speakers.
+- **Displays.** Control individual displays and brightness, with hardware control where supported, half or quarter steps for the brightness keys, optional extra dimming below a monitor's minimum, software dimming as a fallback, and the volume and mute of a monitor's built-in speakers. Give external monitors with distinct serial numbers a custom name in Energy settings to tell their sliders apart.
 - **Extra brightness.** Use a MacBook Pro XDR display's HDR headroom to go beyond its normal maximum brightness.
 - **Bluetooth on sleep.** Disconnect Bluetooth during sleep and restore it on wake only if Vorssaint turned it off.
 
