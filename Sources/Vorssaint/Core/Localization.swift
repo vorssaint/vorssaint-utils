@@ -855,6 +855,8 @@ struct Strings {
     let audioPriorityRemove: String
     let audioPriorityCurrent: String
     let audioPriorityCaption: String
+    let audioPriorityEnforceOrder: String
+    let audioPriorityEnforceOrderHelp: String
 
     // MARK: Settings — updates
     let updatesSection: String
@@ -2027,6 +2029,8 @@ extension Strings {
         audioPriorityRemove: "Remover",
         audioPriorityCurrent: "Em uso",
         audioPriorityCaption: "Os dispositivos são selecionados por ordem de prioridade. Quando um dispositivo de maior prioridade é conectado, ele passa a ser usado. Quando o dispositivo ativo é desconectado, o próximo disponível é selecionado.",
+        audioPriorityEnforceOrder: "Impor esta ordem",
+        audioPriorityEnforceOrderHelp: "Volta ao dispositivo disponível de maior prioridade sempre que o dispositivo mudar, não só quando algo é conectado. Um dispositivo escolhido no Vorssaint vai para o topo.",
 
         updatesSection: "Atualizações",
         autoCheckToggle: "Procurar atualizações automaticamente",
@@ -3176,6 +3180,8 @@ extension Strings {
         audioPriorityRemove: "Remove",
         audioPriorityCurrent: "Current",
         audioPriorityCaption: "Devices are selected in priority order. When a higher-priority device connects, it becomes active. When the active one disconnects, the next available takes over.",
+        audioPriorityEnforceOrder: "Enforce this order",
+        audioPriorityEnforceOrderHelp: "Switches back to the highest-priority available device whenever the device changes, not only when one connects. A device you pick in Vorssaint moves to the top.",
 
         updatesSection: "Updates",
         autoCheckToggle: "Check for updates automatically",

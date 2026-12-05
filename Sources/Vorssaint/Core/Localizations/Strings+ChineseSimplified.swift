@@ -673,6 +673,8 @@ extension Strings {
         audioPriorityRemove: "移除",
         audioPriorityCurrent: "使用中",
         audioPriorityCaption: "设备按优先级顺序选用。连接优先级更高的设备时，系统会切换到该设备；当前设备断开连接时，则切换到下一个可用设备。",
+        audioPriorityEnforceOrder: "强制使用此顺序",
+        audioPriorityEnforceOrderHelp: "每当设备发生变化时（不仅是设备连接时）都会切回优先级最高的可用设备。在 Vorssaint 中选择的设备会移到最前面。",
 
         updatesSection: "更新",
         autoCheckToggle: "自动检查更新",
