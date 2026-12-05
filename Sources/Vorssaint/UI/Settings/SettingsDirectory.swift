@@ -272,6 +272,7 @@ enum SettingsDirectory {
             .init([notch.restingGlass], notch: .layout),
             .init([notch.restingGlassTransparency, notch.restingGlassFrost], notch: .layout,
                   when: state.on(DefaultsKey.notchRestingGlass)),
+            .init([notch.restingBrightness], notch: .layout),
             .init([notch.width, notch.maximumHeight], notch: .layout, when: state.customSize),
             .init([notch.cameraFit, notch.hideMenuBarGap, notch.width, notch.height],
                   notch: .layout, when: state.hardware.notchedDisplay),

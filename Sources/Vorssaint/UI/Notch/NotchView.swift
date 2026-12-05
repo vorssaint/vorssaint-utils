@@ -11,6 +11,7 @@ struct NotchView: View {
     @ObservedObject private var launcher = QuickLauncherService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @AppStorage(DefaultsKey.notchLevelBelow) private var levelBelow = false
+    @AppStorage(DefaultsKey.notchRestingBrightness) private var restingBrightness = NotchRestingBrightness.full
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -18,6 +19,10 @@ struct NotchView: View {
 
     var body: some View {
         surface
+            // Resting content can be dimmed; the pointer on the island, or
+            // anything that opens the surface, brings full brightness back.
+            .opacity(NotchRestingBrightness.opacity(level: restingBrightness, awake: restingContentAwake))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: restingContentAwake)
             // An activity arriving over the resting companion fades in as the
             // companion fades out, and one ending fades back into it, instead
             // of cutting from one to the other in a frame. A song leaving has its
@@ -61,6 +66,13 @@ struct NotchView: View {
             .environment(\.notchGlassSurface, usesGlassSurface)
             .tint(.white)
             .accessibilityIdentifier("notch.surface")
+    }
+
+    /// The island's real open state, not the glass surface's, which the
+    /// Command Bar keeps black: opened by keyboard with the pointer elsewhere
+    /// it still shows at full brightness.
+    private var restingContentAwake: Bool {
+        NotchRestingBrightness.awake(surfaceOpen: service.surfaceOpen, pointerOver: service.pointerOver)
     }
 
     private var usesGlassSurface: Bool {

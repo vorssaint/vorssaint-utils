@@ -895,6 +895,9 @@ final class NotchMirrorModel: ObservableObject {
     @Published private(set) var strip: NotchGeometry
     @Published private(set) var size: CGSize
     @Published private(set) var activity: NotchCompactActivity?
+    /// The pointer is on this copy, which wakes its resting brightness on
+    /// this display only.
+    @Published var pointerOver = false
     var shown = false
     /// The outline last drawn around it, and whether a timer's color tinted it.
     var outline: Bool?
@@ -3327,6 +3330,36 @@ enum NotchRestingGlass {
     static func openBlack(restingGlass: Bool, opening: Bool, openSurfaceDrawn: Bool, openness: Double) -> Double {
         guard restingGlass, opening, !openSurfaceDrawn else { return 0 }
         return openness.isFinite ? min(max(openness, 0), 1) : 1
+    }
+}
+
+/// How bright the closed island's content is. Static icons and text are what
+/// an OLED panel keeps lit at one place longest, so they can rest dimmer and
+/// return to full brightness while the pointer is on the island, or it opens
+/// or shows a notice.
+enum NotchRestingBrightness {
+    static let full = 1.0
+    static let range: ClosedRange<Double> = 0.2...1
+
+    static func level(_ value: Double) -> Double {
+        value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : full
+    }
+
+    static func level(in defaults: UserDefaults = .standard) -> Double {
+        level(defaults.double(forKey: DefaultsKey.notchRestingBrightness))
+    }
+
+    /// The content's opacity: dimmed only while the pointer is away and
+    /// nothing opens the surface.
+    static func opacity(level: Double, awake: Bool) -> Double {
+        awake ? full : self.level(level)
+    }
+
+    /// Full brightness while the island is open, by pointer or keyboard, or
+    /// while the pointer is on it. A copy on another display is never open
+    /// and wakes only for the pointer on that copy.
+    static func awake(surfaceOpen: Bool, pointerOver: Bool) -> Bool {
+        surfaceOpen || pointerOver
     }
 }
 
