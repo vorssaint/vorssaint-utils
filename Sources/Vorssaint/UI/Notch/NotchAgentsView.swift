@@ -889,6 +889,7 @@ private struct NotchAgentTokenRings: View {
 
     private func ring(_ ring: Ring) -> some View {
         let parts = Self.parts(ring.tokens, text: text)
+        let reading = ([help(ring.label, parts)] + ring.detail).joined(separator: "\n")
         return VStack(spacing: 2) {
             NotchAgentDonut(parts: parts)
                 .frame(width: 38, height: 38)
@@ -907,8 +908,9 @@ private struct NotchAgentTokenRings: View {
                     .lineLimit(1)
             }
         }
-        .help(([help(ring.label, parts)] + ring.detail).joined(separator: "\n"))
-        .accessibilityElement(children: .combine)
+        .help(reading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: reading))
     }
 
     /// Each kind's count for one ring, with its reasoning where known.
