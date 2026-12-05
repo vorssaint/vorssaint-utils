@@ -914,7 +914,7 @@ enum NotchPresentationProbe {
         // its centre travelling with its width, so the camera's gap stays put.
         if !capsule {
             func drawnShift() -> CGFloat { host.visibleFrame.midX - screen.frame.midX }
-            let lopsided = NotchNoticeWings(leading: 160, trailing: 40)
+            let lopsided = NotchWingWidths(leading: 160, trailing: 40)
             var shifted = geometry
             shifted.surfaceShift = geometry.noticeShift(lopsided)
             let size = geometry.noticeSize(wings: lopsided)
@@ -931,7 +931,7 @@ enum NotchPresentationProbe {
             // Swapping equally wide notices still moves their centre. The
             // shift cannot be inferred from width when that width stays put.
             var equalWidth = geometry
-            equalWidth.surfaceShift = geometry.noticeShift(NotchNoticeWings(leading: 40, trailing: 160))
+            equalWidth.surfaceShift = geometry.noticeShift(NotchWingWidths(leading: 40, trailing: 160))
             for destination in [equalWidth, shifted] {
                 let before = drawnShift()
                 host.present(size: size, geometry: destination, animated: true, steady: true)
@@ -951,7 +951,7 @@ enum NotchPresentationProbe {
                     failures.append("an equal-width notice replacement did not settle at its new centre")
                 }
             }
-            let mirrored = NotchNoticeWings(leading: 40, trailing: 120)
+            let mirrored = NotchWingWidths(leading: 40, trailing: 120)
             var other = geometry
             other.surfaceShift = geometry.noticeShift(mirrored)
             host.present(size: geometry.noticeSize(wings: mirrored), geometry: other, animated: true, transitionContent: .replace)
@@ -965,6 +965,25 @@ enum NotchPresentationProbe {
             if !matchesNativeFrame(host.panel.frame, geometry.frame(for: geometry.collapsed)) || abs(drawnShift()) > 0.5 {
                 failures.append("closing a lopsided notice did not return the island to the camera")
             }
+
+            var agentGeometry = geometry
+            agentGeometry.compactSideRoom = 200
+            for (before, after) in [("9:59", "10:00"), ("59:59", "1:00:00")] {
+                let short = agentGeometry.compactAgentGeometry(providers: 1, reading: before)
+                let long = agentGeometry.compactAgentGeometry(providers: 1, reading: after)
+                host.present(size: short.compactActivitySize, geometry: short, animated: false)
+                let original = host.visibleFrame
+                host.present(size: long.compactActivitySize, geometry: long, animated: true)
+                advance(0.09)
+                let moving = host.visibleFrame
+                advance(0.6)
+                let settled = host.visibleFrame
+                if abs(moving.minX - original.minX) > 1 || abs(settled.minX - original.minX) > 0.5
+                    || settled.maxX <= original.maxX || !matchesNativeFrame(settled, long.frame(for: long.compactActivitySize)) {
+                    failures.append("the provider edge moved or the reading failed to grow at \(before) → \(after)")
+                }
+            }
+            host.present(size: geometry.collapsed, geometry: geometry, animated: false)
         }
         noticeHeightLimit = nil
         if maxAnchorError > 0.5 { failures.append("window detached from top: \(maxAnchorError)") }

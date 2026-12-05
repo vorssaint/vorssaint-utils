@@ -743,13 +743,13 @@ struct NotchHoverState {
 }
 
 enum NotchHoverEmphasis {
-    /// `reach` is how much further than half the width one side goes, as a
-    /// strip naming its song does on its cover's side.
-    static func size(from resting: CGSize, geometry: NotchGeometry, reach: CGFloat = 0) -> CGSize {
-        // Keep the pulse inside the measured free menu-bar space on each side.
+    static func size(from resting: CGSize, geometry: NotchGeometry, reach: CGFloat = 0,
+                     fittedWings: NotchWingWidths? = nil) -> CGSize {
         let occupiedWing = max(0, (resting.width - geometry.cameraWidth) / 2) + reach
-        let freeSide = max(0, (geometry.compactSideRoom ?? 0) - occupiedWing)
-        let growth = min(10, freeSide)
+        let room = geometry.compactMenuRoom ?? .zero
+        let freeSide = fittedWings.map { min(room.leading - $0.leading, room.trailing - $0.trailing) }
+            ?? (room.narrowest - occupiedWing)
+        let growth = min(10, max(0, freeSide))
         // A capsule stretches along the bar and stays inside it.
         return CGSize(width: resting.width + growth * 2, height: resting.height + (geometry.floats ? 0 : 5))
     }
@@ -827,13 +827,13 @@ enum NotchMusicStripLayout {
     /// Nil when the strip has no wings, already shows the song between them,
     /// or the song has no title to name.
     static func namedWings(title: String?, artist: String?, geometry: NotchGeometry,
-                           room: CGFloat) -> NotchNoticeWings? {
+                           room: CGFloat) -> NotchWingWidths? {
         let wing = geometry.compactActivityWingWidth
         guard wing > 0, !fillsCameraGap(geometry), let title, !title.isEmpty else { return nil }
         let artist = artist?.trimmingCharacters(in: .whitespaces)
         let named = namedWing(title: title, artist: artist?.isEmpty == false ? artist : nil, geometry: geometry)
         let leading = min(named, geometry.noticeWingWidth(preferred: named), max(0, room).rounded(.down))
-        return leading > wing ? NotchNoticeWings(leading: leading, trailing: wing) : nil
+        return leading > wing ? NotchWingWidths(leading: leading, trailing: wing) : nil
     }
 }
 
@@ -2253,21 +2253,21 @@ struct NotchMenuBarMeasurements {
     }
 }
 
-/// Screen coordinates stay in points, including displays to the left or above
-/// the primary display. No model name or pixel density is assumed.
-/// The two sides of a closed notice beside the camera, each as wide as
-/// what it shows.
-struct NotchNoticeWings: Equatable {
+/// Widths on either side of the camera, in screen points.
+struct NotchWingWidths: Equatable {
     var leading: CGFloat
     var trailing: CGFloat
-    static let zero = NotchNoticeWings(leading: 0, trailing: 0)
+    static func equal(_ width: CGFloat) -> Self { Self(leading: width, trailing: width) }
+    static let zero = Self.equal(0)
+    var narrowest: CGFloat { min(leading, trailing) }
     var widest: CGFloat { max(leading, trailing) }
 }
 
+/// Screen coordinates stay in points, including displays to the left or above the primary display.
 struct NotchGeometry: Equatable {
     let screen: CGRect
     /// How far the island's centre sits right of the camera's: a closed
-    /// notice reaches further toward its wider side. Zero everywhere else.
+    /// strip can reach further toward its wider side.
     var surfaceShift: CGFloat = 0
     let cameraWidth: CGFloat
     let physicalCamera: CGRect?
@@ -2289,7 +2289,12 @@ struct NotchGeometry: Equatable {
     /// that only covers the camera would hide it behind the housing.
     let outlineRoom: CGFloat
     private let capsuleWidthFit: CGFloat
-    var compactSideRoom: CGFloat?
+    var compactMenuRoom: NotchWingWidths?
+    /// Symmetric strips can use only the clearance shared by both sides.
+    var compactSideRoom: CGFloat? {
+        get { compactMenuRoom?.narrowest }
+        set { compactMenuRoom = newValue.map(NotchWingWidths.equal) }
+    }
     var quickAccessBottomInset: CGFloat = 0
     var requiresFullWidthHeader = false
     /// What the open page puts in the island's top row.
@@ -2581,17 +2586,15 @@ struct NotchGeometry: Equatable {
         compact.minimumWing = readable
         return compact
     }
-    /// A working agent keeps its mark and one reading beside the camera,
-    /// never below it, like the timer. Both wings take the width the reading
-    /// needs, so a short one leaves no band of empty black at the ends.
-    func compactAgentGeometry(wing: CGFloat) -> NotchGeometry {
+    private(set) var agentStripLayout: NotchAgentStripLayout?
+
+    /// Each side fits its content within the free menu space beside the camera.
+    func compactAgentGeometry(providers: Int, reading: String, centered: Bool = false) -> NotchGeometry {
         var compact = self
-        let room = compactSideRoom ?? 0
-        let fitted = min(NotchAgentSupport.stripWingRange.upperBound,
-                         max(NotchAgentSupport.stripWingRange.lowerBound, wing.isFinite ? wing.rounded(.up) : 0))
-        compact.compactSideRoom = room.isFinite && room >= NotchAgentSupport.stripWingRange.lowerBound ? min(fitted, room) : 0
-        compact.minimumCompactWidth = cameraWidth + fitted * 2
         compact.allowsActivityFooter = false
+        let layout = NotchAgentStripLayout(in: compact, providers: providers, reading: reading, centered: centered)
+        compact.agentStripLayout = layout
+        compact.surfaceShift = (layout.wings.trailing - layout.wings.leading) / 2
         return compact
     }
     /// A watched area keeps its mark and its reading beside the camera,
@@ -2623,7 +2626,10 @@ struct NotchGeometry: Equatable {
     var compactActivityHorizontalPadding: CGFloat { compactActivityUsesFooter ? 4 : 0 }
     var compactActivityCameraGap: CGFloat { compactActivityUsesFooter ? 0 : musicCameraGap }
     var compactActivitySize: CGSize {
-        compactActivityUsesFooter
+        if let wings = agentStripLayout?.wings {
+            return CGSize(width: cameraWidth + wings.leading + wings.trailing, height: stripHeight)
+        }
+        return compactActivityUsesFooter
             ? CGSize(width: cameraWidth, height: compactActivityTopPadding + compactActivityContentHeight)
             : musicStrip
     }
@@ -2668,18 +2674,18 @@ struct NotchGeometry: Equatable {
     }
 
     /// Each side as wide as it asks, short of the display's edge.
-    func noticeWings(_ preferred: NotchNoticeWings) -> NotchNoticeWings {
-        NotchNoticeWings(leading: noticeWingWidth(preferred: preferred.leading),
+    func noticeWings(_ preferred: NotchWingWidths) -> NotchWingWidths {
+        NotchWingWidths(leading: noticeWingWidth(preferred: preferred.leading),
                          trailing: noticeWingWidth(preferred: preferred.trailing))
     }
 
-    func noticeSize(wings preferred: NotchNoticeWings) -> CGSize {
+    func noticeSize(wings preferred: NotchWingWidths) -> CGSize {
         let wings = noticeWings(preferred)
         return CGSize(width: noticeCameraGap + wings.leading + wings.trailing, height: stripHeight)
     }
 
     /// How far a notice's centre sits from the camera's, toward its wider side.
-    func noticeShift(_ preferred: NotchNoticeWings) -> CGFloat {
+    func noticeShift(_ preferred: NotchWingWidths) -> CGFloat {
         let wings = noticeWings(preferred)
         return (wings.trailing - wings.leading) / 2
     }
@@ -3219,7 +3225,7 @@ enum NotchMenuBarLayout {
     }
 
     static func measuredSideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
-                                 menuItems: [CGRect], statusItems: [CGRect], physicalCamera: CGRect? = nil) -> CGFloat? {
+                                 menuItems: [CGRect], statusItems: [CGRect], physicalCamera: CGRect? = nil) -> NotchWingWidths? {
         let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
         guard menuItems.contains(where: { !$0.intersection(bar).isEmpty }) else { return nil }
         let visibleStatus = statusItems.compactMap {
@@ -3260,7 +3266,7 @@ enum NotchMenuBarLayout {
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
-                         occupied: [CGRect]) -> CGFloat? {
+                         occupied: [CGRect]) -> NotchWingWidths? {
         let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
         let camera = CGRect(x: screen.midX - cameraWidth / 2, y: bar.minY,
                             width: cameraWidth, height: barHeight)
@@ -3272,7 +3278,7 @@ enum NotchMenuBarLayout {
             if rect.maxX <= camera.minX { left = max(left, rect.maxX + 8) }
             if rect.minX >= camera.maxX { right = min(right, rect.minX - 8) }
         }
-        return max(0, min(camera.minX - left, right - camera.maxX))
+        return NotchWingWidths(leading: max(0, camera.minX - left), trailing: max(0, right - camera.maxX))
     }
 }
 
