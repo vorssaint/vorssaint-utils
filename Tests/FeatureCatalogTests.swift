@@ -1828,6 +1828,20 @@ enum FeatureCatalogTests {
                "no alert keys means no monitor alerts")
         suite.expect(AppFeature.mixer.symbolName == NotchModule.mixer.symbol,
                "Features and General use the Dynamic Island Mixer’s speaker symbol")
+        // Recent Captures is history; the Screenshot tile beside it is the
+        // capture action, and Settings rows for each must follow their own page.
+        suite.expect(NotchModule.captures.symbol != NotchControlItem.screenshot.symbol,
+               "Recent Captures and Screenshot read apart in the Dynamic Island")
+        let notchSettings = (try? String(
+            contentsOfFile: "Sources/Vorssaint/UI/Settings/NotchSettings.swift",
+            encoding: .utf8)) ?? ""
+        let settingsRows = notchSettings.components(separatedBy: "\n")
+        let captureControlRow = settingsRows.filter { $0.contains("destination(text.captures") }
+        suite.expect(captureControlRow.count == 1 && captureControlRow[0].contains(#""camera.viewfinder""#),
+               "the screen capture controls row keeps the capture symbol, not the Recent Captures history icon")
+        let capturesPageRow = settingsRows.filter { $0.contains("toggleCard(text.captures") }
+        suite.expect(capturesPageRow.count == 1 && capturesPageRow[0].contains("NotchModule.captures.symbol"),
+               "the Recent Captures card takes its icon from the captures page")
         suite.expect(AppFeature.anyMonitorAlertEnabled(isAvailable: { _ in true },
                                                  boolFor: { $0 == DefaultsKey.monitorAlertDisk }),
                "one alert on an available metric arms the alert service")
