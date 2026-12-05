@@ -114,8 +114,11 @@ enum ScratchpadCalculationEvaluator {
             }
         }
 
-        func knownUnit(_ symbol: String) -> Bool {
-            ScratchpadCurrency.supportedSymbols.contains(symbol) || CommandBarUnits.family(of: symbol) != nil
+        /// A currency code, or the shared calculator's id for a unit word as typed.
+        func unitID(_ symbol: String) -> String? {
+            let folded = symbol.lowercased()
+            if ScratchpadCurrency.supportedSymbols.contains(folded) { return folded }
+            return CommandBarUnitCatalog.unit(named: CommandBarSearch.normalized(symbol), exact: symbol)?.id
         }
 
         func converted(_ quantity: Quantity, to target: String) -> Quantity? {
@@ -124,8 +127,11 @@ enum ScratchpadCalculationEvaluator {
             let value: Double?
             if ScratchpadCurrency.supportedSymbols.contains(source), ScratchpadCurrency.supportedSymbols.contains(target) {
                 value = rates?.convert(value: quantity.value, from: source, to: target)
-            } else { value = CommandBarUnits.convert(value: quantity.value, from: source, to: target, locale: locale)?.value }
-            return value.map { Quantity(value: $0, unit: target) }
+            } else if let from = CommandBarUnitCatalog.unit(byID: source), let to = CommandBarUnitCatalog.unit(byID: target),
+                      from.dimensions == to.dimensions {
+                value = to.displayValue(siValue: from.siValue(displayValue: quantity.value))
+            } else { value = nil }
+            return value.flatMap { $0.isFinite ? Quantity(value: $0, unit: target) : nil }
         }
 
         func adding(_ left: Quantity, _ right: Quantity) -> Quantity? {
@@ -142,11 +148,13 @@ enum ScratchpadCalculationEvaluator {
         }
 
         func format(_ quantity: Quantity) -> String? {
-            guard let unit = quantity.unit else { return CommandBarMath.format(quantity.value, locale: locale) }
+            guard let unit = quantity.unit else { return CommandBarCalculator.format(quantity.value, locale: locale) }
             if ScratchpadCurrency.supportedSymbols.contains(unit) {
                 return ScratchpadCurrency.format(quantity.value, in: unit, locale: locale)
             }
-            return CommandBarUnits.convert(value: quantity.value, from: unit, to: unit, locale: locale)?.formatted
+            return CommandBarUnitCatalog.unit(byID: unit).map {
+                CommandBarCalculator.formatUnit(CommandBarCalculator.significantRounded(quantity.value), unit: $0, locale: locale)
+            }
         }
 
         func evaluate(_ input: String, depth: Int = 0) -> Quantity? {
@@ -154,35 +162,31 @@ enum ScratchpadCalculationEvaluator {
             var expression = input.trimmingCharacters(in: .whitespaces)
             if expression.hasSuffix("=") { expression = expression.dropLast().trimmingCharacters(in: .whitespaces) }
             guard !expression.isEmpty, expression.count <= 120, !expression.contains("="),
-                  !CommandBarMath.looksLikeDateOrTime(expression) else { return nil }
+                  !CommandBarCalculator.looksLikeDateOrTime(expression) else { return nil }
             if let value = lookup(expression.lowercased()) { return value }
-            if let literal = CommandBarMath.literalValue(expression, decimalSeparator: decimal, groupingSeparator: grouping) {
-                return Quantity(value: literal)
-            }
-            if expression.hasSuffix("%"),
-               let value = CommandBarMath.literalValue(String(expression.dropLast()), decimalSeparator: decimal, groupingSeparator: grouping) {
-                return Quantity(value: value / 100, percentRaw: value)
-            }
-            if let expanded = scalarExpression(expression),
-               let result = CommandBarMath.evaluate(expanded, decimalSeparator: decimal, groupingSeparator: grouping, locale: locale) {
-                return Quantity(value: result.value, percentRaw: result.percentRaw)
+            if let expanded = scalarExpression(expression), case .value(let value)? = parsed(expanded),
+               value.unit == nil, value.dims.isNone, value.hasNumber {
+                let rounded = CommandBarCalculator.significantRounded(value.si)
+                return rounded.isFinite ? Quantity(value: rounded, percentRaw: value.percentRaw) : nil
             }
 
-            let tokens = CommandBarUnits.tokenize(expression)
-            if let target = tokens.last, knownUnit(target), tokens.count >= 3,
-               CommandBarUnits.conversionWords.contains(tokens[tokens.count - 2]),
+            let tokens = expression.split(whereSeparator: \.isWhitespace).map(String.init)
+            if tokens.count >= 3, let target = unitID(tokens[tokens.count - 1]),
+               CommandBarExpressions.conversionWords.contains(tokens[tokens.count - 2].lowercased()),
                let value = evaluate(tokens.dropLast(2).joined(separator: " "), depth: depth + 1) {
                 return converted(value, to: target)
             }
-            // Preserve the launcher's richer literal spellings, including feet/inches.
-            if let target = tokens.last, CommandBarUnits.family(of: target) != nil,
-               let result = CommandBarUnits.convert(expression, decimalSeparator: decimal, groupingSeparator: grouping, locale: locale) {
-                return Quantity(value: result.value, unit: target)
+            // The shared parser reads richer spellings of one amount, such as 5 ft 11 in;
+            // arithmetic between units stays below so currencies and dimensions are checked here.
+            if !expression.dropFirst().contains(where: { "+-*/^()[]×÷−%".contains($0) }),
+               case .value(let value)? = parsed(expression), value.hasNumber,
+               let unit = value.unit, CommandBarUnitCatalog.unit(byID: unit.id) != nil {
+                let amount = unit.displayValue(siValue: value.si)
+                return amount.isFinite ? Quantity(value: amount, unit: unit.id) : nil
             }
             if let match = unitLiteral.firstMatch(in: expression, range: NSRange(location: 0, length: (expression as NSString).length)) {
                 let source = expression as NSString
-                let unit = source.substring(with: match.range(at: 2)).lowercased()
-                if knownUnit(unit), let value = evaluate(source.substring(with: match.range(at: 1)), depth: depth + 1),
+                if let unit = unitID(source.substring(with: match.range(at: 2))), let value = evaluate(source.substring(with: match.range(at: 1)), depth: depth + 1),
                       value.unit == nil {
                     return Quantity(value: value.value, unit: unit)
                 }
@@ -257,6 +261,10 @@ enum ScratchpadCalculationEvaluator {
             return depth == 0 ? result : nil
         }
 
+        func parsed(_ expression: String) -> CommandBarExpressions.Outcome? {
+            CommandBarExpressions.parse(expression, decimalSeparator: decimal, groupingSeparator: grouping)?.outcome
+        }
+
         func scalarExpression(_ expression: String) -> String? {
             let characters = Array(expression)
             var output = ""
@@ -272,8 +280,7 @@ enum ScratchpadCalculationEvaluator {
                 if !(start > 0 && (characters[start - 1].isNumber || characters[start - 1] == ".")),
                    let quantity = lookup(word.lowercased()) {
                     guard quantity.unit == nil else { return nil }
-                    output += CommandBarMath.reusableExpression(for: .init(formatted: "", value: quantity.value, closingBrackets: ""),
-                                                              decimalSeparator: decimal)
+                    output += CommandBarCalculator.reusableNumber(quantity.value, decimalSeparator: decimal)
                 } else { output += word }
             }
             return output

@@ -200,16 +200,16 @@ enum ScratchpadWorkflowTests {
             try legacyData.write(to: old)
             var store = ScratchpadStore(directoryURL: directory, defaults: defaults)
             let loaded = try store.load(defaultName: "Notes", retention: .day, now: now)
-            suite.expect(loaded.pads[0].text == "Original" && (try? Data(contentsOf: old)) == legacyData
-                         && manager.fileExists(atPath: new.path), "migration writes the new version and leaves the original bytes untouched")
+            suite.expect(loaded.pads[0].text == "Original" && !manager.fileExists(atPath: old.path)
+                         && manager.fileExists(atPath: new.path), "migration writes the new version and retires the original once verified")
             suite.expect(try store.load(defaultName: "Notes", retention: .never, now: now) == loaded,
                          "repeated migration does not duplicate notes")
             let damaged = Data("{damaged".utf8)
             try damaged.write(to: new)
             suite.expect((try? store.load(defaultName: "Notes", retention: .never, now: now)) == nil
                          && !store.save(loaded), "corrupt new data blocks writes and legacy fallback")
-            suite.expect((try? Data(contentsOf: new)) == damaged && (try? Data(contentsOf: old)) == legacyData,
-                         "a corrupt new document preserves both recovery copies")
+            suite.expect((try? Data(contentsOf: new)) == damaged && !manager.fileExists(atPath: old.path),
+                         "a corrupt new document is preserved and the retired original is not revived")
         } catch { suite.expect(false, "migration fixture completes: \(error)") }
     }
 

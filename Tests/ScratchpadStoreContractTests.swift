@@ -114,8 +114,12 @@ enum ScratchpadStoreContractTests {
             let saved = try Data(contentsOf: directory.appendingPathComponent("Scratchpad-v2.json"))
             suite.expect(migrated == original && ScratchpadDocument.decoded(saved, defaultName: "Scratchpad") == original,
                    "valid preferences migrate with all note content intact")
-            suite.expect(defaults.data(forKey: DefaultsKey.scratchpadDocument) == originalData,
-                   "a migrated preference remains as a recovery copy")
+            suite.expect(defaults.object(forKey: DefaultsKey.scratchpadDocument) == nil,
+                   "a verified migration retires the preference copy")
+            try manager.removeItem(at: directory.appendingPathComponent("Scratchpad-v2.json"))
+            let reopened = try store.load(defaultName: "Scratchpad", retention: .never, now: now)
+            suite.expect(reopened.pads.allSatisfy { $0.text.isEmpty },
+                   "a retired preference never re-imports notes once the new document is gone")
         }
 
         for legacy in [false, true] {
@@ -165,8 +169,8 @@ enum ScratchpadStoreContractTests {
             let saved = try Data(contentsOf: directory.appendingPathComponent("Scratchpad-v2.json"))
             suite.expect(migrated.pads[0].text == "Older notes"
                     && ScratchpadDocument.decoded(saved, defaultName: "Scratchpad") == migrated
-                    && (try? String(contentsOf: legacyURL, encoding: .utf8)) == "Older notes",
-                   "valid legacy text remains as a recovery copy")
+                    && !manager.fileExists(atPath: legacyURL.path),
+                   "valid legacy text is retired once its migration is verified")
         }
 
         fixture { directory, _, store in
