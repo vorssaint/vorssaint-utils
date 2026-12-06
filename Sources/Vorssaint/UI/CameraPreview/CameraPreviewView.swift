@@ -5,8 +5,9 @@ import AVFoundation
 import SwiftUI
 
 /// The floating mirror: the live camera image with a camera picker that
-/// appears on hover when more than one camera is around. Esc, a click
-/// anywhere else or switching to the meeting app closes it.
+/// appears on hover when more than one camera is around, and a shutter while
+/// photos are on. Esc, a click anywhere else or switching to the meeting app
+/// closes it.
 struct CameraPreviewView: View {
     var size = CGSize(width: 320, height: 240)
     /// The picker over the image on hover. The island turns it off: its top
@@ -14,7 +15,9 @@ struct CameraPreviewView: View {
     var showsCameraMenu = true
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = CameraPreviewService.shared
+    @AppStorage(DefaultsKey.cameraPreviewPhotosEnabled) private var photosEnabled = false
     @State private var hovering = false
+    @State private var shots = 0
 
     private var strings: CameraPreviewFeatureStrings {
         FeatureStrings.cameraPreview(l10n.language)
@@ -27,8 +30,17 @@ struct CameraPreviewView: View {
             content
         }
         .frame(width: size.width, height: size.height)
+        // The shutter's flash, the moment a photo is taken.
+        .keyframeAnimator(initialValue: 0.0, trigger: shots) { view, flash in
+            view.overlay(Color.white.opacity(flash).allowsHitTesting(false))
+        } keyframes: { _ in
+            LinearKeyframe(0.6, duration: 0.04)
+            CubicKeyframe(0, duration: 0.3)
+        }
+        .overlay(alignment: .top) { photoNotice }
         .overlay(alignment: .bottom) { controls }
         .animation(.easeInOut(duration: 0.15), value: hovering)
+        .animation(.easeInOut(duration: 0.15), value: service.photoMessage)
         .clipShape(outline)
         .overlay(outline.strokeBorder(Color.white.opacity(0.14), lineWidth: CameraPreviewLayout.borderWidth))
         // The surface is always black, so the controls (spinner, menu,
@@ -72,17 +84,61 @@ struct CameraPreviewView: View {
             && service.devices.count > 1
     }
 
+    private var showsShutter: Bool {
+        photosEnabled && service.takesPhotos && service.state == .running && service.session != nil
+    }
+
     @ViewBuilder
     private var controls: some View {
-        if showsMenu {
-            // A camera name too long for the image leaves the picker its
-            // icon, so it is never cut off at the image's edges.
-            ViewThatFits(in: .horizontal) {
-                cameraMenu(showsName: true)
-                cameraMenu(showsName: false)
+        if showsShutter {
+            // The shutter keeps the middle and the picker the side it leaves.
+            HStack(spacing: 8) {
+                HStack(spacing: 0) {
+                    if showsMenu { cameraPicker }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity)
+                Button(strings.takePhoto) {
+                    shots += 1
+                    service.takePhoto()
+                }
+                .buttonStyle(CameraShutterButtonStyle())
+                .disabled(service.takingPhoto)
+                .help(strings.takePhoto)
+                .accessibilityLabel(strings.takePhoto)
+                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity)
             }
-            .transition(.opacity)
             .padding([.horizontal, .bottom], 10)
+        } else if showsMenu {
+            cameraPicker
+                .padding([.horizontal, .bottom], 10)
+        }
+    }
+
+    private var cameraPicker: some View {
+        // A camera name too long for the room it has leaves the picker its
+        // icon, so it is never cut off at the image's edges.
+        ViewThatFits(in: .horizontal) {
+            cameraMenu(showsName: true)
+            cameraMenu(showsName: false)
+        }
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private var photoNotice: some View {
+        if let message = service.photoMessage {
+            Text(message)
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(10)
+                .transition(.opacity)
         }
     }
 
@@ -146,6 +202,25 @@ struct CameraPreviewView: View {
             message
             ScrollView { message.frame(maxWidth: .infinity) }
         }
+    }
+}
+
+/// A camera's shutter: a white ring around a white disc that sinks while pressed.
+private struct CameraShutterButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        ZStack {
+            Circle().strokeBorder(.white, lineWidth: 3)
+            Circle().fill(.white)
+                .padding(6)
+                .scaleEffect(configuration.isPressed ? 0.86 : 1)
+        }
+        .frame(width: 38, height: 38)
+        .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
+        .opacity(isEnabled ? 1 : 0.5)
+        .contentShape(Circle())
+        .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
 
