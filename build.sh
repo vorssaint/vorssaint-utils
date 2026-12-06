@@ -543,6 +543,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/CommandBar/CommandBarCalculator.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarColors.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarEmoji.swift
+        Sources/Vorssaint/Services/CommandBar/CommandBarEmojiKeywords.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarLinks.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarDates.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarRowShortcuts.swift
@@ -768,6 +769,7 @@ for lproj in Resources/FinderNewFileExtension/*.lproj(N); do
 done
 cp -R Resources/FinderNewFileTemplates "$STAGE/Contents/Resources/"
 cp CHANGELOG.md "$STAGE/Contents/Resources/CHANGELOG.md"
+cp THIRD-PARTY-NOTICES.md "$STAGE/Contents/Resources/THIRD-PARTY-NOTICES.md"
 for lproj in Resources/*.lproj(N); do
     cp -R "$lproj" "$STAGE/Contents/Resources/"
 done
