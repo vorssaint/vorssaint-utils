@@ -55,6 +55,11 @@ enum FanControlInterruption: Equatable {
     }
 }
 
+// A command can fail even when a subsequent reading confirms System control.
+enum FanControlReadingState {
+    case pending, confirmed, unconfirmed
+}
+
 enum FanControlRequest {
     case read, apply, restore, prepareUnregister, replaceRegistration
 }
