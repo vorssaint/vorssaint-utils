@@ -318,7 +318,7 @@ final class MicMuteService: ObservableObject {
     }
 
     /// Devices this app silenced and has not yet put back, present or not.
-    private var hasOutstandingClaims: Bool {
+    var hasOutstandingClaims: Bool {
         let defaults = UserDefaults.standard
         let claimed = defaults.stringArray(forKey: DefaultsKey.micMuteMutedDevices)
         if claimed?.isEmpty == false { return true }

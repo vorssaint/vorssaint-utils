@@ -128,23 +128,27 @@ extension Strings {
     /// The catalog for a language other than the current one, as the
     /// feature string tables offer theirs.
     static func localized(_ language: AppLanguage) -> Strings {
+        // Select a small accessor first. In debug builds a direct value
+        // switch reserves space for every large catalog on the worker stack.
+        let load: () -> Strings
         switch language {
-        case .enUS: return .enUS
-        case .ptBR: return .ptBR
-        case .tr: return .tr
-        case .ru: return .ru
-        case .es: return .es
-        case .sk: return .sk
-        case .de: return .de
-        case .fr: return .fr
-        case .it: return .it
-        case .ja: return .ja
-        case .ko: return .ko
-        case .zhHans: return .zhHans
-        case .zhHK: return .zhHK
-        case .zhTW: return .zhTW
-        case .uk: return .uk
+        case .enUS: load = { .enUS }
+        case .ptBR: load = { .ptBR }
+        case .tr: load = { .tr }
+        case .ru: load = { .ru }
+        case .es: load = { .es }
+        case .sk: load = { .sk }
+        case .de: load = { .de }
+        case .fr: load = { .fr }
+        case .it: load = { .it }
+        case .ja: load = { .ja }
+        case .ko: load = { .ko }
+        case .zhHans: load = { .zhHans }
+        case .zhHK: load = { .zhHK }
+        case .zhTW: load = { .zhTW }
+        case .uk: load = { .uk }
         }
+        return load()
     }
 }
 
