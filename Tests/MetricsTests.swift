@@ -58,6 +58,7 @@ struct MetricsTests {
                 DiskImageHomebrewTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
             }),
+            ("bluetooth-sleep", { BluetoothSleepTests.run(suite) }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
             ("media", { MediaFeatureTests.run(suite) }),
             ("media-layout", { MediaWorkspaceLayoutTests.run(suite) }),

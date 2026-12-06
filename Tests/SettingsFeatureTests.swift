@@ -55,7 +55,7 @@ enum SettingsFeatureTests {
         func state(battery: Bool = true, keyboardLight: Bool = true) -> SettingsSearchState {
             SettingsSearchState(defaults: defaults, hardware: .init(
                 battery: battery, notchedDisplay: true, plainDisplay: false,
-                keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
+                keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true, bluetoothLid: battery))
         }
         for (language, strings) in LocalizationTests.languages {
             let mouse = SettingsDirectory.sections(strings, language: language, state: state())

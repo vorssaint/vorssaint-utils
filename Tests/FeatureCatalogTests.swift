@@ -526,7 +526,7 @@ enum FeatureCatalogTests {
                 installDefaults.persistentDomain(forName: installSuiteName) ?? [:]
             }
             for feature in AppFeature.allCases
-            where !feature.enabledKeys.isEmpty && feature != .notchLiveEqualizer {
+            where !feature.enabledKeys.isEmpty && feature != .notchLiveEqualizer && feature != .bluetoothSleep {
                 feature.enableOnFirstInstall(in: installDefaults, savedValues: savedValues())
                 suite.expect(feature.enabledKeys.contains {
                     savedValues()[$0] as? Bool == true
@@ -549,6 +549,17 @@ enum FeatureCatalogTests {
             AppFeature.dockClick.enableOnFirstInstall(in: installDefaults, savedValues: savedValues())
             suite.expect(!installDefaults.bool(forKey: DefaultsKey.dockClickMinimize),
                    "a saved alternative does not activate another Dock click action")
+            AppFeature.bluetoothSleep.enableOnFirstInstall(in: installDefaults, savedValues: savedValues())
+            suite.expect(AppFeature.bluetoothSleep.enabledKeys.allSatisfy(installDefaults.bool(forKey:))
+                        && installDefaults.bool(forKey: DefaultsKey.bluetoothSleepRestoreOnWake)
+                        && installDefaults.integer(forKey: DefaultsKey.bluetoothSleepDelay) == 5,
+                   "the first Bluetooth install enables its switches and starts with five minutes")
+            installDefaults.set(false, forKey: DefaultsKey.bluetoothReconnectEnabled)
+            installDefaults.set(BluetoothSleepSupport.Delay.custom.rawValue, forKey: DefaultsKey.bluetoothSleepDelay)
+            AppFeature.bluetoothSleep.enableOnFirstInstall(in: installDefaults, savedValues: savedValues())
+            suite.expect(!installDefaults.bool(forKey: DefaultsKey.bluetoothReconnectEnabled)
+                        && installDefaults.integer(forKey: DefaultsKey.bluetoothSleepDelay) == -1,
+                   "reinstalling Bluetooth preserves the user's switches and delay")
             installDefaults.removePersistentDomain(forName: installSuiteName)
         } else {
             suite.expect(false, "feature install defaults suite can be created")
@@ -713,7 +724,7 @@ enum FeatureCatalogTests {
         suite.expect(AppPermission.allCases.map(\.rawValue) == [
             "accessibility", "screenRecording", "fullDiskAccess", "filesAndFolders", "notifications",
             "automationFinder", "automationPlayback", "audioCapture", "microphone", "camera",
-            "appManagement", "calendar",
+            "appManagement", "calendar", "bluetooth",
         ], "permission portal contains every supported permission")
         let onboardingViewSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/UI/Onboarding/OnboardingView.swift",
@@ -821,13 +832,25 @@ enum FeatureCatalogTests {
                 && AppFeature.diskImageInstaller.energyProfile == .idle,
                "the disk image installer is an event-driven file feature with contextual app access")
         suite.expect(AppFeature.bluetoothSleep.group == .energyDisplay
-                && AppFeature.bluetoothSleep.enabledKeys == [DefaultsKey.bluetoothSleepEnabled]
-                && AppFeature.bluetoothSleep.permissions.isEmpty
+                && AppFeature.bluetoothSleep.enabledKeys == [DefaultsKey.bluetoothSleepEnabled,
+                                                               DefaultsKey.bluetoothLidEnabled,
+                                                               DefaultsKey.bluetoothReconnectEnabled]
+                && AppFeature.bluetoothSleep.permissions == [.bluetooth]
                 && AppFeature.bluetoothSleep.energyProfile == .idle
                 && !AppFeature.bluetoothSleep.isBeta,
-               "Bluetooth on sleep is an energy feature that costs nothing at rest")
+               "Bluetooth on sleep declares its permission and only listens for system events")
         suite.expect((AppFeature.availabilityDefaults[AppFeature.bluetoothSleep.availabilityKey] as? Bool) == true,
                "Bluetooth on sleep ships installed, switched off, so its section is findable")
+        suite.expect(AppFeature.activeFeatures(using: .bluetooth,
+                                               isAvailable: { $0 == .bluetoothSleep },
+                                               boolFor: { $0 == DefaultsKey.bluetoothReconnectEnabled },
+                                               stringFor: { _ in nil }).isEmpty,
+               "a reconnect choice blocked by the wake switch does not use Bluetooth")
+        suite.expect(AppFeature.activeFeatures(using: .bluetooth,
+                                               isAvailable: { $0 == .bluetoothSleep },
+                                               boolFor: { $0 == DefaultsKey.bluetoothLidEnabled },
+                                               stringFor: { _ in nil }) == [.bluetoothSleep],
+               "the lid rule still uses Bluetooth when wake restoration is off")
         suite.expect(AppFeature.bluetoothSleep.settingsDestination
                 == FeatureSettingsDestination(.energy, sectionAnchor: .bluetoothSleep)
                 && AppFeature.bluetoothSleep.settingsDestination.hasValidSectionAnchor

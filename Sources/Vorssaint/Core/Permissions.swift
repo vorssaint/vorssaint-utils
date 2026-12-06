@@ -27,6 +27,7 @@ final class Permissions: ObservableObject {
     /// Camera access for the preview mirror. The status read is free, so it
     /// rides the same refresh() moments as the rest.
     @Published private(set) var camera: CameraPermissionState = .unknown
+    @Published private(set) var bluetooth = BluetoothPermissionRequest.status
     private let calendarReader = CalendarPermissionReader()
     @Published private(set) var calendarAccess: EKAuthorizationStatus?
     @Published private(set) var requestingCalendar = false
@@ -134,6 +135,7 @@ final class Permissions: ObservableObject {
     /// Full refresh including Full Disk Access. Runs at launch and on activation.
     func refresh() {
         refreshActivePermissions()
+        refreshBluetoothPermission()
         refreshNotificationPermission()
         refreshCameraPermission()
         if !requestingCalendar {
@@ -152,6 +154,18 @@ final class Permissions: ObservableObject {
             DispatchQueue.main.async {
                 if self.fullDiskAccess != granted { self.fullDiskAccess = granted }
             }
+        }
+    }
+
+    private func refreshBluetoothPermission() {
+        let status = BluetoothPermissionRequest.status
+        if bluetooth != status { bluetooth = status }
+    }
+
+    func requestBluetooth(_ completion: ((Bool) -> Void)? = nil) {
+        BluetoothPermissionRequest.shared.request { [weak self] granted in
+            self?.refreshBluetoothPermission()
+            completion?(granted)
         }
     }
 
@@ -397,6 +411,10 @@ final class Permissions: ObservableObject {
 
     func openMicrophoneSettings() {
         open(pane: "Privacy_Microphone")
+    }
+
+    func openBluetoothSettings() {
+        open(pane: "Privacy_Bluetooth")
     }
 
     func openNotificationSettings() {

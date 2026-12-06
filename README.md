@@ -167,7 +167,9 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Keep awake.** Keep your Mac working on a timer, with the lid closed, or while selected apps, power or external displays are present.
 - **Displays.** Control individual displays and brightness, with hardware control where supported, half or quarter steps for the brightness keys, optional extra dimming below a monitor's minimum, software dimming as a fallback, and the volume and mute of a monitor's built-in speakers. Give external monitors with distinct serial numbers a custom name in Energy settings to tell their sliders apart.
 - **Extra brightness.** Use a MacBook Pro XDR display's HDR headroom to go beyond its normal maximum brightness.
-- **Bluetooth on sleep.** Disconnect Bluetooth during sleep and restore it on wake only if Vorssaint turned it off.
+- **Bluetooth on sleep.** Turn Bluetooth off at sleep or when closing the lid. Restore it on wake or when opening the lid if Vorssaint switched it off.
+
+Install **Bluetooth on sleep** from **Features** and allow macOS Bluetooth access. In **Settings → Energy → Bluetooth on sleep**, choose **Immediately** for system sleep or a preset or custom delay after display sleep. A new installation starts with a five-minute delay. In the feature's **Settings** card, automatic reconnection is available while **Turn Bluetooth back on when the Mac wakes** is on.
 
 ## Install
 

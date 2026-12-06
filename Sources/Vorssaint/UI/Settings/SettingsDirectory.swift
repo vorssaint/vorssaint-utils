@@ -7,6 +7,7 @@ import Foundation
 struct SettingsSearchState: Equatable {
     struct Hardware: Equatable {
         let battery, notchedDisplay, plainDisplay, keyboardLight, bluetoothSleep, brightnessOSD: Bool
+        let bluetoothLid: Bool
     }
 
     let hardware: Hardware
@@ -26,7 +27,7 @@ struct SettingsSearchState: Equatable {
         switches = Set([
             DefaultsKey.clamshellPreferred, DefaultsKey.keepAwakeMouseJiggleEnabled, DefaultsKey.brightnessControlEnabled,
             DefaultsKey.displayVolumeEnabled, DefaultsKey.displayVolumeKeysEnabled,
-            DefaultsKey.bluetoothSleepEnabled, DefaultsKey.dockPreviewEnabled, DefaultsKey.switcherSimpleMode,
+            DefaultsKey.dockPreviewEnabled, DefaultsKey.switcherSimpleMode,
             DefaultsKey.switcherIconRowMode, DefaultsKey.notchLyricsEnabled, DefaultsKey.notchShelf,
             DefaultsKey.notchClipboardWindow, DefaultsKey.notchLowBatteryTint, DefaultsKey.notchLowBatteryEarly,
             DefaultsKey.notchHideInFullscreen, DefaultsKey.notchHoverInFullscreen, DefaultsKey.notchOpenOnHover,
@@ -51,7 +52,8 @@ extension SettingsSearchState {
             plainDisplay: NotchSupport.hasDisplayWithoutNotch, keyboardLight: BrightnessService.keyboardLightIsSupported,
             bluetoothSleep: BluetoothSleepService.isSupported,
             brightnessOSD: AppFeature.brightness.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
-                && BrightnessService.shared.brightnessOSDSupported))
+                && BrightnessService.shared.brightnessOSDSupported,
+            bluetoothLid: BluetoothSleepService.supportsLid))
     }
 }
 
@@ -387,8 +389,12 @@ enum SettingsDirectory {
                                         .init([brightness.osdToggle], feature: .brightness,
                                               when: state.hardware.brightnessOSD && state.on(DefaultsKey.brightnessControlEnabled)),
                                         .init([bluetooth.enable], feature: .bluetoothSleep, when: state.hardware.bluetoothSleep),
-                                        .init([bluetooth.restoreToggle], feature: .bluetoothSleep,
-                                              when: state.hardware.bluetoothSleep && state.on(DefaultsKey.bluetoothSleepEnabled)),
+                                        .init([bluetooth.lid], feature: .bluetoothSleep,
+                                              when: state.hardware.bluetoothSleep && state.hardware.bluetoothLid),
+                                        .init([s.panelSettings, bluetooth.delay, bluetooth.customMinutes,
+                                               bluetooth.restoreToggle, bluetooth.reconnect],
+                                              feature: .bluetoothSleep,
+                                              when: state.hardware.bluetoothSleep),
                                        ]),
                 SettingsDirectoryItem(page: .monitor, title: s.tabMonitor, icon: "chart.line.uptrend.xyaxis",
                                        keywords: [s.menuBarSpacingLabel, s.menuBarHideIconToggle, barStyle.label,

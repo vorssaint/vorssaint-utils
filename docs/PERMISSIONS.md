@@ -98,11 +98,11 @@ The optional notch calendar asks for access when you press its permission button
 
 - **Monitor**, for the battery level of keyboards, mice, headphones and other accessories. It is read only while the battery details are open or while you show it in the menu bar or in the Power card. Both stay off until you turn them on.
 - **Notch**, for the optional accessory alerts when an accessory connects or runs low.
-- **Bluetooth on sleep**, which checks and switches Bluetooth around sleep while you have it turned on.
+- **Bluetooth on sleep**, which asks for Bluetooth access before installing. It switches Bluetooth off when the MacBook lid closes and automatically restores it when the lid opens if the app switched it off. If you enable automatic reconnection, it remembers connected, paired devices and tries them when Bluetooth comes back on.
 
 **If you say no.** Accessories that report their battery to macOS directly, as many keyboards, mice and trackpads do, still show it. Others can be missing from the list and from accessory alerts. Bluetooth on sleep may be unable to switch Bluetooth off and back on.
 
-**Optional.** Yes. Battery levels and the Bluetooth state are read on your Mac and never leave it.
+**Optional.** Yes. Battery levels, Bluetooth state and the list of devices to reconnect stay on your Mac.
 
 ## Files and Folders
 
