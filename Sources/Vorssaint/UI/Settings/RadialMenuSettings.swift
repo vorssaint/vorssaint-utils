@@ -11,6 +11,8 @@ struct RadialMenuSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var service = RadialMenuService.shared
+    /// Watched so a shortcut's name replaces its fallback label once read.
+    @ObservedObject private var appleShortcuts = RadialAppleShortcutCatalog.shared
     @AppStorage(DefaultsKey.radialMenuEnabled) private var enabled = false
     @AppStorage(DefaultsKey.radialMenuAtPointer) private var atPointer = true
     @AppStorage(DefaultsKey.radialMenuActivationMode) private var activationModeRaw =
@@ -189,6 +191,9 @@ struct RadialMenuSettings: View {
         .onAppear {
             if selectedProfileID == nil || !profiles.contains(where: { $0.id == selectedProfileID }) {
                 selectedProfileID = profiles.first?.id
+            }
+            if profiles.contains(where: { RadialMenuSupport.containsAppleShortcut($0.items) }) {
+                appleShortcuts.refresh()
             }
         }
         .onDrop(of: [UTType.text], delegate: RadialDragCleanupDelegate(dragging: $dragging))
@@ -674,20 +679,6 @@ private struct RadialItemRow: View {
     let openChildren: (() -> Void)?
     let moveHandler: (RadialMenuItem, RadialMenuItem) -> Void
 
-    private var kindLabel: String {
-        switch item.kind {
-        case .app: return text.kindApp
-        case .file: return text.kindFile
-        case .url: return text.kindURL
-        case .shortcut: return text.kindShortcut
-        case .tool: return text.kindTool
-        case .quickToggle: return FeatureStrings.quickToggles(L10n.shared.language).pageTitle
-        case .windowLayout: return FeatureStrings.windowLayout(L10n.shared.language).title
-        case .media: return text.kindMedia
-        case .submenu: return text.kindSubmenu
-        }
-    }
-
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "line.3.horizontal")
@@ -697,7 +688,7 @@ private struct RadialItemRow: View {
                     badge
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.displayName(text))
-                        Text(kindLabel)
+                        Text(item.kindTitle(text))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -802,6 +793,7 @@ private struct RadialItemEditor: View {
     let delete: (() -> Void)?
 
     @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var appleShortcuts = RadialAppleShortcutCatalog.shared
     @Environment(\.dismiss) private var dismiss
     @State private var shortcutMessage: ShortcutMessage?
     @State private var isFetchingFavicon = false
@@ -859,6 +851,7 @@ private struct RadialItemEditor: View {
                     Text(text.kindFile).tag(RadialMenuItem.Kind.file)
                     Text(text.kindURL).tag(RadialMenuItem.Kind.url)
                     Text(text.kindShortcut).tag(RadialMenuItem.Kind.shortcut)
+                    Text(text.kindAppleShortcut).tag(RadialMenuItem.Kind.appleShortcut)
                     if !availableTools.isEmpty {
                         Text(text.kindTool).tag(RadialMenuItem.Kind.tool)
                     }
@@ -895,6 +888,9 @@ private struct RadialItemEditor: View {
                     .foregroundStyle(shortcutMessage.isProblem ? AnyShapeStyle(.orange)
                                                                : AnyShapeStyle(.secondary))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if item.kind == .appleShortcut {
+                appleShortcutsStatus
             }
             if item.kind == .submenu {
                 Text(text.submenuCaption)
@@ -938,6 +934,45 @@ private struct RadialItemEditor: View {
         }
         .padding(18)
         .frame(width: 440)
+        .onAppear {
+            if item.kind == .appleShortcut { appleShortcuts.refresh() }
+        }
+    }
+
+    /// A failed read of the Shortcuts list says so and offers a retry here,
+    /// in the open editor; names from an earlier read stay in the picker.
+    @ViewBuilder
+    private var appleShortcutsStatus: some View {
+        if appleShortcuts.lastReadFailed {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(text.appleShortcutsLoadFailed)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button {
+                    appleShortcuts.refresh()
+                } label: {
+                    if appleShortcuts.isLoading {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text(text.appleShortcutsRetry)
+                        }
+                    } else {
+                        Text(text.appleShortcutsRetry)
+                    }
+                }
+                .controlSize(.small)
+                .disabled(appleShortcuts.isLoading)
+            }
+        } else if appleShortcuts.hasLoaded, appleShortcuts.shortcuts.isEmpty {
+            Text(text.appleShortcutsEmpty)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     /// Changing the action type clears targets that no longer make sense but
@@ -950,6 +985,9 @@ private struct RadialItemEditor: View {
             faviconStatus = nil
             if kind != .url { item.customIconData = nil }
             switch kind {
+            case .appleShortcut:
+                appleShortcuts.refresh()
+                item.payload = appleShortcuts.shortcuts.first?.id ?? ""
             case .tool: item.payload = availableTools.first?.rawValue ?? ""
             case .quickToggle: item.payload = availableQuickToggles.first?.rawValue ?? ""
             case .windowLayout: item.payload = WindowLayoutAction.leftHalf.rawValue
@@ -1046,6 +1084,19 @@ private struct RadialItemEditor: View {
                                            shortcutMessage = nil
                                        })
                     .frame(width: 108)
+            }
+        case .appleShortcut:
+            Picker(text.appleShortcutLabel, selection: $item.payload) {
+                // Nothing picked yet, or a shortcut that is gone, keeps a row
+                // of its own so the picker never points at a missing tag.
+                if appleShortcuts.name(for: item.payload) == nil {
+                    Text(item.payload.isEmpty || !appleShortcuts.hasLoaded
+                         ? text.chooseButton : text.appleShortcutMissing)
+                        .tag(item.payload)
+                }
+                ForEach(appleShortcuts.shortcuts) { shortcut in
+                    Text(shortcut.name).tag(shortcut.id)
+                }
             }
         case .tool:
             Picker(text.toolLabel, selection: $item.payload) {
