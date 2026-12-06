@@ -1306,7 +1306,7 @@ def main():
           + "".join(declaration(mixer, prefix).replace("private ", "", 1) for prefix in [
               "    private var universalOutputDeviceUID:",
               "    private static func processRows(", "    func setVolume(", "    func resetVolume(",
-              "    private func persistVolume(",
+              "    private func persistVolume(", "    func syncVolumeCeiling(",
               "    private static func applyingUniversalOutputRoute(",
               "    private static func coalescingAppsWithDuplicateIDs(",
               "    private static func runningAddress(",
