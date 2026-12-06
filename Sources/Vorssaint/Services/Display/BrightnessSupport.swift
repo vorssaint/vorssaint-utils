@@ -964,11 +964,18 @@ enum BrightnessSupport {
         case set(volume: Double?, muted: Bool?)
         case step(levels: [(Double) -> Double], raises: Bool)
         case toggleMute
+        /// Reads the level and mute back without writing anything. Queued
+        /// after a burst of key steps that skipped their own readbacks.
+        case readback
 
         /// Changes already waiting behind one transaction can share the next
         /// readback. A toggle or a change of direction keeps its ordering.
         func replacing(_ older: Self) -> Self? {
             switch (older, self) {
+            case (.readback, _):
+                // Any newer change either reads the monitor itself or
+                // schedules a fresh readback once it lands.
+                return self
             case (.set(.some, nil), .set(.some, nil)):
                 return self
             case let (.step(previous, up), .step(next, raises)) where up == raises:
@@ -998,12 +1005,64 @@ enum BrightnessSupport {
         }
     }
 
+    /// How long a speaker level this app confirmed by a readback may seed key
+    /// steps that skip their own reads. Matches the brightness keys: the
+    /// monitor has buttons of its own (issue #370), so a reading only stays
+    /// the truth for a short while.
+    static let speakerLevelTrustWindow: TimeInterval = 3
+
+    /// Quiet time after the last unread key step before the level is read back.
+    static let speakerReadbackDelay: TimeInterval = 0.4
+
+    /// The level and mute state a readback confirmed on one physical
+    /// connection, advanced by the key steps written since.
+    struct RememberedSpeakerLevel {
+        let level: SpeakerLevel
+        let muted: Bool?
+        /// When the monitor last reported a level. Unread writes keep this.
+        let confirmedAt: Date
+        let registryEntryID: UInt64?
+        let chip: UInt32
+        let connectionGeneration: UInt64
+
+        func describes(registryEntryID: UInt64?, chip: UInt32, connectionGeneration: UInt64) -> Bool {
+            self.registryEntryID == registryEntryID && self.chip == chip
+                && self.connectionGeneration == connectionGeneration
+        }
+    }
+
+    /// The level a key step can write on its own, without the read before
+    /// it and the readback after it, or nil when the step needs the full
+    /// transaction. Only an audible step between two positive levels on a
+    /// monitor known to be unmuted qualifies: zero can latch a mute or pick a
+    /// default of unknown loudness, and any mute change needs its own
+    /// verification and the unmute ceiling. The key range still bounds the
+    /// target exactly as in the full transaction. Returns the remembered level
+    /// itself when the step cannot move it.
+    static func fastSpeakerStep(_ change: SpeakerChange, from level: SpeakerLevel, muted: Bool?,
+                                hasNativeMute: Bool, needsUnmute: Bool,
+                                keySettings: MonitorVolumeKeySettings) -> UInt16? {
+        guard case let .step(levels, _) = change, !needsUnmute, level.raw > 0,
+              muted == false || (!hasNativeMute && muted == nil) else { return nil }
+        var target = level.raw
+        for step in levels {
+            let next = step(Double(target) / Double(level.maximum))
+            guard next.isFinite else { return nil }
+            if let bounded = keySettings.boundedStep(from: target, maximum: level.maximum, to: next) {
+                target = bounded
+            }
+        }
+        return target > 0 ? target : nil
+    }
+
     /// Runs on the DDC queue. Every successful result describes a level the
     /// monitor reported. The transport checks the target before each write.
     static func applySpeakerChange(
         _ change: SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, hasEndpointID: Bool,
         keySettings: MonitorVolumeKeySettings, unmuteCeiling: (UInt16) -> UInt16, canVerifyUnmute: () -> Bool,
         needsUnmute: inout Bool, confirmedZeroUnmute: inout Bool,
+        preMuteLevel: inout SpeakerLevel?,
+        onIgnoredNativeMute: (() -> Void)? = nil,
         read: (UInt8) -> VCPReading?, write: (UInt8, UInt16) -> UInt16?
     ) -> (level: SpeakerLevel, muted: Bool?, accepted: Bool)? {
         guard let initial = SpeakerLevel(read(audioVolumeCode)) else { return nil }
@@ -1016,23 +1075,69 @@ enum BrightnessSupport {
             }
             return muteReply(current: reply.current, maximum: reply.maximum, mccsVersion: muteVersion)
         }
-        let muted = hasNativeMute ? readMute() : nil
+        let usesVolumeZeroMute = !hasNativeMute && !unmutesLeavingZero
+        let muted: Bool? = hasNativeMute ? readMute() : (usesVolumeZeroMute ? (initial.raw == 0) : nil)
         guard !hasNativeMute || muted != nil else { return nil }
+
+        func volumeZeroUnmuteTarget() -> UInt16? {
+            let ceiling = keySettings.ceiling(for: initial.maximum)
+            guard ceiling > 0 else { return nil }
+            if let saved = preMuteLevel, saved.maximum == initial.maximum, saved.raw > 0 {
+                return min(saved.raw, ceiling)
+            }
+            let next = keySettings.requestedLevel(from: 0, direction: 1, fine: false)
+            guard let stepped = keySettings.boundedStep(from: 0, maximum: initial.maximum, to: next),
+                  stepped > 0 else { return nil }
+            return stepped
+        }
 
         var target = initial.raw
         let requestsLevel: Bool
         var desiredMute: Bool?
+        var savesPreMute = false
+        var clearsPreMute = false
         switch change {
         case let .set(volume, requestedMute):
-            requestsLevel = volume != nil
-            guard volume != nil || requestedMute != nil, requestedMute == nil || hasNativeMute else { return nil }
-            if let volume {
-                guard volume.isFinite else { return nil }
-                target = deviceValue(for: volume, maximum: initial.maximum)
-                desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
-                                                to: Double(target) / Double(initial.maximum), raises: true)
+            guard volume != nil || requestedMute != nil else { return nil }
+            if usesVolumeZeroMute {
+                if let requestedMute {
+                    if requestedMute {
+                        if initial.raw == 0 { return (initial, true, true) }
+                        target = 0
+                        savesPreMute = true
+                        requestsLevel = true
+                    } else if let volume {
+                        guard volume.isFinite else { return nil }
+                        target = deviceValue(for: volume, maximum: initial.maximum)
+                        clearsPreMute = true
+                        requestsLevel = true
+                    } else if initial.raw == 0 {
+                        guard let restored = volumeZeroUnmuteTarget() else { return (initial, true, true) }
+                        target = restored
+                        clearsPreMute = true
+                        requestsLevel = true
+                    } else {
+                        return (initial, false, true)
+                    }
+                } else if let volume {
+                    guard volume.isFinite else { return nil }
+                    target = deviceValue(for: volume, maximum: initial.maximum)
+                    clearsPreMute = true
+                    requestsLevel = true
+                } else {
+                    return nil
+                }
+            } else {
+                guard requestedMute == nil || hasNativeMute else { return nil }
+                requestsLevel = volume != nil
+                if let volume {
+                    guard volume.isFinite else { return nil }
+                    target = deviceValue(for: volume, maximum: initial.maximum)
+                    desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
+                                                    to: Double(target) / Double(initial.maximum), raises: true)
+                }
+                if let requestedMute { desiredMute = requestedMute }
             }
-            if let requestedMute { desiredMute = requestedMute }
         case let .step(levels, raises):
             requestsLevel = true
             if muted == true && raises { target = 0 }
@@ -1045,14 +1150,35 @@ enum BrightnessSupport {
                     target = bounded
                 }
             }
-            let mutesAtZero = !raises && initial.raw == 0 && keySettings.minimumPercent == 0 && muted == false
+            let mutesAtZero = hasNativeMute && !raises && initial.raw == 0 && keySettings.minimumPercent == 0 && muted == false
             guard target != start || mutesAtZero || (needsUnmute && raises && target > 0) else { return (initial, muted, true) }
-            desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
-                                            to: Double(target) / Double(initial.maximum), raises: raises)
+            if hasNativeMute {
+                desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
+                                                to: Double(target) / Double(initial.maximum), raises: raises)
+            } else if usesVolumeZeroMute && target > 0 {
+                clearsPreMute = true
+            }
         case .toggleMute:
-            requestsLevel = false
-            guard let muted else { return nil }
-            desiredMute = !muted
+            if hasNativeMute {
+                requestsLevel = false
+                guard let muted else { return nil }
+                desiredMute = !muted
+            } else if usesVolumeZeroMute {
+                if initial.raw > 0 {
+                    requestsLevel = true
+                    target = 0
+                    savesPreMute = true
+                } else {
+                    guard let restored = volumeZeroUnmuteTarget() else { return (initial, true, true) }
+                    requestsLevel = true
+                    target = restored
+                    clearsPreMute = true
+                }
+            } else {
+                return nil
+            }
+        case .readback:
+            return (initial, muted, true)
         }
 
         // Without an endpoint ID we cannot release a mute latched by zero.
@@ -1116,16 +1242,26 @@ enum BrightnessSupport {
                 }
                 needsUnmute = false
             }
-            // Zero can select the monitor's default volume. A level readback
-            // alone cannot establish its mute state.
-            return (confirmed, nil, true)
+            if savesPreMute && confirmed.raw == 0 {
+                preMuteLevel = initial
+            } else if clearsPreMute && confirmed.raw > 0 {
+                preMuteLevel = nil
+            }
+            return (confirmed, usesVolumeZeroMute ? (confirmed.raw == 0) : nil, true)
         }
         if desiredMute == false {
             guard write(audioMuteCode, audioUnmutedValue) != nil else { return nil }
             // Some firmware restores its own stored level on unmute. A level
             // change must still be present after that last command.
             let final = SpeakerLevel(read(audioVolumeCode))
-            guard readMute(afterUnmute: true) == false, let final, !requestsLevel || final == confirmed,
+            let afterMute = readMute(afterUnmute: true)
+            if afterMute == true, muted == true, requestsLevel, let onIgnoredNativeMute, let final,
+               final == confirmed,
+               final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) {
+                onIgnoredNativeMute()
+                return (final, final.raw == 0, true)
+            }
+            guard afterMute == false, let final, !requestsLevel || final == confirmed,
                   final.fitsUnmuteCeiling(unmuteCeiling(final.maximum)) else {
                 if muted == true || initial.raw == 0 { recoverAfterUnmute() }
                 return nil

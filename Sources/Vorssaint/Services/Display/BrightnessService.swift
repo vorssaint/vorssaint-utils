@@ -236,6 +236,35 @@ final class BrightnessService: ObservableObject {
     /// fingerprint and I/O location. A new registry endpoint on the same port
     /// must prove its own zero readback.
     private var confirmedZeroUnmutes: [String: (entryID: UInt64, chip: UInt32)] = [:]
+    /// Connections whose MCCS mute control reports muted after an accepted
+    /// unmute while the volume itself verified. Such firmware exposes a
+    /// read-only (or stuck) 0x8D, so the speakers are driven by volume alone.
+    private var ignoredNativeMutes: [String: (entryID: UInt64, chip: UInt32)] = [:]
+    /// Connections whose 0x8D has been observed unmuted. A later failed unmute
+    /// on such a connection is a real failure, never a read-only 0x8D.
+    private var observedNativeUnmutes: [String: (entryID: UInt64, chip: UInt32)] = [:]
+    /// Work-queue state. Saved pre-mute level for monitors silenced via 0x62=0.
+    private struct PreMuteSpeakerLevel {
+        let level: BrightnessSupport.SpeakerLevel
+        let registryEntryID: UInt64?
+        let chip: UInt32
+        let connectionGeneration: UInt64
+
+        func describes(registryEntryID: UInt64?, chip: UInt32, connectionGeneration: UInt64) -> Bool {
+            self.registryEntryID == registryEntryID && self.chip == chip
+                && self.connectionGeneration == connectionGeneration
+        }
+    }
+    private var preMuteSpeakerLevels: [String: PreMuteSpeakerLevel] = [:]
+    /// Work-queue state. The level a readback last confirmed per connection,
+    /// advanced by key steps that wrote without reading. It lets a burst of
+    /// volume keys cost one paced write per step instead of read, write and
+    /// readback; the read follows once the burst goes quiet.
+    private var rememberedSpeakerLevels: [String: BrightnessSupport.RememberedSpeakerLevel] = [:]
+    /// Main-thread state for the readback that follows unread key steps.
+    private var speakerReadbackGeneration: UInt64 = 0
+    private var speakerReadbacks: [String: UInt64] = [:]
+    private var audioInFlightPath: String?
     /// The level and unmute are separate DDC writes. A newer slider request
     /// inherits the unfinished unmute only on this physical connection.
     private var pendingSpeakerUnmutes: [String: UInt64] = [:]
@@ -720,7 +749,13 @@ final class BrightnessService: ObservableObject {
         workQueue.async { [weak self] in
             self?.pendingSpeakerUnmutes = [:]
             self?.confirmedZeroUnmutes = [:]
+            self?.ignoredNativeMutes = [:]
+            self?.observedNativeUnmutes = [:]
+            self?.preMuteSpeakerLevels = [:]
+            self?.rememberedSpeakerLevels = [:]
         }
+        speakerReadbackGeneration &+= 1
+        speakerReadbacks.removeAll()
         ddcPendingSteps = [:]
         pendingDisplayIDs = []
         displayControlFailure = nil
@@ -2250,6 +2285,14 @@ final class BrightnessService: ObservableObject {
     private func rebuild(generation: Int, previousDisplays: [BrightnessDisplay],
                          screenNames: [CGDirectDisplayID: String]) {
         confirmedZeroUnmutes = confirmedZeroUnmutes.filter { Self.speakerEndpointIsConnected($0.value.entryID) }
+        ignoredNativeMutes = ignoredNativeMutes.filter { Self.speakerEndpointIsConnected($0.value.entryID) }
+        observedNativeUnmutes = observedNativeUnmutes.filter { Self.speakerEndpointIsConnected($0.value.entryID) }
+        preMuteSpeakerLevels = preMuteSpeakerLevels.filter {
+            Self.speakerEndpointIsConnected($0.value.registryEntryID)
+        }
+        rememberedSpeakerLevels = rememberedSpeakerLevels.filter {
+            Self.speakerEndpointIsConnected($0.value.registryEntryID)
+        }
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
         CGGetOnlineDisplayList(16, &ids, &count)
@@ -3175,18 +3218,22 @@ final class BrightnessService: ObservableObject {
             }
         default: break
         }
+        let isReadback: Bool
+        if case .readback = change { isReadback = true } else { isReadback = false }
         // A newer absolute setting also cancels the unmute of an older write
         // that is already waiting for its readback.
         let revision: UInt64? = stateLock.withLock {
-            if let sliderFeedback, let previous = speakerSliderIntents[target.path],
-               sliderFeedback.previous === previous {
-                sliderFeedback.writes = previous.writes
+            if !isReadback {
+                if let sliderFeedback, let previous = speakerSliderIntents[target.path],
+                   sliderFeedback.previous === previous {
+                    sliderFeedback.writes = previous.writes
+                }
+                speakerSliderIntents[target.path] = sliderFeedback
             }
-            speakerSliderIntents[target.path] = sliderFeedback
             switch change {
             case .set(.some, nil):
                 speakerLevelRevisions[target.path, default: 0] &+= 1
-            case .step:
+            case .step, .readback:
                 break
             default:
                 return nil
@@ -3195,10 +3242,16 @@ final class BrightnessService: ObservableObject {
         }
         var next = change
         var superseded: PendingAudio?
-        if let previous = pendingAudio.last, previous.target == target,
-           previous.requiresKeys == requiresKeys, let combined = change.replacing(previous.change) {
-            superseded = pendingAudio.removeLast()
-            next = combined
+        if let previous = pendingAudio.last {
+            let previousIsReadback: Bool
+            if case .readback = previous.change { previousIsReadback = true } else { previousIsReadback = false }
+            let sameTarget = previousIsReadback
+                ? previous.target.displayID == target.displayID && previous.target.path == target.path
+                : previous.target == target && previous.requiresKeys == requiresKeys
+            if sameTarget, let combined = change.replacing(previous.change) {
+                superseded = pendingAudio.removeLast()
+                next = combined
+            }
         }
         pendingAudio.append(PendingAudio(target: target, change: next, requiresKeys: requiresKeys,
                                          levelRevision: revision, sliderFeedback: sliderFeedback, completion: completion))
@@ -3253,6 +3306,7 @@ final class BrightnessService: ObservableObject {
     }
 
     private func cancelPendingAudio() {
+        speakerReadbacks.removeAll()
         let cancelled = pendingAudio
         pendingAudio.removeAll()
         for change in cancelled { change.completion(false) }
@@ -3262,6 +3316,7 @@ final class BrightnessService: ObservableObject {
         guard !audioWriteInFlight, !pendingAudio.isEmpty else { return }
         let pending = pendingAudio.removeFirst()
         audioWriteInFlight = true
+        audioInFlightPath = pending.target.path
         workQueue.async {
             let result = self.writeSpeakers(pending)
             DispatchQueue.main.async {
@@ -3275,10 +3330,37 @@ final class BrightnessService: ObservableObject {
                     self.confirmSliderWrite(feedback, target: pending.target, requiresKeys: pending.requiresKeys,
                                             confirmation: confirmation)
                 }
+                if current, result?.needsReadback == true {
+                    self.scheduleSpeakerReadback(after: pending)
+                } else {
+                    // This transaction read the monitor itself or failed and triggered a refresh.
+                    self.speakerReadbacks[pending.target.path] = nil
+                }
                 pending.completion(current && result?.accepted == true)
                 self.audioWriteInFlight = false
+                self.audioInFlightPath = nil
                 self.drainPendingAudio()
             }
+        }
+    }
+
+    /// Main thread. Unread key steps show the level they wrote. Once the keys
+    /// go quiet, one readback replaces it with what the monitor reports, so a
+    /// write the monitor dropped or clamped cannot outlive the burst.
+    private func scheduleSpeakerReadback(after pending: PendingAudio) {
+        let path = pending.target.path
+        speakerReadbackGeneration &+= 1
+        let generation = speakerReadbackGeneration
+        speakerReadbacks[path] = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + BrightnessSupport.speakerReadbackDelay) { [weak self] in
+            guard let self, self.speakerReadbacks[path] == generation else { return }
+            guard self.audioInFlightPath != path,
+                  !self.pendingAudio.contains(where: { $0.target.path == path }) else {
+                // A queued or in-flight change for this path settles first and decides whether to read.
+                return
+            }
+            self.speakerReadbacks[path] = nil
+            self.requestSpeakers(.readback, target: pending.target, requiresKeys: pending.requiresKeys)
         }
     }
 
@@ -3294,7 +3376,8 @@ final class BrightnessService: ObservableObject {
     /// Capture the physical service for the whole transaction. A route
     /// change while the paced read/write is waiting must not transfer it.
     private func writeSpeakers(_ pending: PendingAudio)
-        -> (audio: BrightnessDisplay.Audio, accepted: Bool, sliderConfirmation: SpeakerSliderFeedback.Confirmation?)? {
+        -> (audio: BrightnessDisplay.Audio, accepted: Bool, sliderConfirmation: SpeakerSliderFeedback.Confirmation?,
+            needsReadback: Bool)? {
         let target = pending.target
         let id = target.displayID
         guard let route = stateLock.withLock({ audioRoutes[id] }), route.path == target.path else { return nil }
@@ -3304,6 +3387,12 @@ final class BrightnessService: ObservableObject {
         var sentUnmute = false
         let knownZeroUnmute = confirmsZeroUnmute(path: target.path, registryEntryID: route.registryEntryID,
                                                  chip: route.chipAddress)
+        let knownIgnoredMute = ignoresNativeMute(path: target.path, registryEntryID: route.registryEntryID,
+                                                 chip: route.chipAddress)
+        let knownWorkingMute = observesNativeUnmute(path: target.path, registryEntryID: route.registryEntryID,
+                                                    chip: route.chipAddress)
+        let hasNativeMute = route.hasNativeMute && !knownIgnoredMute
+        var nativeMuteIgnored = false
         func endpointIsConnected() -> Bool { Self.speakerEndpointIsConnected(route.registryEntryID) }
         func originalMonitorIsConnected() -> Bool {
             let identifiedScalar = BrightnessSupport.usesScalarMute(mccsVersion: route.muteVersion)
@@ -3341,23 +3430,19 @@ final class BrightnessService: ObservableObject {
             guard pending.requiresKeys else { return original }
             return min(original, monitorVolumeKeySettings.ceiling(for: maximum))
         }
-        let result = BrightnessSupport.applySpeakerChange(pending.change, hasNativeMute: route.hasNativeMute,
-            unmutesLeavingZero: route.unmutesLeavingZero, muteVersion: route.muteVersion,
-            hasEndpointID: (route.registryEntryID ?? 0) != 0,
-            keySettings: keySettings, unmuteCeiling: unmuteCeiling,
-            canVerifyUnmute: endpointIsConnected, needsUnmute: &needsUnmute,
-            confirmedZeroUnmute: &confirmedZeroUnmute, read: { code in
+        func readVCP(_ code: UInt8) -> BrightnessSupport.VCPReading? {
                 guard sentUnmute || current() else { return nil }
                 let reply = self.ddcProbe(code, for: id, service: route.service, chip: route.chipAddress,
                                           whileCurrent: originalMonitorIsConnected)
                 guard case let .replied(value, maximum) = reply else { return nil }
                 if code == BrightnessSupport.audioVolumeCode { volumeMaximum = maximum }
                 return (value, maximum)
-            }, write: { code, value in
+        }
+        func writeVCP(_ code: UInt8, _ value: UInt16) -> UInt16? {
                 let unmutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioUnmutedValue
                 let mutes = code == BrightnessSupport.audioMuteCode && value == BrightnessSupport.audioMutedValue
                 let canLatchAtZero = code == BrightnessSupport.audioVolumeCode && value == 0
-                    && (route.hasNativeMute || route.unmutesLeavingZero)
+                    && (hasNativeMute || route.unmutesLeavingZero)
                 let recoversVolume = sentUnmute && code == BrightnessSupport.audioVolumeCode
                 var sentValue = value
                 func packetAtSend() -> [UInt8]? {
@@ -3390,10 +3475,92 @@ final class BrightnessService: ObservableObject {
                 }
                 if unmutes { sentUnmute = true }
                 return sentValue
-            })
+        }
+        let panel = BrightnessSupport.SpeakerTarget(displayID: id, path: target.path,
+                                                   connectionGeneration: target.connectionGeneration)
+        // A key step from a level confirmed moments ago writes once and leaves
+        // the readback for when the keys go quiet. Monitor-volume keys feel the
+        // difference: one paced write per press instead of read, write and
+        // readback. Every mute change, zero, a slider edit or a stale reading
+        // still takes the full transaction below.
+        if sliderWrites == nil, let remembered = rememberedSpeakerLevels[target.path],
+           remembered.describes(registryEntryID: route.registryEntryID, chip: route.chipAddress,
+                                connectionGeneration: target.connectionGeneration),
+           BrightnessSupport.trustsRememberedLevel(lastKnownAt: remembered.confirmedAt, now: Date(),
+                                                   window: BrightnessSupport.speakerLevelTrustWindow),
+           let step = BrightnessSupport.fastSpeakerStep(pending.change, from: remembered.level, muted: remembered.muted,
+                                                       hasNativeMute: hasNativeMute, needsUnmute: needsUnmute,
+                                                       keySettings: keySettings) {
+            var level = remembered.level
+            if step != level.raw {
+                volumeMaximum = level.maximum
+                guard let sent = writeVCP(BrightnessSupport.audioVolumeCode, step),
+                      let written = BrightnessSupport.SpeakerLevel((sent, level.maximum)) else {
+                    rememberedSpeakerLevels[target.path] = nil
+                    return nil
+                }
+                level = written
+                rememberedSpeakerLevels[target.path] = BrightnessSupport.RememberedSpeakerLevel(
+                    level: level, muted: remembered.muted, confirmedAt: remembered.confirmedAt,
+                    registryEntryID: route.registryEntryID, chip: route.chipAddress,
+                    connectionGeneration: target.connectionGeneration)
+            }
+            guard current() else {
+                rememberedSpeakerLevels[target.path] = nil
+                return nil
+            }
+            if !hasNativeMute { preMuteSpeakerLevels[target.path] = nil }
+            let canToggleMute = remembered.muted != nil
+                && (!(hasNativeMute || route.unmutesLeavingZero) || endpointIsConnected())
+            return (BrightnessDisplay.Audio(target: panel, volume: level.volume, muted: remembered.muted,
+                                            canToggleMute: canToggleMute),
+                    true, nil, true)
+        }
+        var preMuteLevel: BrightnessSupport.SpeakerLevel?
+        if !hasNativeMute, let saved = preMuteSpeakerLevels[target.path],
+           saved.describes(registryEntryID: route.registryEntryID, chip: route.chipAddress,
+                           connectionGeneration: target.connectionGeneration) {
+            preMuteLevel = saved.level
+        }
+        let result = BrightnessSupport.applySpeakerChange(pending.change, hasNativeMute: hasNativeMute,
+            unmutesLeavingZero: route.unmutesLeavingZero, muteVersion: route.muteVersion,
+            hasEndpointID: (route.registryEntryID ?? 0) != 0,
+            keySettings: keySettings, unmuteCeiling: unmuteCeiling,
+            canVerifyUnmute: endpointIsConnected, needsUnmute: &needsUnmute,
+            confirmedZeroUnmute: &confirmedZeroUnmute,
+            preMuteLevel: &preMuteLevel,
+            onIgnoredNativeMute: knownWorkingMute ? nil : { nativeMuteIgnored = true }, read: readVCP, write: writeVCP)
+        if !hasNativeMute {
+            if let preMuteLevel {
+                preMuteSpeakerLevels[target.path] = PreMuteSpeakerLevel(
+                    level: preMuteLevel, registryEntryID: route.registryEntryID,
+                    chip: route.chipAddress, connectionGeneration: target.connectionGeneration)
+            } else {
+                preMuteSpeakerLevels[target.path] = nil
+            }
+        } else {
+            preMuteSpeakerLevels[target.path] = nil
+        }
+        // Only a reading taken by this transaction can seed unread key steps.
+        if let result, result.accepted, current() {
+            rememberedSpeakerLevels[target.path] = BrightnessSupport.RememberedSpeakerLevel(
+                level: result.level, muted: result.muted, confirmedAt: Date(),
+                registryEntryID: route.registryEntryID, chip: route.chipAddress,
+                connectionGeneration: target.connectionGeneration)
+        } else {
+            rememberedSpeakerLevels[target.path] = nil
+        }
         pendingSpeakerUnmutes[target.path] = needsUnmute ? target.connectionGeneration : nil
         if !knownZeroUnmute, confirmedZeroUnmute, let entryID = route.registryEntryID, entryID != 0 {
             confirmedZeroUnmutes[target.path] = (entryID, route.chipAddress)
+        }
+        if !knownIgnoredMute, nativeMuteIgnored, let entryID = route.registryEntryID, entryID != 0 {
+            ignoredNativeMutes[target.path] = (entryID, route.chipAddress)
+            rememberPath(target.path, key: DefaultsKey.displayAudioIgnoredMutePaths, remembered: true)
+        }
+        if hasNativeMute, !nativeMuteIgnored, !knownWorkingMute, result?.muted == false,
+           let entryID = route.registryEntryID, entryID != 0 {
+            observedNativeUnmutes[target.path] = (entryID, route.chipAddress)
         }
         // Only a newer slider request can finish confirming an interrupted write.
         // A failed transaction or its safety mute cannot authorize a later click.
@@ -3402,13 +3569,13 @@ final class BrightnessService: ObservableObject {
             sliderWrites.muted = nil
         }
         guard let result, current() else { return nil }
-        let panel = BrightnessSupport.SpeakerTarget(displayID: id, path: target.path,
-                                                   connectionGeneration: target.connectionGeneration)
         let confirmed = sliderWrites?.volume == result.level
             || (sliderWrites?.muted != nil && sliderWrites?.muted == result.muted)
+        let usesNativeMuteControl = (hasNativeMute && !nativeMuteIgnored) || route.unmutesLeavingZero
+        let canToggleMute = result.muted != nil && (!usesNativeMuteControl || endpointIsConnected())
         return (BrightnessDisplay.Audio(target: panel, volume: result.level.volume, muted: result.muted,
-                                        canToggleMute: result.muted != nil && endpointIsConnected()), result.accepted,
-                confirmed ? (route.sliderEndpoint, wrote) : nil)
+                                        canToggleMute: canToggleMute), result.accepted,
+                confirmed ? (route.sliderEndpoint, wrote) : nil, false)
     }
 
     func rescanForUnclaimedVolumeKey() {
@@ -3561,11 +3728,27 @@ final class BrightnessService: ObservableObject {
         return known.entryID == registryEntryID && known.chip == chip
     }
 
+    private func ignoresNativeMute(path: String, registryEntryID: UInt64?, chip: UInt32) -> Bool {
+        guard let known = ignoredNativeMutes[path] else { return false }
+        return known.entryID == registryEntryID && known.chip == chip
+    }
+
+    private func observesNativeUnmute(path: String, registryEntryID: UInt64?, chip: UInt32) -> Bool {
+        guard let known = observedNativeUnmutes[path] else { return false }
+        return known.entryID == registryEntryID && known.chip == chip
+    }
+
     private func probeAudio(for id: CGDirectDisplayID, service: CFTypeRef, chip: UInt32, path: String,
                             registryEntryID: UInt64? = nil)
         -> (hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, state: BrightnessDisplay.Audio)? {
         let knownZeroUnmute = confirmsZeroUnmute(path: path, registryEntryID: registryEntryID, chip: chip)
         if !knownZeroUnmute { confirmedZeroUnmutes[path] = nil }
+        let knownIgnoredMute = ignoresNativeMute(path: path, registryEntryID: registryEntryID, chip: chip)
+        if !knownIgnoredMute { ignoredNativeMutes[path] = nil }
+        let knownWorkingMute = observesNativeUnmute(path: path, registryEntryID: registryEntryID, chip: chip)
+        if !knownWorkingMute { observedNativeUnmutes[path] = nil }
+        // A scan asks the monitor afresh. The next key starts from that answer.
+        rememberedSpeakerLevels[path] = nil
         guard wantsMonitorVolume, BrightnessSupport.shouldProbe(
             pathKey: path, rememberedPaths: rememberedPaths(DefaultsKey.displayAudioSilentPaths)),
               case let .replied(current, maximum) = ddcProbe(BrightnessSupport.audioVolumeCode,
@@ -3587,7 +3770,8 @@ final class BrightnessService: ObservableObject {
         func versionEndpointIsCurrent() -> Bool {
             wantsMonitorVolume && ((registryEntryID ?? 0) == 0 || Self.speakerEndpointIsConnected(registryEntryID))
         }
-        if case let .replied(value, range) = ddcProbe(BrightnessSupport.audioMuteCode, for: id, service: service, chip: chip) {
+        let persistedIgnoredMute = rememberedPaths(DefaultsKey.displayAudioIgnoredMutePaths).contains(path)
+        if !knownIgnoredMute, case let .replied(value, range) = ddcProbe(BrightnessSupport.audioMuteCode, for: id, service: service, chip: chip) {
             // Ask the version only when the two interpretations disagree. A
             // failed optional read leaves ordinary volume available.
             let ambiguous = BrightnessSupport.muteReply(current: value, maximum: range) == nil
@@ -3603,13 +3787,32 @@ final class BrightnessService: ObservableObject {
             if unmutesLeavingZero && knownZeroUnmute && Self.speakerEndpointIsConnected(registryEntryID) {
                 nativeMute = false
             }
+            if persistedIgnoredMute {
+                if nativeMute == true {
+                    // Still stuck muted on a path previously proven read-only.
+                    nativeMute = nil
+                    if let entryID = registryEntryID, entryID != 0 {
+                        ignoredNativeMutes[path] = (entryID, chip)
+                    }
+                } else if nativeMute == false {
+                    // 0x8D reported unmuted (e.g. after a firmware update): self-heal native mute.
+                    rememberPath(path, key: DefaultsKey.displayAudioIgnoredMutePaths, remembered: false)
+                }
+            }
         }
         guard wantsMonitorVolume else { return nil }
+        if nativeMute == false, let entryID = registryEntryID, entryID != 0 {
+            observedNativeUnmutes[path] = (entryID, chip)
+        }
+        let hasNativeMute = nativeMute != nil
+        let usesVolumeZeroMute = !hasNativeMute && !unmutesLeavingZero
+        let reportedMute: Bool? = hasNativeMute ? nativeMute : (usesVolumeZeroMute ? (level.raw == 0) : nil)
         let target = BrightnessSupport.SpeakerTarget(displayID: id, path: path,
                                                      connectionGeneration: stateLock.withLock { audioLifetime })
-        let canToggleMute = nativeMute != nil && Self.speakerEndpointIsConnected(registryEntryID)
-        return (nativeMute != nil, unmutesLeavingZero, muteVersion,
-                BrightnessDisplay.Audio(target: target, volume: level.volume, muted: nativeMute, canToggleMute: canToggleMute))
+        let canToggleMute = reportedMute != nil
+            && (usesVolumeZeroMute || Self.speakerEndpointIsConnected(registryEntryID))
+        return (hasNativeMute, unmutesLeavingZero, muteVersion,
+                BrightnessDisplay.Audio(target: target, volume: level.volume, muted: reportedMute, canToggleMute: canToggleMute))
     }
 
     // MARK: - Display identity
