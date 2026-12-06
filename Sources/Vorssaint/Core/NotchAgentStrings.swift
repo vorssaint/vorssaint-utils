@@ -79,6 +79,11 @@ struct NotchAgentStrings {
     let claudeCodeSignedOut: String
     let claudeCodeOutdated: String
     let claudeCodeUnreachable: String
+    /// Why the Antigravity CLI gave no quota reading.
+    let antigravityMissing: String
+    let antigravitySignedOut: String
+    let antigravityOutdated: String
+    let antigravityUnreachable: String
     let openClaude: String
     let getClaude: String
     let priceUpdates: String
@@ -126,6 +131,15 @@ struct NotchAgentStrings {
         case .needsSignIn: return claudeCodeSignedOut
         case .outdated: return claudeCodeOutdated
         case .unreachable: return claudeCodeUnreachable
+        }
+    }
+
+    func antigravity(_ failure: AntigravityQuota.Failure) -> String {
+        switch failure {
+        case .missing: return antigravityMissing
+        case .needsSignIn: return antigravitySignedOut
+        case .outdated: return antigravityOutdated
+        case .unreachable: return antigravityUnreachable
         }
     }
 
@@ -267,6 +281,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Sign in to Claude Code so it can check your account’s limits.",
         claudeCodeOutdated: "Update Claude Code so it can check your account’s limits.",
         claudeCodeUnreachable: "Claude Code could not check your account’s limits. It tries again later.",
+        antigravityMissing: "Antigravity was not found on this Mac.",
+        antigravitySignedOut: "Sign in to Antigravity so it can check your account’s limits.",
+        antigravityOutdated: "Update Antigravity so it can check your account’s limits.",
+        antigravityUnreachable: "Antigravity could not check your account’s limits. It tries again later.",
         openClaude: "Open Claude",
         getClaude: "Get the Claude app",
         priceUpdates: "Keep prices up to date",
@@ -366,6 +384,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Увійдіть у Claude Code, щоб він міг перевіряти ліміти облікового запису.",
         claudeCodeOutdated: "Оновіть Claude Code, щоб він міг перевіряти ліміти облікового запису.",
         claudeCodeUnreachable: "Claude Code не зміг перевірити ліміти облікового запису. Він спробує знову пізніше.",
+        antigravityMissing: "Antigravity не знайдено на цьому Mac.",
+        antigravitySignedOut: "Увійдіть у Antigravity, щоб він міг перевіряти ліміти облікового запису.",
+        antigravityOutdated: "Оновіть Antigravity, щоб він міг перевіряти ліміти облікового запису.",
+        antigravityUnreachable: "Antigravity не зміг перевірити ліміти облікового запису. Він спробує знову пізніше.",
         openClaude: "Відкрити Claude",
         getClaude: "Завантажити програму Claude",
         priceUpdates: "Підтримувати ціни актуальними",
@@ -465,6 +487,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Entre no Claude Code para que ele possa verificar os limites da sua conta.",
         claudeCodeOutdated: "Atualize o Claude Code para que ele possa verificar os limites da sua conta.",
         claudeCodeUnreachable: "O Claude Code não conseguiu verificar os limites da sua conta. Ele tenta de novo mais tarde.",
+        antigravityMissing: "O Antigravity não foi encontrado neste Mac.",
+        antigravitySignedOut: "Entre no Antigravity para que ele possa verificar os limites da sua conta.",
+        antigravityOutdated: "Atualize o Antigravity para que ele possa verificar os limites da sua conta.",
+        antigravityUnreachable: "O Antigravity não conseguiu verificar os limites da sua conta. Ele tenta de novo mais tarde.",
         openClaude: "Abrir o Claude",
         getClaude: "Baixar o app Claude",
         priceUpdates: "Manter os preços atualizados",
@@ -564,6 +590,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Inicia sesión en Claude Code para que pueda comprobar los límites de tu cuenta.",
         claudeCodeOutdated: "Actualiza Claude Code para que pueda comprobar los límites de tu cuenta.",
         claudeCodeUnreachable: "Claude Code no pudo comprobar los límites de tu cuenta. Volverá a intentarlo más tarde.",
+        antigravityMissing: "No se encontró Antigravity en este Mac.",
+        antigravitySignedOut: "Inicia sesión en Antigravity para que pueda comprobar los límites de tu cuenta.",
+        antigravityOutdated: "Actualiza Antigravity para que pueda comprobar los límites de tu cuenta.",
+        antigravityUnreachable: "Antigravity no pudo comprobar los límites de tu cuenta. Volverá a intentarlo más tarde.",
         openClaude: "Abrir Claude",
         getClaude: "Descargar la app de Claude",
         priceUpdates: "Mantener los precios al día",
@@ -663,6 +693,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Prihláste sa do Claude Code, aby mohol kontrolovať limity vášho účtu.",
         claudeCodeOutdated: "Aktualizujte Claude Code, aby mohol kontrolovať limity vášho účtu.",
         claudeCodeUnreachable: "Claude Code nemohol skontrolovať limity vášho účtu. Skúsi to znova neskôr.",
+        antigravityMissing: "Antigravity sa na tomto Macu nenašiel.",
+        antigravitySignedOut: "Prihláste sa do Antigravity, aby mohol kontrolovať limity vášho účtu.",
+        antigravityOutdated: "Aktualizujte Antigravity, aby mohol kontrolovať limity vášho účtu.",
+        antigravityUnreachable: "Antigravity nemohol skontrolovať limity vášho účtu. Skúsi to znova neskôr.",
         openClaude: "Otvoriť Claude",
         getClaude: "Získať aplikáciu Claude",
         priceUpdates: "Udržiavať ceny aktuálne",
@@ -762,6 +796,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Melde dich in Claude Code an, damit es die Limits deines Kontos prüfen kann.",
         claudeCodeOutdated: "Aktualisiere Claude Code, damit es die Limits deines Kontos prüfen kann.",
         claudeCodeUnreachable: "Claude Code konnte die Limits deines Kontos nicht prüfen. Es versucht es später erneut.",
+        antigravityMissing: "Antigravity wurde auf diesem Mac nicht gefunden.",
+        antigravitySignedOut: "Melde dich in Antigravity an, damit es die Limits deines Kontos prüfen kann.",
+        antigravityOutdated: "Aktualisiere Antigravity, damit es die Limits deines Kontos prüfen kann.",
+        antigravityUnreachable: "Antigravity konnte die Limits deines Kontos nicht prüfen. Es versucht es später erneut.",
         openClaude: "Claude öffnen",
         getClaude: "Claude-App laden",
         priceUpdates: "Preise aktuell halten",
@@ -861,6 +899,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Connectez-vous à Claude Code pour qu’il puisse vérifier les limites de votre compte.",
         claudeCodeOutdated: "Mettez à jour Claude Code pour qu’il puisse vérifier les limites de votre compte.",
         claudeCodeUnreachable: "Claude Code n’a pas pu vérifier les limites de votre compte. Il réessaiera plus tard.",
+        antigravityMissing: "Antigravity est introuvable sur ce Mac.",
+        antigravitySignedOut: "Connectez-vous à Antigravity pour qu’il puisse vérifier les limites de votre compte.",
+        antigravityOutdated: "Mettez à jour Antigravity pour qu’il puisse vérifier les limites de votre compte.",
+        antigravityUnreachable: "Antigravity n’a pas pu vérifier les limites de votre compte. Il réessaiera plus tard.",
         openClaude: "Ouvrir Claude",
         getClaude: "Télécharger l’app Claude",
         priceUpdates: "Garder les prix à jour",
@@ -960,6 +1002,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Accedi a Claude Code perché possa controllare i limiti del tuo account.",
         claudeCodeOutdated: "Aggiorna Claude Code perché possa controllare i limiti del tuo account.",
         claudeCodeUnreachable: "Claude Code non è riuscito a controllare i limiti del tuo account. Riproverà più tardi.",
+        antigravityMissing: "Antigravity non è stato trovato su questo Mac.",
+        antigravitySignedOut: "Accedi ad Antigravity perché possa controllare i limiti del tuo account.",
+        antigravityOutdated: "Aggiorna Antigravity perché possa controllare i limiti del tuo account.",
+        antigravityUnreachable: "Antigravity non è riuscito a controllare i limiti del tuo account. Riproverà più tardi.",
         openClaude: "Apri Claude",
         getClaude: "Scarica l’app Claude",
         priceUpdates: "Mantieni i prezzi aggiornati",
@@ -1059,6 +1105,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Войдите в Claude Code, чтобы он мог проверять лимиты аккаунта.",
         claudeCodeOutdated: "Обновите Claude Code, чтобы он мог проверять лимиты аккаунта.",
         claudeCodeUnreachable: "Claude Code не смог проверить лимиты аккаунта. Он попробует снова позже.",
+        antigravityMissing: "Antigravity не найден на этом Mac.",
+        antigravitySignedOut: "Войдите в Antigravity, чтобы он мог проверять лимиты аккаунта.",
+        antigravityOutdated: "Обновите Antigravity, чтобы он мог проверять лимиты аккаунта.",
+        antigravityUnreachable: "Antigravity не смог проверить лимиты аккаунта. Он попробует снова позже.",
         openClaude: "Открыть Claude",
         getClaude: "Скачать приложение Claude",
         priceUpdates: "Обновлять цены",
@@ -1158,6 +1208,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "Hesap sınırlarınızı kontrol edebilmesi için Claude Code’da oturum açın.",
         claudeCodeOutdated: "Hesap sınırlarınızı kontrol edebilmesi için Claude Code’u güncelleyin.",
         claudeCodeUnreachable: "Claude Code hesap sınırlarınızı kontrol edemedi. Daha sonra yeniden dener.",
+        antigravityMissing: "Antigravity bu Mac’te bulunamadı.",
+        antigravitySignedOut: "Hesap sınırlarınızı kontrol edebilmesi için Antigravity’de oturum açın.",
+        antigravityOutdated: "Hesap sınırlarınızı kontrol edebilmesi için Antigravity’yi güncelleyin.",
+        antigravityUnreachable: "Antigravity hesap sınırlarınızı kontrol edemedi. Daha sonra yeniden dener.",
         openClaude: "Claude’u Aç",
         getClaude: "Claude uygulamasını indir",
         priceUpdates: "Fiyatları güncel tut",
@@ -1257,6 +1311,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "アカウントの上限を確認できるよう、Claude Codeにサインインしてください。",
         claudeCodeOutdated: "アカウントの上限を確認できるよう、Claude Codeをアップデートしてください。",
         claudeCodeUnreachable: "Claude Codeがアカウントの上限を確認できませんでした。あとでもう一度試します。",
+        antigravityMissing: "このMacにAntigravityが見つかりません。",
+        antigravitySignedOut: "アカウントの上限を確認できるよう、Antigravityにサインインしてください。",
+        antigravityOutdated: "アカウントの上限を確認できるよう、Antigravityをアップデートしてください。",
+        antigravityUnreachable: "Antigravityがアカウントの上限を確認できませんでした。あとでもう一度試します。",
         openClaude: "Claudeを開く",
         getClaude: "Claudeアプリを入手",
         priceUpdates: "価格を最新に保つ",
@@ -1356,6 +1414,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "계정 한도를 확인할 수 있도록 Claude Code에 로그인하세요.",
         claudeCodeOutdated: "계정 한도를 확인할 수 있도록 Claude Code를 업데이트하세요.",
         claudeCodeUnreachable: "Claude Code가 계정 한도를 확인하지 못했습니다. 나중에 다시 시도합니다.",
+        antigravityMissing: "이 Mac에서 Antigravity를 찾을 수 없습니다.",
+        antigravitySignedOut: "계정 한도를 확인할 수 있도록 Antigravity에 로그인하세요.",
+        antigravityOutdated: "계정 한도를 확인할 수 있도록 Antigravity를 업데이트하세요.",
+        antigravityUnreachable: "Antigravity가 계정 한도를 확인하지 못했습니다. 나중에 다시 시도합니다.",
         openClaude: "Claude 열기",
         getClaude: "Claude 앱 받기",
         priceUpdates: "가격을 최신으로 유지",
@@ -1455,6 +1517,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "请登录 Claude Code，以便它检查账户额度。",
         claudeCodeOutdated: "请更新 Claude Code，以便它检查账户额度。",
         claudeCodeUnreachable: "Claude Code 无法检查账户额度，稍后会再试。",
+        antigravityMissing: "在这台 Mac 上找不到 Antigravity。",
+        antigravitySignedOut: "请登录 Antigravity，以便它检查账户额度。",
+        antigravityOutdated: "请更新 Antigravity，以便它检查账户额度。",
+        antigravityUnreachable: "Antigravity 无法检查账户额度，稍后会再试。",
         openClaude: "打开 Claude",
         getClaude: "获取 Claude App",
         priceUpdates: "保持价格最新",
@@ -1554,6 +1620,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "請登入 Claude Code，讓它檢查帳戶額度。",
         claudeCodeOutdated: "請更新 Claude Code，讓它檢查帳戶額度。",
         claudeCodeUnreachable: "Claude Code 無法檢查帳戶額度，稍後會再試一次。",
+        antigravityMissing: "在這台 Mac 上找不到 Antigravity。",
+        antigravitySignedOut: "請登入 Antigravity，讓它檢查帳戶額度。",
+        antigravityOutdated: "請更新 Antigravity，讓它檢查帳戶額度。",
+        antigravityUnreachable: "Antigravity 無法檢查帳戶額度，稍後會再試一次。",
         openClaude: "打開 Claude",
         getClaude: "取得 Claude App",
         priceUpdates: "保持價格最新",
@@ -1653,6 +1723,10 @@ extension NotchAgentStrings {
         claudeCodeSignedOut: "請登入 Claude Code，讓它檢查帳戶額度。",
         claudeCodeOutdated: "請更新 Claude Code，讓它檢查帳戶額度。",
         claudeCodeUnreachable: "Claude Code 無法檢查帳戶額度，稍後會再試一次。",
+        antigravityMissing: "在這部 Mac 上找不到 Antigravity。",
+        antigravitySignedOut: "請登入 Antigravity，讓它檢查帳戶額度。",
+        antigravityOutdated: "請更新 Antigravity，讓它檢查帳戶額度。",
+        antigravityUnreachable: "Antigravity 無法檢查帳戶額度，稍後會再試一次。",
         openClaude: "打開 Claude",
         getClaude: "取得 Claude App",
         priceUpdates: "保持價格最新",
