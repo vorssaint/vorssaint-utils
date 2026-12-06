@@ -1059,6 +1059,11 @@ def main():
                     for prefix in ["    private func runEventTap()", "    private func setMappingFailure(",
                                    "    private func handle(", "    private static func classify("])
             .replace("CGEvent.tapCreate(", "Tap.create(")
+          # Keep the existing tap/hold trace while exercising the real action.
+          + declaration(super_key, "    private func performSoloAction(")
+            .replace("private func", "override func", 1)
+            .replace("        let action =", "        super.performSoloAction(longHold: longHold, repeated: repeated)\n"
+                     "        let action =", 1)
           + "}\nfinal class InputSourceSwitch: InputSourceState {\n"
           + declaration(super_key, "    private static func selectNextInputSource()")
             .replace("private static func", "static func", 1)
