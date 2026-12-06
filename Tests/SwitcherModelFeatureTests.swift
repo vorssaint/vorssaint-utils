@@ -2490,21 +2490,21 @@ enum SwitcherModelFeatureTests {
                "update showcase intro starts unseen")
         suite.expect(registeredDefaults[DefaultsKey.updateShowcaseMediaOverride] as? String == "",
                "update showcase media override is empty by default")
-        suite.expect(SupportUpdateIntroInfo.releaseVersion == "3.4.5"
-               && SupportUpdateIntroInfo.seenVersion == "3.4.5-support",
-               "the support invitation has its own marker for the 3.4.5 stable release")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: "3.3.2")
-               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: nil),
+        suite.expect(SupportUpdateIntroInfo.releaseVersion == "3.4.6"
+               && SupportUpdateIntroInfo.seenVersion == "3.4.6-support",
+               "the support invitation has its own marker for the 3.4.6 stable release")
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.3.2")
+               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: nil),
                "support prompt shows once after updating to its pinned release")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: "3.4.4-support")
-               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.10", lastSeenVersion: "3.4.4-support"),
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.4.5-support")
+               && SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.10", lastSeenVersion: "3.4.5-support"),
                "people who completed the previous invitation receive the new one even if they skip its first patch")
-        suite.expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: SupportUpdateIntroInfo.seenVersion)
-               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: SupportUpdateIntroInfo.seenVersion),
+        suite.expect(!SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: SupportUpdateIntroInfo.seenVersion)
+               && !SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.7", lastSeenVersion: SupportUpdateIntroInfo.seenVersion),
                "support prompt stays hidden after it is seen, through later patches")
-        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.5", lastSeenVersion: "3.4.0"),
+        suite.expect(SupportUpdateIntroInfo.shouldShow(appVersion: "3.4.6", lastSeenVersion: "3.4.0"),
                "premature support markers from beta onboarding do not suppress the stable invitation")
-        suite.expect(["3.4.0", "3.4.1", "3.4.2", "3.4.3", "3.4.4", "3.4.5-beta.1", "3.4.6-rc.1", "3.5.0"].allSatisfy {
+        suite.expect(["3.4.0", "3.4.1", "3.4.2", "3.4.3", "3.4.4", "3.4.5", "3.4.6-beta.1", "3.4.6-rc.1", "3.5.0"].allSatisfy {
                    !SupportUpdateIntroInfo.shouldShow(appVersion: $0, lastSeenVersion: nil)
                },
                "support prompt never leaks into another release or a beta")
@@ -2520,10 +2520,10 @@ enum SwitcherModelFeatureTests {
         // decision above is made consciously, never by omission.
         let releasePlist = NSDictionary(contentsOfFile: "Resources/Info.plist")
         let plistVersion = (releasePlist?["CFBundleShortVersionString"] as? String) ?? ""
-        suite.expect(plistVersion == "3.4.5",
+        suite.expect(plistVersion == "3.4.6",
                "bumping the app version requires re-deciding the support prompt pin above")
         let plistBuild = (releasePlist?["CFBundleVersion"] as? String) ?? ""
-        suite.expect(plistBuild == "107",
+        suite.expect(plistBuild == "108",
                "every app version needs its own incremented bundle build")
         suite.expect(UpdateHighlightsInfo.releaseVersion == "3.4.0",
                "the stable release has its own tour marker without changing the installed version")
