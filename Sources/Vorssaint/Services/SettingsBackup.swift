@@ -153,6 +153,8 @@ enum SettingsBackup {
             }
         let windowLayoutPaths = SettingsBackupSupport.pathIdentities(
             in: defaults.stringArray(forKey: DefaultsKey.windowLayoutIgnoredApps) ?? [])
+        let notchHiddenAppPaths = SettingsBackupSupport.notchHiddenAppEntries(
+            in: defaults.dictionary(forKey: DefaultsKey.notchHiddenApps), paths: true)
         if replacingMissing {
             for key in SettingsBackupSupport.keysToClear(whenImporting: settings) {
                 defaults.removeObject(forKey: key)
@@ -191,6 +193,11 @@ enum SettingsBackup {
             defaults.set(SettingsBackupSupport.restoredExceptionList(
                 restored: defaults.stringArray(forKey: DefaultsKey.windowLayoutIgnoredApps) ?? [],
                 carried: windowLayoutPaths), forKey: DefaultsKey.windowLayoutIgnoredApps)
+        }
+        if !notchHiddenAppPaths.isEmpty && (replacingMissing || settings[DefaultsKey.notchHiddenApps] != nil) {
+            defaults.set(SettingsBackupSupport.restoredNotchHiddenApps(
+                restored: defaults.dictionary(forKey: DefaultsKey.notchHiddenApps) ?? [:],
+                carried: notchHiddenAppPaths), forKey: DefaultsKey.notchHiddenApps)
         }
     }
 

@@ -107,7 +107,14 @@ enum NotchMirrorContract {
     }
     enum NotchAppFullscreen {
         static var covered: Set<CGDirectDisplayID> = []
-        static func coveredDisplays() -> Set<CGDirectDisplayID> { covered }
+        static var owners: [CGDirectDisplayID: pid_t] = [:]
+        static var frontmostPID: pid_t?
+        struct Reading: Equatable {
+            var displays: Set<CGDirectDisplayID> = []
+            var owners: [CGDirectDisplayID: pid_t] = [:]
+            var frontmostPID: pid_t?
+        }
+        static func read() -> Reading { Reading(displays: covered, owners: owners, frontmostPID: frontmostPID) }
     }
 
     class State {
@@ -130,6 +137,14 @@ enum NotchMirrorContract {
         var expanded = false, peeking = false, canFollowPointer = true
         var hidesUntilHover = false, hiddenShowsActivity = false, coversMenus = true, showsInCaptures = true
         var outlineEnabled = false, hidesInFullscreen = false
+        var hiddenAppRules: [String: NotchHiddenAppRule] = [:]
+        /// The rule each running app was listed with, by process.
+        var listedApps: [pid_t: NotchHiddenAppRule] = [:]
+        var watchesFullscreen: Bool { hidesInFullscreen || !hiddenAppRules.isEmpty }
+        func hidesForApp(owner: pid_t?, frontmostPID: pid_t?, displayFullscreen: Bool) -> Bool {
+            NotchHiddenApps.hides(rule: owner.flatMap { listedApps[$0] }, displayFullscreen: displayFullscreen,
+                                  ownerIsFrontmost: owner != nil && owner == frontmostPID)
+        }
         let openTitle = "Open"
         var opened = 0, collapses = 0, countdownOpenings = 0
         var moves: [CGDirectDisplayID] = []
@@ -373,6 +388,45 @@ enum NotchMirrorContract {
                      "full screen last held by an app reveals the copy with motion even when a Space hid it first")
         service.hidesInFullscreen = false
         service.updateFullscreenDisplays()
+
+        // A listed app keeps the copy on its display away, with the option off.
+        service.hiddenAppRules = ["com.example.game": .fullScreen]
+        service.listedApps = [42: .fullScreen]
+        NotchAppFullscreen.owners = [1: 42]
+        NotchAppFullscreen.covered = [1]
+        service.updateFullscreenDisplays()
+        service.syncMirrors()
+        suite.expect(service.fullscreenDisplays == [1] && service.fullscreenSpaceDisplays.isEmpty
+                     && notch?.model.shown == false && notch?.host.hideAnimations.last == true,
+                     "a listed app in its own full screen eases the copy on its display away with the option off")
+        NotchAppFullscreen.owners = [1: 50]
+        service.updateFullscreenDisplays()
+        suite.expect(service.fullscreenDisplays.isEmpty,
+                     "an unlisted app in full screen keeps the copy while the option is off")
+        NotchAppFullscreen.owners = [1: 42]
+        NotchAppFullscreen.covered = []
+        SpaceWindowBridge.fullscreen = [1]
+        service.updateFullscreenDisplays()
+        suite.expect(service.fullscreenDisplays == [1] && service.fullscreenSpaceDisplays == [1],
+                     "a listed app in a full-screen Space hides the copy at once")
+        SpaceWindowBridge.fullscreen = []
+        service.updateFullscreenDisplays()
+        suite.expect(service.fullscreenDisplays.isEmpty, "a listed app out of full screen keeps the copy")
+        service.listedApps = [42: .always]
+        NotchAppFullscreen.frontmostPID = 42
+        service.updateFullscreenDisplays()
+        suite.expect(service.fullscreenDisplays == [1], "an app listed to always hide keeps the copy away while frontmost")
+        NotchAppFullscreen.frontmostPID = 50
+        service.updateFullscreenDisplays()
+        suite.expect(service.fullscreenDisplays.isEmpty,
+                     "a window of an app listed to always hide keeps the copy once another app is frontmost")
+        service.hiddenAppRules = [:]
+        service.listedApps = [:]
+        NotchAppFullscreen.owners = [:]
+        NotchAppFullscreen.frontmostPID = nil
+        service.updateFullscreenDisplays()
+        service.syncMirrors()
+        suite.expect(notch?.model.shown == true, "an emptied list brings the copy back")
 
         // Set to show activity, a hidden island's copies draw the activity it
         // shows, and go with it once nothing runs.

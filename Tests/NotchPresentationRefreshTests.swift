@@ -170,6 +170,7 @@ enum NotchPresentationRefreshContract {
         func compactCompanions(of primary: NotchCompactActivity) -> [NotchCompactActivity] { [] }
         var showsCompactActivityPicker = false
         var hiddenInFullscreen = false
+        var hiddenForApp = false
         var revealingFromAppFullscreen = false
         /// Hidden until hover and set to show activity, as Settings has it.
         var hiddenShowsActivity = false
@@ -625,6 +626,21 @@ enum NotchPresentationRefreshContract {
         fullscreen.refreshPresentation()
         suite.expect(fullscreen.panel?.isVisible == true && fullscreen.acceptsSystemFeedback,
                      "leaving fullscreen restores ordinary content and feedback routing")
+        let listedApp = Service()
+        listedApp.expanded = false
+        listedApp.compactActivityIsVisible = true
+        listedApp.hiddenInFullscreen = true
+        listedApp.hiddenForApp = true
+        listedApp.refreshPresentation(animated: false)
+        suite.expect(listedApp.geometry.isNotched && listedApp.panel?.isVisible == false
+                     && !listedApp.edgeClicksEnabled && listedApp.acceptsUserInteraction,
+                     "a listed app leaves no cutout over the camera to take its clicks")
+        listedApp.expanded = true
+        listedApp.refreshPresentation(animated: false)
+        suite.expect(listedApp.panel?.isVisible == true, "the shortcut still opens the island over a listed app")
+        listedApp.collapse()
+        listedApp.refreshPresentation(animated: false)
+        suite.expect(listedApp.panel?.isVisible == false, "closing over a listed app hides the island again")
         let relocatingCapture = Service()
         relocatingCapture.captureControls = CaptureOptions()
         relocatingCapture.captureSelectionInProgress = true
