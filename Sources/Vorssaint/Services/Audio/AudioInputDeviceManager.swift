@@ -788,18 +788,33 @@ final class AudioInputDeviceManager: ObservableObject {
             }
         }
 
-        // With no usable master, every writable channel must be updated or a
-        // channel-only microphone would remain partially unchanged.
-        var applied = false
-        for var address in channelInputVolumeAddresses(for: deviceID) where isSettable(deviceID, &address) {
+        // Snapshot the expected writable channels before writing. A failed
+        // channel must not disappear from verification or be masked by the mean.
+        let addresses = channelInputVolumeAddresses(for: deviceID).filter { address in
+            var address = address
+            return isSettable(deviceID, &address)
+        }
+        guard !addresses.isEmpty else { return false }
+        var appliedAll = true
+        for var address in addresses {
             var nextVolume = clamped
             if AudioObjectSetPropertyData(deviceID, &address, 0, nil,
                                           UInt32(MemoryLayout<Float32>.size),
-                                          &nextVolume) == noErr {
-                applied = true
+                                          &nextVolume) != noErr {
+                appliedAll = false
             }
         }
-        return applied
+        // Verify the same channels after all writes, including drivers that
+        // report success but ignore a write. Keep the mean only for the UI.
+        for var address in addresses {
+            var readback = Float32(0)
+            var size = UInt32(MemoryLayout<Float32>.size)
+            guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &readback) == noErr,
+                  size == UInt32(MemoryLayout<Float32>.size),
+                  readback.isFinite, (0...1).contains(readback),
+                  abs(Double(readback) - Double(clamped)) <= 0.005 else { return false }
+        }
+        return appliedAll
     }
 
     private static func inputDevices(defaultUID: String?) -> [MixerInputDevice] {

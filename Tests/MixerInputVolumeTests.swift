@@ -1632,6 +1632,57 @@ enum MixerInputVolumeContract {
         check(!lock.inputVolumeLockFailed && near(lockedLevel(), 0.6), "a new level clears the failure")
         lock.stop()
 
+        // F-01: a channel-only microphone's mean must not certify a restore
+        // that only reached some of its channels. Verification now reads
+        // every writable channel back, not just the single-slider mean.
+        func lockedChannelLock() -> AudioInputDeviceManager {
+            HAL.reset()
+            HAL.streamChannels[10] = [4]
+            for channel in 1...4 { HAL.levels[HAL.key(10, UInt32(channel))] = 0.5 }
+            let m = manager()
+            m.setInputVolumeLockEnabled(true)
+            HAL.writes = []
+            return m
+        }
+        let channelKeys = (1...4).map { HAL.key(10, UInt32($0)) }
+        func externalChannelChange(_ lock: AudioInputDeviceManager, _ levels: [Float]) {
+            for (key, level) in zip(channelKeys, levels) { HAL.levels[key] = level }
+            lock.scheduleVolumeRefresh(for: 10)
+            DispatchQueue.drain()
+        }
+        lock = lockedChannelLock()
+        HAL.writeFails = Set(channelKeys.prefix(2))
+        externalChannelChange(lock, [0.2, 0.8, 0.3, 0.3])
+        check(HAL.writes == channelKeys
+                && HAL.levels[channelKeys[0]] == 0.2 && HAL.levels[channelKeys[1]] == 0.8
+                && HAL.levels[channelKeys[2]] == 0.5 && HAL.levels[channelKeys[3]] == 0.5,
+              "F-01 a balanced partial write failure leaves two channels untouched")
+        check(lock.inputVolumeLockFailed,
+              "F-01 the masked balanced mean no longer certifies this restore as a success")
+        HAL.writeFails = []
+        lock.stop()
+
+        lock = lockedChannelLock()
+        HAL.ignoredWrites = Set(channelKeys.prefix(2))
+        externalChannelChange(lock, [0.2, 0.8, 0.3, 0.3])
+        check(near(lock.inputVolume, 0.5), "F-01 ignored channel writes also balance the mean at target")
+        check(lock.inputVolumeLockFailed,
+              "F-01 a driver that reports success but ignores a channel write still stops enforcement")
+        HAL.ignoredWrites = []
+        lock.stop()
+
+        lock = lockedChannelLock()
+        externalChannelChange(lock, [0.2, 0.8, 0.3, 0.3])
+        check(HAL.writes == channelKeys && channelKeys.allSatisfy { HAL.levels[$0] == 0.5 }
+                && near(lock.inputVolume, 0.5) && !lock.inputVolumeLockFailed,
+              "F-01 an all-success restore still verifies and applies every channel")
+        HAL.writes = []
+        externalChannelChange(lock, [0.1, 0.9, 0.2, 0.4])
+        check(HAL.writes == channelKeys && channelKeys.allSatisfy { HAL.levels[$0] == 0.5 }
+                && near(lock.inputVolume, 0.5) && !lock.inputVolumeLockFailed,
+              "F-01 a verified lock keeps enforcing on a later coalesced event")
+        lock.stop()
+
         HAL.reset()
         HAL.levels[HAL.key(10)] = 0.5
         HAL.levels[HAL.key(20)] = 0.3
