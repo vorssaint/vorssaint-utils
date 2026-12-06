@@ -2880,8 +2880,12 @@ struct NotchSessionState {
     /// Only the lock screen gives way to a screen saver, which it would
     /// otherwise float over; the island keeps its own rules.
     var screenSaverRunning = false
+    /// macOS is logging out, restarting or shutting down. The menu bar and
+    /// the desktop leave before this app quits, so the island would otherwise
+    /// be laid out again against a screen without its bar.
+    var poweringOff = false
     var canRunTimer: Bool { !locked && !sleeping && onConsole }
-    var canPresent: Bool { canRunTimer && !displaysSleeping }
+    var canPresent: Bool { canRunTimer && !displaysSleeping && !poweringOff }
     /// The lock screen itself is on screen, awake and in front of this user.
     var showsLockScreen: Bool { locked && !sleeping && onConsole && !displaysSleeping && !screenSaverRunning }
     /// Someone is at the Mac to hear it lock or unlock, rather than closing
