@@ -2508,6 +2508,13 @@ def main():
     service = "Sources/Vorssaint/Services/QuickTools/QuickLauncherService.swift"
     view = "Sources/Vorssaint/UI/QuickLauncher/QuickLauncherView.swift"
     panel_layout = (ROOT / "Sources/Vorssaint/UI/MenuPanel/PanelLayout.swift").read_text()
+    menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
+    interaction = "Sources/Vorssaint/UI/MenuPanel/PanelInteractionState.swift"
+    write("HostedUtilityClose.swift", "import AppKit\nextension HostedUtilityCloseTests {\n"
+          + declaration(interaction, "final class PanelInteractionState")
+          + "}\nextension HostedUtilityCloseTests.MenuPanel {\n"
+          + declaration(menu_panel, "    private func closeHostedUtility()").replace("private func", "func", 1)
+          + "}\n")
     protocol = next(line for line in panel_layout.splitlines() if line.startswith("protocol PanelOrderItem:"))
     write("QuickLauncherBodies.swift", "import Foundation\nimport Carbon.HIToolbox\n" + protocol + "\n\nextension QuickLauncherContract {\n"
           + declaration(service, "enum QuickLauncherItem:")
@@ -2515,8 +2522,10 @@ def main():
           + "var editingOptionsItem: QuickLauncherItem?\nvar selectedIndex: Int?\nvar keyboardIndex: Int?\nvar presentationID = UUID()\n"
           + "var candidates: [QuickLauncherItem] = QuickLauncherItem.allCases\n"
           + "var visibleItems: [QuickLauncherItem] { candidates.filter { $0.feature.isAvailable(in: ReviewDefaults.current) } }\n"
-          + 'func hide() { events.append("hide") }\n'
+          + "let panel: Window? = Window()\nfunc removeMonitors() {}\n"
+          + declaration(service, "    func hide()")
           + availability_declaration(service, "    func run(_ item: QuickLauncherItem)")
+          + declaration(service, "    func closeUtility()")
           + declaration(service, "    func prepareForPresentation()")
           + availability_declaration(service, "    func refreshAvailability()")
           + declaration(service, "    private func clampSelection()")
@@ -2533,7 +2542,6 @@ def main():
           + "extension QuickLauncherContract.State {\n" + declaration(mute_source, "    var controlSymbol:") + "}\n")
     # The panel's tabs and the rows they hold, as shipped. PanelOrderItem is
     # declared once, in QuickLauncherBodies.swift above.
-    menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
     write("MenuPanelSectionGates.swift", "import Foundation\n\nextension MenuPanelSectionGateContract {\n"
           + declaration("Sources/Vorssaint/UI/MenuPanel/PanelLayout.swift", "enum PanelSectionID:")
           + "".join(declaration(menu_panel, prefix).replace("private enum", "enum", 1)

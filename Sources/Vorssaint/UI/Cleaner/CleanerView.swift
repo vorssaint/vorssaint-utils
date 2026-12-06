@@ -995,13 +995,7 @@ struct PanelCleanerView: View {
                 Text(l10n.s.cleanerName)
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button {
-                    // Closing means cancel: a scan left running would come
-                    // back on the next open. Cleaning in progress is left alone.
-                    let cleaner = JunkCleaner.shared
-                    if cleaner.phase == .scanning { cleaner.reset() }
-                    onClose()
-                } label: {
+                Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(.secondary)
