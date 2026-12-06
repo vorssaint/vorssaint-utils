@@ -1462,7 +1462,7 @@ def main():
               "    private func beginEditing()", "    private func commit() -> Bool"])
           + "}\n}\n")
     cleaner = "Sources/Vorssaint/Services/Cleaner/JunkCleaner.swift"
-    write("CleanerEligibilityBodies.swift", "import Foundation\nextension CleanerEligibilityTests {\n"
+    write("CleanerEligibilityBodies.swift", "import AppKit\nextension CleanerEligibilityTests {\n"
           + declaration(cleaner, "    struct Item:")
           + declaration(cleaner, "    private static let leftoverRoots:", closing="]")
           + declaration(cleaner, "    private static func isDirectLeftoverRootChild(")
@@ -1475,7 +1475,8 @@ def main():
                     for name in ["scanLeftovers(", "appendLeftovers(", "scanCaches(", "scanLogs(",
                                  "scanOrphanedLaunchPlists(", "directorySize(", "fileSize(", "sorted(",
                                  "scanScreenshots(", "isScreenCapture(", "extendedAttribute(",
-                                 "installedAudioPluginBundleIDs(", "cachedAppLookup("])
+                                 "installedAudioPluginBundleIDs(", "cachedAppLookup(",
+                                 "scanLaunchCopies(", "exclusiveSize("])
           + declaration(cleaner, "    private static func leftoverOwner(")
           + declaration(cleaner, "    private static func containerOwner(")
           + declaration(cleaner, "    private static func mayRemove(")
