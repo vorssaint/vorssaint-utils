@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "Navegación",
         mouseNavigationEnable: "Usar los botones laterales para Atrás y Adelante",
         mouseNavigationCaption: "Convierte los botones Atrás y Adelante del ratón en comandos de navegación para Finder, navegadores y apps compatibles.",
+        mouseNavigationSwipeFallback: "Deslizar si la app no tiene el comando",
+        mouseNavigationSwipeFallbackCaption: "En apps sin Atrás ni Adelante en sus menús, envía el gesto de deslizar con dos dedos del trackpad. Funciona en apps con historial propio, como Ajustes del Sistema.",
         middleClickSection: "Clic central en el trackpad",
         middleClickEnable: "El clic con tres dedos actúa como clic central",
         middleClickEnableCaption: "Presionar el trackpad con tres dedos funciona como el clic de la rueda del ratón: abrir enlaces en una pestaña nueva, cerrar pestañas y todo lo demás que hace el botón central.",

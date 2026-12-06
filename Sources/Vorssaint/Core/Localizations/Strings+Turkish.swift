@@ -176,6 +176,8 @@ extension Strings {
         mouseNavigationSection: "Gezinme",
         mouseNavigationEnable: "Geri ve İleri için yan düğmeleri kullan",
         mouseNavigationCaption: "Farenin Geri ve İleri düğmelerini Finder, tarayıcılar ve uyumlu uygulamalarda gezinme komutlarına dönüştürür.",
+        mouseNavigationSwipeFallback: "Uygulamada komut yoksa kaydırma hareketi",
+        mouseNavigationSwipeFallbackCaption: "Menülerinde Geri veya İleri bulunmayan uygulamalarda izleme dörtgenindeki iki parmakla kaydırma hareketini gönderir. Sistem Ayarları gibi kendi geçmişi olan uygulamalarda çalışır.",
         middleClickSection: "İzleme dörtgeniyle orta tıklama",
         middleClickEnable: "Üç parmakla tıklama orta tıklama olur",
         middleClickEnableCaption: "İzleme dörtgenine üç parmakla basmak fare tekerleği tıklaması gibi çalışır: bağlantıları yeni sekmede açma, sekmeleri kapatma ve orta düğmenin yaptığı her şey.",
