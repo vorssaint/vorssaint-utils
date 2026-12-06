@@ -101,9 +101,12 @@ enum WindowEnumerator {
         /// to the foreground window even when it belongs to another display.
         let sourceItems: [SwitcherItem]
         var activationSnapshot: SwitcherWindowServerSnapshot? = nil
+        var capturedVisibleSpaces: Set<UInt64>? = nil
         var bundleIdentifiers: [pid_t: String] = [:]
         var nativeFullscreenWindowIDs: Set<CGWindowID> = []
         var observedWindowIDs: Set<CGWindowID> = []
+        var rejectedWindowIDs: Set<CGWindowID> = []
+        var focusedWindowIDsByOwner: [pid_t: CGWindowID] = [:]
         var accessibilityElements: [CGWindowID: AXUIElement] = [:]
     }
 
@@ -119,7 +122,7 @@ enum WindowEnumerator {
 
     struct Snapshot: Sendable {
         let accessibilityGranted: Bool
-        let runningApps: [AppSnapshot]
+        var runningApps: [AppSnapshot]
         let ownWindowTitles: [CGWindowID: String]
         let screenFrames: [CGRect]
         let displayIDsByUUID: [String: CGDirectDisplayID]
@@ -163,6 +166,25 @@ enum WindowEnumerator {
         let accessibilityPIDs: Set<pid_t>
     }
 
+    private static func regularBundlePaths(in apps: [AppSnapshot]) -> [pid_t: String] {
+        var paths: [pid_t: String] = [:]
+        for app in apps where app.isRegular && app.pid > 0 {
+            if let path = app.bundlePath { paths[app.pid] = path }
+        }
+        return paths
+    }
+
+    /// The first window of an embedded process has no remembered item identifying its host yet.
+    static func appPID(forWindowOwner owner: pid_t, runningApps: [AppSnapshot]) -> pid_t? {
+        let known = runningApps.first { $0.pid == owner }
+        let live = known == nil ? NSRunningApplication(processIdentifier: owner) : nil
+        guard live?.isTerminated != true else { return nil }
+        if known?.isRegular == true || live?.activationPolicy == .regular { return owner }
+        guard let path = known?.bundlePath ?? live?.bundleURL?.path else { return nil }
+        return SwitcherSupport.embeddedHostPID(helperBundlePath: path,
+                                              regularBundlePaths: regularBundlePaths(in: runningApps))
+    }
+
     /// The apps of one walk, and the ones it asks through Accessibility.
     ///
     /// The regular process owns the app identity, but an embedded accessory
@@ -171,12 +193,8 @@ enum WindowEnumerator {
                                  ownPID: pid_t,
                                  filterPID: pid_t?) -> WalkApps {
         var regularApps: [pid_t: String] = [:]
-        var regularBundlePaths: [pid_t: String] = [:]
         for app in runningApps where app.isRegular {
             regularApps[app.pid] = app.localizedName ?? ""
-            if let path = app.bundlePath {
-                regularBundlePaths[app.pid] = path
-            }
         }
         regularApps[pid_t(ownPID)] = AppInfo.name
         // Programs hosted by a compatibility layer (bottles) run in bare
@@ -194,11 +212,12 @@ enum WindowEnumerator {
                 regularApps[app.pid] = app.localizedName ?? ""
             }
         }
+        let hostPaths = regularBundlePaths(in: runningApps)
         let embeddedHostPairs: [(pid_t, pid_t)] = runningApps.compactMap { app in
             guard !app.isRegular,
                   let helperPath = app.bundlePath,
                   let hostPID = SwitcherSupport.embeddedHostPID(helperBundlePath: helperPath,
-                                                               regularBundlePaths: regularBundlePaths)
+                                                               regularBundlePaths: hostPaths)
             else { return nil }
             return (app.pid, hostPID)
         }
@@ -268,19 +287,20 @@ enum WindowEnumerator {
         }
     }
 
+    static func ownWindowID(for window: NSWindow) -> CGWindowID? {
+        guard window.styleMask.contains(.titled), window.canBecomeKey,
+              window.isVisible || window.isMiniaturized else { return nil }
+        let number = window.windowNumber
+        return number > 0 ? CGWindowID(exactly: number) : nil
+    }
+
     /// Copies all AppKit-owned enumeration inputs into values that can safely
     /// cross to the serial enumeration queue.
     static func snapshot(includingRunningApps: Bool = true) -> Snapshot {
         dispatchPrecondition(condition: .onQueue(.main))
         var ownWindowTitles: [CGWindowID: String] = [:]
         for window in NSApp.windows {
-            guard window.windowNumber > 0,
-                  let windowID = CGWindowID(exactly: window.windowNumber),
-                  window.styleMask.contains(.titled),
-                  window.canBecomeKey,
-                  window.isVisible || window.isMiniaturized
-            else { continue }
-            guard ownWindowTitles[windowID] == nil else { continue }
+            guard let windowID = ownWindowID(for: window), ownWindowTitles[windowID] == nil else { continue }
             ownWindowTitles[windowID] = window.title.isEmpty ? AppInfo.name : window.title
         }
         return Snapshot(accessibilityGranted: Permissions.shared.accessibility,
@@ -336,6 +356,7 @@ enum WindowEnumerator {
     static func rememberSwitcherWindows(
         snapshot: Snapshot,
         filterPID: pid_t? = nil,
+        forFrontAppSession: Bool = false,
         isCancelled: @escaping () -> Bool
     ) -> WindowList {
         listWindows(filterPID: filterPID,
@@ -352,7 +373,179 @@ enum WindowEnumerator {
                     marksHiddenSpaces: true,
                     snapshot: snapshot,
                     remembersWindows: true,
+                    forFrontAppSession: forFrontAppSession,
                     isCancelled: isCancelled)
+    }
+
+    /// A front-app shortcut reads its own candidates and z-order. Background discovery can
+    /// still be catching up with windows the user just opened.
+    static func readFrontAppSelection(
+        snapshot: Snapshot, frontmostPID: pid_t, displayScope: DisplayScope?, knownWindowIDs: Set<CGWindowID>,
+        isRetry: Bool = false, confirmsFocusBehindFront: (CGWindowID, CGWindowID) -> Bool = { _, _ in false },
+        isCancelled: @escaping () -> Bool
+    ) -> (list: WindowList, focusedWindowID: CGWindowID?, focusStillCurrent: () -> Bool) {
+        let empty = (WindowList(items: [], sourceItems: []), nil as CGWindowID?, { false })
+        guard !isCancelled() else { return empty }
+        let appPID = Self.appPID(forWindowOwner: frontmostPID, runningApps: snapshot.runningApps) ?? frontmostPID
+        let tracker = WindowUseTracker.shared
+        let observed = tracker.frontAppFocus(for: frontmostPID, appPID: appPID)
+        let captured = rememberSwitcherWindows(snapshot: snapshot, filterPID: appPID, forFrontAppSession: true,
+                                               isCancelled: isCancelled)
+        guard !isCancelled() else { return empty }
+        let windows = captured.items.filter { $0.pid == appPID && $0.windowID != nil }
+        let capturedIDs = Set(windows.compactMap(\.windowID))
+        let rejectedIDs = captured.rejectedWindowIDs.subtracting(capturedIDs)
+        func nonRejectedID(_ id: CGWindowID?) -> CGWindowID? {
+            id.flatMap { rejectedIDs.contains($0) ? nil : $0 }
+        }
+        let visible = windows.filter { $0.isOnScreen && !$0.isMinimized }
+        let visibleIDs = Set(visible.compactMap(\.windowID))
+        let stack = frontAppWindowStack(appPID: appPID, snapshot: snapshot, captured: captured)
+        let top = stack.first
+        // The candidate capture can predate the new window while AX still names its predecessor.
+        if let top, !visibleIDs.contains(top) { return empty }
+        let axFocus = snapshot.accessibilityGranted ? WindowActivator.focusedWindowID(for: frontmostPID) : nil
+        let ax = nonRejectedID(axFocus)
+        let inspectorFocused = axFocus != nil && ax == nil
+        let hint = nonRejectedID(observed.windowID)
+        let observedDocument = nonRejectedID(observed.latest?.windowID)
+        // On an immediate repeat, AX and z-order can be at different stages of our own switch.
+        let laggingSwitch = observed.recentSwitch.flatMap { last in
+            let reports = [ax, top].compactMap { $0 }
+            let matches = visibleIDs.contains(last.windowID) && visibleIDs.contains(last.previousWindowID)
+                && reports.contains(last.previousWindowID)
+                && reports.allSatisfy { $0 == last.windowID || $0 == last.previousWindowID }
+            return matches ? last : nil
+        }
+        if laggingSwitch == nil, let top, let ax, ax != top {
+            // A hover can focus a document without raising it. Both readings must agree
+            // before using that order; a newly appearing window may still be taking focus.
+            guard visibleIDs.contains(ax), knownWindowIDs.contains(ax), knownWindowIDs.contains(top),
+                  hint == nil || hint == ax, confirmsFocusBehindFront(ax, top) else { return empty }
+        }
+        // Even matching old history and z-order can describe an inventory that missed a new AX window.
+        if let reported = ax ?? observedDocument, !capturedIDs.contains(reported) { return empty }
+        if let hint, !visibleIDs.contains(hint), stack.contains(hint) { return empty }
+        // A window can be ordered to the front without taking keyboard focus.
+        if laggingSwitch == nil, axFocus == nil, let hint, visibleIDs.contains(hint), let top, top != hint {
+            return empty
+        }
+        // An inspector can hold keyboard focus above the document the user is looking at.
+        let reportedSource = laggingSwitch?.windowID ?? ax ?? top ?? (inspectorFocused ? visible.first?.windowID : hint)
+        let source = reportedSource.flatMap { id in visible.first { $0.windowID == id } }
+        // A background scan can prune the latest observation before this shortcut starts.
+        // Wait for that source to be accounted for instead of trusting an older visible window.
+        if observed.windowID == nil, let last = observedDocument, last != reportedSource,
+           !((inspectorFocused || visible.isEmpty) && capturedIDs.contains(last)) { return empty }
+        guard !isCancelled(), source != nil || visible.isEmpty else { return empty }
+        let sourceID = source?.windowID
+        var list = SwitcherWindowSelection.select(remembered: captured, scope: .frontmostApp, frontmostPID: appPID,
+                                                  focusedWindowID: sourceID, displayScope: displayScope)
+        if source == nil || !list.sourceItems.contains(where: { $0.windowID == sourceID }) {
+            // A parked or minimized window can remain a destination without becoming an invented source.
+            list = WindowList(items: list.items, sourceItems: source.map { [$0] + list.sourceItems } ?? [],
+                              activationSnapshot: captured.activationSnapshot)
+        }
+        let previousCandidates: Set<CGWindowID>
+        let predecessor: CGWindowID?
+        if let source, let sourceID, !list.items.isEmpty {
+            let onDisplay = displayScope.map {
+                SwitcherSupport.itemsOnDisplay(list.sourceItems, displayBounds: $0.bounds, targetIndex: $0.targetIndex)
+            } ?? list.sourceItems
+            let destinations = onDisplay.filter { $0.windowID != nil && $0.windowID != sourceID }
+            let defaults = UserDefaults.standard
+            let defersMinimized = defaults.string(forKey: DefaultsKey.switcherMinimizedPlacement)
+                == WindowSwitchMinimizedPlacement.end.rawValue
+            let hiddenAsMinimized = defaults.bool(forKey: DefaultsKey.switcherTreatHiddenAppsLikeMinimized)
+            let primary = defersMinimized ? destinations.filter {
+                !$0.isMinimizedForPlacement(treatHiddenAppsLikeMinimized: hiddenAsMinimized)
+            } : []
+            let eligible = primary.isEmpty ? destinations : primary
+            previousCandidates = Set(eligible.compactMap(\.windowID))
+            predecessor = observed.latest.flatMap { last in
+                last.windowID == sourceID || (inspectorFocused && last.windowID == axFocus)
+                    ? nonRejectedID(last.previousWindowID) : nil
+            }
+            // A missing predecessor may appear on the second read. A listed but ineligible one is already ruled out.
+            var previousID = predecessor.flatMap { id in
+                previousCandidates.contains(id) || !capturedIDs.contains(id) ? id : nil
+            } ?? observed.observedWindows.first(where: previousCandidates.contains)
+            if previousID == nil, top == sourceID,
+               let next = stack.dropFirst().first(where: { !visibleIDs.contains($0) || previousCandidates.contains($0) }) {
+                previousID = next
+                if knownWindowIDs.contains(sourceID), !knownWindowIDs.contains(next) {
+                    // A new background window need not displace the already known previous window.
+                    previousID = tracker.windows.first {
+                        knownWindowIDs.contains($0) && previousCandidates.contains($0)
+                    } ?? next
+                }
+            }
+            if let previousID, let previous = eligible.first(where: { $0.windowID == previousID }) {
+                // The ordinary MRU cap may have omitted this previously unknown window.
+                if !list.items.contains(where: { $0.id == previous.id }) {
+                    list.items.removeLast()
+                    list.items.append(previous)
+                }
+                list.items = SwitcherSupport.orderedForSession(list.items, currentID: previous.id)
+                list.items = SwitcherSupport.orderedForSession(list.items, currentID: source.id)
+            } else if previousID != nil {
+                // With the source confirmed, keep the ordinary session order among surviving destinations.
+                guard isRetry, !eligible.isEmpty else { return empty }
+            }
+        } else {
+            previousCandidates = []
+            predecessor = nil
+        }
+        let expectedPrevious = list.items.first { $0.windowID != sourceID }?.windowID
+        list.capturedVisibleSpaces = captured.capturedVisibleSpaces
+        let focusStillCurrent = {
+            // A different app taking focus clears this app's hint (#4393).
+            let latest = tracker.frontAppFocus(for: frontmostPID, appPID: appPID)
+            guard let change = latest.latest, change.confirmation != observed.latest?.confirmation else { return true }
+            let focus = nonRejectedID(change.windowID)
+            if let focus, focus != sourceID { return false }
+            if let previous = nonRejectedID(change.previousWindowID) {
+                if !capturedIDs.contains(previous) {
+                    return isRetry && previous == predecessor && change.windowID == observed.latest?.windowID
+                }
+                if focus == nil {
+                    // A different document can take focus before the inspector.
+                    guard previous == sourceID else { return false }
+                } else if previousCandidates.contains(previous) { return previous == expectedPrevious }
+            }
+            let latestPrevious = latest.observedWindows.first(where: previousCandidates.contains)
+            return latestPrevious == nil || latestPrevious == expectedPrevious
+        }
+        return (list, sourceID, focusStillCurrent)
+    }
+
+    /// Keep the real app's on-screen stack, including a plausible new surface absent from the
+    /// candidate capture. A foreign owner's window or an overlay cannot invalidate this request.
+    private static func frontAppWindowStack(appPID: pid_t, snapshot: Snapshot, captured: WindowList) -> [CGWindowID] {
+        let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        let appItems = captured.items.filter { $0.pid == appPID }
+        let candidateIDs = Set(appItems.compactMap(\.windowID))
+        var owners = [appPID: true]
+        for item in appItems { owners[item.windowOwnerPID] = true }
+        return rows.compactMap { row in
+            guard (row[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  (row[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
+                  let owner = (row[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  let id = (row[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { return nil }
+            let isCandidate = candidateIDs.contains(id)
+            // AX can omit a new CG window while still describing its siblings.
+            if !isCandidate, captured.rejectedWindowIDs.contains(id) { return nil }
+            if owners[owner] == nil {
+                owners[owner] = Self.appPID(forWindowOwner: owner, runningApps: snapshot.runningApps) == appPID
+            }
+            guard owners[owner] == true else { return nil }
+            if isCandidate { return id }
+            guard let bounds = row[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frameIsSwitchable(frame),
+                  !SpaceWindowBridge.isExcludedFromWindowCycle(id) else { return nil }
+            return id
+        }
     }
 
     /// The Command Bar shares the window walk, not the Switcher's visibility
@@ -480,6 +673,7 @@ enum WindowEnumerator {
                                     windowServerCapture: WindowServerWindowList? = nil,
                                     resolveSource: (([SwitcherItem]) -> SwitcherItem?)? = nil,
                                     remembersWindows: Bool = false,
+                                    forFrontAppSession: Bool = false,
                                     isCancelled: @escaping () -> Bool = { false }) -> WindowList {
         guard !isCancelled() else {
             return WindowList(items: [], sourceItems: [])
@@ -513,13 +707,17 @@ enum WindowEnumerator {
             windowInfo: raw, capturesActivationBaseline: sourcePID != nil || remembersWindows)
         let normalLevelWindowIDs = windowServerSnapshot.normalLevelWindowIDs
         let windowOwnerPIDs = windowServerSnapshot.normalLevelOwnerPIDs
-        // Snapshot apps plus regular owners the window server named and the
-        // snapshot did not. One merge, then one Accessibility batch.
+        // A front-app confirmation can precede workspace registration of that app's new helper.
+        lazy var hostPaths = regularBundlePaths(in: snapshot.runningApps)
         let mergedApps = SwitcherSupport.usableApps(
             snapshot.runningApps,
             windowOwnerPIDs: windowOwnerPIDs,
             pid: \.pid,
             isRegular: \.isRegular,
+            isEmbeddedHelper: { app in
+                guard forFrontAppSession, let filterPID, let path = app.bundlePath else { return false }
+                return SwitcherSupport.embeddedHostPID(helperBundlePath: path, regularBundlePaths: hostPaths) == filterPID
+            },
             // Runs off main; NSRunningApplication(processIdentifier:) is thread-safe.
             resolve: { pid in
                 guard let app = NSRunningApplication(processIdentifier: pid),
@@ -560,11 +758,17 @@ enum WindowEnumerator {
         // Bring the use history up to date before ordering by it: windows that
         // are gone leave, and any window that appeared without ever taking
         // focus is filed by the window server's front-to-back order.
-        let frontToBack = WindowUseTracker.frontToBack()
-        WindowUseTracker.shared.reconcile(
-            existingWindows: windowServerSnapshot.windowIDs,
-            frontToBack: frontToBack,
-            running: Set(runningApps.map(\.pid)), revision: historyRevision)
+        let frontToBack: WindowUseTracker.FrontToBack
+        if forFrontAppSession {
+            // This request samples its live z-order after all the candidates are available.
+            frontToBack = .init(windows: [], apps: [])
+        } else {
+            frontToBack = WindowUseTracker.frontToBack()
+            WindowUseTracker.shared.reconcile(
+                existingWindows: windowServerSnapshot.windowIDs,
+                frontToBack: frontToBack,
+                running: Set(runningApps.map(\.pid)), revision: historyRevision)
+        }
         guard !isCancelled() else { return WindowList(items: [], sourceItems: []) }
         let accessibilityWindows = accessibilityWindows(
             for: apps.accessibilityPIDs,
@@ -734,11 +938,7 @@ enum WindowEnumerator {
             // Accessibility may list only the owner's visible-Space windows.
             // A sibling in that list says nothing about this window's existence.
             let hiddenSpaceSurfaceIsWitnessed = isOnHiddenSpace(CGWindowID(windowID))
-            let witness = axSnapshot.map {
-                SwitcherSupport.accessibilityWitness(
-                    isDescribed: axWindow != nil,
-                    isUnanswered: $0.everyWindowUnanswered || $0.unansweredIDs.contains(CGWindowID(windowID)))
-            }
+            let witness = axSnapshot?.witness(for: CGWindowID(windowID))
             // With no Accessibility witness, the owner was too busy to answer
             // or is shutting down. That used to wave every one of its surfaces
             // through, closed windows included (issue #807), so the window
@@ -872,12 +1072,18 @@ enum WindowEnumerator {
             }
         }
         list.activationSnapshot = sourcePID != nil || remembersWindows ? windowServerSnapshot : nil
+        if forFrontAppSession {
+            for answer in accessibilityWindows.values { list.rejectedWindowIDs.formUnion(answer.rejectedWindowIDs) }
+        }
         if remembersWindows {
             list.bundleIdentifiers = bundleIdentifiers
             list.observedWindowIDs = normalLevelWindowIDs
             for item in list.items {
-                if let id = item.windowID,
-                   let element = accessibilityWindows[item.windowOwnerPID]?.byID[id]?.element {
+                guard let id = item.windowID, let answer = accessibilityWindows[item.windowOwnerPID] else { continue }
+                if id == answer.focusedWindowID {
+                    list.focusedWindowIDsByOwner[item.windowOwnerPID] = id
+                }
+                if let element = answer.byID[id]?.element {
                     list.accessibilityElements[id] = element
                 }
             }
@@ -888,6 +1094,7 @@ enum WindowEnumerator {
                 return id
             })
         }
+        if forFrontAppSession { list.capturedVisibleSpaces = topology?.visibleSpaces }
         return list
     }
 
@@ -1015,12 +1222,23 @@ enum WindowEnumerator {
     private struct AccessibilityWindowSnapshotList {
         let ordered: [(id: CGWindowID, snapshot: AccessibilityWindowSnapshot)]
         let byID: [CGWindowID: AccessibilityWindowSnapshot]
+        var focusedWindowID: CGWindowID? = nil
+        /// Nonstandard windows whose AX role, subrole and WindowServer ID
+        /// were available when they were classified as ineligible.
+        var rejectedWindowIDs: Set<CGWindowID> = []
+        var overlayWindowIDs: Set<CGWindowID> = []
         /// Windows the app listed but never described because their reads
         /// timed out. The app's answer cannot vouch for these either way.
         var unansweredIDs: Set<CGWindowID> = []
         /// Set when a timed-out window has no window server id, so every
         /// surface of the app counts as timed out.
         var everyWindowUnanswered = false
+
+        func witness(for id: CGWindowID) -> SwitcherSupport.AccessibilityWitness {
+            SwitcherSupport.accessibilityWitness(isDescribed: byID[id] != nil,
+                                                isUnanswered: everyWindowUnanswered || unansweredIDs.contains(id),
+                                                isOverlay: overlayWindowIDs.contains(id))
+        }
     }
 
     /// One remote read supplies both the visibility decision and the snapshot.
@@ -1029,6 +1247,7 @@ enum WindowEnumerator {
     private struct AccessibilityWindowAttributes {
         enum Attribute: Int, CaseIterable {
             case role, subrole, fullscreen, minimized, position, size, title
+            case main, closeButton, minimizeButton, zoomButton
 
             var name: String {
                 switch self {
@@ -1039,6 +1258,10 @@ enum WindowEnumerator {
                 case .position: return kAXPositionAttribute as String
                 case .size: return kAXSizeAttribute as String
                 case .title: return kAXTitleAttribute as String
+                case .main: return kAXMainAttribute as String
+                case .closeButton: return kAXCloseButtonAttribute as String
+                case .minimizeButton: return kAXMinimizeButtonAttribute as String
+                case .zoomButton: return kAXZoomButtonAttribute as String
                 }
             }
         }
@@ -1046,12 +1269,17 @@ enum WindowEnumerator {
         let values: [Any]
         let result: AXError
 
-        init(_ window: AXUIElement) {
+        let readsWatermarkControls: Bool
+
+        init(_ window: AXUIElement, readsWatermarkControls: Bool) {
+            self.readsWatermarkControls = readsWatermarkControls
+            let fields = Attribute.allCases
+            let requested = readsWatermarkControls ? fields[...] : fields[..<Attribute.main.rawValue]
             var values: CFArray?
             // Keep supported values even when an optional attribute (commonly
             // AXFullScreen) is absent. StopOnError would discard those values.
             result = AXUIElementCopyMultipleAttributeValues(
-                window, Attribute.allCases.map(\.name) as CFArray, [], &values)
+                window, requested.map(\.name) as CFArray, [], &values)
             self.values = values as? [Any] ?? []
         }
 
@@ -1100,11 +1328,28 @@ enum WindowEnumerator {
         var isNativeFullscreen: Bool {
             bool(.fullscreen) || string(.subrole) == "AXFullScreenWindow"
         }
+
+        /// Feishu names its watermark even when it covers only the work area.
+        /// A title or control that timed out cannot confirm an overlay.
+        func watermarkReading(for id: CGWindowID) -> WindowReading {
+            let titleTimedOut = SwitcherSupport.isUnansweredAccessibilityRead(error(for: .title))
+            guard titleTimedOut || string(.title) == "WatermarkWidget" else { return .userFacing }
+            let controls = [Attribute.closeButton, .minimizeButton, .zoomButton].map { error(for: $0) }
+            if bool(.main) || controls.contains(.success) { return .userFacing }
+            if titleTimedOut || SwitcherSupport.isUnansweredAccessibilityRead(error(for: .main))
+                || controls.contains(where: SwitcherSupport.isUnansweredAccessibilityRead) { return .unanswered }
+            guard value(.main) as? Bool == false,
+                  controls.allSatisfy({ $0 == .noValue || $0 == .attributeUnsupported })
+            else { return .userFacing }
+            return .overlayCandidate(id)
+        }
     }
 
     /// How Accessibility judged one window of an app.
-    private enum WindowReading {
+    private enum WindowReading: Equatable {
         case userFacing
+        /// The sibling, main and focused window checks still have to confirm it.
+        case overlayCandidate(CGWindowID)
         case notUserFacing
         case unanswered
     }
@@ -1248,42 +1493,58 @@ enum WindowEnumerator {
         var readWindows: [AXUIElement] = []
         var byID: [CGWindowID: AccessibilityWindowSnapshot] = [:]
         var ordered: [(id: CGWindowID, snapshot: AccessibilityWindowSnapshot)] = []
+        var rejectedWindowIDs = Set<CGWindowID>()
+        let readsWatermarkControls = SwitcherSupport.isFeishuOrLark(bundleIdentifier)
+        var overlayCandidates: [(window: AXUIElement,
+                                 id: CGWindowID,
+                                 attributes: AccessibilityWindowAttributes)] = []
+        func record(_ window: AXUIElement,
+                    _ attributes: AccessibilityWindowAttributes,
+                    id: CGWindowID) {
+            let frame = attributes.frame
+            let isNativeFullscreen = attributes.isNativeFullscreen
+            var snapshot = AccessibilityWindowSnapshot(
+                title: attributes.string(.title) ?? "",
+                frame: frame,
+                isMinimized: attributes.bool(.minimized),
+                isFullscreen: isNativeFullscreen || frameLooksFullscreen(frame, screenFrames: screenFrames),
+                isNativeFullscreen: isNativeFullscreen)
+            snapshot.element = window
+            byID[id] = snapshot
+            ordered.append((id, snapshot))
+        }
         func read(_ window: AXUIElement) -> WindowReading {
             guard !contains(window, in: readWindows) else { return .notUserFacing }
             readWindows.append(window)
             AXUIElementSetMessagingTimeout(window, 0.35)
-            let attributes = AccessibilityWindowAttributes(window)
+            let attributes = AccessibilityWindowAttributes(window, readsWatermarkControls: readsWatermarkControls)
             let reading = userFacingReading(of: window,
                                             attributes: attributes,
                                             bundleIdentifier: bundleIdentifier,
                                             acceptsUndescribedSubroles: acceptsUndescribedSubroles,
                                             normalLevelWindowIDs: normalLevelWindowIDs,
                                             screenFrames: screenFrames,
+                                            rejectedWindowIDs: &rejectedWindowIDs,
                                             isCancelled: isCancelled)
-            if reading == .unanswered { appendUnique(window, to: &unansweredWindows) }
-            if reading == .userFacing, !isCancelled(), let id = AXWindowResolver.windowID(for: window) {
-                let frame = attributes.frame
-                let isNativeFullscreen = attributes.isNativeFullscreen
-                var snapshot = AccessibilityWindowSnapshot(
-                    title: attributes.string(.title) ?? "",
-                    frame: frame,
-                    isMinimized: attributes.bool(.minimized),
-                    isFullscreen: isNativeFullscreen || frameLooksFullscreen(frame, screenFrames: screenFrames),
-                    isNativeFullscreen: isNativeFullscreen)
-                snapshot.element = window
-                byID[id] = snapshot
-                ordered.append((id, snapshot))
+            if case .unanswered = reading { appendUnique(window, to: &unansweredWindows) }
+            if case .overlayCandidate(let id) = reading {
+                overlayCandidates.append((window, id, attributes))
+            }
+            if case .userFacing = reading, !isCancelled(), let id = AXWindowResolver.windowID(for: window) {
+                record(window, attributes, id: id)
             }
             return reading
         }
         if windowsResult == .success, let windows = axWindowList {
             for window in windows {
                 guard !isCancelled() else { return nil }
-                if read(window) == .userFacing {
+                if case .userFacing = read(window) {
                     appendUnique(window, to: &axWindows)
                 }
             }
         }
+        var focusedWindow: AXUIElement?
+        var appNamedWindows: [AXUIElement] = []
         for attribute in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
             guard !isCancelled() else { return nil }
             let mainFocusedWindow = accessibilityWindowAttribute(app, attribute as String)
@@ -1295,15 +1556,45 @@ enum WindowEnumerator {
                 // the attribute read contacts the other process to reach a
                 // window we would then drop. Rejected and timed-out windows
                 // must not be read again either.
-                guard !contains(window, in: readWindows) else { continue }
-                if read(window) == .userFacing {
+                appendUnique(window, to: &appNamedWindows)
+                if attribute as String == kAXFocusedWindowAttribute as String {
+                    focusedWindow = window
+                }
+                if case .userFacing = read(window) {
                     axWindows.append(window)
                 }
             }
         }
 
+        // Keep a window identified as the app's main or focused surface, or
+        // the only window with a switchable ID.
+        let hasSwitchableSibling = !ordered.isEmpty
+        var overlayWindowIDs = Set<CGWindowID>()
+        for candidate in overlayCandidates {
+            guard !isCancelled() else { return nil }
+            if hasSwitchableSibling && !contains(candidate.window, in: appNamedWindows) {
+                overlayWindowIDs.insert(candidate.id)
+            } else {
+                record(candidate.window, candidate.attributes, id: candidate.id)
+                appendUnique(candidate.window, to: &axWindows)
+            }
+        }
+
         guard !isCancelled() else { return nil }
+        // The overlay resolution above can record a candidate, so the focus
+        // lookup runs after it. A restored lone player keeps its focused id.
+        var focusedWindowID: CGWindowID?
+        if let focusedWindow {
+            focusedWindowID = ordered.first { entry in
+                entry.snapshot.element.map { CFEqual($0, focusedWindow) } == true
+            }?.id
+        }
         let unansweredIDs = Set(unansweredWindows.compactMap(AXWindowResolver.windowID(for:)))
+        var answer = AccessibilityWindowSnapshotList(ordered: ordered, byID: byID,
+                                                     focusedWindowID: focusedWindowID,
+                                                     rejectedWindowIDs: rejectedWindowIDs.union(overlayWindowIDs),
+                                                     overlayWindowIDs: overlayWindowIDs,
+                                                     unansweredIDs: unansweredIDs)
         // An app that answers with zero user-facing windows normally vetoes
         // its CG surfaces as stale ghosts. Windows that timed out escape that
         // veto one by one, and the rest keep it.
@@ -1313,11 +1604,10 @@ enum WindowEnumerator {
                 unansweredWindowCount: unansweredWindows.count,
                 resolvedUnansweredIDCount: unansweredIDs.count) {
             case .perWindow:
-                return AccessibilityWindowSnapshotList(ordered: ordered, byID: byID, unansweredIDs: unansweredIDs)
+                return answer
             case .everyWindowUnanswered:
-                return AccessibilityWindowSnapshotList(ordered: ordered, byID: byID,
-                                                       unansweredIDs: unansweredIDs,
-                                                       everyWindowUnanswered: true)
+                answer.everyWindowUnanswered = true
+                return answer
             case .noAnswer:
                 return nil
             }
@@ -1327,8 +1617,8 @@ enum WindowEnumerator {
         if !ordered.isEmpty {
             // A described sibling cannot identify a different window whose
             // timed-out read also failed to resolve its WindowServer id.
-            return AccessibilityWindowSnapshotList(ordered: ordered, byID: byID, unansweredIDs: unansweredIDs,
-                everyWindowUnanswered: unansweredIDs.count != unansweredWindows.count)
+            answer.everyWindowUnanswered = unansweredIDs.count != unansweredWindows.count
+            return answer
         }
         return nil
     }
@@ -1420,6 +1710,7 @@ enum WindowEnumerator {
                                           acceptsUndescribedSubroles: Bool = false,
                                           normalLevelWindowIDs: Set<CGWindowID>,
                                           screenFrames: [CGRect],
+                                          rejectedWindowIDs: inout Set<CGWindowID>,
                                           isCancelled: () -> Bool) -> WindowReading {
         guard !isCancelled() else { return .notUserFacing }
         if attributes.isNativeFullscreen { return .userFacing }
@@ -1450,23 +1741,30 @@ enum WindowEnumerator {
                 : nil
             let hasNormalWindowLevel = (subrole == "AXUnknown" || subrole == "AXDialog")
                 && (windowID.map { normalLevelWindowIDs.contains($0) } ?? false)
+            // A surface the app asked the window server to keep out of cycling
+            // stays out however it describes itself, including the overlay
+            // deferral below.
+            let isExcludedFromWindowCycle = windowID
+                .map(SpaceWindowBridge.isExcludedFromWindowCycle) ?? false
             // A hidden app's ordinary windows read as dialogs too (issue
             // #2279). Only a normal-level dialog pays for the button read.
             let canMinimize = subrole == "AXDialog" && hasNormalWindowLevel
                 && !isCancelled()
                 && hasWorkingMinimizeButton(window)
-            return SwitcherSupport.isSwitchableNonstandardWindow(
+            if attributes.readsWatermarkControls, subrole == "AXUnknown", hasNormalWindowLevel,
+               !isExcludedFromWindowCycle, !acceptsUndescribedSubroles, let windowID {
+                return attributes.watermarkReading(for: windowID)
+            }
+            if SwitcherSupport.isSwitchableNonstandardWindow(
                 role: role,
                 subrole: subrole,
                 fillsScreen: fillsScreen,
                 hasNormalWindowLevel: hasNormalWindowLevel,
                 acceptsUndescribedSubroles: acceptsUndescribedSubroles,
                 canMinimize: canMinimize,
-                // A borderless helper stays in the app's window list even when
-                // the app asks the window server to keep it out of cycling.
-                isExcludedFromWindowCycle: windowID
-                    .map(SpaceWindowBridge.isExcludedFromWindowCycle) ?? false)
-                ? .userFacing : .notUserFacing
+                isExcludedFromWindowCycle: isExcludedFromWindowCycle) { return .userFacing }
+            if let windowID { rejectedWindowIDs.insert(windowID) }
+            return .notUserFacing
         }
         guard !SwitcherSupport.isUnansweredAccessibilityRead(attributes.error(for: .role)) else {
             return .unanswered

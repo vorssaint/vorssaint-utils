@@ -488,6 +488,18 @@ enum SwitcherFullscreenScopeTests {
         Bridge.windowServerTags[41] = windowTags([0, 19, 30, 32])
         suite.expect(listed().compactMap(\.windowID) == [40, 41],
                      "the same surface without the flag is listed as a window on another desktop")
+        // AX identified one watermark and omitted another window on that desktop.
+        // Neither surface has a cycling exclusion from the window server.
+        Bridge.memberships[42] = [2]
+        surfaceBeside([40, 41, 42], described: [40])
+        Enumerator.answers[1]?.rejectedWindowIDs = [41]
+        Enumerator.answers[1]?.overlayWindowIDs = [41]
+        for unresolvedTimeout in [false, true] {
+            Enumerator.answers[1]?.everyWindowUnanswered = unresolvedTimeout
+            suite.expect(Set(listed().compactMap(\.windowID)) == [40, 42],
+                         "the switcher retains another desktop's window and vetoes its confirmed watermark, even after a timeout")
+        }
+        surfaceBeside([40, 41], described: [40])
         Bridge.windowServerTags[41] = windowTags([0, 18, 19, 30, 32])
         Bridge.windowQuery = nil
         suite.expect(listed().compactMap(\.windowID) == [40, 41],
