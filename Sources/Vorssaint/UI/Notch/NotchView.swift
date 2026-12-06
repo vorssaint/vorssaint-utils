@@ -553,7 +553,8 @@ struct NotchView: View {
             }
         } else {
             switch service.selected {
-            case .timer: NotchTimerView(size: pageSize)
+            case .timer:
+                NotchTimerView(size: pageSize, onPointerInteraction: service.timerRulerInteractionChanged)
             case .camera:
                 NotchCameraView(size: pageSize)
                     .notchBand(leading: { NotchCameraChooser() }, trailing: { NotchCameraStopButton() })

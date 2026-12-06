@@ -9,6 +9,7 @@ struct NotchTimerRuler: NSViewRepresentable {
     @Binding var minutes: Int
     let label: String
     let locale: Locale
+    let onPointerInteraction: ((ObjectIdentifier, Bool) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -30,12 +31,17 @@ struct NotchTimerRuler: NSViewRepresentable {
     func updateNSView(_ control: NotchTimerRulerControl, context: Context) {
         context.coordinator.parent = self
         control.durationLocale = locale
+        control.onPointerInteraction = onPointerInteraction
         control.synchronize(minutes: minutes)
         control.isEnabled = context.environment.isEnabled
         control.increasedContrast = context.environment.colorSchemeContrast == .increased
         control.setAccessibilityLabel(label)
         control.setAccessibilityValueDescription(NotchTimerSupport.compactText(Double(minutes) * 60, locale: locale))
         control.needsDisplay = true
+    }
+
+    static func dismantleNSView(_ control: NotchTimerRulerControl, coordinator: Coordinator) {
+        control.endPointerInteraction()
     }
 
     final class Coordinator: NSObject {
@@ -52,6 +58,10 @@ struct NotchTimerRuler: NSViewRepresentable {
 final class NotchTimerRulerControl: NSSlider {
     var increasedContrast = false
     var durationLocale = Locale.current
+    var onPointerInteraction: ((ObjectIdentifier, Bool) -> Void)?
+    override var isEnabled: Bool {
+        didSet { if !isEnabled { endPointerInteraction() } }
+    }
     private var drag: (x: CGFloat, value: Double)?
     private var didDrag = false
     private var showsKeyboardFocus = false
@@ -67,7 +77,7 @@ final class NotchTimerRulerControl: NSSlider {
         let bounded = NotchTimerRulerScale.minute(Double(minutes))
         guard integerValue != bounded else { return }
         integerValue = bounded
-        drag = nil
+        endPointerInteraction()
         scrollValue = nil
     }
 
@@ -79,6 +89,7 @@ final class NotchTimerRulerControl: NSSlider {
         drag = (convert(event.locationInWindow, from: nil).x, doubleValue)
         scrollValue = nil
         didDrag = false
+        onPointerInteraction?(ObjectIdentifier(self), true)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -91,12 +102,29 @@ final class NotchTimerRulerControl: NSSlider {
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard isEnabled, drag != nil else { drag = nil; return }
+        guard drag != nil else { return }
+        defer { endPointerInteraction() }
+        guard isEnabled else { return }
         if !didDrag {
             let offset = convert(event.locationInWindow, from: nil).x - selectionX
             select(NotchTimerRulerScale.moving(doubleValue, by: -Double(offset)))
         }
+    }
+
+    func endPointerInteraction() {
+        guard drag != nil else { return }
         drag = nil
+        onPointerInteraction?(ObjectIdentifier(self), false)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if window !== newWindow { endPointerInteraction() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        endPointerInteraction()
+        super.cancelOperation(sender)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -203,6 +231,7 @@ final class NotchTimerRulerControl: NSSlider {
 
     override func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
+        if accepted { endPointerInteraction() }
         needsDisplay = true
         return accepted
     }

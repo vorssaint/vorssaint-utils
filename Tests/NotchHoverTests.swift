@@ -98,6 +98,7 @@ enum NotchHoverTests {
         var hiddenShowsActivity = false
         var running = true, suspended = false, inside = false, hoverEmphasized = false
         var pinned = false, heldDrag = false, keepsWorkingSurface = false
+        var timerRulerInteraction: ObjectIdentifier?
         var expanded = false, peeking = false, dragPlaceholder = false, openedByHover = false
         var captureControls: Bool?, notice: NotchNotice?
         var noticeExpanded = false
@@ -994,6 +995,57 @@ enum NotchHoverTests {
                 }
             }
         }
+        for enabled in [false, true] {
+            for returnedInside in [false, true] {
+                let timer = fixture()
+                let control = NSObject()
+                let otherControl = NSObject()
+                let id = ObjectIdentifier(control)
+                UserDefaults.standard.enabled = false
+                UserDefaults.standard.closeAfterClick = enabled
+                UserDefaults.standard.closeDelay = 0.65
+                timer.open(.timer, takeFocus: true)
+                timer.hover(true)
+                timer.timerRulerInteractionChanged(id, active: true)
+                leave(timer)
+                timer.timerRulerInteractionChanged(ObjectIdentifier(otherControl), active: false)
+                DispatchQueue.main.advance(2)
+                suite.expect(timer.expanded && timer.hoverWork == nil,
+                             "the held ruler keeps the island open with the pointer stationary outside")
+                if returnedInside {
+                    NSEvent.mouseLocation = CGPoint(x: timer.geometry.screen.midX, y: timer.geometry.screen.maxY)
+                }
+                timer.timerRulerInteractionChanged(id, active: false)
+                DispatchQueue.main.advance(0.64)
+                suite.expect(timer.expanded, "releasing a ruler waits for the configured close delay")
+                DispatchQueue.main.advance(0.02)
+                suite.expect(timer.closures == (enabled && !returnedInside ? 1 : 0),
+                             "release checks actual pointer position and preserves click-close preferences")
+            }
+        }
+
+        NotchTimerDragTests.run(suite)
+
+        let pendingTimerClose = fixture()
+        let pendingControl = NSObject()
+        let pendingID = ObjectIdentifier(pendingControl)
+        UserDefaults.standard.enabled = false
+        UserDefaults.standard.closeAfterClick = true
+        UserDefaults.standard.closeDelay = 0.65
+        pendingTimerClose.open(.timer, takeFocus: true)
+        pendingTimerClose.hover(true)
+        leave(pendingTimerClose)
+        let pendingDeadline = pendingTimerClose.hoverWork
+        DispatchQueue.main.advance(0.6)
+        pendingTimerClose.timerRulerInteractionChanged(pendingID, active: true)
+        DispatchQueue.main.advance(2)
+        suite.expect(pendingDeadline?.isCancelled == true && pendingTimerClose.expanded,
+                     "pressing the ruler cancels an already queued close")
+        pendingTimerClose.timerRulerInteractionChanged(pendingID, active: false)
+        DispatchQueue.main.advance(0.66)
+        suite.expect(pendingTimerClose.closures == 1 && pendingTimerClose.timerRulerInteraction == nil,
+                     "ending a cancelled interaction releases the hold and rearms the close")
+
         let keyboardOpened = fixture()
         UserDefaults.standard.enabled = false
         UserDefaults.standard.closeAfterClick = true

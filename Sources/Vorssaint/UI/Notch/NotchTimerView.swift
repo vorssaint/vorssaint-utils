@@ -5,6 +5,7 @@ import SwiftUI
 
 struct NotchTimerView: View {
     let size: CGSize
+    var onPointerInteraction: ((ObjectIdentifier, Bool) -> Void)? = nil
     @ObservedObject private var service = NotchTimerService.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchTimerMode) private var mode: NotchTimerMode = .timer
@@ -61,10 +62,12 @@ struct NotchTimerView: View {
             HStack(spacing: 12) {
                 switch mode {
                 case .timer:
-                    NotchTimerRuler(minutes: timerMinutes, label: text.timer, locale: locale)
+                    NotchTimerRuler(minutes: timerMinutes, label: text.timer, locale: locale,
+                                    onPointerInteraction: onPointerInteraction)
                         .frame(height: rulerHeight)
                 case .pomodoro:
-                    NotchTimerRuler(minutes: binding(.focus), label: text.focus, locale: locale)
+                    NotchTimerRuler(minutes: binding(.focus), label: text.focus, locale: locale,
+                                    onPointerInteraction: onPointerInteraction)
                         .frame(height: rulerHeight)
                 case .stopwatch:
                     Spacer(minLength: 0)

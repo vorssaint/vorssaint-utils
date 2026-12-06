@@ -201,6 +201,7 @@ final class NotchService: ObservableObject {
     private var captureControlsSubscription: AnyCancellable?
     private var captureControlsWork: DispatchWorkItem?
     private var heldDrag = false
+    private var timerRulerInteraction: ObjectIdentifier?
     /// Closes the island once a shelf tile dragged out of it stays out.
     private var shelfDragExitWork: DispatchWorkItem?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -1399,6 +1400,7 @@ final class NotchService: ObservableObject {
     }
 
     private func tearDownPresentation() {
+        timerRulerInteraction = nil
         cancelRelocation()
         screenRefreshWork?.cancel(); screenRefreshWork = nil
         stopAppFullscreenMonitoring()
@@ -1704,7 +1706,19 @@ final class NotchService: ObservableObject {
         return true
     }
 
-    func hover(_ entered: Bool, afterIslandDrag: Bool = false) {
+    func timerRulerInteractionChanged(_ control: ObjectIdentifier, active: Bool) {
+        if active {
+            guard expanded else { return }
+            timerRulerInteraction = control
+            hoverWork?.cancel(); hoverWork = nil
+        } else {
+            guard timerRulerInteraction == control else { return }
+            timerRulerInteraction = nil
+            if expanded { hover(false, afterPointerInteraction: true) }
+        }
+    }
+
+    func hover(_ entered: Bool, afterPointerInteraction: Bool = false) {
         guard running, !suspended, !hiddenAtRestInFullscreen || watchesHiddenHover else { removeHoverExitMonitors(); return }
         let point = NSEvent.mouseLocation
         let wasInside = inside
@@ -1742,7 +1756,7 @@ final class NotchService: ObservableObject {
             updateCaptureControlsHover(wasInside: wasInside)
             return
         }
-        guard !pinned, !heldDrag, !keepsWorkingSurface else {
+        guard !pinned, !heldDrag, timerRulerInteraction == nil, !keepsWorkingSurface else {
             hoverWork?.cancel(); hoverWork = nil
             // A dialog or menu keeps the island, not a banner the pointer left.
             if !inside { releaseNotification() }
@@ -1806,7 +1820,7 @@ final class NotchService: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         } else if holdsNotification
                     || NotchSupport.closesOnPointerExit(expanded: expanded, peeking: peeking, openedByHover: openedByHover,
-                        closeAfterClick: (wasInside || afterIslandDrag) && closesAfterClick) {
+                        closeAfterClick: (wasInside || afterPointerInteraction) && closesAfterClick) {
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.hoverWork = nil
@@ -1814,7 +1828,8 @@ final class NotchService: ObservableObject {
                       self.windowHost?.containsHover(NSEvent.mouseLocation) != true,
                       !self.pointerOverChildWindow(NSEvent.mouseLocation) else { return }
                 self.releaseNotification(restarting: leavingPendingBanner)
-                guard !self.pinned, !self.heldDrag, !self.keepsWorkingSurface, self.captureControls == nil,
+                guard !self.pinned, !self.heldDrag, self.timerRulerInteraction == nil,
+                      !self.keepsWorkingSurface, self.captureControls == nil,
                       !AssistiveKeyboard.ownsCocoaPoint(NSEvent.mouseLocation),
                       NotchSupport.closesOnPointerExit(expanded: self.expanded, peeking: self.peeking, openedByHover: self.openedByHover,
                           closeAfterClick: self.closesAfterClick) else { return }
@@ -2207,7 +2222,7 @@ final class NotchService: ObservableObject {
         } else if !active {
             mutatePresentation { dragPlaceholder = false }
             inside = windowHost?.containsHover(NSEvent.mouseLocation) == true
-            if !inside, !pinned { hover(false, afterIslandDrag: finishedIslandDrag) }
+            if !inside, !pinned { hover(false, afterPointerInteraction: finishedIslandDrag) }
         }
         // The companion in the drop hint watches the file come.
         if active, dragPlaceholder, NotchMascotSupport.isEnabled() {
