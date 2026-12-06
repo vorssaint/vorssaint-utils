@@ -51,9 +51,12 @@ struct NotchTrackpadSwipeSupport {
     static let dockSwipeHIDType: Int64 = 23
     static let verticalMotion: Int64 = 2
 
-    /// A swipe silent for this long has lost its end (its tap was disabled
-    /// and re-armed in between); its state must not hold later gestures.
-    static let staleAfter: TimeInterval = 1
+    /// A swipe silent for this long may have lost its end (its tap was
+    /// disabled and re-armed in between). It then stops holding back the
+    /// companion gestures every app uses (pinch, rotate); the swipe's own
+    /// events keep their state until its end or the next swipe's start, so a
+    /// finger resting mid-swipe never splits it.
+    static let staleAfter: TimeInterval = 3
 
     enum Phase: Int64 {
         case began = 1, changed = 2, ended = 4, cancelled = 8
@@ -89,7 +92,9 @@ struct NotchTrackpadSwipeSupport {
     /// to Mission Control.
     mutating func handleSwipe(phase rawPhase: Int64, progress: Double, velocityY: Double,
                               islandOpen: Bool, now: TimeInterval) -> Decision {
-        expireIfStale(now: now)
+        // A decision left by a swipe that lost its end must not block the
+        // next one, whose start may be unseen too.
+        if islandWasOpen == nil, now - lastEvent > Self.staleAfter { decided = false }
         lastEvent = now
         guard let phase = Phase(rawValue: rawPhase) else {
             return Decision(passes: islandWasOpen != true, action: nil)
@@ -121,13 +126,8 @@ struct NotchTrackpadSwipeSupport {
 
     /// The gesture event that accompanies a Dock control event is held back
     /// with it, so the Dock never sees half a swipe.
-    mutating func passesCompanionGesture(now: TimeInterval) -> Bool {
-        expireIfStale(now: now)
-        return islandWasOpen != true
-    }
-
-    private mutating func expireIfStale(now: TimeInterval) {
-        if islandWasOpen != nil, now - lastEvent > Self.staleAfter { reset() }
+    func passesCompanionGesture(now: TimeInterval) -> Bool {
+        islandWasOpen != true || now - lastEvent > Self.staleAfter
     }
 
     private mutating func reset() {

@@ -74,5 +74,22 @@ enum NotchTrackpadSwipeTests {
         time += 5
         suite.expect(!heldDuring && lost.passesCompanionGesture(now: clock()),
                "a swipe that lost its end stops holding other gestures back once it goes stale")
+
+        var resting = Support()
+        _ = resting.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: true, now: clock())
+        time += 5
+        let afterRest = [
+            resting.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: true, now: clock()),
+            resting.handleSwipe(phase: ended, progress: up, velocityY: -300, islandOpen: false, now: clock())
+        ]
+        suite.expect(afterRest == [.init(passes: false, action: .close), .init(passes: false, action: nil)],
+               "a finger resting mid-swipe does not split the swipe between the island and the Dock")
+
+        var orphan = Support()
+        let first = orphan.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: false, now: clock())
+        time += 5
+        let second = orphan.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: false, now: clock())
+        suite.expect(first.action == .open && second.action == .open,
+               "a swipe that lost its end does not stop the next one from opening the island")
     }
 }
