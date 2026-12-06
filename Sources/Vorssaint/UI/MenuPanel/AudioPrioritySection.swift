@@ -73,6 +73,7 @@ struct AudioPriorityDisclosure: View {
             PriorityDeviceList(
                 priorityUIDs: priority.outputPriorityUIDs,
                 isAvailable: priority.isOutputAvailable,
+                isConnected: priority.isOutputConnected,
                 displayName: priority.displayName,
                 currentUID: mixer.currentOutputDeviceUID,
                 emptyText: l10n.s.mixerSystemOutputNoDevices,
@@ -110,6 +111,7 @@ struct AudioPriorityDisclosure: View {
             PriorityDeviceList(
                 priorityUIDs: priority.inputPriorityUIDs,
                 isAvailable: priority.isInputAvailable,
+                isConnected: priority.isInputConnected,
                 displayName: priority.displayName,
                 currentUID: inputManager.currentInputDeviceUID,
                 emptyText: l10n.s.mixerInputNoDevices,
@@ -143,6 +145,9 @@ private struct PriorityDeviceList: View {
     @ObservedObject private var l10n = L10n.shared
     let priorityUIDs: [String]
     let isAvailable: (String) -> Bool
+    /// Listed by Core Audio. A dongle whose headset is off is unavailable
+    /// but still listed, so it keeps its row without a remove button.
+    let isConnected: (String) -> Bool
     let displayName: (String) -> String?
     let currentUID: String?
     /// A list is only empty while the Mac has no such device.
@@ -203,7 +208,7 @@ private struct PriorityDeviceList: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if !available {
+            if !isConnected(uid) {
                 Button {
                     onRemove(uid)
                 } label: {
