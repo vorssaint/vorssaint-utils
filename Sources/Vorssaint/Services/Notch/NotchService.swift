@@ -995,17 +995,20 @@ final class NotchService: ObservableObject {
         let usage = AgentUsageService.shared.snapshot
         // Added Codex accounts have cards before, or without, any log.
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
-        let claudeProfile = AgentUsageService.shared.claudeProfile
-        let claudeAccount = claudeProfile.isDefault ? nil : claudeProfile.id
+        let service = AgentUsageService.shared
+        let filtered = NotchAgentSupport.providers().contains(.claude) ? service.claudeAccountFilter : nil
         guard usage.loaded || !accounts.isEmpty else { return nil }
         let providers = NotchAgentSupport.pageProviders(snapshot: usage, hasCodexAccounts: !accounts.isEmpty,
-                                                        hasClaudeAccount: claudeAccount != nil)
+                                                        hasClaudeAccount: NotchAgentSupport.hasClaudeAccounts(service.claudeAccounts),
+                                                        claudeFilter: filtered)
         guard !providers.isEmpty else { return 0 }
         return NotchAgentSupport.contentHeight(NotchAgentSupport.rows(
             NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers, codexAccounts: accounts,
-                                    claudeAccount: claudeAccount, snapshot: usage),
+                                    claudeAccounts: NotchAgentSupport.claudeAccountIDs(service.claudeAccounts, filter: filtered),
+                                    snapshot: usage),
             width: width))
     }
+
     var expandedGeometry: NotchGeometry {
         var result = geometry
         // Capture editing has a full toolbar whose actions must stay reachable.
@@ -4779,6 +4782,14 @@ final class NotchService: ObservableObject {
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
                     self?.refreshPresentation()
+                }.store(in: &subscriptions)
+            AgentUsageService.shared.$claudeAccounts.combineLatest(AgentUsageService.shared.$claudeAccountFilter)
+                .dropFirst()
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in
+                    guard let self, self.selected == .agents else { return }
+                    self.objectWillChange.send()
+                    self.refreshPresentation()
                 }.store(in: &subscriptions)
             // An added or removed Codex account adds or removes a card.
             CodexProfileLimitsService.shared.$states
