@@ -39,6 +39,8 @@ Create documents in Finder, drag files out of the Command Bar and find clipboard
 - Clipboard history cards open above the Dock with larger previews for links and colors. Click a card once to paste it into the previous app. Thanks to @muratozturkdev.
 - Clipboard history and window previews reuse thumbnails and free them when your Mac is low on memory. Thanks to @iva-zhu.
 
+- Vorssaint uses roughly half the processor time it used to while idle with menu bar monitors pinned. Monitor values that have not changed no longer redraw the menu bar every second, the graphics card reading reuses one open connection instead of looking the card up every second, and clipboard watching shares a single timer where two used to poll the same pasteboard.
+- The app executable is about two thirds smaller, so installations and updates download less and the app starts with less memory work. This comes from stripping build metadata out of release builds and dropping onboarding images nothing referenced; every feature behaves exactly as before.
 ### Fixed
 - If macOS refuses to keep your Mac or display awake, Keep Awake turns off and releases any sleep protection it already requested. Thanks to @D4NH.
 - The menu bar stays responsive while Vorssaint checks calendar access at launch or after returning from System Settings. Thanks to @shaswat28.

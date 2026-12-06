@@ -37,7 +37,10 @@ final class URLCleanerService: ObservableObject {
         let cleaned: URLCleaning.Result?
     }
 
-    private var timer: Timer?
+    /// True while the shared pasteboard clock ticks for this service; see
+    /// PasteboardWatch for why one timer now serves both 0.8 s pasteboard
+    /// pollers.
+    private var pasteboardWatchActive = false
     private var lastChangeCount = 0
     private var pollInFlight = false
     private var pollToken: PollToken?
@@ -75,23 +78,23 @@ final class URLCleanerService: ObservableObject {
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        if pasteboardWatchActive {
+            pasteboardWatchActive = false
+            PasteboardWatch.shared.remove(self)
+        }
         cancelPoll()
         isRunning = false
     }
 
     private func start() {
-        guard timer == nil else {
+        guard !pasteboardWatchActive else {
             isRunning = true
             return
         }
-        let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
+        pasteboardWatchActive = true
+        PasteboardWatch.shared.add(self) { [weak self] in
             self?.cleanClipboardIfNeeded()
         }
-        timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
         isRunning = true
         baselinePasteboard()
     }
