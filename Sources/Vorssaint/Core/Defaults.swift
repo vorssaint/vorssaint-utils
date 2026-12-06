@@ -949,6 +949,26 @@ enum DefaultsKey {
     static let notchCalendarExcluded = "notchCalendarExcluded" // [EKCalendar.calendarIdentifier] left out of the island
     // [countdown key: event end] chosen from an event's menu; unregistered, so it stays out of backups
     static let notchCalendarChosenCountdowns = "notchCalendarChosenCountdowns"
+    // Meeting Reminder: a full-screen reminder shortly before a meeting starts.
+    static let meetingReminderEnabled = "meetingReminderEnabled"
+    static let meetingReminderLeadMinutes = "meetingReminderLeadMinutes" // minutes before the start
+    static let meetingReminderJoinLinkOnly = "meetingReminderJoinLinkOnly"
+    static let meetingReminderIncludePending = "meetingReminderIncludePending" // invitations not yet answered
+    static let meetingReminderKeyboard = "meetingReminderKeyboard" // J joins, S snoozes, Esc dismisses
+    static let meetingReminderSound = "meetingReminderSound"
+    static let meetingReminderReloadCalendar = "meetingReminderReloadCalendar" // reload Calendar every 2 minutes
+    static let meetingReminderBackground = "meetingReminderBackground" // MeetingReminderBackground raw value
+    static let meetingReminderColor = "meetingReminderColor" // #RRGGBB
+    static let meetingReminderSecondColor = "meetingReminderSecondColor" // #RRGGBB, gradient end
+    static let meetingReminderOpacity = "meetingReminderOpacity"
+    static let meetingReminderFont = "meetingReminderFont" // MeetingReminderFont raw value
+    static let meetingReminderShowLocation = "meetingReminderShowLocation"
+    static let meetingReminderShowOrganizer = "meetingReminderShowOrganizer"
+    static let meetingReminderShowAttendees = "meetingReminderShowAttendees"
+    static let meetingReminderShowNotes = "meetingReminderShowNotes"
+    // [occurrence key: moment it may show again] for snoozed and dismissed
+    // meetings; unregistered, so it stays out of backups
+    static let meetingReminderHandled = "meetingReminderHandled"
     // AI agents: what the island reads from Claude Code, Codex, OpenCode and GitHub Copilot, and shows.
     static let notchAgentsEnabled = "notchAgentsEnabled"
     static let notchAgentsClaude = "notchAgentsClaude"
@@ -1571,6 +1591,22 @@ enum Defaults {
         DefaultsKey.notchCalendarJoinButton: false,
         DefaultsKey.notchCalendarWeekNumbers: false,
         DefaultsKey.notchCalendarExcluded: [String](),
+        DefaultsKey.meetingReminderEnabled: false,
+        DefaultsKey.meetingReminderLeadMinutes: MeetingReminderSupport.defaultLeadMinutes,
+        DefaultsKey.meetingReminderJoinLinkOnly: false,
+        DefaultsKey.meetingReminderIncludePending: false,
+        DefaultsKey.meetingReminderKeyboard: false,
+        DefaultsKey.meetingReminderSound: true,
+        DefaultsKey.meetingReminderReloadCalendar: false,
+        DefaultsKey.meetingReminderBackground: MeetingReminderBackground.blur.rawValue,
+        DefaultsKey.meetingReminderColor: "#101418",
+        DefaultsKey.meetingReminderSecondColor: "#3A2A6B",
+        DefaultsKey.meetingReminderOpacity: 0.85,
+        DefaultsKey.meetingReminderFont: MeetingReminderFont.rounded.rawValue,
+        DefaultsKey.meetingReminderShowLocation: true,
+        DefaultsKey.meetingReminderShowOrganizer: true,
+        DefaultsKey.meetingReminderShowAttendees: true,
+        DefaultsKey.meetingReminderShowNotes: true,
         DefaultsKey.notchAgentsEnabled: false,
         DefaultsKey.notchAgentsClaude: true,
         DefaultsKey.notchAgentsClaudeProfile: "",
