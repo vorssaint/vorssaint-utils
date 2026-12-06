@@ -231,7 +231,7 @@ extension Strings {
         switcherNoWindows: "Nessuna finestra aperta",
         switcherIconRowMode: "Mostra %@ con icone grandi",
         switcherIconRowModeCaption: "Mostra un’icona per app con le anteprime delle sue finestre sopra.",
-        switcherSimpleModeCaption: "Mostra icone delle app e titoli delle finestre, senza anteprime né acquisizione dello schermo dal selettore.",
+        switcherSimpleModeCaption: "Mostra solo le icone delle app e i titoli delle finestre quando passi da un’app all’altra.",
         switcherShortcutHintApps: "App",
         switcherShortcutHintWindows: "Finestre",
         switcherWindowShortcutCaption: "Apre un selettore per le finestre dell’app in primo piano. Con il selettore aperto, salta tra le finestre dell’app selezionata.",

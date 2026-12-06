@@ -231,7 +231,7 @@ extension Strings {
         switcherNoWindows: "開いているウインドウはありません",
         switcherIconRowMode: "%@ を大きなアイコンで表示",
         switcherIconRowModeCaption: "アプリごとに1つのアイコンを表示し、その上にそのアプリのウインドウプレビューを表示します。",
-        switcherSimpleModeCaption: "プレビューやスイッチャーによる画面収録を使わず、アプリのアイコンとウインドウのタイトルを表示します。",
+        switcherSimpleModeCaption: "アプリの切り替え時に、アプリのアイコンとウインドウのタイトルだけを表示します。",
         switcherShortcutHintApps: "アプリ",
         switcherShortcutHintWindows: "ウインドウ",
         switcherWindowShortcutCaption: "最前面のアプリのウインドウ用スイッチャーを開きます。スイッチャー表示中は、選択中のアプリのウインドウを順に切り替えます。",

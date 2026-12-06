@@ -231,7 +231,7 @@ extension Strings {
         switcherNoWindows: "没有打开的窗口",
         switcherIconRowMode: "用大图标显示 %@",
         switcherIconRowModeCaption: "每个 App 显示一个图标，并在上方显示该 App 的窗口预览。",
-        switcherSimpleModeCaption: "显示 App 图标和窗口标题，不显示预览，也不会由切换器捕捉屏幕。",
+        switcherSimpleModeCaption: "切换应用时仅显示应用图标和窗口标题。",
         switcherShortcutHintApps: "App",
         switcherShortcutHintWindows: "窗口",
         switcherWindowShortcutCaption: "打开最前 App 的窗口切换器。切换器打开时，在所选 App 的窗口之间跳转。",
