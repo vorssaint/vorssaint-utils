@@ -404,6 +404,7 @@ extension FeatureHubStrings {
 
     static let nl = FeatureHubStrings(
         pageTitle: "Functies",
+        searchPlaceholder: "Zoek functies",
         intro: "Installeer alleen wat je gebruikt. Wat je verwijdert, verdwijnt uit de hele app en wordt niet meer geladen.",
         tabFeatures: "Functies",
         tabPermissions: "Toestemmingen",
