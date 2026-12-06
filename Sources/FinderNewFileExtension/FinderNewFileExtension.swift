@@ -16,14 +16,41 @@ final class FinderNewFileExtension: FIFinderSync {
     // Never reuse a tag, even when old menu snapshots are discarded.
     private var actions: [Int: Action] = [:]
     private var nextTag = 1
+    private var mountObserver: NSObjectProtocol?
+    private var unmountObserver: NSObjectProtocol?
 
     override init() {
         super.init()
         // Finder manages observation; there is no filesystem crawl.
-        FIFinderSyncController.default().directoryURLs = [
+        refreshObservedDirectories()
+        let center = NSWorkspace.shared.notificationCenter
+        mountObserver = center.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshObservedDirectories()
+        }
+        unmountObserver = center.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refreshObservedDirectories()
+        }
+    }
+
+    deinit {
+        let center = NSWorkspace.shared.notificationCenter
+        if let mountObserver { center.removeObserver(mountObserver) }
+        if let unmountObserver { center.removeObserver(unmountObserver) }
+    }
+
+    private func refreshObservedDirectories() {
+        let mounted = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil,
+                                                            options: [.skipHiddenVolumes]) ?? []
+        FIFinderSyncController.default().directoryURLs = Self.observedDirectoryURLs(mountedVolumes: mounted)
+    }
+
+    static func observedDirectoryURLs(mountedVolumes: [URL]) -> Set<URL> {
+        var urls: Set<URL> = [
             URL(fileURLWithPath: "/", isDirectory: true),
             URL(fileURLWithPath: "/Volumes", isDirectory: true)
         ]
+        urls.formUnion(mountedVolumes)
+        return urls
     }
 
     override var toolbarItemName: String {
