@@ -6,7 +6,7 @@ import Foundation
 /// The coding agents whose session logs the island reads. Their names are
 /// product names and stay untranslated.
 enum AgentProvider: String, CaseIterable, Identifiable, Codable {
-    case claude, codex, opencode, copilot, cursor
+    case claude, codex, opencode, copilot, cursor, antigravity
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot"
         case .cursor: return "Cursor"
+        case .antigravity: return "Antigravity"
         }
     }
 
@@ -27,10 +28,11 @@ enum AgentProvider: String, CaseIterable, Identifiable, Codable {
         case .opencode: return "terminal"
         case .copilot: return "infinity"
         case .cursor: return "cursorarrow"
+        case .antigravity: return "atom"
         }
     }
 
-    /// Whether the provider records a plan allowance in its local logs.
+    /// Whether the provider records a plan allowance in its local logs or CLI.
     var reportsLimits: Bool { self != .copilot && self != .cursor }
 }
 
@@ -76,8 +78,10 @@ struct AgentUsageRecord: Equatable {
     let requests: Int
     var tokens: AgentTokens
     /// What the response would cost at API list prices, in US dollars. Nil
-    /// when the model has no known price.
+    /// when the counters or the model price are missing.
     var cost: Double?
+    var isUnmeasuredReply: Bool { provider == .antigravity && tokens.total == 0 && cost == nil }
+
     /// What cache reads saved against paying the full input price.
     var savings: Double
     /// Whether cost was reported directly by the provider rather than derived from list pricing.
@@ -99,7 +103,7 @@ struct AgentUsageRecord: Equatable {
 }
 
 /// A usage allowance and how much of it is spent, as the provider reports it.
-struct AgentLimitWindow: Equatable, Identifiable {
+struct AgentLimitWindow: Hashable, Identifiable {
     enum Kind: String {
         case session, weekly, other
     }
@@ -119,8 +123,8 @@ struct AgentLimitWindow: Equatable, Identifiable {
     var remainingFraction: Double { 1 - usedFraction }
 }
 
-struct AgentLimits: Equatable {
-    enum Source: Equatable {
+struct AgentLimits: Hashable {
+    enum Source: Hashable {
         /// Saved on this Mac by the Claude app, which checks them itself.
         case claudeApp
         /// Copied by the agent into its session log with each response.
