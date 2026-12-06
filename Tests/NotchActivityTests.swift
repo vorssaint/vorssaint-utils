@@ -949,6 +949,20 @@ enum NotchActivityTests {
             suite.expect(NotchAccessorySupport.symbol(for: .audio, name: name) == symbol,
                    "recognized headset families use their native symbol, with generic audio as fallback")
         }
+        for (name, wireless, symbol) in [("External Headphones", false, "earpods"), ("Écouteurs externes", false, "earpods"),
+                                         ("Galaxy Buds2", true, "earbuds"), ("AirPods Pro de Lord", true, "airpodspro"),
+                                         ("AirPods Max", true, "airpodsmax"), ("WH-1000XM5", true, "headphones"),
+                                         ("Bose QuietComfort 45", true, "headphones"), ("Beats Studio Pro", true, "headphones"),
+                                         ("USB Headset", false, "headphones"), ("Wireless Headphones", true, "headphones")] {
+            suite.expect(NotchAccessorySupport.headphoneSymbol(name: name, wireless: wireless) == symbol,
+                   "the music indicator tells wired earphones, wireless earbuds and a headset apart")
+        }
+        suite.expect(["USB-Audio-1.0", "USB Audio Device", "USB-C to 3.5mm Headphone Jack Adapter", "USB PnP Sound Device"]
+                        .allSatisfy { NotchAccessorySupport.isGenericUSBAudio(name: $0) }
+                     && !["Focusrite Scarlett 2i2", "Audioengine A2+", "Studio Display Speakers"]
+                        .contains { NotchAccessorySupport.isGenericUSBAudio(name: $0) }
+                     && NotchAccessorySupport.headphoneSymbol(name: "USB-Audio-1.0", wireless: false) == "earpods",
+               "a USB output named only for its chip counts as wired earphones, a named speaker does not")
         suite.expect(NotchAccessorySupport.symbol(for: .keyboard, name: "Keyboard") == "keyboard"
                && NotchAccessorySupport.symbol(for: .device, name: "Device") == "dot.radiowaves.left.and.right"
                && NotchAccessorySupport.symbol(for: .device, name: "Alex’s Magic Trackpad") == "rectangle.and.hand.point.up.left",
