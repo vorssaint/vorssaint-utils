@@ -2150,6 +2150,7 @@ def main():
           + declaration(notch, "    func open(_ module:")
               .replace("NotchSupport.isEnabled()", "NotchSupport.isEnabled(in: ReviewDefaults.current)")
           + declaration(notch, "    private func stepPanel(").replace("private func", "func", 1)
+              .replace("UserDefaults.standard", "ReviewDefaults.current!")
           + declaration(notch, "    private func pageSlide(")
           + "func removeHoverExitMonitors() {}\n"
           + declaration(notch, "    func showScratchpad(")
