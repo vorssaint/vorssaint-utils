@@ -54,7 +54,13 @@ else
     EXECUTABLE="Vorssaint"
     APP_BUNDLE_ID="com.vorssaint.utils"
     BUILD_VARIANT_FLAGS=()
-    APP_OPTIMIZATION_FLAGS=(-O)
+    # Size over speed: the continuous paths (sampling, event taps, menu bar
+    # redraws) are kernel- and compositor-bound, not CPU-bound, so -O wins
+    # nothing a user can feel while costing code pages every launch. The
+    # compute-heavy features (recording export) live in C/VideoToolbox or run
+    # on user demand, where the margin -Osize gives back is imperceptible —
+    # but the smaller binary is resident memory the app never has to fault in.
+    APP_OPTIMIZATION_FLAGS=(-Osize)
     BUILD_CONFIGURATION="release"
 fi
 FAN_HELPER_ID="$APP_BUNDLE_ID.fan-control"
@@ -279,6 +285,7 @@ if (( TEST )); then
     TEST_SOURCES=(
         Sources/Vorssaint/Services/Media/MediaSupport.swift
         Sources/Vorssaint/Services/EventTapSupport.swift
+        Sources/Vorssaint/Services/PasteboardWatch.swift
         Sources/Vorssaint/Services/EventTap.swift
         Sources/Vorssaint/Core/QuitProtectionSupport.swift
         Sources/Vorssaint/Core/QuitProtectionStrings.swift
@@ -689,6 +696,19 @@ swiftc -O -parse-as-library -application-extension -emit-executable \
     -framework AppKit -framework FinderSync -Xlinker -e -Xlinker _NSExtensionMain \
     -o build/VorssaintFinderNewFile
 
+# Strip before anything signs: the toolchain-linked binary carries its whole
+# symbol table and string table into __LINKEDIT — on this codebase that was
+# ~49 MB of the 84 MB executable, dead weight every install downloads, copies,
+# verifies and maps. `-x` drops local symbols but keeps globals, so crash
+# reports still carry frame names; nothing runtime-visible changes. Dev builds
+# keep symbols for debugging.
+strip_release_binary() {
+    if (( ! DEV )); then
+        xcrun strip -x "$1"
+    fi
+}
+strip_release_binary "build/$EXECUTABLE"
+
 echo "▸ Compiling protected fan helper…"
 swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
     Sources/Vorssaint/Services/FanControl/FanControlSupport.swift \
@@ -699,6 +719,7 @@ swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIAN
     Sources/FanControlHelper/main.swift \
     -o "build/$FAN_HELPER_ID"
 "build/$FAN_HELPER_ID" --selftest
+strip_release_binary "build/$FAN_HELPER_ID"
 
 echo "▸ Compiling Now Playing adapter…"
 swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" -emit-library \
@@ -709,6 +730,7 @@ swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" -emit-library \
     Sources/Vorssaint/Services/Notch/NotchPlaybackSource.swift \
     Sources/Vorssaint/Services/Notch/NotchPlaybackCommand.swift \
     -o "build/$NOW_PLAYING_ADAPTER"
+strip_release_binary "build/$NOW_PLAYING_ADAPTER"
 
 echo "▸ Generating app icon…"
 # Use the same pinned SDK as the app build: the default MacOSX.sdk may be 27,
