@@ -301,6 +301,13 @@ enum FinderNewFileTests {
         suite.expect(toolbar(folder) == folder, "the toolbar can create directly in a known folder")
         suite.expect(toolbar(nil) == nil && toolbar(URL(fileURLWithPath: CommandLine.arguments[0])) == nil,
                      "missing and non-folder toolbar targets require an explicit choice")
+
+        let share = URL(fileURLWithPath: "/Volumes/SharedDrive", isDirectory: true)
+        let observed = FinderNewFileExtension.observedDirectoryURLs(mountedVolumes: [share])
+        suite.expect(observed.contains(URL(fileURLWithPath: "/", isDirectory: true))
+                     && observed.contains(URL(fileURLWithPath: "/Volumes", isDirectory: true))
+                     && observed.contains(share),
+                     "mounted volumes such as file shares are included in observed directories")
     }
 
     private static func checkQueuedCreation(_ suite: TestSuite) {
