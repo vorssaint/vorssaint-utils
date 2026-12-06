@@ -1633,6 +1633,10 @@ final class NotchService: ObservableObject {
         hoverWork?.cancel(); hoverWork = nil
         if noticeExpanded { noticeWork?.cancel(); noticeWork = nil }
         mutatePresentation(transitionContent: expanded || peeking || noticeExpanded ? .dismiss : .none) {
+            // An open island still holds the hover emphasis it opened from,
+            // and only a pointer move over the closed island renews it. A tap
+            // elsewhere on a touchscreen moves no pointer, so closing drops it.
+            if expanded || peeking || noticeExpanded { hoverEmphasized = false }
             if noticeExpanded { notice = nil; noticeExpanded = false }
             expanded = false
             openedByHover = false
