@@ -9,7 +9,8 @@ struct LiteLLMGatewaySettings: View {
     @State private var name = ""
     @State private var base = ""
     @State private var key = ""
-    @State private var testing = false
+    @State private var connection: Task<Void, Never>?
+    private var testing: Bool { connection != nil }
     @State private var failed = false
     private var text: LiteLLMStrings { LiteLLMStrings.forLanguage(l10n.language) }
 
@@ -25,16 +26,18 @@ struct LiteLLMGatewaySettings: View {
                         guard let endpoint = LiteLLMGateway.endpoint(base: base) else { return }
                         let gateway = LiteLLMGateway(name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                                                      endpoint: endpoint, key: key.trimmingCharacters(in: .whitespacesAndNewlines))
-                        testing = true
                         failed = false
-                        Task {
-                            defer { testing = false }
+                        connection = Task {
+                            defer { if !Task.isCancelled { connection = nil } }
                             do {
-                                _ = try await gateway.fetch()
-                                configuration = try gateway.save()
+                                let reading = try await gateway.fetch()
+                                try Task.checkCancellation()
+                                let id = try gateway.save()
+                                LiteLLMBudgetCache.shared.store((gateway.name, reading), for: id)
+                                configuration = id
                                 key = ""
                                 NotchService.shared.syncWithPreferences()
-                            } catch { failed = true }
+                            } catch { if !Task.isCancelled { failed = true } }
                         }
                     }
                     .disabled(testing || LiteLLMGateway.endpoint(base: base) == nil || key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -43,6 +46,7 @@ struct LiteLLMGatewaySettings: View {
                     Button(text.disconnect) {
                         do {
                             try LiteLLMGateway.remove(configuration)
+                            LiteLLMBudgetCache.shared = LiteLLMBudgetCache()
                             configuration = ""
                             failed = false
                             NotchService.shared.syncWithPreferences()
@@ -53,5 +57,14 @@ struct LiteLLMGatewaySettings: View {
             }
             .disabled(testing)
         }
+        .onDisappear { cancelConnection() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
+            if event.object is SettingsWindow { cancelConnection() }
+        }
+    }
+
+    private func cancelConnection() {
+        connection?.cancel()
+        connection = nil
     }
 }

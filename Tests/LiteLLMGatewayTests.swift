@@ -6,6 +6,18 @@ import Foundation
 enum LiteLLMGatewayTests {
     static func run(_ suite: TestSuite) {
         let now = Date(timeIntervalSince1970: 0)
+        var cache = LiteLLMBudgetCache()
+        let budget = LiteLLMBudget(spend: 10, cap: 20, reset: nil, observed: now)
+        cache.store(("Test", budget), for: "first")
+        suite.expect(cache.fresh(for: "first", at: now + 59)?.1 == budget
+                        && cache.fresh(for: "first", at: now + 60) == nil
+                        && cache.fresh(for: "second", at: now) == nil,
+                     "only the same gateway can reuse a reading within sixty seconds")
+        cache.store(("Test", LiteLLMBudget(spend: 10, cap: 20, reset: now + 4, observed: now)), for: "first")
+        suite.expect(cache.fresh(for: "first", at: now + 4) == nil,
+                     "a gateway budget reset expires even a recently fetched reading")
+        suite.expect(NotchAgentSupport.height(of: [NotchAgentTile(card: .limits, provider: nil)]) == NotchAgentSupport.accountCardHeight,
+                     "gateway card reserves space for both reset and stale status")
         func decode(_ fields: String) -> LiteLLMBudget? {
             LiteLLMBudget.decode(Data(("{\"info\":" + fields + "}").utf8), now: now)
         }

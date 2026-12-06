@@ -90,3 +90,27 @@ struct LiteLLMGateway: Codable {
         return (gateway.name, try await gateway.fetch())
     }
 }
+
+/// One configured gateway per Mac. Only a successful reading is shared between card appearances.
+struct LiteLLMBudgetCache {
+    @MainActor static var shared = Self()
+    static let interval: TimeInterval = 60
+    private var configuration: String?
+    private var value: (String, LiteLLMBudget)?
+
+    mutating func store(_ reading: (String, LiteLLMBudget), for configuration: String) {
+        self.configuration = configuration
+        value = reading
+    }
+
+    func fresh(for configuration: String, at now: Date) -> (String, LiteLLMBudget)? {
+        guard configuration == self.configuration, let value,
+              value.1.observed <= now, Self.nextCheck(value.1) > now else { return nil }
+        return value
+    }
+
+    static func nextCheck(_ reading: LiteLLMBudget) -> Date {
+        let expiry = reading.observed.addingTimeInterval(interval)
+        return min(expiry, reading.reset ?? expiry)
+    }
+}

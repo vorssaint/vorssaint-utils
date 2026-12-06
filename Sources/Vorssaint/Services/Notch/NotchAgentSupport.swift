@@ -364,7 +364,8 @@ enum NotchAgentSupport {
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {
         if row.contains(where: \.card.fullWidth) { return chartHeight }
-        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        let taller = row.contains { $0.accountID != nil || $0.namesDefaultAccount || ($0.card == .limits && $0.provider == nil) }
+        let base = taller ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
         // Vertical padding, header and header gap take 44 points. Each idle
         // mark needs 15 points, with a 5-point gap between providers.
