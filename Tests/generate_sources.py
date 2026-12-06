@@ -1225,10 +1225,12 @@ def main():
                         scope="final class ScrollInverter:")
           + "}\nextension LinearScrollTapTests.SideWheel {\n"
           + declaration("Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
+                        "    private func isMouseWheel(").replace("private func", "func", 1)
+          + declaration("Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
                         "    private func sideWheelInput(for event:").replace("private func", "func", 1)
           + "}\n")
     mouse_buttons = "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift"
-    spaces_replay = declaration(mouse_buttons, "    private func replaySpacesPress(").replace("private func", "func", 1)
+    spaces_replay = declaration(mouse_buttons, "    private func replayHeldPress(").replace("private func", "func", 1)
     write("MouseSpacesGestureTap.swift", "import AppKit\nimport ApplicationServices\nimport CoreGraphics\n"
           + "extension MouseSpacesGestureTapTests.Service {\n"
           + "".join(declaration(mouse_buttons, prefix).replace("private ", "", 1)
@@ -1236,7 +1238,11 @@ def main():
                              "AppFeature.mouseButtonShortcuts.isAvailable(in: UserDefaults.standard)")
                     for prefix in ["    private struct SpacesGesturePress {", "    func setCapturing(",
                                    "    private func handle(proxy:", "    private func armSpacesGesture(",
-                                   "    private func advanceSpacesGesture("])
+                                   "    private func advanceSpacesGesture(",
+                                   "    private struct SidewaysScrollPress {",
+                                   "    private func armSidewaysScroll(",
+                                   "    private func turnSidewaysWhileHeld(",
+                                   "    private func isMouseWheel("])
           + spaces_replay.replace("down.tapPostEvent(proxy)", "recordReplay(down)")
                          .replace("down.post(tap: .cgSessionEventTap)", "recordReplay(down)")
                          .replace("if let proxy {", "if proxy != nil {")

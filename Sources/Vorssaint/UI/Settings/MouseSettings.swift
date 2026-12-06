@@ -44,6 +44,7 @@ struct MouseSettings: View {
     @AppStorage(DefaultsKey.mouseNavigationEnabled) private var mouseNavigationEnabled = false
     @AppStorage(DefaultsKey.mouseButtonShortcutsEnabled) private var mouseButtonShortcutsEnabled = false
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
+    @AppStorage(DefaultsKey.mouseSidewaysScrollEnabled) private var sidewaysEnabled = false
     @AppStorage(DefaultsKey.middleClickEnabled) private var middleClickEnabled = false
     @AppStorage(DefaultsKey.middleClickTapFingers) private var middleClickTapFingers = 0
     @AppStorage(DefaultsKey.mouseClickDebounceEnabled) private var mouseClickDebounceEnabled = false
@@ -151,7 +152,7 @@ struct MouseSettings: View {
         case .scrollSpeed: return scrollSpeedEnabled
         case .mouseAcceleration: return mouseAccelerationDisabled
         case .mouseNavigation: return mouseNavigationEnabled
-        case .mouseButtonShortcuts: return mouseButtonShortcutsEnabled || spacesEnabled
+        case .mouseButtonShortcuts: return mouseButtonShortcutsEnabled || spacesEnabled || sidewaysEnabled
         case .mouseClickDebounce: return mouseClickDebounceEnabled
         case .middleClick: return middleClickEnabled
         default: return false
@@ -641,7 +642,7 @@ struct MouseSettings: View {
             || (linearScrollEnabled && AppFeature.linearScroll.isAvailable)
             || (scrollSpeedEnabled && AppFeature.scrollSpeed.isAvailable)
             || (mouseNavigationEnabled && AppFeature.mouseNavigation.isAvailable)
-            || ((mouseButtonShortcutsEnabled || spacesEnabled)
+            || ((mouseButtonShortcutsEnabled || spacesEnabled || sidewaysEnabled)
                 && AppFeature.mouseButtonShortcuts.isAvailable)
             || (mouseClickDebounceEnabled && AppFeature.mouseClickDebounce.isAvailable)
             || (middleClickEnabled && AppFeature.middleClick.isAvailable)

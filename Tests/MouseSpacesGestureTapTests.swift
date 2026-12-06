@@ -15,13 +15,19 @@ enum MouseSpacesGestureTapTests {
         func excludesActionTarget(_ scope: MouseExceptionScope, at point: CGPoint) -> Bool { excluded }
     }
 
+    final class Switcher {
+        static let shared = Switcher()
+        var scrollNavigationActive = false
+    }
+
     final class Service {
         typealias UserDefaults = StandardDefaults
         typealias MouseAppExceptions = Exceptions
+        typealias AppSwitcher = Switcher
         static let replayedPressMarker: Int64 = 0x564F5253
         static var isCaptureActive = false
         var isCapturing = false
-        var isCapturingSpacesGesture = false
+        var isCapturingHeldButton = false
         var isDraining = false
         var restartAfterDrain = false
         var isRunning = true
@@ -31,6 +37,9 @@ enum MouseSpacesGestureTapTests {
         var sideWheelGesture = MouseButtonShortcutSupport.SideWheelGestureGate()
         var spacesButton: Int64?
         var spacesGesture: SpacesGesturePress?
+        var sidewaysButton: Int64?
+        var sidewaysPress: SidewaysScrollPress?
+        var lastGesturePhaseTimestamp: UInt64?
         var actions: [MouseSpacesGestureSupport.Action] = []
         var replayed: [CGEvent] = []
         var custodyAtSync: Set<Int64> = []
@@ -44,9 +53,11 @@ enum MouseSpacesGestureTapTests {
         func syncWithPreferences() {
             custodyAtSync = consumedButtons
             spacesButton = MouseButtonShortcutSupport.spacesGestureButton(UserDefaults.standard)
+            sidewaysButton = MouseButtonShortcutSupport.sidewaysScrollButton(UserDefaults.standard)
         }
         func tearDownTap(replayPendingSpacesPress: Bool = true) {}
         func flushSpacesPress(proxy: CGEventTapProxy?, at point: CGPoint?) {}
+        func flushSidewaysPress(proxy: CGEventTapProxy?, at point: CGPoint?) {}
         func handleSideWheel(_ event: CGEvent) -> Unmanaged<CGEvent>? { Unmanaged.passUnretained(event) }
         func post(_ shortcut: GlobalShortcut) {}
         func perform(_ action: MouseSpacesGestureSupport.Action) { actions.append(action) }
@@ -123,11 +134,11 @@ enum MouseSpacesGestureTapTests {
         }
 
         let capture = service()
-        capture.setCapturing(true, forSpacesGesture: true)
+        capture.setCapturing(true, forHeldButton: true)
         capture.onInputSeen = { _ in capture.setCapturing(false) }
         suite.expect(!passes(.otherMouseDown, through: capture)
                 && capture.custodyAtSync.contains(2) && !capture.isCapturing
-                && !capture.isCapturingSpacesGesture
+                && !capture.isCapturingHeldButton
                 && !passes(.otherMouseUp, through: capture)
                 && capture.actions.isEmpty && capture.replayed.isEmpty,
                      "ending Spaces capture during notification still consumes the whole middle click")
@@ -139,7 +150,7 @@ enum MouseSpacesGestureTapTests {
                 && shortcutCapture.lastInputSeen == 2
                 && passes(.otherMouseUp, through: shortcutCapture),
                      "shortcut capture reports an unsupported middle click but leaves it whole")
-        shortcutCapture.setCapturing(true, forSpacesGesture: true)
+        shortcutCapture.setCapturing(true, forHeldButton: true)
         suite.expect(!passes(.otherMouseDown, through: shortcutCapture)
                 && !passes(.otherMouseUp, through: shortcutCapture),
                      "changing the active capture to Spaces accepts the middle button")
@@ -184,5 +195,129 @@ enum MouseSpacesGestureTapTests {
         suite.expect(restored?[DefaultsKey.mouseSpacesGestureButton] as? Int == 2
                 && restored?[DefaultsKey.mouseSpacesGestureEnabled] as? Bool == true,
                      "the middle-button binding survives settings backup export and import")
+
+        runSideways(suite, defaults: defaults)
+    }
+
+    /// Scroll sideways while a button is held (issue #4736), through the same
+    /// production handler.
+    static func runSideways(_ suite: TestSuite, defaults: Foundation.UserDefaults) {
+        defaults.set(true, forKey: AppFeature.mouseButtonShortcuts.availabilityKey)
+        defaults.set(false, forKey: DefaultsKey.mouseButtonShortcutsEnabled)
+        defaults.removeObject(forKey: DefaultsKey.mouseButtonShortcuts)
+        defaults.set(false, forKey: DefaultsKey.radialMenuEnabled)
+        defaults.set(false, forKey: DefaultsKey.mouseSpacesGestureEnabled)
+        defaults.set(0, forKey: DefaultsKey.mouseSpacesGestureButton)
+        defaults.set(true, forKey: DefaultsKey.mouseSidewaysScrollEnabled)
+        defaults.set(3, forKey: DefaultsKey.mouseSidewaysScrollButton)
+        defer { Switcher.shared.scrollNavigationActive = false }
+
+        func service() -> Service {
+            let service = Service()
+            service.syncWithPreferences()
+            return service
+        }
+        func button(_ type: CGEventType, _ number: Int64 = 3, point: CGPoint = .zero) -> CGEvent {
+            let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                mouseCursorPosition: point, mouseButton: .center)!
+            event.setIntegerValueField(.mouseEventButtonNumber, value: number)
+            return event
+        }
+        func wheel(vertical: Int32, horizontal: Int32 = 0) -> CGEvent {
+            CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2,
+                    wheel1: vertical, wheel2: horizontal, wheel3: 0)!
+        }
+        func passes(_ event: CGEvent, through service: Service) -> Bool {
+            service.handle(proxy: nil, type: event.type, event: event) != nil
+        }
+        func axes(_ event: CGEvent) -> (Int64, Int64) {
+            (event.getIntegerValueField(.scrollWheelEventDeltaAxis1),
+             event.getIntegerValueField(.scrollWheelEventDeltaAxis2))
+        }
+
+        suite.expect(MouseButtonShortcutSupport.sidewaysScrollButton(defaults) == 3
+                && MouseButtonShortcutSupport.claimsButton(3, defaults: defaults),
+                     "an enabled sideways binding claims its side button away from navigation")
+
+        let click = service()
+        suite.expect(!passes(button(.otherMouseDown), through: click)
+                && passes(button(.otherMouseUp), through: click)
+                && click.replayed.count == 1
+                && click.replayed.first?.getIntegerValueField(.mouseEventButtonNumber) == 3,
+                     "a short click on the sideways button returns one whole click")
+
+        let held = service()
+        let tick = wheel(vertical: -2)
+        suite.expect(!passes(button(.otherMouseDown), through: held)
+                && passes(tick, through: held)
+                && axes(tick) == (0, -2)
+                && tick.getIntegerValueField(.eventSourceUserData) == ScrollWheelSupport.horizontalRedirectTag,
+                     "a wheel tick while the button is held moves sideways and keeps its sign")
+        suite.expect(!passes(button(.otherMouseUp), through: held)
+                && held.replayed.isEmpty && held.consumedButtons.isEmpty,
+                     "a press that scrolled consumes its release, so the app sees no click")
+
+        let idle = service()
+        let free = wheel(vertical: -2)
+        suite.expect(passes(free, through: idle) && axes(free) == (-2, 0),
+                     "the wheel stays vertical while the button is up")
+
+        let twoAxis = service()
+        let tilted = wheel(vertical: -1, horizontal: 1)
+        suite.expect(!passes(button(.otherMouseDown), through: twoAxis)
+                && passes(tilted, through: twoAxis) && axes(tilted) == (-1, 1)
+                && passes(button(.otherMouseUp), through: twoAxis)
+                && twoAxis.replayed.count == 1,
+                     "a wheel that already moves sideways is left alone and the press stays a click")
+
+        let browsing = service()
+        Switcher.shared.scrollNavigationActive = true
+        let switcherTick = wheel(vertical: -1)
+        suite.expect(!passes(button(.otherMouseDown), through: browsing)
+                && passes(switcherTick, through: browsing) && axes(switcherTick) == (-1, 0),
+                     "App Switcher wheel browsing keeps its vertical wheel")
+        Switcher.shared.scrollNavigationActive = false
+
+        Exceptions.shared.excluded = true
+        let excluded = service()
+        let excludedTick = wheel(vertical: -1)
+        suite.expect(passes(button(.otherMouseDown), through: excluded)
+                && passes(excludedTick, through: excluded) && axes(excludedTick) == (-1, 0)
+                && passes(button(.otherMouseUp), through: excluded)
+                && excluded.replayed.isEmpty,
+                     "an excluded app keeps its side button and its vertical wheel")
+        Exceptions.shared.excluded = false
+
+        defaults.set(true, forKey: DefaultsKey.mouseSpacesGestureEnabled)
+        defaults.set(3, forKey: DefaultsKey.mouseSpacesGestureButton)
+        suite.expect(MouseButtonShortcutSupport.sidewaysScrollButton(defaults) == nil
+                && MouseButtonShortcutSupport.spacesGestureButton(defaults) == 3,
+                     "the Spaces drag keeps a button that both held jobs name")
+        defaults.set(false, forKey: DefaultsKey.mouseSpacesGestureEnabled)
+
+        defaults.set(true, forKey: DefaultsKey.mouseButtonShortcutsEnabled)
+        defaults.set(["3": "command:11"], forKey: DefaultsKey.mouseButtonShortcuts)
+        suite.expect(MouseButtonShortcutSupport.sidewaysScrollButton(defaults) == nil,
+                     "a shortcut keeps its button ahead of a saved sideways binding")
+        defaults.set(false, forKey: DefaultsKey.mouseButtonShortcutsEnabled)
+
+        defaults.set(true, forKey: AppFeature.radialMenu.availabilityKey)
+        defaults.set(true, forKey: DefaultsKey.radialMenuEnabled)
+        defaults.set(RadialMenuMouseTrigger.back.rawValue, forKey: DefaultsKey.radialMenuMouseButton)
+        suite.expect(MouseButtonShortcutSupport.sidewaysScrollButton(defaults) == nil
+                && !MouseButtonShortcutSupport.claimsButton(3, defaults: defaults),
+                     "the radial menu keeps its side button ahead of a saved sideways binding")
+        defaults.set(false, forKey: DefaultsKey.radialMenuEnabled)
+
+        defaults.set(false, forKey: AppFeature.mouseButtonShortcuts.availabilityKey)
+        suite.expect(MouseButtonShortcutSupport.sidewaysScrollButton(defaults) == nil,
+                     "uninstalling mouse button shortcuts releases the sideways button")
+        defaults.set(true, forKey: AppFeature.mouseButtonShortcuts.availabilityKey)
+
+        let payload = SettingsBackupSupport.payload(appVersion: "test", valueFor: defaults.object(forKey:))
+        let restored = SettingsBackupSupport.sanitizedSettings(from: payload)
+        suite.expect(restored?[DefaultsKey.mouseSidewaysScrollButton] as? Int == 3
+                && restored?[DefaultsKey.mouseSidewaysScrollEnabled] as? Bool == true,
+                     "the sideways binding survives settings backup export and import")
     }
 }
