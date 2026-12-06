@@ -460,7 +460,7 @@ def main():
               "    private func finishPopoverClose(",
               "    private func releasePanelResources(", "    private func anchorAfterForeignClose(",
               "    private func reopenPanelAfterForeignClose(", "    private func shouldDismissPopover(",
-              "    private var popoverIsOpen:", "    private func showMetricPanel(",
+              "    private var keepsPopoverOpen:", "    private var popoverIsOpen:", "    private func showMetricPanel(",
               "    private func reanchorMetricPopover(", "    private func switchMetricPopover(",
               "    private func beginPanelActivationTracking(", "    private func updatePanelActivationSource(",
               "    private func endPanelActivationTracking(", "    private func returnActivation(",
@@ -2339,21 +2339,37 @@ def main():
           + declaration(media_workspace, "    private func changeTool(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private func setInputs(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private func acceptDrop(").replace("private func", "func", 1)
+          + "var menuPanelFilePicker: DropFixture? { fixture }\n"
+          + declaration(media_workspace, "    private var acceptsInputDrop:")
           + "var body: some View { inputDropTarget }\n"
           + declaration(media_workspace, "    @ViewBuilder private var inputDropTarget:")
-          + "}\nstruct ToolPicker {\nlet fixture: Selection\nlet onToolChange: (() -> Void)?\n"
+          + "}\nstruct ToolPicker: View {\nvar pickerIsOpen = false\nlet fixture: Selection\nlet onToolChange: (() -> Void)?\n"
           + "var selectedTool: MediaTool { get { fixture.tool } nonmutating set { fixture.tool = newValue } }\n"
+          + "func title(for tool: MediaTool) -> String { tool.rawValue }\nvar body: some View { toolPicker }\n"
+          + declaration(media_workspace, "    private var toolPicker:")
           + declaration(media_workspace, "    private var selectedToolBinding:").replace("private var", "var", 1)
           + "}\nfinal class FileView: HeightState {\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchFilesView.swift", "    private func mediaHeightChanged(").replace("private func", "func", 1)
           + "}\n}\n")
     write("MediaDialogHost.swift", "import AppKit\n\nextension MediaDialogHostContract {\nstruct Dialogs {\n"
-          + "let workspace: DialogState\nvar selectedTool: MediaTool { workspace.tool }\n"
+          + "let workspace: MediaWorkspaceSelection\nvar selectedTool: MediaTool { workspace.tool }\n"
           + "var inputURLs: [URL] { workspace.inputs }\nvar isRunning: Bool { workspace.running }\n"
-          + "static var panelModalActive = false\n"
+          + "static var modalPending = false\n"
+          + declaration(media_workspace, "    static var panelModalActive:")
+          + "func presentFilePanel(_ panel: NSSavePanel, request: UUID?, completion: @escaping (NSApplication.ModalResponse) -> Void) { Self.runPanelModal(panel, workspace: workspace, fromIsland: true, request: request, completion: completion) }\n"
           + declaration(media_workspace, "    private func pickFile(").replace("private func", "func", 1)
           + declaration(media_workspace, "    private static func runPanelModal(").replace("private static", "static", 1)
-          + "}\n}\n")
+          + "}\n"
+          + "final class NotchService {\nstatic var shared = NotchService()\nvar presentationWindow: Island? = Island()\n"
+          + "lazy var mediaFilePicker = MenuPanelFilePicker { [weak self] in self?.presentationWindow }\n"
+          + declaration(notch, "    @Published private(set) var expanded = false").replace("@Published private(set)", "")
+          + "}\n"
+          + declaration("Sources/Vorssaint/UI/MenuPanel/MenuPanelFilePicker.swift", "final class MenuPanelFilePicker")
+          + "final class OutputWorkspace: OutputFixture {\n"
+          + declaration(media_workspace, "    private func pickFile(")
+          + declaration(media_workspace, "    private func chooseOutput(").replace("private func", "func", 1)
+          + "}\n"
+          + "}\n")
     write("RecorderExportChip.swift", "import AppKit\nimport SwiftUI\n\nextension RecorderExportChipTests {\n"
           + "struct Chip: View {\n@ObservedObject var model: Model\nlet strings = Strings()\n"
           + "var exportProgressLabel: String { strings.exportingLabel }\n"
