@@ -772,6 +772,15 @@ enum UtilitiesFeatureTests {
                 && abs(rightUnit.dx - 1) < 0.0001 && abs(rightUnit.dyUp) < 0.0001,
                "slice centers land on the unit circle from the top clockwise")
 
+        let secondaryDisplay = CGRect(x: -1280, y: -90, width: 1280, height: 720)
+        let upperPointer = CGPoint(x: -1276, y: 600)
+        let lowerPointer = CGPoint(x: -5, y: -80)
+        let upperMixer = RadialMenuGeometry.mixerPanelFrame(near: upperPointer, in: secondaryDisplay)
+        let lowerMixer = RadialMenuGeometry.mixerPanelFrame(near: lowerPointer, in: secondaryDisplay)
+        suite.expect(secondaryDisplay.contains(upperMixer) && upperMixer.maxY < upperPointer.y
+                && secondaryDisplay.contains(lowerMixer) && lowerMixer.minY > lowerPointer.y,
+               "the mixer stays on the pointer's display and opens above the pointer near the bottom")
+
         let starter = RadialMenuSupport.starterItems
         suite.expect(starter.count == 6 && RadialMenuSupport.sanitized(starter) == starter,
                "the starter wheel is already clean")
@@ -868,6 +877,21 @@ enum UtilitiesFeatureTests {
                 && RadialMenuMediaKey.nextTrack.auxKeyType == 19
                 && RadialMenuMediaKey.nowPlaying.auxKeyType == nil,
                "media slices post the aux codes of the physical keys")
+        let audioActions: [RadialMenuMediaKey] = [.volumeMixer, .volumeUp, .volumeDown, .toggleOutputMute]
+        let audioItems = audioActions.map { RadialMenuItem(kind: .media, payload: $0.rawValue) }
+        let audioProfile = RadialMenuProfile(items: audioItems)
+        suite.expect(RadialMenuSupport.decodeProfiles(RadialMenuSupport.encodeProfiles([audioProfile]))
+            .first?.items.compactMap(\.mediaKey) == audioActions
+                && !RadialMenuSupport.needsAccessibility(audioItems)
+                && !RadialMenuSupport.containsNowPlaying(audioItems),
+               "output controls survive profile round trips without posting media keys or reading Now Playing")
+        suite.expect(Set(audioItems.map(\.effectiveSymbolName)).count == audioActions.count
+                && AppLanguage.allCases.allSatisfy { language in
+                    let text = FeatureStrings.radialMenu(language)
+                    let titles = audioActions.map { $0.title(text) }
+                    return titles.allSatisfy { !$0.isEmpty } && Set(titles).count == audioActions.count
+                },
+               "each output control has a distinct icon and localized title")
         let nowPlayingInfo: [String: Any] = [
             RadialNowPlayingSupport.titleKey: " Midnight City ",
             RadialNowPlayingSupport.artistKey: "M83",
