@@ -272,6 +272,8 @@ extension Strings {
         dockPreviewKeepDockVisibleCaption: "預覽開啟時暫停自動隱藏，離開時恢復。可能調整視窗大小。如果 App 意外中斷，請重新開啟以恢復 Dock 設定。",
         dockPreviewOrderByCreation: "按建立時間排序視窗",
         dockPreviewOrderByCreationCaption: "先顯示較早建立的視窗，而非最近使用的視窗。",
+        dockPreviewMaxRows: "最大行數／列數",
+        dockPreviewMaxRowsCaption: "空間不足時換行，最多使用設定的行數。側邊 Dock 對應增加列；1 表示不換行。",
         dockClickMinimize: "點按 Dock 圖示最小化",
         dockClickMinimizeCaption: "點按最前面 App 的 Dock 圖示可將其視窗最小化。再點按一次即可還原。",
         dockClickCycleWindows: "點按 Dock 圖示切換視窗",

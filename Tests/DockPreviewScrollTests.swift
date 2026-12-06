@@ -29,10 +29,11 @@ enum DockPreviewScrollTests {
         @ObservedObject var model: Model
         let orientation: DockPreviewOrientation
         let isPinned: Bool
+        let layout: DockPreviewSupport.Layout
         var body: some View {
             DockPreviewPanelContent(
                 windows: model.windows, previews: [:], selectedWindowID: model.selectedWindowID,
-                currentAppName: "Test", isPinned: isPinned, orientation: orientation,
+                currentAppName: "Test", isPinned: isPinned, orientation: orientation, layout: layout,
                 onPreview: model.preview,
                 onEndPreview: { _ in if !isPinned { model.selectedWindowID = nil } },
                 onCommit: { _ in }, onCloseWindow: { _ in }, onMiddleClick: { _ in },
@@ -101,18 +102,23 @@ enum DockPreviewScrollTests {
             for (orientation, pinned): (DockPreviewOrientation, Bool) in [
                 (.bottom, false), (.left, false), (.right, false), (.bottom, true)
             ] {
-                check(suite, orientation: orientation, pinned: pinned)
+                for maxRows in [1, 2] {
+                    check(suite, orientation: orientation, pinned: pinned, maxRows: maxRows)
+                }
             }
         }
     }
 
-    @MainActor private static func check(_ suite: TestSuite, orientation: DockPreviewOrientation, pinned: Bool) {
+    @MainActor private static func check(_ suite: TestSuite, orientation: DockPreviewOrientation, pinned: Bool, maxRows: Int) {
         let model = Model()
         let vertical = DockPreviewSupport.stacksVertically(orientation: orientation, isPinned: pinned)
-        let size = CGSize(width: vertical ? DockPreviewSupport.cardWidth + 2 * DockPreviewSupport.panelPadding : 760,
-                          height: vertical ? 560 : DockPreviewSupport.cardHeight + 2 * DockPreviewSupport.panelPadding
-                            + (pinned ? DockPreviewSupport.panelHeaderHeight : 0))
-        let hosting = NSHostingView(rootView: Host(model: model, orientation: orientation, isPinned: pinned))
+        let layout = DockPreviewSupport.layout(
+            itemCount: model.windows.count,
+            screenVisibleFrame: CGRect(x: -900, y: 120, width: 900, height: 800),
+            isPinned: pinned, orientation: orientation, maxRows: maxRows)
+        let size = layout.panelSize
+        let hosting = NSHostingView(rootView: Host(model: model, orientation: orientation,
+                                                  isPinned: pinned, layout: layout))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -139,8 +145,16 @@ enum DockPreviewScrollTests {
             suite.expect(false, "Dock preview must contain a native scroll view")
             return
         }
-        let name = "Dock preview \(orientation), pinned=\(pinned)"
+        let name = "Dock preview \(orientation), pinned=\(pinned), maxRows=\(maxRows)"
+        let runCount = vertical ? layout.rows : layout.columns
+        suite.expect(maxRows == 1 || (vertical ? layout.columns : layout.rows) == 2,
+                     "\(name): overflow uses the configured second lane")
         let extent = vertical ? DockPreviewSupport.cardHeight : DockPreviewSupport.cardWidth
+        let documentSize = scroll.documentView?.frame.size ?? .zero
+        let expectedExtent = CGFloat(runCount) * (extent + DockPreviewSupport.cardSpacing)
+            - DockPreviewSupport.cardSpacing + 2 * DockPreviewSupport.panelPadding
+        suite.expect(abs((vertical ? documentSize.height : documentSize.width) - expectedExtent) < 1,
+                     "\(name): rendered grid extent matches layout: \(documentSize), expected \(expectedExtent)")
         for index in [2, 3, 4, 3, 2] {
             let offset = CGFloat(index - 1) * (extent + DockPreviewSupport.cardSpacing) + 35
             scroll.contentView.scroll(to: vertical ? NSPoint(x: 0, y: offset) : NSPoint(x: offset, y: 0))
@@ -162,7 +176,7 @@ enum DockPreviewScrollTests {
                     return
                 }
                 let start = DockPreviewSupport.panelPadding
-                    + CGFloat(expectedIndex) * (extent + DockPreviewSupport.cardSpacing)
+                    + CGFloat(expectedIndex % runCount) * (extent + DockPreviewSupport.cardSpacing)
                 action()
                 // The animation can start late on a busy CI runner. Wait for
                 // the actual reveal instead of assuming 250 ms is enough.
