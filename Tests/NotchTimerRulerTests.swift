@@ -101,11 +101,62 @@ enum NotchTimerRulerTests {
             suite.expect(ruler.position == 39 && ruler.integerValue == 39,
                          "with Reduce Motion wheel steps select and draw immediately")
 
+            flickContracts(ruler, suite: suite)
             ruler.reduceMotion = false
+            ruler.synchronize(minutes: 39)
             ruler.scroll(by: 1, precise: false, phase: [], momentum: [])
             window.contentView = nil
             suite.expect(ruler.position == 38 && ruler.integerValue == 38,
                          "removing the ruler cancels visual motion without losing the selected duration")
         }
+    }
+
+    @MainActor private static func flickContracts(_ ruler: NotchTimerRulerControl, suite: TestSuite) {
+        var slow = NotchTimerRulerFlick()
+        slow.record(points: 1, at: 1)
+        slow.record(points: 1, at: 1.016)
+        suite.expect(slow.destination(from: 30.2, at: 1.02) == nil,
+                     "a slow scroll keeps its selected duration")
+        var fast = NotchTimerRulerFlick()
+        fast.record(points: -40, at: 1)
+        fast.record(points: -40, at: 1.016)
+        suite.expect(fast.destination(from: 30.2, at: 1.02) == 32
+                     && fast.destination(from: 179.1, at: 1.02) == 180,
+                     "a fast flick can coast at most two ticks and clamps at the ends")
+        suite.expect(fast.destination(from: 30.2, at: 1.2) == nil,
+                     "a pause before finger lift removes the coast")
+        fast.record(points: 40, at: 1.032)
+        suite.expect(fast.destination(from: 30.2, at: 1.04) == 28,
+                     "a fast reversal coasts in the final direction")
+
+        func lift() {
+            ruler.synchronize(minutes: 30)
+            ruler.scroll(by: -20, precise: true, phase: .began, momentum: [], timestamp: 1)
+            ruler.scroll(by: -20, precise: true, phase: .changed, momentum: [], timestamp: 1.016)
+            ruler.scroll(by: 0, precise: true, phase: .ended, momentum: [], timestamp: 1.02)
+        }
+
+        ruler.reduceMotion = false
+        lift()
+        let lifted = ruler.position
+        let selected = ruler.integerValue
+        RunLoop.current.run(until: Date().addingTimeInterval(0.37))
+        suite.expect(ruler.position > lifted && ruler.integerValue == selected + 2 && ruler.position == ruler.doubleValue,
+                     "without native momentum a fast scroll coasts to a whole minute")
+
+        lift()
+        let nativeSelection = ruler.integerValue
+        ruler.scroll(by: 0, precise: true, phase: [], momentum: .began, timestamp: 1.025)
+        ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended, timestamp: 1.03)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.37))
+        suite.expect(ruler.position == Double(nativeSelection) && ruler.integerValue == nativeSelection,
+                     "native momentum replaces the fallback rather than stacking with it")
+
+        ruler.reduceMotion = true
+        lift()
+        let reducedSelection = ruler.integerValue
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        suite.expect(ruler.position == Double(reducedSelection) && ruler.integerValue == reducedSelection,
+                     "Reduce Motion keeps the chosen duration without a synthetic coast")
     }
 }

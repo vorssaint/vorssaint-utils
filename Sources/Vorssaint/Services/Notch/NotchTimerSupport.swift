@@ -43,6 +43,32 @@ enum NotchTimerRulerScale {
     }
 }
 
+/// A fast precise scroll can end without a native momentum phase. Estimate
+/// its last velocity from adjacent samples and cap the extra travel to two ticks.
+struct NotchTimerRulerFlick {
+    private var lastSample: TimeInterval?
+    private var velocity = 0.0
+
+    mutating func record(points: Double, at timestamp: TimeInterval) {
+        guard points.isFinite, points != 0, timestamp.isFinite else { return }
+        defer { lastSample = timestamp }
+        guard let lastSample, (0.004...0.07).contains(timestamp - lastSample) else {
+            velocity = 0
+            return
+        }
+        let speed = points / (timestamp - lastSample)
+        velocity = velocity * speed > 0 ? 0.35 * velocity + 0.65 * speed : speed
+    }
+
+    func destination(from position: Double, at timestamp: TimeInterval) -> Int? {
+        guard let lastSample, (0...0.07).contains(timestamp - lastSample) else { return nil }
+        let distance = min(2 * NotchTimerRulerScale.spacing, max(0, abs(velocity) - 350) * 0.045)
+        let points = velocity < 0 ? -distance : distance
+        let minute = NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(position, by: points))
+        return minute == NotchTimerRulerScale.minute(position) ? nil : minute
+    }
+}
+
 /// Preferences describe the next cycle; a running cycle owns an immutable copy.
 struct NotchPomodoroConfiguration: Equatable {
     static let focusRange = 1...180

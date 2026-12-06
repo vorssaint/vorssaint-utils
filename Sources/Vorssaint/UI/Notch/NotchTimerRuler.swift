@@ -65,7 +65,9 @@ final class NotchTimerRulerControl: NSSlider {
     private var showsKeyboardFocus = false
     private var visualPosition: Double?
     private var scrollEnd: DispatchWorkItem?
+    private var flick = NotchTimerRulerFlick()
     private var easing: NotchSliderEasing?
+    private var coasting = false
     private var easingTimer: Timer?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
@@ -99,6 +101,7 @@ final class NotchTimerRulerControl: NSSlider {
         needsDisplay = true
         stopEasing()
         scrollEnd?.cancel(); scrollEnd = nil
+        flick = NotchTimerRulerFlick()
         drag = (convert(event.locationInWindow, from: nil).x, position)
         didDrag = false
     }
@@ -128,13 +131,15 @@ final class NotchTimerRulerControl: NSSlider {
         let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
             ? event.scrollingDeltaX : event.scrollingDeltaY
         scroll(by: Double(delta), precise: event.hasPreciseScrollingDeltas,
-               phase: event.phase, momentum: event.momentumPhase)
+               phase: event.phase, momentum: event.momentumPhase, timestamp: event.timestamp)
     }
 
-    func scroll(by delta: Double, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase) {
+    func scroll(by delta: Double, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase,
+                timestamp: TimeInterval = CACurrentMediaTime()) {
         guard isEnabled, drag == nil, !phase.contains(.mayBegin) else { return }
         scrollEnd?.cancel(); scrollEnd = nil
         guard precise else {
+            flick = NotchTimerRulerFlick()
             let from = position
             let previous = integerValue
             select(NotchTimerRulerScale.moving(doubleValue, by: delta * NotchTimerRulerScale.spacing))
@@ -142,19 +147,27 @@ final class NotchTimerRulerControl: NSSlider {
             return
         }
 
+        if phase.contains(.began) || !momentum.isEmpty { flick = NotchTimerRulerFlick() }
         if phase.contains(.began), easing == nil { settleImmediately() }
         stopEasing()
         if phase.contains(.cancelled) || momentum.contains(.cancelled) {
+            flick = NotchTimerRulerFlick()
             settle()
             return
         }
+        if momentum.isEmpty { flick.record(points: delta, at: timestamp) }
         present(NotchTimerRulerScale.moving(position, by: delta))
         if momentum.contains(.ended) {
             settle()
         } else if phase.contains(.ended) || (phase.isEmpty && momentum.isEmpty) {
-            // Finger lift precedes the first momentum event. Keep the fraction
-            // during that handoff; only a scroll without momentum settles here.
-            let work = DispatchWorkItem { [weak self] in self?.settle() }
+            // Give the native momentum event first use of the last fraction.
+            // Fall back to a short coast only when no momentum event arrives.
+            let target = flick.destination(from: position, at: timestamp)
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.flick = NotchTimerRulerFlick()
+                self.settle(coastTo: target)
+            }
             scrollEnd = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
         }
@@ -171,21 +184,24 @@ final class NotchTimerRulerControl: NSSlider {
         if position != previous { needsDisplay = true }
     }
 
-    private func settle(from startPosition: Double? = nil) {
+    private func settle(from startPosition: Double? = nil, coastTo target: Int? = nil) {
         scrollEnd?.cancel(); scrollEnd = nil
         let from = startPosition ?? position
-        guard !reduceMotion, isEnabled, window != nil, from != doubleValue else {
+        let destination = target.map(Double.init) ?? doubleValue
+        guard !reduceMotion, isEnabled, window != nil, from != destination else {
             settleImmediately()
             return
         }
         drawPosition(from)
-        easing = NotchSliderEasing(from: from, to: doubleValue, start: CACurrentMediaTime())
+        coasting = target != nil
+        easing = NotchSliderEasing(from: from, to: destination, start: CACurrentMediaTime())
         guard easingTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
             guard let self, let easing = self.easing else { timer.invalidate(); return }
             let step = easing.value(at: CACurrentMediaTime())
-            if step.done { self.settleImmediately() }
+            if self.coasting { self.present(step.value) }
             else { self.drawPosition(step.value) }
+            if step.done { self.settleImmediately() }
         }
         RunLoop.main.add(timer, forMode: .common)
         easingTimer = timer
@@ -195,6 +211,7 @@ final class NotchTimerRulerControl: NSSlider {
         easingTimer?.invalidate()
         easingTimer = nil
         easing = nil
+        coasting = false
     }
 
     private func settleImmediately() {
@@ -204,6 +221,7 @@ final class NotchTimerRulerControl: NSSlider {
     }
 
     private func resetPresentation() {
+        flick = NotchTimerRulerFlick()
         drag = nil
         settleImmediately()
     }
