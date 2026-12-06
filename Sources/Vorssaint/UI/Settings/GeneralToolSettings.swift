@@ -47,6 +47,9 @@ struct GeneralToolSettings: View {
                         AudioPriorityDisclosure(initiallyExpanded: true, showsHeader: false)
                     }
                     .settingsSectionAnchor(.audioPriority, cornerRadius: 16)
+                case .airPodsStereo:
+                    AirPodsStereoSettings()
+                        .settingsSectionAnchor(.airPodsStereo, cornerRadius: 16)
                 case .musicBlocking:
                     MusicBlockingSettings()
                         .settingsSectionAnchor(.musicBlocking, cornerRadius: 16)

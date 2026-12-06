@@ -86,6 +86,8 @@ struct MetricsTests {
                 MixerPercentKeyTests.run(suite)
                 MixerFeatureTests.run(suite)
             }),
+            ("airpods-volume", { AirPodsVolumeTests.run(suite) }),
+            ("airpods-stereo", { AirPodsStereoTests.run(suite) }),
             ("audio-priority", { AudioPriorityTests.run(suite) }),
             ("shelf", { ShelfFeatureTests.run(suite) }),
             ("overlays", { OverlayPanelTests.run(suite) }),
