@@ -228,6 +228,28 @@ enum BrightnessSupport {
         return writeAccepted ? .writeOnly : .dead
     }
 
+    enum BuiltInAutoOffAction: Equatable {
+        case none
+        case turnOff
+        case turnOn
+    }
+
+    /// What the per-monitor built-in display rule asks for after the displays
+    /// change. `activeExternals` and `rules` are monitor identities (see
+    /// `renameableDisplays`); `kept` holds monitors whose rule a person
+    /// overrode for this connection. The rule only switches back on a built-in
+    /// display it switched off itself, never one a person turned off.
+    static func builtInAutoOff(rules: Set<String>, activeExternals: Set<String>, kept: Set<String>,
+                               builtInActive: Bool, switchedOffByRule: Bool,
+                               mirroring: Bool, lidClosed: Bool?) -> BuiltInAutoOffAction {
+        if !activeExternals.intersection(rules).subtracting(kept).isEmpty {
+            // A mirror set is someone showing the same picture on purpose, and
+            // with the lid closed macOS already keeps the panel dark.
+            return builtInActive && !mirroring && lidClosed != true ? .turnOff : .none
+        }
+        return switchedOffByRule && !builtInActive ? .turnOn : .none
+    }
+
     /// A label needs a real serial unique among all the rows, including any
     /// monitor we switched off that no longer appears in the online list.
     static func renameableDisplays(_ online: [UInt32: String], offline: [UInt32: String] = [:]) -> [UInt32: String] {

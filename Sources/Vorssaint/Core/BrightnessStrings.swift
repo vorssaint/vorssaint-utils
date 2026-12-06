@@ -57,6 +57,11 @@ struct BrightnessFeatureStrings {
     let speakersMinimumCaption: String
     let speakersMaximum: String
     let speakersMaximumCaption: String
+    let builtInAutoOff: String
+    let builtInAutoOffCountdown: String
+    let builtInAutoOffKeepOn: String
+    let builtInAutoOffDone: String
+    let builtInAutoOffUndo: String
 
     func mutedVolumeDescription(percent: Int) -> String {
         "\(mutedState), \(percent)%"
@@ -136,7 +141,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimum volume",
         speakersMinimumCaption: "The volume down key stops here. The mute key works only on monitors with a mute control.",
         speakersMaximum: "Maximum volume",
-        speakersMaximumCaption: "Volume up stops here."
+        speakersMaximumCaption: "Volume up stops here.",
+        builtInAutoOff: "Turn off the built-in display while this display is connected",
+        builtInAutoOffCountdown: "Turning off the built-in display",
+        builtInAutoOffKeepOn: "Keep on",
+        builtInAutoOffDone: "Built-in display turned off",
+        builtInAutoOffUndo: "Undo"
     )
 
     static let ptBR = BrightnessFeatureStrings(
@@ -189,7 +199,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume mínimo",
         speakersMinimumCaption: "A tecla de volume reduz o som até este nível. A tecla de silenciar só funciona se o monitor oferecer essa função.",
         speakersMaximum: "Volume máximo",
-        speakersMaximumCaption: "Aumentar o volume para aqui."
+        speakersMaximumCaption: "Aumentar o volume para aqui.",
+        builtInAutoOff: "Desligar a tela integrada enquanto esta tela estiver conectada",
+        builtInAutoOffCountdown: "Desligando a tela integrada",
+        builtInAutoOffKeepOn: "Manter ligada",
+        builtInAutoOffDone: "Tela integrada desligada",
+        builtInAutoOffUndo: "Desfazer"
     )
 
     static let tr = BrightnessFeatureStrings(
@@ -242,7 +257,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "En düşük ses",
         speakersMinimumCaption: "Sesi kısma tuşu bu sınırda durur. Sessize alma tuşu yalnızca sessize almayı destekleyen monitörlerde çalışır.",
         speakersMaximum: "En yüksek ses",
-        speakersMaximumCaption: "Sesi artırma burada durur."
+        speakersMaximumCaption: "Sesi artırma burada durur.",
+        builtInAutoOff: "Bu ekran bağlıyken yerleşik ekranı kapat",
+        builtInAutoOffCountdown: "Yerleşik ekran kapatılıyor",
+        builtInAutoOffKeepOn: "Açık tut",
+        builtInAutoOffDone: "Yerleşik ekran kapatıldı",
+        builtInAutoOffUndo: "Geri al"
     )
 
     static let ru = BrightnessFeatureStrings(
@@ -295,7 +315,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Минимальная громкость",
         speakersMinimumCaption: "Клавиша уменьшения громкости останавливается на этом уровне. Клавиша отключения звука работает только на мониторах, которые поддерживают эту функцию.",
         speakersMaximum: "Максимальная громкость",
-        speakersMaximumCaption: "Увеличение громкости останавливается здесь."
+        speakersMaximumCaption: "Увеличение громкости останавливается здесь.",
+        builtInAutoOff: "Выключать встроенный дисплей, пока подключён этот дисплей",
+        builtInAutoOffCountdown: "Встроенный дисплей выключается",
+        builtInAutoOffKeepOn: "Не выключать",
+        builtInAutoOffDone: "Встроенный дисплей выключен",
+        builtInAutoOffUndo: "Отменить"
     )
 
     static let es = BrightnessFeatureStrings(
@@ -348,7 +373,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volumen mínimo",
         speakersMinimumCaption: "La tecla para bajar el volumen se detiene en este nivel. La tecla de silencio solo funciona en monitores que permiten silenciar el sonido.",
         speakersMaximum: "Volumen máximo",
-        speakersMaximumCaption: "Subir el volumen se detiene aquí."
+        speakersMaximumCaption: "Subir el volumen se detiene aquí.",
+        builtInAutoOff: "Apagar la pantalla integrada mientras esta pantalla esté conectada",
+        builtInAutoOffCountdown: "Apagando la pantalla integrada",
+        builtInAutoOffKeepOn: "Mantener encendida",
+        builtInAutoOffDone: "Pantalla integrada apagada",
+        builtInAutoOffUndo: "Deshacer"
     )
 
     static let sk = BrightnessFeatureStrings(
@@ -401,7 +431,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Minimálna hlasitosť",
         speakersMinimumCaption: "Tlačidlom zníženia hlasitosti sa dostanete najnižšie na túto úroveň. Tlačidlo stlmenia funguje len na monitoroch, ktoré podporujú stlmenie zvuku.",
         speakersMaximum: "Maximálna hlasitosť",
-        speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu."
+        speakersMaximumCaption: "Zvyšovanie hlasitosti sa zastaví tu.",
+        builtInAutoOff: "Vypnúť vstavaný displej, kým je pripojený tento displej",
+        builtInAutoOffCountdown: "Vstavaný displej sa vypína",
+        builtInAutoOffKeepOn: "Nechať zapnutý",
+        builtInAutoOffDone: "Vstavaný displej je vypnutý",
+        builtInAutoOffUndo: "Vrátiť"
     )
 
     static let de = BrightnessFeatureStrings(
@@ -454,7 +489,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Mindestlautstärke",
         speakersMinimumCaption: "Mit der Leisertaste lässt sich die Lautstärke bis zu diesem Wert senken. Die Stummtaste funktioniert nur bei Monitoren mit Stummschaltung.",
         speakersMaximum: "Höchstlautstärke",
-        speakersMaximumCaption: "Lauter stoppt hier."
+        speakersMaximumCaption: "Lauter stoppt hier.",
+        builtInAutoOff: "Integrierten Bildschirm ausschalten, solange dieser Bildschirm verbunden ist",
+        builtInAutoOffCountdown: "Integrierter Bildschirm wird ausgeschaltet",
+        builtInAutoOffKeepOn: "Eingeschaltet lassen",
+        builtInAutoOffDone: "Integrierter Bildschirm ausgeschaltet",
+        builtInAutoOffUndo: "Widerrufen"
     )
 
     static let fr = BrightnessFeatureStrings(
@@ -507,7 +547,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume minimal",
         speakersMinimumCaption: "La touche de baisse du volume s’arrête à ce niveau. La touche de sourdine fonctionne uniquement sur les moniteurs qui permettent de couper le son.",
         speakersMaximum: "Volume maximal",
-        speakersMaximumCaption: "La hausse du volume s’arrête ici."
+        speakersMaximumCaption: "La hausse du volume s’arrête ici.",
+        builtInAutoOff: "Éteindre l’écran intégré tant que cet écran est connecté",
+        builtInAutoOffCountdown: "Extinction de l’écran intégré",
+        builtInAutoOffKeepOn: "Laisser allumé",
+        builtInAutoOffDone: "Écran intégré éteint",
+        builtInAutoOffUndo: "Annuler"
     )
 
     static let it = BrightnessFeatureStrings(
@@ -560,7 +605,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Volume minimo",
         speakersMinimumCaption: "Il tasto per abbassare il volume si ferma a questo livello. Il tasto muto funziona solo sui monitor che supportano il silenziamento.",
         speakersMaximum: "Volume massimo",
-        speakersMaximumCaption: "Alzare il volume si ferma qui."
+        speakersMaximumCaption: "Alzare il volume si ferma qui.",
+        builtInAutoOff: "Spegni il display integrato mentre questo display è collegato",
+        builtInAutoOffCountdown: "Spegnimento del display integrato",
+        builtInAutoOffKeepOn: "Lascia acceso",
+        builtInAutoOffDone: "Display integrato spento",
+        builtInAutoOffUndo: "Annulla"
     )
 
     static let ja = BrightnessFeatureStrings(
@@ -613,7 +663,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最小音量",
         speakersMinimumCaption: "音量を下げるキーで設定できる下限です。消音キーは消音機能のあるモニタでのみ使えます。",
         speakersMaximum: "最大音量",
-        speakersMaximumCaption: "音量を上げるとここで止まります。"
+        speakersMaximumCaption: "音量を上げるとここで止まります。",
+        builtInAutoOff: "このディスプレイの接続中は内蔵ディスプレイをオフにする",
+        builtInAutoOffCountdown: "内蔵ディスプレイをオフにしています",
+        builtInAutoOffKeepOn: "オンのままにする",
+        builtInAutoOffDone: "内蔵ディスプレイをオフにしました",
+        builtInAutoOffUndo: "取り消す"
     )
 
     static let ko = BrightnessFeatureStrings(
@@ -666,7 +721,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "최소 음량",
         speakersMinimumCaption: "음량 낮추기 키로 줄일 수 있는 최솟값입니다. 음소거 키는 음소거를 지원하는 모니터에서만 작동합니다.",
         speakersMaximum: "최대 음량",
-        speakersMaximumCaption: "음량을 높이면 여기서 멈춥니다."
+        speakersMaximumCaption: "음량을 높이면 여기서 멈춥니다.",
+        builtInAutoOff: "이 디스플레이가 연결되어 있는 동안 내장 디스플레이 끄기",
+        builtInAutoOffCountdown: "내장 디스플레이를 끄는 중",
+        builtInAutoOffKeepOn: "켜 두기",
+        builtInAutoOffDone: "내장 디스플레이를 껐습니다",
+        builtInAutoOffUndo: "실행 취소"
     )
 
     static let zhHans = BrightnessFeatureStrings(
@@ -719,7 +779,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "音量减小键最多可将音量降至此值。静音键仅适用于支持静音的显示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "提高音量时在此停止。"
+        speakersMaximumCaption: "提高音量时在此停止。",
+        builtInAutoOff: "连接此显示器时关闭内建显示器",
+        builtInAutoOffCountdown: "正在关闭内建显示器",
+        builtInAutoOffKeepOn: "保持开启",
+        builtInAutoOffDone: "已关闭内建显示器",
+        builtInAutoOffUndo: "撤销"
     )
 
     static let zhTW = BrightnessFeatureStrings(
@@ -772,7 +837,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "降低音量鍵最多可將音量降至此值。靜音鍵僅適用於支援靜音的顯示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "提高音量時會停在這裡。"
+        speakersMaximumCaption: "提高音量時會停在這裡。",
+        builtInAutoOff: "連接此顯示器時關閉內建顯示器",
+        builtInAutoOffCountdown: "正在關閉內建顯示器",
+        builtInAutoOffKeepOn: "保持開啟",
+        builtInAutoOffDone: "已關閉內建顯示器",
+        builtInAutoOffUndo: "還原"
     )
 
     static let zhHK = BrightnessFeatureStrings(
@@ -825,7 +895,12 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "最低音量",
         speakersMinimumCaption: "調低音量鍵最多可將音量降至此值。靜音鍵只適用於支援靜音的顯示器。",
         speakersMaximum: "最高音量",
-        speakersMaximumCaption: "調高音量時會停在這裡。"
+        speakersMaximumCaption: "調高音量時會停在這裡。",
+        builtInAutoOff: "連接此顯示器時關閉內置顯示器",
+        builtInAutoOffCountdown: "正在關閉內置顯示器",
+        builtInAutoOffKeepOn: "保持開啟",
+        builtInAutoOffDone: "已關閉內置顯示器",
+        builtInAutoOffUndo: "還原"
     )
     static let uk = BrightnessFeatureStrings(
         pageTitle: "Дисплеї",
@@ -877,6 +952,11 @@ extension BrightnessFeatureStrings {
         speakersMinimum: "Мінімальна гучність",
         speakersMinimumCaption: "Клавіша зменшення гучності знижує її до цього рівня. Клавіша вимкнення звуку працює лише на моніторах, які підтримують цю функцію.",
         speakersMaximum: "Максимальна гучність",
-        speakersMaximumCaption: "Збільшення гучності зупиняється тут."
+        speakersMaximumCaption: "Збільшення гучності зупиняється тут.",
+        builtInAutoOff: "Вимикати вбудований дисплей, поки підключено цей дисплей",
+        builtInAutoOffCountdown: "Вбудований дисплей вимикається",
+        builtInAutoOffKeepOn: "Не вимикати",
+        builtInAutoOffDone: "Вбудований дисплей вимкнено",
+        builtInAutoOffUndo: "Скасувати"
     )
 }

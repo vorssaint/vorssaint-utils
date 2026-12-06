@@ -430,6 +430,7 @@ struct EnergySettings: View {
                 .frame(minWidth: 80, alignment: .leading)
             if display.nameKey != nil {
                 DisplayRenameButton(display: display, language: l10n.language)
+                BuiltInAutoOffButton(display: display, language: l10n.language)
             }
             if display.isActive, display.method != nil {
                 Slider(value: Binding(get: { display.brightness },
@@ -560,5 +561,27 @@ private struct DisplayRenameButton: View {
         } message: {
             Text(display.name)
         }
+    }
+}
+
+/// Per monitor: turn the built-in display off while this one is connected.
+private struct BuiltInAutoOffButton: View {
+    let display: BrightnessDisplay
+    let language: AppLanguage
+    @ObservedObject private var rule = BuiltInAutoOff.shared
+
+    var body: some View {
+        let title = FeatureStrings.brightness(language).builtInAutoOff
+        let on = rule.turnsOffBuiltIn(with: display)
+        Button {
+            rule.setTurnsOffBuiltIn(!on, with: display)
+        } label: {
+            Image(systemName: on ? "laptopcomputer.slash" : "laptopcomputer")
+                .foregroundStyle(on ? Color.accentColor : Color.secondary)
+        }
+        .buttonStyle(.borderless)
+        .help(title)
+        .accessibilityLabel("\(title) — \(display.label)")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
