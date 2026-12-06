@@ -398,6 +398,10 @@ enum SettingsDirectory {
                                         (.monitorMemory, [s.monitorMemoryPressureDot, s.monitorMemoryMetricLabel]),
                                         (.monitorNetwork, [FeatureStrings.monitorLayout(language).networkSpeedUnit]),
                                         (.fanControl, [FeatureStrings.fanControl(language).menuBarTitle]),
+                                        // Its menu bar settings live on this page; the limit's
+                                        // wording carries "time zones" in every language.
+                                        (.worldClock, [FeatureStrings.worldClock(language).showLabels,
+                                                       FeatureStrings.worldClock(language).menuBarLimit]),
                                        ], terms: [
                                         .init([s.monitorCombineTemperatures], when: !state.bars),
                                         .init([barStyle.customize, barStyle.normalColor, barStyle.mediumColor, barStyle.highColor,

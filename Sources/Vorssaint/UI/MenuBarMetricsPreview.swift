@@ -24,6 +24,12 @@ struct MenuBarMetricsPreview: View {
     @AppStorage(DefaultsKey.menuBarPower) private var power = false
     @AppStorage(DefaultsKey.menuBarFanSpeed) private var fanSpeed = false
     @AppStorage(DefaultsKey.menuBarConnectedDevices) private var connectedDevices = false
+    @AppStorage(DefaultsKey.menuBarWorldClock) private var worldClock = false
+    @AppStorage(DefaultsKey.worldClockMenuBarZones) private var worldClockZones = ""
+    @AppStorage(DefaultsKey.worldClockMenuBarLabels) private var worldClockLabels = false
+    @AppStorage(DefaultsKey.worldClockZones) private var worldClockList = ""
+    @AppStorage(DefaultsKey.worldClockLoneSide) private var worldClockLoneSide = "right"
+    @AppStorage(DefaultsKey.worldClockLonePosition) private var worldClockLonePosition = "larger"
     @AppStorage(DefaultsKey.menuBarMetricOrder) private var metricOrder = ""
     @AppStorage(DefaultsKey.menuBarCombineTemperatures) private var combineTemperatures = true
     @AppStorage(DefaultsKey.menuBarMetricAppearance) private var metricAppearance = "values"
@@ -136,6 +142,7 @@ struct MenuBarMetricsPreview: View {
         let _ = power
         let _ = fanSpeed
         let _ = connectedDevices
+        let _ = (worldClock, worldClockZones, worldClockLabels, worldClockList, worldClockLoneSide, worldClockLonePosition)
         return MenuBarMetric.enabled(in: .standard)
     }
 
@@ -187,6 +194,34 @@ struct MenuBarMetricsPreview: View {
             .frame(width: MenuBarRenderer.rateBlockWidth(style: style),
                    height: style == .readable ? 22 : 20,
                    alignment: .center)
+        case let .clockBlock(lines, _, style, layout):
+            // The same columns the menu bar draws: two clocks stacked per
+            // column, a lone one placed as chosen or drawn larger.
+            HStack(spacing: MenuBarRenderer.clockColumnGap) {
+                ForEach(Array(WorldClockSupport.menuBarColumns(lines, loneSide: layout.loneSide).enumerated()),
+                        id: \.offset) { _, column in
+                    if MenuBarRenderer.clockColumnIsLarge(column, layout: layout) {
+                        Text(column[0].joined)
+                            .font(Font(MenuBarRenderer.clockBlockFont(lineCount: 1, style: style)))
+                    } else {
+                        Grid(alignment: .leading, horizontalSpacing: MenuBarRenderer.clockLabelGap, verticalSpacing: -0.6) {
+                            ForEach(Array(column.enumerated()), id: \.offset) { _, line in
+                                GridRow {
+                                    Text(line.label ?? "")
+                                    Text(line.time)
+                                        .gridColumnAlignment(.trailing)
+                                }
+                            }
+                        }
+                        .font(Font(MenuBarRenderer.clockBlockFont(lineCount: 2, style: style)))
+                        .frame(maxHeight: .infinity, alignment: column.count == 2 ? .center
+                               : layout.lonePosition == .top ? .top : layout.lonePosition == .bottom ? .bottom : .center)
+                    }
+                }
+            }
+            .lineLimit(1)
+            .foregroundStyle(.white)
+            .frame(height: style == .readable ? 22 : 20)
         case let .diskActivityBlock(read, write, style):
             VStack(alignment: .trailing, spacing: -0.6) {
                 Text("R\(read)")
