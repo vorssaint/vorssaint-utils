@@ -192,6 +192,10 @@ struct GlobalShortcut: Equatable, Hashable {
                                                    modifiers: [.control, .option, .command])
     static let screenOCRDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_T),
                                                  modifiers: [.control, .option, .command])
+    // B for a barcode, on the same free control-option-command layer. Off
+    // until the person turns the shortcut on, so an update takes no key.
+    static let screenQRDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_B),
+                                                modifiers: [.control, .option, .command])
     static let micMuteDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_M),
                                                modifiers: [.control, .option, .command])
     // Hold-to-talk / toggle dictation on Super Key + Space (⌃⌥⇧⌘Space), the
@@ -725,6 +729,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case finderRename
     case colorPicker
     case screenOCR
+    case screenQR
     case micMute
     case dictation
     case quitAll
@@ -766,6 +771,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return DefaultsKey.finderRenameShortcut
         case .colorPicker: return DefaultsKey.colorPickerShortcut
         case .screenOCR: return DefaultsKey.screenOCRShortcut
+        case .screenQR: return DefaultsKey.screenQRShortcut
         case .micMute: return DefaultsKey.micMuteShortcut
         case .dictation: return DefaultsKey.dictationShortcut
         case .quitAll: return DefaultsKey.quitAppsShortcut
@@ -807,6 +813,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return .finderRenameDefault
         case .colorPicker: return .colorPickerDefault
         case .screenOCR: return .screenOCRDefault
+        case .screenQR: return .screenQRDefault
         case .micMute: return .micMuteDefault
         case .dictation: return .dictationDefault
         case .quitAll: return .quitAllDefault
@@ -885,6 +892,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return FeatureStrings.finderRename(L10n.shared.language).hubTitle
         case .colorPicker: return strings.colorPickerName
         case .screenOCR: return strings.ocrName
+        case .screenQR: return strings.qrScanName
         case .micMute: return strings.micMuteName
         case .dictation: return FeatureStrings.dictation(L10n.shared.language).pageTitle
         case .quitAll: return FeatureStrings.quickToggles(L10n.shared.language).quitAllTitle
@@ -963,6 +971,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .finderRename: return [DefaultsKey.finderRenameEnabled]
         case .colorPicker: return [DefaultsKey.colorPickerShortcutEnabled]
         case .screenOCR: return [DefaultsKey.screenOCRShortcutEnabled]
+        case .screenQR: return [DefaultsKey.screenQRShortcutEnabled]
         case .micMute: return [DefaultsKey.micMuteShortcutEnabled]
         case .dictation: return [DefaultsKey.dictationShortcutEnabled]
         case .quitAll: return [DefaultsKey.quitAppsShortcutEnabled]
@@ -1004,7 +1013,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .pastePlain: return .pastePlain
         case .finderRename: return .finderRename
         case .colorPicker: return .colorPicker
-        case .screenOCR: return .screenOCR
+        case .screenOCR, .screenQR: return .screenOCR
         case .micMute: return .micMute
         case .dictation: return .dictation
         case .quitAll, .quitAllExceptFront: return .quitApps
@@ -1114,7 +1123,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     /// Chooser tools first, in chooser order, then shared history and screenshot extras.
     static let captureDisplayOrder: [GlobalShortcutRole] = [
-        .screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling,
+        .screenshot, .screenRecorder, .screenOCR, .screenQR, .colorPicker, .screenshotScrolling,
         .recentCaptures, .screenshotFullScreen, .screenshotLastCapture, .screenshotClipboard, .screenshotUpload,
     ]
 
