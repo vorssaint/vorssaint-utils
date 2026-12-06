@@ -191,4 +191,11 @@ enum MouseNavigationSupport {
         return !bundleIdentifier.hasPrefix("com.apple.")
             && webURLHandlers.contains(bundleIdentifier)
     }
+
+    /// AppKit's Accessibility identifiers for its open and save dialogs (#4635).
+    static let filePanelIdentifiers: Set<String> = ["open-panel", "save-panel"]
+
+    static func isFilePanel(identifier: String?) -> Bool {
+        identifier.map(filePanelIdentifiers.contains) ?? false
+    }
 }
