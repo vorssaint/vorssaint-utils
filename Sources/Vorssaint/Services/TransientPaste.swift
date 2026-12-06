@@ -41,6 +41,7 @@ final class TransientPaste {
 
     @discardableResult
     func paste(_ text: String,
+               shouldPostShortcut: (() -> Bool)? = nil,
                willPostShortcut: (() -> Void)? = nil,
                didPostShortcut: (() -> Void)? = nil,
                didFail: (() -> Void)? = nil) -> Bool {
@@ -90,22 +91,31 @@ final class TransientPaste {
             DispatchQueue.main.async {
                 ClipboardHistoryService.shared.ignoreNextChange(upTo: changeCount)
                 self.pendingRestore = (snapshot, changeCount)
+                var posted = false
                 Self.postPasteWhenModifiersReleased(
                     attempt: 0,
                     expectedChangeCount: changeCount,
+                    shouldPost: shouldPostShortcut,
                     willPost: willPostShortcut,
-                    didPost: didPostShortcut,
+                    didPost: {
+                        posted = true
+                        didPostShortcut?()
+                    },
                     didFail: didFail
                 ) {
                     self.isPerforming = false
-                    self.scheduleRestore(snapshot: snapshot, changeCount: changeCount)
+                    self.scheduleRestore(snapshot: snapshot,
+                                         changeCount: changeCount,
+                                         delay: posted ? Self.restoreDelay : 0)
                 }
             }
         }
         return true
     }
 
-    private func scheduleRestore(snapshot: [NSPasteboardItem], changeCount: Int) {
+    private func scheduleRestore(snapshot: [NSPasteboardItem],
+                                 changeCount: Int,
+                                 delay: TimeInterval = TransientPaste.restoreDelay) {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.restoreWork = nil
@@ -122,7 +132,11 @@ final class TransientPaste {
             }
         }
         restoreWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.restoreDelay, execute: work)
+        if delay <= 0 {
+            DispatchQueue.main.async(execute: work)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
     }
 
     /// Nil means at least one advertised flavor could not be preserved, so the
@@ -145,14 +159,25 @@ final class TransientPaste {
 
     private static func postPasteWhenModifiersReleased(attempt: Int,
                                                        expectedChangeCount: Int,
+                                                       shouldPost: (() -> Bool)? = nil,
                                                        willPost: (() -> Void)?,
                                                        didPost: (() -> Void)?,
                                                        didFail: (() -> Void)?,
                                                        completion: @escaping () -> Void) {
+        if let shouldPost, !shouldPost() {
+            didFail?()
+            completion()
+            return
+        }
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl])
         if held.isEmpty || attempt >= 100 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                if let shouldPost, !shouldPost() {
+                    didFail?()
+                    completion()
+                    return
+                }
                 // A copy made while waiting belongs to the user, not this
                 // operation. Do not paste it or delete a snippet's trigger.
                 // Read on the shared lane: pboard can block even for its count.
@@ -164,7 +189,7 @@ final class TransientPaste {
                         completion()
                         return
                     }
-                    postPasteShortcut(willPost: willPost) { succeeded in
+                    postPasteShortcut(shouldPost: shouldPost, willPost: willPost) { succeeded in
                         if succeeded {
                             didPost?()
                         } else {
@@ -179,6 +204,7 @@ final class TransientPaste {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.015) {
             postPasteWhenModifiersReleased(attempt: attempt + 1,
                                            expectedChangeCount: expectedChangeCount,
+                                           shouldPost: shouldPost,
                                            willPost: willPost,
                                            didPost: didPost,
                                            didFail: didFail,
@@ -186,8 +212,13 @@ final class TransientPaste {
         }
     }
 
-    private static func postPasteShortcut(willPost: (() -> Void)?,
+    private static func postPasteShortcut(shouldPost: (() -> Bool)? = nil,
+                                          willPost: (() -> Void)?,
                                           completion: @escaping (Bool) -> Void) {
+        if let shouldPost, !shouldPost() {
+            completion(false)
+            return
+        }
         guard let keyDown = CGEvent(keyboardEventSource: nil,
                                     virtualKey: CGKeyCode(kVK_ANSI_V),
                                     keyDown: true),
