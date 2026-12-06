@@ -51,7 +51,7 @@ struct LiteLLMBudgetCard: View {
                 } else if preview {
                     Text("—").foregroundStyle(.secondary)
                 } else {
-                    Text(checking ? FeatureStrings.notchAgents(l10n.language).loading : text.failure)
+                    Text(failed && !checking ? text.failure : FeatureStrings.notchAgents(l10n.language).loading)
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

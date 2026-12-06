@@ -29,6 +29,10 @@ enum LiteLLMGatewayTests {
                         && decode(#"{"spend":false}"#) == nil
                         && decode(#"{"spend":0,"budget_reset_at":"1969-10-14T00:00:00Z"}"#) == nil,
                      "missing and zero caps, invalid spend and expired readings")
+        suite.expect(LiteLLMGateway.endpoint(base: "HTTPS://gateway.example/TeamA")?.path == "/TeamA/key/info"
+                        && LiteLLMGateway.endpoint(base: "HtTp://LOCALHOST:8080")?.port == 8080
+                        && LiteLLMGateway.endpoint(base: "HTTP://LOCALHOST.example") == nil,
+                     "URL scheme and loopback hostname are case-insensitive while the path retains its case")
         suite.expect(LiteLLMGateway.endpoint(base: "https://gateway.example/work/")?.path == "/work/key/info"
                         && LiteLLMGateway.endpoint(base: "http://127.0.0.1:8080") != nil
                         && LiteLLMGateway.endpoint(base: "http://gateway.example") == nil

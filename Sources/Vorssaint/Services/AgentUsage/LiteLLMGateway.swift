@@ -13,8 +13,8 @@ struct LiteLLMGateway: Codable {
     static func endpoint(base: String) -> URL? {
         guard let parts = URLComponents(string: base.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil,
-              parts.query == nil, parts.fragment == nil,
-              parts.scheme == "https" || (parts.scheme == "http" && ["127.0.0.1", "localhost", "[::1]"].contains(host)),
+              parts.query == nil, parts.fragment == nil, let scheme = parts.scheme?.lowercased(),
+              scheme == "https" || (scheme == "http" && ["127.0.0.1", "localhost", "[::1]"].contains(host.lowercased())),
               let url = parts.url else { return nil }
         return url.appendingPathComponent("key/info")
     }
