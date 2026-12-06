@@ -12,6 +12,13 @@ struct RecorderExportFormatStrings {
 extension FeatureStrings {
     static func recorderExportFormat(_ language: AppLanguage) -> RecorderExportFormatStrings {
         switch language {
+        case .sv:
+            return RecorderExportFormatStrings(
+                format: "Exportformat",
+                video: "Video",
+                gifSize: "GIF-storlek",
+                customSize: "Anpassad storlek",
+                frameRate: "Bildfrekvens")
         case .enUS:
             return RecorderExportFormatStrings(
                 format: "Export format",
