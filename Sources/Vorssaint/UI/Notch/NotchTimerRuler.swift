@@ -66,6 +66,8 @@ final class NotchTimerRulerControl: NSSlider {
     private var visualPosition: Double?
     private var scrollEnd: DispatchWorkItem?
     private var flick = NotchTimerRulerFlick()
+    private var coast: NotchTimerRulerFlick.Coast?
+    private var ignoresLateMomentum = false
     private var easing: NotchSliderEasing?
     private var coasting = false
     private var easingTimer: Timer?
@@ -101,7 +103,7 @@ final class NotchTimerRulerControl: NSSlider {
         needsDisplay = true
         stopEasing()
         scrollEnd?.cancel(); scrollEnd = nil
-        flick = NotchTimerRulerFlick()
+        clearFlick()
         drag = (convert(event.locationInWindow, from: nil).x, position)
         didDrag = false
     }
@@ -137,9 +139,14 @@ final class NotchTimerRulerControl: NSSlider {
     func scroll(by delta: Double, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase,
                 timestamp: TimeInterval = CACurrentMediaTime()) {
         guard isEnabled, drag == nil, !phase.contains(.mayBegin) else { return }
+        let nativeMomentum = !momentum.isEmpty
+        if nativeMomentum && ignoresLateMomentum {
+            if !momentum.intersection([.ended, .cancelled]).isEmpty { ignoresLateMomentum = false }
+            return
+        }
         scrollEnd?.cancel(); scrollEnd = nil
-        guard precise else {
-            flick = NotchTimerRulerFlick()
+        guard precise || nativeMomentum else {
+            clearFlick()
             let from = position
             let previous = integerValue
             select(NotchTimerRulerScale.moving(doubleValue, by: delta * NotchTimerRulerScale.spacing))
@@ -147,30 +154,58 @@ final class NotchTimerRulerControl: NSSlider {
             return
         }
 
-        if phase.contains(.began) || !momentum.isEmpty { flick = NotchTimerRulerFlick() }
-        if phase.contains(.began), easing == nil { settleImmediately() }
+        if phase.contains(.began) {
+            clearFlick()
+            if easing == nil { settleImmediately() }
+        }
         stopEasing()
         if phase.contains(.cancelled) || momentum.contains(.cancelled) {
-            flick = NotchTimerRulerFlick()
+            clearFlick()
             settle()
             return
         }
-        if momentum.isEmpty { flick.record(points: delta, at: timestamp) }
-        present(NotchTimerRulerScale.moving(position, by: delta))
-        if momentum.contains(.ended) {
-            settle()
-        } else if phase.contains(.ended) || (phase.isEmpty && momentum.isEmpty) {
-            // Give the native momentum event first use of the last fraction.
-            // Fall back to a short coast only when no momentum event arrives.
-            let target = flick.destination(from: position, at: timestamp)
-            let work = DispatchWorkItem { [weak self] in
-                guard let self else { return }
-                self.flick = NotchTimerRulerFlick()
-                self.settle(coastTo: target)
-            }
-            scrollEnd = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+        if !nativeMomentum {
+            ignoresLateMomentum = false
+            coast = nil
+            flick.record(points: delta, at: timestamp)
         }
+        let previous = position
+        present(NotchTimerRulerScale.moving(previous, by: delta))
+
+        if nativeMomentum {
+            if coast?.reverses(by: position - previous) == true { coast = nil }
+            if momentum.contains(.ended) { finishScroll() }
+            else { scheduleScrollEnd(after: 0.10) }
+        } else if phase.contains(.ended) || phase.isEmpty {
+            coast = flick.coast(from: position, at: timestamp)
+            // The system gets the first part of the glide. If it is missing
+            // or incomplete, finish only the distance still left.
+            scheduleScrollEnd(after: phase.contains(.ended) ? 0.05 : 0.08)
+        }
+    }
+
+    private func scheduleScrollEnd(after delay: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.finishScroll()
+            // Once the local glide owns the tail, a late native event cannot
+            // add a second copy of that movement.
+            self.ignoresLateMomentum = self.coasting
+        }
+        scrollEnd = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func finishScroll() {
+        let landing = coast?.remainingLanding(from: position)
+        clearFlick()
+        settle(coastTo: landing)
+    }
+
+    private func clearFlick() {
+        flick = NotchTimerRulerFlick()
+        coast = nil
+        ignoresLateMomentum = false
     }
 
     private func present(_ value: Double) {
@@ -194,7 +229,8 @@ final class NotchTimerRulerControl: NSSlider {
         }
         drawPosition(from)
         coasting = target != nil
-        easing = NotchSliderEasing(from: from, to: destination, start: CACurrentMediaTime())
+        let interval = coasting ? 0.27 + min(0.17, abs(destination - from) * 0.025) : NotchSliderEasing.duration
+        easing = NotchSliderEasing(from: from, to: destination, start: CACurrentMediaTime(), interval: interval)
         guard easingTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
             guard let self, let easing = self.easing else { timer.invalidate(); return }
@@ -221,7 +257,7 @@ final class NotchTimerRulerControl: NSSlider {
     }
 
     private func resetPresentation() {
-        flick = NotchTimerRulerFlick()
+        clearFlick()
         drag = nil
         settleImmediately()
     }

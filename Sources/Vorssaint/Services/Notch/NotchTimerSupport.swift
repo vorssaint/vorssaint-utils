@@ -43,29 +43,53 @@ enum NotchTimerRulerScale {
     }
 }
 
-/// A fast precise scroll can end without a native momentum phase. Estimate
-/// its last velocity from adjacent samples and cap the extra travel to two ticks.
+/// The minimum glide after a fast flick. Native motion counts toward this
+/// landing so a complete system coast does not receive a second one.
 struct NotchTimerRulerFlick {
-    private var lastSample: TimeInterval?
+    struct Coast {
+        let origin: Double
+        let landing: Int
+
+        func remainingLanding(from position: Double) -> Int? {
+            guard !reverses(by: Double(landing) - position),
+                  NotchTimerRulerScale.minute(position) != landing else { return nil }
+            return landing
+        }
+
+        func reverses(by movement: Double) -> Bool {
+            (Double(landing) - origin) * movement < 0
+        }
+    }
+
+    private var sampleTime: TimeInterval?
+    private var pendingPoints = 0.0
     private var velocity = 0.0
 
     mutating func record(points: Double, at timestamp: TimeInterval) {
         guard points.isFinite, points != 0, timestamp.isFinite else { return }
-        defer { lastSample = timestamp }
-        guard let lastSample, (0.004...0.07).contains(timestamp - lastSample) else {
+        guard let sampleTime, (0...0.12).contains(timestamp - sampleTime) else {
+            sampleTime = timestamp
+            pendingPoints = 0
             velocity = 0
             return
         }
-        let speed = points / (timestamp - lastSample)
-        velocity = velocity * speed > 0 ? 0.35 * velocity + 0.65 * speed : speed
+        pendingPoints += points
+        let elapsed = timestamp - sampleTime
+        // Some devices deliver several deltas in the same display interval.
+        guard elapsed >= 0.008 else { return }
+        let speed = pendingPoints / elapsed
+        velocity = velocity * speed > 0 ? 0.45 * velocity + 0.55 * speed : speed
+        pendingPoints = 0
+        self.sampleTime = timestamp
     }
 
-    func destination(from position: Double, at timestamp: TimeInterval) -> Int? {
-        guard let lastSample, (0...0.07).contains(timestamp - lastSample) else { return nil }
-        let distance = min(2 * NotchTimerRulerScale.spacing, max(0, abs(velocity) - 350) * 0.045)
+    func coast(from position: Double, at timestamp: TimeInterval) -> Coast? {
+        guard let sampleTime, (0...0.09).contains(timestamp - sampleTime) else { return nil }
+        let distance = min(8 * NotchTimerRulerScale.spacing, max(0, abs(velocity) - 190) * 0.09)
         let points = velocity < 0 ? -distance : distance
-        let minute = NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(position, by: points))
-        return minute == NotchTimerRulerScale.minute(position) ? nil : minute
+        let landing = NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(position, by: points))
+        guard landing != NotchTimerRulerScale.minute(position) else { return nil }
+        return Coast(origin: position, landing: landing)
     }
 }
 

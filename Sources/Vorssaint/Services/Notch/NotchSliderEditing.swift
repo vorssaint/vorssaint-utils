@@ -29,6 +29,7 @@ struct NotchSliderEasing {
     let from: Double
     let to: Double
     let start: Double
+    var interval = Self.duration
 
     /// A change eases only on a slider that asks for it, is on screen and
     /// is not being dragged, and never with reduced motion. A slider just
@@ -39,7 +40,7 @@ struct NotchSliderEasing {
 
     /// The value drawn at `time`, ending on `to` exactly.
     func value(at time: Double) -> (value: Double, done: Bool) {
-        let progress = min(1, max(0, (time - start) / Self.duration))
+        let progress = min(1, max(0, (time - start) / interval))
         guard progress < 1 else { return (to, true) }
         let eased = 1 - (1 - progress) * (1 - progress) * (1 - progress)
         return (from + (to - from) * eased, false)

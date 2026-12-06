@@ -115,18 +115,23 @@ enum NotchTimerRulerTests {
         var slow = NotchTimerRulerFlick()
         slow.record(points: 1, at: 1)
         slow.record(points: 1, at: 1.016)
-        suite.expect(slow.destination(from: 30.2, at: 1.02) == nil,
+        suite.expect(slow.coast(from: 30.2, at: 1.02) == nil,
                      "a slow scroll keeps its selected duration")
+        var batched = NotchTimerRulerFlick()
+        for sample in 0...4 { batched.record(points: -7, at: Double(sample) * 0.002) }
+        suite.expect((batched.coast(from: 30.2, at: 0.01)?.landing ?? 30) > 34,
+                     "coalesced samples retain enough velocity for a fast coast")
+
         var fast = NotchTimerRulerFlick()
         fast.record(points: -40, at: 1)
         fast.record(points: -40, at: 1.016)
-        suite.expect(fast.destination(from: 30.2, at: 1.02) == 32
-                     && fast.destination(from: 179.1, at: 1.02) == 180,
-                     "a fast flick can coast at most two ticks and clamps at the ends")
-        suite.expect(fast.destination(from: 30.2, at: 1.2) == nil,
+        suite.expect(fast.coast(from: 30.2, at: 1.02)?.landing == 38
+                     && fast.coast(from: 179.1, at: 1.02)?.landing == 180,
+                     "a fast flick can coast at most eight ticks and clamps at the ends")
+        suite.expect(fast.coast(from: 30.2, at: 1.2) == nil,
                      "a pause before finger lift removes the coast")
         fast.record(points: 40, at: 1.032)
-        suite.expect(fast.destination(from: 30.2, at: 1.04) == 28,
+        suite.expect(fast.coast(from: 30.2, at: 1.04)?.landing == 22,
                      "a fast reversal coasts in the final direction")
 
         func lift() {
@@ -139,18 +144,41 @@ enum NotchTimerRulerTests {
         ruler.reduceMotion = false
         lift()
         let lifted = ruler.position
-        let selected = ruler.integerValue
-        RunLoop.current.run(until: Date().addingTimeInterval(0.37))
-        suite.expect(ruler.position > lifted && ruler.integerValue == selected + 2 && ruler.position == ruler.doubleValue,
+        RunLoop.current.run(until: Date().addingTimeInterval(0.58))
+        suite.expect(ruler.position > lifted && ruler.integerValue == 40 && ruler.position == ruler.doubleValue,
                      "without native momentum a fast scroll coasts to a whole minute")
 
         lift()
-        let nativeSelection = ruler.integerValue
         ruler.scroll(by: 0, precise: true, phase: [], momentum: .began, timestamp: 1.025)
         ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended, timestamp: 1.03)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.37))
-        suite.expect(ruler.position == Double(nativeSelection) && ruler.integerValue == nativeSelection,
-                     "native momentum replaces the fallback rather than stacking with it")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.48))
+        suite.expect(ruler.position == 40 && ruler.integerValue == 40,
+                     "an empty native momentum phase still leaves the planned glide")
+
+        lift()
+        ruler.scroll(by: -42, precise: true, phase: [], momentum: .began, timestamp: 1.025)
+        ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended, timestamp: 1.03)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.48))
+        suite.expect(ruler.position == 40 && ruler.integerValue == 40,
+                     "a short native tail counts toward the same landing")
+
+        lift()
+        ruler.scroll(by: -140, precise: true, phase: [], momentum: .began, timestamp: 1.025)
+        let nativeLanding = ruler.integerValue
+        ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended, timestamp: 1.03)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.48))
+        suite.expect(nativeLanding > 40 && ruler.position == Double(nativeLanding),
+                     "native motion past the planned landing does not receive more travel")
+
+        lift()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.16))
+        let midCoast = ruler.position
+        ruler.scroll(by: -140, precise: true, phase: [], momentum: .began, timestamp: 1.17)
+        suite.expect(ruler.position == midCoast && midCoast > lifted && midCoast < 40,
+                     "late native momentum cannot jump ahead of a local coast already in progress")
+        ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended, timestamp: 1.18)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.46))
+        suite.expect(ruler.position == 40, "the local coast completes after discarding late momentum")
 
         ruler.reduceMotion = true
         lift()
