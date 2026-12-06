@@ -207,6 +207,7 @@ enum CommandBarCatalog {
             entries = includingEnglishNames(entries, english: english)
         }
         entries.append(contentsOf: snippetEntries(bar))
+        entries.append(contentsOf: vaultEntries())
         entries.append(contentsOf: linkEntries(
             CommandBarLinks.decode(UserDefaults.standard.data(forKey: DefaultsKey.commandBarLinks)),
             bar: bar))
@@ -1044,6 +1045,25 @@ enum CommandBarCatalog {
             }
     }
 
+    /// Saved logins by title, user name and website. Return unlocks and
+    /// copies the password; the list is read without any secret in it.
+    private static func vaultEntries() -> [CommandBarEntry] {
+        guard AppFeature.passwordVault.isAvailable else { return [] }
+        let vault = PasswordVault.shared
+        vault.reload()
+        let text = FeatureStrings.passwordVault(L10n.shared.language)
+        return vault.entries.map { entry in
+            CommandBarEntry(
+                id: "vault.\(entry.id.uuidString)",
+                title: entry.title,
+                subtitle: [entry.username, PasswordVaultEntry.host(of: entry.website), text.copyPassword]
+                    .filter { !$0.isEmpty }.joined(separator: " · "),
+                keywords: [entry.username, entry.website, text.title].joined(separator: " "),
+                icon: .symbol("key.horizontal"),
+                run: { _ in PasswordVaultActions.copyPassword(of: entry, text: text) })
+        }
+    }
+
     // MARK: - Installed apps
 
     /// Every installed app as one row. A running app keeps the same row (it
@@ -1789,6 +1809,34 @@ enum CommandBarCatalog {
                 run: { _ in copyAnswer(dated.formatted) })
         }
         return nil
+    }
+
+    /// A fresh password for "password 24" or the word in the bar's language,
+    /// pinned like a sum's answer. Return copies it marked as a secret, so
+    /// no clipboard history keeps it, and remembers a length that was typed.
+    static func passwordEntry(for query: String, enabled: Bool) -> CommandBarEntry? {
+        let text = FeatureStrings.commandBarPasswords(L10n.shared.language)
+        guard enabled, let typed = CommandBarPasswords.requestedLength(in: query, keywords: text.keywords) else {
+            // Leaving the password row drops its secret, so typing the same
+            // query again later offers a new one.
+            CommandBarPasswords.forgetShown()
+            return nil
+        }
+        var options = CommandBarPasswords.options()
+        if typed > 0 { options.length = CommandBarPasswords.clampedLength(typed) }
+        let password = CommandBarPasswords.password(for: query, options: options)
+        return CommandBarEntry(
+            id: "password.result",
+            title: password,
+            subtitle: text.subtitle(length: options.length),
+            icon: .symbol("key.horizontal"),
+            isAnswer: true,
+            countsUsage: false,
+            run: { _ in
+                if typed > 0 { UserDefaults.standard.set(options.length, forKey: DefaultsKey.commandBarPasswordLength) }
+                CommandBarPasswords.forgetShown()
+                PasswordGeneratorAction.copy(password)
+            })
     }
 
     /// A row that opens what was typed as a web address, offered only when the
