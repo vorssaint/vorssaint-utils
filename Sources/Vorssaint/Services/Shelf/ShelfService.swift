@@ -1455,6 +1455,16 @@ final class ShelfService: ObservableObject {
         selectionOrEverything.contains(where: \.holdsFile)
     }
 
+    /// The same candidates' files where they were last recorded. Unlike
+    /// `fileURLsForActions()` it never touches the disk or heals a moved
+    /// file, so a button can ask on every redraw what the selection holds.
+    var recordedFileURLsForActions: [URL] {
+        dragItems(for: selectionOrEverything).compactMap { item in
+            guard case let .file(url) = item.payload else { return nil }
+            return url
+        }
+    }
+
     private var selectionOrEverything: [Item] {
         selection.isEmpty ? items : selectedItems()
     }
