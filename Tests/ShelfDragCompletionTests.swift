@@ -5,7 +5,8 @@ import AppKit
 
 /// Production drag completion runs with isolated windows and preferences.
 enum ShelfDragCompletionContract {
-    final class Window: NSWindow {
+    final class Window: NSWindow, ShelfPresentationWindow {
+        var shelfPresentationID = UUID()
         var shown = true
         override var isVisible: Bool { shown }
     }
@@ -20,7 +21,11 @@ enum ShelfDragCompletionContract {
         static var pressedMouseButtons = 1
         let locationInWindow = NSPoint(x: 10, y: 10)
         let clickCount = 1
-        let modifierFlags: AppKit.NSEvent.ModifierFlags = []
+        var modifierFlags: AppKit.NSEvent.ModifierFlags = []
+    }
+    enum ShelfTooltipPopover {
+        static let shared = Popover()
+        struct Popover { func hide() {} }
     }
     enum QuickToolHUD {
         static func show(icon: String, message: String) {}
@@ -42,6 +47,9 @@ enum ShelfDragCompletionContract {
         var pinBadge: NSImageView?
         var expandButton: NSButton?
         var mouseDownPoint: NSPoint = .zero
+        var handlingControlClick = false
+        var menuClicks = 0
+        func presentContextMenu(with event: NSEvent) { menuClicks += 1 }
         var didDrag = false
         var draggedIDs: [UUID] = []
         var pendingDragEvent: NSEvent?
@@ -213,6 +221,15 @@ enum ShelfDragCompletionTests {
             suite.expect(notch.closures == 0 && service.floatingClosures == 0,
                    "an old drag cannot close a different destination or a replacement notch window")
         }
+        let controlTile = Context.Tile(item: Context.dragItems([UUID()])[0])
+        let initialSelection = Context.Service.shared.selection
+        let control = Context.NSEvent(modifierFlags: [.control])
+        controlTile.mouseDown(with: control)
+        controlTile.mouseDragged(with: control)
+        controlTile.mouseUp(with: control)
+        suite.expect(controlTile.menuClicks == 1 && controlTile.draggingItems.isEmpty && !controlTile.handlingControlClick
+                     && Context.Service.shared.selection == initialSelection,
+                     "a control click consumes its drag and release without toggling selection")
         fileDragProtection(suite)
     }
 
@@ -265,7 +282,7 @@ enum ShelfDragCompletionTests {
                 return
             }
             let held = DispatchSemaphore(value: 0)
-            Context.Service.dragFileQueue.async { _ = held.wait(timeout: .now() + 3) }
+            Context.Service.fileResolutionQueue.async { _ = held.wait(timeout: .now() + 3) }
             tile.mouseDragged(with: Context.NSEvent())
             suite.expect(tile.pendingDragID != nil && tile.sessionStarts == 0,
                          "the file gesture is pending when the sibling thumbnail arrives")
@@ -330,7 +347,7 @@ enum ShelfDragCompletionTests {
             held.signal()
             // A cancelled work item can skip its completion. Wait for every
             // earlier worker and its main-queue callback before testing either outcome.
-            Context.Service.dragFileQueue.sync {}
+            Context.Service.fileResolutionQueue.sync {}
             var delivered = false
             DispatchQueue.main.async { delivered = true }
             drain { delivered }
@@ -381,7 +398,7 @@ enum ShelfDragCompletionTests {
             slowService.items = [early]
             let slowTile = Context.Tile(item: early)
             let releaseIO = DispatchSemaphore(value: 0)
-            Context.Service.dragFileQueue.async { _ = releaseIO.wait(timeout: .now() + 3) }
+            Context.Service.fileResolutionQueue.async { _ = releaseIO.wait(timeout: .now() + 3) }
             slowTile.beginItemDrag(with: Context.NSEvent())
             suite.expect(slowTile.pendingDragID != nil && slowTile.draggingItems.isEmpty
                          && slowService.activeInternalDragIDs.isEmpty,
@@ -393,7 +410,7 @@ enum ShelfDragCompletionTests {
             slowService.completeInternalDrag(dropAccepted: false)
 
             let held = DispatchSemaphore(value: 0)
-            Context.Service.dragFileQueue.async { _ = held.wait(timeout: .now() + 3) }
+            Context.Service.fileResolutionQueue.async { _ = held.wait(timeout: .now() + 3) }
             let released = Context.Tile(item: early)
             released.beginItemDrag(with: Context.NSEvent())
             Context.NSEvent.pressedMouseButtons = 0
@@ -461,6 +478,49 @@ enum ShelfDragCompletionTests {
             let service = Context.Service.shared
             service.items = [saved]
             let healedTile = Context.Tile(item: saved)
+            if let origin = ShelfActionOrigin(healedTile) {
+                // A toolbar's original window becomes visible again before the disk
+                // queue answers. Neither the old picker nor the old tools may open.
+                let queueGate = DispatchSemaphore(value: 0)
+                Context.Service.fileResolutionQueue.async { _ = queueGate.wait(timeout: .now() + 3) }
+                var staleActions = 0
+                service.resolveActionFiles(.shareSheet, from: origin) { _ in staleActions += 1 }
+                service.resolveActionFiles(.mediaTools, from: origin) { _ in staleActions += 1 }
+                Context.standaloneWindow.shelfPresentationID = UUID()
+                guard let reopened = ShelfActionOrigin(healedTile) else {
+                    suite.expect(false, "the reopened toolbar provides a new origin")
+                    return
+                }
+                var freshURLs: [URL] = []
+                service.resolveActionFiles(.shareSheet, from: reopened) { freshURLs = $0 }
+                queueGate.signal()
+                drain { service.pendingFileActions.count == 0 }
+                suite.expect(staleActions == 0 && freshURLs.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
+                             "a reopened toolbar can share, while its earlier share and media requests expire")
+                service.replacements.removeAll()
+                var menuPresentations = 0
+                service.resolveTileMenu(startingAt: saved, from: reopened, event: Context.NSEvent()) { urls, _, _ in
+                    menuPresentations += 1
+                    suite.expect(urls.map(\.standardizedFileURL) == [recovered.standardizedFileURL],
+                                 "the menu receives the bookmarked file at its new location")
+                    suite.expect(reopened.isCurrent && service.replacements.isEmpty,
+                                 "the original menu anchor remains valid until presentation finishes")
+                }
+                drain { !service.replacements.isEmpty }
+                suite.expect(menuPresentations == 1, "a single click on the renamed file presents one menu")
+                // A bookmark resolves /var/folders through /private/var/folders.
+                // Compare both URLs in their standardized form, just as for the drag below.
+                if let replacement = service.replacements.first, case let .file(url) = replacement.payload {
+                    suite.expect(service.replacements.count == 1 && replacement.id == saved.id
+                                 && url.standardizedFileURL == recovered.standardizedFileURL,
+                                 "after its menu, the same tile is healed to the renamed file exactly once")
+                } else {
+                    suite.expect(false, "the menu completion replaces the tile with its healed file")
+                }
+                service.replacements.removeAll()
+            } else {
+                suite.expect(false, "the renamed file has a menu anchor")
+            }
             beginAndWait(healedTile)
             let writer = healedTile.draggingItems.first?.item as? NSURL
             suite.expect(writer.map { ($0 as URL).standardizedFileURL.path } == recovered.standardizedFileURL.path
