@@ -4177,8 +4177,7 @@ final class NotchService: ObservableObject {
             music.trackEnds
                 .sink { [weak self] in self?.holdEndingTrack() }
                 .store(in: &subscriptions)
-            music.$playback.map { ($0 != nil, $0?.isPlaying == true) }
-                .removeDuplicates { $0 == $1 }.receive(on: DispatchQueue.main)
+            music.$playback.removeDuplicates(by: NotchPlayback.sameLayout).receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()

@@ -55,6 +55,16 @@ struct NotchPlayback: Equatable {
     /// the player keeps no room for one.
     var showsTimeline: Bool { duration > 0 }
 
+    /// Readings that give the island the same size: music there or not,
+    /// playing or not, and with a timeline or not. A song can report its
+    /// length only after its first reading, which grows the open player
+    /// without changing anything else.
+    static func sameLayout(_ first: NotchPlayback?, _ second: NotchPlayback?) -> Bool {
+        (first != nil) == (second != nil)
+            && (first?.isPlaying == true) == (second?.isPlaying == true)
+            && (first?.showsTimeline == true) == (second?.showsTimeline == true)
+    }
+
     func position(at date: Date) -> TimeInterval {
         min(duration, max(0, elapsed + (isPlaying ? max(0, date.timeIntervalSince(sampledAt)) * rate : 0)))
     }
