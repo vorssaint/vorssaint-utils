@@ -9,6 +9,20 @@ enum NotchTrackpadSwipeTests {
     private static let down = 0.4, up = -0.4
 
     static func run(_ suite: TestSuite) {
+        let domain = "NotchTrackpadSwipeTests-\(UUID().uuidString)"
+        if let defaults = UserDefaults(suiteName: domain) {
+            defaults.set(true, forKey: AppFeature.notch.availabilityKey)
+            defaults.set(true, forKey: DefaultsKey.notchEnabled)
+            defaults.set(false, forKey: AppFeature.notchGestures.availabilityKey)
+            defaults.set(false, forKey: DefaultsKey.notchGesturesEnabled)
+            defaults.set(true, forKey: DefaultsKey.notchTrackpadSwipeEnabled)
+            let alone = Support.isEnabled(in: defaults)
+            defaults.set(false, forKey: DefaultsKey.notchEnabled)
+            let islandOff = Support.isEnabled(in: defaults)
+            defaults.removePersistentDomain(forName: domain)
+            suite.expect(alone && !islandOff,
+                         "the trackpad swipe works without the scroll gestures, but not without the island")
+        }
         var time: TimeInterval = 100
         func clock() -> TimeInterval { time += 0.01; return time }
         suite.expect(Support.isVerticalSwipe(hidType: 23, motion: 2)

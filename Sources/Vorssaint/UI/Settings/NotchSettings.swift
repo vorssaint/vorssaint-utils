@@ -714,12 +714,9 @@ struct NotchSettings: View {
                 SettingsFeatureSwitchRow(symbol: "hand.draw", title: FeatureStrings.notchGestures(l10n.language).title,
                                          caption: gesturesEnabled ? FeatureStrings.notchGestures(l10n.language).hint : nil,
                                          isOn: $gesturesEnabled, feature: .notchGestures)
-                if gesturesEnabled {
-                    switchRow("hand.draw.fill", FeatureStrings.notchGestures(l10n.language).trackpadTitle,
-                              caption: FeatureStrings.notchGestures(l10n.language).trackpadHint,
-                              isOn: $trackpadSwipeEnabled)
-                        .padding(.leading, settingsRowTextInset)
-                }
+                switchRow("hand.draw.fill", FeatureStrings.notchGestures(l10n.language).trackpadTitle,
+                          caption: FeatureStrings.notchGestures(l10n.language).trackpadHint,
+                          isOn: $trackpadSwipeEnabled)
                 switchRow("waveform.path", text.hapticFeedback, isOn: $hapticFeedback)
                 SettingsRow(symbol: "arrow.uturn.backward", title: editor.reopening) {
                     Picker(editor.reopening, selection: Binding(get: {

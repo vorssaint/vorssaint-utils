@@ -67,8 +67,10 @@ struct NotchTrackpadSwipeSupport {
             | (CGEventMask(1) << CGEventMask(gestureEventType))
     }
 
+    /// Independent of the scroll gestures over the island: the swipe works
+    /// from anywhere, so it is useful on its own.
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        NotchGestureSupport.isEnabled(in: defaults)
+        NotchSupport.isEnabled(in: defaults)
             && defaults.bool(forKey: DefaultsKey.notchTrackpadSwipeEnabled)
     }
 
