@@ -538,6 +538,19 @@ enum MetricsFeatureTests {
         let menuMetric = PeripheralBatterySupport.menuBarMetric(for: [keyboard, mouse])
         suite.expect(menuMetric?.label == "MOU" && menuMetric?.value == "24%+1",
                "peripheral battery menu metric shows the lowest device and extra count")
+        let pinned = PeripheralBatterySupport.menuBarMetrics(for: [keyboard, mouse])
+        suite.expect(pinned.map(\.label) == ["KBD", "MOU"] && pinned.map(\.value) == ["78%", "24%"],
+               "the mouse gets its own menu bar block, outside the +N count")
+        let highMouse = PeripheralBatteryDevice(id: "g502", name: "G502 X PLUS", percent: 90, kind: .mouse)
+        let lowKeyboard = PeripheralBatteryDevice(id: "kbd", name: "Keyboard", percent: 84, kind: .keyboard)
+        let shown = PeripheralBatterySupport.menuBarMetrics(for: [highMouse, lowKeyboard])
+        suite.expect(shown.map(\.label) == ["KBD", "MOU"] && shown.last?.value == "90%",
+               "the mouse stays visible while the keyboard is lower")
+        suite.expect(PeripheralBatterySupport.menuBarMetrics(for: [keyboard]).map(\.label) == ["KBD"],
+               "without a mouse the menu bar keeps the single lowest block")
+        let onlyMouse = PeripheralBatterySupport.menuBarMetrics(for: [mouse])
+        suite.expect(onlyMouse.count == 1 && onlyMouse.first?.value == "24%",
+               "a lone mouse shows once")
         suite.expect(PeripheralBatteryRefreshPolicy.shouldStartBluetoothRefresh(
             now: 300,
             lastStartedAt: -.greatestFiniteMagnitude,

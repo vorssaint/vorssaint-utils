@@ -566,10 +566,11 @@ enum MenuBarRenderer {
                                                 pressure: nil)])
                 }
             case .peripheralBattery:
-                if let metricValue = PeripheralBatterySupport.menuBarMetric(for: snapshot.peripheralBatteries) {
+                // One group per block so the menu bar puts its usual gap between them.
+                for metricValue in PeripheralBatterySupport.menuBarMetrics(for: snapshot.peripheralBatteries) {
                     groups.append([.metricBlock(label: metricValue.label,
                                                 value: metricValue.value,
-                                                minimumValue: "100%+9",
+                                                minimumValue: metricValue.label == "MOU" ? "100%" : "100%+9",
                                                 style: style,
                                                 pressure: nil)])
                 }
@@ -664,7 +665,7 @@ enum MenuBarRenderer {
         case (_, .cpuTemperature), (_, .gpuTemperature), (_, .batteryTemperature):
             return 11      // symbol + " CPU 999°" / " GPU 999°" / " BAT 999°"
         case (_, .peripheralBattery):
-            return 12      // symbol + " KBD 100%+9"
+            return 22      // symbol + " KBD 100%+9" + " MOU 100%"
         case (_, .network):
             return 15      // down symbol + 999Kb/1023K + up symbol + 999Kb/1023K
         case (_, .diskUsage):

@@ -328,6 +328,19 @@ enum PeripheralBatterySupport {
         let extra = devices.count > 1 ? "+\(min(9, devices.count - 1))" : ""
         return (first.kind.menuLabel, "\(first.percent)%\(extra)")
     }
+
+    /// The menu bar always gives the lowest mouse its own block, so its charge
+    /// stays in view even while another accessory is lower. The rest keep the
+    /// usual lowest-first block, with mice left out of the "+N" count.
+    static func menuBarMetrics(for devices: [PeripheralBatteryDevice]) -> [(label: String, value: String)] {
+        let devices = sorted(devices)
+        guard let mouse = devices.first(where: { $0.kind == .mouse }) else {
+            return menuBarMetric(for: devices).map { [$0] } ?? []
+        }
+        var metrics = menuBarMetric(for: devices.filter { $0.kind != .mouse }).map { [$0] } ?? []
+        metrics.append((PeripheralBatteryKind.mouse.menuLabel, "\(mouse.percent)%"))
+        return metrics
+    }
 }
 
 /// A cache keeps the time of its observation, including per-device sources:
