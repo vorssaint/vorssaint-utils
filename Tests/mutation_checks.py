@@ -51,8 +51,12 @@ MUTATIONS = [
      "localization en-US switcher secure input captions give the typing captions' advice"),
     ("screenshot OCR reuses a request generation", "screenshots",
      "Sources/Vorssaint/Services/QuickTools/ScreenTextService.swift",
-     "        recognitionGeneration += 1\n        let generation",
-     "        let generation",
+     "        recognitionGeneration += 1\n        let generation = recognitionGeneration\n"
+     "        let pasteboardChangeCount = NSPasteboard.general.changeCount\n"
+     "        let removeLineBreaks",
+     "        let generation = recognitionGeneration\n"
+     "        let pasteboardChangeCount = NSPasteboard.general.changeCount\n"
+     "        let removeLineBreaks",
      "only the latest OCR request copies, with newestFirst=false"),
     ("screenshot OCR ignores the line-break preference", "screenshots",
      "Sources/Vorssaint/Services/QuickTools/ScreenTextService.swift",
