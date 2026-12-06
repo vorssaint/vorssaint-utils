@@ -120,6 +120,8 @@ jobs:
         run: ./Tools/ci-setup-signing.sh
 
       - name: Build
+        env:
+          VORSSAINT_AUDIO_DISTRIBUTION: "1"
         run: ./build.sh
 
       - name: Verify release signature
