@@ -4178,7 +4178,9 @@ final class NotchService: ObservableObject {
                              capsuleFit: NotchCapsuleFit.current(),
                              hideMenuBarGap: UserDefaults.standard.bool(forKey: DefaultsKey.notchHideMenuBarGap),
                              outline: UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled),
-                             barEdge: 1 / max(1, screen.backingScaleFactor))
+                             barEdge: 1 / max(1, screen.backingScaleFactor),
+                             isExternalDisplay: screen.isExternalNotchDisplay,
+                             externalBottomGap: UserDefaults.standard.double(forKey: DefaultsKey.notchExternalBottomGap))
     }
 
     private func updateFullscreenVisibility(displayID: CGDirectDisplayID) {
@@ -5890,6 +5892,11 @@ extension NotchService {
 }
 
 extension NSScreen {
+    var isExternalNotchDisplay: Bool {
+        let id = notchDisplayID
+        return id != kCGNullDirectDisplay && CGDisplayIsBuiltin(id) == 0
+    }
+
     var notchDisplayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
     }

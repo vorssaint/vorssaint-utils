@@ -2265,6 +2265,7 @@ struct NotchNoticeWings: Equatable {
 }
 
 struct NotchGeometry: Equatable {
+    static let externalBottomGapRange = 0.0...8.0
     let screen: CGRect
     /// How far the island's centre sits right of the camera's: a closed
     /// notice reaches further toward its wider side. Zero everywhere else.
@@ -2274,6 +2275,8 @@ struct NotchGeometry: Equatable {
     /// The island's camera region, including optional menu-bar coverage,
     /// manual fit and outline clearance, rather than just the hardware inset.
     let cameraHeight: CGFloat
+    /// Height of a closed strip after applying any external-display bottom gap.
+    let stripHeight: CGFloat
     let isNotched: Bool
     let layout: NotchSize
     let customWidth: CGFloat
@@ -2313,7 +2316,8 @@ struct NotchGeometry: Equatable {
          menuBarHeight: CGFloat = 24, compactSideRoom: CGFloat? = nil,
          customWidth: Double = NotchSize.defaultWidth, customHeight: Double = NotchSize.defaultHeight,
          cameraFit: NotchCameraFit = .zero, silhouette: NotchSilhouette = .notch, capsuleFit: NotchCapsuleFit = .zero,
-         hideMenuBarGap: Bool = false, outline: Bool = false, barEdge: CGFloat = 0) {
+         hideMenuBarGap: Bool = false, outline: Bool = false, barEdge: CGFloat = 0,
+         isExternalDisplay: Bool = false, externalBottomGap: Double = 0) {
         self.screen = screen
         self.layout = layout
         self.customWidth = NotchSize.clamped(customWidth, to: NotchSize.widthRange, fallback: NotchSize.defaultWidth)
@@ -2339,7 +2343,7 @@ struct NotchGeometry: Equatable {
         // bar. Its width keeps following the whole bar.
         let edge = barEdge.isFinite ? min(max(0, barEdge), 1) : 0
         let fullStrip = gap.map { max(barHeight + capsuleFit.height, $0 * 2 + 12) }
-        let stripHeight = gap.map { max(barHeight - edge + capsuleFit.height, $0 * 2 + 12) } ?? barHeight
+        let simulatedHeight = gap.map { max(barHeight - edge + capsuleFit.height, $0 * 2 + 12) } ?? barHeight
         let profileHeight = gap.flatMap { gap in fullStrip.map { $0 - (gap - NotchLayout.capsuleMargin) * 2 } }
             ?? barHeight
         // A capsule's camera is only the room it keeps, on whole points.
@@ -2356,7 +2360,14 @@ struct NotchGeometry: Equatable {
             let baseHeight = hideMenuBarGap ? max(safeAreaTop, barHeight) : safeAreaTop
             cameraHeight = min(max(0, baseHeight + fit.height + room), 64)
         } else {
-            cameraHeight = stripHeight
+            cameraHeight = simulatedHeight
+        }
+        if isExternalDisplay && !isNotched && silhouette == .notch {
+            let bottomGap = NotchSize.clamped(externalBottomGap, to: Self.externalBottomGapRange, fallback: 0).rounded()
+            // The shortest supported menu bar is 16 points. Keep its compact controls readable.
+            stripHeight = max(16, cameraHeight - bottomGap)
+        } else {
+            stripHeight = cameraHeight
         }
         self.menuBarHeight = max(cameraHeight, barHeight)
         self.compactSideRoom = compactSideRoom
@@ -2427,8 +2438,6 @@ struct NotchGeometry: Equatable {
         max(headerTopInset + headerRowHeight / 2,
             menuBarHeight + 6 + NotchQuickAccessLayout.diameter / 2)
     }
-    /// One row beside the camera, including menu-bar coverage when enabled.
-    var stripHeight: CGFloat { cameraHeight }
     /// What a strip shows inside: all of it, or the capsule within its margins.
     var stripBodyHeight: CGFloat { max(0, stripHeight - (floatingGap ?? 0) * 2) }
     func activationArea(in size: CGSize, hasHeader: Bool, compactActivity: Bool, expandedHeader: Bool = false) -> CGRect {
@@ -2458,7 +2467,7 @@ struct NotchGeometry: Equatable {
         // Bare, a capsule is shorter than the gap between an activity's
         // wings, closer to the phone's proportions, and on whole points,
         // as the window around it is.
-        guard floats else { return CGSize(width: cameraWidth, height: cameraHeight) }
+        guard floats else { return CGSize(width: cameraWidth, height: stripHeight) }
         let shoulders = NotchLayout.shoulder(height: stripHeight) * 2
         let capsule = max(NotchLayout.capsuleRestingAspect * stripBodyHeight + capsuleWidthFit, stripBodyHeight * 2)
         return CGSize(width: min(cameraWidth, (capsule + shoulders).rounded()), height: cameraHeight)
@@ -2467,7 +2476,7 @@ struct NotchGeometry: Equatable {
     /// the chosen menu-bar coverage and manual fit.
     var bareCutout: CGSize {
         let resting = restingSize(showsContent: false)
-        return CGSize(width: max(0, resting.width - outlineRoom * 2), height: max(0, resting.height - outlineRoom))
+        return CGSize(width: max(0, resting.width - outlineRoom * 2), height: max(0, cameraHeight - outlineRoom))
     }
     /// Music remains one row high, with the physical camera between its wings.
     /// Insufficient menu space hides the wings instead of growing below the camera.

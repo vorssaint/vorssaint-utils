@@ -1547,6 +1547,43 @@ enum NotchTests {
                "an open island keeps its full corner radius and shoulder")
     }
 
+    private static func externalBottomGapContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: -1920, y: 100, width: 1920, height: 1080)
+        func geometry(_ gap: Double, external: Bool = true, safeTop: CGFloat = 0,
+                      shape: NotchSilhouette = .notch, bar: CGFloat = 24) -> NotchGeometry {
+            NotchGeometry(screen: screen, safeAreaTop: safeTop, cameraWidth: safeTop > 0 ? 180 : 0,
+                          menuBarHeight: bar, compactSideRoom: 100, silhouette: shape,
+                          isExternalDisplay: external, externalBottomGap: gap)
+        }
+        let baseline = geometry(0)
+        for gap in [0.0, 4.0, 8.0] {
+            let island = geometry(gap)
+            let music = island.compactMusicGeometry
+            for size in [island.restingSize(showsContent: false), island.collapsed,
+                         music.compactActivitySize, island.notice] {
+                let frame = island.frame(for: size)
+                suite.expect(frame.maxY == screen.maxY && frame.minY == screen.maxY - 24 + gap,
+                             "an external strip stays attached above the requested bottom gap")
+                suite.expect(island.contains(CGPoint(x: frame.midX, y: frame.minY + 0.5), in: size)
+                             && !island.contains(CGPoint(x: frame.midX, y: frame.minY - 0.5), in: size),
+                             "the last row belongs to the island and the space below it does not")
+            }
+            suite.expect(music.compactMusicArtworkSide > 0 && music.compactMusicArtworkSide < music.stripHeight,
+                         "compact artwork fits inside the shorter strip")
+            suite.expect(island.expandedSize(module: .music) == baseline.expandedSize(module: .music)
+                         && island.safeContentTop == baseline.safeContentTop && island.menuBarHeight == 24
+                         && island.bareCutout == baseline.bareCutout,
+                         "the bottom gap preserves the open page, menu measurements and fullscreen cutout")
+        }
+        suite.expect(geometry(8, external: false) == geometry(0, external: false)
+                     && geometry(8, external: false, safeTop: 32) == geometry(0, external: false, safeTop: 32)
+                     && geometry(8, shape: .capsule) == geometry(0, shape: .capsule),
+                     "built-in displays with or without a notch and floating capsules keep their fit")
+        suite.expect(geometry(99) == geometry(8) && geometry(-1) == baseline && geometry(.nan) == baseline
+                     && geometry(8, bar: 18).stripHeight == 16,
+                     "invalid preferences stay bounded and a short menu bar keeps room for compact content")
+    }
+
     /// macOS rounds the camera housing it reports, so an edge of the real
     /// notch can show past the island. A fit set by hand moves whatever
     /// follows the cutout and nothing else, and stays on the Mac it was set on.
@@ -2016,6 +2053,7 @@ enum NotchTests {
         menuSpaceOverlapContracts(suite)
         menuBarHeightContracts(suite)
         physicalStripContracts(suite)
+        externalBottomGapContracts(suite)
         cameraFitContracts(suite)
         outlineRoomContracts(suite)
         musicLabelContracts(suite)
@@ -2794,7 +2832,7 @@ enum NotchTests {
                "hub removal gates every notch event")
 
         let keys: Set<String> = [DefaultsKey.notchShowPlayingMusic, DefaultsKey.notchIncludeOtherPlayers, DefaultsKey.notchShowInCaptures, DefaultsKey.notchIdleContent, DefaultsKey.notchHiddenControls, DefaultsKey.notchControlOrder, DefaultsKey.notchSize, DefaultsKey.notchOutlineEnabled, DefaultsKey.notchHideMenuBarGap, DefaultsKey.notchShelf, DefaultsKey.notchDragReveal,
-                                DefaultsKey.notchCustomWidth, DefaultsKey.notchCustomHeight, DefaultsKey.notchHapticFeedback,
+                                DefaultsKey.notchCustomWidth, DefaultsKey.notchCustomHeight, DefaultsKey.notchExternalBottomGap, DefaultsKey.notchHapticFeedback,
                                 DefaultsKey.notchCaptureControls, DefaultsKey.notchQuickPanel, DefaultsKey.notchAppPanel,
                                 DefaultsKey.notchHidesMenuBarIcon, DefaultsKey.notchScratchpad,
                                 DefaultsKey.notchHoverExpands, DefaultsKey.notchEnabled, DefaultsKey.notchDisplay,
@@ -2822,6 +2860,7 @@ enum NotchTests {
                                                 DefaultsKey.notchCustomHeight: 580.0,
                                                 DefaultsKey.notchOutlineEnabled: true,
                                                 DefaultsKey.notchHideMenuBarGap: false,
+                                                DefaultsKey.notchExternalBottomGap: 4.0,
                                                 DefaultsKey.notchHapticFeedback: true,
                                                 DefaultsKey.notchIncludeOtherPlayers: true,
                                                 DefaultsKey.notchHiddenModules: "clipboard",
@@ -2839,6 +2878,7 @@ enum NotchTests {
                && restored?[DefaultsKey.notchCustomHeight] as? Double == 580
                && restored?[DefaultsKey.notchOutlineEnabled] as? Bool == true
                && restored?[DefaultsKey.notchHideMenuBarGap] as? Bool == false
+               && restored?[DefaultsKey.notchExternalBottomGap] as? Double == 4.0
                && restored?[DefaultsKey.notchHapticFeedback] as? Bool == true
                && restored?[DefaultsKey.notchIncludeOtherPlayers] as? Bool == true,
                "backup restores custom dimensions, outline, gap hiding, haptics and playback scope together")
