@@ -440,6 +440,7 @@ enum SwitcherActivationTests {
         runActivationBaselineContracts(suite)
         runHiddenSpaceContracts(suite)
         runFocusWithoutRaise(suite)
+        runDesktopFocusRestore(suite)
     }
 
     /// The guarded path a real switch takes: remote Accessibility focus and the
@@ -909,6 +910,46 @@ enum SwitcherActivationTests {
                          "source staging does not raise a substitute when window \(missing) cannot be resolved")
         }
         AX.reset()
+    }
+
+    static func runDesktopFocusRestore(_ suite: TestSuite) {
+        func focusRecords() -> [[UInt32]] {
+            records.filter { $0[0x08] == 0x0d }.map { record in
+                [record[0x3c..<0x40].enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * $1.offset) },
+                 UInt32(record[0x8a])]
+            }
+        }
+        for desktopKeepsFocus in [true, false] {
+            for frontPID: pid_t in [20, 30] {
+                reset()
+                var current = true
+                var results: [Bool] = []
+                var checks = 0
+                Activator.focusedID = 58
+                Bridge.focusWithoutRaise(77, ownerPID: 20, replacing: 58,
+                                         replacedWindowKeepsFocus: { checks += 1; return desktopKeepsFocus },
+                                         while: { current }, completion: { results.append($0) })
+                current = false
+                Workspace.shared.frontmostApplication = App(processIdentifier: frontPID)
+                Queue.main.finish()
+                let restored = frontOptions.count == 1 && Array(focusRecords().prefix(2)) == [[58, 2], [58, 1]]
+                    && records.allSatisfy { $0[0x3c] == 58 }
+                let untouched = frontOptions.isEmpty && focusRecords() == [[58, 2]]
+                suite.expect(results == [false] && checks == 1
+                                && (desktopKeepsFocus && frontPID == 20 ? restored : untouched),
+                             "a canceled desktop handoff makes the desktop key again only while it still holds focus")
+            }
+        }
+        reset()
+        var current = true
+        Activator.focusedID = nil
+        Bridge.focusWithoutRaise(77, ownerPID: 20, replacing: 66,
+                                 while: { current }, completion: { _ in })
+        current = false
+        Queue.main.finish()
+        suite.expect(records.filter { $0[0x08] == 0x0d }.count == 1,
+                     "without a desktop check a canceled handoff still needs the old window to be reported")
+        reset()
     }
 
     static func runFocusWithoutRaise(_ suite: TestSuite) {
