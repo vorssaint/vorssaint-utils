@@ -28,6 +28,11 @@ struct PeripheralBatteryDevice: Identifiable, Equatable {
     let kind: PeripheralBatteryKind
 }
 
+struct PeripheralBatteryMenuBarRow: Equatable {
+    let label: String
+    let value: String
+}
+
 struct BluetoothBatteryReading: Equatable {
     let id: String
     let name: String
@@ -322,11 +327,12 @@ enum PeripheralBatterySupport {
         }
     }
 
-    static func menuBarMetric(for devices: [PeripheralBatteryDevice]) -> (label: String, value: String)? {
-        let devices = sorted(devices)
-        guard let first = devices.first else { return nil }
-        let extra = devices.count > 1 ? "+\(min(9, devices.count - 1))" : ""
-        return (first.kind.menuLabel, "\(first.percent)%\(extra)")
+    /// The menu bar shows two batteries stacked; a third and later device stays
+    /// in the panel so the status item keeps a stable two-row height.
+    static func menuBarRows(for devices: [PeripheralBatteryDevice]) -> [PeripheralBatteryMenuBarRow] {
+        sorted(devices).prefix(2).map {
+            PeripheralBatteryMenuBarRow(label: $0.kind.menuLabel, value: "\($0.percent)%")
+        }
     }
 }
 
