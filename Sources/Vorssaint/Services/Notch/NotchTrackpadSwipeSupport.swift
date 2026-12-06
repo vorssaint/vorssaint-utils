@@ -45,10 +45,15 @@ struct NotchTrackpadSwipeSupport {
         static let phase = CGEventField(rawValue: 132)!
     }
 
-    /// The IOHID event type of a system swipe and the motion of a sideways
-    /// one (Spaces), which the island leaves alone.
+    /// The IOHID event type of a system swipe and the motion of a vertical
+    /// one. Sideways swipes (Spaces), pinches and edge swipes carry other
+    /// motions and are left alone.
     static let dockSwipeHIDType: Int64 = 23
-    static let horizontalMotion: Int64 = 1
+    static let verticalMotion: Int64 = 2
+
+    /// A swipe silent for this long has lost its end (its tap was disabled
+    /// and re-armed in between); its state must not hold later gestures.
+    static let staleAfter: TimeInterval = 1
 
     enum Phase: Int64 {
         case began = 1, changed = 2, ended = 4, cancelled = 8
@@ -64,10 +69,10 @@ struct NotchTrackpadSwipeSupport {
             && defaults.bool(forKey: DefaultsKey.notchTrackpadSwipeEnabled)
     }
 
-    /// Whether a Dock control event is a vertical system swipe. Sideways
-    /// swipes and anything else the Dock is sent pass untouched.
+    /// Whether a Dock control event is a vertical system swipe. Anything
+    /// else the Dock is sent passes untouched.
     static func isVerticalSwipe(hidType: Int64, motion: Int64) -> Bool {
-        hidType == dockSwipeHIDType && motion != horizontalMotion
+        hidType == dockSwipeHIDType && motion == verticalMotion
     }
 
     /// Negative progress and velocity move up, the Mission Control direction.
@@ -76,12 +81,16 @@ struct NotchTrackpadSwipeSupport {
     /// The open state when the current swipe began; nil between swipes.
     private var islandWasOpen: Bool?
     private var decided = false
+    private var lastEvent: TimeInterval = 0
 
-    /// One vertical swipe event. `islandOpen` is read live; the swipe keeps
-    /// the state it began with, so the island closing halfway through does
-    /// not hand the rest of the swipe to Mission Control.
+    /// One vertical swipe event at `now` (seconds, any monotonic clock).
+    /// `islandOpen` is read live; the swipe keeps the state it began with, so
+    /// the island closing halfway through does not hand the rest of the swipe
+    /// to Mission Control.
     mutating func handleSwipe(phase rawPhase: Int64, progress: Double, velocityY: Double,
-                              islandOpen: Bool) -> Decision {
+                              islandOpen: Bool, now: TimeInterval) -> Decision {
+        expireIfStale(now: now)
+        lastEvent = now
         guard let phase = Phase(rawValue: rawPhase) else {
             return Decision(passes: islandWasOpen != true, action: nil)
         }
@@ -90,10 +99,11 @@ struct NotchTrackpadSwipeSupport {
             decided = false
             return Decision(passes: !islandOpen, action: nil)
         }
-        // A swipe that began before the island could see it (the tap was just
-        // installed) is judged by the state it finds.
-        let wasOpen = islandWasOpen ?? islandOpen
-        if islandWasOpen == nil { islandWasOpen = wasOpen; decided = false }
+        // A swipe whose start the island did not see (the tap was just
+        // installed or re-armed) already reached the Dock: holding back its
+        // rest would leave the Dock mid-gesture, so it passes whole and can
+        // only open a closed island.
+        let wasOpen = islandWasOpen ?? false
         var action: Action?
         switch phase {
         case .changed:
@@ -104,13 +114,26 @@ struct NotchTrackpadSwipeSupport {
         case .began, .cancelled:
             break
         }
-        if phase == .ended || phase == .cancelled { islandWasOpen = nil; decided = false }
+        if action == .open && islandOpen { action = nil }
+        if phase == .ended || phase == .cancelled { reset() }
         return Decision(passes: !wasOpen, action: action)
     }
 
     /// The gesture event that accompanies a Dock control event is held back
     /// with it, so the Dock never sees half a swipe.
-    func passesCompanionGesture() -> Bool { islandWasOpen != true }
+    mutating func passesCompanionGesture(now: TimeInterval) -> Bool {
+        expireIfStale(now: now)
+        return islandWasOpen != true
+    }
+
+    private mutating func expireIfStale(now: TimeInterval) {
+        if islandWasOpen != nil, now - lastEvent > Self.staleAfter { reset() }
+    }
+
+    private mutating func reset() {
+        islandWasOpen = nil
+        decided = false
+    }
 
     private mutating func decide(upward: Bool, wasOpen: Bool) -> Action? {
         decided = true

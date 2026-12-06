@@ -72,7 +72,8 @@ final class NotchTrackpadSwipeService {
         typealias Support = NotchTrackpadSwipeSupport
         let type = UInt32(truncatingIfNeeded: event.getIntegerValueField(Support.Field.eventType))
         if type == Support.gestureEventType {
-            return tracker.passesCompanionGesture() ? Unmanaged.passUnretained(event) : nil
+            return tracker.passesCompanionGesture(now: ProcessInfo.processInfo.systemUptime)
+                ? Unmanaged.passUnretained(event) : nil
         }
         guard type == Support.dockControlEventType,
               Support.isVerticalSwipe(hidType: event.getIntegerValueField(Support.Field.hidType),
@@ -84,7 +85,8 @@ final class NotchTrackpadSwipeService {
             phase: event.getIntegerValueField(Support.Field.phase),
             progress: event.getDoubleValueField(Support.Field.progress),
             velocityY: event.getDoubleValueField(Support.Field.velocityY),
-            islandOpen: notch.expanded && notch.acceptsUserInteraction
+            islandOpen: notch.expanded && notch.acceptsUserInteraction,
+            now: ProcessInfo.processInfo.systemUptime
         )
         if let action = decision.action {
             // Leave the callback first: opening builds views and the window

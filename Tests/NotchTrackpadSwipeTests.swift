@@ -9,56 +9,70 @@ enum NotchTrackpadSwipeTests {
     private static let down = 0.4, up = -0.4
 
     static func run(_ suite: TestSuite) {
+        var time: TimeInterval = 100
+        func clock() -> TimeInterval { time += 0.01; return time }
         suite.expect(Support.isVerticalSwipe(hidType: 23, motion: 2)
                && !Support.isVerticalSwipe(hidType: 23, motion: 1)
+               && !Support.isVerticalSwipe(hidType: 23, motion: 3)
+               && !Support.isVerticalSwipe(hidType: 23, motion: 8)
                && !Support.isVerticalSwipe(hidType: 6, motion: 2),
-               "only vertical system swipes reach the island; sideways swipes keep switching Spaces")
+               "only vertical system swipes reach the island; Spaces, pinches and edge swipes stay with macOS")
 
         var swipe = Support()
         var decisions = [
-            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false),
-            swipe.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: false),
-            swipe.handleSwipe(phase: changed, progress: down * 2, velocityY: 0, islandOpen: true),
-            swipe.handleSwipe(phase: ended, progress: down * 2, velocityY: 300, islandOpen: true)
+            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: changed, progress: down * 2, velocityY: 0, islandOpen: true, now: clock()),
+            swipe.handleSwipe(phase: ended, progress: down * 2, velocityY: 300, islandOpen: true, now: clock())
         ]
         suite.expect(decisions.map(\.action) == [nil, .open, nil, nil] && decisions.allSatisfy(\.passes),
                "a swipe down opens the closed island once, and macOS still sees the swipe")
 
         decisions = [
-            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false),
-            swipe.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: false),
-            swipe.handleSwipe(phase: ended, progress: up, velocityY: -300, islandOpen: false)
+            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: ended, progress: up, velocityY: -300, islandOpen: false, now: clock())
         ]
         suite.expect(decisions.allSatisfy { $0 == .pass },
                "with the island closed, the swipe up is left to Mission Control")
 
-        let openBegan = swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: true)
-        let companionDuring = swipe.passesCompanionGesture()
-        let close = swipe.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: true)
+        let openBegan = swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: true, now: clock())
+        let companionDuring = swipe.passesCompanionGesture(now: clock())
+        let close = swipe.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: true, now: clock())
         // The island is already closing; the rest of the swipe must still stay away from the Dock.
-        let rest = swipe.handleSwipe(phase: ended, progress: up, velocityY: -300, islandOpen: false)
+        let rest = swipe.handleSwipe(phase: ended, progress: up, velocityY: -300, islandOpen: false, now: clock())
         suite.expect(!openBegan.passes && !companionDuring && close == .init(passes: false, action: .close)
-               && rest == .init(passes: false, action: nil) && swipe.passesCompanionGesture(),
+               && rest == .init(passes: false, action: nil) && swipe.passesCompanionGesture(now: clock()),
                "with the island open, the swipe up closes it and never reaches Mission Control")
 
         decisions = [
-            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: true),
-            swipe.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: true),
-            swipe.handleSwipe(phase: cancelled, progress: 0, velocityY: 0, islandOpen: true)
+            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: true, now: clock()),
+            swipe.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: true, now: clock()),
+            swipe.handleSwipe(phase: cancelled, progress: 0, velocityY: 0, islandOpen: true, now: clock())
         ]
-        suite.expect(decisions.allSatisfy { !$0.passes && $0.action == nil } && swipe.passesCompanionGesture(),
+        suite.expect(decisions.allSatisfy { !$0.passes && $0.action == nil } && swipe.passesCompanionGesture(now: clock()),
                "a swipe down on the open island does nothing, and a cancelled swipe releases the companion events")
 
         decisions = [
-            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false),
-            swipe.handleSwipe(phase: ended, progress: 0, velocityY: 500, islandOpen: false)
+            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: ended, progress: 0, velocityY: 500, islandOpen: false, now: clock())
         ]
         suite.expect(decisions.map(\.action) == [nil, .open],
                "a quick flick that ends without movement is judged by its velocity")
 
         var late = Support()
-        let unseenStart = late.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: true)
-        suite.expect(unseenStart == .init(passes: false, action: .close),
-               "a swipe already under way when the tap arrives is judged by the state it finds")
+        let unseenStart = [
+            late.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: true, now: clock()),
+            late.handleSwipe(phase: ended, progress: up, velocityY: -300, islandOpen: true, now: clock())
+        ]
+        suite.expect(unseenStart.allSatisfy { $0 == .pass },
+               "a swipe whose start the island missed already reached the Dock and passes whole")
+
+        var lost = Support()
+        _ = lost.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: true, now: clock())
+        let heldDuring = lost.passesCompanionGesture(now: clock())
+        time += 5
+        suite.expect(!heldDuring && lost.passesCompanionGesture(now: clock()),
+               "a swipe that lost its end stops holding other gestures back once it goes stale")
     }
 }
