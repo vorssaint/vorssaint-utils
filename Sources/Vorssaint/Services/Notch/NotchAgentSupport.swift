@@ -108,6 +108,7 @@ enum NotchAgentSupport {
         case .opencode: return DefaultsKey.notchAgentsOpenCode
         case .copilot: return DefaultsKey.notchAgentsCopilot
         case .cursor: return DefaultsKey.notchAgentsCursor
+        case .antigravity: return DefaultsKey.notchAgentsAntigravity
         }
     }
 
@@ -234,24 +235,36 @@ enum NotchAgentSupport {
 
     /// What the strip shows beside the camera while agents work: the reading
     /// the person chose, or the time elapsed while that one is unknown.
+    /// Cursor turns keep their unavailable/partial readings ("—" / "≥ …").
+    /// Otherwise, tokens and cost would read zero while no live turn has
+    /// tokens, as for an older Antigravity transcript that records none:
+    /// the elapsed time stands in until one does.
+    static func shownReadout(_ readout: NotchAgentReadout, _ snapshot: AgentUsageSnapshot) -> NotchAgentReadout {
+        guard readout == .tokens || readout == .cost else { return readout }
+        if snapshot.live.contains(where: { $0.provider == .cursor }) { return readout }
+        return snapshot.live.contains { $0.tokens.total > 0 } ? readout : .elapsed
+    }
+
     static func stripReading(_ snapshot: AgentUsageSnapshot, readout: NotchAgentReadout,
                              display: NotchAgentLimitDisplay, focus: NotchAgentLimitFocus = .mostUsed,
                              now: Date) -> String {
         let live = snapshot.live
         func elapsed() -> String { AgentFormat.clock(now.timeIntervalSince(live.map(\.started).min() ?? now)) }
-        switch readout {
+        switch shownReadout(readout, snapshot) {
         case .elapsed:
             return elapsed()
         case .tokens, .cost:
             let metered = live.filter { $0.provider != .cursor }
-            let partial = metered.count != live.count
             // What the agent wrote, the count its own window shows; the
             // context it reads again on every call is in the cost.
             if readout == .tokens {
+                let partial = metered.count != live.count || metered.contains { $0.hasUnmeteredTokens }
                 let tokens = metered.reduce(0) { $0 + $1.tokens.output }
                 let prefix = partial ? "≥ " : ""
                 return partial && tokens == 0 ? "—" : prefix + AgentFormat.tokens(tokens)
             }
+            let partial = metered.count != live.count
+                || metered.contains { $0.hasUnknownCost || ($0.tokens.total > 0 && !$0.hasKnownCost) }
             let cost = metered.reduce(0) { $0 + $1.cost }
             return AgentFormat.cost(cost, partial: partial)
         case .limit:
@@ -281,6 +294,27 @@ enum NotchAgentSupport {
             ], observedAt: now, source: .sessionLog)
         }
         return sample
+    }
+
+    /// What the Antigravity limits card shows when no CLI quota windows are
+    /// available: today's API value (using the shared partial-cost formatter
+    /// when any reply is unpriced or lacks counters), the planner response
+    /// count when there is no cost yet, or an empty state.
+    enum AntigravityCardReading: Equatable {
+        case cost(String, partial: Bool)
+        case responses(Int)
+        case empty
+    }
+
+    static func antigravityCardReading(_ todayUsage: AgentTotals?,
+                                       locale: Locale = .autoupdatingCurrent) -> AntigravityCardReading {
+        guard let todayUsage, todayUsage.requests > 0 || todayUsage.tokens.total > 0 || todayUsage.cost > 0 else {
+            return .empty
+        }
+        if todayUsage.cost > 0 || todayUsage.requests == 0 {
+            return .cost(AgentFormat.cost(todayUsage, locale: locale), partial: todayUsage.hasPartialCost)
+        }
+        return .responses(todayUsage.requests)
     }
 
     /// A limit's share on the island's card. It names which share it is:
@@ -383,7 +417,10 @@ enum NotchAgentSupport {
     static func limitsAreStale(_ limits: AgentLimits?, provider: AgentProvider, account: Bool, now: Date) -> Bool {
         guard let limits else { return false }
         let age = now.timeIntervalSince(limits.observedAt)
-        if account { return age >= accountStaleness }
+        // Antigravity's limits come from its CLI on the same five-minute
+        // schedule as an account card, so a reading that has missed two
+        // checks, as while agy is signed out, is shown quieter too.
+        if account || provider == .antigravity { return age >= accountStaleness }
         return provider == .claude && age >= AgentClaudeAppUsage.freshness
     }
 

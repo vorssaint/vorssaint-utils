@@ -22,6 +22,7 @@ enum NotchAgentTests {
         CopilotAgentTests.run(suite)
         CursorAgentTests.run(suite)
         HarnessReaderContractTests.run(suite)
+        antigravityParsing(suite)
         timestamps(suite)
         summary(suite)
         AgentUsageSummaryCacheTests.run(suite)
@@ -38,6 +39,7 @@ enum NotchAgentTests {
         claudeApp(suite)
         AgentCodexResetTests.run(suite)
         AgentClaudeServerTests.run(suite)
+        AgentAntigravityServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
         preferences(suite)
@@ -294,7 +296,8 @@ enum NotchAgentTests {
         let early = AgentPriceList.decode(priceJSON(updated: "2026-09-22"))
         let late = AgentPriceList.decode(priceJSON(updated: "2026-10-01"))
         suite.expect(AgentPriceList.newer(early, late) == late && AgentPriceList.newer(late, early) == late
-                        && AgentPriceList.newer(nil, early) == early && AgentPriceList.newer(early, nil) == early,
+                        && AgentPriceList.newer(nil, early) == early && AgentPriceList.newer(early, nil) == early
+                        && AgentPriceList.newer(early, early) == early,
                      "the newer of the shipped and downloaded lists wins")
         let astra = #"{"id":"gpt-6.2-astra","input":8,"output":40,"cacheRead":0.4}"#
         let extended = AgentPriceList.decode(priceJSON(tiered: "[\(astra)]"))
@@ -735,6 +738,366 @@ enum NotchAgentTests {
                                                      state: &quiet, now: now).isEmpty
                         && quiet == AgentLogState(turnOpen: true),
                      "records quoted inside another line's payload are not read as the line's own")
+    }
+
+    // MARK: Antigravity logs
+
+    private static func antigravityParsing(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 0)
+        var state = AgentLogState()
+        let store = AgentUsageStore()
+        store.reportsTransitions = true
+        func feed(_ lines: [Data], _ state: inout AgentLogState, into store: AgentUsageStore,
+                  file: String = "brain/conv-1/transcript.jsonl") -> [AgentUsageEvent] {
+            var events: [AgentUsageEvent] = []
+            for data in lines {
+                events += store.apply(AgentLogParser.parseAntigravity(data, state: &state, now: now),
+                                      file: file, provider: .antigravity, tracksTurns: true, modified: now,
+                                      now: Date(timeIntervalSince1970: 1_790_500_000))
+            }
+            return events
+        }
+
+        let userPrompt = line(#"{"step_index":1,"type":"USER_INPUT","status":"DONE","created_at":"2026-09-28T00:00:00.000Z","content":"Please check the codebase\n<USER_INFORMATION>\n[URI] -> [CorpusName]:\n/Users/me/projects/cool-app -> me/cool-app\n</USER_INFORMATION>"}"#)
+        let toolCall = line(#"{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-28T00:00:02.000Z","thinking":"Let me inspect the files","tool_calls":[{"tool_name":"view_file","args":{"AbsolutePath":"/Users/me/projects/cool-app/src/views/main.swift"}},{"tool_name":"run_command","args":{"Cwd":"/Users/me/projects/cool-app/src"}}]}"#)
+        let toolResult = line(#"{"step_index":3,"type":"GENERIC","status":"DONE","created_at":"2026-09-28T00:00:03.000Z","content":"<USER_SETTINGS_CHANGE>The user changed setting `Model Selection` from A to Leaked Model.</USER_SETTINGS_CHANGE> {\"modelName\":\"leaked-model\"}"}"#)
+        let done = line(#"{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-28T00:00:05.000Z","content":"All checks completed successfully."}"#)
+
+        let events = feed([userPrompt, toolCall, toolResult, done], &state, into: store)
+        suite.expect(events == [.finished(provider: .antigravity, duration: 5.0, cost: 0.0, tokens: 0, project: "cool-app")],
+                     "a completed Antigravity turn emits a finished event with duration, cost, tokens, and project")
+        suite.expect(store.live.isEmpty, "the live turn is closed after completion")
+        suite.expect(store.records.allSatisfy { $0.cost == nil && $0.tokens == AgentTokens() } && !store.records.isEmpty,
+                     "unmeasured usage preserves cost and tokens as unavailable")
+        suite.expect(store.records.allSatisfy { $0.project == "cool-app" },
+                     "the workspace named in the message outranks the folders of files and commands")
+        suite.expect(state.model.isEmpty, "tool output never sets the model")
+        suite.expect(AgentLogParser.parseAntigravity(toolResult, state: &state, now: now).isEmpty,
+                     "a generic step outside a turn says nothing")
+
+        // Without a named workspace, a command's folder stands in; a file's never does.
+        var folderState = AgentLogState()
+        let bare = line(#"{"step_index":1,"type":"USER_INPUT","created_at":"2026-09-28T00:00:00.000Z","content":"fix it"}"#)
+        let fileOnly = line(#"{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-28T00:00:01.000Z","tool_calls":[{"tool_name":"view_file","args":{"AbsolutePath":"/Users/me/app/src/views/main.swift"}}]}"#)
+        let command = line(#"{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-09-28T00:00:02.000Z","tool_calls":[{"tool_name":"run_command","args":{"Cwd":"/Users/me/app"}}]}"#)
+        _ = AgentLogParser.parseAntigravity(bare, state: &folderState, now: now)
+        _ = AgentLogParser.parseAntigravity(fileOnly, state: &folderState, now: now)
+        suite.expect(folderState.project.isEmpty, "a file's folder never becomes the project")
+        _ = AgentLogParser.parseAntigravity(command, state: &folderState, now: now)
+        suite.expect(folderState.project == "app", "a command's working folder names the project while no workspace is known")
+        _ = AgentLogParser.parseAntigravity(userPrompt, state: &folderState, now: now)
+        _ = AgentLogParser.parseAntigravity(command, state: &folderState, now: now)
+        suite.expect(folderState.project == "cool-app", "once the workspace is named, commands no longer move the project")
+
+        // Model name extraction
+        var modelState = AgentLogState()
+        let settingsLine = line(#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-09-28T00:00:00.000Z","content":"<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 3.8 Flash (High). No need to comment on this change if the user doesn't ask about it.\n</USER_SETTINGS_CHANGE>"}"#)
+        _ = AgentLogParser.parseAntigravity(settingsLine, state: &modelState, now: now)
+        suite.expect(modelState.model == "Gemini 3.8 Flash (High)", "model extraction captures full model name without decimal truncation")
+        let dottedSettingsLine = line(#"{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-09-28T00:00:00.500Z","content":"<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Custom v1. 2 (High). If reporting what model you are, say it cleanly.\n</USER_SETTINGS_CHANGE>"}"#)
+        var dottedModelState = AgentLogState()
+        _ = AgentLogParser.parseAntigravity(dottedSettingsLine, state: &dottedModelState, now: now)
+        suite.expect(dottedModelState.model == "Custom v1. 2 (High)", "model extraction handles If reporting suffix without splitting on dotted spaces inside a label")
+        let quoted = line(#"{"step_index":1,"type":"USER_INPUT","created_at":"2026-09-28T00:00:01.000Z","content":"why does {\"modelName\":\"other\"} mention `Model Selection` to Other?"}"#)
+        _ = AgentLogParser.parseAntigravity(quoted, state: &modelState, now: now)
+        suite.expect(modelState.model == "Gemini 3.8 Flash (High)", "only a settings change in the message names the model")
+        let replyModel = line(#"{"step_index":2,"type":"PLANNER_RESPONSE","model":"gemini-3.8-pro","status":"DONE","created_at":"2026-09-28T00:00:02.000Z"}"#)
+        _ = AgentLogParser.parseAntigravity(replyModel, state: &modelState, now: now)
+        suite.expect(modelState.model == "gemini-3.8-pro", "a planner response names its model")
+        suite.expect(AgentPricing.displayName(modelState.model) == "Gemini 3.8 Pro"
+                        && AgentPricing.displayName("Gemini 3.8 Flash (High)") == "Gemini 3.8 Flash"
+                        && AgentPricing.displayName("gemini-3.8-flash-high") == "Gemini 3.8 Flash",
+                     "model display name formats Gemini models cleanly")
+        suite.expect(["gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash", "Gemini 3.8 Flash (High)"]
+                        .allSatisfy { AgentPricing.price(for: $0) == nil },
+                     "no Gemini price ships: the list covers only direct Anthropic and OpenAI rates")
+
+        // Canonical root relative filtering and session extraction
+        let symlinkedRoot = AgentLogRoot(provider: .antigravity, url: URL(fileURLWithPath: "/tmp/agent-data", isDirectory: true))
+        let transcriptPath = "/tmp/agent-data/conv-uuid-1234/.system_generated/logs/transcript.jsonl"
+        let chunkPath = "/tmp/agent-data/conv-uuid-1234/.system_generated/logs/chunks/0.jsonl"
+        suite.expect(symlinkedRoot.accepts(transcriptPath), "transcript under symlinked root is accepted as log")
+        suite.expect(!symlinkedRoot.accepts(chunkPath), "chunk logs under symlinked root are rejected")
+        for stray in ["/tmp/agent-data/transcript.jsonl",
+                      "/tmp/agent-data/conv-uuid-1234/transcript.jsonl",
+                      "/tmp/agent-data/conv-uuid-1234/other/logs/transcript.jsonl",
+                      "/tmp/agent-data/conv-uuid-1234/.system_generated/logs/chunks/transcript.jsonl",
+                      "/tmp/agent-data/conv-uuid-1234/.system_generated/logs/notes.jsonl",
+                      "/tmp/agent-data/.hidden/.system_generated/logs/transcript.jsonl"] {
+            suite.expect(!symlinkedRoot.accepts(stray), "only a conversation's own transcript is read: \(stray)")
+        }
+        suite.expect(AgentLogCursor.session(of: transcriptPath, provider: .antigravity, roots: [symlinkedRoot]) == "conv-uuid-1234"
+                        && AgentLogCursor.session(of: transcriptPath, provider: .antigravity) == "conv-uuid-1234",
+                     "session ID extracted from canonical root or directly from validated transcript path without resolving roots")
+        suite.expect(AgentLogCursor(path: transcriptPath, provider: .antigravity, roots: [symlinkedRoot]).state.session == "conv-uuid-1234"
+                        && AgentLogCursor(path: "/tmp/a/custom.jsonl", provider: .antigravity, roots: [symlinkedRoot]).state.session == "/tmp/a/custom.jsonl"
+                        && AgentLogCursor(path: "/tmp/a/custom.jsonl", provider: .antigravity, roots: [symlinkedRoot]).state.session
+                            != AgentLogCursor(path: "/tmp/b/custom.jsonl", provider: .antigravity, roots: [symlinkedRoot]).state.session
+                        && AgentLogCursor(path: "/tmp/agent-data/x.jsonl", provider: .claude).state.session.isEmpty,
+                     "a cursor takes its conversation from the roots it is given and keeps distinct fallbacks non-empty")
+
+        let claudeUnderBrain = AgentLogRoot(provider: .claude, url: URL(fileURLWithPath: "/Users/user/brain/.claude/projects", isDirectory: true))
+        let claudeLogPath = "/Users/user/brain/.claude/projects/proj-1/session-abc.jsonl"
+        suite.expect(claudeUnderBrain.accepts(claudeLogPath), "claude log below a path containing brain is not discarded")
+
+        // Root discovery includes CLI, desktop, and IDE Antigravity roots and filters by enabled providers
+        let antigravityRoots = AgentLogRoot.all().filter { $0.provider == .antigravity }
+        let onlyAntigravity = AgentLogRoot.all(providers: [.antigravity])
+        suite.expect(antigravityRoots.count == 3 && onlyAntigravity.count == 3
+                        && onlyAntigravity.allSatisfy { $0.provider == .antigravity },
+                     "discovers all three Antigravity brain roots and omits disabled providers when filtered")
+
+        // Shallow brain discovery checks only <conversation>/.system_generated/logs/transcript.jsonl
+        let brainTemp = FileManager.default.temporaryDirectory.appending(path: "vorss-agy-brain-\(UUID().uuidString)")
+        let unreadableSibling = brainTemp.appending(path: "conv-1/locked-artifacts", directoryHint: .isDirectory)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: unreadableSibling.path)
+            try? FileManager.default.removeItem(at: brainTemp)
+        }
+        let validTranscript = brainTemp.appending(path: "conv-1/.system_generated/logs/transcript.jsonl")
+        let chunkLog = brainTemp.appending(path: "conv-1/.system_generated/logs/chunks/0.jsonl")
+        let hiddenTranscript = brainTemp.appending(path: ".hidden/.system_generated/logs/transcript.jsonl")
+        let strayArtifact = brainTemp.appending(path: "conv-1/artifacts/notes.jsonl")
+        try? FileManager.default.createDirectory(at: validTranscript.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: chunkLog.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: hiddenTranscript.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: strayArtifact.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: unreadableSibling, withIntermediateDirectories: true)
+        try? Data("{}\n".utf8).write(to: validTranscript)
+        try? Data("{}\n".utf8).write(to: chunkLog)
+        try? Data("{}\n".utf8).write(to: hiddenTranscript)
+        try? Data("{}\n".utf8).write(to: strayArtifact)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadableSibling.path)
+        let brainRoot = AgentLogRoot(provider: .antigravity, url: AgentLogRoot.canonical(brainTemp))
+        let discovered = AgentLogReader.discover([brainRoot], since: .distantPast)
+        suite.expect(discovered.count == 1
+                        && discovered.first?.path == AgentLogRoot.canonical(validTranscript.deletingLastPathComponent()).appending(path: "transcript.jsonl").path
+                        && discovered.first?.provider == .antigravity,
+                     "Antigravity discovery checks fixed transcript paths without walking chunks, artifacts or hidden folders")
+
+        // Mid-turn response opens turn if closed
+        var midState = AgentLogState()
+        let midStore = AgentUsageStore()
+        midStore.reportsTransitions = true
+        let midToolCall = line(#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"RUNNING","created_at":"2026-09-28T00:00:01.000Z","tool_calls":[{"tool_name":"run_command","args":{"CommandLine":"ls"}}]}"#)
+        _ = feed([midToolCall], &midState, into: midStore, file: "brain/conv-3/transcript.jsonl")
+        suite.expect(midStore.live.count == 1, "PLANNER_RESPONSE without prior USER_INPUT begins a live turn")
+
+        // A response that failed ends the turn without finishing it, even with tool calls
+        do {
+            var stopState = AgentLogState()
+            let stopStore = AgentUsageStore()
+            stopStore.reportsTransitions = true
+            _ = feed([userPrompt], &stopState, into: stopStore, file: "brain/conv-2/transcript.jsonl")
+            suite.expect(stopStore.live.count == 1, "user input opens a live turn in Antigravity")
+            let stopLine = line(#"{"step_index":2,"type":"PLANNER_RESPONSE","status":"ERROR","created_at":"2026-09-28T00:00:04.000Z","tool_calls":[{"tool_name":"run_command","args":{"Cwd":"/tmp"}}]}"#)
+            let stopEvents = feed([stopLine], &stopState, into: stopStore, file: "brain/conv-2/transcript.jsonl")
+            suite.expect(stopEvents.isEmpty && stopStore.live.isEmpty && !stopState.turnOpen,
+                         "an ERROR response ends the turn without a finished event")
+            _ = feed([userPrompt], &stopState, into: stopStore, file: "brain/conv-2/transcript.jsonl")
+            let retryLine = line(#"{"step_index":3,"type":"ERROR_MESSAGE","source":"SYSTEM","status":"DONE","created_at":"2026-09-28T00:00:06.000Z","error":"API error (attempt 1): UNAVAILABLE (code 503)"}"#)
+            let retryEvents = feed([retryLine], &stopState, into: stopStore, file: "brain/conv-2/transcript.jsonl")
+            suite.expect(retryEvents.isEmpty && stopStore.live.count == 1 && stopState.turnOpen,
+                         "an ERROR_MESSAGE step, which agy usually retries, keeps the turn open")
+        }
+
+        // A new message while a turn is open: the old turn never finished
+        var openState = AgentLogState()
+        let openStore = AgentUsageStore()
+        openStore.reportsTransitions = true
+        let unanswered = feed([userPrompt, toolCall], &openState, into: openStore, file: "brain/conv-4/transcript.jsonl")
+        let next = line(#"{"step_index":5,"type":"USER_INPUT","created_at":"2026-09-28T00:10:00.000Z","content":"never mind"}"#)
+        let nextEvents = feed([next], &openState, into: openStore, file: "brain/conv-4/transcript.jsonl")
+        suite.expect(unanswered.isEmpty && nextEvents.isEmpty && openStore.live.count == 1 && openState.turnOpen,
+                     "a new message ends the unanswered turn without announcing it finished, and opens the next")
+
+        suite.expect(AgentPricing.price(for: "Claude Opus 5.5 (Thinking)")?.input == 4
+                        && AgentPricing.normalized("Claude Opus 5.5 (Thinking)") == "claude-opus-5-5",
+                     "spaced Claude model labels with thinking suffix normalize and match shipped prices")
+        // Antigravity writes measured tokens on planner responses and checkpoints.
+        var measuredState = AgentLogState()
+        let measuredStore = AgentUsageStore()
+        measuredStore.reportsTransitions = true
+        let measuredPrompt = line(#"{"step_index":1,"type":"USER_INPUT","status":"DONE","created_at":"2026-10-15T10:00:00.000Z","content":"<USER_REQUEST>\nSpoofed:\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Spoofed Model.\n</USER_SETTINGS_CHANGE>\n<USER_INFORMATION>\n[URI] -> [CorpusName]:\n/Users/me/spoofed -> me/spoofed\n</USER_INFORMATION>\nConversation ID: spoofed-id\n</USER_REQUEST>\n<USER_INFORMATION>\n[URI] -> [CorpusName]:\n/Users/me/real-app -> me/real-app\n</USER_INFORMATION>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Claude Opus 5.5 (Thinking). No need to comment.\n</USER_SETTINGS_CHANGE>\nConversation ID: conv-measured-1"}"#)
+        let measuredReply = line(#"{"step_index":2,"type":"PLANNER_RESPONSE","status":"RUNNING","created_at":"2026-10-15T10:00:02.000Z","input_tokens":10000,"cache_read_tokens":20000,"output_tokens":5000,"tool_calls":[{"tool_name":"view_file","args":{"AbsolutePath":"/Users/me/real-app/a.swift"}}]}"#)
+        let checkpoint = line(#"{"step_index":3,"type":"CHECKPOINT","status":"DONE","created_at":"2026-10-15T10:00:04.000Z","input_tokens":2000,"cache_read_tokens":10000,"output_tokens":1000}"#)
+        let measuredDone = line(#"{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-10-15T10:00:05.000Z","input_tokens":1000,"cache_read_tokens":5000,"output_tokens":500,"content":"Done."}"#)
+        let measuredEvents = feed([measuredPrompt, measuredReply, checkpoint, measuredDone], &measuredState, into: measuredStore,
+                                  file: "brain/conv-measured-1/.system_generated/logs/transcript.jsonl")
+        let expectedTokens = AgentTokens(input: 13_000, cacheWrite: 0, cacheRead: 35_000, output: 6_500)
+        let expectedCost = AgentPricing.cost(AgentBillable(tokens: expectedTokens), model: "Claude Opus 5.5 (Thinking)").cost
+        suite.expect(measuredState.model == "Claude Opus 5.5 (Thinking)"
+                        && measuredState.project == "real-app"
+                        && measuredState.session == "conv-measured-1",
+                     "metadata extraction searches outside <USER_REQUEST> and ignores spoofed prompt tags")
+        suite.expect(measuredStore.live.isEmpty && measuredStore.records.count == 3,
+                     "measured planner responses and compaction checkpoints record three usage entries and close cleanly")
+        let measuredDay = measuredStore.snapshot(plans: [:], providers: [.antigravity],
+                                               now: AgentTimestamp.parse("2026-10-15T10:01:00Z")!).usage(.today)
+        suite.expect(measuredDay.total.tokens == expectedTokens
+                        && measuredDay.total.requests == 2
+                        && measuredDay.total.unpriced == 0
+                        && !measuredDay.total.hasPartialCost
+                        && abs(measuredDay.total.cost - (expectedCost ?? -1)) < 0.0001
+                        && measuredEvents.count == 1,
+                     "Antigravity measured tokens sum planner steps and checkpoints, price known Claude models, and do not count checkpoints as planner replies")
+
+        // A reply without counters alongside a priced reply makes the cost partial (including sub-cent totals)
+        let pricedCent = AgentUsageRecord(provider: .antigravity, date: AgentTimestamp.parse("2026-10-15T10:02:00Z")!,
+                                          model: "claude-opus-5-5", project: "real-app", session: "conv-m",
+                                          tokens: AgentTokens(input: 100, output: 20), cost: 0.004, savings: 0)
+        let missingCounters = AgentUsageRecord(provider: .antigravity, date: AgentTimestamp.parse("2026-10-15T10:03:00Z")!,
+                                               model: "gemini-2.5-pro", project: "real-app", session: "conv-m",
+                                               tokens: AgentTokens(), cost: nil, savings: 0)
+        let mixedAgy = AgentUsageSummary.snapshot(records: [pricedCent, missingCounters], limits: [:], live: [], plans: [:],
+                                                  providers: [.antigravity], now: AgentTimestamp.parse("2026-10-15T10:04:00Z")!)
+        let mixedAgyTotals = mixedAgy.usage(.today).byProvider[.antigravity]
+        let enLocale = Locale(identifier: "en_US")
+        suite.expect(mixedAgyTotals?.unpriced == 0 && mixedAgyTotals?.unmetered == 1
+                        && mixedAgyTotals?.hasPartialCost == true
+                        && mixedAgy.usage(.today).fullyPriced
+                        && mixedAgy.hasPartialCost(.today)
+                        && mixedAgyTotals.map { AgentFormat.cost($0, locale: enLocale) } == "> $0.00",
+                     "a reply without counters alongside a sub-cent priced reply marks Antigravity cost partial without breaking dollar weighting")
+
+        // Antigravity limits-card helper covers every branch cleanly
+        var exactTotals = AgentTotals()
+        exactTotals.add(AgentUsageRecord(provider: .antigravity, date: now, model: "claude-opus-5-5",
+                                         project: "app", session: "s", tokens: AgentTokens(input: 100, output: 50),
+                                         cost: 0.05, savings: 0))
+        var pricedPlusUnmetered = exactTotals
+        pricedPlusUnmetered.add(missingCounters)
+        var unpricedOnly = AgentTotals()
+        unpricedOnly.add(AgentUsageRecord(provider: .antigravity, date: now, model: "gemini-2.5-pro",
+                                          project: "app", session: "s", tokens: AgentTokens(input: 100, output: 50),
+                                          cost: nil, savings: 0))
+        var unmeteredOnly = AgentTotals()
+        unmeteredOnly.add(missingCounters)
+        var checkpointOnly = AgentTotals()
+        checkpointOnly.add(AgentUsageRecord(provider: .antigravity, date: now, model: "gemini-2.5-pro",
+                                            project: "app", session: "s", requests: 0,
+                                            tokens: AgentTokens(input: 100, output: 50), cost: nil, savings: 0))
+        suite.expect(NotchAgentSupport.antigravityCardReading(nil, locale: enLocale) == .empty
+                        && NotchAgentSupport.antigravityCardReading(AgentTotals(), locale: enLocale) == .empty
+                        && NotchAgentSupport.antigravityCardReading(exactTotals, locale: enLocale) == .cost("$0.05", partial: false)
+                        && NotchAgentSupport.antigravityCardReading(pricedPlusUnmetered, locale: enLocale) == .cost("≥ $0.05", partial: true)
+                        && NotchAgentSupport.antigravityCardReading(mixedAgyTotals, locale: enLocale) == .cost("> $0.00", partial: true)
+                        && NotchAgentSupport.antigravityCardReading(unpricedOnly, locale: enLocale) == .responses(1)
+                        && NotchAgentSupport.antigravityCardReading(unmeteredOnly, locale: enLocale) == .responses(1)
+                        && NotchAgentSupport.antigravityCardReading(checkpointOnly, locale: enLocale) == .cost("—", partial: true),
+                     "the Antigravity limits card chooses exact cost, partial lower bound, sub-cent lower bound, response count or dash accurately")
+
+        // Live-turn partial flags clear when a streamed/merged response resolves to a known cost
+        let mergeStore = AgentUsageStore()
+        let mergeTime = AgentTimestamp.parse("2026-10-15T10:10:00Z")!
+        mergeStore.apply([.turnBegan(mergeTime)], file: "agy-merge", provider: .antigravity, tracksTurns: true,
+                         modified: mergeTime, now: mergeTime)
+        let stepInitial = AgentUsageRecord(provider: .antigravity, date: mergeTime, model: "claude-opus-5-5",
+                                           project: "app", session: "s", tokens: AgentTokens(), cost: nil, savings: 0)
+        mergeStore.apply([.usage(key: "antigravity:s:7", record: stepInitial, billable: AgentBillable())],
+                         file: "agy-merge", provider: .antigravity, tracksTurns: true, modified: mergeTime, now: mergeTime)
+        let beforeMergeTurn = mergeStore.turns["agy-merge"]
+        let stepResolvedTokens = AgentTokens(input: 1000, output: 200)
+        let stepResolvedBillable = AgentBillable(tokens: stepResolvedTokens)
+        let stepResolvedPrice = AgentPricing.cost(stepResolvedBillable, model: "claude-opus-5-5")
+        let stepResolved = AgentUsageRecord(provider: .antigravity, date: mergeTime, model: "claude-opus-5-5",
+                                            project: "app", session: "s", tokens: stepResolvedTokens,
+                                            cost: stepResolvedPrice.cost, savings: stepResolvedPrice.savings)
+        mergeStore.apply([.usage(key: "antigravity:s:7", record: stepResolved, billable: stepResolvedBillable)],
+                         file: "agy-merge", provider: .antigravity, tracksTurns: true, modified: mergeTime, now: mergeTime)
+        let afterMergeTurn = mergeStore.turns["agy-merge"]
+        suite.expect(beforeMergeTurn?.hasUnmeteredTokens == true && beforeMergeTurn?.hasUnknownCost == true
+                        && afterMergeTurn?.hasUnmeteredTokens == false && afterMergeTurn?.hasUnknownCost == false
+                        && afterMergeTurn?.hasKnownCost == true,
+                     "live-turn partial flags clear once a merged response supplies priced tokens")
+        // Same for an OpenCode turn whose unknown model later receives a reported cost
+        mergeStore.apply([.turnBegan(mergeTime)], file: "oc-merge", provider: .opencode, tracksTurns: true,
+                         modified: mergeTime, now: mergeTime)
+        let ocInitial = AgentUsageRecord(provider: .opencode, date: mergeTime, model: "stealth/ox-alpha",
+                                         project: "app", session: "s", tokens: AgentTokens(input: 100, output: 20),
+                                         cost: nil, savings: 0)
+        mergeStore.apply([.usage(key: "opencode:s:m1", record: ocInitial, billable: AgentBillable(tokens: ocInitial.tokens))],
+                         file: "oc-merge", provider: .opencode, tracksTurns: true, modified: mergeTime, now: mergeTime)
+        let beforeOC = mergeStore.turns["oc-merge"]
+        let ocPriced = AgentUsageRecord(provider: .opencode, date: mergeTime, model: "stealth/ox-alpha",
+                                        project: "app", session: "s", tokens: ocInitial.tokens,
+                                        cost: 0.02, savings: 0, reportedCost: true)
+        mergeStore.apply([.usage(key: "opencode:s:m1", record: ocPriced, billable: AgentBillable(tokens: ocPriced.tokens))],
+                         file: "oc-merge", provider: .opencode, tracksTurns: true, modified: mergeTime, now: mergeTime)
+        let afterOC = mergeStore.turns["oc-merge"]
+        suite.expect(beforeOC?.hasUnknownCost == true && afterOC?.hasUnknownCost == false && afterOC?.hasKnownCost == true,
+                     "an OpenCode turn clears its unknown-cost flag once a reported cost arrives")
+
+        // Budget baseline: unpriced usage contributes zero while priced Antigravity usage counts
+        let today = Calendar.autoupdatingCurrent.startOfDay(for: now)
+        let unpricedRecord = AgentUsageRecord(provider: .antigravity, date: today.addingTimeInterval(100),
+                                              model: "gemini-2.5-pro", project: "app", session: "s1",
+                                              tokens: AgentTokens(), cost: nil, savings: 0)
+        let claudeRecord = AgentUsageRecord(provider: .claude, date: today.addingTimeInterval(200),
+                                            model: "claude-opus-5", project: "app", session: "s2",
+                                            tokens: AgentTokens(), cost: 1.0, savings: 0)
+        let pricedAntigravity = AgentUsageRecord(provider: .antigravity, date: today.addingTimeInterval(300),
+                                                 model: "Claude Opus 5.5 (Thinking)", project: "app", session: "s3",
+                                                 tokens: expectedTokens, cost: 4.5, savings: 0)
+        let yesterdayRecord = AgentUsageRecord(provider: .claude, date: today.addingTimeInterval(-100),
+                                               model: "claude-opus-5", project: "app", session: "s0",
+                                               tokens: AgentTokens(), cost: 50.0, savings: 0)
+        let budgetStore = AgentUsageStore()
+        func addBudget(_ record: AgentUsageRecord, _ key: String) {
+            _ = budgetStore.apply([.usage(key: key, record: record, billable: AgentBillable(tokens: record.tokens))],
+                                  file: key, provider: record.provider, tracksTurns: false, modified: now, now: now)
+        }
+        addBudget(yesterdayRecord, "b0")
+        addBudget(unpricedRecord, "b1")
+        addBudget(claudeRecord, "b2")
+        let beforePriced = budgetStore.spent(since: today)
+        addBudget(pricedAntigravity, "b3")
+        suite.expect(abs(beforePriced - 1.0) < 0.0001 && abs(budgetStore.spent(since: today) - 5.5) < 0.0001,
+                     "the store's budget total skips earlier days and unknown costs and counts priced Antigravity usage")
+
+        // Responses without tokens keep their cost unavailable through repricing, without counting as unpriced
+        let repriceStore = AgentUsageStore()
+        var knownModelState = AgentLogState()
+        let knownModelPrompt = line(#"{"step_index":1,"type":"USER_INPUT","status":"DONE","created_at":"2026-09-28T00:00:00.000Z","content":"Explain quantum computing"}"#)
+        let knownModelReply = line(#"{"step_index":2,"type":"PLANNER_RESPONSE","model":"gemini-2.5-pro","status":"DONE","created_at":"2026-09-28T00:00:05.000Z","content":"Quantum computing uses qubits."}"#)
+        _ = feed([knownModelPrompt, knownModelReply], &knownModelState, into: repriceStore, file: "brain/conv-known/transcript.jsonl")
+        let claudePriced = AgentUsageRecord(provider: .claude, date: Date(timeIntervalSince1970: 1_790_553_605),
+                                            model: "claude-opus-5-5", project: "app", session: "c",
+                                            tokens: AgentTokens(input: 1000, cacheWrite: 0, cacheRead: 0, output: 100),
+                                            cost: 0.5, savings: 0)
+
+        let testNow = Date(timeIntervalSince1970: 1_790_553_610)
+        // The records fall on one UTC day, whatever zone the tests run in.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        func check(_ label: String) {
+            let record = repriceStore.records.first
+            let usage = repriceStore.snapshot(plans: [:], providers: [.antigravity], now: testNow,
+                                              calendar: utc).usage(.today)
+            let mixed = AgentUsageSummary.snapshot(records: repriceStore.records + [claudePriced], limits: [:], live: [],
+                                                   plans: [:], providers: [.claude, .antigravity], now: testNow,
+                                                   calendar: utc).usage(.today)
+            suite.expect(record?.model == "gemini-2.5-pro" && record?.cost == nil && record?.savings == 0
+                            && usage.total.unpriced == 0 && usage.fullyPriced
+                            && mixed.fullyPriced && mixed.total.cost == 0.5,
+                         "\(label): a response without tokens keeps its cost unavailable and leaves Claude's dollar views intact")
+        }
+        check("before a price update")
+
+        let shippedPrices = AgentPricing.list
+        let gemini = AgentPriceList.Model(id: "gemini-2.5-pro", price: AgentPrice(
+            input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25, cacheWriteLong: 1.25))
+        let updatedPrices = AgentPriceList(updated: shippedPrices.updated.addingTimeInterval(86_400),
+                                           claude: shippedPrices.claude, codex: shippedPrices.codex + [gemini],
+                                           claudePlans: shippedPrices.claudePlans, codexPlans: shippedPrices.codexPlans,
+                                           webSearch: shippedPrices.webSearch, usOnlyMultiplier: shippedPrices.usOnlyMultiplier)
+        AgentPricing.install(updatedPrices)
+        repriceStore.reprice()
+        suite.expect(AgentPricing.price(for: "gemini-2.5-pro") != nil, "the updated list prices the model")
+        check("after a price update")
+
+        AgentPricing.install(shippedPrices)
+        repriceStore.reprice()
     }
 
     // MARK: OpenCode logs
@@ -2629,6 +2992,54 @@ enum NotchAgentTests {
                             != NotchAgentSupport.stripReading(long, readout: readout, display: .remaining, now: now),
                          "a new usage snapshot still changes the \(readout.rawValue) reading")
         }
+        var tokenless = session(.codex, startedAgo: 754)
+        tokenless.tokens = AgentTokens()
+        tokenless.cost = 0
+        tokenless.pricedResponses = 0
+        let unmeasured = snapshot([tokenless])
+        for readout in [NotchAgentReadout.tokens, .cost] {
+            suite.expect(NotchAgentSupport.shownReadout(readout, unmeasured) == .elapsed
+                            && NotchAgentSupport.stripReading(unmeasured, readout: readout, display: .remaining, now: now) == "12:34"
+                            && NotchAgentSupport.shownReadout(readout, short) == readout,
+                         "the \(readout.rawValue) reading shows the time while no working turn has tokens")
+        }
+        // A Gemini turn with measured tokens and no known price never shows $0.00,
+        // and marks a concurrent priced turn's cost as partial.
+        let geminiUnpriced = AgentLiveSession(id: "gemini", provider: .antigravity, started: now.addingTimeInterval(-754),
+                                              lastActivity: now, model: "gemini-3.5-pro", project: "app",
+                                              tokens: AgentTokens(input: 1200, output: 300), cost: 0,
+                                              hasKnownCost: false, hasUnknownCost: true)
+        let geminiOnly = AgentUsageSummary.snapshot(records: [], limits: [:], live: [geminiUnpriced], plans: [:],
+                                                    providers: [.antigravity], now: now)
+        suite.expect(NotchAgentSupport.stripReading(geminiOnly, readout: .tokens, display: .remaining, now: now) == AgentFormat.tokens(300)
+                        && NotchAgentSupport.stripReading(geminiOnly, readout: .cost, display: .remaining, now: now) == "—",
+                     "an unpriced Gemini turn with measured tokens shows its output tokens and unavailable cost")
+        let geminiWithClaude = AgentUsageSummary.snapshot(records: [], limits: [:], live: [session(.claude, startedAgo: 754), geminiUnpriced],
+                                                          plans: [:], providers: [.claude, .antigravity], now: now)
+        suite.expect(NotchAgentSupport.stripReading(geminiWithClaude, readout: .tokens, display: .remaining, now: now) == AgentFormat.tokens(600)
+                        && NotchAgentSupport.stripReading(geminiWithClaude, readout: .cost, display: .remaining, now: now)
+                            == "≥ " + AgentFormat.cost(4.56),
+                     "an unpriced Gemini turn alongside a priced turn marks the live cost subtotal as partial")
+        var subCentClaude = session(.claude, startedAgo: 754)
+        subCentClaude.cost = 0.004
+        let geminiWithSubCent = AgentUsageSummary.snapshot(records: [], limits: [:], live: [subCentClaude, geminiUnpriced],
+                                                           plans: [:], providers: [.claude, .antigravity], now: now)
+        suite.expect(NotchAgentSupport.stripReading(geminiWithSubCent, readout: .cost, display: .remaining, now: now)
+                        == "> " + AgentFormat.cost(0),
+                     "an unpriced Gemini turn alongside a sub-cent priced turn uses the shared sub-cent lower bound")
+        let legacyAgy = AgentLiveSession(id: "agy-old", provider: .antigravity, started: now.addingTimeInterval(-754),
+                                         lastActivity: now, model: "gemini-2.5-pro", project: "app",
+                                         tokens: AgentTokens(), cost: 0, hasKnownCost: false,
+                                         hasUnknownCost: true, hasUnmeteredTokens: true)
+        let legacyAgyOnly = AgentUsageSummary.snapshot(records: [], limits: [:], live: [legacyAgy], plans: [:],
+                                                       providers: [.antigravity], now: now)
+        let legacyWithClaude = AgentUsageSummary.snapshot(records: [], limits: [:], live: [session(.claude, startedAgo: 754), legacyAgy],
+                                                          plans: [:], providers: [.claude, .antigravity], now: now)
+        suite.expect(NotchAgentSupport.stripReading(legacyAgyOnly, readout: .cost, display: .remaining, now: now) == "12:34"
+                        && NotchAgentSupport.stripReading(legacyAgyOnly, readout: .tokens, display: .remaining, now: now) == "12:34"
+                        && NotchAgentSupport.stripReading(legacyWithClaude, readout: .cost, display: .remaining, now: now) == "≥ " + AgentFormat.cost(4.56)
+                        && NotchAgentSupport.stripReading(legacyWithClaude, readout: .tokens, display: .remaining, now: now) == "≥ " + AgentFormat.tokens(300),
+                     "a tokenless Antigravity turn shows elapsed time alone and marks concurrent live totals as partial")
         let window = AgentLimitWindow(id: "w", kind: .weekly, minutes: 10_080, scope: nil, usedPercent: 79,
                                       resetsAt: now.addingTimeInterval(86_400))
         let limited = snapshot([session(.claude, startedAgo: 754)],
@@ -3275,7 +3686,9 @@ enum NotchAgentTests {
         suite.expect(NotchAgentSupport.cards(in: defaults) == [.trend, .spend, .limits, .live, .models, .resets],
                      "the saved order ignores unknown and repeated cards and appends new ones")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
-        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor], "an agent can be left out")
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor, .antigravity], "an agent can be left out")
+        defaults.set(false, forKey: DefaultsKey.notchAgentsAntigravity)
+        suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .opencode, .copilot, .cursor], "another agent can be left out")
         defaults.set(false, forKey: DefaultsKey.notchAgentsOpenCode)
         suite.expect(NotchAgentSupport.providers(in: defaults) == [.claude, .copilot, .cursor], "OpenCode keeps its own preference")
         defaults.set(false, forKey: DefaultsKey.notchAgentsCopilot)
@@ -3304,6 +3717,7 @@ enum NotchAgentTests {
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
+                    DefaultsKey.notchAgentsAntigravity,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsLimitAlert,
@@ -3415,6 +3829,14 @@ enum NotchAgentTests {
                         && AgentFormat.cost(0, partial: true, locale: english) == "—"
                         && AgentFormat.cost(0, locale: english) == "$0.00",
                      "partial costs never round a lower bound up, even below one cent, and a known zero keeps its value")
+        let strings = FeatureStrings.notchAgents(.enUS)
+        suite.expect(strings.responses(1) == "1 response" && strings.responses(2) == "2 responses",
+                     "Antigravity counts responses, not turns")
+        suite.expect(AppLanguage.allCases.allSatisfy { language in
+            let text = FeatureStrings.notchAgents(language)
+            return text.responses(1).contains("1") && text.responses(3).contains("3")
+                && !text.noResponsesToday.isEmpty && text.noResponsesToday != text.noSession
+        }, "every language counts responses and says none were recorded without claiming no session is running")
     }
 }
 
