@@ -178,9 +178,12 @@ enum AXWindowResolver {
         return AXUIElementSetMessagingTimeout(element, timeout) == .success
     }
 
+    /// Callers pass only references the app itself named as windows. Premiere
+    /// Pro 2026 gives its project window the layout area role, and it must
+    /// stay an action target.
     private static func isWindow(_ element: AXUIElement) -> Bool {
         var role: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success else { return false }
-        return role as? String == kAXWindowRole as String
+        return role as? String == kAXWindowRole as String || role as? String == "AXLayoutArea"
     }
 }
