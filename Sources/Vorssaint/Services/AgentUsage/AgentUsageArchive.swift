@@ -368,6 +368,7 @@ enum AgentUsageArchive {
             dictionary(value.copilotReportedRequests) { $0.int($1) }
             optional(value.copilotTurnID) { $0.string($1) }
             bool(value.copilotFinalResponse)
+            if provider == .muse { optional(value.museRunID) { $0.string($1) } }
             if provider == .cursor {
                 int(value.cursorPromptCount)
                 optional(value.cursorPromptTimestamp) { $0.date($1) }
@@ -548,6 +549,7 @@ enum AgentUsageArchive {
             value.copilotReportedRequests = try dictionary { try $0.amount() }
             value.copilotTurnID = try optional { try $0.string() }
             value.copilotFinalResponse = try bool()
+            if provider == .muse { value.museRunID = try optional { try $0.string() } }
             if provider == .cursor {
                 value.cursorPromptCount = try amount()
                 // Each prompt consumed at least one JSON line before this offset.
