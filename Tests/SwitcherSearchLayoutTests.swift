@@ -103,12 +103,14 @@ enum SwitcherSearchLayoutTests {
     struct Strings {
         var s: Self { self }
         let switcherSearchPin = "Search windows"
+        let actionSearch = "Search"
     }
 
     struct Host: View {
         @ObservedObject var switcher: Model
         let l10n = Strings()
         let minimalPreviews = false
+        let vimKeys = false
         var iconRowMode: Bool { switcher.usesIconRowLayout }
         var simpleMode: Bool { switcher.simpleModeEnabled }
         var usesWindowRow: Bool { switcher.usesWindowRow }

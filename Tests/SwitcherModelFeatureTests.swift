@@ -1782,6 +1782,21 @@ enum SwitcherModelFeatureTests {
         suite.expect(registeredDefaults[DefaultsKey.switcherSearchPinEnabled] as? Bool == false
                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.switcherSearchPinEnabled),
                "the optional pinned search starts off and travels with the user's settings backup")
+        suite.expect(registeredDefaults[DefaultsKey.switcherVimKeysEnabled] as? Bool == false
+               && SettingsBackupSupport.exportKeys().contains(DefaultsKey.switcherVimKeysEnabled),
+               "the optional Vim keys start off and travel with the user's settings backup")
+        let englishShortcuts = FeatureStrings.switcherShortcuts(.enUS)
+        for language in AppLanguage.allCases {
+            let text = FeatureStrings.switcherShortcuts(language)
+            suite.expect(!text.vimKeys.isEmpty && !text.vimKeysCaption.isEmpty
+                   && !text.vimKeys.contains("—") && !text.vimKeysCaption.contains("—"),
+                   "App Switcher Vim keys labels are present without em dash in \(language.rawValue)")
+            if language != .enUS {
+                suite.expect(text.vimKeys != englishShortcuts.vimKeys
+                       && text.vimKeysCaption != englishShortcuts.vimKeysCaption,
+                       "App Switcher Vim keys labels are translated in \(language.rawValue)")
+            }
+        }
         suite.expect(registeredDefaults[DefaultsKey.switcherMinimizedPlacement] as? String
                == WindowSwitchMinimizedPlacement.normal.rawValue
                && SettingsBackupSupport.exportKeys().contains(DefaultsKey.switcherMinimizedPlacement),
@@ -6973,6 +6988,47 @@ enum SwitcherModelFeatureTests {
                "App Switcher panel follows a remapped Latin letter instead of the physical S position")
         suite.expect(SwitcherSupport.letterAction(typedCharacter: "ы", keyCode: 1, pinSearchEnabled: true) == .pinSearch,
                "App Switcher panel falls back to the physical S position on a non-Latin layout")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "h", keyCode: 4) == .left
+               && SwitcherSupport.vimKey(typedCharacter: "j", keyCode: 38) == .down
+               && SwitcherSupport.vimKey(typedCharacter: "k", keyCode: 40) == .up
+               && SwitcherSupport.vimKey(typedCharacter: "l", keyCode: 37) == .right,
+               "App Switcher Vim keys move the highlight like the matching arrows")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "J", keyCode: 38) == .down,
+               "App Switcher Vim keys work in either case, so Shift held for going back does not break them")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "f", keyCode: 3) == .search
+               && SwitcherSupport.vimKey(typedCharacter: "ƒ", keyCode: 3) == .search
+               && SwitcherSupport.vimKey(typedCharacter: "а", keyCode: 3) == .search,
+               "App Switcher Vim keys open the search from F, also under ⌥ and on non-Latin layouts")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "w", keyCode: 13) == nil
+               && SwitcherSupport.vimKey(typedCharacter: "q", keyCode: 12) == nil
+               && SwitcherSupport.vimKey(typedCharacter: "s", keyCode: 1) == nil
+               && SwitcherSupport.vimKey(typedCharacter: "a", keyCode: 0) == nil,
+               "App Switcher Vim keys leave the panel's other letters alone")
+        // Dvorak types "d" on the US H key and "h" on the US J key: the
+        // printed letter wins, as for W, Q and S.
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "d", keyCode: 4) == nil
+               && SwitcherSupport.vimKey(typedCharacter: "h", keyCode: 38) == .left,
+               "App Switcher Vim keys follow the letters printed on a remapped Latin layout")
+        // ⌥ turns the keys into symbols, and Caps Lock on top into accented
+        // letters folding to "o"; ⌃ types a control character, which search
+        // input drops, leaving nothing. All of these go by key position.
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "˙", keyCode: 4) == .left
+               && SwitcherSupport.vimKey(typedCharacter: "∆", keyCode: 38) == .down
+               && SwitcherSupport.vimKey(typedCharacter: "˚", keyCode: 40) == .up
+               && SwitcherSupport.vimKey(typedCharacter: "¬", keyCode: 37) == .right,
+               "App Switcher Vim keys still work when the session's ⌥ turns them into symbols")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "Ó", keyCode: 4) == .left
+               && SwitcherSupport.vimKey(typedCharacter: "Ò", keyCode: 37) == .right,
+               "App Switcher Vim keys still work under ⌥ with Caps Lock")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "", keyCode: 4) == .left
+               && SwitcherSupport.vimKey(typedCharacter: nil, keyCode: 40) == .up,
+               "App Switcher Vim keys fall back to the key position when a key types nothing")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "р", keyCode: 4) == .left
+               && SwitcherSupport.vimKey(typedCharacter: "д", keyCode: 37) == .right,
+               "App Switcher Vim keys fall back to the key position on non-Latin layouts")
+        suite.expect(SwitcherSupport.vimKey(typedCharacter: "˙", keyCode: 13) == nil
+               && SwitcherSupport.vimKey(typedCharacter: "щ", keyCode: 31) == nil,
+               "App Switcher Vim keys ignore symbols and non-Latin letters typed on other keys")
         let switcherPanelFrame = CGRect(x: 400, y: 300, width: 600, height: 400)
         suite.expect(SwitcherSupport.shouldDismissForClick(panelIsVisible: true,
                                                      panelFrame: switcherPanelFrame,
