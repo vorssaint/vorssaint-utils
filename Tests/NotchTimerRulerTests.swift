@@ -102,6 +102,7 @@ enum NotchTimerRulerTests {
                          "with Reduce Motion wheel steps select and draw immediately")
 
             flickContracts(ruler, suite: suite)
+            edgeContracts(ruler, suite: suite)
             ruler.reduceMotion = false
             ruler.synchronize(minutes: 39)
             ruler.scroll(by: 1, precise: false, phase: [], momentum: [])
@@ -126,8 +127,8 @@ enum NotchTimerRulerTests {
         fast.record(points: -40, at: 1)
         fast.record(points: -40, at: 1.016)
         suite.expect(fast.coast(from: 30.2, at: 1.02)?.landing == 38
-                     && fast.coast(from: 179.1, at: 1.02)?.landing == 180,
-                     "a fast flick can coast at most eight ticks and clamps at the ends")
+                     && (fast.coast(from: 179.1, at: 1.02)?.landing ?? 180) > 180,
+                     "fast motion can plan an elastic excursion beyond the last selectable tick")
         suite.expect(fast.coast(from: 30.2, at: 1.2) == nil,
                      "a pause before finger lift removes the coast")
         fast.record(points: 40, at: 1.032)
@@ -186,5 +187,47 @@ enum NotchTimerRulerTests {
         RunLoop.current.run(until: Date().addingTimeInterval(0.15))
         suite.expect(ruler.position == Double(reducedSelection) && ruler.integerValue == reducedSelection,
                      "Reduce Motion keeps the chosen duration without a synthetic coast")
+    }
+
+    @MainActor private static func edgeContracts(_ ruler: NotchTimerRulerControl, suite: TestSuite) {
+        func lift(from start: Int, by points: Double) {
+            ruler.synchronize(minutes: start)
+            ruler.scroll(by: points, precise: true, phase: .began, momentum: [], timestamp: 1)
+            ruler.scroll(by: points, precise: true, phase: .changed, momentum: [], timestamp: 1.016)
+            ruler.scroll(by: 0, precise: true, phase: .ended, momentum: [], timestamp: 1.02)
+        }
+
+        ruler.reduceMotion = false
+        for (edge, start, points, sign) in [(1, 8, 42.0, 1.0), (180, 173, -42.0, -1.0)] {
+            ruler.synchronize(minutes: edge)
+            let restingTick = ruler.tickX(edge)
+
+            lift(from: start, by: points)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.28))
+            let stretch = (ruler.tickX(edge) - restingTick) * sign
+            suite.expect(ruler.integerValue == edge && stretch > 10 && stretch < 37,
+                         "a fast local coast shows a bounded stretch past minute \(edge)")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.61))
+            suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
+                         "the local coast comes back to the exact edge tick")
+
+            lift(from: start, by: points)
+            ruler.scroll(by: points, precise: true, phase: [], momentum: .began, timestamp: 1.025)
+            suite.expect(ruler.integerValue == edge && (ruler.tickX(edge) - restingTick) * sign > 0,
+                         "native momentum can stretch the same bounded ruler")
+            ruler.scroll(by: -points / 3, precise: true, phase: .began, momentum: [], timestamp: 1.04)
+            suite.expect(ruler.integerValue == edge + Int(sign),
+                         "an inward scroll starts at the bound without paying back the stretch")
+
+            lift(from: start, by: points)
+            ruler.scroll(by: points, precise: true, phase: [], momentum: .began, timestamp: 1.025)
+            ruler.reduceMotion = true
+            suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
+                         "Reduce Motion clears an excursion even while native events are in progress")
+            ruler.scroll(by: points, precise: true, phase: [], momentum: .ended, timestamp: 1.03)
+            suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
+                         "native momentum still clamps exactly with Reduce Motion enabled")
+            ruler.reduceMotion = false
+        }
     }
 }

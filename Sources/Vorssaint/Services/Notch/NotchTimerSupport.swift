@@ -10,6 +10,7 @@ enum NotchTimerPhase: String { case timer, focus, shortBreak, longBreak, stopwat
 
 enum NotchTimerRulerScale {
     static let spacing = 14.0
+    static let coastLimit = 8.0
 
     static func moving(_ value: Double, by points: Double) -> Double {
         guard value.isFinite, points.isFinite else { return 1 }
@@ -22,6 +23,22 @@ enum NotchTimerRulerScale {
 
     static func offset(of minute: Int, position: Double) -> Double {
         (Double(minute) - position) * spacing
+    }
+
+    static func scrollPosition(from current: Double, by points: Double, stretches: Bool) -> Double {
+        let bounded = moving(current, by: 0)
+        guard points.isFinite, points != 0 else { return stretches ? current : bounded }
+        // Inward input moves from the edge immediately, even while the
+        // drawing is still stretched outside it.
+        let base = (current - bounded) * points < 0 ? current : bounded
+        let next = base - points / spacing
+        return stretches ? min(180 + coastLimit, max(1 - coastLimit, next)) : moving(next, by: 0)
+    }
+
+    static func rubberPosition(_ position: Double) -> Double {
+        let bounded = moving(position, by: 0)
+        let excess = position - bounded
+        return bounded + excess / (1 + abs(excess) / 2.6)
     }
 
     /// Keep the ruler filled near either end instead of centering a short
@@ -48,16 +65,18 @@ enum NotchTimerRulerScale {
 struct NotchTimerRulerFlick {
     struct Coast {
         let origin: Double
-        let landing: Int
+        let landing: Double
 
-        func remainingLanding(from position: Double) -> Int? {
-            guard !reverses(by: Double(landing) - position),
-                  NotchTimerRulerScale.minute(position) != landing else { return nil }
+        func remainingLanding(from position: Double) -> Double? {
+            let remaining = landing - position
+            guard remaining != 0, !reverses(by: remaining) else { return nil }
+            if landing == NotchTimerRulerScale.moving(landing, by: 0),
+               Double(NotchTimerRulerScale.minute(position)) == landing { return nil }
             return landing
         }
 
         func reverses(by movement: Double) -> Bool {
-            (Double(landing) - origin) * movement < 0
+            (landing - origin) * movement < 0
         }
     }
 
@@ -85,11 +104,15 @@ struct NotchTimerRulerFlick {
 
     func coast(from position: Double, at timestamp: TimeInterval) -> Coast? {
         guard let sampleTime, (0...0.09).contains(timestamp - sampleTime) else { return nil }
-        let distance = min(8 * NotchTimerRulerScale.spacing, max(0, abs(velocity) - 190) * 0.09)
+        let distance = min(NotchTimerRulerScale.coastLimit * NotchTimerRulerScale.spacing,
+                           max(0, abs(velocity) - 190) * 0.09)
+        guard distance > 0 else { return nil }
         let points = velocity < 0 ? -distance : distance
-        let landing = NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(position, by: points))
-        guard landing != NotchTimerRulerScale.minute(position) else { return nil }
-        return Coast(origin: position, landing: landing)
+        let end = NotchTimerRulerScale.scrollPosition(from: position, by: points, stretches: true)
+        let bound = NotchTimerRulerScale.moving(end, by: 0)
+        let landing = end == bound ? Double(NotchTimerRulerScale.minute(end)) : end
+        let coast = Coast(origin: position, landing: landing)
+        return coast.remainingLanding(from: position) == nil ? nil : coast
     }
 }
 
