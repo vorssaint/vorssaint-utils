@@ -211,7 +211,6 @@ final class DiskImageInstallerService {
         // mount check), and a modal loop started there holds back later
         // main-queue work, such as shortcut actions, until the alert closes.
         // Its modal panel mode also stops default-mode timers (issue #1665).
-        NSApp.activate(ignoringOtherApps: true)
         installPrompt = NonModalAlert.present(alert, retaining: [destinationPrompt]) { [weak self] response in
             guard let self else { return }
             self.installPrompt = nil
@@ -438,7 +437,6 @@ final class DiskImageInstallerService {
             }
         }
         // Not runModal either: this runs inside the hop after the install.
-        NSApp.activate(ignoringOtherApps: true)
         NonModalAlert.present(alert) { _ in completion() }
     }
 
