@@ -42,6 +42,57 @@ enum CommandBarHome {
     }
 }
 
+/// The emoji grid key's state across the syncs that keep it in line with the
+/// person's choices. A sync that finds a combination macOS answers without the
+/// take-over it needs puts the key down and writes the toggle off; the reason
+/// outlives the sync that the toggle's own change causes, so Settings can still
+/// say why. Arming the key again, or the person changing or acknowledging the
+/// setting, is what retires it.
+struct CommandBarEmojiShortcutState: Equatable {
+    enum Resolution: Equatable {
+        /// The key claims its combination.
+        case armed
+        /// Nothing is asking for the key: the feature, the emoji source or the
+        /// person's toggle is off.
+        case off
+        /// macOS answers the combination and its take-over was never agreed:
+        /// the key stays down and the toggle is written off.
+        case switchedOffForTakeOver
+    }
+
+    /// True while Settings has a reason to show. Sticky across a sync that
+    /// only observes the toggle already off.
+    private(set) var switchedOff = false
+
+    mutating func resolve(wanted: Bool, sourceEnabled: Bool, available: Bool,
+                          mayArm: Bool) -> Resolution {
+        guard available, sourceEnabled, wanted else { return .off }
+        guard mayArm else {
+            switchedOff = true
+            return .switchedOffForTakeOver
+        }
+        switchedOff = false
+        return .armed
+    }
+
+    /// The person changed the key or acknowledged the reason: retire it. A sync
+    /// that finds the key still unable to arm states it again.
+    mutating func acknowledge() {
+        switchedOff = false
+    }
+}
+
+/// Whether a key that opens the bar or its grid is already registered, so the
+/// panel has to exist before the first press: a press that arrives first must
+/// find a field, not build one while its own keys go to the app in front. App
+/// shortcuts launch without the panel and are not part of this.
+enum CommandBarPanelPreparation {
+    static func needsPanel(fieldKeyIsLive: Bool, gridKeyIsLive: Bool,
+                           promptRowKeyIsLive: Bool) -> Bool {
+        fieldKeyIsLive || gridKeyIsLive || promptRowKeyIsLive
+    }
+}
+
 /// The bar can be visible before home has finished preparing, but only the
 /// presentation that asked for that work may receive it.
 struct CommandBarPresentationLifecycle {

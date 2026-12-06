@@ -31,6 +31,8 @@ enum NotchNotificationReaderTests {
         var time: TimeInterval = 0
         var failRead: String?
         var beforeRead: ((String, Node?) -> Void)?
+        var afterMove: (() -> Void)?
+        var onPress: (() -> Void)?
         var pressSucceeds = true
         var presses: [UUID] = []
         var performed: [String] = []
@@ -61,9 +63,14 @@ enum NotchNotificationReaderTests {
             moves += 1
             guard movable else { return false }
             if !ignoresMove { element.frame.origin = origin }
+            afterMove?()
             return true
         }
-        func press(_ element: Node) -> Bool { presses.append(element.id); return pressSucceeds }
+        func press(_ element: Node) -> Bool {
+            onPress?()
+            presses.append(element.id)
+            return pressSucceeds
+        }
         func same(_ lhs: Node, _ rhs: Node) -> Bool { lhs === rhs }
         func reader() -> NotchNotificationReaderCore<Access> {
             NotchNotificationReaderCore(access: self, allowed: { self.allowed }, clock: { self.time },
@@ -103,6 +110,7 @@ enum NotchNotificationReaderTests {
     static func run(_ suite: TestSuite) {
         traversal(suite)
         opening(suite)
+        openingHiddenBanner(suite)
         interruption(suite)
         identity(suite)
         nativeClosing(suite)
@@ -659,7 +667,6 @@ enum NotchNotificationReaderTests {
         let moves = access.moves
         suite.expect(reader.hideNative([id]).isEmpty && access.moves == moves,
                      "a window already out of sight is not moved again")
-        suite.expect(reader.open(id) == .handedOff, "Open still reaches the hidden original")
         window.frame.origin = CGPoint(x: 1470, y: 0)
         suite.expect(reader.hideNative([id]).isEmpty && !window.frame.intersects(screens),
                      "a window the center placed again is hidden again while the island shows its banner")
@@ -956,8 +963,10 @@ enum NotchNotificationReaderTests {
         let access = Access(), root = card(legacy: true), reader = access.reader()
         access.roots = [root]
         guard let id = reader.read()?.items.first?.id else { suite.expect(false, "opening fixture has a live notification"); return }
-        suite.expect(reader.open(id) == .handedOff && access.presses == [root.id],
-               "Open performs the original notification root's supported press exactly once")
+        access.failRead = "frame"
+        suite.expect(reader.open(id) == .handedOff && access.presses == [root.id] && access.moves == 0,
+               "Open can press an untouched banner even when the system does not expose its window frame")
+        access.failRead = nil
         root.actions = []
         suite.expect(reader.open(id) == .unavailable && access.presses.count == 1,
                "an action removed from the live root cannot use cached capability")
@@ -972,6 +981,59 @@ enum NotchNotificationReaderTests {
         let before = access.presses.count
         suite.expect(reader.open(id) == .unavailable && access.presses.count == before,
                "a notification absent from the latest complete snapshot cannot be opened")
+    }
+
+    private static func openingHiddenBanner(_ suite: TestSuite) {
+        guard let (access, reader, window, banner, id) = hiddenFixture() else {
+            suite.expect(false, "the opening fixture has a live banner"); return
+        }
+        let home = window.frame
+        access.allowClose = true
+        _ = reader.hideNative([id])
+        let other = Node("AXWindow")
+        access.roots.append(other)
+        reader.prehide(other)
+        let hidden = other.frame
+        suite.expect(!window.frame.intersects(screens) && !hidden.intersects(screens),
+                     "both native windows start off screen")
+        access.onPress = {
+            suite.expect(window.frame == home && other.frame == hidden,
+                         "only the clicked banner's window is restored before the native press")
+        }
+        suite.expect(reader.open(id) == .handedOff && access.presses == [banner.id] && other.frame == hidden,
+                     "Open hands the conversation to the original banner exactly once")
+
+        _ = reader.hideNative([id])
+        let rebuilt = card(identity: banner.strings["AXIdentifier"]!)
+        rebuilt.strings["AXSubrole"] = "AXNotificationCenterBanner"
+        access.afterMove = { window.children = [rebuilt] }
+        suite.expect(reader.open(id) == .handedOff && access.presses == [banner.id, rebuilt.id],
+                     "restoring a rebuilt card opens the same notification on its current native element")
+
+        for failure in ["rejected move", "ignored move", "missing window", "unlisted window",
+                        "display gap", "reused banner", "expired banner"] {
+            guard let (access, reader, window, banner, id) = hiddenFixture() else {
+                suite.expect(false, "each failed handoff starts with a live banner"); return
+            }
+            access.allowClose = true
+            _ = reader.hideNative([id])
+            if failure == "rejected move" { access.movable = false }
+            if failure == "ignored move" { access.ignoresMove = true }
+            // The center may change the window and its children as soon as
+            // the return takes effect. A detached AX root can still answer.
+            access.afterMove = { [weak access] in
+                switch failure {
+                case "missing window": window.removed = true
+                case "unlisted window": access?.roots = []
+                case "display gap": window.frame = CGRect(x: 100, y: 980, width: 200, height: 40)
+                case "reused banner": banner.strings["AXIdentifier"] = "request." + UUID().uuidString
+                case "expired banner": window.children = []
+                default: break
+                }
+            }
+            suite.expect(reader.open(id) == .unavailable && access.presses.isEmpty,
+                         "a \(failure) before handoff leaves the source app fallback available")
+        }
     }
 
     private static func interruption(_ suite: TestSuite) {
