@@ -392,9 +392,19 @@ final class WindowLayoutService: ObservableObject {
                                                                    visibleFrame: visibleFrame,
                                                                    previousAction: previousAction,
                                                                    sideRepeatCyclesThirds: cyclesSides)
+        // Repeating Maximize with Margin widens the margin one step at a
+        // time when a step is set; the first press uses the set margin.
+        let marginPercent = effectiveAction == .marginMaximize && previousAction == .marginMaximize
+            ? WindowLayoutMargin.nextRepeatPercent(current: currentRect,
+                                                   visibleFrame: visibleFrame,
+                                                   base: WindowLayoutMargin.percent,
+                                                   step: WindowLayoutMargin.repeatStepPercent,
+                                                   tolerance: frameTolerance)
+            : WindowLayoutMargin.percent
         let placement = placement(for: effectiveAction,
                                   current: target.frame,
-                                  visibleFrame: visibleFrame)
+                                  visibleFrame: visibleFrame,
+                                  marginPercent: marginPercent)
         if placement.frame == target.frame {
             lastActions[target.key] = effectiveAction
             if cyclePress != nil || UserDefaults.standard.bool(forKey: DefaultsKey.windowEdgeSnapRestoreOnDrag) {
@@ -579,13 +589,14 @@ final class WindowLayoutService: ObservableObject {
 
     private func placement(for action: WindowLayoutAction,
                            current: WindowLayoutFrame,
-                           visibleFrame: NSRect) -> WindowLayoutPlacement {
+                           visibleFrame: NSRect,
+                           marginPercent: Double = WindowLayoutMargin.percent) -> WindowLayoutPlacement {
         let rect = WindowLayoutGeometry.rect(for: action,
                                              current: appKitFrame(fromAX: current),
                                              visibleFrame: visibleFrame,
                                              windowGap: WindowLayoutGaps.windowGap,
                                              screenGap: WindowLayoutGaps.screenGap,
-                                             marginPercent: WindowLayoutMargin.percent)
+                                             marginPercent: marginPercent)
         let integral = rect.integral
         return WindowLayoutPlacement(frame: axFrame(fromAppKit: integral), rect: integral)
     }

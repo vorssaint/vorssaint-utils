@@ -27,6 +27,7 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowLayoutScreenGap) private var screenGap = 0
     @AppStorage(DefaultsKey.windowReserveStageManagerSpace) private var reserveStageManagerSpace = false
     @AppStorage(DefaultsKey.windowLayoutMarginPercent) private var marginPercent = WindowLayoutMargin.defaultPercent
+    @AppStorage(DefaultsKey.windowLayoutMarginRepeatStepPercent) private var marginRepeatStepPercent = WindowLayoutMargin.defaultRepeatStepPercent
     @AppStorage(DefaultsKey.windowLayoutSideRepeatCyclesThirds) private var sideRepeatCyclesThirds = false
     @State private var directionalError: String?
     @State private var systemTilingEnabled = WindowEdgeSnapSupport.isSystemTilingEnabled
@@ -235,6 +236,7 @@ struct WindowLayoutSettings: View {
                     actionRow(.maximize)
                     actionRow(.marginMaximize)
                     marginSlider
+                    marginRepeatStepSlider
                     actionRow(.fullScreen)
                     actionRow(.center)
                     actionRow(.previousDisplay)
@@ -336,6 +338,27 @@ struct WindowLayoutSettings: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
+        }
+    }
+
+    private var marginRepeatStepSlider: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Slider(value: Binding(
+                    get: { WindowLayoutMargin.sanitizedRepeatStep(marginRepeatStepPercent) },
+                    set: { marginRepeatStepPercent = WindowLayoutMargin.sanitizedRepeatStep($0) }
+                ), in: WindowLayoutMargin.repeatStepRange, step: 1) {
+                    Text(text.marginRepeatStep)
+                }
+                Text(WindowLayoutMargin.sanitizedRepeatStep(marginRepeatStepPercent) / 100,
+                     format: .percent.precision(.fractionLength(0)))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+            }
+            Text(text.marginRepeatStepCaption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
