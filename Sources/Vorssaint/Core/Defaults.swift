@@ -640,6 +640,13 @@ enum DefaultsKey {
     static let micMuteShortcutEnabled = "micMuteShortcutEnabled"
     static let micMuteShortcut = "micMuteShortcut"
     static let micMuteFollowCallApps = "micMuteFollowCallApps"
+    static let dictationShortcutEnabled = "dictationShortcutEnabled"
+    static let dictationShortcut = "dictationShortcut"
+    static let dictationModelVariant = "dictationModelVariant"
+    static let dictationLanguageMode = "dictationLanguageMode"
+    static let dictationActivationMode = "dictationActivationMode"
+    /// When true, Whisper punctuation stays in the pasted transcript.
+    static let dictationAutomaticPunctuation = "dictationAutomaticPunctuation"
     static let quitAppsShortcutEnabled = "quitAppsShortcutEnabled"
     static let quitAppsShortcut = "quitAppsShortcut"
     static let quitAppsExceptFrontShortcutEnabled = "quitAppsExceptFrontShortcutEnabled"
@@ -1927,6 +1934,12 @@ enum Defaults {
         DefaultsKey.micMuteShortcutEnabled: false,
         DefaultsKey.micMuteShortcut: GlobalShortcut.micMuteDefault.storageValue,
         DefaultsKey.micMuteFollowCallApps: false,
+        DefaultsKey.dictationShortcutEnabled: true,
+        DefaultsKey.dictationShortcut: GlobalShortcut.dictationDefault.storageValue,
+        DefaultsKey.dictationModelVariant: DictationSupport.ModelChoice.baseEn.rawValue,
+        DefaultsKey.dictationLanguageMode: DictationSupport.LanguageMode.matchApp.rawValue,
+        DefaultsKey.dictationActivationMode: DictationSupport.ActivationMode.hold.rawValue,
+        DefaultsKey.dictationAutomaticPunctuation: true,
         DefaultsKey.quitAppsShortcutEnabled: false,
         DefaultsKey.quitAppsShortcut: GlobalShortcut.quitAllDefault.storageValue,
         DefaultsKey.quitAppsExceptFrontShortcutEnabled: false,

@@ -167,6 +167,7 @@ finalize_installed_bundle_after_child() {
     local bundle="$1"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local dictation="$bundle/Contents/MacOS/$DICTATION_HELPER"
     local devid
     devid="$(developer_id_identity)"
 
@@ -178,6 +179,9 @@ finalize_installed_bundle_after_child() {
             --options runtime --timestamp --identifier "$FAN_HELPER_ID" --sign "$devid" "$helper"
         [[ -f "$adapter" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
             --options runtime --timestamp --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$devid" "$adapter"
+        [[ -f "$dictation" ]] && codesign_with_timestamp_retry --force --strip-disallowed-xattrs \
+            --options runtime --timestamp --entitlements "$ENTITLEMENTS" \
+            --identifier "$APP_BUNDLE_ID.dictation-helper" --sign "$devid" "$dictation"
         codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
             --entitlements "$bundle/Contents/Resources/Signing.entitlements" --sign "$devid" "$bundle"
     elif legacy_identity_installed; then
@@ -186,6 +190,9 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign "$LEGACY_IDENTITY" "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign "$LEGACY_IDENTITY" "$adapter"
+        [[ -f "$dictation" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --entitlements "$ENTITLEMENTS" --identifier "$APP_BUNDLE_ID.dictation-helper" \
+            --sign "$LEGACY_IDENTITY" "$dictation"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign "$LEGACY_IDENTITY" "$bundle"
     else
         sign_finder_new_file_extension "$bundle" -
@@ -193,10 +200,14 @@ finalize_installed_bundle_after_child() {
             --identifier "$FAN_HELPER_ID" --sign - "$helper"
         [[ -f "$adapter" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
             --identifier "$NOW_PLAYING_ADAPTER_ID" --sign - "$adapter"
+        [[ -f "$dictation" ]] && /usr/bin/codesign --force --strip-disallowed-xattrs \
+            --entitlements "$ENTITLEMENTS" --identifier "$APP_BUNDLE_ID.dictation-helper" \
+            --sign - "$dictation"
         /usr/bin/codesign --force --strip-disallowed-xattrs --sign - "$bundle"
     fi
     [[ -f "$helper" ]] && /usr/bin/codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && /usr/bin/codesign --verify --strict "$adapter"
+    [[ -f "$dictation" ]] && /usr/bin/codesign --verify --strict "$dictation"
     /usr/bin/codesign --verify --deep --strict "$bundle"
     echo "✓ Signature ready: $bundle"
 }
@@ -228,6 +239,11 @@ CORE_AUDIO_TAP_FLAGS=(-I Sources/CoreAudioTapCompat)
 GIF_CODEC_FLAGS=(-I Sources/RecorderGIFCodec)
 GIF_CODEC_OBJECTS=(build/objects/recorder-gif-codec/RecorderGIFCodec.o
                    build/objects/recorder-gif-codec/cgif_raw.o)
+# WhisperKit lives behind Packages/DictationEngine as a helper process (first
+# SPM exception). The main app never links WhisperKit — SDK 26 vs 27 conflict.
+DICTATION_ENGINE_PACKAGE="Packages/DictationEngine"
+DICTATION_HELPER="DictationHelper"
+DICTATION_ENGINE_BUILD="$DICTATION_ENGINE_PACKAGE/.build/release"
 if [[ "$SDK" == "$PINNED_SDK" ]]; then
     # Swift 6.4 can read the SDK 26 interfaces when given their compiler version.
     SDK_COMPAT_FLAGS=(-Xfrontend -interface-compiler-version -Xfrontend 6.3.2)
@@ -271,6 +287,19 @@ xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/RecorderGIFCodec.c -o "$GIF_CODEC_OBJECTS[1]"
 xcrun clang -O3 -std=c99 -target "$TARGET" -isysroot "$SDK" \
     -c Sources/RecorderGIFCodec/vendor/cgif/cgif_raw.c -o "$GIF_CODEC_OBJECTS[2]"
+
+echo "▸ Building DictationHelper (WhisperKit)…"
+DICTATION_CONFIG="release"
+if (( DEV )); then
+    DICTATION_CONFIG="debug"
+    DICTATION_ENGINE_BUILD="$DICTATION_ENGINE_PACKAGE/.build/debug"
+fi
+# Helper uses the default Xcode SDK; the main app stays on the pinned SDK 26.
+# Do not copy into build/ here — release mode wipes build/ (except objects/)
+# before assembly and would delete it.
+swift build --package-path "$DICTATION_ENGINE_PACKAGE" \
+    -c "$DICTATION_CONFIG" --product DictationHelper
+mkdir -p build
 
 if (( TEST )); then
     python3 Tests/generate_sources.py
@@ -453,6 +482,9 @@ if (( TEST )); then
         Sources/Vorssaint/Core/FeatureStrings.swift
         Sources/Vorssaint/Core/KillProcessStrings.swift
         Sources/Vorssaint/Core/PortManagerStrings.swift
+        Sources/Vorssaint/Core/DictationStrings.swift
+        Sources/Vorssaint/Services/Dictation/DictationSupport.swift
+
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift
@@ -753,6 +785,16 @@ cp "build/$EXECUTABLE" "$STAGE/Contents/MacOS/$EXECUTABLE"
 cp "build/$FAN_HELPER_ID" "$STAGE/Contents/Library/LaunchServices/$FAN_HELPER_ID"
 mkdir -p "$STAGE/Contents/Frameworks"
 cp "build/$NOW_PLAYING_ADAPTER" "$STAGE/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+# Copy the helper from SwiftPM's product path after the release build/
+# wipe, so CI packaging still finds it.
+cp "$DICTATION_ENGINE_BUILD/$DICTATION_HELPER" "$STAGE/Contents/MacOS/$DICTATION_HELPER"
+# WhisperKit hub/crypto SPM resource bundles. Place them in Contents/Resources
+# so Bundle.module resolves via Bundle.main.resourceURL. Leaving them under
+# Contents/MacOS makes codesign treat them as nested code; CI's ad-hoc sign
+# then fails with "bundle format unrecognized" on these resource-only BNDLs.
+for bundle in "$DICTATION_ENGINE_BUILD"/*.bundle(N); do
+    cp -R "$bundle" "$STAGE/Contents/Resources/"
+done
 cp Resources/now-playing.pl "$STAGE/Contents/Resources/now-playing.pl"
 cp Resources/agent-prices.json "$STAGE/Contents/Resources/agent-prices.json"
 cp Resources/com.vorssaint.utils.fan-control.plist \
@@ -883,11 +925,27 @@ codesign_now_playing_adapter() {
     fi
 }
 
+sign_dictation_helper() {
+    local target="$1"
+    local identifier="$APP_BUNDLE_ID.dictation-helper"
+    if [[ -n "$DEVID" ]]; then
+        codesign_with_timestamp_retry --force --strip-disallowed-xattrs --options runtime --timestamp \
+            --entitlements "$ENTITLEMENTS" --identifier "$identifier" --sign "$DEVID" "$target"
+    elif legacy_identity_installed; then
+        codesign --force --strip-disallowed-xattrs --entitlements "$ENTITLEMENTS" \
+            --identifier "$identifier" --sign "$LEGACY_IDENTITY" "$target"
+    else
+        codesign --force --strip-disallowed-xattrs --entitlements "$ENTITLEMENTS" \
+            --identifier "$identifier" --sign - "$target"
+    fi
+}
+
 sign_bundle() {
     local bundle="$1"
     local executable="$bundle/Contents/MacOS/$EXECUTABLE"
     local helper="$bundle/Contents/Library/LaunchServices/$FAN_HELPER_ID"
     local adapter="$bundle/Contents/Frameworks/$NOW_PLAYING_ADAPTER"
+    local dictation="$bundle/Contents/MacOS/$DICTATION_HELPER"
 
     if [[ -n "$DEVID" ]]; then
         echo "  signing with Developer ID (hardened runtime): $DEVID"
@@ -898,6 +956,7 @@ sign_bundle() {
     fi
     [[ -f "$helper" ]] && codesign_fan_helper "$helper"
     [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+    [[ -f "$dictation" ]] && sign_dictation_helper "$dictation"
     codesign_app "$bundle"
 
     # If local filesystem metadata invalidates the first signature, sign once
@@ -907,11 +966,13 @@ sign_bundle() {
         xattr -c -r "$bundle" 2>/dev/null || true
         [[ -f "$helper" ]] && codesign_fan_helper "$helper"
         [[ -f "$adapter" ]] && codesign_now_playing_adapter "$adapter"
+        [[ -f "$dictation" ]] && sign_dictation_helper "$dictation"
         codesign_app "$bundle"
     fi
     [[ -f "$executable" ]] && codesign --verify --strict "$executable"
     [[ -f "$helper" ]] && codesign --verify --strict "$helper"
     [[ -f "$adapter" ]] && codesign --verify --strict "$adapter"
+    [[ -f "$dictation" ]] && codesign --verify --strict "$dictation"
     codesign --verify --deep --strict "$bundle"
 }
 

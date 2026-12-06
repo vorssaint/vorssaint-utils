@@ -571,6 +571,11 @@ enum SettingsDirectory {
                                       title: FeatureStrings.portManager(language).title,
                                       icon: "network",
                                       keywords: ["port", "ports", "listening", "socket", "PID", "kill port"]),
+                SettingsDirectoryItem(page: .dictation,
+                                      title: FeatureStrings.dictation(language).pageTitle,
+                                      icon: "waveform.badge.mic",
+                                      keywords: ["dictation", "whisper", "speech", "voice", "transcribe", "microphone", "push to talk"]),
+
             ]),
             (categories.utilities, [
                 SettingsDirectoryItem(page: .notch,
