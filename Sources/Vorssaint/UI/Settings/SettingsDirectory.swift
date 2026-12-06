@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-import Foundation
+import AppKit
 
 /// Only values that change which controls exist belong in the search cache key.
 struct SettingsSearchState: Equatable {
     struct Hardware: Equatable {
-        let battery, notchedDisplay, plainDisplay, keyboardLight, bluetoothSleep, brightnessOSD: Bool
+        let battery, notchedDisplay, plainDisplay, externalDisplay, keyboardLight, bluetoothSleep, brightnessOSD: Bool
     }
 
     let hardware: Hardware
@@ -48,7 +48,8 @@ extension SettingsSearchState {
     static var current: Self {
         Self(defaults: .standard, hardware: Hardware(
             battery: PowerSampler.hasInternalBattery, notchedDisplay: NotchSupport.hasNotchedDisplay,
-            plainDisplay: NotchSupport.hasDisplayWithoutNotch, keyboardLight: BrightnessService.keyboardLightIsSupported,
+            plainDisplay: NotchSupport.hasDisplayWithoutNotch, externalDisplay: NSScreen.screens.contains(where: \.isExternalNotchDisplay),
+            keyboardLight: BrightnessService.keyboardLightIsSupported,
             bluetoothSleep: BluetoothSleepService.isSupported,
             brightnessOSD: AppFeature.brightness.isAvailable && UserDefaults.standard.bool(forKey: DefaultsKey.brightnessControlEnabled)
                 && BrightnessService.shared.brightnessOSDSupported))
@@ -276,6 +277,7 @@ enum SettingsDirectory {
             .init([notch.cameraFit, notch.hideMenuBarGap, notch.width, notch.height],
                   notch: .layout, when: state.hardware.notchedDisplay),
             .init([notch.withoutNotch], notch: .layout, when: state.hardware.plainDisplay),
+            .init([notch.externalBottomGap], notch: .layout, when: state.hardware.externalDisplay && !state.capsule),
             .init([notch.capsuleFit, notch.width, notch.height, notch.fromTop],
                   notch: .layout, when: state.hardware.plainDisplay && state.capsule),
             .init([activities.keepAwakeActivity], notch: .module(.controls)),

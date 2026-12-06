@@ -322,8 +322,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         let changesFrame = revealing || relocationHidden || (hideWhenSettled && !canAnimate) || size != targetSize
             || frame != previousFrame || (!isAnimating && panel.frame != appliedFrame)
         targetUsesGlass = usesGlass
-        if canvas.backdropPresentation.stripHeight != geometry.stripHeight {
-            canvas.backdropPresentation.stripHeight = geometry.stripHeight
+        if canvas.backdropPresentation.stripHeight != geometry.cameraHeight {
+            canvas.backdropPresentation.stripHeight = geometry.cameraHeight
         }
         if canAnimate && changesFrame && (usesGlass || canvas.usesGlass) {
             // Glass closing into a black strip shuts as its page leaves, so the

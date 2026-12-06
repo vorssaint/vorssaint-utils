@@ -52,9 +52,9 @@ enum SettingsFeatureTests {
             DefaultsKey.monitorAlertBattery: true, DefaultsKey.monitorAlertBatteryTemperature: true,
         ], forName: domain)
 
-        func state(battery: Bool = true, keyboardLight: Bool = true) -> SettingsSearchState {
+        func state(battery: Bool = true, keyboardLight: Bool = true, external: Bool = false) -> SettingsSearchState {
             SettingsSearchState(defaults: defaults, hardware: .init(
-                battery: battery, notchedDisplay: true, plainDisplay: false,
+                battery: battery, notchedDisplay: true, plainDisplay: external, externalDisplay: external,
                 keyboardLight: keyboardLight, bluetoothSleep: true, brightnessOSD: true))
         }
         for (language, strings) in LocalizationTests.languages {
@@ -174,6 +174,18 @@ enum SettingsFeatureTests {
 
         let music = FeatureStrings.notchMusicExtras(.enUS)
         let notch = FeatureStrings.notch(.enUS)
+        for shape in NotchSilhouette.allCases {
+            defaults.set(shape.rawValue, forKey: DefaultsKey.notchSilhouette)
+            for external in [false, true] {
+                let items = SettingsDirectory.searchItems(.enUS, language: .enUS, state: state(external: external))
+                let matches = SettingsSearchSupport.groupedMatchingItems(query: notch.externalBottomGap, items: items,
+                                                                        isAvailable: { _ in true })
+                suite.expect(matches.flatMap(\.suggestions).contains { $0.title == notch.externalBottomGap }
+                             == (external && shape == .notch),
+                             "settings search offers the bottom gap when its external notch slider is visible")
+            }
+        }
+        defaults.removeObject(forKey: DefaultsKey.notchSilhouette)
         let lowBattery = NotchLowBatteryStrings.localized(.enUS)
         let captureTools: Set<AppFeature> = [.screenshot, .screenRecorder, .screenOCR, .colorPicker]
         // Each label is offered on its page with the `shownWithout` features
