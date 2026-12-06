@@ -561,6 +561,21 @@ enum NotchDestinationContract {
             swipe.stepPanel(backwards: true)
             suite.expect(swipe.selected == last && swipe.transitions.last == .slidePrevious,
                          "a previous swipe wraps from the first available page with a backward slide")
+            var seenForward: [NotchModule] = []
+            for _ in 0..<(2 * ordered.count) {
+                swipe.stepPanel(backwards: false)
+                seenForward.append(swipe.selected)
+            }
+            suite.expect(seenForward == ordered + ordered, "repeated next swipes keep looping in page order")
+
+            swipe.open(first, takeFocus: nil)
+            let reverse = Array(ordered.reversed())
+            var seenBackward: [NotchModule] = []
+            for _ in 0..<(2 * ordered.count) {
+                swipe.stepPanel(backwards: true)
+                seenBackward.append(swipe.selected)
+            }
+            suite.expect(seenBackward == reverse + reverse, "repeated previous swipes keep looping in reverse page order")
             suite.expect(swipe.windowHost?.bumps.isEmpty == true && swipe.panel?.keyRequests == focusRequests
                          && swipe.openedByHover == !takeFocus,
                          "wrapping preserves keyboard ownership and the hover-close policy")
