@@ -888,6 +888,7 @@ extension FeatureHubStrings {
 
     static let ca = FeatureHubStrings(
         pageTitle: "Funcions",
+        searchPlaceholder: "Cerca funcions",
         intro: "Instal·la només el que fas servir. El que desinstal·lis desapareix de tota l’app i deixa de carregar-se.",
         tabFeatures: "Funcions",
         tabPermissions: "Permisos",
