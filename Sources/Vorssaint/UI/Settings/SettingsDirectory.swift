@@ -203,13 +203,15 @@ enum SettingsDirectory {
         }
         var items = SettingsSearchSupport.combinedItems(pageItems: pageItems,
                                                         featureItems: featureItems)
+        var menuBarKeywords = [s.showMenuBarIcon, FeatureStrings.generalSettings(language).menuBarIconTitle,
+                               FeatureStrings.generalSettings(language).iconMissingTitle, "SF Symbols"]
+        if PanelArrow.canHide { menuBarKeywords.append(FeatureStrings.generalSettings(language).panelArrowTitle) }
         items.append(SettingsSearchItem(
             id: .setting(.panelConfiguration),
             destination: FeatureSettingsDestination(
                 .general, sectionAnchor: .panelConfiguration),
             title: s.menuBarSection, icon: "menubar.rectangle",
-            keywords: [s.showMenuBarIcon, FeatureStrings.generalSettings(language).menuBarIconTitle,
-                       FeatureStrings.generalSettings(language).iconMissingTitle, "SF Symbols"]))
+            keywords: menuBarKeywords))
         items.append(SettingsSearchSupport.scrollingScreenshotItem(language: language))
         items.append(SettingsSearchSupport.qrScanItem(s))
         let alerts = FeatureStrings.monitorAlerts(language)

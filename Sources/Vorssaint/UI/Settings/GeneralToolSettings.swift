@@ -9,6 +9,7 @@ import SwiftUI
 struct GeneralToolSettings: View {
     let anchor: SettingsSectionAnchor
     @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.menuBarPanelArrow) private var showsPanelArrow = true
 
     private var text: GeneralSettingsStrings { FeatureStrings.generalSettings(l10n.language) }
 
@@ -31,6 +32,11 @@ struct GeneralToolSettings: View {
                             Button(l10n.s.showMenuBarIcon) {
                                 appDelegate()?.reshowStatusItem()
                             }
+                        }
+                        if PanelArrow.canHide {
+                            Divider()
+                            PanelArrowRow(title: text.panelArrowTitle, caption: text.panelArrowCaption,
+                                          isOn: $showsPanelArrow)
                         }
                     }
                     .settingsSectionAnchor(.panelConfiguration, cornerRadius: 16)
@@ -311,5 +317,52 @@ private struct MusicBlockingSettings: View {
             return
         }
         replacementPath = url.path
+    }
+}
+
+/// Laid out like `SettingsRow`, whose tile only takes a system symbol. The
+/// glyph is the edge the arrow sits on, with its bump.
+private struct PanelArrowRow: View {
+    let title: String
+    let caption: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            PanelArrowGlyph()
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                .frame(width: 18, height: 6)
+                .frame(width: 26, height: 26)
+                .background(Color.accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch)
+        }
+    }
+}
+
+private struct PanelArrowGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        // Flat on both sides, rising over the middle half.
+        let base = rect.maxY, top = rect.minY, mid = rect.midX, half = rect.width * 0.25
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: base))
+        path.addLine(to: CGPoint(x: mid - half, y: base))
+        path.addCurve(to: CGPoint(x: mid, y: top),
+                      control1: CGPoint(x: mid - half * 0.45, y: base),
+                      control2: CGPoint(x: mid - half * 0.5, y: top))
+        path.addCurve(to: CGPoint(x: mid + half, y: base),
+                      control1: CGPoint(x: mid + half * 0.5, y: top),
+                      control2: CGPoint(x: mid + half * 0.45, y: base))
+        path.addLine(to: CGPoint(x: rect.maxX, y: base))
+        return path
     }
 }
