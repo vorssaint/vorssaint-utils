@@ -997,13 +997,14 @@ final class NotchService: ObservableObject {
         let accounts = NotchAgentSupport.showsCodexAccounts() ? CodexProfileLimitsService.shared.states.map(\.id) : []
         let claudeProfile = AgentUsageService.shared.claudeProfile
         let claudeAccount = claudeProfile.isDefault ? nil : claudeProfile.id
-        guard usage.loaded || !accounts.isEmpty else { return nil }
+        let hasGateway = !(UserDefaults.standard.string(forKey: DefaultsKey.notchAgentsLiteLLMGateway) ?? "").isEmpty
+        guard usage.loaded || !accounts.isEmpty || hasGateway else { return nil }
         let providers = NotchAgentSupport.pageProviders(snapshot: usage, hasCodexAccounts: !accounts.isEmpty,
                                                         hasClaudeAccount: claudeAccount != nil)
-        guard !providers.isEmpty else { return 0 }
+        guard !providers.isEmpty || hasGateway else { return 0 }
         return NotchAgentSupport.contentHeight(NotchAgentSupport.rows(
             NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers, codexAccounts: accounts,
-                                    claudeAccount: claudeAccount, snapshot: usage),
+                                    claudeAccount: claudeAccount, hasGateway: hasGateway, snapshot: usage),
             width: width))
     }
     var expandedGeometry: NotchGeometry {

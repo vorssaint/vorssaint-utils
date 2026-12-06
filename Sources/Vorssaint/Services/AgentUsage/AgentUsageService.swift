@@ -28,9 +28,6 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
-    @Published private(set) var usesLiteLLMBudget = false
-    @Published private(set) var gatewayBudget: LiteLLMBudget?
-    private var budgetRequest: BoundedProcessCancellation?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
     let events = PassthroughSubject<AgentUsageEvent, Never>()
@@ -129,17 +126,15 @@ final class AgentUsageService: ObservableObject {
         guard NotchAgentSupport.isEnabled() else { stop(); return }
         let wanted = NotchAgentSupport.providers()
         let profile = ClaudeAccountProfile.selected()
-        let gateway = UserDefaults.standard.string(forKey: "notchAgentsGatewayBudgetProfile") == profile.id
         let showingPage = pageVisible
         // An agent turned off is no longer read at all, and one turned on is
         // read from its start: both take a fresh reading, which would not
         // resume progress saved for the old set, so it goes at once. Codex
         // accounts keep their checks: they read no log.
-        if running, wanted != providers || profile != claudeProfile || gateway != usesLiteLLMBudget {
+        if running, wanted != providers || profile != claudeProfile {
             stop(keepingProgress: false, pausingAccounts: false)
         }
         if claudeProfile != profile { claudeProfile = profile }
-        usesLiteLLMBudget = gateway
         pageVisible = showingPage
         if !running {
             running = true
@@ -198,7 +193,6 @@ final class AgentUsageService: ObservableObject {
         settleArchive(keeping: keeps && NotchAgentSupport.isEnabled())
         guard running else { return }
         running = false
-        gatewayBudget = nil
         cancelClaudeLimits()
         claudeAccountAttempted = .distantPast
         claudeAccountFailure = nil
@@ -276,7 +270,7 @@ final class AgentUsageService: ObservableObject {
 
     /// A deliberate retry after choosing or signing in to an account.
     func checkClaudeAccount() {
-        guard running, !paused, !claudeAccountChecking else { return }
+        guard running, !paused, claudeAccountRequest == nil else { return }
         claudeAccountAttempted = .distantPast
         refreshClaudeLimits(pageShows: true)
     }
@@ -881,27 +875,6 @@ final class AgentUsageService: ObservableObject {
     // Main thread. Every minute only while the page shows; failures back
     // off, and looking at the page does not bypass that.
     func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false) {
-        if usesLiteLLMBudget {
-            guard running, !paused, online, providers.contains(.claude), budgetRequest == nil,
-                  pageVisible || pageShows, !NotchAgentSupport.hiddenCards().contains(.limits),
-                  now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.freshness else { return }
-            claudeAccountAttempted = now
-            claudeAccountChecking = true
-            let request = BoundedProcessCancellation()
-            budgetRequest = request
-            let home = self.home
-            claudeAccountQueue.async { [weak self] in
-                let reading = LiteLLMBudget.read(home: home, cancellation: request)
-                DispatchQueue.main.async {
-                    guard let self, self.budgetRequest === request else { return }
-                    self.budgetRequest = nil
-                    self.claudeAccountChecking = false
-                    self.claudeAccountFailure = reading == nil ? .unreachable : nil
-                    if let reading { self.gatewayBudget = reading }
-                }
-            }
-            return
-        }
         guard claudeLimitsDue(at: now, pageShows: pageShows) else { return }
         claudeAccountAttempted = now
         claudeAccountChecking = true
@@ -941,12 +914,6 @@ final class AgentUsageService: ObservableObject {
     }
 
     private func cancelClaudeLimits() {
-        if let budgetRequest {
-            budgetRequest.cancel()
-            self.budgetRequest = nil
-            claudeAccountChecking = false
-            claudeAccountAttempted = .distantPast
-        }
         guard let request = claudeAccountRequest else { return }
         request.cancel()
         claudeAccountRequest = nil

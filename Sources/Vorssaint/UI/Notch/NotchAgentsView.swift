@@ -10,6 +10,7 @@ struct NotchAgentsView: View {
     @ObservedObject private var accounts = CodexProfileLimitsService.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchSettingsPreview) private var preview
+    @AppStorage(DefaultsKey.notchAgentsLiteLLMGateway) private var gateway = ""
     @AppStorage(DefaultsKey.notchAgentsPeriod) private var period = AgentPeriod.today.rawValue
     @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
     @AppStorage(DefaultsKey.notchAgentsCardOrder) private var cardOrder = ""
@@ -35,7 +36,7 @@ struct NotchAgentsView: View {
     private var providers: [AgentProvider] {
         _ = (claude, codex, opencode, copilot, cursor)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
-                                               hasClaudeAccount: usage.usesLiteLLMBudget || !usage.claudeProfile.isDefault)
+                                               hasClaudeAccount: !usage.claudeProfile.isDefault)
     }
 
     private var rows: [[NotchAgentTile]] {
@@ -44,19 +45,19 @@ struct NotchAgentsView: View {
         return NotchAgentSupport.rows(NotchAgentSupport.tiles(cards: NotchAgentSupport.cards(), providers: providers,
                                                               codexAccounts: codexAccounts.map(\.id),
                                                               claudeAccount: usage.claudeProfile.isDefault ? nil : usage.claudeProfile.id,
-                                                              snapshot: usage.snapshot),
+                                                              hasGateway: !gateway.isEmpty, snapshot: usage.snapshot),
                                       width: size.width)
     }
 
     var body: some View {
         Group {
-            if !usage.snapshot.loaded && codexAccounts.isEmpty {
+            if !usage.snapshot.loaded && codexAccounts.isEmpty && gateway.isEmpty {
                 VStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text(text.loading).font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if providers.isEmpty {
+            } else if providers.isEmpty && gateway.isEmpty {
                 NotchEmptyView(symbol: "sparkles", message: text.empty)
             } else if rows.isEmpty {
                 NotchEmptyView(symbol: "square.grid.2x2", message: text.noCards)
@@ -120,6 +121,10 @@ struct NotchAgentsView: View {
                                      display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
                                      account: account(tile, now: now),
                                      accountName: provider == .claude ? claudeAccountName : nil)
+            } else {
+                LiteLLMBudgetCard(configuration: gateway, now: now,
+                                  remaining: display == NotchAgentLimitDisplay.remaining.rawValue)
+                    .id(gateway)
             }
         case .spend:
             NotchAgentSpendCard(snapshot: snapshot, providers: providers, period: shown, text: text)
@@ -141,13 +146,12 @@ struct NotchAgentsView: View {
     }
 
     private func account(_ tile: NotchAgentTile, now: Date) -> NotchAgentAccount? {
-        if tile.provider == .claude, tile.accountID != nil || usage.usesLiteLLMBudget {
+        if tile.provider == .claude, tile.accountID != nil {
             let strings = FeatureStrings.codexAccounts(l10n.language)
             return NotchAgentAccount(name: claudeAccountName, limits: usage.snapshot.limits[.claude],
                 plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
-                failure: usage.claudeAccountFailure.map { usage.usesLiteLLMBudget ? "Budget unavailable" : text.claudeCode($0) }, refreshHint: strings.refreshHint,
-                checkLabel: strings.check, refresh: usage.checkClaudeAccount,
-                usesLiteLLMBudget: usage.usesLiteLLMBudget, budget: usage.gatewayBudget)
+                failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
+                checkLabel: strings.check, refresh: usage.checkClaudeAccount)
         }
         guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
         let strings = FeatureStrings.codexAccounts(l10n.language)
@@ -162,7 +166,7 @@ struct NotchAgentsView: View {
         }
         return NotchAgentAccount(name: state.profile.name, limits: state.currentLimits(at: now), plan: state.plan,
                                  checking: state.checking, failure: failure, refreshHint: strings.refreshHint,
-                                 checkLabel: strings.check, refresh: { accounts.refresh(id: id, force: true) })
+                                 checkLabel: strings.check) { accounts.refresh(id: id, force: true) }
     }
 
     private var claudeAccountName: String {
@@ -249,8 +253,6 @@ private struct NotchAgentAccount {
     let refreshHint: String
     let checkLabel: String
     let refresh: () -> Void
-    var usesLiteLLMBudget = false
-    var budget: LiteLLMBudget? = nil
 }
 
 private struct NotchAgentLimitsCard: View {
@@ -310,9 +312,7 @@ private struct NotchAgentLimitsCard: View {
                     }
                 }
                 .help(account?.name ?? accountName ?? provider.displayName)
-                if let account, account.usesLiteLLMBudget {
-                    gatewayBody(account)
-                } else if let account {
+                if let account {
                     let notes = NotchAgentSupport.accountNotes(
                         hasWindows: !windows.isEmpty, checking: account.checking, failure: account.failure,
                         hint: account.refreshHint, loading: text.loading,
@@ -338,31 +338,6 @@ private struct NotchAgentLimitsCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func gatewayBody(_ account: NotchAgentAccount) -> some View {
-        if let budget = account.budget, budget.reset.map({ $0 > now }) ?? true {
-            let currency = FloatingPointFormatStyle<Double>.Currency(code: "USD").locale(locale)
-            let spent = budget.spend.formatted(currency)
-            let amount = budget.cap.map { spent + " / " + $0.formatted(currency) } ?? spent
-            NotchAgentLimitReading(title: "Budget spent", share: amount, countdown: nil, tint: .white)
-            if let cap = budget.cap, cap > 0 {
-                let fraction = min(1, budget.spend / cap)
-                NotchAgentMeter(value: display == .remaining ? 1 - fraction : fraction, pace: nil,
-                                tint: agentLimitTint(provider, usedFraction: fraction), height: 4)
-            }
-            if let reset = budget.reset {
-                Text("Resets in " + countdown(to: reset)).font(.system(size: 9.5)).foregroundStyle(.secondary)
-                    .help(reset.formatted(date: .abbreviated, time: .shortened))
-            }
-            if account.failure != nil || now.timeIntervalSince(budget.observed) > 180 {
-                Text(text.updated(budget.observed.formatted(.relative(presentation: .named).locale(locale))))
-                    .font(.system(size: 8.5)).foregroundStyle(.orange)
-            }
-        } else {
-            Text(account.checking ? text.loading : account.failure ?? "Budget unavailable")
-                .font(.system(size: 10)).foregroundStyle(.secondary)
-        }
     }
 
     private func meters(_ windows: [AgentLimitWindow]) -> some View {

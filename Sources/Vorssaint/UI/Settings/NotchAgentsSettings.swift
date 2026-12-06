@@ -52,6 +52,7 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
+            LiteLLMGatewaySettings()
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 
@@ -187,21 +188,7 @@ struct NotchAgentsSettingsControls: View {
         let failure = account.map { now.timeIntervalSince($0) < AgentClaudeAppUsage.freshness } == true ? nil
             : usage.claudeAccountFailure.map { text.claudeCode($0) }
         HStack(alignment: .top, spacing: 10) {
-            if usage.usesLiteLLMBudget {
-                Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary)
-                VStack(alignment: .leading) {
-                    Text("LiteLLM budget")
-                    if let observed = usage.gatewayBudget?.observed {
-                        Text(text.updated(relative(observed, now: now))).font(.caption)
-                    }
-                    if usage.claudeAccountFailure != nil {
-                        Text("Budget unavailable").font(.caption).foregroundStyle(.orange)
-                    }
-                }
-                Spacer(minLength: 8)
-                Button(FeatureStrings.codexAccounts(l10n.language).check, action: usage.checkClaudeAccount)
-                    .disabled(usage.claudeAccountChecking)
-            } else if let account {
+            if let account {
                 Image(systemName: now.timeIntervalSince(account) < AgentClaudeAppUsage.freshness
                       ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                     .foregroundStyle(now.timeIntervalSince(account) < AgentClaudeAppUsage.freshness ? .green : .orange)
