@@ -11,6 +11,7 @@ struct ShelfSettings: View {
     @AppStorage(DefaultsKey.shelfShortcutAddsFinderSelection) private var shortcutAddsFinderSelection = false
     @AppStorage(DefaultsKey.shelfShakeToOpen) private var shake = true
     @AppStorage(DefaultsKey.shelfShiftToOpen) private var shiftToOpen = false
+    @AppStorage(DefaultsKey.shelfAirDropBox) private var airDropBox = true
     @AppStorage(DefaultsKey.shelfDropZoneEnabled) private var dropZone = true
     @AppStorage(DefaultsKey.shelfDockPlacement) private var dockPlacement = ShelfDockPlacement.menuBar.rawValue
     @AppStorage(DefaultsKey.notchEnabled) private var islandEnabled = false
@@ -100,6 +101,15 @@ struct ShelfSettings: View {
                                 ShelfService.shared.syncDragMonitor()
                             }
                         Text(l10n.s.shelfShiftCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle(l10n.s.shelfAirDropToggle, isOn: $airDropBox)
+                            .onChange(of: airDropBox) { _, _ in
+                                ShelfService.shared.syncAirDropBox()
+                            }
+                        Text(l10n.s.shelfAirDropCaption)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

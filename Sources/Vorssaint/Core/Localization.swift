@@ -797,6 +797,11 @@ struct Strings {
     let shelfActionOpen: String
     let shelfActionOpenWith: String
     let shelfActionShare: String
+    let shelfAirDropDropHere: String
+    let shelfAirDropHelp: String
+    let shelfAirDropToggle: String
+    let shelfAirDropCaption: String
+    let shelfAirDropUnavailable: String
     let shelfActionPin: String
     let shelfActionUnpin: String
 
@@ -1973,6 +1978,11 @@ extension Strings {
         shelfActionOpen: "Abrir",
         shelfActionOpenWith: "Abrir com",
         shelfActionShare: "Compartilhar",
+        shelfAirDropDropHere: "Solte para enviar",
+        shelfAirDropHelp: "Solte arquivos aqui para enviá-los por AirDrop. Clique para enviar os arquivos da área.",
+        shelfAirDropToggle: "Mostrar uma caixa do AirDrop ao lado da área",
+        shelfAirDropCaption: "Os arquivos soltos na caixa vão direto para o AirDrop, onde você escolhe quem os recebe. Eles não ficam guardados na área.",
+        shelfAirDropUnavailable: "O AirDrop não está disponível. Ative-o na Central de Controle.",
         shelfActionPin: "Fixar",
         shelfActionUnpin: "Desafixar",
 
@@ -3122,6 +3132,11 @@ extension Strings {
         shelfActionOpen: "Open",
         shelfActionOpenWith: "Open With",
         shelfActionShare: "Share",
+        shelfAirDropDropHere: "Drop to send",
+        shelfAirDropHelp: "Drop files here to send them by AirDrop. Click to send the shelf’s files.",
+        shelfAirDropToggle: "Show an AirDrop box beside the shelf",
+        shelfAirDropCaption: "Files dropped on the box go straight to AirDrop, where you pick who receives them. They are not kept in the shelf.",
+        shelfAirDropUnavailable: "AirDrop isn’t available. Turn it on in Control Center.",
         shelfActionPin: "Pin",
         shelfActionUnpin: "Unpin",
 

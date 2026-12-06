@@ -142,6 +142,9 @@ final class NotchService: ObservableObject {
     weak var directMediaDropWorkspace: MediaWorkspaceSelection?
     @Published private(set) var choosingFileDropDestination = false
     @Published private(set) var targetsMediaDrop = false
+    @Published private(set) var targetsAirDrop = false
+    /// The destinations the current drag was offered, left to right.
+    @Published private(set) var fileDropDestinations: [NotchFileDropDestination] = []
     @Published private(set) var selectedMetric: MetricDetailKind?
     private var menuBarReading: MenuBarMetric?
     @Published private(set) var captureControls: ScreenCaptureSelectionOptions?
@@ -2466,24 +2469,49 @@ final class NotchService: ObservableObject {
 
     func beginFileDrop(_ pasteboard: NSPasteboard) {
         guard canAcceptFileDrop(pasteboard) else { return }
-        choosingFileDropDestination = NotchFileToolsService.shared.mediaDropContent(for: pasteboard) != nil
+        fileDropDestinations = NotchFileToolsSupport.dropDestinations(
+            media: NotchFileToolsService.shared.mediaDropContent(for: pasteboard) != nil,
+            airDrop: offersAirDropDrop(for: pasteboard))
+        choosingFileDropDestination = fileDropDestinations.count > 1
         targetsMediaDrop = false
+        targetsAirDrop = false
         open(.files, takeFocus: false)
     }
 
     @discardableResult
     func updateFileDrop(at point: CGPoint) -> Bool {
-        let targeted = choosingFileDropDestination
-            && NotchFileToolsSupport.mediaDropArea(in: expandedGeometry, size: surfaceSize).contains(point)
-        if targetsMediaDrop != targeted { targetsMediaDrop = targeted }
-        return !targeted || NotchFileToolsService.shared.canAcceptMediaDrop
+        let target = choosingFileDropDestination
+            ? NotchFileToolsSupport.dropDestination(at: point, among: fileDropDestinations,
+                                                    in: expandedGeometry, size: surfaceSize)
+            : nil
+        if targetsMediaDrop != (target == .media) { targetsMediaDrop = target == .media }
+        if targetsAirDrop != (target == .airDrop) { targetsAirDrop = target == .airDrop }
+        return target != .media || NotchFileToolsService.shared.canAcceptMediaDrop
     }
 
     func endFileDrop() {
         let changed = choosingFileDropDestination
         if changed { choosingFileDropDestination = false }
         if targetsMediaDrop { targetsMediaDrop = false }
+        if targetsAirDrop { targetsAirDrop = false }
+        if !fileDropDestinations.isEmpty { fileDropDestinations = [] }
         if changed, acceptsUserInteraction { refreshPresentation() }
+    }
+
+    /// AirDrop joins the destinations when the drag carries files and the
+    /// AirDrop box is turned on in Shelf settings.
+    private func offersAirDropDrop(for pasteboard: NSPasteboard) -> Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.shelfAirDropBox)
+            && !ShelfService.shared.fileURLs(from: pasteboard).isEmpty
+    }
+
+    /// Hands the drag's files to AirDrop instead of the shelf. The AirDrop
+    /// window opens once the drag has finished, where the recipient is picked.
+    private func sendToAirDrop(_ pasteboard: NSPasteboard) -> Bool {
+        let urls = ShelfService.shared.fileURLs(from: pasteboard)
+        guard !urls.isEmpty else { return false }
+        DispatchQueue.main.async { ShelfAirDropSender.shared.send(urls) }
+        return true
     }
 
     func keepFileInteractionOpen(_ active: Bool) {
@@ -2494,6 +2522,12 @@ final class NotchService: ObservableObject {
     func accept(_ pasteboard: NSPasteboard) -> Bool {
         defer { endFileDrop() }
         guard canAcceptFileDrop(pasteboard) else { return false }
+        if choosingFileDropDestination && targetsAirDrop {
+            guard sendToAirDrop(pasteboard) else { return false }
+            heldDrag = false
+            dragPlaceholder = false
+            return true
+        }
         let optimize = choosingFileDropDestination && targetsMediaDrop
         let accepted = optimize
             ? NotchFileToolsService.shared.openMediaDrop(pasteboard)

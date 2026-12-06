@@ -536,7 +536,7 @@ enum SettingsDirectory {
                                             + FinderNewFileKind.allCases.map { $0.title(finderNewFile) }),
                                        ]),
                 SettingsDirectoryItem(page: .shelf, title: s.shelfName, icon: "tray.full",
-                                      keywords: [s.shelfEnable, s.shelfShiftToggle, s.shelfDropZoneToggle, s.shelfEdgeToggle,
+                                      keywords: [s.shelfEnable, s.shelfShiftToggle, s.shelfAirDropToggle, s.shelfDropZoneToggle, s.shelfEdgeToggle,
                                                  s.shelfClearOnClose, s.shelfShortcutFinderSelection,
                                                  FeatureStrings.notch(language).title,
                                                  FeatureStrings.notchEditor(language).separate]),
