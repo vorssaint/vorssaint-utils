@@ -75,6 +75,10 @@ enum MetricFormat {
     /// test can pin it and stay honest on a machine set to any region.
     static var locale: Locale = .current
 
+    static func loadAverages(_ averages: [Double]) -> String {
+        averages.map { String(format: "%.2f", locale: Self.locale, $0) }.joined(separator: " ")
+    }
+
     // MARK: Memory
 
     /// Matches Activity Monitor's Memory Used: app memory, wired memory,

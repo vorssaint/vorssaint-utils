@@ -34,6 +34,18 @@ enum SystemMonitorPlanTests {
         defaults.set(true, forKey: AppFeature.fanControl.availabilityKey)
         let monitor = Monitor()
 
+        defaults.set(true, forKey: AppFeature.monitorCPU.availabilityKey)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needLoadAverage,
+                     "load averages are not read by default")
+        defaults.set(true, forKey: DefaultsKey.menuBarLoadAverage)
+        let loadOnly = monitor.currentPlan(defaults: defaults)
+        suite.expect(loadOnly.any && loadOnly.needLoadAverage && !loadOnly.needCPU && !loadOnly.needCPUCores,
+                     "the pinned load average runs by itself without sampling CPU usage")
+        defaults.set(false, forKey: AppFeature.monitorCPU.availabilityKey)
+        suite.expect(!monitor.currentPlan(defaults: defaults).needLoadAverage,
+                     "disabling the CPU feature stops load-average sampling")
+        defaults.removeObject(forKey: DefaultsKey.menuBarLoadAverage)
+
         suite.expect(!monitor.currentPlan(defaults: defaults).needConnectedDevices,
                      "connected devices are not read while no surface shows them")
         monitor.menuPanelNeeds = SystemMonitorPanelNeeds(system: true)
