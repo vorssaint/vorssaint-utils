@@ -287,20 +287,11 @@ final class CameraPreviewService: ObservableObject {
     }
 
     private func refreshDevices() {
-        let discovery = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera],
-            mediaType: .video,
-            position: .unspecified
-        )
-        devices = discovery.devices
+        devices = CameraDeviceChoice.available()
     }
 
     private func preferredDevice() -> AVCaptureDevice? {
-        if let preferred = AVCaptureDevice.userPreferredCamera,
-           devices.contains(where: { $0.uniqueID == preferred.uniqueID }) {
-            return preferred
-        }
-        return devices.first
+        CameraDeviceChoice.preferred(in: devices)
     }
 
     /// Cameras coming and going (a Continuity iPhone arriving, a USB camera

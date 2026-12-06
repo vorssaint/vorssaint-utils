@@ -381,7 +381,8 @@ extension AppFeature {
         // typing timing.
         case .screenRecorder: return [.screenRecording, .accessibility, .audioCapture, .microphone]
         case .cameraPreview: return [.camera]
-        case .keepAwake: return [.accessibility]
+        // Away mode, when on, takes photos, records the screen and posts a notification.
+        case .keepAwake: return [.accessibility, .camera, .screenRecording, .notifications]
         case .brightness: return [.accessibility]
         case .cleaner: return [.fullDiskAccess, .filesAndFolders, .notifications]
         case .uninstaller: return [.fullDiskAccess, .automationFinder]
@@ -553,6 +554,8 @@ extension AppFeature {
                         stringFor(DefaultsKey.radialMenuMouseButton)) != .off
             case (.keepAwake, .accessibility):
                 return boolFor(DefaultsKey.keepAwakeMouseJiggleEnabled)
+            case (.keepAwake, .camera), (.keepAwake, .screenRecording), (.keepAwake, .notifications):
+                return boolFor(DefaultsKey.awayModeEnabled)
             case (.mixer, .accessibility):
                 return boolFor(DefaultsKey.preciseVolumeRollerEnabled)
             case (.brightness, .accessibility):

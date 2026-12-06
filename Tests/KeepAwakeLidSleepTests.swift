@@ -114,6 +114,17 @@ enum KeepAwakeLidSleepContract {
         static var destroyedPorts = 0
         static var callback: (() -> Void)?
     }
+    /// What the lid observer reports to Away mode.
+    enum AwayModeService {
+        static let shared = Stub()
+        final class Stub {
+            var wantsLidEvents = false
+            var reports: [(clamshellActive: Bool, lidClosed: Bool?)] = []
+            func keepAwakeStateChanged(clamshellActive: Bool, lidClosed: Bool?) {
+                reports.append((clamshellActive, lidClosed))
+            }
+        }
+    }
     static func IOServiceMatching(_ name: String) -> Int { 1 }
     static func IOServiceGetMatchingService(_ port: Int, _ matching: Int) -> Int { 2 }
     static func IOObjectRelease(_ object: Int) { DimmingObserver.releasedObjects += 1 }
@@ -139,6 +150,7 @@ enum KeepAwakeLidSleepContract {
         LidDisplayDimmer.reading = nil; LidDisplayDimmer.written = []; LidDisplayDimmer.writeSucceeds = true
         DimmingObserver.registrations = 0; DimmingObserver.releasedObjects = 0
         DimmingObserver.destroyedPorts = 0; DimmingObserver.callback = nil
+        AwayModeService.shared.wantsLidEvents = false; AwayModeService.shared.reports = []
         for queue in [DispatchQueue.main, DispatchQueue.background, DispatchQueue.native] {
             queue.pending.removeAll(); queue.immediate.removeAll()
         }

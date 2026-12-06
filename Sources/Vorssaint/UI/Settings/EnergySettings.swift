@@ -12,6 +12,7 @@ struct EnergySettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var awake = KeepAwakeManager.shared
+    @ObservedObject private var away = AwayModeService.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var extraBrightness = ExtraBrightnessService.shared
     @ObservedObject private var brightness = BrightnessService.shared
@@ -38,6 +39,8 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.keepAwakeActiveIcon) private var keepAwakeActiveIcon = KeepAwakeActiveIcon.vorssaint.rawValue
     @AppStorage(DefaultsKey.keepAwakeMouseJiggleEnabled) private var keepAwakeMouseJiggle = false
     @AppStorage(DefaultsKey.keepAwakeMouseJiggleInterval) private var keepAwakeMouseJiggleInterval = 5
+    @AppStorage(DefaultsKey.awayModeGraceSeconds) private var awayModeGraceSeconds = Defaults.defaultAwayModeGraceSeconds
+    @AppStorage(DefaultsKey.awayModeRetentionDays) private var awayModeRetentionDays = Defaults.defaultAwayModeRetentionDays
     @State private var brightnessOptionsExpanded = false
 
     var body: some View {
@@ -288,8 +291,46 @@ struct EnergySettings: View {
                         .labelsHidden()
                 }
                 .padding(.leading, settingsRowTextInset)
+                SettingsRow(symbol: "eye.trianglebadge.exclamationmark", title: awayStrings.title,
+                            caption: awayStrings.caption) {
+                    Toggle(awayStrings.title, isOn: away.enabledBinding)
+                        .labelsHidden()
+                        .disabled(!away.touchIDAvailable && !away.enabled)
+                }
+                .padding(.leading, settingsRowTextInset)
+                if away.enabled {
+                    SettingsRow(symbol: "timer", title: awayStrings.graceTitle) {
+                        AwayModeGracePicker(seconds: $awayModeGraceSeconds, strings: awayStrings)
+                    }
+                    .padding(.leading, settingsRowTextInset * 2)
+                    SettingsRow(symbol: "trash", title: awayStrings.retentionTitle) {
+                        AwayModeRetentionPicker(days: $awayModeRetentionDays, strings: awayStrings,
+                                                language: l10n.language)
+                    }
+                    .padding(.leading, settingsRowTextInset * 2)
+                    Text(awayStrings.lockNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, settingsRowTextInset * 2)
+                }
+                if let note = away.note(strings: awayStrings, permissions: permissions) {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.leading, settingsRowTextInset * 2)
+                }
             }
         }
+        .onAppear {
+            away.refreshTouchID()
+            awayModeGraceSeconds = Defaults.sanitizedAwayModeGraceSeconds(awayModeGraceSeconds)
+            awayModeRetentionDays = Defaults.sanitizedAwayModeRetentionDays(awayModeRetentionDays)
+        }
+        .onChange(of: awayModeRetentionDays) { _, _ in away.retentionChanged() }
+    }
+
+    private var awayStrings: AwayModeStrings {
+        FeatureStrings.awayMode(l10n.language)
     }
 
     private var clamshellCaption: String {
