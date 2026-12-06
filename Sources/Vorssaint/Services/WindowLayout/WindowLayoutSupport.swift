@@ -352,6 +352,58 @@ enum WindowLayoutMargin {
         guard value.isFinite else { return defaultPercent }
         return min(max(value, percentRange.lowerBound), percentRange.upperBound)
     }
+
+    /// How much each repeat of Maximize with Margin adds to every edge. Zero,
+    /// the default, keeps a repeat where it is.
+    static let defaultRepeatStepPercent = 0.0
+    static let repeatStepRange = 0.0...20.0
+    /// The widest margin a repeat reaches before it starts over, so the
+    /// window never gets narrower than a fifth of the screen.
+    static let maxRepeatPercent = 40.0
+
+    static var repeatStepPercent: Double {
+        sanitizedRepeatStep(UserDefaults.standard.object(forKey: DefaultsKey.windowLayoutMarginRepeatStepPercent) as? Double
+            ?? defaultRepeatStepPercent)
+    }
+
+    static func sanitizedRepeatStep(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultRepeatStepPercent }
+        return min(max(value, repeatStepRange.lowerBound), repeatStepRange.upperBound)
+    }
+
+    /// The margins a repeated Maximize with Margin steps through: the set
+    /// margin, then one step more per repeat up to `maxRepeatPercent`.
+    static func repeatPercents(base: Double, step: Double) -> [Double] {
+        let base = sanitizedPercent(base)
+        let step = sanitizedRepeatStep(step)
+        guard step > 0 else { return [base] }
+        var percents = [base]
+        while let last = percents.last, last + step <= maxRepeatPercent + 0.0001 {
+            percents.append(last + step)
+        }
+        return percents
+    }
+
+    /// The margin the next Maximize with Margin uses. A window still sitting
+    /// at one of the steps moves on to the next, wrapping after the widest;
+    /// any other window, one resized by hand included, starts at the base.
+    static func nextRepeatPercent(current: CGRect,
+                                  visibleFrame: CGRect,
+                                  base: Double,
+                                  step: Double,
+                                  tolerance: CGFloat) -> Double {
+        let percents = repeatPercents(base: base, step: step)
+        guard percents.count > 1 else { return percents[0] }
+        for (index, percent) in percents.enumerated() {
+            let rect = WindowLayoutGeometry.rect(for: .marginMaximize, current: current,
+                                                 visibleFrame: visibleFrame, marginPercent: percent)
+            if abs(current.minX - rect.minX) <= tolerance, abs(current.minY - rect.minY) <= tolerance,
+               abs(current.width - rect.width) <= tolerance, abs(current.height - rect.height) <= tolerance {
+                return percents[(index + 1) % percents.count]
+            }
+        }
+        return percents[0]
+    }
 }
 
 /// Whether a repeated Left or Right cycles the window through half, two thirds
@@ -722,7 +774,9 @@ enum WindowLayoutGeometry {
         case .maximize:
             return visibleFrame.integral
         case .marginMaximize:
-            let fraction = CGFloat(WindowLayoutMargin.sanitizedPercent(marginPercent) / 100)
+            // The setting stops at 25%; a repeat may go up to its own limit.
+            let percent = marginPercent.isFinite ? marginPercent : WindowLayoutMargin.defaultPercent
+            let fraction = CGFloat(min(max(percent, 0), WindowLayoutMargin.maxRepeatPercent) / 100)
             return visibleFrame.insetBy(dx: visibleFrame.width * fraction,
                                         dy: visibleFrame.height * fraction).integral
         case .center:
