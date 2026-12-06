@@ -75,14 +75,19 @@ enum SuperKeyTapContract {
             }
         }
         static var sources = ["english", "pinyin"]
-        static var current = "english"
+        static var current: String? = "english"
         static var calls: [String] = []
+        static var missingSymbol: String?
         static var focusStatus: OSStatus = noErr
         static var processStatus: OSStatus = noErr
         static var flattenSucceeds = true
+        static var hasFlattenedSource = true
+        static var hasPort = true
         static var transportStatus = kCFMessagePortSuccess
         static var replyError = 0
         static var sendsReply = true
+        static var replyValue: Any?
+        static var replyData: Data?
         static var targetPID: pid_t = 0
         static var sentOnMain = false
         static var requestID: Int32 = 0
@@ -90,9 +95,10 @@ enum SuperKeyTapContract {
         static var portName = ""
         static var focusProcessMatched = false
         static func TISCopyCurrentKeyboardInputSource() -> Unmanaged<CFString>? {
-            Unmanaged.passRetained(current as CFString)
+            current.map { Unmanaged.passRetained($0 as CFString) }
         }
         static func dlsym(_ handle: UnsafeMutableRawPointer?, _ name: String) -> UnsafeMutableRawPointer? {
+            if name == missingSymbol { return nil }
             switch name {
             case "CPSGetKeyFocusProcess":
                 let function: @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>,
@@ -115,7 +121,7 @@ enum SuperKeyTapContract {
                 let function: @convention(c) (CFString, UnsafeMutablePointer<Unmanaged<AnyObject>?>)
                     -> DarwinBoolean = { source, result in
                     InputSourceState.calls.append("flatten")
-                    if InputSourceState.flattenSucceeds {
+                    if InputSourceState.flattenSucceeds && InputSourceState.hasFlattenedSource {
                         result.pointee = Unmanaged.passRetained(["source": source as String] as NSDictionary)
                     }
                     return DarwinBoolean(InputSourceState.flattenSucceeds)
@@ -126,6 +132,7 @@ enum SuperKeyTapContract {
                     InputSourceState.calls.append("port")
                     InputSourceState.portName = name as String
                     InputSourceState.targetPID = pid
+                    guard InputSourceState.hasPort else { return nil }
                     return Unmanaged.passRetained("test-port" as CFString)
                 }
                 return unsafeBitCast(function, to: UnsafeMutableRawPointer.self)
@@ -141,8 +148,9 @@ enum SuperKeyTapContract {
             requestID = message
             payload = try! PropertyListSerialization.propertyList(from: data as Data, format: nil) as! [String: Any]
             if transportStatus == kCFMessagePortSuccess && sendsReply {
-                let data = try! PropertyListSerialization.data(
-                    fromPropertyList: ["tsmInputModeReplyToServerErrorKey": replyError], format: .xml, options: 0)
+                let data = replyData ?? (try! PropertyListSerialization.data(
+                    fromPropertyList: replyValue ?? ["tsmInputModeReplyToServerErrorKey": replyError],
+                    format: .xml, options: 0))
                 reply.pointee = Unmanaged.passRetained(data as CFData)
             }
             return transportStatus
@@ -189,6 +197,7 @@ enum SuperKeyTapContract {
         var lockWritable = true
         var soloWrites: [Bool] = []
         static var inputSourceChanges = 0
+        static var inputSourceSwitch: (() throws -> Void)?
         func AXIsProcessTrusted() -> Bool { true }
         func syncWithPreferences() {}
         func clearEventTapThread() -> Bool { false }
@@ -243,7 +252,10 @@ enum SuperKeyTapContract {
         // Production receives keys on its dedicated tap thread.
         func runOnMainIfNeeded(_ work: @escaping () -> Void) { Queue.main.async(execute: work) }
         static func postKey(_ code: CGKeyCode) -> Bool { true }
-        static func selectNextInputSource() throws { inputSourceChanges += 1 }
+        static func selectNextInputSource() throws {
+            inputSourceChanges += 1
+            try inputSourceSwitch?()
+        }
     }
     class RecordingState {
         typealias DispatchQueue = Queue
@@ -599,21 +611,53 @@ enum SuperKeyTapContract {
     }
 
     static func runInputSourceSwitch(_ suite: TestSuite) {
-        for failure in ["", "no reply", "focus", "pid", "flatten", "send", "reply"] {
+        let symbols = ["CPSGetKeyFocusProcess", "GetProcessPID", "_CreateFlattenedInputSource",
+                       "CFMessagePortCreatePerProcessRemote"]
+        func configure(_ failure: String) {
             InputSourceState.calls = []
+            InputSourceState.current = failure == "no current" ? nil : "english"
+            InputSourceState.missingSymbol = symbols.contains(failure) ? failure : nil
             InputSourceState.focusStatus = failure == "focus" ? -50 : noErr
             InputSourceState.processStatus = failure == "pid" ? -50 : noErr
             InputSourceState.flattenSucceeds = failure != "flatten"
+            InputSourceState.hasFlattenedSource = failure != "no flattened source"
+            InputSourceState.hasPort = failure != "no port"
             InputSourceState.transportStatus = failure == "send" ? kCFMessagePortReceiveTimeout : kCFMessagePortSuccess
             InputSourceState.replyError = failure == "reply" ? -50 : 0
             InputSourceState.sendsReply = failure != "no reply"
+            InputSourceState.replyValue = nil
+            if failure == "no error field" { InputSourceState.replyValue = [String: Int]() }
+            if failure == "non-dictionary reply" { InputSourceState.replyValue = ["unexpected"] }
+            if failure == "invalid error" {
+                InputSourceState.replyValue = ["tsmInputModeReplyToServerErrorKey": "unexpected"]
+            }
+            InputSourceState.replyData = failure == "malformed reply" ? Data([0xff]) : nil
+        }
+        State.inputSourceSwitch = { try InputSourceSwitch.selectNextInputSource() }
+        defer {
+            State.inputSourceSwitch = nil
+            State.inputSourceChanges = 0
+            configure("")
+        }
+        let expectedCalls = ["focus", "pid", "flatten", "port", "send"]
+        let invalidValue = CocoaError.Code.coderInvalidValue.rawValue
+        var cases: [(String, Int, Int?)] = [
+            ("", 5, nil), ("no reply", 5, nil), ("no error field", 5, nil), ("no current", 0, nil),
+            ("focus", 1, -50), ("pid", 2, -50), ("flatten", 3, invalidValue),
+            ("no flattened source", 3, invalidValue), ("no port", 4, Int(kCFMessagePortIsInvalid)),
+            ("send", 5, Int(kCFMessagePortReceiveTimeout)), ("reply", 5, -50),
+            ("non-dictionary reply", 5, invalidValue), ("invalid error", 5, invalidValue),
+            ("malformed reply", 5, CocoaError.Code.propertyListReadCorrupt.rawValue)
+        ]
+        for symbol in symbols { cases.append((symbol, 0, Int(unimpErr))) }
+        for (failure, stop, expectedCode) in cases {
+            configure(failure)
             var error: NSError?
             do { try InputSourceSwitch.selectNextInputSource() } catch let caught as NSError { error = caught }
-            let expectedCalls = ["focus", "pid", "flatten", "port", "send"]
-            let stop = expectedCalls.firstIndex(of: failure).map { $0 + 1 } ?? expectedCalls.count
             suite.expect(InputSourceState.calls == Array(expectedCalls.prefix(stop)),
                          "TSM stops at the first error without retrying or selecting a fallback (\(failure))")
-            if failure.isEmpty || failure == "no reply" {
+            suite.expect(error?.code == expectedCode, "TSM reports the expected result (\(failure))")
+            if expectedCode == nil && stop != 0 {
                 let source = InputSourceState.payload["tsmInputSourceSelectedInpSrcKey"] as? [String: String]
                 suite.expect(error == nil && source == ["source": "pinyin"]
                         && InputSourceState.requestID == 7
@@ -621,11 +665,36 @@ enum SuperKeyTapContract {
                         && InputSourceState.focusProcessMatched && InputSourceState.targetPID == 928
                         && !InputSourceState.sentOnMain,
                              "the next input source is sent to keyboard-focus TSM after releasing the main queue")
-            } else {
-                let expectedCode = failure == "flatten" ? CocoaError.Code.coderInvalidValue.rawValue
-                    : failure == "send" ? Int(kCFMessagePortReceiveTimeout) : -50
-                suite.expect(error?.code == expectedCode, "TSM propagates \(failure) failure")
             }
+
+            // Exercise the actual shortcut entry point, whose error handling is
+            // deliberately absent from the direct helper check above.
+            InputSourceState.calls = []
+            State.inputSourceChanges = 0
+            let service = SuperKeyService()
+            let trigger = SuperKeySupport.triggerKeyCode
+            let atPress = mach_absolute_time()
+            _ = service.handle(type: .keyDown, event: key(trigger, timestamp: atPress))
+            let released = service.handle(type: .keyUp, event: key(trigger, down: false, timestamp: atPress + 1))
+            Queue.main.drain()
+            let down = key(0, flags: .maskShift)
+            let up = key(0, down: false, flags: .maskShift)
+            let passedDown = service.handle(type: .keyDown, event: down)?.takeUnretainedValue()
+            let passedUp = service.handle(type: .keyUp, event: up)?.takeUnretainedValue()
+            suite.expect(released == nil && State.inputSourceChanges == 1
+                    && InputSourceState.calls == Array(expectedCalls.prefix(stop))
+                    && service.isRunning && !service.state.isHeld && service.soloWrites.isEmpty
+                    && passedDown === down && passedUp === up && down.flags == .maskShift && up.flags == .maskShift,
+                         "a solo input-source tap keeps the service and subsequent typing working (\(failure))")
+
+            configure("")
+            let nextPress = mach_absolute_time()
+            _ = service.handle(type: .keyDown, event: key(trigger, timestamp: nextPress))
+            _ = service.handle(type: .keyUp, event: key(trigger, down: false, timestamp: nextPress + 1))
+            Queue.main.drain()
+            suite.expect(State.inputSourceChanges == 2 && InputSourceState.calls == expectedCalls
+                    && service.isRunning && !service.state.isHeld && service.soloWrites.isEmpty,
+                         "the next solo tap can switch normally after \(failure)")
         }
         InputSourceState.sources = ["english"]
         InputSourceState.calls = []
@@ -636,6 +705,5 @@ enum SuperKeyTapContract {
             suite.expect(false, "one enabled source should be a no-op: \(error)")
         }
         InputSourceState.sources = ["english", "pinyin"]
-        InputSourceState.replyError = 0
     }
 }

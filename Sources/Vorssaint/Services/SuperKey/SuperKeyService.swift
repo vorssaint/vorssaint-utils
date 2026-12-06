@@ -829,7 +829,12 @@ final class SuperKeyService: ObservableObject {
         case .capsLock:
             toggleCapsLock(flags: flags)
         case .inputSource:
-            try! Self.selectNextInputSource()
+            do {
+                try Self.selectNextInputSource()
+            } catch {
+                // A lost focus or failed TSM request only cancels this action.
+                return
+            }
         }
     }
 
@@ -863,7 +868,7 @@ final class SuperKeyService: ObservableObject {
             let ids = sources.compactMap {
                 InputSourceSelection.inputSourceString($0, property: kTISPropertyInputSourceID)
             }
-            let current = TISCopyCurrentKeyboardInputSource()!.takeRetainedValue()
+            guard let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return nil }
             let currentID = InputSourceSelection.inputSourceString(current, property: kTISPropertyInputSourceID)
             guard let nextID = SuperKeySupport.nextInputSourceID(currentID: currentID,
                                                                  enabledIDs: ids),
@@ -885,11 +890,16 @@ final class SuperKeyService: ObservableObject {
                 CFAllocator?, CFString, pid_t
             ) -> Unmanaged<CFMessagePort>?
             let symbols = UnsafeMutableRawPointer(bitPattern: -2)
-            let keyFocus = unsafeBitCast(dlsym(symbols, "CPSGetKeyFocusProcess")!, to: KeyFocus.self)
-            let processID = unsafeBitCast(dlsym(symbols, "GetProcessPID")!, to: ProcessID.self)
-            let flatten = unsafeBitCast(dlsym(symbols, "_CreateFlattenedInputSource")!, to: Flatten.self)
-            let remotePort = unsafeBitCast(dlsym(symbols, "CFMessagePortCreatePerProcessRemote")!,
-                                           to: RemotePort.self)
+            guard let keyFocusSymbol = dlsym(symbols, "CPSGetKeyFocusProcess"),
+                  let processIDSymbol = dlsym(symbols, "GetProcessPID"),
+                  let flattenSymbol = dlsym(symbols, "_CreateFlattenedInputSource"),
+                  let remotePortSymbol = dlsym(symbols, "CFMessagePortCreatePerProcessRemote") else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(unimpErr))
+            }
+            let keyFocus = unsafeBitCast(keyFocusSymbol, to: KeyFocus.self)
+            let processID = unsafeBitCast(processIDSymbol, to: ProcessID.self)
+            let flatten = unsafeBitCast(flattenSymbol, to: Flatten.self)
+            let remotePort = unsafeBitCast(remotePortSymbol, to: RemotePort.self)
             var process = ProcessSerialNumber()
             var ignored: DarwinBoolean = false
             let focusStatus = keyFocus(&process, &ignored)
@@ -902,11 +912,15 @@ final class SuperKeyService: ObservableObject {
                 throw NSError(domain: NSOSStatusErrorDomain, code: Int(processStatus))
             }
             var flattened: Unmanaged<AnyObject>?
-            guard flatten(next, &flattened).boolValue else { throw CocoaError(.coderInvalidValue) }
+            guard flatten(next, &flattened).boolValue, let flattened else {
+                throw CocoaError(.coderInvalidValue)
+            }
             let data = try PropertyListSerialization.data(
-                fromPropertyList: ["tsmInputSourceSelectedInpSrcKey": flattened!.takeRetainedValue()],
+                fromPropertyList: ["tsmInputSourceSelectedInpSrcKey": flattened.takeRetainedValue()],
                 format: .xml, options: 0)
-            let port = remotePort(nil, "com.apple.tsm.portname" as CFString, pid)!.takeRetainedValue()
+            guard let port = remotePort(nil, "com.apple.tsm.portname" as CFString, pid)?.takeRetainedValue() else {
+                throw NSError(domain: "VorssaintTSM", code: Int(kCFMessagePortIsInvalid))
+            }
             return (port, data)
         }
         guard let (port, data) = request else { return }
@@ -919,10 +933,13 @@ final class SuperKeyService: ObservableObject {
             throw NSError(domain: "VorssaintTSM", code: Int(status))
         }
         if let reply {
-            let result = try PropertyListSerialization.propertyList(
-                from: reply.takeRetainedValue() as Data, format: nil) as! [String: Any]
-            if let error = result["tsmInputModeReplyToServerErrorKey"] as? Int, error != noErr {
-                throw NSError(domain: NSOSStatusErrorDomain, code: error)
+            guard let result = try PropertyListSerialization.propertyList(
+                from: reply.takeRetainedValue() as Data, format: nil) as? [String: Any] else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            if let value = result["tsmInputModeReplyToServerErrorKey"] {
+                guard let error = value as? Int else { throw CocoaError(.coderInvalidValue) }
+                if error != noErr { throw NSError(domain: NSOSStatusErrorDomain, code: error) }
             }
         }
     }
