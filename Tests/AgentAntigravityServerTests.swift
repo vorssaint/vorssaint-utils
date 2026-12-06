@@ -185,6 +185,22 @@ enum AgentAntigravityServerTests {
                      "an unused pool with the epoch placeholder reset shows zero use without a reset time")
         suite.expect(untouched?.windows.contains(where: { $0.id == "antigravity.stale-5h" }) == false,
                      "a real reset time in the past still drops the stale window")
+
+        let exhaustedSample: [String: Any] = [
+            "status": "SUCCESS",
+            "command": ["name": "usage", "data": ["groups": [[
+                "name": "Gemini Models",
+                "buckets": [
+                    ["id": "gemini-5h", "window": "5h", "reset_time": "2026-11-15T11:46:12Z"],
+                    ["id": "gemini-weekly", "window": "weekly", "remaining_fraction": "full",
+                     "reset_time": "2026-11-15T11:46:12Z"]
+                ]
+            ]]]]
+        ]
+        let exhausted = AgentAntigravityServer.limits(exhaustedSample, observed: now)
+        suite.expect(exhausted?.windows.map(\.id) == ["antigravity.gemini-5h"]
+                        && exhausted?.windows.first?.usedPercent == 100,
+                     "a pool with no remaining fraction shows fully used, and a malformed fraction is still skipped")
         suite.expect(AgentAntigravityServer.current(untouched, now: now.addingTimeInterval(60))?
                         .windows.filter { $0.scope == "Claude/GPT" }.count == 2,
                      "an unused pool survives the next refresh check instead of expiring at once")

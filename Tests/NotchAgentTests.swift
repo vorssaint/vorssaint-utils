@@ -808,6 +808,13 @@ enum NotchAgentTests {
                         && AgentPricing.displayName("Gemini 3.8 Flash (High)") == "Gemini 3.8 Flash"
                         && AgentPricing.displayName("gemini-3.8-flash-high") == "Gemini 3.8 Flash",
                      "model display name formats Gemini models cleanly")
+        suite.expect(AgentPricing.displayName("gemini-2.0-flash-001") == "Gemini 2.0 Flash"
+                        && AgentPricing.displayName("gemini-2.5-flash-preview-05-20") == "Gemini 2.5 Flash Preview",
+                     "a Gemini build number or preview date is not part of the version")
+        suite.expect(AgentPricing.normalized("Grok Code Fast 1") == "grok code fast 1"
+                        && AgentPricing.displayName("Grok Code Fast 1") == "grok code fast 1"
+                        && AgentPricing.normalized("GPT-OSS 120B (Medium)") == "gpt-oss-120b",
+                     "only Claude, Gemini and GPT labels with spaces become hyphenated ids")
         suite.expect(["gemini-3.8-flash", "gemini-2.5-pro", "gemini-2.5-flash", "Gemini 3.8 Flash (High)"]
                         .allSatisfy { AgentPricing.price(for: $0) == nil },
                      "no Gemini price ships: the list covers only direct Anthropic and OpenAI rates")
@@ -2992,16 +2999,24 @@ enum NotchAgentTests {
                             != NotchAgentSupport.stripReading(long, readout: readout, display: .remaining, now: now),
                          "a new usage snapshot still changes the \(readout.rawValue) reading")
         }
-        var tokenless = session(.codex, startedAgo: 754)
+        var tokenless = session(.antigravity, startedAgo: 754)
         tokenless.tokens = AgentTokens()
         tokenless.cost = 0
         tokenless.pricedResponses = 0
-        let unmeasured = snapshot([tokenless])
+        let unmeasured = AgentUsageSummary.snapshot(records: [], limits: [:], live: [tokenless], plans: [:],
+                                                    providers: [.antigravity], now: now)
+        var codexStarting = session(.codex, startedAgo: 754)
+        codexStarting.tokens = AgentTokens()
+        codexStarting.cost = 0
+        codexStarting.pricedResponses = 0
+        let codexUnmeasured = snapshot([codexStarting])
         for readout in [NotchAgentReadout.tokens, .cost] {
             suite.expect(NotchAgentSupport.shownReadout(readout, unmeasured) == .elapsed
                             && NotchAgentSupport.stripReading(unmeasured, readout: readout, display: .remaining, now: now) == "12:34"
                             && NotchAgentSupport.shownReadout(readout, short) == readout,
-                         "the \(readout.rawValue) reading shows the time while no working turn has tokens")
+                         "the \(readout.rawValue) reading shows the time while no working Antigravity turn has tokens")
+            suite.expect(NotchAgentSupport.shownReadout(readout, codexUnmeasured) == readout,
+                         "a starting Codex turn keeps the \(readout.rawValue) reading the person chose")
         }
         // A Gemini turn with measured tokens and no known price never shows $0.00,
         // and marks a concurrent priced turn's cost as partial.
