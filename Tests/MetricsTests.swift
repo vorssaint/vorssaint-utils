@@ -246,6 +246,7 @@ struct MetricsTests {
                 DockPreviewScrollTests.run(suite)
                 DockAutohideHoldTests.run(suite)
                 DockPreviewFrameRestorationTests.run(suite)
+                DockSizeLockContract.run(suite)
             }),
             ("spaces-order", { SpacesOrderTests.run(suite) }),
             ("switcher", {

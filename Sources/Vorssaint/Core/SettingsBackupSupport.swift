@@ -136,6 +136,8 @@ enum SettingsBackupSupport {
         DefaultsKey.notchAgentsCodexProfiles,
         DefaultsKey.notchAgentsClaudeProfile,
         DefaultsKey.dockPreviewRestoreAutohide,
+        // The Dock size lock to put back belongs to this Mac's Dock.
+        DefaultsKey.dockSizeLockRestore,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.
         DefaultsKey.spacesOrderRestore,

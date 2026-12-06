@@ -1200,6 +1200,7 @@ extension AppFeature {
         case .windowLayout: return FeatureStrings.windowLayout(language).title
         case .autoQuit: return s.autoQuitName
         case .spacesOrder: return s.spacesOrderName
+        case .dockTweaks: return FeatureStrings.settingsPages(language).dockTweaks
         case .quitWindowProtection: return FeatureStrings.quitProtection(language).name
         case .scrollInverter: return s.invertMouseScroll
         case .scrollHorizontal: return s.scrollHorizontalName
@@ -1288,6 +1289,7 @@ extension AppFeature {
         case .windowLayout: return hub.descWindowLayout
         case .autoQuit: return hub.descAutoQuit
         case .spacesOrder: return L10n.shared.s.spacesOrderCaption
+        case .dockTweaks: return FeatureStrings.settingsPages(L10n.shared.language).dockTweaksDescription
         case .quitWindowProtection: return FeatureStrings.quitProtection(L10n.shared.language).description
         case .scrollInverter: return hub.descScrollInverter
         case .scrollHorizontal: return L10n.shared.s.scrollHorizontalCaption
