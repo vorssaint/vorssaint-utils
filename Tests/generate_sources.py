@@ -1761,6 +1761,7 @@ def main():
           + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    func syncWithPreferences()")
           + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    private func renewNativeKeyDrain(")
               .replace("private func", "func", 1)
+          + declaration("Sources/Vorssaint/Services/Audio/PreciseVolumeRollerService.swift", "    func stop()")
           + "}\n}\n")
     write("NotchNotice.swift", "import AppKit\n" + declaration(notch, "struct NotchNotice:"))
     agent_view = "Sources/Vorssaint/UI/Notch/NotchAgentsView.swift"
@@ -1795,6 +1796,7 @@ def main():
               "    func showBrightness(", "    func showKeyboardLight("])
           + declaration(notch, "    func showVolume(").replace("    func", "    @discardableResult func", 1)
           + declaration(notch, "    func showCurrentVolume(").replace("    func", "    @discardableResult func", 1)
+          + declaration(notch, "    var volumeBanner: NotchVolumeBannerState {")
           + "}\n}\n")
     scratchpad_service = "Sources/Vorssaint/Services/QuickTools/ScratchpadService.swift"
     scratchpad_view = "Sources/Vorssaint/UI/Notch/NotchScratchpadView.swift"
