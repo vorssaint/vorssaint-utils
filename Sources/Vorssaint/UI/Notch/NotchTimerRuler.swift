@@ -175,7 +175,7 @@ final class NotchTimerRulerControl: NSSlider {
         if nativeMomentum {
             if coast?.reverses(by: position - previous) == true { coast = nil }
             if momentum.contains(.ended) { finishScroll() }
-            else { scheduleScrollEnd(after: 0.10) }
+            else { scheduleScrollEnd(after: coast == nil ? 0.18 : 0.10) }
         } else if phase.contains(.ended) || phase.isEmpty {
             coast = flick.coast(from: position, at: timestamp)
             // The system gets the first part of the glide. If it is missing
