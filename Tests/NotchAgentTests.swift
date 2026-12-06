@@ -37,6 +37,7 @@ enum NotchAgentTests {
         AgentUsageArchiveSaveTests.run(suite)
         claudeApp(suite)
         AgentCodexResetTests.run(suite)
+        LiteLLMGatewayTests.run(suite)
         AgentClaudeServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
@@ -3334,6 +3335,13 @@ enum NotchAgentTests {
                      "the resets card belongs to Codex and leaves with it")
         suite.expect(NotchAgentSupport.tiles(cards: [.limits, .resets, .spend], providers: [.copilot]) == [spend],
                      "a Copilot-only dashboard never offers unavailable limits or Codex account resets")
+        let gateway = NotchAgentTile(card: .limits, provider: nil)
+        suite.expect(NotchAgentSupport.tiles(cards: [.live, .limits, .spend], providers: [], hasGateway: true) == [gateway]
+                        && NotchAgentSupport.tiles(cards: [.live, .spend], providers: [], hasGateway: true).isEmpty,
+                     "the gateway alone shows one card only while Limits is visible")
+        suite.expect(NotchAgentSupport.tiles(cards: [.limits], providers: [.codex, .claude], hasGateway: true)
+                        == [gateway, NotchAgentTile(card: .limits, provider: .codex), NotchAgentTile(card: .limits, provider: .claude)],
+                     "agents sharing a gateway retain their own limits and one independent gateway card")
         let cursorCards = NotchAgentSupport.tiles(cards: NotchAgentCard.allCases, providers: [.cursor])
         suite.expect(cursorCards.map(\.card) == [.live] && NotchAgentSupport.contentHeight([cursorCards]) == NotchAgentSupport.cardHeight
                         && NotchAgentSupport.tiles(cards: [.spend, .projects], providers: [.cursor]).isEmpty,

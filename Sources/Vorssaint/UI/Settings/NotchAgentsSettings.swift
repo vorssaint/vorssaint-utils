@@ -52,6 +52,7 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.opencode, isOn: $opencode)
             providerRow(.copilot, isOn: $copilot)
             providerRow(.cursor, isOn: $cursor)
+            LiteLLMGatewaySettings()
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
 

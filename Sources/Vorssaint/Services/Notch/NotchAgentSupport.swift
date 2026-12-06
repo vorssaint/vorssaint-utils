@@ -314,12 +314,14 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
-                      snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
+                      hasGateway: Bool = false, snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
-        let shown = activityOnly ? cards.filter { $0 == .live } : cards
+        let gateway = NotchAgentTile(card: .limits, provider: nil)
+        if providers.isEmpty && hasGateway { return cards.contains(.limits) ? [gateway] : [] }
+        let shown = activityOnly ? cards.filter { $0 == .live || (hasGateway && $0 == .limits) } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
+            case .limits: return (hasGateway ? [gateway] : []) + providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
                 if provider == .claude, let claudeAccount {
                     return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
                 }
@@ -362,7 +364,8 @@ enum NotchAgentSupport {
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {
         if row.contains(where: \.card.fullWidth) { return chartHeight }
-        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        let taller = row.contains { $0.accountID != nil || $0.namesDefaultAccount || ($0.card == .limits && $0.provider == nil) }
+        let base = taller ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
         // Vertical padding, header and header gap take 44 points. Each idle
         // mark needs 15 points, with a 5-point gap between providers.
