@@ -259,6 +259,35 @@ enum CleanerScanFlowTests {
         suite.expect(Scanner.scanned == all.filter { $0 != .screenshots } && cleaner.phase == .results,
                      "an unattended scan never reads the screenshot folders")
 
+        cleaner.reset()
+        cleaner.scan(attended: true)
+        cleaner.endHostedSession()
+        Queue.drain()
+        suite.expect(cleaner.phase == .idle && cleaner.items.isEmpty,
+                     "closing the hosted cleaner cancels a scan still running")
+
+        cleaner.scan(attended: true)
+        Queue.drain()
+        cleaner.endHostedSession()
+        suite.expect(cleaner.phase == .results && cleaner.items.count == all.count,
+                     "closing the hosted cleaner keeps results under review")
+
+        if let trash = cleaner.items.first(where: { $0.category == .trash }) {
+            for item in cleaner.items { cleaner.setInclude(item.id == trash.id, for: item.id) }
+            cleaner.cleanSelected(escalate: false)
+            cleaner.endHostedSession()
+            suite.expect(cleaner.phase == .cleaning, "closing the hosted cleaner leaves a clean in progress alone")
+            Queue.drain()
+            Scanner.actions = []
+            suite.expect(cleaner.phase == .done(freed: trash.size, failed: 0),
+                         "the clean finishes after the hosted cleaner closes")
+            cleaner.endHostedSession()
+            suite.expect(cleaner.phase == .idle && cleaner.items.isEmpty,
+                         "the hosted cleaner reopens on its start page after a finished clean")
+        } else {
+            suite.expect(false, "the scan fixture must offer the Trash")
+        }
+
         do {
             try checkCleanupInventories(suite)
         } catch {

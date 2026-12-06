@@ -317,6 +317,25 @@ enum UninstallerFlowTests {
             uninstaller.reset()
             suite.expect(uninstaller.phase == .empty && observation.canceled,
                          "a finished operation can be dismissed normally")
+            _ = uninstaller.select(appURL: a)
+            uninstaller.endHostedSession()
+            Queue.drain()
+            suite.expect(uninstaller.phase == .empty && uninstaller.target == nil && uninstaller.items.isEmpty,
+                         "closing the hosted uninstaller cancels a scan still running")
+            _ = uninstaller.select(appURL: a)
+            Queue.drain()
+            Brew.shared.callback?(.success(nil))
+            uninstaller.endHostedSession()
+            suite.expect(uninstaller.phase == .results && uninstaller.target?.url == a && uninstaller.items.count == 1,
+                         "closing the hosted uninstaller keeps results under review")
+            uninstaller.phase = .removing
+            uninstaller.endHostedSession()
+            suite.expect(uninstaller.phase == .removing && uninstaller.target?.url == a,
+                         "closing the hosted uninstaller leaves a removal in progress alone")
+            uninstaller.phase = .done(freed: 1, failed: [])
+            uninstaller.endHostedSession()
+            suite.expect(uninstaller.phase == .empty && uninstaller.target == nil,
+                         "the hosted uninstaller reopens on its start page after a finished removal")
             service.beginUninstallReview(appURL: root.appendingPathComponent("Missing.app"), entryID: "missing")
             suite.expect(service.mode == .search && service.uninstallWarning == "Unavailable",
                          "a vanished application reports rejection without opening an empty review")
