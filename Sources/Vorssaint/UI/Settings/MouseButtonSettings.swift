@@ -6,8 +6,9 @@ import SwiftUI
 /// Settings > Mouse > Mouse button shortcuts: the switch, one row per mapped
 /// button with its recorded combination, and a capture flow that asks for a
 /// real press instead of making the user guess button numbers. The Spaces and
-/// Mission Control drag (issue #1012) lives at the bottom of the same card,
-/// because it hands a button a job the same way and borrows the same capture.
+/// Mission Control drag (issue #1012) and sideways scrolling while a button is
+/// held (issue #4736) live at the bottom of the same card, because they hand a
+/// button a job the same way and borrow the same capture.
 struct MouseButtonShortcutsSection: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var permissions = Permissions.shared
@@ -16,6 +17,8 @@ struct MouseButtonShortcutsSection: View {
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
     @AppStorage(DefaultsKey.mouseSpacesGestureButton) private var spacesButton = 0
     @AppStorage(DefaultsKey.mouseSpacesGestureFollowsDrag) private var spacesFollowsDrag = false
+    @AppStorage(DefaultsKey.mouseSidewaysScrollEnabled) private var sidewaysEnabled = false
+    @AppStorage(DefaultsKey.mouseSidewaysScrollButton) private var sidewaysButton = 0
 
     @State private var mappings = MouseButtonShortcutSupport.decode(
         UserDefaults.standard.dictionary(forKey: DefaultsKey.mouseButtonShortcuts) as? [String: String])
@@ -32,6 +35,8 @@ struct MouseButtonShortcutsSection: View {
     @State private var recordErrorButton: Int64?
     @State private var spacesCapturing = false
     @State private var spacesFeedback: String?
+    @State private var sidewaysCapturing = false
+    @State private var sidewaysFeedback: String?
 
     private var text: MouseButtonFeatureStrings { FeatureStrings.mouseButtons(l10n.language) }
 
@@ -109,10 +114,32 @@ struct MouseButtonShortcutsSection: View {
                 }
                 .padding(.leading, settingsRowTextInset)
             }
+            Divider()
+            SettingsRow(symbol: "arrow.left.and.right", title: text.sidewaysEnableLabel,
+                        caption: text.sidewaysEnableCaption) {
+                Toggle(text.sidewaysEnableLabel, isOn: $sidewaysEnabled)
+                    .labelsHidden()
+                    .onChange(of: sidewaysEnabled) { _, on in
+                        if !on {
+                            stopSidewaysCapture()
+                            // Same reason as the drag: a hidden binding would
+                            // keep refusing its button to the other captures.
+                            sidewaysButton = 0
+                        }
+                        MouseButtonShortcutService.shared.syncWithPreferences()
+                        if on, !permissions.accessibility {
+                            permissions.requestAccessibility()
+                        }
+                    }
+            }
+            if sidewaysEnabled {
+                sidewaysRow
+                    .padding(.leading, settingsRowTextInset)
+            }
             // One exception list for one tap: the service checks these apps
-            // before both the shortcut and the drag branch, so the list must
-            // be reachable while either switch keeps that check deciding.
-            if enabled || spacesEnabled {
+            // before every button branch, so the list must be reachable while
+            // any switch keeps that check deciding.
+            if enabled || spacesEnabled || sidewaysEnabled {
                 MouseExceptionsList(scope: .buttonShortcuts)
             }
         }
@@ -120,6 +147,7 @@ struct MouseButtonShortcutsSection: View {
         .onDisappear {
             stopCapture()
             stopSpacesCapture()
+            stopSidewaysCapture()
         }
     }
 
@@ -208,12 +236,37 @@ struct MouseButtonShortcutsSection: View {
         }
     }
 
+    @ViewBuilder
+    private var spacesRow: some View {
+        heldButtonRow(capturing: spacesCapturing, feedback: spacesFeedback, button: spacesButton,
+                      cancel: stopSpacesCapture,
+                      remove: { spacesButton = 0 },
+                      pick: startSpacesCapture)
+            .onReceive(service.$lastInputSeen) { seen in
+                handleSpacesCapture(seen)
+            }
+    }
+
+    @ViewBuilder
+    private var sidewaysRow: some View {
+        heldButtonRow(capturing: sidewaysCapturing, feedback: sidewaysFeedback, button: sidewaysButton,
+                      cancel: stopSidewaysCapture,
+                      remove: { sidewaysButton = 0 },
+                      pick: startSidewaysCapture)
+            .onReceive(service.$lastInputSeen) { seen in
+                handleSidewaysCapture(seen)
+            }
+    }
+
     /// The bound button, the capture in progress, or the invitation to pick
     /// one. The same capture the shortcut rows use, so the button is named by
     /// pressing it rather than by counting.
     @ViewBuilder
-    private var spacesRow: some View {
-        if spacesCapturing {
+    private func heldButtonRow(capturing: Bool, feedback: String?, button: Int,
+                               cancel: @escaping () -> Void,
+                               remove: @escaping () -> Void,
+                               pick: @escaping () -> Void) -> some View {
+        if capturing {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     if service.isRunning {
@@ -226,23 +279,20 @@ struct MouseButtonShortcutsSection: View {
                         Text(text.captureBlind)
                     }
                     Spacer()
-                    Button(text.captureCancel) { stopSpacesCapture() }
+                    Button(text.captureCancel, action: cancel)
                 }
-                if let spacesFeedback {
-                    Text(spacesFeedback)
+                if let feedback {
+                    Text(feedback)
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
             }
-            .onReceive(service.$lastInputSeen) { seen in
-                handleSpacesCapture(seen)
-            }
-        } else if spacesButton != 0 {
+        } else if button != 0 {
             HStack(spacing: 8) {
-                Text(MouseButtonShortcutSupport.buttonName(for: Int64(spacesButton), strings: text))
+                Text(MouseButtonShortcutSupport.buttonName(for: Int64(button), strings: text))
                 Spacer()
                 Button {
-                    spacesButton = 0
+                    remove()
                     MouseButtonShortcutService.shared.syncWithPreferences()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -254,9 +304,7 @@ struct MouseButtonShortcutsSection: View {
                 .accessibilityLabel(text.removeButton)
             }
         } else {
-            Button {
-                startSpacesCapture()
-            } label: {
+            Button(action: pick) {
                 Label(text.spacesPickButton, systemImage: "plus")
             }
         }
@@ -276,6 +324,7 @@ struct MouseButtonShortcutsSection: View {
 
     private func startCapture() {
         stopSpacesCapture()
+        stopSidewaysCapture()
         captureFeedback = nil
         capturing = true
         MouseButtonShortcutService.shared.setCapturing(true)
@@ -298,7 +347,8 @@ struct MouseButtonShortcutsSection: View {
         } else if RadialMenuSupport.claimsMouseButton(seen) {
             captureFeedback = text.captureWheel
         } else if mappings[seen] != nil || pendingButton == seen
-                    || (spacesEnabled && Int64(spacesButton) == seen) {
+                    || (spacesEnabled && Int64(spacesButton) == seen)
+                    || (sidewaysEnabled && Int64(sidewaysButton) == seen) {
             captureFeedback = text.captureExists
         } else {
             pendingButton = seen
@@ -309,9 +359,10 @@ struct MouseButtonShortcutsSection: View {
 
     private func startSpacesCapture() {
         stopCapture()
+        stopSidewaysCapture()
         spacesFeedback = nil
         spacesCapturing = true
-        MouseButtonShortcutService.shared.setCapturing(true, forSpacesGesture: true)
+        MouseButtonShortcutService.shared.setCapturing(true, forHeldButton: true)
         if !permissions.accessibility {
             permissions.requestAccessibility()
         }
@@ -335,11 +386,49 @@ struct MouseButtonShortcutsSection: View {
             spacesFeedback = text.captureWheel
         } else if mappings[seen] != nil || pendingButton == seen {
             spacesFeedback = text.spacesCaptureExists
+        } else if sidewaysEnabled && Int64(sidewaysButton) == seen {
+            spacesFeedback = text.heldButtonTaken
         } else {
             // Set before the capture ends, so the sync that ends it already
             // sees the new button.
             spacesButton = Int(seen)
             stopSpacesCapture()
+        }
+    }
+
+    private func startSidewaysCapture() {
+        stopCapture()
+        stopSpacesCapture()
+        sidewaysFeedback = nil
+        sidewaysCapturing = true
+        MouseButtonShortcutService.shared.setCapturing(true, forHeldButton: true)
+        if !permissions.accessibility {
+            permissions.requestAccessibility()
+        }
+    }
+
+    private func stopSidewaysCapture() {
+        guard sidewaysCapturing else { return }
+        sidewaysCapturing = false
+        sidewaysFeedback = nil
+        MouseButtonShortcutService.shared.setCapturing(false)
+    }
+
+    /// Same rules as the drag's capture: a button that can be held, and one
+    /// no other mouse feature is answering for.
+    private func handleSidewaysCapture(_ seen: Int64?) {
+        guard sidewaysCapturing, let seen else { return }
+        if !MouseSpacesGestureSupport.canBind(seen) {
+            sidewaysFeedback = text.sidewaysCaptureUnsupported
+        } else if RadialMenuSupport.claimsMouseButton(seen) {
+            sidewaysFeedback = text.captureWheel
+        } else if mappings[seen] != nil || pendingButton == seen {
+            sidewaysFeedback = text.spacesCaptureExists
+        } else if spacesEnabled && Int64(spacesButton) == seen {
+            sidewaysFeedback = text.heldButtonTaken
+        } else {
+            sidewaysButton = Int(seen)
+            stopSidewaysCapture()
         }
     }
 

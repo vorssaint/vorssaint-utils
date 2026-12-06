@@ -144,8 +144,9 @@ enum MouseSpacesGestureSupport {
         }
     }
 
-    /// The middle button and the extra buttons can be held for a drag. Side
-    /// wheel directions are ticks, so there is nothing to hold or measure.
+    /// The middle button and the extra buttons can be held for a drag, or to
+    /// turn the wheel sideways (issue #4736). Side wheel directions are
+    /// ticks, so there is nothing to hold or measure.
     static func canBind(_ input: Int64) -> Bool {
         input == 2 || MouseButtonShortcutSupport.buttonRange.contains(input)
     }
@@ -154,7 +155,9 @@ enum MouseSpacesGestureSupport {
     /// button yet, or the button belongs to another mouse feature. Pure
     /// defaults reads, so asking never wakes a service; the radial menu keeps
     /// its summoner and an existing shortcut keeps its button, exactly the way
-    /// the shortcut feature already yields to the wheel.
+    /// the shortcut feature already yields to the wheel. Sideways scrolling
+    /// binds its button through the same rule, with the drag's button
+    /// counted as taken.
     static func boundButton(isAvailable: Bool,
                             isEnabled: Bool,
                             button: Int64,

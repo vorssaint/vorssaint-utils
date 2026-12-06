@@ -1861,7 +1861,8 @@ enum PointerInputFeatureTests {
         suite.expect(Defaults.registeredDefaults[DefaultsKey.panelControlMouseButtonShortcuts] as? Bool == true,
                "the mouse button shortcuts panel row ships visible like its siblings")
         suite.expect(AppFeature.mouseButtonShortcuts.enabledKeys == [DefaultsKey.mouseButtonShortcutsEnabled,
-                                                              DefaultsKey.mouseSpacesGestureEnabled]
+                                                              DefaultsKey.mouseSpacesGestureEnabled,
+                                                              DefaultsKey.mouseSidewaysScrollEnabled]
                 && AppFeature.mouseButtonShortcuts.permissions == [.accessibility]
                 && AppFeature.mouseButtonShortcuts.group == .mouseKeyboard,
                "the hub knows the feature's switch, permission and group")
@@ -2109,7 +2110,7 @@ enum PointerInputFeatureTests {
                "the bound button's press is held back by the tap that already receives its drags")
         suite.expect(spacesServiceCode.contains("guard gesture.tracker.didFire else {")
                 && spacesServiceCode.contains(
-                    "replaySpacesPress(gesture.down, proxy: proxy, at: event.location)"),
+                    "replayHeldPress(gesture.down, proxy: proxy, at: event.location)"),
                "a press that never fired goes back, so a tap on that button keeps its ordinary click")
         suite.expect(spacesServiceCode.contains("SpaceWindowBridge.spaceShortcut(.left)")
                 && spacesServiceCode.contains("SpaceWindowBridge.overviewShortcut(.missionControl)")
@@ -2197,23 +2198,29 @@ enum PointerInputFeatureTests {
             encoding: .utf8)) ?? "").components(separatedBy: "\n")
         let shortcutKey = "DefaultsKey.mouseButtonShortcutsEnabled"
         let spacesKey = "DefaultsKey.mouseSpacesGestureEnabled"
+        let sidewaysKey = "DefaultsKey.mouseSidewaysScrollEnabled"
         let settingsShortcutProperty = appStorageProperty(shortcutKey, in: mouseSettingsViewLines) ?? ""
         let settingsSpacesProperty = appStorageProperty(spacesKey, in: mouseSettingsViewLines) ?? ""
+        let settingsSidewaysProperty = appStorageProperty(sidewaysKey, in: mouseSettingsViewLines) ?? ""
         let settingsCode = mouseSettingsViewLines.filter(isCodeLine).joined()
             .filter { !$0.isWhitespace }
         suite.expect(!settingsShortcutProperty.isEmpty && !settingsSpacesProperty.isEmpty
-                && settingsCode.contains("(\(settingsShortcutProperty)||\(settingsSpacesProperty))"
+                && !settingsSidewaysProperty.isEmpty
+                && settingsCode.contains("(\(settingsShortcutProperty)||\(settingsSpacesProperty)"
+                    + "||\(settingsSidewaysProperty))"
                     + "&&AppFeature.mouseButtonShortcuts.isAvailable"),
-               "the Mouse permission section treats either mouse-button switch as engaged")
+               "the Mouse permission section treats any mouse-button switch as engaged")
 
         let panelShortcutProperty = appStorageProperty(shortcutKey, in: menuPanelLines) ?? ""
         let panelSpacesProperty = appStorageProperty(spacesKey, in: menuPanelLines) ?? ""
+        let panelSidewaysProperty = appStorageProperty(sidewaysKey, in: menuPanelLines) ?? ""
         let menuPanelCode = menuPanelLines.filter(isCodeLine).joined()
             .filter { !$0.isWhitespace }
         suite.expect(!panelShortcutProperty.isEmpty && !panelSpacesProperty.isEmpty
+                && !panelSidewaysProperty.isEmpty
                 && menuPanelCode.contains("case.mouseButtonShortcuts:return\(panelShortcutProperty)"
-                    + "||\(panelSpacesProperty)"),
-               "the panel category count treats either mouse-button switch as engaged")
+                    + "||\(panelSpacesProperty)||\(panelSidewaysProperty)"),
+               "the panel category count treats any mouse-button switch as engaged")
         // The defect this pins is not the operator, it is three arguments on
         // one row disagreeing: widening `needsAttention` alone leaves the row
         // asking for a grant while `permissionAction` returns nil and the
@@ -2238,9 +2245,11 @@ enum PointerInputFeatureTests {
                 && panelButtonRow.contains("accessoryTitle:\(engagedName)?")
                 && !panelShortcutProperty.isEmpty && !panelSpacesProperty.isEmpty
                 && engagedDefinition.contains(panelShortcutProperty)
-                && engagedDefinition.contains(panelSpacesProperty),
+                && engagedDefinition.contains(panelSpacesProperty)
+                && !panelSidewaysProperty.isEmpty
+                && engagedDefinition.contains(panelSidewaysProperty),
                "the panel mouse-button row's caption, attention state, grant button and "
-                   + "Manage link all read one engaged flag built from both switches")
+                   + "Manage link all read one engaged flag built from every switch")
 
         // Issue #2896: the panel Super key link names the mapping only while
         // the key is on with Accessibility. Without the grant nothing is
@@ -2305,7 +2314,9 @@ enum PointerInputFeatureTests {
         suite.expect(spacesServiceLines.contains {
             isCodeLine($0) && $0.contains(
                 "let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil")
-        }, "a capture holds the tap up by itself: the press asked for may be the drag's, "
+        } && spacesServiceLines.filter {
+            isCodeLine($0) && $0.trimmingCharacters(in: .whitespaces) == "|| sidewaysButton != nil"
+        }.count == 2, "a capture holds the tap up by itself: the press asked for may be the drag's, "
             + "whose switch is not the shortcut switch")
 
         let mouseSettingsLines = ((try? String(
@@ -2316,7 +2327,7 @@ enum PointerInputFeatureTests {
         // shortcut switch alone.
         var exceptionsListCoversBothSwitches = false
         for (index, line) in mouseSettingsLines.enumerated()
-        where line == "            if enabled || spacesEnabled {" {
+        where line == "            if enabled || spacesEnabled || sidewaysEnabled {" {
             var cursor = index + 1
             while cursor < mouseSettingsLines.count, !isCodeLine(mouseSettingsLines[cursor]) {
                 cursor += 1
@@ -2325,7 +2336,7 @@ enum PointerInputFeatureTests {
                 && mouseSettingsLines[cursor].contains("MouseExceptionsList(scope: .buttonShortcuts)")
         }
         suite.expect(exceptionsListCoversBothSwitches,
-               "the exception list the tap consults for the drag stays on screen while either switch is on")
+               "the exception list the tap consults for held buttons stays on screen while any switch is on")
         var spacesSwitchOffDropsBinding = false
         for (index, line) in mouseSettingsLines.enumerated()
         where isCodeLine(line) && line.contains(".onChange(of: spacesEnabled)") {
@@ -2340,21 +2351,45 @@ enum PointerInputFeatureTests {
         }
         suite.expect(spacesSwitchOffDropsBinding,
                "the drag's own OFF branch drops its binding, so no hidden button ever refuses a shortcut")
+        var sidewaysSwitchOffDropsBinding = false
+        for (index, line) in mouseSettingsLines.enumerated()
+        where isCodeLine(line) && line.contains(".onChange(of: sidewaysEnabled)") {
+            let window = mouseSettingsLines[index...].prefix(12)
+            let stop = window.firstIndex {
+                $0.trimmingCharacters(in: .whitespaces) == "stopSidewaysCapture()"
+            }
+            let clear = window.firstIndex {
+                $0.trimmingCharacters(in: .whitespaces) == "sidewaysButton = 0"
+            }
+            if let stop, let clear, stop < clear { sidewaysSwitchOffDropsBinding = true }
+        }
+        suite.expect(sidewaysSwitchOffDropsBinding,
+               "sideways scrolling's OFF branch drops its binding, so no hidden button refuses another job")
         // The drag capture speaks its own strings: the shortcut capture's
         // prompt invites the side wheel the drag refuses, and its refusals
         // point at a list that is off screen with the shortcut switch off.
+        // Both held-button rows (the drag and sideways scrolling) draw the
+        // same row, so its prompt is checked once and both rows must use it.
         var spacesPromptIsOwn = false
         for (index, line) in mouseSettingsLines.enumerated()
-        where isCodeLine(line) && line.contains("private var spacesRow: some View {") {
-            let window = mouseSettingsLines[index...].prefix(10)
+        where isCodeLine(line) && line.contains("private func heldButtonRow(") {
+            let window = mouseSettingsLines[index...].prefix(14)
             spacesPromptIsOwn = window.contains {
                 isCodeLine($0) && $0.contains("Text(text.spacesCaptureWaiting)")
             } && !window.contains {
                 isCodeLine($0) && $0.contains("text.captureWaiting")
             }
         }
+        for row in ["private var spacesRow: some View {", "private var sidewaysRow: some View {"] {
+            let usesHeldRow = mouseSettingsLines.firstIndex {
+                isCodeLine($0) && $0.contains(row)
+            }.map {
+                mouseSettingsLines[$0...].prefix(3).contains { $0.contains("heldButtonRow(") }
+            } ?? false
+            spacesPromptIsOwn = spacesPromptIsOwn && usesHeldRow
+        }
         suite.expect(spacesPromptIsOwn,
-               "the drag capture's waiting prompt never invites the side wheel the drag refuses")
+               "the held-button capture prompts never invite the side wheel those jobs refuse")
         var spacesRefusalsAreOwn = false
         for (index, line) in mouseSettingsLines.enumerated()
         where isCodeLine(line) && line.contains("private func handleSpacesCapture") {

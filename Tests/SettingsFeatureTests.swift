@@ -674,6 +674,8 @@ enum SettingsFeatureTests {
                 && backupKeys.contains(DefaultsKey.mouseSpacesGestureEnabled)
                 && backupKeys.contains(DefaultsKey.mouseSpacesGestureButton)
                 && backupKeys.contains(DefaultsKey.mouseSpacesGestureFollowsDrag)
+                && backupKeys.contains(DefaultsKey.mouseSidewaysScrollEnabled)
+                && backupKeys.contains(DefaultsKey.mouseSidewaysScrollButton)
                 && backupKeys.contains(DefaultsKey.panelControlMouseButtonShortcuts),
                "mouse button shortcuts and the Spaces drag binding travel with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.mouseClickDebounceEnabled)

@@ -1210,6 +1210,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.radialMenuEnabled) private var radialMenuEnabled = false
     @AppStorage(DefaultsKey.mouseButtonShortcutsEnabled) private var mouseButtonShortcutsEnabled = false
     @AppStorage(DefaultsKey.mouseSpacesGestureEnabled) private var spacesEnabled = false
+    @AppStorage(DefaultsKey.mouseSidewaysScrollEnabled) private var sidewaysEnabled = false
     @AppStorage(DefaultsKey.superKeyEnabled) private var superKeyEnabled = false
     @AppStorage(DefaultsKey.mouseAccelerationDisabled) private var mouseAccelerationDisabled = false
     @AppStorage(DefaultsKey.linearScrollEnabled) private var linearScrollEnabled = false
@@ -1363,7 +1364,7 @@ struct QuickControlsSection: View {
         case .textSnippets: return textSnippetsEnabled
         case .notch: return notchEnabled
         case .radialMenu: return radialMenuEnabled
-        case .mouseButtonShortcuts: return mouseButtonShortcutsEnabled || spacesEnabled
+        case .mouseButtonShortcuts: return mouseButtonShortcutsEnabled || spacesEnabled || sidewaysEnabled
         case .superKey: return superKeyEnabled
         case .mouseClickDebounce: return mouseClickDebounceEnabled
         }
@@ -1796,11 +1797,11 @@ struct QuickControlsSection: View {
                 }
         case .mouseButtonShortcuts:
             let buttonStrings = FeatureStrings.mouseButtons(l10n.language)
-            // Either switch drives the same tap and needs the same grant
+            // Every switch drives the same tap and needs the same grant
             // (issue #1012), so every surface on this row reads them
             // together. Widening one and not the rest is what leaves the
             // row asking for a permission its own button cannot grant.
-            let buttonsEngaged = mouseButtonShortcutsEnabled || spacesEnabled
+            let buttonsEngaged = mouseButtonShortcutsEnabled || spacesEnabled || sidewaysEnabled
             PanelToggleRow(title: buttonStrings.pageTitle,
                            caption: caption(buttonStrings.panelCaption,
                                             needsAccessibility: buttonsEngaged),
