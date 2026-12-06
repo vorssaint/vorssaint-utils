@@ -144,6 +144,86 @@ enum MouseSpacesGestureSupport {
         }
     }
 
+    // MARK: - What each direction and the click ask for
+
+    /// What an upward or downward drag opens.
+    enum OverviewChoice: String, CaseIterable {
+        case missionControl
+        case appExpose
+        case nothing = "none"
+
+        var action: Action? {
+            switch self {
+            case .missionControl: return .missionControl
+            case .appExpose: return .appExpose
+            case .nothing: return nil
+            }
+        }
+
+        /// The side of the Dock's vertical swipe that opens it: Mission
+        /// Control opens with positive progress, App Exposé with negative.
+        var dockSign: Double {
+            switch self {
+            case .missionControl: return 1
+            case .appExpose: return -1
+            case .nothing: return 0
+            }
+        }
+    }
+
+    /// What a press that never became a drag does. The button belongs to the
+    /// gesture, so its ordinary click is not one of the choices.
+    enum ClickChoice: String, CaseIterable {
+        case shortcut
+        case missionControl
+        case appExpose
+        case nothing = "none"
+    }
+
+    /// The vertical directions and the click, as Settings stores them.
+    struct Choices: Equatable {
+        var up: OverviewChoice
+        var down: OverviewChoice
+        var click: ClickChoice
+        var clickShortcut: GlobalShortcut?
+
+        init(up: OverviewChoice = .missionControl, down: OverviewChoice = .appExpose,
+             click: ClickChoice = .missionControl, clickShortcut: GlobalShortcut? = nil) {
+            self.up = up
+            self.down = down
+            self.click = click
+            self.clickShortcut = clickShortcut
+        }
+
+        /// Unknown or missing values read as the defaults.
+        init(defaults: UserDefaults) {
+            self.init(
+                up: defaults.string(forKey: DefaultsKey.mouseSpacesGestureUp).flatMap(OverviewChoice.init) ?? .missionControl,
+                down: defaults.string(forKey: DefaultsKey.mouseSpacesGestureDown).flatMap(OverviewChoice.init) ?? .appExpose,
+                click: defaults.string(forKey: DefaultsKey.mouseSpacesGestureClick).flatMap(ClickChoice.init) ?? .missionControl,
+                clickShortcut: defaults.string(forKey: DefaultsKey.mouseSpacesGestureClickShortcut)
+                    .flatMap(GlobalShortcut.init(storageValue:)))
+        }
+
+        func overview(goingUp: Bool) -> OverviewChoice { goingUp ? up : down }
+
+        /// The tracker reads up as Mission Control and down as App Exposé;
+        /// this turns them into what each direction was set to open.
+        func mapped(_ action: Action) -> Action? {
+            switch action {
+            case .missionControl: return up.action
+            case .appExpose: return down.action
+            case .spaceLeft, .spaceRight: return action
+            }
+        }
+    }
+
+    /// The Dock's vertical swipe progress for a hand `handUp` above where the
+    /// swipe began (negative: below), each side opening its own choice.
+    static func overviewProgress(handUp: Double, up: OverviewChoice, down: OverviewChoice) -> Double {
+        handUp >= 0 ? handUp * up.dockSign : -handUp * down.dockSign
+    }
+
     /// The middle button and the extra buttons can be held for a drag. Side
     /// wheel directions are ticks, so there is nothing to hold or measure.
     static func canBind(_ input: Int64) -> Bool {

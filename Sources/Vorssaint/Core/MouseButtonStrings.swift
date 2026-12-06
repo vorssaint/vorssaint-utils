@@ -41,6 +41,15 @@ struct MouseButtonFeatureStrings {
     let spacesCaptureExists: String
     let spacesFollowsDragLabel: String
     let spacesFollowsDragCaption: String
+    let spacesVerticalTitle: String
+    let spacesVerticalCaption: String
+    let spacesUpLabel: String
+    let spacesDownLabel: String
+    let spacesClickLabel: String
+    let spacesChoiceMissionControl: String
+    let spacesChoiceAppExpose: String
+    let spacesChoiceNone: String
+    let spacesChoiceShortcut: String
 }
 
 extension FeatureStrings {
@@ -92,14 +101,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Side wheel left",
         sideWheelRightName: "Side wheel right",
         spacesEnableLabel: "Switch Spaces by dragging a button",
-        spacesEnableCaption: "Hold the chosen button and drag: left or right moves one Space over, up opens Mission Control, down opens App Exposé. A short click still does what it always did.",
+        spacesEnableCaption: "Hold the chosen button and drag: left or right moves through the Spaces, up and down open what you choose below. The button no longer clicks: a press without a drag does what Click is set to.",
         spacesPickButton: "Choose a button",
         spacesShortcutsOffNote: "The Mission Control keyboard shortcuts are switched off in System Settings, so this gesture has nothing to ask for.",
         spacesCaptureWaiting: "Now press the middle button or an extra button.",
         spacesCaptureUnsupported: "That input cannot be held for a drag. Use the middle button or an extra button.",
         spacesCaptureExists: "That button already has a shortcut. Pick another one.",
         spacesFollowsDragLabel: "Spaces follow the drag",
-        spacesFollowsDragCaption: "Dragging right brings the Space on the left, the way a trackpad swipe carries it along with your fingers."
+        spacesFollowsDragCaption: "Dragging right brings the Space on the left, the way a trackpad swipe carries it along with your fingers.",
+        spacesVerticalTitle: "Vertical mouse gestures",
+        spacesVerticalCaption: "What dragging up or down opens, and what a press without a drag does.",
+        spacesUpLabel: "Up",
+        spacesDownLabel: "Down",
+        spacesClickLabel: "Click",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "App Exposé",
+        spacesChoiceNone: "None",
+        spacesChoiceShortcut: "Keyboard shortcut"
     )
 
     static let ptBR = MouseButtonFeatureStrings(
@@ -128,14 +146,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Roda lateral para a esquerda",
         sideWheelRightName: "Roda lateral para a direita",
         spacesEnableLabel: "Trocar de Espaço arrastando um botão",
-        spacesEnableCaption: "Segure o botão escolhido e arraste: para a esquerda ou a direita muda um Espaço, para cima abre o Mission Control, para baixo abre o Exposé do app. Um clique curto continua fazendo o que sempre fez.",
+        spacesEnableCaption: "Segure o botão escolhido e arraste: para a esquerda ou a direita percorre os Espaços, para cima e para baixo abrem o que você escolher abaixo. O botão deixa de clicar: um clique sem arrastar faz o que estiver definido em Clique.",
         spacesPickButton: "Escolher um botão",
         spacesShortcutsOffNote: "Os atalhos de teclado do Mission Control estão desligados nos Ajustes do Sistema, então este gesto não tem o que pedir.",
         spacesCaptureWaiting: "Agora aperte o botão central ou um botão extra.",
         spacesCaptureUnsupported: "Esse controle não dá para segurar e arrastar. Use o botão central ou um botão extra.",
         spacesCaptureExists: "Esse botão já tem um atalho. Escolha outro.",
         spacesFollowsDragLabel: "Espaços acompanham o arrasto",
-        spacesFollowsDragCaption: "Arrastar para a direita traz o Espaço da esquerda, como um deslize no trackpad leva o Espaço junto com os dedos."
+        spacesFollowsDragCaption: "Arrastar para a direita traz o Espaço da esquerda, como um deslize no trackpad leva o Espaço junto com os dedos.",
+        spacesVerticalTitle: "Gestos verticais do mouse",
+        spacesVerticalCaption: "O que arrastar para cima ou para baixo abre e o que um clique sem arrastar faz.",
+        spacesUpLabel: "Para cima",
+        spacesDownLabel: "Para baixo",
+        spacesClickLabel: "Clique",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Exposé do app",
+        spacesChoiceNone: "Nada",
+        spacesChoiceShortcut: "Atalho de teclado"
     )
 
     static let tr = MouseButtonFeatureStrings(
@@ -164,14 +191,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Yan teker sola",
         sideWheelRightName: "Yan teker sağa",
         spacesEnableLabel: "Düğmeyi sürükleyerek Alanlar arasında geçiş yap",
-        spacesEnableCaption: "Seçtiğiniz düğmeyi basılı tutup sürükleyin: sola veya sağa bir Alan kaydırır, yukarı Mission Control’ü, aşağı Uygulama Exposé’sini açar. Kısa bir tıklama eskiden yaptığını yapmaya devam eder.",
+        spacesEnableCaption: "Seçtiğiniz düğmeyi basılı tutup sürükleyin: sola veya sağa Alanlar arasında gezinir, yukarı ve aşağı aşağıda seçtiğinizi açar. Düğme artık tıklamaz: sürüklemeden basmak Tıklama için seçileni yapar.",
         spacesPickButton: "Bir düğme seç",
         spacesShortcutsOffNote: "Mission Control klavye kısayolları Sistem Ayarları’nda kapalı, bu yüzden bu hareketin isteyeceği bir şey yok.",
         spacesCaptureWaiting: "Şimdi orta düğmeye veya ek bir düğmeye basın.",
         spacesCaptureUnsupported: "Bu giriş basılı tutulup sürüklenemez. Orta düğmeyi veya ek bir düğmeyi kullanın.",
         spacesCaptureExists: "Bu düğmenin zaten bir kısayolu var. Başka bir düğme seçin.",
         spacesFollowsDragLabel: "Alanlar sürüklemeyi izler",
-        spacesFollowsDragCaption: "Sağa sürüklemek soldaki Alanı getirir; izleme dörtgeninde kaydırmanın Alanı parmaklarınızla birlikte taşıması gibi."
+        spacesFollowsDragCaption: "Sağa sürüklemek soldaki Alanı getirir; izleme dörtgeninde kaydırmanın Alanı parmaklarınızla birlikte taşıması gibi.",
+        spacesVerticalTitle: "Dikey fare hareketleri",
+        spacesVerticalCaption: "Yukarı veya aşağı sürüklemenin neyi açacağı ve sürüklemeden basmanın ne yapacağı.",
+        spacesUpLabel: "Yukarı",
+        spacesDownLabel: "Aşağı",
+        spacesClickLabel: "Tıklama",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Uygulama Exposé",
+        spacesChoiceNone: "Hiçbiri",
+        spacesChoiceShortcut: "Klavye kısayolu"
     )
 
     static let ru = MouseButtonFeatureStrings(
@@ -200,14 +236,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Боковое колёсико влево",
         sideWheelRightName: "Боковое колёсико вправо",
         spacesEnableLabel: "Переключать рабочие столы перетаскиванием кнопки",
-        spacesEnableCaption: "Удерживайте выбранную кнопку и перетаскивайте: влево или вправо переключает на соседний рабочий стол, вверх открывает Mission Control, вниз открывает Exposé приложения. Короткое нажатие по-прежнему делает то, что делало раньше.",
+        spacesEnableCaption: "Удерживайте выбранную кнопку и перетаскивайте: влево или вправо переключает рабочие столы, вверх и вниз открывает выбранное ниже. Кнопка больше не нажимается как обычно: нажатие без перетаскивания делает то, что задано в пункте «Нажатие».",
         spacesPickButton: "Выбрать кнопку",
         spacesShortcutsOffNote: "Сочетания клавиш Mission Control отключены в Системных настройках, поэтому этому жесту не о чем просить.",
         spacesCaptureWaiting: "Теперь нажмите среднюю или дополнительную кнопку.",
         spacesCaptureUnsupported: "Этот элемент нельзя удерживать для перетаскивания. Используйте среднюю или дополнительную кнопку.",
         spacesCaptureExists: "У этой кнопки уже есть сочетание. Выберите другую.",
         spacesFollowsDragLabel: "Рабочие столы следуют за перетаскиванием",
-        spacesFollowsDragCaption: "Перетаскивание вправо открывает рабочий стол слева, как жест на трекпаде уводит его вместе с пальцами."
+        spacesFollowsDragCaption: "Перетаскивание вправо открывает рабочий стол слева, как жест на трекпаде уводит его вместе с пальцами.",
+        spacesVerticalTitle: "Вертикальные жесты мыши",
+        spacesVerticalCaption: "Что открывает перетаскивание вверх или вниз и что делает нажатие без перетаскивания.",
+        spacesUpLabel: "Вверх",
+        spacesDownLabel: "Вниз",
+        spacesClickLabel: "Нажатие",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Exposé приложения",
+        spacesChoiceNone: "Ничего",
+        spacesChoiceShortcut: "Сочетание клавиш"
     )
 
     static let es = MouseButtonFeatureStrings(
@@ -236,14 +281,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Rueda lateral a la izquierda",
         sideWheelRightName: "Rueda lateral a la derecha",
         spacesEnableLabel: "Cambiar de Espacio arrastrando un botón",
-        spacesEnableCaption: "Mantén pulsado el botón elegido y arrastra: a la izquierda o a la derecha cambia un Espacio, hacia arriba abre Mission Control y hacia abajo abre Exposé de apps. Un clic corto sigue haciendo lo de siempre.",
+        spacesEnableCaption: "Mantén pulsado el botón elegido y arrastra: a la izquierda o a la derecha recorre los Espacios, arriba y abajo abren lo que elijas debajo. El botón ya no hace clic: pulsar sin arrastrar hace lo que indique Clic.",
         spacesPickButton: "Elegir un botón",
         spacesShortcutsOffNote: "Los atajos de teclado de Mission Control están desactivados en Ajustes del Sistema, así que este gesto no tiene nada que pedir.",
         spacesCaptureWaiting: "Ahora pulsa el botón central o un botón extra.",
         spacesCaptureUnsupported: "Esa entrada no se puede mantener pulsada para arrastrar. Usa el botón central o un botón extra.",
         spacesCaptureExists: "Ese botón ya tiene un atajo. Elige otro.",
         spacesFollowsDragLabel: "Los Espacios siguen el arrastre",
-        spacesFollowsDragCaption: "Arrastrar a la derecha trae el Espacio de la izquierda, igual que un deslizamiento en el trackpad lo lleva con tus dedos."
+        spacesFollowsDragCaption: "Arrastrar a la derecha trae el Espacio de la izquierda, igual que un deslizamiento en el trackpad lo lleva con tus dedos.",
+        spacesVerticalTitle: "Gestos verticales del ratón",
+        spacesVerticalCaption: "Qué abre arrastrar hacia arriba o hacia abajo y qué hace pulsar sin arrastrar.",
+        spacesUpLabel: "Arriba",
+        spacesDownLabel: "Abajo",
+        spacesClickLabel: "Clic",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Exposé de apps",
+        spacesChoiceNone: "Nada",
+        spacesChoiceShortcut: "Atajo de teclado"
     )
 
     static let sk = MouseButtonFeatureStrings(
@@ -272,14 +326,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Bočné koliesko vľavo",
         sideWheelRightName: "Bočné koliesko vpravo",
         spacesEnableLabel: "Prepínať plochy presunutím tlačidla",
-        spacesEnableCaption: "Podržte zvolené tlačidlo a presuňte: vľavo alebo vpravo prejde o jednu plochu, hore otvorí Mission Control, dole otvorí Exposé aplikácie. Krátke kliknutie naďalej robí to, čo vždy.",
+        spacesEnableCaption: "Podržte zvolené tlačidlo a presuňte: vľavo alebo vpravo prechádza plochami, hore a dole otvorí to, čo vyberiete nižšie. Tlačidlo už neklikne: stlačenie bez presunu urobí to, čo je nastavené v Kliknutí.",
         spacesPickButton: "Vybrať tlačidlo",
         spacesShortcutsOffNote: "Klávesové skratky pre Mission Control sú v Systémových nastaveniach vypnuté, takže toto gesto nemá o čo požiadať.",
         spacesCaptureWaiting: "Teraz stlačte stredné alebo extra tlačidlo.",
         spacesCaptureUnsupported: "Tento vstup nemožno podržať pre presunutie. Použite stredné alebo extra tlačidlo.",
         spacesCaptureExists: "Toto tlačidlo už má skratku. Vyberte iné.",
         spacesFollowsDragLabel: "Plochy sledujú presun",
-        spacesFollowsDragCaption: "Presunutie doprava privedie plochu vľavo, rovnako ako ju ťah po trackpade unáša spolu s vašimi prstami."
+        spacesFollowsDragCaption: "Presunutie doprava privedie plochu vľavo, rovnako ako ju ťah po trackpade unáša spolu s vašimi prstami.",
+        spacesVerticalTitle: "Zvislé gestá myši",
+        spacesVerticalCaption: "Čo otvorí presun hore alebo dole a čo urobí stlačenie bez presunu.",
+        spacesUpLabel: "Hore",
+        spacesDownLabel: "Dole",
+        spacesClickLabel: "Kliknutie",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Exposé aplikácie",
+        spacesChoiceNone: "Nič",
+        spacesChoiceShortcut: "Klávesová skratka"
     )
 
     static let de = MouseButtonFeatureStrings(
@@ -308,14 +371,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Seitliches Rad nach links",
         sideWheelRightName: "Seitliches Rad nach rechts",
         spacesEnableLabel: "Spaces durch Ziehen einer Taste wechseln",
-        spacesEnableCaption: "Halte die gewählte Taste gedrückt und ziehe: nach links oder rechts einen Space weiter, nach oben öffnet Mission Control, nach unten App-Exposé. Ein kurzer Klick tut weiterhin, was er immer tat.",
+        spacesEnableCaption: "Halte die gewählte Taste gedrückt und ziehe: nach links oder rechts wechselst du die Spaces, nach oben und unten öffnet sich, was du unten wählst. Die Taste klickt nicht mehr: Ein Druck ohne Ziehen tut, was unter Klick eingestellt ist.",
         spacesPickButton: "Taste wählen",
         spacesShortcutsOffNote: "Die Tastaturkurzbefehle für Mission Control sind in den Systemeinstellungen ausgeschaltet, also hat diese Geste nichts, worum sie bitten könnte.",
         spacesCaptureWaiting: "Drücke jetzt die mittlere Maustaste oder eine Zusatztaste.",
         spacesCaptureUnsupported: "Diese Eingabe lässt sich nicht gedrückt halten und ziehen. Verwende die mittlere Maustaste oder eine Zusatztaste.",
         spacesCaptureExists: "Diese Taste hat schon einen Kurzbefehl. Wähle eine andere.",
         spacesFollowsDragLabel: "Spaces folgen der Ziehbewegung",
-        spacesFollowsDragCaption: "Nach rechts ziehen holt den Space links daneben, so wie eine Streichbewegung auf dem Trackpad ihn mit den Fingern mitnimmt."
+        spacesFollowsDragCaption: "Nach rechts ziehen holt den Space links daneben, so wie eine Streichbewegung auf dem Trackpad ihn mit den Fingern mitnimmt.",
+        spacesVerticalTitle: "Vertikale Mausgesten",
+        spacesVerticalCaption: "Was Ziehen nach oben oder unten öffnet und was ein Druck ohne Ziehen tut.",
+        spacesUpLabel: "Oben",
+        spacesDownLabel: "Unten",
+        spacesClickLabel: "Klick",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "App-Exposé",
+        spacesChoiceNone: "Nichts",
+        spacesChoiceShortcut: "Tastenkurzbefehl"
     )
 
     static let fr = MouseButtonFeatureStrings(
@@ -344,14 +416,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Molette latérale vers la gauche",
         sideWheelRightName: "Molette latérale vers la droite",
         spacesEnableLabel: "Changer d’espace en faisant glisser un bouton",
-        spacesEnableCaption: "Maintenez le bouton choisi et faites glisser\u{00A0}: à gauche ou à droite pour changer d’espace, vers le haut pour Mission Control, vers le bas pour Exposé d’app. Un clic bref fait toujours ce qu’il faisait avant.",
+        spacesEnableCaption: "Maintenez le bouton choisi et faites glisser\u{00A0}: à gauche ou à droite pour parcourir les espaces, vers le haut et le bas pour ouvrir ce que vous choisissez ci-dessous. Le bouton ne clique plus\u{00A0}: un appui sans glissement fait ce que Clic indique.",
         spacesPickButton: "Choisir un bouton",
         spacesShortcutsOffNote: "Les raccourcis clavier de Mission Control sont désactivés dans Réglages Système, donc ce geste n’a rien à demander.",
         spacesCaptureWaiting: "Appuyez sur le bouton du milieu ou un bouton supplémentaire.",
         spacesCaptureUnsupported: "Cette commande ne peut pas être maintenue pour un glissement. Utilisez le bouton du milieu ou un bouton supplémentaire.",
         spacesCaptureExists: "Ce bouton a déjà un raccourci. Choisissez-en un autre.",
         spacesFollowsDragLabel: "Les espaces suivent le glissement",
-        spacesFollowsDragCaption: "Glisser vers la droite amène l’espace de gauche, comme un balayage sur le trackpad qui l’emporte avec les doigts."
+        spacesFollowsDragCaption: "Glisser vers la droite amène l’espace de gauche, comme un balayage sur le trackpad qui l’emporte avec les doigts.",
+        spacesVerticalTitle: "Gestes verticaux de la souris",
+        spacesVerticalCaption: "Ce qu’ouvre un glissement vers le haut ou le bas, et ce que fait un appui sans glissement.",
+        spacesUpLabel: "Haut",
+        spacesDownLabel: "Bas",
+        spacesClickLabel: "Clic",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Exposé d’app",
+        spacesChoiceNone: "Rien",
+        spacesChoiceShortcut: "Raccourci clavier"
     )
 
     static let it = MouseButtonFeatureStrings(
@@ -380,14 +461,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Rotella laterale a sinistra",
         sideWheelRightName: "Rotella laterale a destra",
         spacesEnableLabel: "Cambiare Spazio trascinando un pulsante",
-        spacesEnableCaption: "Tieni premuto il pulsante scelto e trascina: a sinistra o a destra cambi Spazio, in alto apri Mission Control, in basso Exposé app. Un clic breve continua a fare quello che ha sempre fatto.",
+        spacesEnableCaption: "Tieni premuto il pulsante scelto e trascina: a sinistra o a destra scorri gli Spazi, in alto e in basso apri ciò che scegli qui sotto. Il pulsante non fa più clic: una pressione senza trascinare fa ciò che è impostato in Clic.",
         spacesPickButton: "Scegli un pulsante",
         spacesShortcutsOffNote: "Le abbreviazioni da tastiera di Mission Control sono disattivate in Impostazioni di Sistema, quindi questo gesto non ha nulla da chiedere.",
         spacesCaptureWaiting: "Ora premi il pulsante centrale o un pulsante extra.",
         spacesCaptureUnsupported: "Questo comando non si può tenere premuto per trascinare. Usa il pulsante centrale o un pulsante extra.",
         spacesCaptureExists: "Quel pulsante ha già un’abbreviazione. Scegline un altro.",
         spacesFollowsDragLabel: "Gli Spazi seguono il trascinamento",
-        spacesFollowsDragCaption: "Trascinare a destra porta lo Spazio di sinistra, come uno scorrimento sul trackpad che lo trascina con le dita."
+        spacesFollowsDragCaption: "Trascinare a destra porta lo Spazio di sinistra, come uno scorrimento sul trackpad che lo trascina con le dita.",
+        spacesVerticalTitle: "Gesti verticali del mouse",
+        spacesVerticalCaption: "Cosa apre il trascinamento in alto o in basso e cosa fa una pressione senza trascinare.",
+        spacesUpLabel: "Su",
+        spacesDownLabel: "Giù",
+        spacesClickLabel: "Clic",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "Exposé app",
+        spacesChoiceNone: "Niente",
+        spacesChoiceShortcut: "Abbreviazione da tastiera"
     )
 
     static let ja = MouseButtonFeatureStrings(
@@ -416,14 +506,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "サイドホイールを左へ",
         sideWheelRightName: "サイドホイールを右へ",
         spacesEnableLabel: "ボタンをドラッグしてスペースを切り替える",
-        spacesEnableCaption: "選んだボタンを押したままドラッグします。左右で1つ隣のスペースへ、上で Mission Control、下で App Exposé が開きます。短いクリックは今までどおりの動きのままです。",
+        spacesEnableCaption: "選んだボタンを押したままドラッグします。左右でスペースを移動し、上下では下で選んだものが開きます。このボタンは通常のクリックをしなくなり、ドラッグせずに押すと「クリック」で設定した動作になります。",
         spacesPickButton: "ボタンを選ぶ",
         spacesShortcutsOffNote: "Mission Control のキーボードショートカットがシステム設定でオフになっているため、このジェスチャは何も呼び出せません。",
         spacesCaptureWaiting: "中央ボタンまたは拡張ボタンを押してください。",
         spacesCaptureUnsupported: "この入力は押したままドラッグできません。中央ボタンまたは拡張ボタンを使ってください。",
         spacesCaptureExists: "そのボタンにはすでにショートカットがあります。別のボタンを選んでください。",
         spacesFollowsDragLabel: "スペースがドラッグに追従",
-        spacesFollowsDragCaption: "右にドラッグすると左のスペースが現れます。トラックパッドのスワイプが指と一緒にスペースを動かすのと同じ向きです。"
+        spacesFollowsDragCaption: "右にドラッグすると左のスペースが現れます。トラックパッドのスワイプが指と一緒にスペースを動かすのと同じ向きです。",
+        spacesVerticalTitle: "縦方向のマウスジェスチャ",
+        spacesVerticalCaption: "上下にドラッグしたときに開くものと、ドラッグせずに押したときの動作です。",
+        spacesUpLabel: "上",
+        spacesDownLabel: "下",
+        spacesClickLabel: "クリック",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "App Exposé",
+        spacesChoiceNone: "なし",
+        spacesChoiceShortcut: "キーボードショートカット"
     )
 
     static let ko = MouseButtonFeatureStrings(
@@ -452,14 +551,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "측면 휠 왼쪽",
         sideWheelRightName: "측면 휠 오른쪽",
         spacesEnableLabel: "버튼을 드래그해 스페이스 전환",
-        spacesEnableCaption: "선택한 버튼을 누른 채 드래그하세요. 좌우로는 한 칸 옆 스페이스로, 위로는 미션 컨트롤, 아래로는 앱 엑스포제가 열립니다. 짧게 누르면 원래 하던 동작을 그대로 합니다.",
+        spacesEnableCaption: "선택한 버튼을 누른 채 드래그하세요. 좌우로는 스페이스를 이동하고, 위아래로는 아래에서 고른 기능이 열립니다. 이 버튼은 더 이상 일반 클릭을 하지 않으며, 드래그 없이 누르면 ‘클릭’에 설정한 동작을 합니다.",
         spacesPickButton: "버튼 선택",
         spacesShortcutsOffNote: "미션 컨트롤 키보드 단축키가 시스템 설정에서 꺼져 있어 이 제스처가 요청할 것이 없습니다.",
         spacesCaptureWaiting: "이제 가운데 버튼이나 추가 버튼을 누르세요.",
         spacesCaptureUnsupported: "이 입력은 누른 채 드래그할 수 없습니다. 가운데 버튼이나 추가 버튼을 사용하세요.",
         spacesCaptureExists: "그 버튼에는 이미 단축키가 있습니다. 다른 버튼을 고르세요.",
         spacesFollowsDragLabel: "스페이스가 드래그를 따라감",
-        spacesFollowsDragCaption: "오른쪽으로 드래그하면 왼쪽 스페이스가 나타납니다. 트랙패드 쓸어넘기기가 손가락과 함께 스페이스를 옮기는 방향과 같습니다."
+        spacesFollowsDragCaption: "오른쪽으로 드래그하면 왼쪽 스페이스가 나타납니다. 트랙패드 쓸어넘기기가 손가락과 함께 스페이스를 옮기는 방향과 같습니다.",
+        spacesVerticalTitle: "세로 마우스 제스처",
+        spacesVerticalCaption: "위나 아래로 드래그할 때 열리는 것과 드래그 없이 눌렀을 때의 동작입니다.",
+        spacesUpLabel: "위",
+        spacesDownLabel: "아래",
+        spacesClickLabel: "클릭",
+        spacesChoiceMissionControl: "미션 컨트롤",
+        spacesChoiceAppExpose: "앱 엑스포제",
+        spacesChoiceNone: "없음",
+        spacesChoiceShortcut: "키보드 단축키"
     )
 
     static let zhHans = MouseButtonFeatureStrings(
@@ -488,14 +596,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "侧滚轮向左",
         sideWheelRightName: "侧滚轮向右",
         spacesEnableLabel: "拖动按键切换桌面",
-        spacesEnableCaption: "按住所选按键并拖动：向左或向右切换一个桌面，向上打开调度中心，向下打开应用程序窗口。短按仍然做它一直做的事。",
+        spacesEnableCaption: "按住所选按键并拖动：向左或向右在桌面之间移动，向上和向下打开你在下方选择的内容。该按键不再执行普通点按：不拖动直接按下时，执行“点按”中设置的操作。",
         spacesPickButton: "选择一个按键",
         spacesShortcutsOffNote: "调度中心的键盘快捷键在系统设置中已关闭，所以这个手势无从调用。",
         spacesCaptureWaiting: "现在请按下鼠标中键或额外按键。",
         spacesCaptureUnsupported: "该输入无法按住拖动。请使用鼠标中键或额外按键。",
         spacesCaptureExists: "该按键已设有快捷键。请换一个。",
         spacesFollowsDragLabel: "桌面跟着拖动走",
-        spacesFollowsDragCaption: "向右拖动会带来左边的桌面，就像在触控板上滑动时桌面跟着手指移动一样。"
+        spacesFollowsDragCaption: "向右拖动会带来左边的桌面，就像在触控板上滑动时桌面跟着手指移动一样。",
+        spacesVerticalTitle: "垂直鼠标手势",
+        spacesVerticalCaption: "向上或向下拖动时打开的内容，以及不拖动直接按下时的操作。",
+        spacesUpLabel: "向上",
+        spacesDownLabel: "向下",
+        spacesClickLabel: "点按",
+        spacesChoiceMissionControl: "调度中心",
+        spacesChoiceAppExpose: "应用程序窗口",
+        spacesChoiceNone: "无",
+        spacesChoiceShortcut: "键盘快捷键"
     )
 
     static let zhTW = MouseButtonFeatureStrings(
@@ -524,14 +641,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "側滾輪向左",
         sideWheelRightName: "側滾輪向右",
         spacesEnableLabel: "拖曳按鍵切換桌面",
-        spacesEnableCaption: "按住所選按鍵並拖曳：向左或向右切換一個桌面，向上開啟指揮中心，向下開啟 App Exposé。短按仍然做它一直做的事。",
+        spacesEnableCaption: "按住所選按鍵並拖曳：向左或向右在桌面之間移動，向上和向下打開你在下方選擇的內容。此按鍵不再執行一般點按：不拖曳直接按下時，執行「按一下」中設定的動作。",
         spacesPickButton: "選擇一個按鍵",
         spacesShortcutsOffNote: "指揮中心的鍵盤快速鍵在系統設定中已關閉，所以這個手勢無從呼叫。",
         spacesCaptureWaiting: "現在請按下滑鼠中鍵或額外按鍵。",
         spacesCaptureUnsupported: "此操作無法按住拖曳。請使用滑鼠中鍵或額外按鍵。",
         spacesCaptureExists: "該按鍵已設有快速鍵。請換一個。",
         spacesFollowsDragLabel: "桌面跟著拖曳走",
-        spacesFollowsDragCaption: "向右拖曳會帶來左邊的桌面，就像在觸控式軌跡板上滑動時桌面跟著手指移動一樣。"
+        spacesFollowsDragCaption: "向右拖曳會帶來左邊的桌面，就像在觸控式軌跡板上滑動時桌面跟著手指移動一樣。",
+        spacesVerticalTitle: "垂直滑鼠手勢",
+        spacesVerticalCaption: "向上或向下拖曳時打開的內容，以及不拖曳直接按下時的動作。",
+        spacesUpLabel: "向上",
+        spacesDownLabel: "向下",
+        spacesClickLabel: "按一下",
+        spacesChoiceMissionControl: "指揮中心",
+        spacesChoiceAppExpose: "App Exposé",
+        spacesChoiceNone: "無",
+        spacesChoiceShortcut: "鍵盤快速鍵"
     )
 
     static let zhHK = MouseButtonFeatureStrings(
@@ -560,14 +686,23 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "側滾輪向左",
         sideWheelRightName: "側滾輪向右",
         spacesEnableLabel: "拖曳按鍵切換桌面",
-        spacesEnableCaption: "按住所選按鍵並拖曳：向左或向右切換一個桌面，向上開啟指揮中心，向下開啟 App Exposé。短按仍然做它一直做的事。",
+        spacesEnableCaption: "按住所選按鍵並拖曳：向左或向右在桌面之間移動，向上和向下打開你在下方選擇的內容。此按鍵不再執行一般點按：不拖曳直接按下時，執行「按一下」中設定的動作。",
         spacesPickButton: "選擇一個按鍵",
         spacesShortcutsOffNote: "指揮中心的鍵盤快捷鍵在系統設定中已關閉，所以這個手勢無從呼叫。",
         spacesCaptureWaiting: "現在請按下滑鼠中鍵或額外按鍵。",
         spacesCaptureUnsupported: "此操作無法按住拖曳。請使用滑鼠中鍵或額外按鍵。",
         spacesCaptureExists: "該按鍵已設有快捷鍵。請換一個。",
         spacesFollowsDragLabel: "桌面跟著拖曳走",
-        spacesFollowsDragCaption: "向右拖曳會帶來左邊的桌面，就像在觸控式軌跡板上滑動時桌面跟著手指移動一樣。"
+        spacesFollowsDragCaption: "向右拖曳會帶來左邊的桌面，就像在觸控式軌跡板上滑動時桌面跟著手指移動一樣。",
+        spacesVerticalTitle: "垂直滑鼠手勢",
+        spacesVerticalCaption: "向上或向下拖曳時打開的內容，以及不拖曳直接按下時的動作。",
+        spacesUpLabel: "向上",
+        spacesDownLabel: "向下",
+        spacesClickLabel: "按一下",
+        spacesChoiceMissionControl: "指揮中心",
+        spacesChoiceAppExpose: "App Exposé",
+        spacesChoiceNone: "無",
+        spacesChoiceShortcut: "鍵盤快速鍵"
     )
     static let uk = MouseButtonFeatureStrings(
         pageTitle: "Клавіатурні скорочення кнопок миші",
@@ -595,13 +730,22 @@ extension MouseButtonFeatureStrings {
         sideWheelLeftName: "Бокове колесо ліворуч",
         sideWheelRightName: "Бокове колесо праворуч",
         spacesEnableLabel: "Перемикати Space перетягуванням кнопки",
-        spacesEnableCaption: "Утримуйте обрану кнопку та перетягуйте: вліво або вправо перемикає на один Space, вгору відкриває Mission Control, вниз відкриває App Exposé. Короткий клац все ще робить те, що робив раніше.",
+        spacesEnableCaption: "Утримуйте обрану кнопку та перетягуйте: вліво або вправо перемикає Space, вгору і вниз відкриває обране нижче. Кнопка більше не клацає як звичайно: натискання без перетягування робить те, що задано в пункті «Натискання».",
         spacesPickButton: "Виберіть кнопку",
         spacesShortcutsOffNote: "Клавіатурні скорочення Mission Control вимкнені в Системних параметрах, тому цей жест нічого не може викликати.",
         spacesCaptureWaiting: "Тепер натисніть середню або додаткову кнопку.",
         spacesCaptureUnsupported: "Це введення не можна утримувати для перетягування. Використовуйте середню або додаткову кнопку.",
         spacesCaptureExists: "Ця кнопка вже має клавіатурне скорочення. Виберіть іншу.",
         spacesFollowsDragLabel: "Space слідує за перетягуванням",
-        spacesFollowsDragCaption: "Перетягування вправо підтягує Space ліворуч, як на трекпеді, коли робочий стіл слідує за пальцем."
+        spacesFollowsDragCaption: "Перетягування вправо підтягує Space ліворуч, як на трекпеді, коли робочий стіл слідує за пальцем.",
+        spacesVerticalTitle: "Вертикальні жести миші",
+        spacesVerticalCaption: "Що відкриває перетягування вгору чи вниз і що робить натискання без перетягування.",
+        spacesUpLabel: "Вгору",
+        spacesDownLabel: "Вниз",
+        spacesClickLabel: "Натискання",
+        spacesChoiceMissionControl: "Mission Control",
+        spacesChoiceAppExpose: "App Exposé",
+        spacesChoiceNone: "Нічого",
+        spacesChoiceShortcut: "Сполучення клавіш"
     )
 }

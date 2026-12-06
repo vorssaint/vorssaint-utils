@@ -81,6 +81,10 @@ enum DefaultsKey {
     static let mouseSpacesGestureEnabled = "mouseSpacesGestureEnabled" // hold a button and drag to switch Spaces (issue #1012)
     static let mouseSpacesGestureButton = "mouseSpacesGestureButton"   // button number, 0 while none is chosen
     static let mouseSpacesGestureFollowsDrag = "mouseSpacesGestureFollowsDrag" // the Space moves with the hand, the way natural scrolling does
+    static let mouseSpacesGestureUp = "mouseSpacesGestureUp"           // what dragging up opens: missionControl, appExpose or none
+    static let mouseSpacesGestureDown = "mouseSpacesGestureDown"       // what dragging down opens, same values
+    static let mouseSpacesGestureClick = "mouseSpacesGestureClick"     // what a press without a drag does: shortcut, missionControl or appExpose
+    static let mouseSpacesGestureClickShortcut = "mouseSpacesGestureClickShortcut" // the key combination for the shortcut click, empty while none
     static let mouseClickDebounceEnabled = "mouseClickDebounceEnabled"
     static let mouseClickDebounceWindowMs = "mouseClickDebounceWindowMs"
     static let superKeyEnabled = "superKeyEnabled"        // chosen key holds the configured modifiers (issue #330)
@@ -1331,6 +1335,10 @@ enum Defaults {
         DefaultsKey.mouseSpacesGestureEnabled: false,
         DefaultsKey.mouseSpacesGestureButton: 0,
         DefaultsKey.mouseSpacesGestureFollowsDrag: false,
+        DefaultsKey.mouseSpacesGestureUp: "missionControl",
+        DefaultsKey.mouseSpacesGestureDown: "appExpose",
+        DefaultsKey.mouseSpacesGestureClick: "missionControl",
+        DefaultsKey.mouseSpacesGestureClickShortcut: "",
         DefaultsKey.mouseClickDebounceEnabled: false,
         DefaultsKey.mouseClickDebounceWindowMs: defaultMouseClickDebounceWindowMs,
         DefaultsKey.superKeyEnabled: false,

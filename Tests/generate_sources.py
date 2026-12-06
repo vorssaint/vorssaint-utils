@@ -1236,7 +1236,7 @@ def main():
                              "AppFeature.mouseButtonShortcuts.isAvailable(in: UserDefaults.standard)")
                     for prefix in ["    private struct SpacesGesturePress {", "    func setCapturing(",
                                    "    private func handle(proxy:", "    private func armSpacesGesture(",
-                                   "    private func advanceSpacesGesture("])
+                                   "    private func advanceSpacesGesture(", "    private func performSpacesClick()"])
           + spaces_replay.replace("down.tapPostEvent(proxy)", "recordReplay(down)")
                          .replace("down.post(tap: .cgSessionEventTap)", "recordReplay(down)")
                          .replace("if let proxy {", "if proxy != nil {")
