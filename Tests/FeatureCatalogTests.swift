@@ -2932,6 +2932,13 @@ enum FeatureCatalogTests {
         suite.expect(BrightnessSupport.routeSearch(isVirtual: true, isAirPlay: false, isActive: false)
                         == .unlisted,
                "an inactive virtual display is not listed, so it offers no power button")
+        // The system pipeline can answer a brightness read for a virtual
+        // display too, and that row is built on its own path.
+        suite.expect(BrightnessSupport.routeSearch(isVirtual: true, isAirPlay: false, isActive: true)
+                        .marksRowVirtual
+                     && !BrightnessSupport.routeSearch(isVirtual: false, isAirPlay: false, isActive: true)
+                        .marksRowVirtual,
+               "a virtual display's row hides the power button on every route, including the system one")
         for isVirtual in [true, false] {
             suite.expect(BrightnessSupport.routeSearch(isVirtual: isVirtual, isAirPlay: true,
                                                        isActive: true) == .unlisted,

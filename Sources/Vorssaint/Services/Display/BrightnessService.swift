@@ -2331,7 +2331,8 @@ final class BrightnessService: ObservableObject {
                 let trusted = asleep ? (remembered ?? Double(level)) : Double(level)
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: isBuiltIn,
                                                method: .system, isActive: true,
-                                               brightness: trusted, readable: !asleep))
+                                               brightness: trusted, readable: !asleep,
+                                               isVirtual: routeSearch.marksRowVirtual))
                 newRoutes[id] = Route(method: .system, service: nil, maximum: 100,
                                       chipAddress: BrightnessSupport.chipAddress)
                 if !isBuiltIn { systemResponses[id] = true }
@@ -2348,7 +2349,7 @@ final class BrightnessService: ObservableObject {
                 built.append(BrightnessDisplay(id: id, name: name, isBuiltIn: false,
                                                method: .software, isActive: true,
                                                brightness: 1, readable: false,
-                                               isVirtual: true))
+                                               isVirtual: routeSearch.marksRowVirtual))
                 continue
             }
             guard let externalIdentity else { continue }

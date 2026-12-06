@@ -461,6 +461,9 @@ enum BrightnessSupport {
         case unlisted
         case systemThenDDC
         case systemThenSoftware
+
+        /// Whichever route answers, a virtual display's row offers no power button.
+        var marksRowVirtual: Bool { self == .systemThenSoftware }
     }
 
     /// Where a display's brightness route is looked for. A virtual display
