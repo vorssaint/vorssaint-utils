@@ -35,7 +35,7 @@ struct NotchAgentsView: View {
     private var providers: [AgentProvider] {
         _ = (claude, codex, opencode, copilot, cursor)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
-                                               hasClaudeAccount: !usage.claudeProfile.isDefault)
+                                               hasClaudeAccount: usage.usesGatewayBudget || !usage.claudeProfile.isDefault)
     }
 
     private var rows: [[NotchAgentTile]] {
@@ -141,12 +141,13 @@ struct NotchAgentsView: View {
     }
 
     private func account(_ tile: NotchAgentTile, now: Date) -> NotchAgentAccount? {
-        if tile.provider == .claude, tile.accountID != nil {
+        if tile.provider == .claude, tile.accountID != nil || usage.usesGatewayBudget {
             let strings = FeatureStrings.codexAccounts(l10n.language)
             return NotchAgentAccount(name: claudeAccountName, limits: usage.snapshot.limits[.claude],
                 plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
-                failure: usage.claudeAccountFailure.map(text.claudeCode), refreshHint: strings.refreshHint,
-                checkLabel: strings.check, refresh: usage.checkClaudeAccount)
+                failure: usage.claudeAccountFailure.map { usage.usesGatewayBudget ? "Budget unavailable" : text.claudeCode($0) }, refreshHint: strings.refreshHint,
+                checkLabel: strings.check, refresh: usage.checkClaudeAccount,
+                usesGatewayBudget: usage.usesGatewayBudget, budget: usage.gatewayBudget)
         }
         guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
         let strings = FeatureStrings.codexAccounts(l10n.language)
@@ -161,7 +162,7 @@ struct NotchAgentsView: View {
         }
         return NotchAgentAccount(name: state.profile.name, limits: state.currentLimits(at: now), plan: state.plan,
                                  checking: state.checking, failure: failure, refreshHint: strings.refreshHint,
-                                 checkLabel: strings.check) { accounts.refresh(id: id, force: true) }
+                                 checkLabel: strings.check, refresh: { accounts.refresh(id: id, force: true) })
     }
 
     private var claudeAccountName: String {
@@ -248,6 +249,8 @@ private struct NotchAgentAccount {
     let refreshHint: String
     let checkLabel: String
     let refresh: () -> Void
+    var usesGatewayBudget = false
+    var budget: ClaudeGatewayBudget? = nil
 }
 
 private struct NotchAgentLimitsCard: View {
@@ -307,7 +310,9 @@ private struct NotchAgentLimitsCard: View {
                     }
                 }
                 .help(account?.name ?? accountName ?? provider.displayName)
-                if let account {
+                if let account, account.usesGatewayBudget {
+                    gatewayBody(account)
+                } else if let account {
                     let notes = NotchAgentSupport.accountNotes(
                         hasWindows: !windows.isEmpty, checking: account.checking, failure: account.failure,
                         hint: account.refreshHint, loading: text.loading,
@@ -333,6 +338,31 @@ private struct NotchAgentLimitsCard: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func gatewayBody(_ account: NotchAgentAccount) -> some View {
+        if let budget = account.budget, budget.reset.map({ $0 > now }) ?? true {
+            let currency = FloatingPointFormatStyle<Double>.Currency(code: "USD").locale(locale)
+            let spent = budget.spend.formatted(currency)
+            let amount = budget.cap.map { spent + " / " + $0.formatted(currency) } ?? spent
+            NotchAgentLimitReading(title: "Budget spent", share: amount, countdown: nil, tint: .white)
+            if let cap = budget.cap, cap > 0 {
+                let fraction = min(1, budget.spend / cap)
+                NotchAgentMeter(value: display == .remaining ? 1 - fraction : fraction, pace: nil,
+                                tint: agentLimitTint(provider, usedFraction: fraction), height: 4)
+            }
+            if let reset = budget.reset {
+                Text("Resets in " + countdown(to: reset)).font(.system(size: 9.5)).foregroundStyle(.secondary)
+                    .help(reset.formatted(date: .abbreviated, time: .shortened))
+            }
+            if account.failure != nil || now.timeIntervalSince(budget.observed) > 180 {
+                Text(text.updated(budget.observed.formatted(.relative(presentation: .named).locale(locale))))
+                    .font(.system(size: 8.5)).foregroundStyle(.orange)
+            }
+        } else {
+            Text(account.checking ? text.loading : account.failure ?? "Budget unavailable")
+                .font(.system(size: 10)).foregroundStyle(.secondary)
+        }
     }
 
     private func meters(_ windows: [AgentLimitWindow]) -> some View {
