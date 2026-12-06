@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.4.6] - 2026-12-05
 
 ### Summary
 Create documents in Finder, drag files out of the Command Bar and find clipboard items by description. Screen Recorder can now record just the audio from your Mac, your microphone or both. In Dynamic Island, you can swipe between pages and join meetings from your calendar. The menu bar also stays responsive if macOS is slow to check calendar access.
