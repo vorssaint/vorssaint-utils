@@ -64,10 +64,8 @@ enum FinderNewFileTests {
                          "host and extension share the same Finder menu title: \(language)")
             suite.expect(!strings.title.isEmpty && !strings.description.isEmpty
                          && !strings.enable.isEmpty && !strings.page.isEmpty && !strings.text.isEmpty
-                         && !strings.cancel.isEmpty && !strings.manage.isEmpty && !strings.error.isEmpty
-                         && !strings.extensionName.isEmpty && !strings.extensionEnabled.isEmpty
-                         && !strings.extensionDisabled.isEmpty && !strings.extensionHelp.isEmpty
-                         && strings.extensionEnabled != strings.extensionDisabled
+                         && !strings.toolbarHint.isEmpty && !strings.restoreToolbar.isEmpty && !strings.restoreInstructions.isEmpty
+                         && !strings.cancel.isEmpty && !strings.error.isEmpty && !strings.extensionWarning.isEmpty
                          && !strings.customTitle.isEmpty && !strings.addItem.isEmpty
                          && !strings.menuName.isEmpty && !strings.fileName.isEmpty && !strings.suffixLabel.isEmpty
                          && !strings.templateLabel.isEmpty && !strings.emptyTemplate.isEmpty
