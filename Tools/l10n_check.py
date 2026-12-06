@@ -26,6 +26,9 @@ What it reports. Blocking: M1, M3, M5, M7, M8. To review: M2, M4, S1.
 import argparse, bisect, collections, json, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
+# Language code ("en-US") to AppLanguage case (enUS), for tables keyed by code.
+KEY_CODES = {}
+
 # ---------------------------------------------------------------- git access
 class Git:
     def __init__(self, repo):
@@ -211,7 +214,30 @@ class SwiftFile:
             if match(self.m, a) > i: best = mm.group(1)
         return best
 
+    def encl_type(self, i):
+        best, start = None, -1
+        for mm in re.finditer(r'\b(?:struct|extension)\s+(\w+)[^{\n]*\{', self.m[:i]):
+            if match(self.m, mm.end() - 1) > i and mm.start() > start:
+                best, start = mm.group(1), mm.start()
+        return best
+
     def instances(self, langs):
+        # tables keyed by language code: "en-US": .init(…) inside the type they build
+        for mm in re.finditer(r'^\s*"([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)"\s*:\s*(?:(\w+)|\.init)\s*\(', self.src, re.M):
+            ident = KEY_CODES.get(mm.group(1))
+            if ident not in langs: continue
+            typ = mm.group(2) if mm.group(2) not in (None, 'Self') else self.encl_type(mm.start())
+            a = mm.end() - 1; b = match(self.m, a)
+            args = []
+            for s, e in split_top(self.m, a + 1, b):
+                am = re.match(r'\s*(\w+)\s*:', self.m[s:e])
+                if not am: continue
+                vs = s + am.end()
+                args.append(dict(label=am.group(1), expr=self.src[vs:e],
+                                 l0=self.line(vs), l1=self.line(e - 1)))
+            if args:
+                yield dict(type=typ, lang=ident, args=args, line=self.line(mm.start()), path=self.path, keyed=True,
+                           trailing=self.m[a + 1:b].rstrip().endswith(','), end=self.line(b))
         pat = r'\bstatic\s+(?:let|var)\s+(\w+)\s*(?::\s*(\w+)\s*)?=\s*(?:(\w+)|Self|\.init)\s*\('
         for mm in re.finditer(pat, self.m):
             ident = mm.group(1)
@@ -324,7 +350,9 @@ QUOTE_PAIRS = {('«', '»'), ('“', '”'), ('„', '“'), ('„', '”'), ('�
 OPEN = set('«“„‚「『‘'); CLOSE = set('»”“’‘」』')
 
 def quote_problems(v):
-    seq = [c for c in v if c in '«»“”„‚「」『』']
+    # a guillemet that stands alone (Finder's » overflow button) is a symbol, not a quote
+    sym = re.sub(r'(?<![^\s「“"(])[«»](?![^\s」”".,)])', '', v)
+    seq = [c for c in sym if c in '«»“”„‚「」『』']
     probs = []
     if '"' in v.replace('\\"', '"') and '\\"' in v: probs.append('straight double quotes')
     i = 0
@@ -378,6 +406,7 @@ def run(git, head, base, lang, blame=True, history=(), exclude=()):
     blangs = langs_of(git, base); hlangs = langs_of(git, head)
     langs = list(blangs) + [l for l in hlangs if l not in blangs]
     code = hlangs.get(lang) or blangs.get(lang) or lang
+    KEY_CODES.clear(); KEY_CODES.update({raw: c for c, raw in list(blangs.items()) + list(hlangs.items())})
     B = Catalog(git, base, set(langs)); H = Catalog(git, head, set(langs))
     others = [l for l in blangs if l not in ('enUS', lang)]
 
@@ -386,6 +415,7 @@ def run(git, head, base, lang, blame=True, history=(), exclude=()):
         insts_b = B.inst.get(typ, {})
         if 'enUS' not in insts_b: continue
         it = H.inst.get(typ, {}).get(lang)
+        if not it and insts_b['enUS'].get('keyed'): continue
         if not it:
             mapped = any(lang in s['cases'] or s['default'] for (f, _), s in H.sw.items()
                          if f == insts_b['enUS']['path']) or \
@@ -427,6 +457,15 @@ def run(git, head, base, lang, blame=True, history=(), exclude=()):
         b = s['bodies'].get(lang)
         if b and re.fullmatch(r'\s*(return\s+)?\.?enUS\s*', b[0]):
             add('M5', f, b[1], f'switch ({key}) sends .{lang} to the English catalog')
+
+    # ---- M5: tables keyed by language code ("en-US": .init(…)) compile without the language
+    KEYED = re.compile(r'^\s*"([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)"\s*:\s*[\w.]*\(', re.M)
+    for f, sf in sorted(B.files.items()):
+        keys = set(KEYED.findall(git.show(base, f) or ''))
+        have = sum(1 for l in others if blangs[l] in keys)
+        if 'en-US' not in keys or code in keys or have < len(others) / 2: continue
+        if code in set(KEYED.findall(git.show(head, f) or '')): continue
+        add('M5', f, 1, f'table keyed by language code has no "{code}" entry while {have} other languages have one; it falls back to English')
 
     # ---- InfoPlist
     def plist_en(rev):
