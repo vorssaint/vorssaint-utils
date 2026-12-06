@@ -297,6 +297,8 @@ enum SwitcherHoverSelectionTests {
         var routeShortcut = GlobalShortcut.switcherDefault
         var routeWindowShortcut = GlobalShortcut.switcherWindowDefault
         var routeAllWindowsShortcut: GlobalShortcut?
+        var routeReverseWithTildeEnabled = false
+        var routeReverseShortcut = GlobalShortcut.switcherWindowDefault
         var sessionShortcut: GlobalShortcut?
         var sessionScope: SwitcherSessionScope = .allApps
         var windows: [SwitcherItem] = []
@@ -365,6 +367,7 @@ enum SwitcherHoverSelectionTests {
         checkFreshFrontAppWindows(suite)
         checkGlobalWindowOpening(suite)
         checkPendingEscape(suite)
+        checkReverseWithTildeNavigation(suite)
         let defaults = UserDefaults.standard
         let key = DefaultsKey.switcherIgnoreHoverSelection
         let previous = defaults.object(forKey: key)
@@ -2507,6 +2510,181 @@ enum SwitcherHoverSelectionTests {
             suite.expect(failed.restoredHotkeys == (superseded ? 0 : 1) && failed.isTapLive == superseded,
                          "a failed creation restores native shortcuts only if a newer installation has not claimed them")
         }
+    }
+
+    private static func checkReverseWithTildeNavigation(_ suite: TestSuite) {
+        let appA1 = SwitcherItem.window(id: 1, title: "Alpha One", appName: "Alpha", pid: 10,
+                                        isOnScreen: true, frame: .zero)
+        let appB1 = SwitcherItem.window(id: 2, title: "Beta One", appName: "Beta", pid: 20,
+                                        isOnScreen: true, frame: .zero)
+        let appA2 = SwitcherItem.window(id: 3, title: "Alpha Two", appName: "Alpha", pid: 10,
+                                        isOnScreen: true, frame: .zero)
+        let appC1 = SwitcherItem.window(id: 4, title: "Gamma One", appName: "Gamma", pid: 30,
+                                        isOnScreen: true, frame: .zero)
+        let mixedWindows = [appA1, appB1, appA2, appC1]
+
+        func keyEvent(_ code: Int64, flags: CGEventFlags, isRepeat: Bool = false) -> CGEvent {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true)!
+            event.flags = flags
+            event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)
+            return event
+        }
+        func openSession(reverseEnabled: Bool,
+                         scope: SwitcherSessionScope = .allApps,
+                         icons: Bool = false,
+                         windowRow: Bool = false,
+                         selectedIndex: Int = 1) -> Service {
+            Permissions.shared.accessibility = true
+            let service = Service()
+            service.routeReverseWithTildeEnabled = reverseEnabled
+            service.open(icons: icons, windowRow: windowRow)
+            service.windows = mixedWindows
+            service.sessionItems = mixedWindows
+            service.totalWindowCount = mixedWindows.count
+            service.sessionScope = scope
+            service.sessionShortcut = scope == .allWindows
+                ? .switcherAllWindowsDefault
+                : (scope == .frontmostApp ? .switcherWindowDefault : .switcherDefault)
+            service.selectedIndex = selectedIndex
+            return service
+        }
+
+        let graveCode = GlobalShortcut.switcherWindowDefault.keyCode
+
+        // Default off: ⌘` continues to cycle within the selected app's windows.
+        let disabled = openSession(reverseEnabled: false, selectedIndex: 0)
+        _ = disabled.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(disabled.selectedIndex == 2,
+                     "with reverse-with-tilde disabled, Command + Grave keeps cycling within the selected app")
+
+        // Enabled across window grid, large icon row, and simple window row.
+        for (label, icons, windowRow) in [("grid", false, false),
+                                          ("icon row", true, false),
+                                          ("simple window row", true, true)] {
+            let service = openSession(reverseEnabled: true, icons: icons, windowRow: windowRow, selectedIndex: 1)
+            _ = service.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+            suite.expect(service.selectedIndex == 0,
+                         "\(label): pressing Command + Grave once steps one entry back")
+            _ = service.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+            suite.expect(service.selectedIndex == 3,
+                         "\(label): pressing Command + Grave again wraps to the far end")
+            _ = service.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+            let expectedSecondBack = (icons && !windowRow) ? 1 : 2
+            suite.expect(service.selectedIndex == expectedSecondBack,
+                         "\(label): pressing Command + Grave twice from the start steps two entries back")
+
+            service.selectedIndex = 0
+            _ = service.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand, isRepeat: true))
+            suite.expect(service.selectedIndex == 0,
+                         "\(label): holding Command + Grave on autorepeat stops at index 0")
+        }
+
+        // Command + Shift + Grave stays mapped to windowShortcut (does not step backward in main list).
+        let shifted = openSession(reverseEnabled: true, selectedIndex: 0)
+        _ = shifted.handle(type: .keyDown, event: keyEvent(graveCode, flags: [.maskCommand, .maskShift]))
+        suite.expect(shifted.selectedIndex == 2,
+                     "Command + Shift + Grave keeps within-app window cycling instead of reversing the main list")
+
+        // Search filtering + pinned search: ⌘` reverses filtered items, plain ` still appends to search.
+        let searched = openSession(reverseEnabled: true, selectedIndex: 1)
+        searched.searchQuery = "One"
+        searched.windows = [appA1, appB1, appC1]
+        searched.selectedIndex = 1
+        _ = searched.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(searched.selectedIndex == 0 && searched.searchQuery == "One",
+                     "Command + Grave steps backward through filtered search results without altering the query")
+        searched.isSearchPinned = true
+        let bareGrave = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(graveCode), keyDown: true)!
+        bareGrave.flags = []
+        let graveScalar: [UniChar] = [0x0060]
+        bareGrave.keyboardSetUnicodeString(stringLength: 1, unicodeString: graveScalar)
+        _ = searched.handle(type: .keyDown, event: bareGrave)
+        suite.expect(searched.searchQuery == "One`",
+                     "plain backtick during pinned search still types into the search query")
+
+        // All-windows (⌥Tab) session: ⌘` steps backward both with ⌥ held and with only ⌘ held.
+        let allWindows = openSession(reverseEnabled: true, scope: .allWindows, selectedIndex: 2)
+        _ = allWindows.handle(type: .keyDown, event: keyEvent(graveCode, flags: [.maskCommand, .maskAlternate]))
+        suite.expect(allWindows.selectedIndex == 1,
+                     "Command + Grave with Option still held steps backward in All-windows mode")
+        _ = allWindows.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(allWindows.selectedIndex == 0,
+                     "Command + Grave without Option also steps backward in All-windows mode")
+
+        // Frontmost-app (⌘`) session keeps advancing forward on ⌘`.
+        let frontmost = openSession(reverseEnabled: true, scope: .frontmostApp, selectedIndex: 0)
+        frontmost.windows = [appA1, appA2]
+        frontmost.sessionItems = [appA1, appA2]
+        _ = frontmost.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(frontmost.selectedIndex == 1,
+                     "Command + Grave inside a frontmost-app window session continues advancing forward")
+
+        // Pending session start: ⌘Tab followed immediately by ⌘` before enumeration completes.
+        let pending = Service()
+        pending.tap = Tap()
+        pending.routeReverseWithTildeEnabled = true
+        pending.windowInventory.items = nil
+        _ = pending.route(type: .keyDown, event: keyEvent(KeyCode.tab, flags: .maskCommand))
+        _ = pending.route(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(pending.routePendingSessionStart?.scope == .allApps
+                     && pending.routePendingSessionStart?.additionalNavigation == -1,
+                     "Command + Grave pressed while a Command-Tab session is pending records a backward step")
+        pending.windowInventory.publish(mixedWindows)
+        Queue.advance(to: Queue.time)
+        suite.expect(pending.sessionActive && pending.selectedIndex == 0,
+                     "pending backward step applies once the session opens (1 - 1 = 0)")
+
+        // Pending session with 2 rapid ⌘` presses lands 2 steps back from initial selection (1 - 2 -> 3).
+        let pendingTwo = Service()
+        pendingTwo.tap = Tap()
+        pendingTwo.routeReverseWithTildeEnabled = true
+        pendingTwo.windowInventory.items = nil
+        _ = pendingTwo.route(type: .keyDown, event: keyEvent(KeyCode.tab, flags: .maskCommand))
+        _ = pendingTwo.route(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        _ = pendingTwo.route(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(pendingTwo.routePendingSessionStart?.additionalNavigation == -2,
+                     "two rapid Command + Grave presses while pending record two backward steps")
+        pendingTwo.windowInventory.publish(mixedWindows)
+        Queue.advance(to: Queue.time)
+        suite.expect(pendingTwo.sessionActive && pendingTwo.selectedIndex == 3,
+                     "two pending backward steps wrap and land two entries back from the opening selection")
+
+        // Pressing ⌘` outside a session still starts .frontmostApp, even with reverse-with-tilde enabled.
+        let outside = Service()
+        outside.tap = Tap()
+        outside.routeReverseWithTildeEnabled = true
+        outside.windowInventory.items = nil
+        _ = outside.route(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(outside.routePendingSessionStart?.scope == .frontmostApp,
+                     "Command + Grave outside a session still opens the frontmost app's windows")
+        _ = outside.route(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(outside.routePendingSessionStart?.additionalNavigation == 1,
+                     "a second Command + Grave while frontmost-app is pending still steps forward")
+
+        // Custom reverse shortcut (e.g. ⌘[ or ⌥`) works while leaving ⌘` to cycle windows within the selected app.
+        let customBracketCode: Int64 = 33 // kVK_ANSI_LeftBracket
+        let custom = openSession(reverseEnabled: true, selectedIndex: 1)
+        custom.routeReverseShortcut = GlobalShortcut(keyCode: customBracketCode, modifiers: [.command])
+        _ = custom.handle(type: .keyDown, event: keyEvent(customBracketCode, flags: .maskCommand))
+        suite.expect(custom.selectedIndex == 0,
+                     "a custom reverse shortcut steps backward in the active switcher")
+        _ = custom.handle(type: .keyDown, event: keyEvent(graveCode, flags: .maskCommand))
+        suite.expect(custom.selectedIndex == 2,
+                     "when the reverse shortcut is customized away from Command + Grave, Command + Grave keeps cycling within the selected app")
+
+        let customPending = Service()
+        customPending.tap = Tap()
+        customPending.routeReverseWithTildeEnabled = true
+        customPending.routeReverseShortcut = GlobalShortcut(keyCode: graveCode, modifiers: [.option])
+        customPending.windowInventory.items = nil
+        _ = customPending.route(type: .keyDown, event: keyEvent(KeyCode.tab, flags: .maskCommand))
+        _ = customPending.route(type: .keyDown, event: keyEvent(graveCode, flags: [.maskCommand, .maskAlternate]))
+        suite.expect(customPending.routePendingSessionStart?.additionalNavigation == -1,
+                     "a custom Option-based reverse shortcut also steps backward while a Command-Tab session is pending")
+        customPending.windowInventory.publish(mixedWindows)
+        Queue.advance(to: Queue.time)
+        suite.expect(customPending.sessionActive && customPending.selectedIndex == 0,
+                     "pending custom reverse shortcut applies once the session opens")
     }
 }
 
