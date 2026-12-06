@@ -284,6 +284,13 @@ enum WindowLayoutFeatureTests {
                 && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutCenterTwoThirds] as? String
                     == WindowLayoutAction.clearedShortcutStorageValue,
                "center two thirds starts with no combination of its own")
+        suite.expect(WindowLayoutAction.allCases.contains(.centerThreeQuarters)
+                && WindowLayoutAction.centerThreeQuarters.shortcutID == 71
+                && WindowLayoutAction(shortcutID: 71) == .centerThreeQuarters
+                && WindowLayoutAction.centerThreeQuarters.defaultShortcut == nil
+                && Defaults.registeredDefaults[DefaultsKey.windowLayoutShortcutCenterThreeQuarters] as? String
+                    == WindowLayoutAction.clearedShortcutStorageValue,
+               "center three quarters exists, answers to its own shortcut id and starts with no combination")
         let verticalLayouts: [(WindowLayoutAction, UInt32, String)] = [
             (.topQuarter, 66, DefaultsKey.windowLayoutShortcutTopQuarter),
             (.upperMiddleQuarter, 58, DefaultsKey.windowLayoutShortcutUpperMiddleQuarter),
@@ -915,6 +922,10 @@ enum WindowLayoutFeatureTests {
                                                visibleFrame: visibleFrame)
                == CGRect(x: 240, y: 40, width: 960, height: 860),
                "window layout center two thirds sits two thirds wide in the middle of the screen")
+        suite.expect(WindowLayoutGeometry.rect(for: .centerThreeQuarters, current: currentWindow,
+                                               visibleFrame: visibleFrame)
+               == CGRect(x: 180, y: 40, width: 1080, height: 860),
+               "window layout center three quarters sits three quarters wide in the middle of the screen")
         let verticalStripLayouts: [(WindowLayoutAction, CGRect)] = [
             (.topQuarter, CGRect(x: 0, y: 685, width: 1440, height: 215)),
             (.upperMiddleQuarter, CGRect(x: 0, y: 470, width: 1440, height: 215)),
@@ -1482,7 +1493,8 @@ enum WindowLayoutFeatureTests {
                                                         sideRepeatCyclesThirds: true)?.direction == .down,
                "window layout top and bottom twice still cross vertically while the side cycle is on")
         for (side, twoThirds, third) in [(WindowLayoutAction.leftHalf, WindowLayoutAction.leftTwoThirds, WindowLayoutAction.leftThird),
-                                         (.rightHalf, .rightTwoThirds, .rightThird)] {
+                                         (.rightHalf, .rightTwoThirds, .rightThird),
+                                         (.centerHalf, .centerTwoThirds, .centerThreeQuarters)] {
             suite.expect(WindowLayoutGeometry.effectiveAction(for: side,
                                                         current: currentWindow,
                                                         visibleFrame: visibleFrame,
@@ -1523,9 +1535,10 @@ enum WindowLayoutFeatureTests {
             suite.expect(WindowLayoutGeometry.displayCrossing(for: side,
                                                         previousAction: side,
                                                         sideRepeatCyclesThirds: true) == nil
-                    && WindowLayoutGeometry.displayCrossing(for: side,
-                                                            previousAction: side,
-                                                            sideRepeatCyclesThirds: false) != nil,
+                    && (side == .centerHalf
+                        || WindowLayoutGeometry.displayCrossing(for: side,
+                                                                previousAction: side,
+                                                                sideRepeatCyclesThirds: false) != nil),
                    "window layout \(side.rawValue) repeated stays on its display while the cycle is on")
         }
         suite.expect(WindowLayoutGeometry.effectiveAction(for: .leftHalf,
@@ -1614,10 +1627,12 @@ enum WindowLayoutFeatureTests {
                "window layout settled frame refresh tolerates a clamped half that only drifted within tolerance")
         suite.expect(WindowLayoutGeometry.sideCyclePress(for: .leftHalf, cyclesThirds: true) == .leftHalf
                 && WindowLayoutGeometry.sideCyclePress(for: .rightHalf, cyclesThirds: true) == .rightHalf
+                && WindowLayoutGeometry.sideCyclePress(for: .centerHalf, cyclesThirds: true) == .centerHalf
+                && WindowLayoutGeometry.sideCyclePress(for: .centerTwoThirds, cyclesThirds: true) == nil
                 && WindowLayoutGeometry.sideCyclePress(for: .leftHalf, cyclesThirds: false) == nil
                 && WindowLayoutGeometry.sideCyclePress(for: .leftTwoThirds, cyclesThirds: true) == nil
                 && WindowLayoutGeometry.sideCyclePress(for: .topHalf, cyclesThirds: true) == nil,
-               "window layout records a side key for the cycle only for left or right halves while the cycle is on")
+               "window layout records a side key for the cycle only for left, right or center halves while the cycle is on")
         let pressedLeft = WindowLayoutSettledFrame(requested: settledHalf, actual: settledHalf, pressedAction: .leftHalf)
         suite.expect(WindowLayoutGeometry.sideCycleResumes(pressing: .leftHalf, settled: pressedLeft)
                 && WindowLayoutGeometry.sideCycleResumes(pressing: .rightHalf, settled: pressedLeft) == false

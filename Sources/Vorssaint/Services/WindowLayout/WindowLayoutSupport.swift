@@ -31,7 +31,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
     case leftThird, centerThird, rightThird, leftTwoThirds, rightTwoThirds, centerTwoThirds
     case topThird, middleThird, bottomThird, topTwoThirds, bottomTwoThirds
     case topQuarter, upperMiddleQuarter, lowerMiddleQuarter, bottomQuarter
-    case leftQuarter, leftMiddleQuarter, rightMiddleQuarter, rightQuarter
+    case leftQuarter, leftMiddleQuarter, rightMiddleQuarter, rightQuarter, centerThreeQuarters
     case topLeftSixth, topCenterSixth, topRightSixth
     case bottomLeftSixth, bottomCenterSixth, bottomRightSixth
     case topLeft, topRight, bottomLeft, bottomRight
@@ -45,7 +45,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         .leftThird, .centerThird, .rightThird, .leftTwoThirds, .rightTwoThirds, .centerTwoThirds,
         .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
         .topQuarter, .upperMiddleQuarter, .lowerMiddleQuarter, .bottomQuarter,
-        .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
+        .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter, .centerThreeQuarters,
         .topLeftSixth, .topCenterSixth, .topRightSixth,
         .bottomLeftSixth, .bottomCenterSixth, .bottomRightSixth,
         .topLeft, .topRight, .bottomLeft, .bottomRight,
@@ -113,6 +113,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return 68
         case .rightMiddleQuarter: return 69
         case .rightQuarter: return 70
+        case .centerThreeQuarters: return 71
         }
     }
 
@@ -156,6 +157,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return DefaultsKey.windowLayoutShortcutLeftMiddleQuarter
         case .rightMiddleQuarter: return DefaultsKey.windowLayoutShortcutRightMiddleQuarter
         case .rightQuarter: return DefaultsKey.windowLayoutShortcutRightQuarter
+        case .centerThreeQuarters: return DefaultsKey.windowLayoutShortcutCenterThreeQuarters
         case .previousDisplay: return DefaultsKey.windowLayoutShortcutPreviousDisplay
         case .nextDisplay: return DefaultsKey.windowLayoutShortcutNextDisplay
         case .topLeftSixth: return DefaultsKey.windowLayoutShortcutTopLeftSixth
@@ -194,7 +196,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
                 .topThird, .middleThird, .bottomThird, .topTwoThirds, .bottomTwoThirds,
                 .topQuarter, .upperMiddleQuarter, .lowerMiddleQuarter, .bottomQuarter,
                 .leftQuarter, .leftMiddleQuarter, .rightMiddleQuarter, .rightQuarter,
-                .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds:
+                .marginMaximize, .fullScreen, .previousDisplay, .centerHalf, .centerTwoThirds, .centerThreeQuarters:
             // New actions must never claim a system-wide combination unasked.
             return nil
         }
@@ -271,6 +273,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return text.leftMiddleQuarter
         case .rightMiddleQuarter: return text.rightMiddleQuarter
         case .rightQuarter: return text.rightQuarter
+        case .centerThreeQuarters: return text.centerThreeQuarters
         case .topLeftSixth: return text.topLeftSixth
         case .topCenterSixth: return text.topCenterSixth
         case .topRightSixth: return text.topRightSixth
@@ -298,7 +301,7 @@ enum WindowLayoutAction: String, CaseIterable, Identifiable {
         case .leftMiddleQuarter: return "rectangle.portrait.lefthalf.inset.filled"
         case .rightMiddleQuarter: return "rectangle.portrait.righthalf.inset.filled"
         case .rightQuarter: return "rectangle.portrait.rightthird.inset.filled"
-        case .centerTwoThirds: return "rectangle.center.inset.filled"
+        case .centerTwoThirds, .centerThreeQuarters: return "rectangle.center.inset.filled"
         case .topThird: return "rectangle.portrait.topthird.inset.filled"
         case .middleThird: return "rectangle.portrait.center.inset.filled"
         case .bottomThird: return "rectangle.portrait.bottomthird.inset.filled"
@@ -354,9 +357,10 @@ enum WindowLayoutMargin {
     }
 }
 
-/// Whether a repeated Left or Right cycles the window through half, two thirds
-/// and one third of the same display instead of
-/// pushing it onto the display beside it.
+/// Whether a repeated Left, Right or Center half cycles the window through
+/// half, two thirds and one third of the same display (Center grows to three
+/// quarters instead). Left and Right then
+/// stay on the display instead of pushing the window onto the one beside it.
 enum WindowLayoutSideRepeat {
     static var cyclesThirds: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.windowLayoutSideRepeatCyclesThirds)
@@ -396,19 +400,21 @@ enum WindowLayoutGeometry {
         switch action {
         case .leftHalf: cycle = [.leftHalf, .leftTwoThirds, .leftThird]
         case .rightHalf: cycle = [.rightHalf, .rightTwoThirds, .rightThird]
+        // Center grows instead: a third after two thirds jumps back and forth.
+        case .centerHalf: cycle = [.centerHalf, .centerTwoThirds, .centerThreeQuarters]
         default: return nil
         }
         guard let previousAction, let index = cycle.firstIndex(of: previousAction) else { return nil }
         return cycle[(index + 1) % cycle.count]
     }
 
-    /// The key a placement records for the size cycle: only a left or right
-    /// half pressed while the cycle is on. Every other placement records none,
+    /// The key a placement records for the size cycle: only a left, right or
+    /// center half pressed while the cycle is on. Every other placement records none,
     /// so a two thirds shortcut or a pointer snap is never read back for the
     /// cycle and the next side press starts again at the half.
     static func sideCyclePress(for action: WindowLayoutAction,
                                cyclesThirds: Bool) -> WindowLayoutAction? {
-        guard cyclesThirds, action == .leftHalf || action == .rightHalf else { return nil }
+        guard cyclesThirds, action == .leftHalf || action == .rightHalf || action == .centerHalf else { return nil }
         return action
     }
 
@@ -650,6 +656,9 @@ enum WindowLayoutGeometry {
         case .centerTwoThirds:
             return CGRect(x: visibleFrame.midX - twoThirdsWidth / 2, y: visibleFrame.minY,
                           width: twoThirdsWidth, height: visibleFrame.height).integral
+        case .centerThreeQuarters:
+            return CGRect(x: visibleFrame.midX - quarterWidth * 3 / 2, y: visibleFrame.minY,
+                          width: quarterWidth * 3, height: visibleFrame.height).integral
         case .topThird:
             return CGRect(x: visibleFrame.minX, y: visibleFrame.maxY - thirdHeight,
                           width: visibleFrame.width, height: thirdHeight).integral
@@ -770,7 +779,7 @@ enum WindowLayoutGeometry {
         case .leftThird, .leftTwoThirds, .leftQuarter, .leftMiddleQuarter:
             origin.x = targetRect.minX
             origin.y = targetRect.minY
-        case .centerThird, .centerHalf, .centerTwoThirds:
+        case .centerThird, .centerHalf, .centerTwoThirds, .centerThreeQuarters:
             origin.x = targetRect.midX - size.width / 2
             origin.y = targetRect.minY
         case .middleThird:
@@ -864,7 +873,7 @@ enum WindowLayoutGeometry {
             return abs(actualRect.minX - targetRect.minX) <= anchorTolerance
                 && fullHeight
                 && overlap > 0.45
-        case .centerThird, .centerHalf, .centerTwoThirds:
+        case .centerThird, .centerHalf, .centerTwoThirds, .centerThreeQuarters:
             return abs(actualRect.midX - targetRect.midX) <= anchorTolerance
                 && fullHeight
                 && overlap > 0.45
