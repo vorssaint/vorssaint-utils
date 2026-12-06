@@ -58,6 +58,9 @@ enum AgentClaudeServerTests {
             LiteLLMBudget.decode(Data(json.utf8), now: now)
         }
         let sample = budget(#"{"spend":42.75,"max_budget":40,"budget_reset_at":"2026-10-16T00:00:00Z"}"#)
+        let keyInfo = budget(#"{"info":{"spend":42.75,"max_budget":40,"budget_reset_at":"2026-10-16T00:00:00Z"}}"#)
+        suite.expect(keyInfo != nil && keyInfo == sample,
+                     "LiteLLM key info and a flat helper response yield the same budget")
         suite.expect(sample?.spend == 42.75 && sample?.cap == 40 && sample?.reset != nil,
                      "gateway budget preserves over-cap spend and the actual reset")
         suite.expect(budget(#"{"spend":0,"max_budget":null}"#)?.spend == 0

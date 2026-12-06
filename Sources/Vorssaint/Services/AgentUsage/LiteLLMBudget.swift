@@ -16,8 +16,24 @@ struct LiteLLMBudget: Equatable {
         let budget_reset_at: String?
     }
 
+    /// Stock GET /key/info nests the budget under info. A local helper may emit just those fields.
+    /// https://docs.litellm.ai/docs/proxy/virtual_keys#spend-tracking
+    private struct Payload: Decodable {
+        enum CodingKeys: String, CodingKey { case info }
+        let budget: Response
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if container.contains(.info) {
+                budget = try container.decode(Response.self, forKey: .info)
+            } else {
+                budget = try Response(from: decoder)
+            }
+        }
+    }
+
     static func decode(_ data: Data, now: Date) -> Self? {
-        guard data.count <= 16_384, let value = try? JSONDecoder().decode(Response.self, from: data),
+        guard data.count <= 16_384, let value = try? JSONDecoder().decode(Payload.self, from: data).budget,
               value.spend.isFinite, value.spend >= 0,
               value.max_budget.map({ $0.isFinite && $0 >= 0 }) ?? true else { return nil }
         let reset = value.budget_reset_at.flatMap(AgentTimestamp.parse)
