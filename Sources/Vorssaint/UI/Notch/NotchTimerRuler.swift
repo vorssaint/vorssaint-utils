@@ -55,7 +55,12 @@ final class NotchTimerRulerControl: NSSlider {
     var increasedContrast = false
     var durationLocale = Locale.current
     var reduceMotion = false {
-        didSet { if reduceMotion && (easing != nil || drawingPosition != position) { settleImmediately() } }
+        didSet {
+            if reduceMotion && !oldValue {
+                clearFlick()
+                settleImmediately()
+            }
+        }
     }
     override var isEnabled: Bool {
         didSet { if !isEnabled { resetPresentation() } }
@@ -69,6 +74,7 @@ final class NotchTimerRulerControl: NSSlider {
     private var coast: NotchTimerRulerFlick.Coast?
     private var ignoresLateMomentum = false
     private var easing: NotchSliderEasing?
+    private var spring: NotchTimerRulerSpring?
     private var coasting = false
     private var easingTimer: Timer?
     override var isFlipped: Bool { true }
@@ -76,14 +82,13 @@ final class NotchTimerRulerControl: NSSlider {
 
     var position: Double { NotchTimerRulerScale.moving(drawingPosition, by: 0) }
     private var drawingPosition: Double { visualPosition ?? doubleValue }
-    private var ticksPosition: Double { NotchTimerRulerScale.rubberPosition(drawingPosition) }
 
     private var selectionX: CGFloat {
         bounds.minX + CGFloat(NotchTimerRulerScale.selectionX(position: position, width: Double(bounds.width)))
     }
 
     func tickX(_ minute: Int) -> CGFloat {
-        selectionX + CGFloat(NotchTimerRulerScale.offset(of: minute, position: ticksPosition))
+        selectionX + CGFloat(NotchTimerRulerScale.offset(of: minute, position: drawingPosition))
     }
 
     func synchronize(minutes: Int) {
@@ -126,7 +131,7 @@ final class NotchTimerRulerControl: NSSlider {
             settle()
         } else {
             let offset = convert(event.locationInWindow, from: nil).x - selectionX
-            select(NotchTimerRulerScale.moving(ticksPosition, by: -Double(offset)))
+            select(NotchTimerRulerScale.moving(drawingPosition, by: -Double(offset)))
             settleImmediately()
         }
     }
@@ -140,7 +145,8 @@ final class NotchTimerRulerControl: NSSlider {
 
     func scroll(by delta: Double, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase,
                 timestamp: TimeInterval = CACurrentMediaTime()) {
-        guard isEnabled, drag == nil, !phase.contains(.mayBegin) else { return }
+        guard isEnabled, drag == nil, !phase.contains(.mayBegin),
+              delta != 0 || !phase.isEmpty || !momentum.isEmpty else { return }
         let nativeMomentum = !momentum.isEmpty
         if nativeMomentum && ignoresLateMomentum {
             if !momentum.intersection([.ended, .cancelled]).isEmpty { ignoresLateMomentum = false }
@@ -158,7 +164,6 @@ final class NotchTimerRulerControl: NSSlider {
 
         if phase.contains(.began) {
             clearFlick()
-            if easing == nil { settleImmediately() }
         }
         stopEasing()
         if phase.contains(.cancelled) || momentum.contains(.cancelled) {
@@ -169,42 +174,52 @@ final class NotchTimerRulerControl: NSSlider {
         if !nativeMomentum {
             ignoresLateMomentum = false
             coast = nil
-            flick.record(points: delta, at: timestamp)
         }
+        flick.record(points: delta, at: timestamp)
         let previous = drawingPosition
-        let fast = abs(delta) >= NotchTimerRulerScale.spacing || flick.coast(from: previous, at: timestamp) != nil
-        let hasNativeGlide = nativeMomentum && (coast != nil || abs(delta) > 3)
-        let stretches = !reduceMotion && (previous != position || fast || hasNativeGlide)
-        present(NotchTimerRulerScale.scrollPosition(from: previous, by: delta, stretches: stretches))
+        present(reduceMotion ? NotchTimerRulerScale.moving(previous, by: delta)
+                : NotchTimerRulerScale.stretching(previous, by: delta))
 
         if nativeMomentum {
+            if (position - drawingPosition) * delta > 0 {
+                // The edge owns the rest of this flick. Continuing to feed
+                // outward momentum would hold the ruler at full stretch.
+                let sampledSpeed = abs(flick.speed(at: timestamp))
+                let speed = -copysign(max(sampledSpeed, abs(delta) * 60), delta)
+                clearFlick()
+                springBack(velocity: speed / NotchTimerRulerScale.spacing)
+                ignoresLateMomentum = !momentum.contains(.ended)
+                return
+            }
             if coast?.reverses(by: drawingPosition - previous) == true { coast = nil }
-            if momentum.contains(.ended) { finishScroll() }
-            else { scheduleScrollEnd(after: coast == nil ? 0.18 : 0.10) }
+            if momentum.contains(.ended) { finishScroll(at: timestamp) }
+            else { scheduleScrollEnd(after: coast == nil ? 0.18 : 0.10, timestamp: timestamp) }
         } else if phase.contains(.ended) || phase.isEmpty {
             coast = flick.coast(from: drawingPosition, at: timestamp)
             // The system gets the first part of the glide. If it is missing
             // or incomplete, finish only the distance still left.
-            scheduleScrollEnd(after: phase.contains(.ended) ? 0.05 : 0.08)
+            scheduleScrollEnd(after: phase.contains(.ended) ? 0.04 : 0.08, timestamp: timestamp)
         }
     }
 
-    private func scheduleScrollEnd(after delay: TimeInterval) {
+    private func scheduleScrollEnd(after delay: TimeInterval, timestamp: TimeInterval) {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.finishScroll()
+            self.finishScroll(at: timestamp)
             // Once the local glide owns the tail, a late native event cannot
             // add a second copy of that movement.
-            self.ignoresLateMomentum = self.coasting
+            self.ignoresLateMomentum = self.coasting || self.spring != nil
         }
         scrollEnd = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
-    private func finishScroll() {
+    private func finishScroll(at timestamp: TimeInterval) {
         let landing = coast?.remainingLanding(from: drawingPosition)
+        let velocity = -flick.speed(at: timestamp) / NotchTimerRulerScale.spacing
         clearFlick()
-        settle(coastTo: landing)
+        if drawingPosition != position { springBack(velocity: velocity) }
+        else { settle(coastTo: landing) }
     }
 
     private func clearFlick() {
@@ -233,30 +248,71 @@ final class NotchTimerRulerControl: NSSlider {
             return
         }
         drawPosition(from)
+        if drawingPosition != position, destination == position {
+            springBack(velocity: 0)
+            return
+        }
+        spring = nil
         coasting = target != nil
-        let returningToEdge = !coasting && from != NotchTimerRulerScale.moving(from, by: 0)
         let interval = coasting ? 0.27 + min(0.17, abs(destination - from) * 0.025)
-            : returningToEdge ? 0.30 : NotchSliderEasing.duration
+            : NotchSliderEasing.duration
         easing = NotchSliderEasing(from: from, to: destination, start: CACurrentMediaTime(), interval: interval)
+        startEasingTimer()
+    }
+
+    private func springBack(velocity: Double) {
+        scrollEnd?.cancel(); scrollEnd = nil
+        guard !reduceMotion, isEnabled, window != nil else {
+            settleImmediately()
+            return
+        }
+        easing = nil
+        coasting = false
+        let resistance = max(0, 1 - abs(drawingPosition - position) / NotchTimerRulerScale.stretchLimit)
+        spring = NotchTimerRulerSpring(from: drawingPosition, velocity: velocity * resistance,
+                                      start: CACurrentMediaTime())
+        startEasingTimer()
+    }
+
+    private func startEasingTimer() {
         guard easingTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            guard let self, let easing = self.easing else { timer.invalidate(); return }
-            let step = easing.value(at: CACurrentMediaTime())
-            if self.coasting { self.present(step.value) }
-            else { self.drawPosition(step.value) }
-            if step.done {
-                if self.coasting && self.drawingPosition != self.position { self.settle() }
-                else { self.settleImmediately() }
-            }
+            guard let self else { timer.invalidate(); return }
+            self.animate(at: CACurrentMediaTime())
         }
         RunLoop.main.add(timer, forMode: .common)
         easingTimer = timer
+    }
+
+    private func animate(at time: TimeInterval) {
+        if let spring {
+            let step = spring.value(at: time)
+            if step.done { settleImmediately() }
+            else { drawPosition(step.value) }
+            return
+        }
+        guard let easing else { stopEasing(); return }
+        let step = easing.value(at: time)
+        if coasting {
+            if step.value != NotchTimerRulerScale.moving(step.value, by: 0) {
+                let advance = (drawingPosition - step.value) * NotchTimerRulerScale.spacing
+                present(NotchTimerRulerScale.stretching(drawingPosition, by: advance))
+                let earlier = easing.value(at: time - 1.0 / 120).value
+                springBack(velocity: (step.value - earlier) * 120)
+                return
+            }
+            present(step.value)
+        } else {
+            drawPosition(step.value)
+        }
+        if step.done { settleImmediately() }
     }
 
     private func stopEasing() {
         easingTimer?.invalidate()
         easingTimer = nil
         easing = nil
+        spring = nil
         coasting = false
     }
 

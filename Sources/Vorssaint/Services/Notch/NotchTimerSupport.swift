@@ -10,7 +10,7 @@ enum NotchTimerPhase: String { case timer, focus, shortBreak, longBreak, stopwat
 
 enum NotchTimerRulerScale {
     static let spacing = 14.0
-    static let coastLimit = 8.0
+    static let stretchLimit = 54.0 / spacing
 
     static func moving(_ value: Double, by points: Double) -> Double {
         guard value.isFinite, points.isFinite else { return 1 }
@@ -25,20 +25,20 @@ enum NotchTimerRulerScale {
         (Double(minute) - position) * spacing
     }
 
-    static func scrollPosition(from current: Double, by points: Double, stretches: Bool) -> Double {
-        let bounded = moving(current, by: 0)
-        guard points.isFinite, points != 0 else { return stretches ? current : bounded }
-        // Inward input moves from the edge immediately, even while the
-        // drawing is still stretched outside it.
-        let base = (current - bounded) * points < 0 ? current : bounded
-        let next = base - points / spacing
-        return stretches ? min(180 + coastLimit, max(1 - coastLimit, next)) : moving(next, by: 0)
-    }
-
-    static func rubberPosition(_ position: Double) -> Double {
-        let bounded = moving(position, by: 0)
-        let excess = position - bounded
-        return bounded + excess / (1 + abs(excess) / 2.6)
+    static func stretching(_ current: Double, by points: Double) -> Double {
+        guard points.isFinite else { return current }
+        let next = current - points / spacing
+        let edge = moving(next, by: 0)
+        let excess = next - edge
+        guard excess != 0 else { return next }
+        let direction = excess < 0 ? -1.0 : 1.0
+        let existing = max(0, (current - edge) * direction)
+        let extra = abs(excess) - existing
+        // Inward input takes up the visible stretch directly. Outward input
+        // meets increasing resistance, independent of event packet size.
+        guard extra > 0 else { return next }
+        let stretch = existing - (stretchLimit - existing) * expm1(-extra / stretchLimit)
+        return edge + direction * stretch
     }
 
     /// Keep the ruler filled near either end instead of centering a short
@@ -52,11 +52,57 @@ enum NotchTimerRulerScale {
         if leading + trailing <= width - 2 * inset {
             return (width - leading - trailing) / 2 + leading
         }
-        return min(inset + leading, max(width / 2, width - inset - trailing))
+        // Ease the pointer toward the center while the ticks continue to
+        // translate. At either limit the pointer's slope reaches zero, so
+        // the track keeps moving as it passes from scrolling to stretching.
+        let travel = width / 2 - inset
+        let available = (leading + trailing) / 2
+        let distance = min(leading, trailing)
+        let transition = min(available, travel * 2.4)
+        guard transition > 0 else { return width / 2 }
+        let t = min(1, distance / transition)
+        let offset = travel * t * t * (3 - 2 * t)
+        return leading <= trailing ? inset + offset : width - inset - offset
     }
 
     static func label(for minute: Int) -> String {
         minute >= 60 ? NotchTimerSupport.hoursText(hours: minute / 60, minutes: minute % 60) : String(minute)
+    }
+}
+
+/// A damped spring initialized with the ruler's visible offset and speed.
+/// Keeping both at the handoff lets the flick turn around on its own.
+struct NotchTimerRulerSpring {
+    private static let damping = 14.0
+    let edge: Double
+    private let displacement: Double
+    private let velocity: Double
+    private let start: TimeInterval
+
+    init(from position: Double, velocity: Double, start: TimeInterval) {
+        let edge = NotchTimerRulerScale.moving(position, by: 0)
+        let displacement = position - edge
+        let direction = (displacement == 0 ? velocity : displacement) < 0 ? -1.0 : 1.0
+        let room = max(0, NotchTimerRulerScale.stretchLimit - abs(displacement))
+        // Constrain the initial speed so the apex fits inside the stretch
+        // limit and the return approaches the boundary without crossing it.
+        let outwardLimit = room * Self.damping * exp(1)
+        let inwardLimit = -Self.damping * abs(displacement)
+        self.edge = edge
+        self.displacement = displacement
+        self.velocity = direction * min(outwardLimit, max(inwardLimit, velocity * direction))
+        self.start = start
+    }
+
+    func value(at time: TimeInterval) -> (value: Double, done: Bool) {
+        let elapsed = max(0, time - start)
+        let decay = exp(-Self.damping * elapsed)
+        let coefficient = velocity + Self.damping * displacement
+        let offset = (displacement + coefficient * elapsed) * decay
+        let speed = coefficient * decay - Self.damping * offset
+        let done = abs(offset) * NotchTimerRulerScale.spacing < 0.15
+            && abs(speed) * NotchTimerRulerScale.spacing < 3
+        return (done ? edge : edge + offset, done)
     }
 }
 
@@ -102,13 +148,16 @@ struct NotchTimerRulerFlick {
         self.sampleTime = timestamp
     }
 
+    func speed(at timestamp: TimeInterval) -> Double {
+        guard let sampleTime, (0...0.09).contains(timestamp - sampleTime) else { return 0 }
+        return velocity
+    }
+
     func coast(from position: Double, at timestamp: TimeInterval) -> Coast? {
-        guard let sampleTime, (0...0.09).contains(timestamp - sampleTime) else { return nil }
-        let distance = min(NotchTimerRulerScale.coastLimit * NotchTimerRulerScale.spacing,
-                           max(0, abs(velocity) - 190) * 0.09)
+        let velocity = speed(at: timestamp)
+        let distance = min(8 * NotchTimerRulerScale.spacing, max(0, abs(velocity) - 190) * 0.09)
         guard distance > 0 else { return nil }
-        let points = velocity < 0 ? -distance : distance
-        let end = NotchTimerRulerScale.scrollPosition(from: position, by: points, stretches: true)
+        let end = position - copysign(distance / NotchTimerRulerScale.spacing, velocity)
         let bound = NotchTimerRulerScale.moving(end, by: 0)
         let landing = end == bound ? Double(NotchTimerRulerScale.minute(end)) : end
         let coast = Coast(origin: position, landing: landing)

@@ -30,8 +30,8 @@ enum NotchTimerRulerTests {
             ruler.scroll(by: 4, precise: true, phase: .began, momentum: [])
             ruler.scroll(by: 0, precise: true, phase: .ended, momentum: [])
             ruler.scroll(by: 4, precise: true, phase: .began, momentum: [])
-            suite.expect(ruler.integerValue == 25 && abs(ruler.tickX(25) - initialTick - 4) < 0.01,
-                         "a new gesture does not inherit a previous gesture's fractional movement")
+            suite.expect(ruler.integerValue == 24 && abs(ruler.tickX(25) - initialTick - 8) < 0.01,
+                         "a new gesture takes over from the rendered position without a jump")
 
             let window = NSWindow(contentRect: ruler.bounds, styleMask: [.borderless], backing: .buffered, defer: true)
             window.isReleasedWhenClosed = false
@@ -56,17 +56,17 @@ enum NotchTimerRulerTests {
             }
 
             ruler.synchronize(minutes: 1)
-            let first = ruler.tickX(1)
             ruler.scroll(by: 200, precise: true, phase: .began, momentum: [])
+            let first = ruler.tickX(1)
             ruler.scroll(by: -3, precise: true, phase: .changed, momentum: [])
-            suite.expect(ruler.position > 1 && ruler.integerValue == 1 && ruler.tickX(1) == first,
-                         "reversing at the minimum immediately moves the pointer and keeps the edge tick in place")
+            suite.expect(ruler.position == 1 && ruler.integerValue == 1 && abs(ruler.tickX(1) - first + 3) < 0.01,
+                         "reversing at the minimum takes up the visible stretch without jumping")
             ruler.synchronize(minutes: 180)
-            let last = ruler.tickX(180)
             ruler.scroll(by: -200, precise: true, phase: .began, momentum: [])
+            let last = ruler.tickX(180)
             ruler.scroll(by: 3, precise: true, phase: .changed, momentum: [])
-            suite.expect(ruler.position < 180 && ruler.integerValue == 180 && abs(ruler.tickX(180) - last) < 0.01,
-                         "reversing at the maximum immediately moves the pointer and keeps the edge tick in place")
+            suite.expect(ruler.position == 180 && ruler.integerValue == 180 && abs(ruler.tickX(180) - last - 3) < 0.01,
+                         "reversing at the maximum takes up the visible stretch without jumping")
 
             ruler.scroll(by: 0, precise: true, phase: .ended, momentum: [])
             ruler.synchronize(minutes: 42)
@@ -199,11 +199,31 @@ enum NotchTimerRulerTests {
 
         ruler.reduceMotion = false
         for (edge, start, points, sign) in [(1, 8, 42.0, 1.0), (180, 173, -42.0, -1.0)] {
+            let limit = Double(edge)
+            let delta = sign * 48
+            let once = NotchTimerRulerScale.stretching(limit, by: delta)
+            let half = NotchTimerRulerScale.stretching(limit, by: delta / 2)
+            let twice = NotchTimerRulerScale.stretching(half, by: delta / 2)
+            suite.expect(abs(once - twice) < 0.001 && abs(once - half) < abs(half - limit),
+                         "edge resistance increases continuously and does not depend on packet size")
+            let spring = NotchTimerRulerSpring(from: half, velocity: -sign * 24, start: 1)
+            suite.expect(spring.value(at: 1).value == half
+                         && (spring.value(at: 1.02).value - half) * sign < 0
+                         && spring.value(at: 1.7).value == limit && spring.value(at: 1.7).done,
+                         "the spring carries the release velocity outward before returning to the bound")
+
+            ruler.synchronize(minutes: start)
+            let approachingTick = ruler.tickX(edge)
+            ruler.scroll(by: points, precise: true, phase: .began, momentum: [])
+            suite.expect((ruler.tickX(edge) - approachingTick) * sign > 15,
+                         "ticks keep travelling as the ruler approaches minute \(edge)")
+
             ruler.synchronize(minutes: edge)
             let restingTick = ruler.tickX(edge)
             ruler.scroll(by: sign, precise: true, phase: .began, momentum: [], timestamp: 1)
-            suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
-                         "a slow nudge stops exactly at the boundary")
+            let nudge = (ruler.tickX(edge) - restingTick) * sign
+            suite.expect(ruler.integerValue == edge && nudge > 0 && nudge < 1,
+                         "a slow nudge meets gentle resistance at the boundary")
 
             ruler.synchronize(minutes: 90)
             ruler.scroll(by: sign * 1400, precise: true, phase: .began, momentum: [], timestamp: 1)
@@ -211,9 +231,9 @@ enum NotchTimerRulerTests {
                          "a single large event crossing the edge still stretches the ruler")
 
             lift(from: start, by: points)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.28))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.18))
             let stretch = (ruler.tickX(edge) - restingTick) * sign
-            suite.expect(ruler.integerValue == edge && stretch > 10 && stretch < 37,
+            suite.expect(ruler.integerValue == edge && stretch > 10 && stretch < 54,
                          "a fast local coast shows a bounded stretch past minute \(edge)")
             RunLoop.current.run(until: Date().addingTimeInterval(0.61))
             suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
@@ -221,11 +241,26 @@ enum NotchTimerRulerTests {
 
             lift(from: start, by: points)
             ruler.scroll(by: points, precise: true, phase: [], momentum: .began, timestamp: 1.025)
-            suite.expect(ruler.integerValue == edge && (ruler.tickX(edge) - restingTick) * sign > 0,
+            let impact = ruler.tickX(edge)
+            suite.expect(ruler.integerValue == edge && (impact - restingTick) * sign > 0,
                          "native momentum can stretch the same bounded ruler")
+            ruler.scroll(by: points, precise: true, phase: [], momentum: .changed, timestamp: 1.028)
+            suite.expect(ruler.tickX(edge) == impact, "the remaining momentum cannot hold the spring at full stretch")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            suite.expect((ruler.tickX(edge) - impact) * sign > 5, "the native flick carries into the spring")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.65))
+            suite.expect(ruler.tickX(edge) == restingTick && ruler.integerValue == edge,
+                         "the spring returns even without a final native momentum event")
+
+            lift(from: start, by: points)
+            ruler.scroll(by: points, precise: true, phase: [], momentum: .began, timestamp: 1.025)
+            let reversing = ruler.tickX(edge)
             ruler.scroll(by: -points / 3, precise: true, phase: .began, momentum: [], timestamp: 1.04)
-            suite.expect(ruler.integerValue == edge + Int(sign),
-                         "an inward scroll starts at the bound without paying back the stretch")
+            suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - reversing + points / 3) < 0.01,
+                         "an inward scroll interrupts the spring without teleporting past the edge")
+            ruler.scroll(by: -points, precise: true, phase: .changed, momentum: [], timestamp: 1.06)
+            suite.expect(ruler.integerValue != edge && (ruler.tickX(edge) - restingTick) * sign < 0,
+                         "remaining reverse travel moves back into the ruler")
 
             lift(from: start, by: points)
             ruler.scroll(by: points, precise: true, phase: [], momentum: .began, timestamp: 1.025)
@@ -236,6 +271,23 @@ enum NotchTimerRulerTests {
             suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
                          "native momentum still clamps exactly with Reduce Motion enabled")
             ruler.reduceMotion = false
+
+            ruler.scroll(by: sign * 20, precise: true, phase: .began, momentum: [], timestamp: 1)
+            ruler.scroll(by: sign * 14, precise: true, phase: .changed, momentum: [], timestamp: 1.016)
+            ruler.scroll(by: 0, precise: true, phase: .ended, momentum: [], timestamp: 1.02)
+            ruler.scroll(by: 0, precise: true, phase: [], momentum: .began, timestamp: 1.023)
+            let released = ruler.tickX(edge)
+            ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended, timestamp: 1.025)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            let peak = ruler.tickX(edge)
+            suite.expect((peak - released) * sign > 3,
+                         "empty native momentum markers preserve the outward release speed")
+            ruler.scroll(by: -sign * 4, precise: false, phase: [], momentum: [])
+            suite.expect(ruler.integerValue == edge + Int(sign) * 4 && ruler.tickX(edge) == peak,
+                         "a wheel step can take over from a spring without jumping")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.16))
+            suite.expect((ruler.tickX(edge) - restingTick) * sign < -20,
+                         "an inward wheel step crosses the edge without waiting for a separate rebound")
         }
     }
 }

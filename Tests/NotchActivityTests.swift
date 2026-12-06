@@ -704,10 +704,10 @@ enum NotchActivityTests {
             suite.expect(selectedVisible, "every selected minute stays visible with room for its label at \(width) points")
             suite.expect(clicksMatch, "visible ruler ticks select their own minute even when the pointer leaves the center at \(width) points")
         }
-        suite.expect(NotchTimerRulerScale.selectionX(position: 5, width: 300) == 80
+        suite.expect(NotchTimerRulerScale.selectionX(position: 1, width: 300) == 24
                && NotchTimerRulerScale.selectionX(position: 90, width: 300) == 150
                && NotchTimerRulerScale.selectionX(position: 180, width: 300) == 276,
-               "short durations start near the leading edge, middle durations stay centered and the maximum reaches the trailing edge")
+               "the endpoints keep their label insets and middle durations stay centered")
         suite.expect(NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(15, by: 14)) == 14
                && NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(15, by: -14)) == 16,
                "dragging the ruler by one tick changes one minute in the matching direction")
