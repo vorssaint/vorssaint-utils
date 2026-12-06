@@ -18,6 +18,18 @@ enum NotchDownloadDropTests {
     }
 
     private static func routing(_ suite: TestSuite) {
+        suite.expect(NotchDownloadSupport.downloadsReceivesDrop(expanded: false, selected: .downloads,
+                                                                showingSections: false, showingAppPanel: false)
+                     && NotchDownloadSupport.downloadsReceivesDrop(expanded: true, selected: .downloads,
+                                                                   showingSections: false, showingAppPanel: false),
+                     "a drag that closed the island on Downloads still drops into the folder when it comes back")
+        suite.expect(!NotchDownloadSupport.downloadsReceivesDrop(expanded: false, selected: .files,
+                                                                 showingSections: false, showingAppPanel: false)
+                     && !NotchDownloadSupport.downloadsReceivesDrop(expanded: true, selected: .downloads,
+                                                                    showingSections: true, showingAppPanel: false)
+                     && !NotchDownloadSupport.downloadsReceivesDrop(expanded: true, selected: .downloads,
+                                                                    showingSections: false, showingAppPanel: true),
+                     "other pages and the overlays on top of Downloads keep handing files to the Shelf")
         suite.expect(NotchDownloadSupport.dropTarget(showsDownloads: true, folderWatched: true,
                                                      carriesFiles: true, shelfAccepts: true) == .downloads,
                      "files dropped on the open Downloads page go to its folder, not the Shelf")

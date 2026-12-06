@@ -2493,12 +2493,16 @@ final class NotchService: ObservableObject {
         hover(false)
     }
 
-    /// The open Downloads page keeps dropped files in its folder; the rest
-    /// of the island hands them to the Shelf.
+    /// The Downloads page keeps dropped files in its folder, also when the
+    /// island closed while the drag went to fetch a file and the drag comes
+    /// back to the closed island; the rest of the island hands them to the
+    /// Shelf.
     private func fileDropTarget(for pasteboard: NSPasteboard) -> NotchFileDropTarget? {
         let downloads = NotchDownloadService.shared
-        let showsDownloads = acceptsUserInteraction && captureControls == nil && expanded
-            && !showingSections && !showingAppPanel && selected == .downloads
+        let showsDownloads = acceptsUserInteraction && captureControls == nil
+            && NotchDownloadSupport.downloadsReceivesDrop(expanded: expanded, selected: selected,
+                                                          showingSections: showingSections,
+                                                          showingAppPanel: showingAppPanel)
             && modules.contains(.downloads) && AppFeature.notchDownloads.isAvailable
         return NotchDownloadSupport.dropTarget(
             showsDownloads: showsDownloads, folderWatched: downloads.watchesFolder,
@@ -4171,7 +4175,9 @@ final class NotchService: ObservableObject {
                     guard let self else { return }
                     self.activeFileDropTarget = self.fileDropTarget(for: pasteboard)
                     switch self.activeFileDropTarget {
-                    case .downloads: NotchDownloadService.shared.setDropTargeted(true)
+                    case .downloads:
+                        if !self.expanded { self.open(.downloads, takeFocus: false) }
+                        NotchDownloadService.shared.setDropTargeted(true)
                     case .shelf: self.beginFileDrop(pasteboard)
                     case nil: break
                     }

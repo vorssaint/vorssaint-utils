@@ -281,6 +281,15 @@ enum NotchDownloadSupport {
     /// A drop on the open Downloads page stores what it can keep: files,
     /// whether present or promised. Anything else, and every drop elsewhere
     /// on the island, goes to the Shelf as before.
+    /// Whether a file drag over the island means the Downloads page: the
+    /// page is showing, or the island closed on it (as it does while the
+    /// drag leaves to pick up a file) and opens on it again for the drop.
+    static func downloadsReceivesDrop(expanded: Bool, selected: NotchModule,
+                                      showingSections: Bool, showingAppPanel: Bool) -> Bool {
+        guard selected == .downloads else { return false }
+        return !expanded || (!showingSections && !showingAppPanel)
+    }
+
     static func dropTarget(showsDownloads: Bool, folderWatched: Bool, carriesFiles: Bool,
                            shelfAccepts: Bool) -> NotchFileDropTarget? {
         if showsDownloads, folderWatched, carriesFiles { return .downloads }
