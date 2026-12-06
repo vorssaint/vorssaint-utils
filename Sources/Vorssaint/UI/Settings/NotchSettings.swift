@@ -11,6 +11,7 @@ struct NotchSettings: View {
     @ObservedObject private var notch = NotchService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.notchGesturesEnabled) private var gesturesEnabled = true
+    @AppStorage(DefaultsKey.notchTrackpadSwipeEnabled) private var trackpadSwipeEnabled = false
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
     @AppStorage(DefaultsKey.notchNotificationsEnabled) private var notificationsEnabled = true
     @AppStorage(DefaultsKey.notchDismissNativeNotifications) private var dismissNativeNotifications = false
@@ -125,6 +126,7 @@ struct NotchSettings: View {
         [String(enabled), String(calendarEnabled), String(calendarCountdown), String(calendarCountdownLead),
          String(calendarTimeLeft), String(calendarJoinButton),
          String(notificationsEnabled), String(dismissNativeNotifications), String(gesturesEnabled),
+         String(trackpadSwipeEnabled),
          String(lyricsEnabled), String(lyricsOnline), String(queueEnabled), String(liveEqualizer),
          String(showPlayingMusic), String(includeOtherPlayers), String(musicShowVolume), idle, hiddenControls, controlOrder, size,
          String(timerEnabled), String(timerSoundEnabled), String(hideTimerCountdown),
@@ -712,6 +714,12 @@ struct NotchSettings: View {
                 SettingsFeatureSwitchRow(symbol: "hand.draw", title: FeatureStrings.notchGestures(l10n.language).title,
                                          caption: gesturesEnabled ? FeatureStrings.notchGestures(l10n.language).hint : nil,
                                          isOn: $gesturesEnabled, feature: .notchGestures)
+                if gesturesEnabled {
+                    switchRow("hand.draw.fill", FeatureStrings.notchGestures(l10n.language).trackpadTitle,
+                              caption: FeatureStrings.notchGestures(l10n.language).trackpadHint,
+                              isOn: $trackpadSwipeEnabled)
+                        .padding(.leading, settingsRowTextInset)
+                }
                 switchRow("waveform.path", text.hapticFeedback, isOn: $hapticFeedback)
                 SettingsRow(symbol: "arrow.uturn.backward", title: editor.reopening) {
                     Picker(editor.reopening, selection: Binding(get: {
