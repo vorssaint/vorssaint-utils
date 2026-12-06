@@ -74,10 +74,38 @@ enum NotchTimerRulerTests {
             suite.expect(ruler.position == 42, "an external duration replaces the presentation before a pending settle")
             ruler.scroll(by: 3, precise: true, phase: .began, momentum: [])
             ruler.scroll(by: 0, precise: true, phase: .ended, momentum: [])
-            RunLoop.current.run(until: Date().addingTimeInterval(0.12))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.36))
             suite.expect(ruler.position == 42, "finger lift without momentum settles on the duration")
+
             ruler.scroll(by: 1, precise: false, phase: [], momentum: [])
-            suite.expect(ruler.position == 41 && ruler.integerValue == 41, "an ordinary wheel still moves whole ticks")
+            suite.expect(ruler.position == 42 && ruler.integerValue == 41,
+                         "a wheel step selects its duration at once and draws from the current position")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            suite.expect(ruler.position < 42 && ruler.position > 41 && ruler.integerValue == 41,
+                         "wheel movement draws intermediate positions without changing the selection")
+            let midAnimation = ruler.position
+            ruler.scroll(by: 1, precise: false, phase: [], momentum: [])
+            suite.expect(ruler.position == midAnimation && ruler.integerValue == 40,
+                         "consecutive wheel steps retarget from the drawing and accumulate from the selection")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.26))
+            suite.expect(ruler.position == 40, "the wheel animation lands exactly on the selected tick")
+
+            ruler.scroll(by: 3, precise: true, phase: .began, momentum: [])
+            let finalMomentumPosition = ruler.position
+            ruler.scroll(by: 0, precise: true, phase: [], momentum: .ended)
+            suite.expect(ruler.position == finalMomentumPosition && ruler.position < 40 && ruler.integerValue == 40,
+                         "momentum completion eases from the last position instead of snapping")
+            ruler.reduceMotion = true
+            suite.expect(ruler.position == 40, "Reduce Motion finishes pending easing")
+            ruler.scroll(by: 1, precise: false, phase: [], momentum: [])
+            suite.expect(ruler.position == 39 && ruler.integerValue == 39,
+                         "with Reduce Motion wheel steps select and draw immediately")
+
+            ruler.reduceMotion = false
+            ruler.scroll(by: 1, precise: false, phase: [], momentum: [])
+            window.contentView = nil
+            suite.expect(ruler.position == 38 && ruler.integerValue == 38,
+                         "removing the ruler cancels visual motion without losing the selected duration")
         }
     }
 }

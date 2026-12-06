@@ -122,7 +122,7 @@ def main():
           + declaration(slider_control, "private final class NotchLevelControl:")
               .replace("private final class NotchLevelControl", "final class NotchLevelControl", 1)
           + declaration(slider_control, "private final class NotchLevelCell:"))
-    write("NotchTimerRulerControl.swift", "import AppKit\n"
+    write("NotchTimerRulerControl.swift", "import AppKit\nimport QuartzCore\n"
           + declaration("Sources/Vorssaint/UI/Notch/NotchTimerRuler.swift", "final class NotchTimerRulerControl:"))
     write("SliderScrollRouting.swift", "import AppKit\n"
           + declaration(slider_area, "protocol SliderScrollTarget:")

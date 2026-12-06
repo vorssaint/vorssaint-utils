@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import QuartzCore
 import SwiftUI
 
 /// A native duration ruler, including mouse dragging on desktop.
@@ -32,6 +33,7 @@ struct NotchTimerRuler: NSViewRepresentable {
         control.durationLocale = locale
         control.synchronize(minutes: minutes)
         control.isEnabled = context.environment.isEnabled
+        control.reduceMotion = context.environment.accessibilityReduceMotion
         control.increasedContrast = context.environment.colorSchemeContrast == .increased
         control.setAccessibilityLabel(label)
         control.setAccessibilityValueDescription(NotchTimerSupport.compactText(Double(minutes) * 60, locale: locale))
@@ -52,11 +54,19 @@ struct NotchTimerRuler: NSViewRepresentable {
 final class NotchTimerRulerControl: NSSlider {
     var increasedContrast = false
     var durationLocale = Locale.current
+    var reduceMotion = false {
+        didSet { if reduceMotion && easing != nil { settleImmediately() } }
+    }
+    override var isEnabled: Bool {
+        didSet { if !isEnabled { resetPresentation() } }
+    }
     private var drag: (x: CGFloat, value: Double)?
     private var didDrag = false
     private var showsKeyboardFocus = false
     private var visualPosition: Double?
     private var scrollEnd: DispatchWorkItem?
+    private var easing: NotchSliderEasing?
+    private var easingTimer: Timer?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
 
@@ -74,8 +84,12 @@ final class NotchTimerRulerControl: NSSlider {
         let bounded = NotchTimerRulerScale.minute(Double(minutes))
         guard integerValue != bounded else { return }
         integerValue = bounded
-        drag = nil
-        settle()
+        resetPresentation()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { resetPresentation() }
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -83,8 +97,9 @@ final class NotchTimerRulerControl: NSSlider {
         window?.makeFirstResponder(self)
         showsKeyboardFocus = false
         needsDisplay = true
-        drag = (convert(event.locationInWindow, from: nil).x, position)
+        stopEasing()
         scrollEnd?.cancel(); scrollEnd = nil
+        drag = (convert(event.locationInWindow, from: nil).x, position)
         didDrag = false
     }
 
@@ -99,12 +114,14 @@ final class NotchTimerRulerControl: NSSlider {
 
     override func mouseUp(with event: NSEvent) {
         guard isEnabled, drag != nil else { drag = nil; return }
-        if !didDrag {
+        drag = nil
+        if didDrag {
+            settle()
+        } else {
             let offset = convert(event.locationInWindow, from: nil).x - selectionX
             select(NotchTimerRulerScale.moving(position, by: -Double(offset)))
+            settleImmediately()
         }
-        drag = nil
-        settle()
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -116,14 +133,17 @@ final class NotchTimerRulerControl: NSSlider {
 
     func scroll(by delta: Double, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase) {
         guard isEnabled, drag == nil, !phase.contains(.mayBegin) else { return }
-        if phase.contains(.began) { settle() }
         scrollEnd?.cancel(); scrollEnd = nil
         guard precise else {
-            settle()
+            let from = position
+            let previous = integerValue
             select(NotchTimerRulerScale.moving(doubleValue, by: delta * NotchTimerRulerScale.spacing))
+            if integerValue != previous { settle(from: from) }
             return
         }
 
+        if phase.contains(.began), easing == nil { settleImmediately() }
+        stopEasing()
         if phase.contains(.cancelled) || momentum.contains(.cancelled) {
             settle()
             return
@@ -141,22 +161,58 @@ final class NotchTimerRulerControl: NSSlider {
     }
 
     private func present(_ value: Double) {
-        if position != value { needsDisplay = true }
-        visualPosition = value
+        drawPosition(value)
         select(value)
     }
 
-    private func settle() {
+    private func drawPosition(_ value: Double?) {
+        let previous = position
+        visualPosition = value
+        if position != previous { needsDisplay = true }
+    }
+
+    private func settle(from startPosition: Double? = nil) {
         scrollEnd?.cancel(); scrollEnd = nil
-        if position != doubleValue { needsDisplay = true }
-        visualPosition = nil
+        let from = startPosition ?? position
+        guard !reduceMotion, isEnabled, window != nil, from != doubleValue else {
+            settleImmediately()
+            return
+        }
+        drawPosition(from)
+        easing = NotchSliderEasing(from: from, to: doubleValue, start: CACurrentMediaTime())
+        guard easingTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self, let easing = self.easing else { timer.invalidate(); return }
+            let step = easing.value(at: CACurrentMediaTime())
+            if step.done { self.settleImmediately() }
+            else { self.drawPosition(step.value) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        easingTimer = timer
+    }
+
+    private func stopEasing() {
+        easingTimer?.invalidate()
+        easingTimer = nil
+        easing = nil
+    }
+
+    private func settleImmediately() {
+        scrollEnd?.cancel(); scrollEnd = nil
+        stopEasing()
+        drawPosition(nil)
+    }
+
+    private func resetPresentation() {
+        drag = nil
+        settleImmediately()
     }
 
     override func keyDown(with event: NSEvent) {
         guard isEnabled, event.modifierFlags.intersection([.command, .control]).isEmpty else {
             super.keyDown(with: event); return
         }
-        settle()
+        settleImmediately()
         showsKeyboardFocus = true
         needsDisplay = true
         switch event.keyCode {
@@ -170,20 +226,20 @@ final class NotchTimerRulerControl: NSSlider {
 
     override func setAccessibilityValue(_ value: Any?) {
         guard let number = value as? NSNumber, number.doubleValue.isFinite else { return }
-        settle()
+        settleImmediately()
         select(number.doubleValue)
     }
 
     override func accessibilityPerformIncrement() -> Bool {
         guard isEnabled else { return false }
-        settle()
+        settleImmediately()
         select(doubleValue + 1)
         return true
     }
 
     override func accessibilityPerformDecrement() -> Bool {
         guard isEnabled else { return false }
-        settle()
+        settleImmediately()
         select(doubleValue - 1)
         return true
     }
@@ -203,14 +259,19 @@ final class NotchTimerRulerControl: NSSlider {
         // Drawn for the full ruler height; a shorter island compresses the
         // ticks and pointer below the labels instead of cutting them off.
         let scale = bounds.height / NotchLayout.timerRulerHeight
+        let position = self.position
         let selectionX = self.selectionX
         let firstTickX = tickX(1)
         let spacing = CGFloat(NotchTimerRulerScale.spacing)
         for minute in 1...180 {
             let x = firstTickX + CGFloat(minute - 1) * spacing
             guard x >= bounds.minX - 16, x <= bounds.maxX + 16 else { continue }
-            let fade = minute == integerValue ? 1 : min(1, max(0, min(x - bounds.minX, bounds.maxX - x) / edgeFade))
-            let strength = minute <= integerValue ? 1.0 : increasedContrast ? 0.65 : 0.35
+            let edgeAlpha = min(1, max(0, min(x - bounds.minX, bounds.maxX - x) / edgeFade))
+            let distance = position - Double(minute)
+            let fade = max(edgeAlpha, 1 - abs(distance))
+            let dimmed = increasedContrast ? 0.65 : 0.35
+            let fill = min(1, max(0, 1 + distance))
+            let strength = dimmed + (1 - dimmed) * fill
             let color = NSColor.systemOrange.withAlphaComponent(fade * strength * (isEnabled ? 1 : 0.4))
             color.setFill()
             NSBezierPath(roundedRect: NSRect(x: x - 2, y: 26 * scale, width: 4, height: 38 * scale), xRadius: 2, yRadius: 2).fill()
