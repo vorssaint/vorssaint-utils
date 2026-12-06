@@ -204,6 +204,7 @@ enum MenuBarSegment {
     case diskActivityBlock(read: String, write: String, style: MenuBarBlockStyle)
     case batteryBlock(percent: Int, isCharging: Bool, externalConnected: Bool,
                       warning: BatteryWarning = .none, style: MenuBarBlockStyle)
+    case peripheralBatteryBlock(rows: [PeripheralBatteryMenuBarRow], style: MenuBarBlockStyle)
     case dot(MemoryPressure)
     case separator
 }
@@ -566,10 +567,13 @@ enum MenuBarRenderer {
                                                 pressure: nil)])
                 }
             case .peripheralBattery:
-                if let metricValue = PeripheralBatterySupport.menuBarMetric(for: snapshot.peripheralBatteries) {
-                    groups.append([.metricBlock(label: metricValue.label,
-                                                value: metricValue.value,
-                                                minimumValue: "100%+9",
+                let rows = PeripheralBatterySupport.menuBarRows(for: snapshot.peripheralBatteries)
+                if rows.count > 1 {
+                    groups.append([.peripheralBatteryBlock(rows: rows, style: style)])
+                } else if let row = rows.first {
+                    groups.append([.metricBlock(label: row.label,
+                                                value: row.value,
+                                                minimumValue: "100%",
                                                 style: style,
                                                 pressure: nil)])
                 }
@@ -664,7 +668,7 @@ enum MenuBarRenderer {
         case (_, .cpuTemperature), (_, .gpuTemperature), (_, .batteryTemperature):
             return 11      // symbol + " CPU 999°" / " GPU 999°" / " BAT 999°"
         case (_, .peripheralBattery):
-            return 12      // symbol + " KBD 100%+9"
+            return 12      // symbol + two-row "KBD 100%"
         case (_, .network):
             return 15      // down symbol + 999Kb/1023K + up symbol + 999Kb/1023K
         case (_, .diskUsage):
@@ -751,6 +755,8 @@ enum MenuBarRenderer {
                                                      externalConnected: externalConnected,
                                                      warning: warning,
                                                      style: style))
+            case let .peripheralBatteryBlock(rows, style):
+                result.append(peripheralBatteryBlockAttachment(rows: rows, style: style))
             case let .dot(pressure):
                 result.append(NSAttributedString(string: "●", attributes: [.foregroundColor: nsColor(for: pressure)]))
             case .separator:
@@ -872,6 +878,18 @@ enum MenuBarRenderer {
         return NSAttributedString(attachment: attachment)
     }
 
+    private static func peripheralBatteryBlockAttachment(rows: [PeripheralBatteryMenuBarRow],
+                                                         style: MenuBarBlockStyle) -> NSAttributedString {
+        let image = peripheralBatteryBlockImage(rows: rows, style: style)
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(x: 0,
+                                   y: (style == .readable ? -6.1 : -5.5) + legacyBlockAttachmentNudge,
+                                   width: image.size.width,
+                                   height: image.size.height)
+        return NSAttributedString(attachment: attachment)
+    }
+
     private static func metricBlockImage(label: String,
                                          value: String,
                                          minimumValue reservedValue: String,
@@ -925,6 +943,57 @@ enum MenuBarRenderer {
             }
             (value as NSString).draw(at: NSPoint(x: valueX, y: style == .readable ? -0.4 : -0.8),
                                      withAttributes: valueAttrs)
+            return true
+        }
+        image.isTemplate = false
+        blockImageCache.setObject(image, forKey: cacheKey, cost: blockImageCost(image))
+        return image
+    }
+
+    static func peripheralBatteryBlockSize(style: MenuBarBlockStyle) -> CGSize {
+        let labelFont = NSFont.systemFont(ofSize: style == .readable ? 6.6 : 6.1, weight: .semibold)
+        let valueFont = NSFont.monospacedDigitSystemFont(ofSize: style == .readable ? 9.8 : 9.2,
+                                                         weight: .semibold)
+        let labels = ["KBD", "MOU", "TRK", "AUD", "PER"] as [NSString]
+        let labelWidth = labels.map {
+            $0.size(withAttributes: [.font: labelFont]).width
+        }.max() ?? 0
+        let valueWidth = ("100%" as NSString).size(withAttributes: [.font: valueFont]).width
+        let gap: CGFloat = style == .readable ? 3 : 2.5
+        return CGSize(width: ceil(labelWidth + gap + valueWidth + (style == .readable ? 1.5 : 1.0)),
+                      height: style == .readable ? 22 : 20)
+    }
+
+    private static func peripheralBatteryBlockImage(rows: [PeripheralBatteryMenuBarRow],
+                                                    style: MenuBarBlockStyle) -> NSImage {
+        let rows = Array(rows.prefix(2))
+        guard !rows.isEmpty else { return NSImage(size: .zero) }
+        let rowKey = rows.map { "\($0.label)=\($0.value)" }.joined(separator: "|")
+        let cacheKey = "peripheralBattery|\(rowKey)|\(style)" as NSString
+        if let cached = blockImageCache.object(forKey: cacheKey) { return cached }
+
+        let size = peripheralBatteryBlockSize(style: style)
+        let labelFont = NSFont.systemFont(ofSize: style == .readable ? 6.6 : 6.1, weight: .semibold)
+        let valueFont = NSFont.monospacedDigitSystemFont(ofSize: style == .readable ? 9.8 : 9.2,
+                                                         weight: .semibold)
+        let labelAttributes = dynamicTextAttributes(font: labelFont)
+        let valueAttributes = dynamicTextAttributes(font: valueFont)
+        let rowHeight = size.height / CGFloat(rows.count)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.clear.setFill()
+            rect.fill()
+            for (index, row) in rows.enumerated() {
+                let labelSize = (row.label as NSString).size(withAttributes: labelAttributes)
+                let valueSize = (row.value as NSString).size(withAttributes: valueAttributes)
+                let rowBottom = size.height - rowHeight * CGFloat(index + 1)
+                let labelY = rowBottom + (rowHeight - labelSize.height) / 2
+                let valueY = rowBottom + (rowHeight - valueSize.height) / 2
+                (row.label as NSString).draw(at: NSPoint(x: 0.5, y: labelY),
+                                             withAttributes: labelAttributes)
+                let valueX = max(0.5, size.width - valueSize.width - 0.5)
+                (row.value as NSString).draw(at: NSPoint(x: valueX, y: valueY),
+                                             withAttributes: valueAttributes)
+            }
             return true
         }
         image.isTemplate = false
@@ -1202,6 +1271,7 @@ enum MenuBarRenderer {
         power.isCharging = true
         snapshot.power = power
         snapshot.peripheralBatteries = [
+            PeripheralBatteryDevice(id: "keyboard", name: "Magic Keyboard", percent: 100, kind: .keyboard),
             PeripheralBatteryDevice(id: "mouse", name: "Magic Mouse", percent: 100, kind: .mouse),
         ]
         return snapshot

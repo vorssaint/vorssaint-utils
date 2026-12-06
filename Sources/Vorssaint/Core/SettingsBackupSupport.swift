@@ -142,6 +142,8 @@ enum SettingsBackupSupport {
         DefaultsKey.spacesOrderRestartPending,
         // A Bluetooth restore owed by one sleeping Mac means nothing on another.
         DefaultsKey.bluetoothSleepRestorePending,
+        // Battery priority names peripheral devices paired with this Mac.
+        DefaultsKey.peripheralBatteryPriority,
         DefaultsKey.micMuteActive,
         DefaultsKey.micMuteReleasePending,
         DefaultsKey.micMuteReleasedUIDs,

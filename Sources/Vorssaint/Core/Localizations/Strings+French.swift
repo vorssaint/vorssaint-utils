@@ -840,6 +840,8 @@ extension Strings {
         monitorShowBatteryTemperature: "Température batterie",
         monitorShowPeripheralBattery: "Batterie des périphériques",
         peripheralBatteryNoDevices: "Aucun périphérique trouvé",
+        peripheralBatteryOrderCaption: "Les deux premières batteries apparaissent dans la barre des menus.",
+        peripheralBatteryOrderReset: "Ordre par défaut",
         monitorGraphsSection: "Graphiques",
 
         updateBannerTitle: "Mise à jour disponible",
