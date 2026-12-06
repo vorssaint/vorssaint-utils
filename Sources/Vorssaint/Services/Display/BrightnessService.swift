@@ -398,6 +398,8 @@ final class BrightnessService: ObservableObject {
     private let displayBrightnessIncreaseHotkey = QuickToolHotkey(id: 60)
     private let keyboardBrightnessDecreaseHotkey = QuickToolHotkey(id: 57)
     private let keyboardBrightnessIncreaseHotkey = QuickToolHotkey(id: 58)
+    private let keyboardBrightnessDecreaseRepeat = KeyRepeatTimer()
+    private let keyboardBrightnessIncreaseRepeat = KeyRepeatTimer()
     /// Stale rebuilds (an unplug mid-scan) must not overwrite fresh state.
     private var rebuildGeneration = 0
     /// The topology a queued or running rebuild already covers. Opening the
@@ -405,7 +407,13 @@ final class BrightnessService: ObservableObject {
     private var rebuildingTopology: BrightnessSupport.DisplayTopology?
 
     private init() {
-        SessionActivity.shared.onChange { [weak self] _ in self?.syncKeyTap() }
+        SessionActivity.shared.onChange { [weak self] _ in
+            self?.stopKeyboardBrightnessRepeat()
+            self?.syncKeyTap()
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in self?.stopKeyboardBrightnessRepeat() }
         displayBrightnessDecreaseHotkey.onPress = { [weak self] in
             self?.stepDisplayBrightness(delta: -BrightnessSupport.brightnessKeyStep)
         }
@@ -413,11 +421,30 @@ final class BrightnessService: ObservableObject {
             self?.stepDisplayBrightness(delta: BrightnessSupport.brightnessKeyStep)
         }
         keyboardBrightnessDecreaseHotkey.onPress = { [weak self] in
-            self?.stepKeyboardLight(direction: -1)
+            self?.keyboardBrightnessIncreaseRepeat.stop()
+            self?.keyboardBrightnessDecreaseRepeat.start { [weak self] in
+                guard let self else { return false }
+                return self.stepKeyboardLight(direction: -1)
+            }
+        }
+        keyboardBrightnessDecreaseHotkey.onRelease = { [weak self] in
+            self?.keyboardBrightnessDecreaseRepeat.stop()
         }
         keyboardBrightnessIncreaseHotkey.onPress = { [weak self] in
-            self?.stepKeyboardLight(direction: 1)
+            self?.keyboardBrightnessDecreaseRepeat.stop()
+            self?.keyboardBrightnessIncreaseRepeat.start { [weak self] in
+                guard let self else { return false }
+                return self.stepKeyboardLight(direction: 1)
+            }
         }
+        keyboardBrightnessIncreaseHotkey.onRelease = { [weak self] in
+            self?.keyboardBrightnessIncreaseRepeat.stop()
+        }
+    }
+
+    private func stopKeyboardBrightnessRepeat() {
+        keyboardBrightnessDecreaseRepeat.stop()
+        keyboardBrightnessIncreaseRepeat.stop()
     }
 
     func setKeyboardLightEnabled(_ enabled: Bool) {
@@ -513,24 +540,27 @@ final class BrightnessService: ObservableObject {
         keyboardLightEnabled = level > 0
     }
 
-    func stepKeyboardLight(direction: Int) {
+    /// Whether another step in this direction could still change the level.
+    @discardableResult
+    func stepKeyboardLight(direction: Int) -> Bool {
         guard AppFeature.brightness.isAvailable,
               UserDefaults.standard.bool(forKey: DefaultsKey.keyboardBrightnessShortcutsEnabled),
               direction != 0,
               let keyboardLightBridge,
               let current = keyboardLightLevel(using: keyboardLightBridge)
-        else { return }
+        else { return false }
         finishKeyboardLightDrag()
         let target = BrightnessSupport.steppedKeyboardLightLevel(
             current: current, direction: direction)
         guard keyboardLightBridge.setBrightness(target) else {
             refreshKeyboardLight()
-            return
+            return false
         }
         keyboardLightLevel = target
         if target > 0 { lastKeyboardLightLevel = target }
         keyboardLightEnabled = target > 0
         showKeyboardLightNotice(target)
+        return target != current
     }
 
     private func showKeyboardLightNotice(_ level: Float) {
