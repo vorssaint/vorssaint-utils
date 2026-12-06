@@ -18,7 +18,7 @@ Create documents in Finder, drag files out of the Command Bar and find clipboard
 - Copy an image file in Finder, then open it in the Screenshot Editor from clipboard history. Thanks to @samanyudas.
 - Join Zoom, Teams and Google Meet calls from the Dynamic Island calendar. An optional Join button stays available during the meeting. Thanks to @samueljim.
 - Copy text from screen has separate shortcuts for text and QR codes. Select an area to copy its text or the contents of a code. If the code contains a web link, you can open it from the confirmation. Thanks to @vabhinavrao.
-- Use the New File context menu in Finder to create documents from the included text, Office and iWork templates or from your own files. Enable the Finder extension in System Settings. Thanks to @hexwarrior6 and @buylife.
+- Create documents in Finder with the included text, Office and iWork templates or your own files. Enable the Finder extension in System Settings to use the context menu. For iCloud Drive, add New File to the Finder toolbar. Thanks to @hexwarrior6 and @buylife.
 - Drag a file from Command Bar search results into Finder to copy it with its original name, or into another app to attach it. Thanks to @Yeogibeom and @tevin-cole.
 - Open the Command Bar emoji grid with its own shortcut, navigate with the arrow keys and choose from three tile sizes. Vorssaint asks before using the macOS emoji picker’s shortcut. Thanks to @iva-zhu.
 - Press Shift while dragging to open the Shelf beside the pointer. Turn this on in Shelf settings. Thanks to @cvrpierre.
