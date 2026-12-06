@@ -680,7 +680,7 @@ enum NotchActivityTests {
                    "ruler labels write hours with an h, so an hour mark never reads like the minute clock")
         }
         for minute in [1, 15, 90, 180] {
-            suite.expect(NotchTimerRulerScale.offset(of: minute, selected: minute) == 0,
+            suite.expect(NotchTimerRulerScale.offset(of: minute, position: Double(minute)) == 0,
                    "the chosen minute stays under the pointer, including the initial value and both endpoints")
         }
         for width in [96.0, 180, 300, 560] {
@@ -688,13 +688,13 @@ enum NotchActivityTests {
             var selectedVisible = true
             var clicksMatch = true
             for selected in 1...180 {
-                let pointer = NotchTimerRulerScale.selectionX(selected: selected, width: width)
-                let first = pointer + NotchTimerRulerScale.offset(of: 1, selected: selected)
-                let last = pointer + NotchTimerRulerScale.offset(of: 180, selected: selected)
+                let pointer = NotchTimerRulerScale.selectionX(position: Double(selected), width: width)
+                let first = pointer + NotchTimerRulerScale.offset(of: 1, position: Double(selected))
+                let last = pointer + NotchTimerRulerScale.offset(of: 180, position: Double(selected))
                 filled = filled && first <= 24 && last >= width - 24
                 selectedVisible = selectedVisible && pointer >= 24 && pointer <= width - 24
                 for minute in 1...180 {
-                    let x = pointer + NotchTimerRulerScale.offset(of: minute, selected: selected)
+                    let x = pointer + NotchTimerRulerScale.offset(of: minute, position: Double(selected))
                     guard (0...width).contains(x) else { continue }
                     let clicked = NotchTimerRulerScale.moving(Double(selected), by: -(x - pointer))
                     clicksMatch = clicksMatch && NotchTimerRulerScale.minute(clicked) == minute
@@ -704,15 +704,15 @@ enum NotchActivityTests {
             suite.expect(selectedVisible, "every selected minute stays visible with room for its label at \(width) points")
             suite.expect(clicksMatch, "visible ruler ticks select their own minute even when the pointer leaves the center at \(width) points")
         }
-        suite.expect(NotchTimerRulerScale.selectionX(selected: 5, width: 300) == 80
-               && NotchTimerRulerScale.selectionX(selected: 90, width: 300) == 150
-               && NotchTimerRulerScale.selectionX(selected: 180, width: 300) == 276,
+        suite.expect(NotchTimerRulerScale.selectionX(position: 5, width: 300) == 80
+               && NotchTimerRulerScale.selectionX(position: 90, width: 300) == 150
+               && NotchTimerRulerScale.selectionX(position: 180, width: 300) == 276,
                "short durations start near the leading edge, middle durations stay centered and the maximum reaches the trailing edge")
         suite.expect(NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(15, by: 14)) == 14
                && NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(15, by: -14)) == 16,
                "dragging the ruler by one tick changes one minute in the matching direction")
         for minute in [1, 5, 15, 30, 180] {
-            let offset = NotchTimerRulerScale.offset(of: minute, selected: 15)
+            let offset = NotchTimerRulerScale.offset(of: minute, position: 15)
             suite.expect(NotchTimerRulerScale.minute(NotchTimerRulerScale.moving(15, by: -offset)) == minute,
                    "clicking a drawn tick selects its own minute, with the same spacing used by dragging")
         }

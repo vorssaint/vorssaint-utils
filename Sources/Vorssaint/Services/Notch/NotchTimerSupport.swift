@@ -20,18 +20,18 @@ enum NotchTimerRulerScale {
         Int(moving(value, by: 0).rounded())
     }
 
-    static func offset(of minute: Int, selected: Int) -> Double {
-        (Double(minute) - Double(selected)) * spacing
+    static func offset(of minute: Int, position: Double) -> Double {
+        (Double(minute) - position) * spacing
     }
 
     /// Keep the ruler filled near either end instead of centering a short
     /// duration over an empty half. The inset fits the hour labels as well.
-    static func selectionX(selected: Int, width: Double) -> Double {
+    static func selectionX(position: Double, width: Double) -> Double {
         guard width.isFinite, width > 0 else { return 0 }
         let inset = min(24, width / 2)
-        let selected = min(180, max(1, selected))
-        let leading = Double(selected - 1) * spacing
-        let trailing = Double(180 - selected) * spacing
+        let bounded = moving(position, by: 0)
+        let leading = (bounded - 1) * spacing
+        let trailing = (180 - bounded) * spacing
         if leading + trailing <= width - 2 * inset {
             return (width - leading - trailing) / 2 + leading
         }

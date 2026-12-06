@@ -55,12 +55,19 @@ final class NotchTimerRulerControl: NSSlider {
     private var drag: (x: CGFloat, value: Double)?
     private var didDrag = false
     private var showsKeyboardFocus = false
-    private var scrollValue: Double?
+    private var visualPosition: Double?
+    private var scrollEnd: DispatchWorkItem?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
 
+    var position: Double { visualPosition ?? doubleValue }
+
     private var selectionX: CGFloat {
-        bounds.minX + CGFloat(NotchTimerRulerScale.selectionX(selected: integerValue, width: Double(bounds.width)))
+        bounds.minX + CGFloat(NotchTimerRulerScale.selectionX(position: position, width: Double(bounds.width)))
+    }
+
+    func tickX(_ minute: Int) -> CGFloat {
+        selectionX + CGFloat(NotchTimerRulerScale.offset(of: minute, position: position))
     }
 
     func synchronize(minutes: Int) {
@@ -68,7 +75,7 @@ final class NotchTimerRulerControl: NSSlider {
         guard integerValue != bounded else { return }
         integerValue = bounded
         drag = nil
-        scrollValue = nil
+        settle()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -76,8 +83,8 @@ final class NotchTimerRulerControl: NSSlider {
         window?.makeFirstResponder(self)
         showsKeyboardFocus = false
         needsDisplay = true
-        drag = (convert(event.locationInWindow, from: nil).x, doubleValue)
-        scrollValue = nil
+        drag = (convert(event.locationInWindow, from: nil).x, position)
+        scrollEnd?.cancel(); scrollEnd = nil
         didDrag = false
     }
 
@@ -87,36 +94,69 @@ final class NotchTimerRulerControl: NSSlider {
         let value = NotchTimerRulerScale.moving(previous.value, by: Double(x - previous.x))
         drag = (x, value)
         didDrag = true
-        select(value)
+        present(value)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard isEnabled, drag != nil else { drag = nil; return }
         if !didDrag {
             let offset = convert(event.locationInWindow, from: nil).x - selectionX
-            select(NotchTimerRulerScale.moving(doubleValue, by: -Double(offset)))
+            select(NotchTimerRulerScale.moving(position, by: -Double(offset)))
         }
         drag = nil
+        settle()
     }
 
     override func scrollWheel(with event: NSEvent) {
-        guard isEnabled, drag == nil else { return }
-        if event.phase.contains(.began) { scrollValue = nil }
         let delta = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
             ? event.scrollingDeltaX : event.scrollingDeltaY
-        let points = Double(delta) * (event.hasPreciseScrollingDeltas ? 1 : NotchTimerRulerScale.spacing)
-        let value = NotchTimerRulerScale.moving(scrollValue ?? doubleValue, by: points)
-        scrollValue = value
+        scroll(by: Double(delta), precise: event.hasPreciseScrollingDeltas,
+               phase: event.phase, momentum: event.momentumPhase)
+    }
+
+    func scroll(by delta: Double, precise: Bool, phase: NSEvent.Phase, momentum: NSEvent.Phase) {
+        guard isEnabled, drag == nil, !phase.contains(.mayBegin) else { return }
+        if phase.contains(.began) { settle() }
+        scrollEnd?.cancel(); scrollEnd = nil
+        guard precise else {
+            settle()
+            select(NotchTimerRulerScale.moving(doubleValue, by: delta * NotchTimerRulerScale.spacing))
+            return
+        }
+
+        if phase.contains(.cancelled) || momentum.contains(.cancelled) {
+            settle()
+            return
+        }
+        present(NotchTimerRulerScale.moving(position, by: delta))
+        if momentum.contains(.ended) {
+            settle()
+        } else if phase.contains(.ended) || (phase.isEmpty && momentum.isEmpty) {
+            // Finger lift precedes the first momentum event. Keep the fraction
+            // during that handoff; only a scroll without momentum settles here.
+            let work = DispatchWorkItem { [weak self] in self?.settle() }
+            scrollEnd = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: work)
+        }
+    }
+
+    private func present(_ value: Double) {
+        if position != value { needsDisplay = true }
+        visualPosition = value
         select(value)
-        if !event.hasPreciseScrollingDeltas || event.phase.contains(.ended) || event.phase.contains(.cancelled)
-            || event.momentumPhase.contains(.ended) { scrollValue = nil }
+    }
+
+    private func settle() {
+        scrollEnd?.cancel(); scrollEnd = nil
+        if position != doubleValue { needsDisplay = true }
+        visualPosition = nil
     }
 
     override func keyDown(with event: NSEvent) {
         guard isEnabled, event.modifierFlags.intersection([.command, .control]).isEmpty else {
             super.keyDown(with: event); return
         }
-        scrollValue = nil
+        settle()
         showsKeyboardFocus = true
         needsDisplay = true
         switch event.keyCode {
@@ -130,20 +170,20 @@ final class NotchTimerRulerControl: NSSlider {
 
     override func setAccessibilityValue(_ value: Any?) {
         guard let number = value as? NSNumber, number.doubleValue.isFinite else { return }
-        scrollValue = nil
+        settle()
         select(number.doubleValue)
     }
 
     override func accessibilityPerformIncrement() -> Bool {
         guard isEnabled else { return false }
-        scrollValue = nil
+        settle()
         select(doubleValue + 1)
         return true
     }
 
     override func accessibilityPerformDecrement() -> Bool {
         guard isEnabled else { return false }
-        scrollValue = nil
+        settle()
         select(doubleValue - 1)
         return true
     }
@@ -164,8 +204,10 @@ final class NotchTimerRulerControl: NSSlider {
         // ticks and pointer below the labels instead of cutting them off.
         let scale = bounds.height / NotchLayout.timerRulerHeight
         let selectionX = self.selectionX
+        let firstTickX = tickX(1)
+        let spacing = CGFloat(NotchTimerRulerScale.spacing)
         for minute in 1...180 {
-            let x = selectionX + CGFloat(NotchTimerRulerScale.offset(of: minute, selected: integerValue))
+            let x = firstTickX + CGFloat(minute - 1) * spacing
             guard x >= bounds.minX - 16, x <= bounds.maxX + 16 else { continue }
             let fade = minute == integerValue ? 1 : min(1, max(0, min(x - bounds.minX, bounds.maxX - x) / edgeFade))
             let strength = minute <= integerValue ? 1.0 : increasedContrast ? 0.65 : 0.35
