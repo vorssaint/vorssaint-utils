@@ -60,6 +60,7 @@ final class AudioPriorityService: ObservableObject {
             AudioInputDeviceManager.shared.setInputPriorityActive(inputPriorityEnabled)
             mergeAvailableDevicesIntoPriorityLists()
             updateDeviceNames()
+            syncDongleMonitor()
             return
         }
         started = true
@@ -79,8 +80,27 @@ final class AudioPriorityService: ObservableObject {
             .sink { [weak self] in self?.observeInputDevices($0) }
             .store(in: &cancellables)
 
+        // A device known to be absent never stays the default, whoever
+        // chose it: macOS returns to a remembered USB device by itself when
+        // the dongle re-enumerates, even with the headset behind it off.
+        AppVolumeMixer.shared.$currentOutputDeviceUID
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.leaveAbsentDefault(output: $0) }
+            .store(in: &cancellables)
+
+        AppVolumeMixer.shared.$currentSystemSoundOutputDeviceUID
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.leaveAbsentDefault(output: $0) }
+            .store(in: &cancellables)
+
+        AudioInputDeviceManager.shared.$currentInputDeviceUID
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.leaveAbsentDefault(input: $0) }
+            .store(in: &cancellables)
+
         mergeAvailableDevicesIntoPriorityLists()
         updateDeviceNames()
+        syncDongleMonitor()
     }
 
     func stop() {
@@ -101,6 +121,12 @@ final class AudioPriorityService: ObservableObject {
         if outputPriorityEnabled { outputPriorityEnabled = false }
         if inputPriorityEnabled { inputPriorityEnabled = false }
         AudioInputDeviceManager.shared.setInputPriorityActive(false)
+        syncDongleMonitor()
+    }
+
+    /// Dongles are asked about their headset only while a priority list can use the answer.
+    private func syncDongleMonitor() {
+        DongleHeadsetMonitor.shared.setActive(started && (outputPriorityEnabled || inputPriorityEnabled))
     }
 
     // MARK: - Preference loading
@@ -124,6 +150,7 @@ final class AudioPriorityService: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(enabled, forKey: DefaultsKey.audioPriorityOutputEnabled)
         outputPriorityEnabled = enabled
+        syncDongleMonitor()
         mergeAvailableDevicesIntoPriorityLists()
         updateDeviceNames()
         if becameEnabled {
@@ -138,6 +165,7 @@ final class AudioPriorityService: ObservableObject {
         defaults.set(enabled, forKey: DefaultsKey.audioPriorityInputEnabled)
         inputPriorityEnabled = enabled
         AudioInputDeviceManager.shared.setInputPriorityActive(enabled)
+        syncDongleMonitor()
         mergeAvailableDevicesIntoPriorityLists()
         updateDeviceNames()
         if becameEnabled {
@@ -183,12 +211,12 @@ final class AudioPriorityService: ObservableObject {
     /// Removes a disconnected entry. A connected device stays, because the
     /// list would add it straight back.
     func removeOutputPriorityUID(_ uid: String) {
-        guard !isOutputAvailable(uid) else { return }
+        guard !isOutputConnected(uid) else { return }
         setOutputPriorityUIDs(outputPriorityUIDs.filter { $0 != uid })
     }
 
     func removeInputPriorityUID(_ uid: String) {
-        guard !isInputAvailable(uid) else { return }
+        guard !isInputConnected(uid) else { return }
         setInputPriorityUIDs(inputPriorityUIDs.filter { $0 != uid })
     }
 
@@ -331,14 +359,60 @@ final class AudioPriorityService: ObservableObject {
         return deviceNames[uid]
     }
 
-    /// Whether a UID is currently connected and eligible as an output.
+    /// Whether a UID is currently connected and eligible as an output, and
+    /// not a dongle whose headset is off (see `AudioDevicePresence`).
     func isOutputAvailable(_ uid: String) -> Bool {
+        isOutputConnected(uid) && !AudioDevicePresence.shared.absentUIDs.contains(uid)
+    }
+
+    /// Whether a UID is currently connected and eligible as an input, and
+    /// not a dongle whose headset is off.
+    func isInputAvailable(_ uid: String) -> Bool {
+        isInputConnected(uid) && !AudioDevicePresence.shared.absentUIDs.contains(uid)
+    }
+
+    /// Core Audio lists the device. A listed device stays in the lists,
+    /// because merging would add it straight back.
+    func isOutputConnected(_ uid: String) -> Bool {
         AppVolumeMixer.shared.outputDevices.contains { $0.uid == uid && $0.canBeDefaultOutput }
     }
 
-    /// Whether a UID is currently connected and eligible as an input.
-    func isInputAvailable(_ uid: String) -> Bool {
+    func isInputConnected(_ uid: String) -> Bool {
         AudioInputDeviceManager.shared.inputDevices.contains { $0.uid == uid }
+    }
+
+    private func leaveAbsentDefault(output uid: String?) {
+        guard started, outputPriorityEnabled, let uid,
+              AudioDevicePresence.shared.absentUIDs.contains(uid) else { return }
+        pendingOutputPreferenceChange = true
+        scheduleEnforcement()
+    }
+
+    private func leaveAbsentDefault(input uid: String?) {
+        guard started, inputPriorityEnabled, let uid,
+              AudioDevicePresence.shared.absentUIDs.contains(uid) else { return }
+        pendingInputPreferenceChange = true
+        scheduleEnforcement()
+    }
+
+    /// A listed device became present or absent, such as a headset behind
+    /// its dongle. Treat it like hardware connecting or disconnecting.
+    func devicePresenceChanged() {
+        guard started else { return }
+        if settledOutputUIDs != nil {
+            pendingOutputUIDs = Set(AppVolumeMixer.shared.outputDevices.filter(\.canBeDefaultOutput).map(\.uid))
+                .subtracting(AudioDevicePresence.shared.absentUIDs)
+        }
+        if settledInputUIDs != nil {
+            pendingInputUIDs = Set(AudioInputDeviceManager.shared.inputDevices.map(\.uid))
+                .subtracting(AudioDevicePresence.shared.absentUIDs)
+        }
+        scheduleEnforcement()
+        // The first reading can land after the lists settled without the
+        // device, so no availability change shows; the default may still be it.
+        leaveAbsentDefault(output: AppVolumeMixer.shared.currentOutputDeviceUID)
+        leaveAbsentDefault(output: AppVolumeMixer.shared.currentSystemSoundOutputDeviceUID)
+        leaveAbsentDefault(input: AudioInputDeviceManager.shared.currentInputDeviceUID)
     }
 
     // MARK: - Enforcement
@@ -351,6 +425,7 @@ final class AudioPriorityService: ObservableObject {
 
     private func observeOutputDevices(_ devices: [MixerOutputDevice]) {
         let availableUIDs = Set(devices.filter(\.canBeDefaultOutput).map(\.uid))
+            .subtracting(AudioDevicePresence.shared.absentUIDs)
         // An empty initial publication precedes the first HAL snapshot. It is
         // initialization, not every built-in device connecting at app launch.
         guard settledOutputUIDs != nil || !availableUIDs.isEmpty else { return }
@@ -368,6 +443,7 @@ final class AudioPriorityService: ObservableObject {
 
     private func observeInputDevices(_ devices: [MixerInputDevice]) {
         let availableUIDs = Set(devices.map(\.uid))
+            .subtracting(AudioDevicePresence.shared.absentUIDs)
         guard settledInputUIDs != nil || !availableUIDs.isEmpty else { return }
         guard settledInputUIDs != nil else {
             settledInputUIDs = availableUIDs
@@ -422,9 +498,11 @@ final class AudioPriorityService: ObservableObject {
     }
 
     private func enforceOutputPriority() {
+        let absentUIDs = AudioDevicePresence.shared.absentUIDs
         let availableUIDs = Set(AppVolumeMixer.shared.outputDevices
             .filter(\.canBeDefaultOutput)
             .map(\.uid))
+            .subtracting(absentUIDs)
         let currentUID = AppVolumeMixer.shared.currentOutputDeviceUID
         // macOS just moved to a device the list has not ranked yet; leave that
         // choice alone until the device has its place.
@@ -432,6 +510,13 @@ final class AudioPriorityService: ObservableObject {
         guard let target = MixerRoutingSupport.firstAvailablePriorityDeviceUID(
             orderedUIDs: outputPriorityUIDs,
             availableUIDs: availableUIDs) else { return }
+        // Sound effects have their own default, which macOS does not move with
+        // the output. Take them along when they were on the device being left,
+        // and never leave them on one known to be absent.
+        if let systemUID = AppVolumeMixer.shared.currentSystemSoundOutputDeviceUID, systemUID != target,
+           systemUID == currentUID || absentUIDs.contains(systemUID) {
+            AppVolumeMixer.shared.setSystemSoundOutputDeviceUID(target)
+        }
         guard MixerRoutingSupport.shouldSwitchToDevice(
             targetUID: target,
             currentUID: currentUID) else { return }
@@ -442,6 +527,7 @@ final class AudioPriorityService: ObservableObject {
 
     private func enforceInputPriority() {
         let availableUIDs = Set(AudioInputDeviceManager.shared.inputDevices.map(\.uid))
+            .subtracting(AudioDevicePresence.shared.absentUIDs)
         let currentUID = AudioInputDeviceManager.shared.currentInputDeviceUID
         if let currentUID, unplacedInputUIDs.contains(currentUID) { return }
         guard let target = MixerRoutingSupport.firstAvailablePriorityDeviceUID(
