@@ -64,6 +64,22 @@ enum NotchAppFullscreen {
         return window.insetBy(dx: -1, dy: -1).contains(display)
     }
 
+    /// The level that keeps the island over another app's bar. A menu bar
+    /// replacement, as OmniWM's, lays one window over the menu bar strip at
+    /// or above the island's level, cutout included, and takes the pointer
+    /// before the island sees it. `span` is the island's horizontal reach;
+    /// taller windows are menus or overlays and stay above the island.
+    static func levelOverBars(windows: [WindowInfo], ownPID: pid_t, display: CGRect,
+                              span: ClosedRange<CGFloat>, barHeight: CGFloat, base: Int) -> Int {
+        let bars = windows.filter {
+            $0.ownerPID != ownPID && $0.alpha > 0
+                && $0.layer >= base && $0.layer <= Int(CGWindowLevelForKey(.screenSaverWindow))
+                && abs($0.bounds.minY - display.minY) <= 1 && $0.bounds.height <= barHeight * 2
+                && $0.bounds.minX <= span.lowerBound && $0.bounds.maxX >= span.upperBound
+        }
+        return bars.map { $0.layer + 1 }.max() ?? base
+    }
+
     /// Level 0 windows confirmed as full screen by an earlier read. Read and
     /// written on the main thread only.
     private static var confirmed = Set<CGWindowID>()

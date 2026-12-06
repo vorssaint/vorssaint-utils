@@ -247,6 +247,7 @@ enum NotchPresentationRefreshContract {
         var hoverState = NotchHoverState()
         var windowHost: Host? = Host()
         var panel: Panel? { windowHost?.panel }
+        var barLevel: Int?
         var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
                                      safeAreaTop: 32, cameraWidth: 210)
         var expandedPageTop = NotchPageTop.row
@@ -689,6 +690,12 @@ enum NotchPresentationRefreshContract {
         resting.refreshPresentation(animated: false)
         suite.expect(resting.panel?.level == NotchPanel.restingLevel && resting.panel?.ignoresMouseEvents == false,
                      "a persistent resting panel accepts native clicks in uncovered space at the status level")
+        resting.barLevel = 102
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == 102, "a resting panel stays over another app's bar on the menu bar")
+        resting.barLevel = nil
+        resting.refreshPresentation(animated: false)
+        suite.expect(resting.panel?.level == NotchPanel.restingLevel, "the panel returns to the status level once the bar is gone")
         let coveredFrame = resting.geometry.frame(for: resting.surfaceSize)
         resting.hostedStatusFrames = [2: [coveredFrame]]
         resting.refreshPresentation(animated: false)
