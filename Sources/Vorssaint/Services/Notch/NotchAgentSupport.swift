@@ -236,11 +236,13 @@ enum NotchAgentSupport {
     /// What the strip shows beside the camera while agents work: the reading
     /// the person chose, or the time elapsed while that one is unknown.
     /// Cursor turns keep their unavailable/partial readings ("—" / "≥ …").
-    /// Otherwise, tokens and cost would read zero while no live turn has
-    /// tokens, as for an older Antigravity transcript that records none:
-    /// the elapsed time stands in until one does.
+    /// While an Antigravity turn is live, tokens and cost would read zero
+    /// while no live turn has tokens, as for an older Antigravity transcript
+    /// that records none: the elapsed time stands in until one does. Other
+    /// providers keep the reading the person chose.
     static func shownReadout(_ readout: NotchAgentReadout, _ snapshot: AgentUsageSnapshot) -> NotchAgentReadout {
-        guard readout == .tokens || readout == .cost else { return readout }
+        guard readout == .tokens || readout == .cost,
+              snapshot.live.contains(where: { $0.provider == .antigravity }) else { return readout }
         if snapshot.live.contains(where: { $0.provider == .cursor }) { return readout }
         return snapshot.live.contains { $0.tokens.total > 0 } ? readout : .elapsed
     }

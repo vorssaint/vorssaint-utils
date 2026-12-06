@@ -251,7 +251,14 @@ enum AgentPricing {
             if let index = id.firstIndex(of: Character(marker)) { id = String(id[..<index]) }
         }
         id = id.trimmingCharacters(in: .whitespacesAndNewlines)
-        if id.contains(" ") { id = id.replacingOccurrences(of: " ", with: "-") }
+        // Antigravity labels models with spaces ("Claude Opus 5.5"); other
+        // providers' spaced names stay as they are.
+        if id.contains(" ") {
+            let hyphenated = id.replacingOccurrences(of: " ", with: "-")
+            if hyphenated.contains("claude-") || hyphenated.hasPrefix("gemini-") || hyphenated.hasPrefix("gpt-") {
+                id = hyphenated
+            }
+        }
         if let range = id.range(of: "claude-") { id = String(id[range.lowerBound...]) }
         // Copilot and Antigravity name Claude point releases with a dot where
         // Anthropic's own logs and the public price list use a dash.
@@ -350,8 +357,11 @@ enum AgentPricing {
             parts.removeAll { $0 == "latest" }
             parts.removeAll { $0.count >= 6 && $0.allSatisfy(\.isNumber) }
             parts.removeAll { $0 == "high" || $0 == "low" || $0 == "medium" }
-            let words = parts.filter { !$0.allSatisfy({ $0.isNumber || $0 == "." }) }
-            let versions = parts.filter { $0.allSatisfy({ $0.isNumber || $0 == "." }) }
+            func isNumeric(_ part: String) -> Bool { part.allSatisfy { $0.isNumber || $0 == "." } }
+            // The version leads; numbers after a word are a build ("-001")
+            // or a preview date ("-05-20"), not part of it.
+            let versions = parts.prefix(while: isNumeric)
+            let words = parts.dropFirst(versions.count).filter { !isNumeric($0) }
             let version = versions.joined(separator: ".")
             let name = ["Gemini", version] + words.map(\.capitalized)
             return name.filter { !$0.isEmpty }.joined(separator: " ")
