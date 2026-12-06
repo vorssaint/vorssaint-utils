@@ -49,6 +49,7 @@ struct NotchMirrorView: View {
             switch activity {
             case .timer: NotchCapsuleTimerStrip(service: service, size: size, displayGeometry: geometry)
             case .watch: NotchCapsuleWatchStrip(service: service, size: size, displayGeometry: geometry)
+            case .scores: NotchCapsuleScoresStrip(service: service, size: size, displayGeometry: geometry)
             case .downloads: NotchCapsuleDownloadStrip(service: service, size: size, displayGeometry: geometry)
             case .agents: NotchCapsuleAgentStrip(service: service, size: size, displayGeometry: geometry)
             case .calendar: NotchCapsuleCalendarStrip(service: service, size: size, displayGeometry: geometry)
@@ -59,6 +60,7 @@ struct NotchMirrorView: View {
             switch activity {
             case .timer: NotchTimerStrip(service: service, displayGeometry: mirror.strip)
             case .watch: NotchWatchStrip(service: service, displayGeometry: mirror.strip)
+            case .scores: NotchScoresStrip(service: service, displayGeometry: mirror.strip)
             case .downloads: NotchDownloadStrip(service: service, displayGeometry: mirror.strip)
             case .agents: NotchAgentStrip(service: service, displayGeometry: mirror.strip)
             case .calendar: NotchCalendarStrip(service: service, displayGeometry: mirror.strip)
