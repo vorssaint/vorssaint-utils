@@ -148,6 +148,16 @@ struct NotchDownloadsView: View {
                 .scrollIndicators(.automatic)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // A file held over the page is copied into the folder on release,
+        // outlined like a destination on the island's Files page.
+        .overlay {
+            if downloads.dropTargeted {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.white.opacity(0.06))
+                    .strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
         // The watched folder heads the island's top row, so the cards start at
         // the top of the page. The setup offers its own choice instead.
         .notchBand(leading: { if !needsSetup { folderMenu } })
@@ -227,8 +237,21 @@ struct NotchDownloadsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .clipped()
+        // A saved file leaves the island as a Shelf tile does: as a copy,
+        // with the island held open until the drag has clearly left it.
+        .fileDrag(item.completed ? item.url : nil, iconSize: 64, events: Self.islandDragEvents)
         .accessibilityElement(children: .contain)
     }
+
+    private static let islandDragEvents = FileDragEvents(
+        began: { NotchService.shared.fileDragChanged(true, internalDrag: true) },
+        moved: { NotchService.shared.shelfDragMoved(to: $0) },
+        ended: { _ in
+            DispatchQueue.main.async {
+                NotchService.shared.fileDragChanged(false, internalDrag: true)
+                ShelfService.shared.absorbOwnDrag()
+            }
+        })
 }
 
 struct NotchDownloadStrip: View {
