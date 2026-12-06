@@ -363,7 +363,10 @@ final class FeatureRuntime: ObservableObject {
         },
         .notchTimer: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }
-            else { NotchTimerService.shared.stop() }
+            else {
+                NotchTimerService.shared.stop()
+                NotchAlarmService.shared.stop()
+            }
         },
         .notchAccessories: {
             if AppFeature.notch.isAvailable { NotchService.shared.syncWithPreferences() }

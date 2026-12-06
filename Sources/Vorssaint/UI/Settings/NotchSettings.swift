@@ -3,6 +3,7 @@
 
 import SwiftUI
 import EventKit
+import UniformTypeIdentifiers
 
 struct NotchSettings: View {
     @ObservedObject private var l10n = L10n.shared
@@ -17,6 +18,8 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchTimerEnabled) private var timerEnabled = true
     @AppStorage(DefaultsKey.notchTimerSoundEnabled) private var timerSoundEnabled = true
     @AppStorage(DefaultsKey.notchHideTimerCountdown) private var hideTimerCountdown = false
+    @AppStorage(DefaultsKey.notchAlarmDefaultSound) private var alarmDefaultSound = NotchAlarmSound.defaultSystemName
+    @AppStorage(DefaultsKey.notchAlarmVolume) private var alarmVolume = 0.85
     @AppStorage(DefaultsKey.notchCameraEnabled) private var cameraEnabled = true
     @AppStorage(DefaultsKey.notchAccessoriesEnabled) private var accessoriesEnabled = true
     @AppStorage(DefaultsKey.notchCalendarEnabled) private var calendarEnabled = true
@@ -517,6 +520,50 @@ struct NotchSettings: View {
                 .disabled(!AppFeature.notchTimer.isAvailable)
             switchRow("speaker.wave.2", activities.soundEnabled, isOn: $timerSoundEnabled)
                 .disabled(!AppFeature.notchTimer.isAvailable)
+            Divider()
+            let currentAlarmSound = NotchAlarmSound.loadDefault()
+            let soundNames = AlertSoundStrings.sortedNames(TextSnippetSupport.alertSoundNames, language: l10n.language)
+            SettingsMenuRow(symbol: "alarm", title: activities.alarmSound, selection: Binding(
+                get: { currentAlarmSound.preferenceValue },
+                set: { alarmDefaultSound = $0 }
+            )) {
+                ForEach(soundNames, id: \.self) { name in
+                    Text(AlertSoundStrings.displayName(for: name, language: l10n.language)).tag(name)
+                }
+                if let customName = currentAlarmSound.customFileName {
+                    Text(currentAlarmSound.displayName(language: l10n.language)).tag("custom:\(customName)")
+                }
+            }
+            .disabled(!AppFeature.notchTimer.isAvailable)
+            HStack(spacing: 10) {
+                Button(activities.chooseSoundFile) {
+                    let panel = NSOpenPanel()
+                    panel.canChooseFiles = true
+                    panel.canChooseDirectories = false
+                    panel.allowsMultipleSelection = false
+                    panel.allowedContentTypes = NotchAlarmSound.supportedAudioExtensions.compactMap {
+                        UTType(filenameExtension: $0)
+                    }
+                    if panel.runModal() == .OK, let url = panel.url,
+                       let imported = NotchAlarmAlert.importCustomAudioFile(from: url) {
+                        alarmDefaultSound = imported.preferenceValue
+                    }
+                }
+                .disabled(!AppFeature.notchTimer.isAvailable)
+                Button(activities.previewSound) {
+                    NotchAlarmService.shared.previewSound(NotchAlarmSound.loadDefault())
+                }
+                .disabled(!AppFeature.notchTimer.isAvailable)
+            }
+            .padding(.leading, settingsRowTextInset)
+            HStack(spacing: 12) {
+                Image(systemName: "speaker.wave.2")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26)
+                Text(activities.alarmVolume)
+                Slider(value: $alarmVolume, in: 0.1...1.0)
+            }
+            .disabled(!AppFeature.notchTimer.isAvailable)
         case .camera:
             Text(FeatureStrings.notchActivities(l10n.language).cameraHint).font(.callout).foregroundStyle(.secondary)
             if permissions.camera == .granted {

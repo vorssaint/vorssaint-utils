@@ -488,12 +488,15 @@ struct NotchActionTile: View {
 private struct NotchTimerTile: View {
     let service: NotchService
     @ObservedObject private var timer = NotchTimerService.shared
+    @ObservedObject private var alarm = NotchAlarmService.shared
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         if timer.session.isRunning {
             TimelineView(.periodic(from: Date(timeIntervalSinceNow: NotchTimerSupport.tickScheduleOffset(
                 for: timer.session, at: timer.now)), by: 1)) { _ in tile }
+        } else if alarm.state.isSnoozed {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in tile }
         } else {
             tile
         }
@@ -501,6 +504,21 @@ private struct NotchTimerTile: View {
 
     private var tile: some View {
         let session = timer.session
+        if alarm.state.isRinging || (!session.hasSession && alarm.state.isActive) {
+            let text = FeatureStrings.notchActivities(l10n.language)
+            let reading = NotchAlarmSupport.compactText(for: alarm.state, at: Date(),
+                                                        locale: Locale(identifier: l10n.language.rawValue))
+            return NotchActionTile(
+                symbol: "alarm",
+                title: alarm.state.label.isEmpty ? text.alarm : alarm.state.label,
+                reading: reading,
+                readingCountsDown: alarm.state.isSnoozed,
+                compactTitle: text.alarm,
+                active: true, accent: .timer) {
+                    UserDefaults.standard.set(NotchTimerMode.alarm.rawValue, forKey: DefaultsKey.notchTimerMode)
+                    service.select(.timer)
+                }
+        }
         let active = session.hasSession
         return NotchActionTile(
             symbol: active ? symbol(session) : NotchControlItem.timer.symbol,

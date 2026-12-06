@@ -33,6 +33,23 @@ struct NotchActivityStrings {
     let lowBattery: String
     let keepAwakeActivity: String
     let keepAwakeActivityHint: String
+    let alarm: String
+    let addAlarm: String
+    let noAlarms: String
+    let alarmLabel: String
+    let alarmSound: String
+    let chooseSoundFile: String
+    let alarmVolume: String
+    let previewSound: String
+    let snooze: String
+    let dismiss: String
+    let snoozed: String
+    let today: String
+    let tomorrow: String
+    let saveAlarm: String
+    let ringDuration: String
+    let snoozeEnabled: String
+    let alarmActive: String
 
     func phase(_ phase: NotchTimerPhase) -> String {
         switch phase {
@@ -77,7 +94,24 @@ extension FeatureStrings {
             connected: "Connected",
             lowBattery: "Low battery",
             keepAwakeActivity: "Show “Keep awake” in the closed island",
-            keepAwakeActivityHint: "A running session appears beside the camera with the time it has left, or ∞ when it has no end.")
+            keepAwakeActivityHint: "A running session appears beside the camera with the time it has left, or ∞ when it has no end.",
+            alarm: "Alarm",
+            addAlarm: "Add alarm",
+            noAlarms: "No alarms set",
+            alarmLabel: "Label",
+            alarmSound: "Alarm sound",
+            chooseSoundFile: "Choose audio file…",
+            alarmVolume: "Alarm volume",
+            previewSound: "Preview",
+            snooze: "Snooze",
+            dismiss: "Dismiss",
+            snoozed: "Snoozed",
+            today: "Today",
+            tomorrow: "Tomorrow",
+            saveAlarm: "Save",
+            ringDuration: "Ring duration",
+            snoozeEnabled: "Auto-snooze (10m)",
+            alarmActive: "Active")
         case .ptBR: return NotchActivityStrings(
             timer: "Temporizador",
             timerDescription: "Temporizadores, cronômetro e sessões de foco no Dynamic Island.",
@@ -107,7 +141,24 @@ extension FeatureStrings {
             connected: "Conectado",
             lowBattery: "Bateria baixa",
             keepAwakeActivity: "Mostrar “Manter acordado” na ilha fechada",
-            keepAwakeActivityHint: "A sessão em andamento aparece ao lado da câmera com o tempo restante, ou ∞ quando não tem fim.")
+            keepAwakeActivityHint: "A sessão em andamento aparece ao lado da câmera com o tempo restante, ou ∞ quando não tem fim.",
+            alarm: "Alarme",
+            addAlarm: "Adicionar alarme",
+            noAlarms: "Nenhum alarme definido",
+            alarmLabel: "Etiqueta",
+            alarmSound: "Som do alarme",
+            chooseSoundFile: "Escolher arquivo de áudio…",
+            alarmVolume: "Volume do alarme",
+            previewSound: "Pré-visualizar",
+            snooze: "Soneca",
+            dismiss: "Descartar",
+            snoozed: "Adiado",
+            today: "Hoje",
+            tomorrow: "Amanhã",
+            saveAlarm: "Salvar",
+            ringDuration: "Duração do toque",
+            snoozeEnabled: "Soneca automática (10m)",
+            alarmActive: "Ativo")
         case .es: return NotchActivityStrings(
             timer: "Temporizador",
             timerDescription: "Temporizadores, cronómetro y sesiones de concentración en el Dynamic Island.",
@@ -137,7 +188,24 @@ extension FeatureStrings {
             connected: "Conectado",
             lowBattery: "Batería baja",
             keepAwakeActivity: "Mostrar “Mantener activo” en la isla cerrada",
-            keepAwakeActivityHint: "La sesión en curso aparece junto a la cámara con el tiempo restante, o ∞ si no tiene fin.")
+            keepAwakeActivityHint: "La sesión en curso aparece junto a la cámara con el tiempo restante, o ∞ si no tiene fin.",
+            alarm: "Alarma",
+            addAlarm: "Añadir alarma",
+            noAlarms: "No hay alarmas",
+            alarmLabel: "Etiqueta",
+            alarmSound: "Sonido de alarma",
+            chooseSoundFile: "Elegir archivo de audio…",
+            alarmVolume: "Volumen de alarma",
+            previewSound: "Probar",
+            snooze: "Posponer",
+            dismiss: "Descartar",
+            snoozed: "Pospuesta",
+            today: "Hoy",
+            tomorrow: "Mañana",
+            saveAlarm: "Guardar",
+            ringDuration: "Duración del timbre",
+            snoozeEnabled: "Posponer automáticamente (10m)",
+            alarmActive: "Activa")
         case .sk: return NotchActivityStrings(
             timer: "Časovač",
             timerDescription: "Časovače, stopky a sústredené pracovné sedenia v Dynamic Island.",
@@ -167,7 +235,24 @@ extension FeatureStrings {
             connected: "Pripojené",
             lowBattery: "Slabá batéria",
             keepAwakeActivity: "Zobraziť „Bdelý režim“ v zatvorenom Dynamic Island",
-            keepAwakeActivityHint: "Prebiehajúca relácia sa zobrazí vedľa kamery so zostávajúcim časom alebo so znakom ∞, ak nemá koniec.")
+            keepAwakeActivityHint: "Prebiehajúca relácia sa zobrazí vedľa kamery so zostávajúcim časom alebo so znakom ∞, ak nemá koniec.",
+            alarm: "Budík",
+            addAlarm: "Pridať budík",
+            noAlarms: "Žiadne budíky",
+            alarmLabel: "Názov",
+            alarmSound: "Zvuk budíka",
+            chooseSoundFile: "Vybrať zvukový súbor…",
+            alarmVolume: "Hlasitosť budíka",
+            previewSound: "Ukážka",
+            snooze: "Odložiť",
+            dismiss: "Zrušiť",
+            snoozed: "Odložené",
+            today: "Dnes",
+            tomorrow: "Zajtra",
+            saveAlarm: "Uložiť",
+            ringDuration: "Dĺžka zvonenia",
+            snoozeEnabled: "Automaticky odložiť (10m)",
+            alarmActive: "Aktívny")
         case .de: return NotchActivityStrings(
             timer: "Timer",
             timerDescription: "Timer, Stoppuhr und konzentrierte Arbeitsphasen im Dynamic Island.",
@@ -197,7 +282,24 @@ extension FeatureStrings {
             connected: "Verbunden",
             lowBattery: "Batterie schwach",
             keepAwakeActivity: "„Wachhalten“ in der geschlossenen Insel zeigen",
-            keepAwakeActivityHint: "Eine laufende Sitzung erscheint neben der Kamera mit der verbleibenden Zeit oder ∞, wenn sie kein Ende hat.")
+            keepAwakeActivityHint: "Eine laufende Sitzung erscheint neben der Kamera mit der verbleibenden Zeit oder ∞, wenn sie kein Ende hat.",
+            alarm: "Wecker",
+            addAlarm: "Wecker hinzufügen",
+            noAlarms: "Keine Wecker gestellt",
+            alarmLabel: "Bezeichnung",
+            alarmSound: "Weckton",
+            chooseSoundFile: "Audiodatei wählen…",
+            alarmVolume: "Weckerlautstärke",
+            previewSound: "Probehören",
+            snooze: "Schlummern",
+            dismiss: "Stoppen",
+            snoozed: "Schlummert",
+            today: "Heute",
+            tomorrow: "Morgen",
+            saveAlarm: "Sichern",
+            ringDuration: "Klingeldauer",
+            snoozeEnabled: "Schlummern (10 Min.)",
+            alarmActive: "Aktiv")
         case .fr: return NotchActivityStrings(
             timer: "Minuteur",
             timerDescription: "Des minuteurs, un chronomètre et des séances de concentration dans le Dynamic Island.",
@@ -227,7 +329,24 @@ extension FeatureStrings {
             connected: "Connecté",
             lowBattery: "Batterie faible",
             keepAwakeActivity: "Afficher «\u{00A0}Garder éveillé\u{00A0}» dans l’île fermée",
-            keepAwakeActivityHint: "Une session en cours apparaît à côté de la caméra avec le temps restant, ou ∞ si elle n’a pas de fin.")
+            keepAwakeActivityHint: "Une session en cours apparaît à côté de la caméra avec le temps restant, ou ∞ si elle n’a pas de fin.",
+            alarm: "Alarme",
+            addAlarm: "Ajouter une alarme",
+            noAlarms: "Aucune alarme",
+            alarmLabel: "Nom",
+            alarmSound: "Son de l’alarme",
+            chooseSoundFile: "Choisir un fichier audio…",
+            alarmVolume: "Volume de l’alarme",
+            previewSound: "Aperçu",
+            snooze: "Répéter",
+            dismiss: "Arrêter",
+            snoozed: "Reportée",
+            today: "Aujourd’hui",
+            tomorrow: "Demain",
+            saveAlarm: "Enregistrer",
+            ringDuration: "Durée de sonnerie",
+            snoozeEnabled: "Répétition auto (10 min)",
+            alarmActive: "Active")
         case .it: return NotchActivityStrings(
             timer: "Timer",
             timerDescription: "Timer, cronometro e sessioni di concentrazione nel Dynamic Island.",
@@ -257,7 +376,24 @@ extension FeatureStrings {
             connected: "Connesso",
             lowBattery: "Batteria scarica",
             keepAwakeActivity: "Mostra “Mantieni attivo” nell’isola chiusa",
-            keepAwakeActivityHint: "Una sessione in corso appare accanto alla fotocamera con il tempo rimanente, o ∞ se non ha una fine.")
+            keepAwakeActivityHint: "Una sessione in corso appare accanto alla fotocamera con il tempo rimanente, o ∞ se non ha una fine.",
+            alarm: "Sveglia",
+            addAlarm: "Aggiungi sveglia",
+            noAlarms: "Nessuna sveglia",
+            alarmLabel: "Etichetta",
+            alarmSound: "Suono sveglia",
+            chooseSoundFile: "Scegli file audio…",
+            alarmVolume: "Volume sveglia",
+            previewSound: "Anteprima",
+            snooze: "Posponi",
+            dismiss: "Interrompi",
+            snoozed: "Posticipata",
+            today: "Oggi",
+            tomorrow: "Domani",
+            saveAlarm: "Salva",
+            ringDuration: "Durata suoneria",
+            snoozeEnabled: "Posponi auto (10m)",
+            alarmActive: "Attiva")
         case .ru: return NotchActivityStrings(
             timer: "Таймер",
             timerDescription: "Таймеры, секундомер и сеансы сосредоточенной работы в вырезе экрана.",
@@ -287,7 +423,24 @@ extension FeatureStrings {
             connected: "Подключено",
             lowBattery: "Низкий заряд",
             keepAwakeActivity: "Показывать «Не давать Mac уснуть» в закрытом острове",
-            keepAwakeActivityHint: "Текущий сеанс появляется рядом с камерой с оставшимся временем или знаком ∞, если у него нет окончания.")
+            keepAwakeActivityHint: "Текущий сеанс появляется рядом с камерой с оставшимся временем или знаком ∞, если у него нет окончания.",
+            alarm: "Будильник",
+            addAlarm: "Добавить будильник",
+            noAlarms: "Будильники не заданы",
+            alarmLabel: "Название",
+            alarmSound: "Звук будильника",
+            chooseSoundFile: "Выбрать аудиофайл…",
+            alarmVolume: "Громкость будильника",
+            previewSound: "Прослушать",
+            snooze: "Отложить",
+            dismiss: "Выключить",
+            snoozed: "Отложен",
+            today: "Сегодня",
+            tomorrow: "Завтра",
+            saveAlarm: "Сохранить",
+            ringDuration: "Длительность звонка",
+            snoozeEnabled: "Автоповтор (10 мин)",
+            alarmActive: "Включён")
         case .tr: return NotchActivityStrings(
             timer: "Zamanlayıcı",
             timerDescription: "Çentikte zamanlayıcılar, kronometre ve odaklanma oturumları.",
@@ -317,7 +470,24 @@ extension FeatureStrings {
             connected: "Bağlandı",
             lowBattery: "Pil zayıf",
             keepAwakeActivity: "“Uyanık tut” özelliğini kapalı adada göster",
-            keepAwakeActivityHint: "Süren oturum, kalan süresiyle ya da bitişi yoksa ∞ ile kameranın yanında görünür.")
+            keepAwakeActivityHint: "Süren oturum, kalan süresiyle ya da bitişi yoksa ∞ ile kameranın yanında görünür.",
+            alarm: "Alarm",
+            addAlarm: "Alarm ekle",
+            noAlarms: "Kurulu alarm yok",
+            alarmLabel: "Etiket",
+            alarmSound: "Alarm sesi",
+            chooseSoundFile: "Ses dosyası seç…",
+            alarmVolume: "Alarm sesi düzeyi",
+            previewSound: "Önizle",
+            snooze: "Ertele",
+            dismiss: "Kapat",
+            snoozed: "Ertelendi",
+            today: "Bugün",
+            tomorrow: "Yarın",
+            saveAlarm: "Kaydet",
+            ringDuration: "Çalma süresi",
+            snoozeEnabled: "Otomatik ertele (10 dk)",
+            alarmActive: "Etkin")
         case .ja: return NotchActivityStrings(
             timer: "タイマー",
             timerDescription: "Dynamic Islandでタイマー、ストップウォッチ、集中セッションを使えます。",
@@ -347,7 +517,24 @@ extension FeatureStrings {
             connected: "接続済み",
             lowBattery: "バッテリー残量低下",
             keepAwakeActivity: "閉じた島に「スリープ防止」を表示",
-            keepAwakeActivityHint: "実行中のセッションが残り時間とともにカメラの横に表示されます。終了時刻がない場合は∞になります。")
+            keepAwakeActivityHint: "実行中のセッションが残り時間とともにカメラの横に表示されます。終了時刻がない場合は∞になります。",
+            alarm: "アラーム",
+            addAlarm: "アラームを追加",
+            noAlarms: "アラームは設定されていません",
+            alarmLabel: "ラベル",
+            alarmSound: "アラーム音",
+            chooseSoundFile: "音声ファイルを選択…",
+            alarmVolume: "アラーム音量",
+            previewSound: "試聴",
+            snooze: "スヌーズ",
+            dismiss: "停止",
+            snoozed: "スヌーズ中",
+            today: "今日",
+            tomorrow: "明日",
+            saveAlarm: "保存",
+            ringDuration: "鳴動時間",
+            snoozeEnabled: "自動スヌーズ (10分)",
+            alarmActive: "有効")
         case .ko: return NotchActivityStrings(
             timer: "타이머",
             timerDescription: "Dynamic Island에서 타이머, 스톱워치, 집중 세션을 사용하세요.",
@@ -377,7 +564,24 @@ extension FeatureStrings {
             connected: "연결됨",
             lowBattery: "배터리 부족",
             keepAwakeActivity: "닫힌 섬에 절전 방지 표시",
-            keepAwakeActivityHint: "진행 중인 세션이 남은 시간과 함께 카메라 옆에 표시되며, 끝이 없으면 ∞로 표시됩니다.")
+            keepAwakeActivityHint: "진행 중인 세션이 남은 시간과 함께 카메라 옆에 표시되며, 끝이 없으면 ∞로 표시됩니다.",
+            alarm: "알람",
+            addAlarm: "알람 추가",
+            noAlarms: "설정된 알람 없음",
+            alarmLabel: "레이블",
+            alarmSound: "알람 소리",
+            chooseSoundFile: "오디오 파일 선택…",
+            alarmVolume: "알람 음량",
+            previewSound: "미리 듣기",
+            snooze: "다시 울림",
+            dismiss: "해제",
+            snoozed: "다시 울림 대기",
+            today: "오늘",
+            tomorrow: "내일",
+            saveAlarm: "저장",
+            ringDuration: "울림 시간",
+            snoozeEnabled: "자동 다시 울림 (10분)",
+            alarmActive: "활성화")
         case .zhHans: return NotchActivityStrings(
             timer: "计时器",
             timerDescription: "在Dynamic Island中使用计时器、秒表和专注时段。",
@@ -407,7 +611,24 @@ extension FeatureStrings {
             connected: "已连接",
             lowBattery: "电量低",
             keepAwakeActivity: "在收起的岛中显示“保持唤醒”",
-            keepAwakeActivityHint: "进行中的会话会显示在摄像头旁，并附上剩余时间；没有结束时间时显示 ∞。")
+            keepAwakeActivityHint: "进行中的会话会显示在摄像头旁，并附上剩余时间；没有结束时间时显示 ∞。",
+            alarm: "闹钟",
+            addAlarm: "添加闹钟",
+            noAlarms: "未设置闹钟",
+            alarmLabel: "标签",
+            alarmSound: "闹钟铃声",
+            chooseSoundFile: "选择音频文件…",
+            alarmVolume: "闹钟音量",
+            previewSound: "试听",
+            snooze: "稍后提醒",
+            dismiss: "关闭",
+            snoozed: "已推迟",
+            today: "今天",
+            tomorrow: "明天",
+            saveAlarm: "保存",
+            ringDuration: "响铃时长",
+            snoozeEnabled: "自动稍后提醒 (10分钟)",
+            alarmActive: "启用")
         case .zhTW: return NotchActivityStrings(
             timer: "計時器",
             timerDescription: "在Dynamic Island中使用計時器、碼錶與專注時段。",
@@ -437,7 +658,24 @@ extension FeatureStrings {
             connected: "已連接",
             lowBattery: "電量不足",
             keepAwakeActivity: "在收合的島中顯示「保持喚醒」",
-            keepAwakeActivityHint: "進行中的工作階段會顯示在相機旁並附上剩餘時間；沒有結束時間時顯示 ∞。")
+            keepAwakeActivityHint: "進行中的工作階段會顯示在相機旁並附上剩餘時間；沒有結束時間時顯示 ∞。",
+            alarm: "鬧鐘",
+            addAlarm: "新增鬧鐘",
+            noAlarms: "尚未設定鬧鐘",
+            alarmLabel: "標籤",
+            alarmSound: "鬧鐘鈴聲",
+            chooseSoundFile: "選擇音訊檔案…",
+            alarmVolume: "鬧鐘音量",
+            previewSound: "試聽",
+            snooze: "稍後提醒",
+            dismiss: "關閉",
+            snoozed: "已延後",
+            today: "今天",
+            tomorrow: "明天",
+            saveAlarm: "儲存",
+            ringDuration: "響鈴時間",
+            snoozeEnabled: "自動稍後提醒 (10分鐘)",
+            alarmActive: "啟用")
         case .zhHK: return NotchActivityStrings(
             timer: "計時器",
             timerDescription: "在Dynamic Island中使用計時器、秒錶和專注時段。",
@@ -467,7 +705,24 @@ extension FeatureStrings {
             connected: "已連接",
             lowBattery: "電量不足",
             keepAwakeActivity: "在收合的島中顯示「保持喚醒」",
-            keepAwakeActivityHint: "進行中的時段會顯示在相機旁並附上剩餘時間；沒有結束時間時顯示 ∞。")
+            keepAwakeActivityHint: "進行中的時段會顯示在相機旁並附上剩餘時間；沒有結束時間時顯示 ∞。",
+            alarm: "鬧鐘",
+            addAlarm: "新增鬧鐘",
+            noAlarms: "未設定鬧鐘",
+            alarmLabel: "標籤",
+            alarmSound: "鬧鐘鈴聲",
+            chooseSoundFile: "選擇音訊檔案…",
+            alarmVolume: "鬧鐘音量",
+            previewSound: "試聽",
+            snooze: "延後提醒",
+            dismiss: "關閉",
+            snoozed: "已延後",
+            today: "今天",
+            tomorrow: "明天",
+            saveAlarm: "儲存",
+            ringDuration: "響鈴時間",
+            snoozeEnabled: "自動延後提醒 (10分鐘)",
+            alarmActive: "啟用")
         case .uk: return NotchActivityStrings(
             timer: "Таймер",
             timerDescription: "Таймери, секундомір і сеанси зосередженої роботи у Dynamic Island.",
@@ -497,7 +752,24 @@ extension FeatureStrings {
             connected: "Підключено",
             lowBattery: "Низький заряд",
             keepAwakeActivity: "Показувати «Не давати Mac заснути» в закритому острівці",
-            keepAwakeActivityHint: "Поточний сеанс з’являється біля камери із залишком часу або знаком ∞, якщо він не має завершення.")
+            keepAwakeActivityHint: "Поточний сеанс з’являється біля камери із залишком часу або знаком ∞, якщо він не має завершення.",
+            alarm: "Будильник",
+            addAlarm: "Додати будильник",
+            noAlarms: "Будильників немає",
+            alarmLabel: "Назва",
+            alarmSound: "Звук будильника",
+            chooseSoundFile: "Вибрати аудіофайл…",
+            alarmVolume: "Гучність будильника",
+            previewSound: "Прослухати",
+            snooze: "Відкласти",
+            dismiss: "Вимкнути",
+            snoozed: "Відкладено",
+            today: "Сьогодні",
+            tomorrow: "Завтра",
+            saveAlarm: "Зберегти",
+            ringDuration: "Тривалість дзвінка",
+            snoozeEnabled: "Автоповтор (10 хв)",
+            alarmActive: "Увімкнено")
         }
     }
 }
