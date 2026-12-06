@@ -650,7 +650,15 @@ enum DefaultsKey {
     static let cameraPreviewShortcut = "cameraPreviewShortcut"
     static let wallpaperApplyAllDisplays = "wallpaperApplyAllDisplays"
     static let wallpaperFilter = "wallpaperFilter"
+    static let wallpaperBrowseAppearance = "wallpaperBrowseAppearance"
+    static let wallpaperShuffleEnabled = "wallpaperShuffleEnabled"
+    static let wallpaperShuffleMinutes = "wallpaperShuffleMinutes"
+    static let wallpaperFollowsSystemAppearance = "wallpaperFollowsSystemAppearance"
+    static let wallpaperLightFolderBookmarks = "wallpaperLightFolderBookmarks"
+    static let wallpaperDarkFolderBookmarks = "wallpaperDarkFolderBookmarks"
     static let wallpaperOwnBookmarks = "wallpaperOwnBookmarks"
+    static let wallpaperRetainedFolderBookmarks = "wallpaperRetainedFolderBookmarks"
+    static let wallpaperLastAppearancePaths = "wallpaperLastAppearancePaths"
     // paths hidden from folder scans (does not delete files)
     static let wallpaperExcludedOwnPaths = "wallpaperExcludedOwnPaths"
     static let scratchpadShortcutEnabled = "scratchpadShortcutEnabled"
@@ -1936,6 +1944,10 @@ enum Defaults {
         DefaultsKey.cameraPreviewShortcut: GlobalShortcut.cameraPreviewDefault.storageValue,
         DefaultsKey.wallpaperApplyAllDisplays: true,
         DefaultsKey.wallpaperFilter: "all",
+        DefaultsKey.wallpaperBrowseAppearance: "",
+        DefaultsKey.wallpaperShuffleEnabled: false,
+        DefaultsKey.wallpaperShuffleMinutes: WallpaperShuffle.defaultMinutes,
+        DefaultsKey.wallpaperFollowsSystemAppearance: false,
         DefaultsKey.scratchpadShortcutEnabled: false,
         DefaultsKey.scratchpadShortcut: GlobalShortcut.scratchpadDefault.storageValue,
         DefaultsKey.commandBarShortcutEnabled: false,

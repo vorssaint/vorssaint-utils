@@ -2,6 +2,121 @@
 // Copyright (C) 2026 Vorssaint
 
 import Foundation
+import ImageIO
+
+/// An apply that has started writing the system store must finish before the
+/// next choice touches AppKit or the store, even if the first was cancelled.
+struct WallpaperApplyQueue {
+    private(set) var lastApply: Task<Void, Never>?
+
+    @MainActor
+    mutating func enqueue(_ apply: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = lastApply
+        let next = Task { @MainActor in
+            await previous?.value
+            await apply()
+        }
+        lastApply = next
+        return next
+    }
+}
+
+enum WallpaperAppearance: String, CaseIterable {
+    case light
+    case dark
+}
+
+enum WallpaperShuffle {
+    static let defaultMinutes = 30
+    static let presets = [5, 15, defaultMinutes, 60, 1_440]
+    static let validMinutes = 1...525_600
+
+    enum Source: Equatable {
+        case collection(WallpaperSupport.Filter)
+        case folders(WallpaperAppearance)
+
+        init(appearance: WallpaperAppearance?, folderBookmarks: [WallpaperAppearance: [Data]],
+             collection: WallpaperSupport.Filter) {
+            if let appearance, folderBookmarks[appearance]?.isEmpty == false {
+                self = .folders(appearance)
+            } else {
+                self = .collection(collection)
+            }
+        }
+    }
+
+    enum Selection: Equatable {
+        case keepCurrent
+        case apply(WallpaperSupport.Entry)
+        case unavailable
+    }
+
+    static func validatedMinutes(_ stored: Int) -> Int {
+        validMinutes.contains(stored) ? stored : defaultMinutes
+    }
+
+    static func candidates(in entries: [WallpaperSupport.Entry], filter: WallpaperSupport.Filter,
+                           currentPaths: Set<String>) -> [WallpaperSupport.Entry] {
+        let selected = WallpaperSupport.filtered(entries, by: filter)
+        let alternatives = selected.filter { !currentPaths.contains($0.imageURL.standardizedFileURL.path) }
+        // When displays have different wallpapers, using one of those images
+        // can still change the other displays.
+        return alternatives.isEmpty && currentPaths.count > 1 ? selected : alternatives
+    }
+
+    static func select(in entries: [WallpaperSupport.Entry], currentPaths: [String?],
+                       scheduled: Bool, shuffle: Bool, rememberedPath: String? = nil) -> Selection {
+        let paths = Set(currentPaths.compactMap { $0 })
+        let availablePaths = Set(entries.map { $0.imageURL.standardizedFileURL.path })
+        let currentIsInSource = !paths.isEmpty && !currentPaths.contains(nil)
+            && paths.isSubset(of: availablePaths)
+        if !scheduled {
+            if let rememberedPath,
+               let remembered = entries.first(where: { $0.imageURL.standardizedFileURL.path == rememberedPath }),
+               firstDecodableCandidate(in: [remembered]) != nil {
+                return currentIsInSource && paths == [rememberedPath] ? .keepCurrent : .apply(remembered)
+            }
+            if currentIsInSource { return .keepCurrent }
+        }
+
+        let choices = scheduled ? candidates(in: entries, filter: .all, currentPaths: paths) : entries
+        if let entry = firstDecodableCandidate(in: shuffle ? choices.shuffled() : choices) {
+            return .apply(entry)
+        }
+        return currentIsInSource ? .keepCurrent : .unavailable
+    }
+
+    static func firstDecodableCandidate(in orderedEntries: [WallpaperSupport.Entry]) -> WallpaperSupport.Entry? {
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 32,
+        ] as CFDictionary
+        return orderedEntries.first { entry in
+            guard !Task.isCancelled,
+                  let source = CGImageSourceCreateWithURL(entry.imageURL as CFURL, nil)
+            else { return false }
+            let index = CGImageSourceGetPrimaryImageIndex(source)
+            return CGImageSourceCreateThumbnailAtIndex(source, index, options) != nil
+                && CGImageSourceGetStatusAtIndex(source, index) == .statusComplete
+        }
+    }
+
+    @MainActor
+    static func run(every interval: Duration, tick: @MainActor () async -> Void) async {
+        // A continuous clock includes system sleep. The next wait starts only
+        // after the tick finishes, so a long sleep can result in one overdue tick.
+        while !Task.isCancelled {
+            do {
+                try await Task.sleep(for: interval, tolerance: .seconds(1), clock: .continuous)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await tick()
+        }
+    }
+}
 
 /// Lets a folder scan publish only while its gallery is open and it is the
 /// latest scan. The scan reads this from a worker queue while the UI changes
@@ -54,10 +169,70 @@ enum WallpaperSupport {
 
     enum Filter: String, CaseIterable, Identifiable {
         case all
-        case own
+        case gallery = "own" // Keep the stored value used before the tab was renamed.
+        case light
+        case dark
         case apple
 
         var id: String { rawValue }
+
+        var appearance: WallpaperAppearance? {
+            switch self {
+            case .light: return .light
+            case .dark: return .dark
+            case .all, .gallery, .apple: return nil
+            }
+        }
+    }
+
+    struct CollectionSelection {
+        private(set) var selected: Filter
+        private(set) var fallback: Filter
+
+        init(savedCollection: String?, savedAppearance: String?) {
+            let collection = savedCollection.flatMap(Filter.init(rawValue:)) ?? .all
+            fallback = collection.appearance == nil ? collection : .all
+            if let appearance = savedAppearance.flatMap(Filter.init(rawValue:)), appearance.appearance != nil {
+                selected = appearance
+            } else {
+                selected = fallback
+            }
+        }
+
+        mutating func select(_ filter: Filter) {
+            selected = filter
+            if filter.appearance == nil { fallback = filter }
+        }
+    }
+
+    struct Catalog {
+        private(set) var standard: [Entry]
+        let appearance: [WallpaperAppearance: [Entry]]
+        private var all: [Entry]
+
+        init(standard: [Entry] = [], appearance: [WallpaperAppearance: [Entry]] = [:]) {
+            self.standard = standard
+            self.appearance = appearance
+            all = Self.combined(standard, appearance)
+        }
+
+        func entries(for filter: Filter) -> [Entry] {
+            if filter == .all { return all }
+            if let mode = filter.appearance { return appearance[mode] ?? [] }
+            return WallpaperSupport.filtered(standard, by: filter)
+        }
+
+        mutating func hideGalleryImage(_ id: String) {
+            standard.removeAll { $0.source == .own && $0.id == id }
+            all = Self.combined(standard, appearance)
+        }
+
+        private static func combined(_ standard: [Entry], _ appearance: [WallpaperAppearance: [Entry]]) -> [Entry] {
+            let entries = standard + WallpaperAppearance.allCases.flatMap { appearance[$0] ?? [] }
+            var seen = Set<String>()
+            return entries.filter { seen.insert($0.imageURL.standardizedFileURL.path).inserted }
+                .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        }
     }
 
     struct Entry: Equatable, Identifiable {
@@ -210,6 +385,54 @@ enum WallpaperSupport {
         return entries
     }
 
+    static func ownEntries(in roots: [URL], excluding excludedPaths: Set<String>,
+                           foldersOnly: Bool = false,
+                           shouldContinue: () -> Bool) -> [Entry] {
+        var folderImages: [String: [URL]] = [:]
+        return ownEntries(in: roots, excluding: excludedPaths, foldersOnly: foldersOnly,
+                          folderImages: &folderImages, shouldContinue: shouldContinue)
+    }
+
+    static func catalog(apple: [Entry], roots: [WallpaperFolderRole: [URL]],
+                        galleryExclusions: Set<String>, shouldContinue: () -> Bool) -> Catalog {
+        var folderImages: [String: [URL]] = [:]
+        let gallery = ownEntries(in: roots[.gallery] ?? [], excluding: galleryExclusions, foldersOnly: false,
+                                 folderImages: &folderImages, shouldContinue: shouldContinue)
+        var appearanceEntries: [WallpaperAppearance: [Entry]] = [:]
+        for appearance in WallpaperAppearance.allCases {
+            let entries = ownEntries(in: roots[WallpaperFolderRole(appearance)] ?? [], excluding: [], foldersOnly: true,
+                                     folderImages: &folderImages, shouldContinue: shouldContinue)
+            appearanceEntries[appearance] = merge(apple: [], own: entries)
+        }
+        return Catalog(standard: merge(apple: apple, own: gallery), appearance: appearanceEntries)
+    }
+
+    private static func ownEntries(in roots: [URL], excluding excludedPaths: Set<String>,
+                                   foldersOnly: Bool, folderImages: inout [String: [URL]],
+                                   shouldContinue: () -> Bool) -> [Entry] {
+        var images: [URL] = []
+        for root in roots {
+            guard shouldContinue() else { return [] }
+            let path = root.standardizedFileURL.path
+            if let cached = folderImages[path] {
+                images.append(contentsOf: cached)
+                continue
+            }
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory)
+            else { continue }
+            if isDirectory.boolValue {
+                let contents = Self.images(inFolder: root, shouldContinue: shouldContinue)
+                folderImages[path] = contents
+                images.append(contentsOf: contents)
+            } else if !foldersOnly && isStillImageURL(root) {
+                images.append(root)
+            }
+        }
+        guard shouldContinue() else { return [] }
+        return ownEntries(from: images.filter { !excludedPaths.contains($0.standardizedFileURL.path) })
+    }
+
     static func merge(apple: [Entry], own: [Entry]) -> [Entry] {
         var seen = Set(apple.map(\.id))
         var merged = apple
@@ -224,12 +447,13 @@ enum WallpaperSupport {
     static func filtered(_ entries: [Entry], by filter: Filter) -> [Entry] {
         switch filter {
         case .all: return entries
-        case .own: return entries.filter { $0.source == .own }
+        case .gallery: return entries.filter { $0.source == .own }
         case .apple: return entries.filter { $0.source == .apple }
+        case .light, .dark: return []
         }
     }
 
-    static let pageSize = 24
+    static let pageSize = 12
 
     static func pageCount(itemCount: Int, pageSize: Int = pageSize) -> Int {
         guard pageSize > 0, itemCount > 0 else { return itemCount == 0 ? 0 : 1 }
