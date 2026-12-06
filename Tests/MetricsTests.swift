@@ -45,6 +45,13 @@ struct MetricsTests {
                 SuperKeyTapContract.run(suite)
                 PointerScreenContract.run(suite)
             }),
+            ("key-layers", {
+                KeyLayerModelTests.run(suite)
+                KeyLayerEngineTests.run(suite)
+                KeymapImportTests.run(suite)
+                KeyLayerSupportTests.run(suite)
+                KeyLayerEdgeCaseTests.run(suite)
+            }),
             ("scroll-modifier", {
                 ScrollHorizontalModifierTests.run(suite)
                 ScrollZoomFocusTests.run(suite)

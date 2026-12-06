@@ -100,6 +100,13 @@ enum DefaultsKey {
     static let mouseButtonExceptions = "mouseButtonExceptions"
     static let middleClickExceptions = "middleClickExceptions"
     static let superKeyExceptions = "superKeyExceptions"
+    static let keyLayersEnabled = "keyLayersEnabled"            // QMK-style layers on the Mac keyboard
+    static let keyLayersConfiguration = "keyLayersConfiguration" // KeyLayerStorage JSON; empty = default layer
+    static let keyLayersExceptions = "keyLayersExceptions"      // bundle ids: layers pause for these apps
+    static let keyLayersExceptionsWhileOpen = "keyLayersExceptionsWhileOpen" // subset that pauses while open, not in front
+    // Machine state, never exported: the layer keys may be in the keyboard
+    // mapping table and must be cleared at the next chance.
+    static let keyLayersMappedEntries = "keyLayersMappedEntries"  // "src:dst,…" this feature wrote
     static let switcherEnabled = "switcherEnabled"
     static let switcherTakeOverSystemShortcuts = "switcherTakeOverSystemShortcuts"
     // Machine state, never exported: the system shortcuts this process owns,
@@ -1254,6 +1261,9 @@ enum Defaults {
     /// without changing the stored range (issue #1551).
     static let keyboardDebounceWindowStep = 1
     static let defaultMouseClickDebounceWindowMs = 25
+    /// Empty means "not configured yet": the service and editor then start from
+    /// `KeyLayerConfiguration.makeDefault(name:)`.
+    static let defaultKeyLayersConfiguration = ""
     static let allowedMouseClickDebounceWindowRange = 5...100
     static let allowedMenuBarPresets = ["dense"]
     static let allowedMenuBarMetricSpacings = ["standard", "compact"]
@@ -1337,6 +1347,10 @@ enum Defaults {
         DefaultsKey.superKeySource: SuperKeySource.capsLock.rawValue,
         DefaultsKey.superKeyModifiers: SuperKeySupport.defaultModifierStorageValue,
         DefaultsKey.superKeySoloAction: SuperKeySoloAction.none.rawValue,
+        DefaultsKey.keyLayersEnabled: false,
+        DefaultsKey.keyLayersConfiguration: defaultKeyLayersConfiguration,
+        DefaultsKey.keyLayersExceptions: [String](),
+        DefaultsKey.keyLayersExceptionsWhileOpen: [String](),
         DefaultsKey.smoothScrollExceptions: [String](),
         DefaultsKey.linearScrollExceptions: [String](),
         DefaultsKey.scrollSpeedExceptions: [String](),

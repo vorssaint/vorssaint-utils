@@ -239,23 +239,36 @@ enum SuperKeySupport {
         return mappings
     }
 
+    /// A keyboard that reports `(null)` has never had a table set, unlike one
+    /// reporting `()`, which was explicitly set empty. A never-set keyboard
+    /// cannot disagree with the others, and a write to every keyboard fills it,
+    /// so it is left out, unless every keyboard is never-set. Counting it as
+    /// an empty table made one newly attached device (for example a receiver
+    /// that registers as a keyboard) block every write and every clear,
+    /// stranding a remapped key.
     static func mappingTables(_ report: String,
                               property: String) -> [[SuperKeyMapping]] {
-        var tables: [[SuperKeyMapping]] = []
+        var blocks: [String] = []
         var currentBlock = ""
         for line in report.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let fields = trimmed.split(whereSeparator: \.isWhitespace)
             let startsKeyboardBlock = fields.count >= 2 && fields[1] == property
             if startsKeyboardBlock {
-                if !currentBlock.isEmpty { tables.append(parseMappings(currentBlock)) }
+                if !currentBlock.isEmpty { blocks.append(currentBlock) }
                 currentBlock = line
             } else if !currentBlock.isEmpty {
                 currentBlock += "\n" + line
             }
         }
-        if !currentBlock.isEmpty { tables.append(parseMappings(currentBlock)) }
-        return tables
+        if !currentBlock.isEmpty { blocks.append(currentBlock) }
+        let setBlocks = blocks.filter { !isNeverSet($0, property: property) }
+        return (setBlocks.isEmpty ? blocks : setBlocks).map(parseMappings)
+    }
+
+    private static func isNeverSet(_ block: String, property: String) -> Bool {
+        guard let range = block.range(of: property) else { return false }
+        return block[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines) == "(null)"
     }
 
     /// `hidutil --matching keyboard` reports one table per keyboard. A merged

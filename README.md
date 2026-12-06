@@ -119,6 +119,7 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 - **Extra click filter.** Ignore accidental rapid clicks from worn mouse buttons without delaying normal clicks.
 - **Key debounce.** Filter repeated letters caused by a worn keyboard.
 - **Super key.** Use Caps Lock or a right-side modifier as a shortcut combination, with a separate tap action and app exclusions.
+- **Keyboard layers.** Hold Caps Lock or another key to give the keyboard a second layer, like a programmable keyboard's firmware. Edit it on a drawing of your keyboard, or import a layer from Keychron Launcher, VIA, Vial or QMK Configurator. See the [keyboard layers guide](docs/keyboard-layers.md).
 - **Keyboard shortcuts.** Manage feature shortcuts in one place, including optional takeover of supported macOS shortcuts while a feature is active.
 
 ### Clipboard, files and links
@@ -232,6 +233,7 @@ See [troubleshooting](docs/TROUBLESHOOTING.md) for launch problems, permissions 
 - [Privacy](docs/PRIVACY.md), what does and does not leave your Mac
 - [Permissions](docs/PERMISSIONS.md), every macOS permission in plain words
 - [Troubleshooting](docs/TROUBLESHOOTING.md), the common fixes
+- [Keyboard layers](docs/keyboard-layers.md), editing, importing and limits
 - [Contributing](CONTRIBUTING.md), build, layout and conventions
 - [Support](SUPPORT.md), where to get help
 - [Security](SECURITY.md), how to report a vulnerability

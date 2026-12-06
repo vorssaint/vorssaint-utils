@@ -112,6 +112,11 @@ final class SuperKeyService: ObservableObject {
     /// Lives only while the mapping is owned and clears it if this process is
     /// killed before applicationWillTerminate can run.
     private var mappingGuard: SuperKeyMappingGuard.Handle?
+    /// Guards retired while the mapping table lock was held, stopped once it
+    /// is released: a guard's cleanup takes the same lock, so stopping it
+    /// inside would stall until the stop timed out. The flag says a confirmed
+    /// cleanup also clears the applied marker. Mapping queue only.
+    private var retiredGuards: [(handle: SuperKeyMappingGuard.Handle, clearsMarker: Bool)] = []
     /// When the last mapping went in, so a keyboard that arrives without one
     /// is repaired once and not on every keystroke.
     private var lastMappingAt: TimeInterval = 0
@@ -145,6 +150,15 @@ final class SuperKeyService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        // Keyboard Layers reads this switch and key: a layer key can't be the
+        // Super Key's own key, and layer keys widen to every keyboard while it
+        // runs. Every path that changes either comes through here.
+        // Layers sync first, so their table write is queued ahead of this
+        // one's (the mapping queue then waits for it; see
+        // `waitForLayerMappingWrites`).
+        if AppFeature.keyboardLayers.isAvailable {
+            KeyLayersService.shared.syncWithPreferences()
+        }
         let defaults = UserDefaults.standard
         let action = SuperKeySoloAction.sanitized(
             defaults.string(forKey: DefaultsKey.superKeySoloAction)
@@ -192,6 +206,22 @@ final class SuperKeyService: ObservableObject {
     func suspend() {
         syncExceptionMonitoring(enabled: false)
         stop(synchronously: true)
+    }
+
+    /// Lets Keyboard Layers' queued table writes finish first, so this write
+    /// never reads keyboards that still differ by layer keys about to widen.
+    /// Mapping queue only: waiting on main would deadlock, because a layers
+    /// write saves a preference, and that notifies observers on main.
+    private func waitForLayerMappingWrites() {
+        guard AppFeature.keyboardLayers.isAvailable else { return }
+        KeyLayersService.shared.waitForPendingMapping()
+    }
+
+    /// Layer keys stay widened to every keyboard while this mapping may be in
+    /// the table; once it is gone they can narrow again.
+    private func layerKeysMayNarrow() {
+        guard AppFeature.keyboardLayers.isAvailable else { return }
+        DispatchQueue.main.async { KeyLayersService.shared.syncWithPreferences() }
     }
 
     private func syncExceptionMonitoring(enabled: Bool) {
@@ -485,8 +515,19 @@ final class SuperKeyService: ObservableObject {
             if checkingKeyboardPresence, Self.hasKeyboardService() == false {
                 result = .noKeyboard
             } else {
-                result = self.performMapping(enabled, source: source, ownedSource: ownedSource,
-                                             generation: generation)
+                // Keyboard Layers edits the same table; one lock keeps either
+                // feature from writing back an entry the other just removed.
+                self.waitForLayerMappingWrites()
+                result = HIDMappingTableLock.withLock {
+                    self.performMapping(enabled, source: source, ownedSource: ownedSource,
+                                        generation: generation)
+                }
+                let retired = self.retiredGuards
+                self.retiredGuards = []
+                for (handle, clearsMarker) in retired where handle.stop() && clearsMarker {
+                    defaults.set(false, forKey: DefaultsKey.superKeyMappingApplied)
+                    defaults.removeObject(forKey: DefaultsKey.superKeyMappedSource)
+                }
             }
             if enabled, result == .noKeyboard {
                 self.stateLock.withLock { self.capturesMappedKeys = false }
@@ -500,6 +541,7 @@ final class SuperKeyService: ObservableObject {
                 )
                 defaults.set(marker, forKey: DefaultsKey.superKeyMappingApplied)
                 if !marker { defaults.removeObject(forKey: DefaultsKey.superKeyMappedSource) }
+                if !marker { self.layerKeysMayNarrow() }
             }
             if let completion {
                 DispatchQueue.main.async { completion(result) }
@@ -564,7 +606,9 @@ final class SuperKeyService: ObservableObject {
         var mappingConfirmed = false
         if enabled {
             if let mappingGuard, mappingGuard.source != source {
-                guard mappingGuard.stop() else { return .failed(.systemRefused) }
+                // Its cleanup finds nothing left to clear once the new table
+                // is written, so it is stopped after the lock, not before.
+                retiredGuards.append((mappingGuard, false))
                 self.mappingGuard = nil
             }
             if mappingGuard == nil {
@@ -583,12 +627,8 @@ final class SuperKeyService: ObservableObject {
         defer {
             if startedGuard, !mappingConfirmed {
                 stateLock.withLock { capturesMappedKeys = false }
-                let cleared = mappingGuard?.stop() ?? false
+                if let mappingGuard { retiredGuards.append((mappingGuard, true)) }
                 mappingGuard = nil
-                if cleared {
-                    UserDefaults.standard.set(false, forKey: DefaultsKey.superKeyMappingApplied)
-                    UserDefaults.standard.removeObject(forKey: DefaultsKey.superKeyMappedSource)
-                }
             }
         }
         // A wake or an already queued repair can adopt a new keyboard before

@@ -29,6 +29,9 @@ struct MouseExceptionStrings {
         case .buttonShortcuts: return captionButtonShortcuts
         case .middleClick: return captionMiddleClick
         case .superKey: return captionSuperKey
+        // Keyboard Layers draws its own Exceptions section, with a caption
+        // explaining its per-app modes, so this list caption is never shown.
+        case .keyLayers: return ""
         }
     }
 }

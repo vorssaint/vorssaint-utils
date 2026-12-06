@@ -462,9 +462,16 @@ enum SettingsBackupSupport {
     /// Driven from `MouseExceptionScope.allCases` rather than a list of keys
     /// spelled here, so a scope that renames its key, or two scopes that come
     /// to share one, are covered without this file being edited.
+    /// Every per-feature app exception list, plus Keyboard Layers' companion
+    /// list of the apps that pause it while open, which names the same apps
+    /// and so can hold the same local paths.
+    static var exceptionListKeys: [String] {
+        MouseExceptionScope.allCases.map(\.defaultsKey) + [DefaultsKey.keyLayersExceptionsWhileOpen]
+    }
+
     private static func portableMouseExceptions(_ source: [String: Any]) -> [String: Any] {
         var settings = source
-        for key in Set(MouseExceptionScope.allCases.map(\.defaultsKey)) {
+        for key in Set(exceptionListKeys) {
             guard let stored = settings[key] as? [String] else { continue }
             let portable = stored.filter { !MouseAppExceptionSupport.isExecutablePathIdentity($0) }
             guard portable.count != stored.count else { continue }

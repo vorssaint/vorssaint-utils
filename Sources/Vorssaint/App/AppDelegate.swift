@@ -212,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                     .dockPreview, .finderCutPaste, .finderRename, .autoQuit, .dockClick,
                     .middleClick, .windowMaximizer, .keyboardDebounce, .windowLayout,
                     .textSnippets, .brightness, .radialMenu, .mouseButtonShortcuts,
-                    .mouseClickDebounce, .superKey, .quitWindowProtection, .mixer, .musicBlock, .notch,
+                    .mouseClickDebounce, .superKey, .keyboardLayers, .quitWindowProtection, .mixer, .musicBlock, .notch,
                 ])
             }
             .store(in: &cancellables)
@@ -378,6 +378,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         TextSnippetService.shared.suspend()
         // Takes the Super key mapping back out before the process goes away.
         SuperKeyService.shared.suspend()
+        // Layer keys come out of the keyboard mapping table the same way.
+        KeyLayersService.shared.suspend()
         // Dock's app and window switcher hotkeys persist after quit.
         AppSwitcher.shared.suspend()
         MouseButtonShortcutService.shared.suspend()
@@ -1796,6 +1798,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             menu.addItem(cleaningItem)
         }
 
+        // Keyboard Layers: lock a layer on (or off) without holding its key.
+        if AppFeature.keyboardLayers.isAvailable, KeyLayersService.shared.status == .running {
+            let text = FeatureStrings.keyLayers(L10n.shared.language)
+            let layers = (KeyLayersService.shared.runningConfiguration?.layers ?? []).filter { $0.trigger != nil }
+            if !layers.isEmpty {
+                let layersItem = NSMenuItem(title: text.pageTitle,
+                                            action: nil, keyEquivalent: "")
+                let submenu = NSMenu()
+                let locked = KeyLayersService.shared.lockedLayerIDs
+                for layer in layers {
+                    let item = NSMenuItem(title: text.name(of: layer, in: KeyLayersService.shared.runningConfiguration?.layers ?? layers), action: #selector(menuToggleKeyLayer(_:)),
+                                          keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = layer.id
+                    item.state = locked.contains(layer.id) ? .on : .off
+                    submenu.addItem(item)
+                }
+                layersItem.submenu = submenu
+                menu.addItem(layersItem)
+            }
+        }
+
         if menu.items.isEmpty == false {
             menu.addItem(.separator())
         }
@@ -1842,6 +1866,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc private func menuToggleAwake() {
         KeepAwakeManager.shared.toggle()
+    }
+
+    @objc private func menuToggleKeyLayer(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        KeyLayersService.shared.toggleLock(id)
     }
 
     @objc private func menuCleaningMode() {
