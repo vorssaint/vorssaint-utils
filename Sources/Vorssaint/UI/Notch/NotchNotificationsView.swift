@@ -107,7 +107,7 @@ private struct NotchNotificationRow: View {
             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
             .frame(height: 22)
             Text(item.content.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-            if !item.content.subtitle.isEmpty { Text(item.content.subtitle).font(.system(size: 12)).lineLimit(1) }
+            if !item.content.shownSubtitle.isEmpty { Text(item.content.shownSubtitle).font(.system(size: 12)).lineLimit(1) }
             if !item.content.body.isEmpty {
                 Text(item.content.body).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
                     .textSelection(.enabled)
@@ -160,8 +160,8 @@ struct NotchNotificationPreviewView: View {
                     .font(Font(NotchNotificationPreviewLayout.titleFont as CTFont))
                     .lineLimit(NotchNotificationPreviewLayout.titleLines)
             }
-            if !content.subtitle.isEmpty {
-                Text(content.subtitle)
+            if !content.shownSubtitle.isEmpty {
+                Text(content.shownSubtitle)
                     .font(Font(NotchNotificationPreviewLayout.subtitleFont as CTFont))
                     .foregroundStyle(.white.opacity(0.9))
                     .lineLimit(NotchNotificationPreviewLayout.subtitleLines)

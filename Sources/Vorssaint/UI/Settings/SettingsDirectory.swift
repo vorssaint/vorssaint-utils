@@ -142,7 +142,7 @@ enum SettingsDirectory {
         }
         // The companion lives in the island, and its settings in a tab of the
         // island's page rather than a row of their own.
-        let islandPages: Set<SettingsSidebarItem.ID> = [.page(.notch)]
+        let islandPages: Set<SettingsSidebarItem.ID> = [.page(.notch), .page(.notchNotifications)]
         let island = grouped.first(where: { $0.id == 4 })?.items.filter {
             islandPages.contains($0.id)
         } ?? []
@@ -286,7 +286,8 @@ enum SettingsDirectory {
             .init([notchCalendar.countdown, notchCalendar.countdownLead, notchCalendar.timeLeft,
                    notchCalendar.joinButton, notchCalendar.joinMeeting, notchCalendar.weekNumbers],
                   feature: .notchCalendar, notch: .module(.calendar)),
-            .init([FeatureStrings.notchNotifications(language).hideSystemBanner], feature: .notchNotifications, notch: .module(.notifications)),
+            .init([FeatureStrings.notchNotificationStyle(language).openPage],
+                  feature: .notchNotifications, notch: .module(.notifications)),
             .init([activities.soundEnabled, activities.hideTimerCountdown], feature: .notchTimer, notch: .module(.timer)),
             .init([notch.dragReveal], feature: .shelf, notch: .module(.files), when: state.on(DefaultsKey.notchShelf)),
             .init([notch.clipboardActivity, "clipboard"], feature: .clipboardHistory, notch: .module(.clipboard)),
@@ -577,6 +578,19 @@ enum SettingsDirectory {
                                       title: notch.title,
                                       icon: "macbook",
                                       keywords: [notch.description, "notch"], terms: islandTerms),
+                SettingsDirectoryItem(page: .notchNotifications,
+                                      title: FeatureStrings.notchNotifications(language).title,
+                                      icon: AppFeature.notchNotifications.symbolName,
+                                      keywords: [FeatureStrings.notchNotificationStyle(language).pageHint, "notifications", "banner"],
+                                      terms: [
+                                        .init([FeatureStrings.notchNotificationStyle(language).title,
+                                               FeatureStrings.notchNotifications(language).hideSystemBanner,
+                                               FeatureStrings.notchNotificationSenders(language).listTitle,
+                                               FeatureStrings.notchNotificationSenders(language).hideOthers,
+                                               FeatureStrings.notchNotificationSound(language).soundTitle,
+                                               FeatureStrings.notchNotificationSound(language).focusTitle],
+                                              feature: .notchNotifications),
+                                      ]),
                 SettingsDirectoryItem(page: .notchMascot, title: mascot.title,
                                       icon: AppFeature.notchMascot.symbolName, keywords: mascot.searchKeywords,
                                       terms: [

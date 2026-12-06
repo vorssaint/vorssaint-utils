@@ -475,9 +475,12 @@ struct NotchSettings: View {
                                      caption: NotchAudioLevelSupport.isSupported ? music.liveEqualizerHint : music.liveEqualizerUnavailable,
                                      isOn: $liveEqualizer, feature: .notchLiveEqualizer, enabled: NotchAudioLevelSupport.isSupported)
         case .notifications:
-            let notifications = FeatureStrings.notchNotifications(l10n.language)
-            switchRow("bell.slash", notifications.hideSystemBanner, caption: notifications.hideSystemBannerHint,
-                      isOn: $dismissNativeNotifications)
+            // Everything about notifications lives on their own page.
+            Button {
+                SettingsRouter.shared.request(FeatureSettingsDestination(.notchNotifications))
+            } label: {
+                Label(FeatureStrings.notchNotificationStyle(l10n.language).openPage, systemImage: "bell.badge")
+            }
             if notificationsEnabled, !permissions.accessibility { PermissionRow(kind: .accessibility) }
         case .downloads:
             NotchDownloadsSettingsControls()

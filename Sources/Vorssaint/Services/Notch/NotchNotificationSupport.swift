@@ -11,8 +11,21 @@ struct NotchNotificationContent: Equatable, Sendable {
 
     var compactTitle: String { title.isEmpty ? app : title }
 
+    /// Some apps repeat the chat's name as the subtitle, whole or cut short.
+    /// Shown twice it only pushes the message out, so it is shown once.
+    var shownSubtitle: String {
+        func plain(_ value: String) -> String {
+            value.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "…."))).lowercased()
+        }
+        let subtitle = plain(subtitle), title = plain(title)
+        guard !subtitle.isEmpty, !title.isEmpty else { return self.subtitle }
+        let repeats = subtitle == title
+            || (min(subtitle.count, title.count) >= 8 && (title.hasPrefix(subtitle) || subtitle.hasPrefix(title)))
+        return repeats ? "" : self.subtitle
+    }
+
     var compactDetail: String {
-        [subtitle, body].filter { !$0.isEmpty }.joined(separator: " · ")
+        [shownSubtitle, body].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var accessibilityText: String {
@@ -223,6 +236,9 @@ enum NotchNotificationBannerLayout {
     static let iconSize: CGFloat = 22
     static let spacing: CGFloat = 8
     static let wingRange: ClosedRange<CGFloat> = NotchNotice.minimumWing...190
+    /// The message side may reach further than the sender's, so more of
+    /// what was written fits beside the camera.
+    static let messageWingMaximum: CGFloat = 270
     /// The inset from the island's curved end, and a little air so the
     /// fitted text never truncates where SwiftUI rounds its width.
     static let inset: CGFloat = 16
@@ -245,15 +261,18 @@ enum NotchNotificationBannerLayout {
         }
         let title = iconSize + spacing + width(content.compactTitle, titleFont)
         var detail = width(content.compactDetail, messageFont)
-        let room = wingRange.upperBound - inset - air
+        let room = messageWingMaximum - inset - air
         if wrapsMessage, detail > room {
             let wrapped = (String(content.compactDetail.prefix(240)) as NSString).boundingRect(
                 with: CGSize(width: room, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: messageFont])
             detail = min(room, wrapped.width.rounded(.up))
         }
-        func fitted(_ side: CGFloat) -> CGFloat { min(wingRange.upperBound, max(wingRange.lowerBound, side + inset + air)) }
-        return NotchNoticeWings(leading: fitted(title), trailing: fitted(detail))
+        func fitted(_ side: CGFloat, upTo maximum: CGFloat) -> CGFloat {
+            min(maximum, max(wingRange.lowerBound, side + inset + air))
+        }
+        return NotchNoticeWings(leading: fitted(title, upTo: wingRange.upperBound),
+                                trailing: fitted(detail, upTo: messageWingMaximum))
     }
 }
 
@@ -273,7 +292,7 @@ enum NotchNotificationPreviewLayout {
 
     static func contentHeight(for content: NotchNotificationContent, width: CGFloat) -> CGFloat {
         let blocks = [textHeight(content.title, font: titleFont, lines: titleLines, width: width),
-                      textHeight(content.subtitle, font: subtitleFont, lines: subtitleLines, width: width),
+                      textHeight(content.shownSubtitle, font: subtitleFont, lines: subtitleLines, width: width),
                       textHeight(content.body, font: bodyFont, lines: bodyLines, width: width)].filter { $0 > 0 }
         return headerHeight + (blocks + [actionHeight]).reduce(0) { $0 + spacing + $1 }
     }
