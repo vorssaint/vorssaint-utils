@@ -4842,8 +4842,12 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.systemNotification) {
             NotchNotificationService.shared.received.sink { [weak self] item in
                 guard let self else { return }
-                let shown = self.show(NotchNotice(event: .systemNotification, title: item.content.title,
-                                                 detail: item.content.body, symbol: "bell.fill", notification: item.content, notificationID: item.id))
+                // Hidden content leaves only the app and a placeholder.
+                let hidesContent = NotchNotificationContent.hidesContent()
+                let content = item.content.shown(hidingContent: hidesContent)
+                let shown = self.show(NotchNotice(event: .systemNotification,
+                                                 title: hidesContent ? content.compactTitle : content.title,
+                                                 detail: content.body, symbol: "bell.fill", notification: content, notificationID: item.id))
                 if shown, !self.expanded, self.captureControls == nil, !self.dragPlaceholder {
                     NotchNotificationService.shared.hideNative(item.id)
                 }
