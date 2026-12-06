@@ -328,6 +328,7 @@ enum SwitcherHoverSelectionTests {
         var searchQuery = ""
         var isSearchPinned = false
         var searchPinEnabled = true
+        var vimKeysEnabled = false
         var currentSpaceOnly = false
         var usesIconRowLayout = false
         var iconRowModeEnabled: Bool { usesIconRowLayout && !simpleModeEnabled }
@@ -479,6 +480,68 @@ enum SwitcherHoverSelectionTests {
         let expectedKeyboard = keyboard.windows[3].id
         _ = keyboard.handle(type: .keyDown, event: keyEvent(KeyCode.enter))
         suite.expect(Activator.activated == [expectedKeyboard], "Enter still commits pinned selection")
+
+        func typed(_ text: String, _ code: Int64) -> CGEvent {
+            let event = keyEvent(code)
+            let characters = Array(text.utf16)
+            event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+            return event
+        }
+        let vim = fresh()
+        vim.vimKeysEnabled = true
+        _ = vim.handle(type: .keyDown, event: typed("l", 37))
+        suite.expect(vim.selectedIndex == 2 && vim.searchQuery.isEmpty, "Vim L moves right like the arrow")
+        _ = vim.handle(type: .keyDown, event: typed("h", 4))
+        suite.expect(vim.selectedIndex == 1 && vim.searchQuery.isEmpty, "Vim H moves left like the arrow")
+        _ = vim.handle(type: .keyDown, event: typed("˙", 4))
+        suite.expect(vim.selectedIndex == 0 && vim.searchQuery.isEmpty,
+                     "Vim H still moves when the session's ⌥ turns it into a symbol")
+        // Two windows of one app, so moving up and down in the icon row has
+        // somewhere to go; the grid starts on its middle row for the same reason.
+        let sharedApp = [Inventory.sampleWindows[0],
+                         SwitcherItem.window(id: 11, title: "First", appName: "Shared", pid: 30,
+                                             isOnScreen: true, frame: .zero),
+                         SwitcherItem.window(id: 12, title: "Second", appName: "Shared", pid: 30,
+                                             isOnScreen: true, frame: .zero)]
+            + Inventory.sampleWindows.dropFirst()
+        for icons in [false, true] {
+            for (letter, code, arrow) in [("j", Int64(38), KeyCode.downArrow), ("k", Int64(40), KeyCode.upArrow)] {
+                let start = icons ? 1 : 4
+                let byArrow = fresh(icons: icons), byVim = fresh(icons: icons)
+                byVim.vimKeysEnabled = true
+                for service in [byArrow, byVim] {
+                    service.windows = sharedApp
+                    service.sessionItems = sharedApp
+                    service.selectedIndex = start
+                }
+                _ = byArrow.handle(type: .keyDown, event: keyEvent(arrow))
+                _ = byVim.handle(type: .keyDown, event: typed(letter, code))
+                suite.expect(byVim.selectedIndex == byArrow.selectedIndex && byVim.selectedIndex != start
+                             && byVim.searchQuery.isEmpty,
+                             "Vim \(letter.uppercased()) moves like its arrow in the \(icons ? "icon row" : "grid")")
+            }
+        }
+        let vimOff = fresh()
+        _ = vimOff.handle(type: .keyDown, event: typed("l", 37))
+        suite.expect(vimOff.searchQuery == "l",
+                     "with Vim keys off, L starts a search as before")
+        let vimSearch = fresh()
+        vimSearch.vimKeysEnabled = true
+        _ = vimSearch.handle(type: .keyDown, event: typed("e", 14))
+        suite.expect(vimSearch.searchQuery.isEmpty && !vimSearch.isSearchPinned && vimSearch.selectedIndex == 1,
+                     "with Vim keys on, other letters no longer start a search")
+        let commandF = typed("f", 3)
+        commandF.flags = .maskCommand
+        _ = vimSearch.handle(type: .keyDown, event: commandF)
+        suite.expect(vimSearch.isSearchPinned && vimSearch.searchQuery.isEmpty,
+                     "with Vim keys on, ⌘F opens the search")
+        release(vimSearch)
+        suite.expect(vimSearch.sessionActive, "the search ⌘F opened stays open after ⌘ is released")
+        for (letter, code) in [("f", Int64(3)), ("i", Int64(34)), ("l", Int64(37)), ("e", Int64(14))] {
+            _ = vimSearch.handle(type: .keyDown, event: typed(letter, code))
+        }
+        suite.expect(vimSearch.searchQuery == "file" && vimSearch.isSearchPinned,
+                     "Vim keys and F type into the search once it is open")
 
         let routing = Service()
         var gameCoversDisplay = false

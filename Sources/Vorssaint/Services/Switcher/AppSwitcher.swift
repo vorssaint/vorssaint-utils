@@ -1203,8 +1203,20 @@ final class AppSwitcher: ObservableObject {
             // window, Q quits its app, S pins the search field open so typing
             // no longer needs the session's modifier held. Once a search is
             // under way (or already pinned) every key belongs to the query,
-            // so all three letters can still be typed.
-            if searchQuery.isEmpty, !isSearchPinned,
+            // so all three letters can still be typed. With Vim keys on,
+            // H, J, K and L are arrows under the same rule, and like the
+            // arrows they keep moving while held; F opens the search, and
+            // no other letter starts one, so ⌘Tab then ⌘F is the way in.
+            if searchQuery.isEmpty, !isSearchPinned, vimKeysEnabled,
+               let key = SwitcherSupport.vimKey(typedCharacter: text, keyCode: keyCode) {
+                switch key {
+                case .left: advanceSelection(by: -1)
+                case .down: moveSelection(by: grid.columns)
+                case .up: moveSelection(by: -grid.columns)
+                case .right: advanceSelection(by: 1)
+                case .search: pinSearch()
+                }
+            } else if searchQuery.isEmpty, !isSearchPinned,
                let action = SwitcherSupport.letterAction(typedCharacter: text, keyCode: keyCode, pinSearchEnabled: searchPinEnabled) {
                 // One window per press: holding the key down must never walk
                 // through the list closing or quitting everything on the way.
@@ -1214,6 +1226,8 @@ final class AppSwitcher: ObservableObject {
                     case .pinSearch: pinSearch()
                     }
                 }
+            } else if searchQuery.isEmpty, !isSearchPinned, vimKeysEnabled {
+                // Other letters wait for F to open the search.
             } else if let text {
                 appendSearchText(text)
             }
@@ -2396,6 +2410,10 @@ final class AppSwitcher: ObservableObject {
 
     private var searchPinEnabled: Bool {
         UserDefaults.standard.bool(forKey: DefaultsKey.switcherSearchPinEnabled)
+    }
+
+    private var vimKeysEnabled: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.switcherVimKeysEnabled)
     }
 
     private var showsShortcutHints: Bool {

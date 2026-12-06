@@ -425,6 +425,16 @@ enum SwitcherLetterAction: Equatable {
     case pinSearch
 }
 
+/// What a letter does with Vim keys on: the four moves match the arrows, and
+/// search opens the search field the way the S pin does.
+enum SwitcherVimKey: Equatable {
+    case left
+    case down
+    case up
+    case right
+    case search
+}
+
 /// The normal layout, only the frontmost app's windows, or individual windows across apps.
 enum SwitcherSessionScope: Equatable {
     case allApps
@@ -2483,12 +2493,49 @@ enum SwitcherSupport {
         }
     }
 
+    /// With Vim keys on, H, J, K and L move the highlight left, down, up and
+    /// right, exactly as the arrows do, and F opens the search, so ⌘Tab then
+    /// ⌘F starts one. Like the letters above, each answers by the letter it
+    /// types, so the keys stay where they are printed on remapped Latin
+    /// layouts. When the key types no plain ASCII letter it goes by its US
+    /// position instead: non-Latin layouts type none, and a session modifier
+    /// like ⌥ turns the keys into symbols (⌥H types "˙") or, with Caps Lock
+    /// too, into accented letters that fold to an unrelated "o" (⌥⇪H types "Ó").
+    static func vimKey(typedCharacter: String?, keyCode: Int64) -> SwitcherVimKey? {
+        if let letter = latinLetter(in: typedCharacter) {
+            switch letter {
+            case "h": return .left
+            case "j": return .down
+            case "k": return .up
+            case "l": return .right
+            case "f": return .search
+            default:
+                guard let typed = typedCharacter,
+                      !typed.unicodeScalars.allSatisfy({ $0.isASCII })
+                else { return nil }
+            }
+        }
+        switch keyCode {
+        case USKeyPosition.h: return .left
+        case USKeyPosition.j: return .down
+        case USKeyPosition.k: return .up
+        case USKeyPosition.l: return .right
+        case USKeyPosition.f: return .search
+        default: return nil
+        }
+    }
+
     /// Key positions on the US keyboard, the fallback for layouts with no
     /// Latin letters of their own.
     private enum USKeyPosition {
         static let q: Int64 = 12
         static let w: Int64 = 13
         static let s: Int64 = 1
+        static let h: Int64 = 4
+        static let j: Int64 = 38
+        static let k: Int64 = 40
+        static let l: Int64 = 37
+        static let f: Int64 = 3
     }
 
     /// The plain letter a keystroke typed, when it typed one. Accents fold
