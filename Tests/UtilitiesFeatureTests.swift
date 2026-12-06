@@ -1328,6 +1328,8 @@ enum UtilitiesFeatureTests {
         suite.expect(sanitizedInvalid?.customIconData == nil,
                "sanitized drops corrupted customIconData that cannot form an NSImage")
 
+        testRadialIconImport(suite)
+
         // MARK: Dock click with AX-blind apps (issue #200)
 
         suite.expect(DockClickSupport.effectiveHasUnminimized(unminimizedCount: 2,
@@ -1666,5 +1668,51 @@ enum UtilitiesFeatureTests {
                 && diskExclusionsListCode.contains("QuickTogglesSupport.isExcluded("),
                "the exclusions picker asks the shared exclusion test, UUID included, not a name-only one")
 
+    }
+
+    private static func testRadialIconImport(_ suite: TestSuite) {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("radial-icon-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        guard let context = CGContext(data: nil, width: 480, height: 160, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+            suite.expect(false, "creates a rectangular source image for the radial import")
+            return
+        }
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 480, height: 160))
+        guard let source = context.makeImage(),
+              let jpeg = NSBitmapImageRep(cgImage: source).representation(using: .jpeg, properties: [:]),
+              (try? jpeg.write(to: url)) != nil,
+              let icon = RadialMenuIconData.importImage(from: url),
+              let bitmap = NSBitmapImageRep(data: icon)
+        else {
+            suite.expect(false, "imports a local JPEG as a readable icon")
+            return
+        }
+
+        suite.expect(icon.count <= RadialMenuIconData.maxStoredBytes
+                     && bitmap.pixelsWide == 96 && bitmap.pixelsHigh == 96,
+                     "the imported icon fits the storage and size limits")
+        suite.expect(bitmap.colorAt(x: 48, y: 48)?.alphaComponent == 1
+                     && bitmap.colorAt(x: 48, y: 12)?.alphaComponent == 0
+                     && bitmap.colorAt(x: 0, y: 33)?.alphaComponent == 0,
+                     "the import preserves proportions with transparent padding and rounded corners")
+
+        let invalidFile = Data("not an image".utf8)
+        suite.expect((try? invalidFile.write(to: url)) != nil && RadialMenuIconData.importImage(from: url) == nil,
+                     "an unreadable image is rejected")
+
+        let actions = [
+            RadialMenuItem(kind: .app, payload: "/Applications/Safari.app", customIconData: icon),
+            RadialMenuItem(kind: .file, payload: "/Users/example/Documents", customIconData: icon),
+            RadialMenuItem(kind: .url, payload: "https://example.com", customIconData: icon)
+        ]
+        let profile = RadialMenuProfile(name: "Imported icons", items: actions)
+        let restored = RadialMenuSupport.decodeProfiles(RadialMenuSupport.encodeProfiles([profile])).first
+        suite.expect(restored?.items == actions,
+                     "saved app, file and web actions retain embedded icons after the original image changes")
     }
 }
