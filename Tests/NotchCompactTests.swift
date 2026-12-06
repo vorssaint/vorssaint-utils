@@ -152,7 +152,8 @@ enum NotchCompactTests {
         var editor: NSTextView?
         var body: some View { Color.clear }
     }
-    struct Music { var playback: Bool? = true }
+    struct Playback { var showsTimeline = true }
+    struct Music { var playback: Playback? = Playback() }
     struct Page {
         var music = Music()
         var showsDetail = false
@@ -769,12 +770,16 @@ enum NotchCompactTests {
                 page.service.geometry = NotchGeometry(screen: screen, safeAreaTop: notched ? 32 : 0,
                                                       cameraWidth: notched ? 210 : 0, layout: layout,
                                                       customWidth: 480, customHeight: 260)
-                for playing in [false, true] {
-                    page.music.playback = playing ? true : nil
+                // A live stream plays without a timeline, so it needs no
+                // more room than the idle player.
+                for (playing, playback) in [("nothing", nil), ("song", Playback()),
+                                            ("live stream", Playback(showsTimeline: false))] {
+                    page.music.playback = playback
                     for showVolume in [false, true] {
                         page.service.musicShowsVolume = showVolume
                         let minimum = NotchLayout.musicPlayerHeight(band: page.service.expandedGeometry.musicBandHeight,
-                                                                    playing: playing, showVolume: showVolume)
+                                                                    playing: playback?.showsTimeline == true,
+                                                                    showVolume: showVolume)
                         for available: CGFloat in [100, minimum, 300] {
                             page.service.contentSize = CGSize(width: 304, height: available)
                             suite.expect(page.pageSize == CGSize(width: 304, height: max(available, minimum)),

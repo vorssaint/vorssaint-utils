@@ -976,7 +976,7 @@ final class NotchService: ObservableObject {
         let shortcuts = controls.filter { !$0.isLevel && $0 != .music }.count
         return geometry.expandedSize(module: module, detail: detail, panel: panel, detailHeight: detailHeight,
                                      shortcutCount: shortcuts,
-                                     sliderCount: sliders, controlsHaveMusic: controls.contains(.music), musicHasContent: NotchMusicService.shared.playback != nil,
+                                     sliderCount: sliders, controlsHaveMusic: controls.contains(.music), musicHasContent: NotchMusicService.shared.playback?.showsTimeline == true,
                                      musicShowsVolume: musicShowsVolume,
                                      musicExtraHeight: musicExtraHeight, fileMediaHeight: fileMediaHeight,
                                      systemCards: NotchSupport.systemCardCount(hasBattery: PowerSampler.hasInternalBattery,
@@ -4686,8 +4686,7 @@ final class NotchService: ObservableObject {
             music.trackEnds
                 .sink { [weak self] in self?.holdEndingTrack() }
                 .store(in: &subscriptions)
-            music.$playback.map { ($0 != nil, $0?.isPlaying == true) }
-                .removeDuplicates { $0 == $1 }.receive(on: DispatchQueue.main)
+            music.$playback.removeDuplicates(by: NotchPlayback.sameLayout).receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in
                     self?.syncMenuSpaceMonitoring()
                     self?.objectWillChange.send()
