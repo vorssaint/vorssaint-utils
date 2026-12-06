@@ -172,8 +172,9 @@ final class NotchTimerRulerControl: NSSlider {
             flick.record(points: delta, at: timestamp)
         }
         let previous = drawingPosition
-        let fast = flick.coast(from: previous, at: timestamp) != nil
-        let stretches = !reduceMotion && (previous != position || fast || (nativeMomentum && (coast != nil || abs(delta) > 3)))
+        let fast = abs(delta) >= NotchTimerRulerScale.spacing || flick.coast(from: previous, at: timestamp) != nil
+        let hasNativeGlide = nativeMomentum && (coast != nil || abs(delta) > 3)
+        let stretches = !reduceMotion && (previous != position || fast || hasNativeGlide)
         present(NotchTimerRulerScale.scrollPosition(from: previous, by: delta, stretches: stretches))
 
         if nativeMomentum {

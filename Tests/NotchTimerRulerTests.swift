@@ -201,6 +201,14 @@ enum NotchTimerRulerTests {
         for (edge, start, points, sign) in [(1, 8, 42.0, 1.0), (180, 173, -42.0, -1.0)] {
             ruler.synchronize(minutes: edge)
             let restingTick = ruler.tickX(edge)
+            ruler.scroll(by: sign, precise: true, phase: .began, momentum: [], timestamp: 1)
+            suite.expect(ruler.integerValue == edge && abs(ruler.tickX(edge) - restingTick) < 0.01,
+                         "a slow nudge stops exactly at the boundary")
+
+            ruler.synchronize(minutes: 90)
+            ruler.scroll(by: sign * 1400, precise: true, phase: .began, momentum: [], timestamp: 1)
+            suite.expect(ruler.integerValue == edge && (ruler.tickX(edge) - restingTick) * sign > 10,
+                         "a single large event crossing the edge still stretches the ruler")
 
             lift(from: start, by: points)
             RunLoop.current.run(until: Date().addingTimeInterval(0.28))
