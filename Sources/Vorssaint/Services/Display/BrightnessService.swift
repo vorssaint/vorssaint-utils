@@ -59,7 +59,7 @@ struct BrightnessDisplay: Identifiable, Equatable {
 /// Turning display control off removes its screen observer and brightness routes.
 /// An accepted speaker unmute finishes verification on its original connection.
 /// Pending restores keep wake and lid observation until they succeed.
-/// Keyboard light state is read when Quick toggles opens or one of
+/// Keyboard light state is read while Quick toggles shows it or when one of
 /// its global shortcuts is pressed.
 /// While display control is on, the service observes screen changes, unlock
 /// and sleep/wake events, with no standing timers. Everything else
@@ -498,19 +498,17 @@ final class BrightnessService: ObservableObject {
         }
     }
 
-    /// Reads this Mac's keyboard light when a surface that shows it opens.
+    /// Refreshes the level and switch from the same hardware reading.
     func refreshKeyboardLight() {
         // A read landing mid-drag would show the level the keyboard is still
         // catching up to, so the slider keeps its own value until the write lands.
         guard keyboardLevelWork == nil else { return }
-        guard let level = keyboardLightBridge?.brightness(), level >= 0, level <= 1 else {
-            keyboardLightLevel = nil
-            keyboardLightEnabled = nil
-            return
-        }
-        keyboardLightLevel = level
-        if level > 0 { lastKeyboardLightLevel = level }
-        keyboardLightEnabled = level > 0
+        let reading = keyboardLightBridge?.brightness()
+        let level = reading.flatMap { (0...1).contains($0) ? $0 : nil }
+        let enabled = level.map { $0 > 0 }
+        if keyboardLightLevel != level { keyboardLightLevel = level }
+        if keyboardLightEnabled != enabled { keyboardLightEnabled = enabled }
+        if keyboardDragStart == nil, let level, level > 0 { lastKeyboardLightLevel = level }
     }
 
     func stepKeyboardLight(direction: Int) {
