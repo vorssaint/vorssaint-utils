@@ -353,6 +353,20 @@ enum WindowActivator {
         let outcome: FocusedWindowOutcome
     }
 
+    /// AppKit can report -1 even when a real process owns the app's focused window.
+    static func focusedApplicationPID(matching app: NSRunningApplication) -> pid_t? {
+        let system = AXUIElementCreateSystemWide()
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+
+        var pid: pid_t = 0
+        // Focus may move between the AppKit and Accessibility reads.
+        guard AXUIElementGetPid(value as! AXUIElement, &pid) == .success, pid > 0,
+              NSRunningApplication(processIdentifier: pid)?.isEqual(app) == true else { return nil }
+        return pid
+    }
+
     static func focusedWindowID(for pid: pid_t) -> CGWindowID? {
         focusedWindowReading(for: pid).windowID
     }
