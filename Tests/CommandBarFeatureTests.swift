@@ -418,6 +418,24 @@ enum CommandBarFeatureTests {
         suite.expect(calculate("1,5*2", decimal: ",", grouping: ".",
                                locale: Locale(identifier: "pt_BR"))?.value == 3,
                 "the comma is the decimal point where that is the custom")
+
+        // ⌥Return copies the answer without grouped thousands (#4558).
+        suite.expect(calculate("1250000.5*2")?.plain == "2500001"
+                        && calculate("1250000.5*2")?.formatted == "2,500,001",
+                "the plain answer drops grouping while the shown one keeps it")
+        suite.expect(calculate("1234567.891*1")?.plain == "1234567.891"
+                        && calculate("-1000*1000")?.plain == "-1000000",
+                "the plain answer keeps decimals and a minus sign")
+        suite.expect(calculate("1.250.000,5 * 2", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))?.plain == "2500001",
+                "the plain answer drops the local grouping too")
+        suite.expect(calculate("1250,25 * 2", decimal: ",", grouping: ".",
+                               locale: Locale(identifier: "pt_BR"))?.plain == "2500,5",
+                "the plain answer keeps the local decimal separator")
+        suite.expect(calculate("2^56")?.plain == calculate("2^56")?.formatted,
+                "a scientific answer has no grouping to drop")
+        suite.expect(calculate("5 km to m")?.plain == nil && calculate("5ft 11in to cm")?.plain == nil,
+                "unit answers keep Return's copy alone")
         let usLocale = Locale(identifier: "en_US")
         let ruLocale = Locale(identifier: "ru_RU")
         suite.expect(calculate("1,234.5+1", decimal: ".", grouping: ",", locale: usLocale)?.formatted == "1,235.5",
@@ -1653,6 +1671,22 @@ enum CommandBarFeatureTests {
             row?.run(nil)
             suite.expect(heightTitle != nil && CopyAnswerHost.Pasteboard.general.string == heightTitle,
                           "Return copies the displayed conversion for \(query); expected \(heightTitle ?? "nil"), got \(CopyAnswerHost.Pasteboard.general.string ?? "nil")")
+        }
+        let plainRow = CopyAnswerHost.answerEntry(for: "1250000.5*2", bar: englishBar)
+        suite.expect(plainRow?.plainAnswer == CommandBarCalculator.evaluate("1250000.5*2")?.plain
+                        && plainRow?.plainAnswer != nil
+                        && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.plainAnswer == nil,
+                     "a number answer row offers ⌥Return's plain copy and a conversion row does not")
+        suite.expect(plainRow?.subtitle == englishBar.copyHint + " · " + englishBar.copyPlainHint,
+                     "a grouped answer names ⌥Return in its hint")
+        let ungroupedRow = CopyAnswerHost.answerEntry(for: "2+2", bar: englishBar)
+        suite.expect(ungroupedRow?.plainAnswer == nil && ungroupedRow?.subtitle == englishBar.copyHint
+                        && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.subtitle == englishBar.copyHint,
+                     "an answer ⌥Return would copy unchanged keeps the Return-only hint")
+        for language in AppLanguage.allCases {
+            let bar = FeatureStrings.commandBar(language)
+            suite.expect(bar.copyPlainHint.hasPrefix("⌥") && bar.copyPlainHint.count > 8,
+                         "the \(language) answer hint names ⌥Return")
         }
         suite.expect(CopyAnswerHost.answerEntry(for: "5ft 11in cm", bar: englishBar) == nil
                       && CopyAnswerHost.answerEntry(for: "5 in to cm", bar: englishBar)?.id == "math.result",
