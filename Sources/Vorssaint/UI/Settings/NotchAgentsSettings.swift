@@ -187,10 +187,10 @@ struct NotchAgentsSettingsControls: View {
         let failure = account.map { now.timeIntervalSince($0) < AgentClaudeAppUsage.freshness } == true ? nil
             : usage.claudeAccountFailure.map { text.claudeCode($0) }
         HStack(alignment: .top, spacing: 10) {
-            if usage.usesGatewayBudget {
+            if usage.usesLiteLLMBudget {
                 Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary)
                 VStack(alignment: .leading) {
-                    Text("Gateway budget")
+                    Text("LiteLLM budget")
                     if let observed = usage.gatewayBudget?.observed {
                         Text(text.updated(relative(observed, now: now))).font(.caption)
                     }

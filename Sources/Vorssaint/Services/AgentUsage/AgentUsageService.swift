@@ -28,8 +28,8 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
-    @Published private(set) var usesGatewayBudget = false
-    @Published private(set) var gatewayBudget: ClaudeGatewayBudget?
+    @Published private(set) var usesLiteLLMBudget = false
+    @Published private(set) var gatewayBudget: LiteLLMBudget?
     private var budgetRequest: BoundedProcessCancellation?
     /// The day of the price list in use.
     @Published private(set) var pricesUpdated: Date?
@@ -135,11 +135,11 @@ final class AgentUsageService: ObservableObject {
         // read from its start: both take a fresh reading, which would not
         // resume progress saved for the old set, so it goes at once. Codex
         // accounts keep their checks: they read no log.
-        if running, wanted != providers || profile != claudeProfile || gateway != usesGatewayBudget {
+        if running, wanted != providers || profile != claudeProfile || gateway != usesLiteLLMBudget {
             stop(keepingProgress: false, pausingAccounts: false)
         }
         if claudeProfile != profile { claudeProfile = profile }
-        usesGatewayBudget = gateway
+        usesLiteLLMBudget = gateway
         pageVisible = showingPage
         if !running {
             running = true
@@ -881,7 +881,7 @@ final class AgentUsageService: ObservableObject {
     // Main thread. Every minute only while the page shows; failures back
     // off, and looking at the page does not bypass that.
     func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false) {
-        if usesGatewayBudget {
+        if usesLiteLLMBudget {
             guard running, !paused, online, providers.contains(.claude), budgetRequest == nil,
                   pageVisible || pageShows, !NotchAgentSupport.hiddenCards().contains(.limits),
                   now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.freshness else { return }
@@ -891,7 +891,7 @@ final class AgentUsageService: ObservableObject {
             budgetRequest = request
             let home = self.home
             claudeAccountQueue.async { [weak self] in
-                let reading = ClaudeGatewayBudget.read(home: home, cancellation: request)
+                let reading = LiteLLMBudget.read(home: home, cancellation: request)
                 DispatchQueue.main.async {
                     guard let self, self.budgetRequest === request else { return }
                     self.budgetRequest = nil

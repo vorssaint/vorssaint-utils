@@ -54,8 +54,8 @@ enum AgentClaudeServerTests {
         checks(suite)
         discovery(suite)
         let now = AgentTimestamp.parse("2026-10-15T07:00:00Z")!
-        func budget(_ json: String) -> ClaudeGatewayBudget? {
-            ClaudeGatewayBudget.decode(Data(json.utf8), now: now)
+        func budget(_ json: String) -> LiteLLMBudget? {
+            LiteLLMBudget.decode(Data(json.utf8), now: now)
         }
         let sample = budget(#"{"spend":42.75,"max_budget":40,"budget_reset_at":"2026-10-16T00:00:00Z"}"#)
         suite.expect(sample?.spend == 42.75 && sample?.cap == 40 && sample?.reset != nil,

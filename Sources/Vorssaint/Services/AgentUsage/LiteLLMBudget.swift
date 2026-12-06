@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// A gateway's account-wide reading, independent of Claude OAuth and local token estimates.
-struct ClaudeGatewayBudget: Equatable {
+/// A LiteLLM gateway budget reading, independent of Claude OAuth and local token estimates.
+struct LiteLLMBudget: Equatable {
     let spend: Double
     let cap: Double?
     let reset: Date?

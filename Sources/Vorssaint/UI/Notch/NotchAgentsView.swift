@@ -35,7 +35,7 @@ struct NotchAgentsView: View {
     private var providers: [AgentProvider] {
         _ = (claude, codex, opencode, copilot, cursor)
         return NotchAgentSupport.pageProviders(snapshot: usage.snapshot, hasCodexAccounts: !codexAccounts.isEmpty,
-                                               hasClaudeAccount: usage.usesGatewayBudget || !usage.claudeProfile.isDefault)
+                                               hasClaudeAccount: usage.usesLiteLLMBudget || !usage.claudeProfile.isDefault)
     }
 
     private var rows: [[NotchAgentTile]] {
@@ -141,13 +141,13 @@ struct NotchAgentsView: View {
     }
 
     private func account(_ tile: NotchAgentTile, now: Date) -> NotchAgentAccount? {
-        if tile.provider == .claude, tile.accountID != nil || usage.usesGatewayBudget {
+        if tile.provider == .claude, tile.accountID != nil || usage.usesLiteLLMBudget {
             let strings = FeatureStrings.codexAccounts(l10n.language)
             return NotchAgentAccount(name: claudeAccountName, limits: usage.snapshot.limits[.claude],
                 plan: usage.snapshot.plans[.claude]?.name, checking: usage.claudeAccountChecking,
-                failure: usage.claudeAccountFailure.map { usage.usesGatewayBudget ? "Budget unavailable" : text.claudeCode($0) }, refreshHint: strings.refreshHint,
+                failure: usage.claudeAccountFailure.map { usage.usesLiteLLMBudget ? "Budget unavailable" : text.claudeCode($0) }, refreshHint: strings.refreshHint,
                 checkLabel: strings.check, refresh: usage.checkClaudeAccount,
-                usesGatewayBudget: usage.usesGatewayBudget, budget: usage.gatewayBudget)
+                usesLiteLLMBudget: usage.usesLiteLLMBudget, budget: usage.gatewayBudget)
         }
         guard let id = tile.accountID, let state = codexAccounts.first(where: { $0.id == id }) else { return nil }
         let strings = FeatureStrings.codexAccounts(l10n.language)
@@ -249,8 +249,8 @@ private struct NotchAgentAccount {
     let refreshHint: String
     let checkLabel: String
     let refresh: () -> Void
-    var usesGatewayBudget = false
-    var budget: ClaudeGatewayBudget? = nil
+    var usesLiteLLMBudget = false
+    var budget: LiteLLMBudget? = nil
 }
 
 private struct NotchAgentLimitsCard: View {
@@ -310,7 +310,7 @@ private struct NotchAgentLimitsCard: View {
                     }
                 }
                 .help(account?.name ?? accountName ?? provider.displayName)
-                if let account, account.usesGatewayBudget {
+                if let account, account.usesLiteLLMBudget {
                     gatewayBody(account)
                 } else if let account {
                     let notes = NotchAgentSupport.accountNotes(
