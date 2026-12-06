@@ -147,14 +147,24 @@ struct NotchAgentGlyph: View {
     let provider: AgentProvider
     var size: CGFloat = 13
     var working = true
+    /// The agent stopped and the next move is the person's. The mark holds
+    /// still inside an amber ring instead of breathing.
+    var waiting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        NotchAgentGlyphBridge(provider: provider, size: size, animates: working && !reduceMotion)
-            // Room for the widest mark, the Claude one, drawn past its size.
-            .frame(width: size * 1.45 + 1, height: size * 1.45 + 1)
-            .accessibilityHidden(true)
-            .allowsHitTesting(false)
+        ZStack {
+            NotchAgentGlyphBridge(provider: provider, size: size, animates: working && !waiting && !reduceMotion)
+            if waiting {
+                Circle()
+                    .stroke(Color.orange, lineWidth: max(1.5, size * 0.12))
+                    .frame(width: size * 1.2, height: size * 1.2)
+            }
+        }
+        // Room for the widest mark, the Claude one, drawn past its size.
+        .frame(width: size * 1.45 + 1, height: size * 1.45 + 1)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 
@@ -180,14 +190,16 @@ private struct NotchAgentGlyphBridge: NSViewRepresentable {
         let image: NSImage?
         let markSize: CGFloat
         let tint: NSColor?
-        switch AgentMarks.mark(for: provider) {
+        let glyph = provider == .cursor ? AgentMarks.cursorLogo.map(AgentMarks.Mark.icon) : AgentMarks.mark(for: provider)
+        switch glyph {
         case .template(let mark):
             image = mark
             markSize = size * provider.markScale
             tint = NSColor(provider.tint)
         case .icon(let mark):
             image = mark
-            markSize = size * 1.35
+            // The standalone Cursor cube already fills its image bounds.
+            markSize = provider == .cursor ? size : size * 1.35
             tint = nil
         case nil:
             image = NSImage(systemSymbolName: provider.symbol, accessibilityDescription: nil)?
@@ -343,6 +355,14 @@ enum AgentMarks {
     }
 
     private static var found: [AgentProvider: Mark?] = [:]
+
+    /// Cursor's standalone mark has no macOS app-icon tile behind it.
+    static let cursorLogo: NSImage? = {
+        guard let identifier = AgentProvider.cursor.appIdentifiers.first,
+              let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: identifier),
+              let resources = Bundle(url: app)?.resourceURL else { return nil }
+        return NSImage(contentsOf: resources.appending(path: "app/out/vs/glass/browser/media/cursor-splash-logo-normal.png"))
+    }()
 
     static func mark(for provider: AgentProvider) -> Mark? {
         if let mark = found[provider] { return mark }
