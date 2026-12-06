@@ -1058,6 +1058,11 @@ struct Strings {
     let memoryStyleDot: String
     let memoryStylePercent: String
     let memoryStyleBoth: String
+    let monitorBatteryStyleLabel: String
+    let batteryStyleRegular: String
+    let batteryStyleStacked: String
+    let batteryStyleInside: String
+    let monitorBatteryStyleCombinedCaption: String
     // MARK: System uptime, battery health, speed test
     let systemUptime: String
     let batteryCharge: String
@@ -2217,6 +2222,11 @@ extension Strings {
         memoryStyleDot: "Ponto",
         memoryStylePercent: "%",
         memoryStyleBoth: "Ambos",
+        monitorBatteryStyleLabel: "Mostrar bateria como",
+        batteryStyleRegular: "Normal",
+        batteryStyleStacked: "Empilhada",
+        batteryStyleInside: "Dentro do ícone",
+        monitorBatteryStyleCombinedCaption: "O estilo da bateria vale quando carga e temperatura ficam separadas.",
         systemUptime: "Ativo há",
         batteryCharge: "Carga",
         powerHealth: "Saúde da bateria",
@@ -3366,6 +3376,11 @@ extension Strings {
         memoryStyleDot: "Dot",
         memoryStylePercent: "%",
         memoryStyleBoth: "Both",
+        monitorBatteryStyleLabel: "Show battery as",
+        batteryStyleRegular: "Regular",
+        batteryStyleStacked: "Stacked",
+        batteryStyleInside: "Inside icon",
+        monitorBatteryStyleCombinedCaption: "Battery style applies when charge and temperature are separate.",
         systemUptime: "Up for",
         batteryCharge: "Charge",
         powerHealth: "Battery health",
