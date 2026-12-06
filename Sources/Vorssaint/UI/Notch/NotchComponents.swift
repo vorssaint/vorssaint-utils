@@ -54,6 +54,34 @@ struct NotchLiveEqualizerBars: View {
     }
 }
 
+/// The music indicator: the live bars, or the headphones the sound goes to
+/// while some are connected, as a phone's island shows them.
+struct NotchMusicIndicator: View {
+    var isPlaying = true
+    var bars = 4
+    var barWidth: CGFloat = 2.5
+    var height: CGFloat = 14
+    var tint: Color = .white
+    @ObservedObject private var route = NotchOutputRoute.shared
+
+    var body: some View {
+        content.onAppear { route.start() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let headphones = route.headphoneSymbol {
+            Image(systemName: headphones)
+                .font(.system(size: height * 0.95, weight: .semibold))
+                .foregroundStyle(tint)
+                .opacity(isPlaying ? 1 : 0.55)
+                .frame(height: height)
+                .accessibilityHidden(true)
+        } else {
+            NotchLiveEqualizerBars(isPlaying: isPlaying, bars: bars, barWidth: barWidth, height: height, tint: tint)
+        }
+    }
+}
+
 /// A level readout in the same language as the notch's sliders, instead of the
 /// thin system bar, so every meter in the panel matches.
 struct NotchMeter: View {

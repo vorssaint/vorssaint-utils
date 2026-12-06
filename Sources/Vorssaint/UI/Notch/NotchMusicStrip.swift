@@ -127,7 +127,7 @@ struct NotchMusicStrip: View {
     /// Both stay in place and cross-fade, and hidden bars hold still.
     private var bars: some View {
         ZStack {
-            NotchLiveEqualizerBars(isPlaying: playing && !showsControl,
+            NotchMusicIndicator(isPlaying: playing && !showsControl,
                                    bars: NotchLayout.compactMusicBarCount,
                                    barWidth: NotchLayout.compactMusicBarWidth,
                                    height: geometry.compactMusicBarHeight,
