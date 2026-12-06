@@ -115,6 +115,8 @@ enum DefaultsKey {
     static let switcherWindowShortcut = "switcherWindowShortcut" // GlobalShortcut storage value
     static let switcherAllWindowsShortcut = "switcherAllWindowsShortcut"
     static let switcherAllWindowsShortcutEnabled = "switcherAllWindowsShortcutEnabled"
+    static let switcherReverseWithTildeEnabled = "switcherReverseWithTildeEnabled" // optional in-session backward shortcut; off by default to preserve within-app cycling
+    static let switcherReverseShortcut = "switcherReverseShortcut" // GlobalShortcut storage value for in-session backward navigation
     static let switcherIconRowMode = "switcherIconRowMode"
     static let switcherSimpleMode = "switcherSimpleMode"  // app-only row without window captures
     static let switcherMergeTabs = "switcherMergeTabs"     // show one switcher entry per app (collapse all of an app's windows)
@@ -1352,6 +1354,8 @@ enum Defaults {
         DefaultsKey.switcherWindowShortcut: GlobalShortcut.switcherWindowDefault.storageValue,
         DefaultsKey.switcherAllWindowsShortcut: GlobalShortcut.switcherAllWindowsDefault.storageValue,
         DefaultsKey.switcherAllWindowsShortcutEnabled: false,
+        DefaultsKey.switcherReverseWithTildeEnabled: false,
+        DefaultsKey.switcherReverseShortcut: GlobalShortcut.switcherWindowDefault.storageValue,
         DefaultsKey.switcherIconRowMode: false,
         DefaultsKey.switcherSimpleMode: false,
         DefaultsKey.switcherMergeTabs: false,

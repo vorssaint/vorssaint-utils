@@ -5704,6 +5704,82 @@ enum SwitcherModelFeatureTests {
                                                       shiftIsNavigationModifier: true,
                                                       shiftHeld: true) == 1,
                "Window shortcut Shift stays forward when the layout needs it for the character")
+        let graveDown = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_Grave), keyDown: true)!
+        graveDown.flags = .maskCommand
+        suite.expect(!SwitcherSupport.matchesReverseShortcut(event: graveDown, enabled: false,
+                                                              sessionScope: .allApps,
+                                                              sessionModifiers: [.command]),
+                     "Command + Grave does not reverse when the opt-in setting is off")
+        suite.expect(SwitcherSupport.matchesReverseShortcut(event: graveDown, enabled: true,
+                                                             sessionScope: .allApps,
+                                                             sessionModifiers: [.command]),
+                     "Command + Grave matches reverse navigation in an all-apps session when enabled")
+        suite.expect(!SwitcherSupport.matchesReverseShortcut(event: graveDown, enabled: true,
+                                                              sessionScope: .frontmostApp,
+                                                              sessionModifiers: [.command]),
+                     "Command + Grave leaves frontmost-app window switching forward")
+        let optionCommandGrave = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_Grave), keyDown: true)!
+        optionCommandGrave.flags = [.maskCommand, .maskAlternate]
+        suite.expect(SwitcherSupport.matchesReverseShortcut(event: optionCommandGrave, enabled: true,
+                                                             sessionScope: .allWindows,
+                                                             sessionModifiers: [.option]),
+                     "Command + Grave matches during an Option-Tab all-windows session even while Option remains held")
+        let shiftedGrave = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_Grave), keyDown: true)!
+        shiftedGrave.flags = [.maskCommand, .maskShift]
+        suite.expect(!SwitcherSupport.matchesReverseShortcut(event: shiftedGrave, enabled: true,
+                                                              sessionScope: .allApps,
+                                                              sessionModifiers: [.command]),
+                     "Command + Shift + Grave does not match default Command + Grave reverse shortcut")
+
+        let customBracket = GlobalShortcut(keyCode: Int64(kVK_ANSI_LeftBracket), modifiers: [.command])
+        let bracketDown = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_LeftBracket), keyDown: true)!
+        bracketDown.flags = .maskCommand
+        suite.expect(SwitcherSupport.matchesReverseShortcut(event: bracketDown, enabled: true,
+                                                             sessionScope: .allApps,
+                                                             sessionModifiers: [.command],
+                                                             reverseShortcut: customBracket)
+                     && !SwitcherSupport.matchesReverseShortcut(event: graveDown, enabled: true,
+                                                                sessionScope: .allApps,
+                                                                sessionModifiers: [.command],
+                                                                reverseShortcut: customBracket),
+                     "a customized reverse shortcut matches its own key and leaves Command + Grave alone")
+
+        let customLetter = GlobalShortcut(keyCode: Int64(kVK_ANSI_J), modifiers: [.command])
+        let letterDown = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_J), keyDown: true)!
+        letterDown.flags = .maskCommand
+        let shiftedLetter = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_J), keyDown: true)!
+        shiftedLetter.flags = [.maskCommand, .maskShift]
+        shiftedLetter.keyboardSetUnicodeString(stringLength: 1, unicodeString: [0x004A])
+        suite.expect(SwitcherSupport.matchesReverseShortcut(event: letterDown, enabled: true,
+                                                             sessionScope: .allApps,
+                                                             sessionModifiers: [.command],
+                                                             reverseShortcut: customLetter)
+                     && !SwitcherSupport.matchesReverseShortcut(event: shiftedLetter, enabled: true,
+                                                                sessionScope: .allApps,
+                                                                sessionModifiers: [.command],
+                                                                reverseShortcut: customLetter),
+                     "a customized letter reverse shortcut requires exact modifiers without Shift leaking")
+
+        let optionGrave = GlobalShortcut(keyCode: Int64(kVK_ANSI_Grave), modifiers: [.option])
+        suite.expect(SwitcherSupport.matchesReverseShortcut(event: optionCommandGrave, enabled: true,
+                                                             sessionScope: .allApps,
+                                                             sessionModifiers: [.command],
+                                                             reverseShortcut: optionGrave),
+                     "an Option-based custom reverse shortcut matches while Command is held for Command-Tab")
+
+        suite.expect(SwitcherSupport.reverseShortcutConflict(for: .switcherDefault,
+                                                             appsShortcut: .switcherDefault,
+                                                             allWindowsShortcut: .switcherAllWindowsDefault) == .apps
+                     && SwitcherSupport.reverseShortcutConflict(for: .switcherAllWindowsDefault,
+                                                                appsShortcut: .switcherDefault,
+                                                                allWindowsShortcut: .switcherAllWindowsDefault) == .allWindows
+                     && SwitcherSupport.reverseShortcutConflict(for: .switcherAllWindowsDefault,
+                                                                appsShortcut: .switcherDefault,
+                                                                allWindowsShortcut: nil) == nil
+                     && SwitcherSupport.reverseShortcutConflict(for: .switcherWindowDefault,
+                                                                appsShortcut: .switcherDefault,
+                                                                allWindowsShortcut: .switcherAllWindowsDefault) == nil,
+                     "reverse shortcut conflict checks block active forward triggers while allowing Command + Grave")
         let afterFirstSwitch = WindowUseOrder.promoting(2, previous: 1, in: [])
         suite.expect(afterFirstSwitch == [2, 1],
                "App Switcher use history records the previous window immediately after a switch")

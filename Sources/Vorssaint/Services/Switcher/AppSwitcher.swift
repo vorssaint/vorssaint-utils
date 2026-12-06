@@ -161,6 +161,8 @@ final class AppSwitcher: ObservableObject {
     private var routeShortcut = GlobalShortcut.switcherDefault
     private var routeWindowShortcut = GlobalShortcut.switcherWindowDefault
     private var routeAllWindowsShortcut: GlobalShortcut?
+    private var routeReverseWithTildeEnabled = false
+    private var routeReverseShortcut = GlobalShortcut.switcherWindowDefault
     private var routeCapturing = false
     private var routeCanStartSession = false
     private var routeYieldsToExclusiveFullscreen = false
@@ -275,10 +277,16 @@ final class AppSwitcher: ObservableObject {
         let windowShortcut = GlobalShortcut.saved(for: DefaultsKey.switcherWindowShortcut,
                                                   fallback: .switcherWindowDefault)
         let allWindowsShortcut = Self.allWindowsShortcut
+        let reverseWithTildeEnabled = UserDefaults.standard.bool(
+            forKey: DefaultsKey.switcherReverseWithTildeEnabled)
+        let reverseShortcut = GlobalShortcut.saved(for: DefaultsKey.switcherReverseShortcut,
+                                                   fallback: .switcherWindowDefault)
         routeLock.withLock {
             routeShortcut = shortcut
             routeWindowShortcut = windowShortcut
             routeAllWindowsShortcut = allWindowsShortcut
+            routeReverseWithTildeEnabled = reverseWithTildeEnabled
+            routeReverseShortcut = reverseShortcut
         }
         let canStartSession = tapIsWanted
         routeLock.withLock { routeCanStartSession = canStartSession }
@@ -955,7 +963,8 @@ final class AppSwitcher: ObservableObject {
             }
             let isEscape = hasPendingStart && event.getIntegerValueField(.keyboardEventKeycode) == KeyCode.escape
             guard let claim = claimPendingKey(match: match, isEscape: isEscape, secureInputReplay: secureInputReplay,
-                                              eventTargetPID: event.getIntegerValueField(.eventTargetUnixProcessID)) else {
+                                              eventTargetPID: event.getIntegerValueField(.eventTargetUnixProcessID),
+                                              reverseTildeEvent: hasPendingStart ? event : nil) else {
                 return Unmanaged.passUnretained(event)
             }
             switch claim.decision {
@@ -989,9 +998,23 @@ final class AppSwitcher: ObservableObject {
     private func claimPendingKey(match: (shortcut: GlobalShortcut, scope: SwitcherSessionScope, reversed: Bool)?,
                                  isEscape: Bool = false,
                                  secureInputReplay: Bool,
-                                 eventTargetPID: Int64 = 0) -> (decision: SwitcherPendingKeyDecision, generation: UInt64?)? {
+                                 eventTargetPID: Int64 = 0,
+                                 reverseTildeEvent: CGEvent? = nil) -> (decision: SwitcherPendingKeyDecision, generation: UInt64?)? {
         routeLock.withLock {
             guard routeCanStartSession, !routeCapturing, !routeYieldsToExclusiveFullscreen else { return nil }
+            if !routeHasInteractiveSession,
+               let reverseTildeEvent,
+               let last = routePendingStarts.indices.last,
+               !routePendingStarts[last].commitWhenReady,
+               SwitcherSupport.matchesReverseShortcut(event: reverseTildeEvent,
+                                                      enabled: routeReverseWithTildeEnabled,
+                                                      sessionScope: routePendingStarts[last].scope,
+                                                      sessionModifiers: routePendingStarts[last].shortcut.modifiers,
+                                                      reverseShortcut: routeReverseShortcut) {
+                let next = routePendingStarts[last].additionalNavigation - 1
+                routePendingStarts[last].additionalNavigation = max(-64, min(64, next))
+                return (.swallow, nil)
+            }
             let decision = SwitcherSupport.pendingKeyDecision(
                 sessionIsActive: routeHasInteractiveSession, hasPendingStart: routePendingSessionStart != nil,
                 commitWhenReady: routePendingStarts.last?.commitWhenReady ?? false, matchesShortcut: match != nil,
@@ -1128,8 +1151,8 @@ final class AppSwitcher: ObservableObject {
         // race with teardown; the already-claimed key must stay swallowed.
         guard sessionActive else { return nil }
 
-        let (appsShortcut, windowShortcut) = routeLock.withLock {
-            (routeShortcut, routeWindowShortcut)
+        let (appsShortcut, windowShortcut, reverseWithTildeEnabled, reverseShortcut) = routeLock.withLock {
+            (routeShortcut, routeWindowShortcut, routeReverseWithTildeEnabled, routeReverseShortcut)
         }
         let shortcut = sessionShortcut ?? appsShortcut
         switch keyCode {
@@ -1155,6 +1178,15 @@ final class AppSwitcher: ObservableObject {
             let delta = appsShortcut.shiftIsNavigationModifier && flags.contains(.maskShift) ? -1 : 1
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             advanceSelection(by: delta, wrapping: !isRepeat)
+        case _ where SwitcherSupport.matchesReverseShortcut(
+            event: event,
+            enabled: reverseWithTildeEnabled,
+            sessionScope: sessionScope,
+            sessionModifiers: shortcut.modifiers,
+            reverseShortcut: reverseShortcut
+        ):
+            let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+            advanceSelection(by: -1, wrapping: !isRepeat)
         case _ where searchQuery.isEmpty
             && (windowShortcut.matches(event: event, allowingExtraShift: true,
                                        tolerating: shortcut.modifiers)
