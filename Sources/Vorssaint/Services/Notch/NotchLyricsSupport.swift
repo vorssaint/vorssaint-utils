@@ -21,6 +21,16 @@ struct NotchMusicIdentity: Equatable {
         pid = playback.track.appPID
         itemIdentifier = playback.itemIdentifier
     }
+
+    /// Spotify's Crossfade shortens the reported length just after a song
+    /// starts, by up to its 12 second fade. That is the same recording, so its
+    /// lyrics are kept; a length first appearing still counts as a change.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title == rhs.title && lhs.artist == rhs.artist && lhs.album == rhs.album
+            && lhs.bundle == rhs.bundle && lhs.pid == rhs.pid && lhs.itemIdentifier == rhs.itemIdentifier
+            && (lhs.duration == rhs.duration
+                || (lhs.duration > 0 && rhs.duration > 0 && abs(lhs.duration - rhs.duration) <= 12))
+    }
 }
 
 struct NotchLyricLine: Equatable, Identifiable {
