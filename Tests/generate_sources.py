@@ -2534,12 +2534,23 @@ def main():
     # The panel's tabs and the rows they hold, as shipped. PanelOrderItem is
     # declared once, in QuickLauncherBodies.swift above.
     menu_panel = "Sources/Vorssaint/UI/MenuPanel/MenuPanelView.swift"
-    write("MenuPanelSectionGates.swift", "import Foundation\n\nextension MenuPanelSectionGateContract {\n"
+    write("MenuPanelSectionGates.swift", "import Combine\nimport Foundation\n\nextension MenuPanelSectionGateContract {\n"
+          + declaration(menu_panel, "struct MenuPanelFocusRequest:")
+          + declaration(menu_panel, "enum MenuPanelFocusTarget:")
+          + declaration(menu_panel, "final class MenuPanelNavigation:")
+          + "final class Island {\n"
+          + next(line for line in (ROOT / notch).read_text().splitlines()
+                 if "lazy var appPanelNavigation =" in line) + "\n}\n"
+          + declaration("Sources/Vorssaint/UI/Notch/NotchView.swift", "    private var appPanel:")
+              .replace("private var appPanel:", "var appPanel:", 1)
           + declaration("Sources/Vorssaint/UI/MenuPanel/PanelLayout.swift", "enum PanelSectionID:")
           + "".join(declaration(menu_panel, prefix).replace("private enum", "enum", 1)
                     for prefix in ["private enum UtilityPanelItem:", "private enum ControlPanelItem:",
                                    "private enum ControlCategory:"])
           + declaration("Sources/Vorssaint/Services/QuickTools/QuickTogglesService.swift", "enum QuickToggleAction:")
+          + "}\nextension MenuPanelSectionGateContract.MenuPanelView {\n"
+          + "typealias MenuPanelFocusRequest = MenuPanelSectionGateContract.MenuPanelFocusRequest\n"
+          + declaration(menu_panel, "    private func applyFocus(").replace("private func", "func", 1)
           + "}\n")
 
     # The Developer probe's modes and argument check, outside its development-only file.
