@@ -121,6 +121,17 @@ enum HomebrewOwnershipSupport {
         return .success(nil)
     }
 
+    /// An installed inventory that could not be read. Every installed cask
+    /// keeps a folder in its prefix's Caskroom, so the app is unmanaged only
+    /// when each supported prefix confirms it has none. Denied access or a
+    /// dangling link is not absence, and a leftover brew in one prefix must
+    /// not hide a working installation in the other.
+    static func failedInventoryResult(brewPaths: [String] = HomebrewCommandBuilder.candidatePaths,
+                                      caskroomIsAbsent: (String) -> Bool) -> Result<HomebrewPackage?, HomebrewOwnershipError> {
+        brewPaths.allSatisfy { caskroomIsAbsent(HomebrewCommandBuilder.caskroomPath(brewPath: $0)) }
+            ? .success(nil) : .failure(.unavailable)
+    }
+
     private static func package(from record: HomebrewCaskRecord) -> HomebrewPackage {
         HomebrewPackage(kind: .cask,
                         name: record.token,
@@ -377,6 +388,13 @@ enum HomebrewTerminalScript {
 
 enum HomebrewCommandBuilder {
     static let candidatePaths = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+
+    /// Every installed cask keeps a folder in `<prefix>/Caskroom`, next to the
+    /// prefix's `bin/brew`.
+    static func caskroomPath(brewPath: String) -> String {
+        URL(fileURLWithPath: brewPath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Caskroom").path
+    }
     static let installerCommand = #"/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)""#
     static var currentShellPath: String {
         if let shell = getpwuid(getuid())?.pointee.pw_shell {
