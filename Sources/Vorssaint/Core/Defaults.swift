@@ -343,6 +343,21 @@ enum DefaultsKey {
     static let keyboardDebounceKeyWindows = "keyboardDebounceKeyWindows" // comma-separated keyCode:ms
     static let panelUtilityCleaning = "panelUtilityCleaning"
     static let cleaningModeKeepScreenVisible = "cleaningModeKeepScreenVisible"
+    static let focusBlurEnabled = "focusBlurEnabled"
+    static let focusBlurMode = "focusBlurMode"                 // FocusBlurMode.rawValue
+    static let focusBlurBlurEnabled = "focusBlurBlurEnabled"
+    static let focusBlurTintColor = "focusBlurTintColor"       // RRGGBB hex
+    static let focusBlurTintOpacity = "focusBlurTintOpacity"   // 0.1...1.0
+    static let focusBlurGrainLevel = "focusBlurGrainLevel"     // 0...0.5; 0 means no grain
+    static let focusBlurFadeEnabled = "focusBlurFadeEnabled"   // top-to-bottom fade of the tint
+    static let focusBlurAutoColor = "focusBlurAutoColor"       // tint follows the time of day
+    static let focusBlurStrength = "focusBlurStrength"         // blur view opacity, 0.1...1.0
+    static let focusBlurFadeHeight = "focusBlurFadeHeight"     // 0.1...2.0, share of the screen height
+    static let focusBlurGrainSize = "focusBlurGrainSize"       // 0.25...2.0, grain scale
+    static let focusBlurShortcutEnabled = "focusBlurShortcutEnabled"
+    static let focusBlurIgnoredApps = "focusBlurIgnoredApps"   // [bundle id: FocusBlurAppRule.rawValue]
+    static let focusBlurRecentCount = "focusBlurRecentCount"   // windows kept sharp in recent-windows mode, 2...4
+    static let focusBlurShortcut = "focusBlurShortcut"
     static let panelUtilityURLCleaner = "panelUtilityURLCleaner"
     static let panelUtilityUninstaller = "panelUtilityUninstaller"
     static let uninstallerCommandBarEnabled = "uninstallerCommandBarEnabled"
@@ -1669,6 +1684,21 @@ enum Defaults {
         DefaultsKey.keyboardDebounceKeyWindows: "",
         DefaultsKey.panelUtilityCleaning: true,
         DefaultsKey.cleaningModeKeepScreenVisible: false,
+        DefaultsKey.focusBlurEnabled: false,
+        DefaultsKey.focusBlurMode: FocusBlurMode.activeWindow.rawValue,
+        DefaultsKey.focusBlurBlurEnabled: true,
+        DefaultsKey.focusBlurTintColor: FocusBlurSupport.defaultTintHex,
+        DefaultsKey.focusBlurTintOpacity: FocusBlurSupport.defaultTintOpacity,
+        DefaultsKey.focusBlurGrainLevel: 0.0,
+        DefaultsKey.focusBlurFadeEnabled: false,
+        DefaultsKey.focusBlurAutoColor: false,
+        DefaultsKey.focusBlurStrength: FocusBlurSupport.defaultStrength,
+        DefaultsKey.focusBlurFadeHeight: FocusBlurSupport.defaultFadeHeight,
+        DefaultsKey.focusBlurGrainSize: FocusBlurSupport.defaultGrainSize,
+        DefaultsKey.focusBlurShortcutEnabled: false,
+        DefaultsKey.focusBlurRecentCount: FocusBlurSupport.defaultRecentCount,
+        DefaultsKey.focusBlurIgnoredApps: FocusBlurSupport.starterIgnoredApps,
+        DefaultsKey.focusBlurShortcut: GlobalShortcut.focusBlurDefault.storageValue,
         DefaultsKey.panelUtilityURLCleaner: true,
         DefaultsKey.panelUtilityUninstaller: true,
         DefaultsKey.uninstallerCommandBarEnabled: false,
