@@ -50,6 +50,7 @@ enum SettingsFeatureTests {
             DefaultsKey.notchLyricsEnabled: true, DefaultsKey.notchShelf: true,
             DefaultsKey.notchClipboardWindow: true, DefaultsKey.monitorAlertDisk: true,
             DefaultsKey.monitorAlertBattery: true, DefaultsKey.monitorAlertBatteryTemperature: true,
+            DefaultsKey.monitorAlertHighCharge: true,
         ], forName: domain)
 
         func state(battery: Bool = true, keyboardLight: Bool = true) -> SettingsSearchState {
@@ -199,6 +200,8 @@ enum SettingsFeatureTests {
             (alerts.battery, .monitor, [], [.monitorPower], true),
             (alerts.batteryThreshold, .monitor, [], [.monitorPower], true),
             (alerts.batteryTemperature, .monitor, [], [.monitorPower], true),
+            (alerts.highCharge, .monitor, [], [.monitorPower], true),
+            (alerts.highChargeThreshold, .monitor, [], [.monitorPower], true),
             // The CPU alert shares this name.
             (alerts.batteryTemperatureThreshold, .monitor, [.monitorCPU], [.monitorPower], true),
         ]
@@ -723,6 +726,75 @@ enum SettingsFeatureTests {
                "the clipboard window geometry stays on the display where it was chosen")
         suite.expect(backupKeys.contains(DefaultsKey.windowLayoutIgnoredApps),
                "the apps that pause window layout travel with the settings backup")
+        suite.expect(backupKeys.contains(DefaultsKey.monitorAlertHighCharge)
+                && backupKeys.contains(DefaultsKey.monitorAlertHighChargePercent),
+               "the high-charge enable and threshold preferences travel with settings backups")
+        let portableHighCharge = SettingsBackupSupport.payload(appVersion: "integration") { key in
+            switch key {
+            case DefaultsKey.monitorAlertHighCharge: return true
+            case DefaultsKey.monitorAlertHighChargePercent: return 90
+            default: return nil
+            }
+        }
+        var restoredHighCharge: [String: Any]?
+        if let data = try? PropertyListSerialization.data(fromPropertyList: portableHighCharge,
+                                                          format: .xml, options: 0),
+           let parsed = try? PropertyListSerialization.propertyList(from: data,
+                                                                     options: [], format: nil) as? [String: Any] {
+            restoredHighCharge = SettingsBackupSupport.sanitizedSettings(from: parsed)
+        }
+        suite.expect(restoredHighCharge?[DefaultsKey.monitorAlertHighCharge] as? Bool == true
+                && restoredHighCharge?[DefaultsKey.monitorAlertHighChargePercent] as? Int == 90,
+               "a concrete portable backup round-trips an enabled 90-percent high-charge reminder")
+        let oldAlertBackup: [String: Any] = [
+            SettingsBackupSupport.formatVersionKey: SettingsBackupSupport.formatVersion,
+            SettingsBackupSupport.settingsKey: [DefaultsKey.monitorAlertBattery: true],
+        ]
+        let oldAlertSettings = SettingsBackupSupport.sanitizedSettings(from: oldAlertBackup) ?? [:]
+        suite.expect(oldAlertSettings[DefaultsKey.monitorAlertHighCharge] == nil
+                && oldAlertSettings[DefaultsKey.monitorAlertHighChargePercent] == nil
+                && Defaults.registeredDefaults[DefaultsKey.monitorAlertHighCharge] as? Bool == false
+                && Defaults.registeredDefaults[DefaultsKey.monitorAlertHighChargePercent] as? Int == 80,
+               "a backup from before the reminder restores through its off and 80-percent defaults")
+        let highChargeBackupKeys = backupKeys.filter { $0.localizedCaseInsensitiveContains("highcharge") }
+        suite.expect(Set(highChargeBackupKeys) == Set([DefaultsKey.monitorAlertHighCharge,
+                                                      DefaultsKey.monitorAlertHighChargePercent]),
+               "only the reminder preference and threshold travel, never gate sessions or delivery attempts")
+
+        let monitorAlertsSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/UI/Settings/MonitorAlertsControls.swift",
+            encoding: .utf8)) ?? ""
+        let monitorAlertServiceSource = (try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/SystemMonitor/MonitorAlertService.swift",
+            encoding: .utf8)) ?? ""
+        let highChargeToken = monitorAlertsSource.range(of: "alertToken(text.highCharge")
+        let tokenGroupEnd = monitorAlertsSource.range(of: ".monitorTokenGroup()")
+        let firstTestAction = monitorAlertsSource.range(of: "Button(text.sendTest)")
+        let testOutsideTokenOptions: Bool
+        if let highChargeToken, let tokenGroupEnd, let firstTestAction {
+            testOutsideTokenOptions = highChargeToken.lowerBound < tokenGroupEnd.lowerBound
+                && tokenGroupEnd.lowerBound < firstTestAction.lowerBound
+        } else {
+            testOutsideTokenOptions = false
+        }
+        suite.expect(monitorAlertsSource.contains("alertToken(text.highCharge")
+                && monitorAlertsSource.contains("Toggle(text.highCharge")
+                && monitorAlertsSource.components(separatedBy: "Button(text.sendTest)").count == 3
+                && testOutsideTokenOptions
+                && monitorAlertsSource.contains("private func sendHighChargeTest()")
+                && monitorAlertsSource.contains("testAuthorizationUnavailable = result == .authorizationUnavailable")
+                && monitorAlertsSource.contains("testAuthorizationUnavailable || (notificationsDenied && anyAlertEnabled)"),
+               "both monitor alert surfaces offer high-charge controls and an independent test action")
+        let testAction = monitorAlertServiceSource
+            .components(separatedBy: "static func sendHighChargeTest").dropFirst().first?
+            .components(separatedBy: "private func send(").first ?? ""
+        suite.expect(testAction.contains("Notifier.requestPermission { _ in")
+                && testAction.contains("Notifier.postIfAuthorized("),
+               "the test alert reads the real post-prompt authorization outcome")
+        suite.expect(testAction.contains("completion: completion")
+                && !testAction.contains("UserDefaults")
+                && !testAction.contains("highChargeDelivery"),
+               "the test alert reports denial without touching defaults or the real session gate")
         suite.expect(backupKeys.contains(DefaultsKey.switcherAppRules),
                "per-app switcher rules travel with the settings backup")
         suite.expect(backupKeys.contains(DefaultsKey.autoQuitDockApps)
