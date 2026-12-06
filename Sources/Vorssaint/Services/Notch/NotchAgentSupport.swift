@@ -91,11 +91,18 @@ enum NotchAgentSupport {
         }
     }
 
+    /// Whether signed-in Cursor desktop account lookups to cursor.com are opted in.
+    static func cursorAccountEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        providers(in: defaults).contains(.cursor)
+            && (defaults.object(forKey: DefaultsKey.notchAgentsCursorAccount) as? Bool ?? false)
+    }
+
     static func pageProviders(snapshot: AgentUsageSnapshot, hasCodexAccounts: Bool, hasClaudeAccount: Bool,
+                              hasCursorAccount: Bool = false,
                               in defaults: UserDefaults = .standard) -> [AgentProvider] {
         providers(in: defaults).filter { provider in
             snapshot.seen.contains(provider)
-                || (provider == .cursor && snapshot.cursorProjectsFound)
+                || (provider == .cursor && (snapshot.cursorProjectsFound || hasCursorAccount))
                 || (provider == .codex && hasCodexAccounts)
                 || (provider == .claude && hasClaudeAccount)
         }
@@ -314,12 +321,14 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      cursorAccount: Bool = false,
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
-        let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
+        let activityOnly = providers == [.cursor] && !cursorAccount
+            && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
+            case .limits: return providers.filter { $0.reportsLimits || ($0 == .cursor && cursorAccount) }.flatMap { provider -> [NotchAgentTile] in
                 if provider == .claude, let claudeAccount {
                     return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
                 }
@@ -384,6 +393,7 @@ enum NotchAgentSupport {
         guard let limits else { return false }
         let age = now.timeIntervalSince(limits.observedAt)
         if account { return age >= accountStaleness }
+        if provider == .cursor { return age >= AgentCursorUsage.freshness }
         return provider == .claude && age >= AgentClaudeAppUsage.freshness
     }
 
