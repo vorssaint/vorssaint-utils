@@ -47,10 +47,14 @@ enum NotchTimerRulerTests {
                                    clickCount: 1, pressure: 0)
             }
             if let down = click(.leftMouseDown), let up = click(.leftMouseUp) {
+                let beforeClick = ruler.position
                 ruler.mouseDown(with: down)
                 ruler.mouseUp(with: up)
+                suite.expect(ruler.integerValue == 27 && ruler.position == beforeClick,
+                             "click selects the drawn tick while motion begins at the visible position")
+                RunLoop.current.run(until: Date().addingTimeInterval(0.26))
                 suite.expect(ruler.integerValue == 27 && ruler.position == 27,
-                             "clicking a tick drawn while the ruler is moving selects that tick and settles")
+                             "clicking a tick drawn while the ruler is moving eases to that tick")
             } else {
                 suite.expect(false, "can create hidden window mouse events for the timer ruler")
             }

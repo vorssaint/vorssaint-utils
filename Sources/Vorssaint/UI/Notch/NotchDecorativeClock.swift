@@ -30,11 +30,11 @@ final class NotchDecorativeClock {
     var displayLink: CADisplayLink? { link }
 
     /// Steps in time with the display that shows `view`.
-    func start(in view: NSView) {
+    func start(in view: NSView, maximumRate: Float = NotchDecorativeClock.rate) {
         guard link == nil else { return }
         let link = view.displayLink(target: Target(clock: self), selector: #selector(Target.fire(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: Self.rate / 2, maximum: Self.rate,
-                                                        preferred: Self.rate)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: maximumRate / 2, maximum: maximumRate,
+                                                        preferred: maximumRate)
         link.add(to: .main, forMode: .common)
         self.link = link
     }

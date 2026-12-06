@@ -76,6 +76,9 @@ final class NotchTimerRulerControl: NSSlider {
     private var easing: NotchSliderEasing?
     private var spring: NotchTimerRulerSpring?
     private var coasting = false
+    private lazy var frameClock = NotchDecorativeClock { [weak self] time in
+        self?.animate(at: time)
+    }
     private var easingTimer: Timer?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
@@ -131,8 +134,7 @@ final class NotchTimerRulerControl: NSSlider {
             settle()
         } else {
             let offset = convert(event.locationInWindow, from: nil).x - selectionX
-            select(NotchTimerRulerScale.moving(drawingPosition, by: -Double(offset)))
-            settleImmediately()
+            selectAndSettle(NotchTimerRulerScale.moving(drawingPosition, by: -Double(offset)))
         }
     }
 
@@ -154,11 +156,7 @@ final class NotchTimerRulerControl: NSSlider {
         }
         scrollEnd?.cancel(); scrollEnd = nil
         guard precise || nativeMomentum else {
-            clearFlick()
-            let from = drawingPosition
-            let previous = integerValue
-            select(NotchTimerRulerScale.moving(doubleValue, by: delta * NotchTimerRulerScale.spacing))
-            if integerValue != previous || from != position { settle(from: from) }
+            selectAndSettle(NotchTimerRulerScale.moving(doubleValue, by: delta * NotchTimerRulerScale.spacing))
             return
         }
 
@@ -257,10 +255,10 @@ final class NotchTimerRulerControl: NSSlider {
         let interval = coasting ? 0.27 + min(0.17, abs(destination - from) * 0.025)
             : NotchSliderEasing.duration
         easing = NotchSliderEasing(from: from, to: destination, start: CACurrentMediaTime(), interval: interval)
-        startEasingTimer()
+        startFrameUpdates()
     }
 
-    private func springBack(velocity: Double) {
+    private func springBack(velocity: Double, at time: TimeInterval = CACurrentMediaTime()) {
         scrollEnd?.cancel(); scrollEnd = nil
         guard !reduceMotion, isEnabled, window != nil else {
             settleImmediately()
@@ -270,12 +268,19 @@ final class NotchTimerRulerControl: NSSlider {
         coasting = false
         let resistance = max(0, 1 - abs(drawingPosition - position) / NotchTimerRulerScale.stretchLimit)
         spring = NotchTimerRulerSpring(from: drawingPosition, velocity: velocity * resistance,
-                                      start: CACurrentMediaTime())
-        startEasingTimer()
+                                      start: time)
+        startFrameUpdates()
     }
 
-    private func startEasingTimer() {
-        guard easingTimer == nil else { return }
+    private func startFrameUpdates() {
+        guard !frameClock.isRunning, easingTimer == nil else { return }
+        if let window, window.isVisible {
+            let rate = Float(window.screen?.maximumFramesPerSecond ?? 60)
+            frameClock.start(in: self, maximumRate: rate > 0 ? rate : 60)
+            return
+        }
+        // An attached view can finish offscreen, where a display link has
+        // no display frames to drive it.
         let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
             self.animate(at: CACurrentMediaTime())
@@ -298,7 +303,7 @@ final class NotchTimerRulerControl: NSSlider {
                 let advance = (drawingPosition - step.value) * NotchTimerRulerScale.spacing
                 present(NotchTimerRulerScale.stretching(drawingPosition, by: advance))
                 let earlier = easing.value(at: time - 1.0 / 120).value
-                springBack(velocity: (step.value - earlier) * 120)
+                springBack(velocity: (step.value - earlier) * 120, at: time)
                 return
             }
             present(step.value)
@@ -309,6 +314,7 @@ final class NotchTimerRulerControl: NSSlider {
     }
 
     private func stopEasing() {
+        frameClock.stop()
         easingTimer?.invalidate()
         easingTimer = nil
         easing = nil
@@ -332,36 +338,42 @@ final class NotchTimerRulerControl: NSSlider {
         guard isEnabled, event.modifierFlags.intersection([.command, .control]).isEmpty else {
             super.keyDown(with: event); return
         }
-        settleImmediately()
         showsKeyboardFocus = true
         needsDisplay = true
         switch event.keyCode {
-        case 123, 125: select(doubleValue - 1)
-        case 124, 126: select(doubleValue + 1)
-        case 115: select(minValue)
-        case 119: select(maxValue)
-        default: super.keyDown(with: event)
+        case 123, 125: selectAndSettle(doubleValue - 1)
+        case 124, 126: selectAndSettle(doubleValue + 1)
+        case 115: selectAndSettle(minValue)
+        case 119: selectAndSettle(maxValue)
+        default:
+            settleImmediately()
+            super.keyDown(with: event)
         }
     }
 
     override func setAccessibilityValue(_ value: Any?) {
         guard let number = value as? NSNumber, number.doubleValue.isFinite else { return }
-        settleImmediately()
-        select(number.doubleValue)
+        selectAndSettle(number.doubleValue)
     }
 
     override func accessibilityPerformIncrement() -> Bool {
         guard isEnabled else { return false }
-        settleImmediately()
-        select(doubleValue + 1)
+        selectAndSettle(doubleValue + 1)
         return true
     }
 
     override func accessibilityPerformDecrement() -> Bool {
         guard isEnabled else { return false }
-        settleImmediately()
-        select(doubleValue - 1)
+        selectAndSettle(doubleValue - 1)
         return true
+    }
+
+    private func selectAndSettle(_ value: Double) {
+        let from = drawingPosition
+        clearFlick()
+        select(value)
+        if !coasting, easing?.to == doubleValue { return }
+        settle(from: from)
     }
 
     private func select(_ value: Double) {
@@ -391,24 +403,37 @@ final class NotchTimerRulerControl: NSSlider {
             let fade = max(edgeAlpha, 1 - abs(distance))
             let dimmed = increasedContrast ? 0.65 : 0.35
             let fill = min(1, max(0, 1 + distance))
-            let strength = dimmed + (1 - dimmed) * fill
+            let strength = dimmed + (1 - dimmed) * fill * fill * (3 - 2 * fill)
             let color = NSColor.systemOrange.withAlphaComponent(fade * strength * (isEnabled ? 1 : 0.4))
+            let labelled = minute.isMultiple(of: 5) || minute == 1
+            let top = (labelled ? 26.0 : 30.0) * scale
+            let height = 64 * scale - top
+            let radius = min(2, height / 2)
             color.setFill()
-            NSBezierPath(roundedRect: NSRect(x: x - 2, y: 26 * scale, width: 4, height: 38 * scale), xRadius: 2, yRadius: 2).fill()
-            if minute.isMultiple(of: 5) || minute == 1 {
+            NSBezierPath(roundedRect: NSRect(x: x - 2, y: top, width: 4, height: height),
+                         xRadius: radius, yRadius: radius).fill()
+            if labelled {
                 let title = NSAttributedString(string: NotchTimerRulerScale.label(for: minute), attributes: [
                     .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .medium), .foregroundColor: color
                 ])
                 title.draw(at: NSPoint(x: x - title.size().width / 2, y: 0))
             }
         }
-        let pointer = NSBezierPath()
-        pointer.move(to: NSPoint(x: selectionX, y: 70 * scale))
-        pointer.line(to: NSPoint(x: selectionX + 6, y: 80 * scale))
-        pointer.line(to: NSPoint(x: selectionX - 6, y: 80 * scale))
-        pointer.close()
-        NSColor.systemOrange.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
-        pointer.fill()
+        if let context = NSGraphicsContext.current?.cgContext {
+            let corner = min(1.6, 1.6 * scale)
+            let left = CGPoint(x: selectionX - 6, y: 80 * scale)
+            let tip = CGPoint(x: selectionX, y: 70 * scale)
+            let right = CGPoint(x: selectionX + 6, y: 80 * scale)
+            let pointer = CGMutablePath()
+            pointer.move(to: CGPoint(x: selectionX, y: left.y))
+            pointer.addArc(tangent1End: left, tangent2End: tip, radius: corner)
+            pointer.addArc(tangent1End: tip, tangent2End: right, radius: corner)
+            pointer.addArc(tangent1End: right, tangent2End: left, radius: corner)
+            pointer.closeSubpath()
+            NSColor.systemOrange.withAlphaComponent(isEnabled ? 1 : 0.4).setFill()
+            context.addPath(pointer)
+            context.fillPath()
+        }
         if window?.firstResponder === self, showsKeyboardFocus {
             NSColor.systemOrange.setStroke()
             let focus = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
