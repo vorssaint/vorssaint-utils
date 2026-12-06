@@ -106,6 +106,35 @@ enum ShelfFeatureTests {
             sourceBundleIdentifier: nil,
             excludedBundleIdentifiers: ["com.example.Browser"]),
                "shelf automatic opening does not false-block an unknown drag source")
+
+        var gesture = ShelfDragGesture.tracking
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: false) { true },
+               "shelf Shift trigger ignores a drag without Shift")
+        suite.expect(gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger opens when Shift goes down during a content drag")
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger opens once per press, so closing it while holding Shift keeps it closed")
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: false) { true }
+                && gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger opens again after Shift is released and pressed")
+        // The watchdog closed the previous gesture without a mouse-up.
+        // The next mouse-dragged event begins a gesture without a mouse-down.
+        gesture = .idle
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "a closed shelf gesture ignores Shift until another drag starts")
+        gesture = .tracking
+        suite.expect(gesture.shouldOpenWithShift(shiftDown: true) { true }
+                && !gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "a drag after a watchdog close opens once with Shift already held")
+        gesture = .tracking
+        suite.expect(!gesture.shouldOpenWithShift(shiftDown: true) { false }
+                && gesture.shouldOpenWithShift(shiftDown: true) { true },
+               "shelf Shift trigger waits for content while Shift is held, so a window move never opens it")
+        gesture = .tracking
+        var checkedContent = false
+        _ = gesture.shouldOpenWithShift(shiftDown: false) { checkedContent = true; return true }
+        suite.expect(!checkedContent,
+               "shelf Shift trigger skips the pasteboard check while Shift is up")
         suite.expect(ShelfInteractionSupport.shouldCloseAfterDrag(
             dropAccepted: true, draggedItemCount: 2, closeAfterDrop: true, pinned: false),
                "shelf closes after a real accepted external drag")
@@ -219,6 +248,8 @@ enum ShelfFeatureTests {
         suite.expect(!ShelfPasteboardSupport.isDroppablePasteboardType(
             "com.vorssaint.tests.not-a-real-pasteboard-type"),
                "unrelated pasteboard types do not activate the shelf")
+        ShelfContextMenuRequestTests.run(suite)
+        ShelfFileResolutionTests.run(suite)
         ShelfFilePromiseTests.run(suite)
         ShelfDropRoutingTests.run(suite)
 
