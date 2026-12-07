@@ -25,8 +25,11 @@ final class PanelInteractionState {
     /// here so the generic popover host does not know about individual tools,
     /// and operations stay protected even after the user switches panel tabs.
     var preventsPopoverDismissal: Bool {
-        viewKeepsPopoverOpen
-            || isPresentingPopoverModal
+        viewKeepsPopoverOpen || hasWorkInProgress
+    }
+
+    var hasWorkInProgress: Bool {
+        isPresentingPopoverModal
             || AirPlayRouteManager.isPresentingPicker
             || HomebrewManager.shared.operationStatus?.isActive == true
             || cleanerIsRunning
