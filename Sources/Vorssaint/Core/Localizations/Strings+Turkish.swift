@@ -193,6 +193,8 @@ extension Strings {
         ocrCopied: "Metin kopyalandı",
         copiedToClipboard: "Panoya kopyalandı",
         ocrNoText: "Metin bulunamadı",
+        ocrRestartNeeded: "Metin tanıma başarısız oldu. Vorssaint’i yeniden başlatıp tekrar deneyin.",
+        ocrBasicReadingNote: "Temel tanımayla kopyalandı. Türkçe karakterler için Vorssaint’i yeniden başlatın.",
         qrScanName: "QR kodunu tara",
         qrScanCaption: "Ekranda bir alan seçin. Alandaki QR kodu kopyalamak veya bağlantıyı açmak için gösterilir.",
         qrScanNone: "QR kodu bulunamadı",

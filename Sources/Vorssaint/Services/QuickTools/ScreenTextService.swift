@@ -74,7 +74,12 @@ final class ScreenTextService: ObservableObject {
     enum Outcome: Equatable {
         case qr(BarcodeDetector.Reading)
         case text(String)
+        /// Text from the fast model after the accurate one failed and could
+        /// not be recovered. It cannot read accented letters, so the card says so.
+        case basicText(String)
         case empty
+        /// The accurate model failed here and in a fresh process.
+        case recognitionFailed
     }
 
     /// A QR-only pass. A code is copied and shown at the top of the screen.
@@ -124,8 +129,12 @@ final class ScreenTextService: ObservableObject {
                     QRResultController.shared.show(reading: reading)
                 case .text(let text):
                     Self.copyAndConfirm(text)
+                case .basicText(let text):
+                    Self.copyAndConfirm(text, title: strings.ocrBasicReadingNote)
                 case .empty:
                     QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrNoText)
+                case .recognitionFailed:
+                    QuickToolHUD.show(icon: "text.viewfinder", message: strings.ocrRestartNeeded)
                 }
             }
         }
@@ -163,59 +172,70 @@ final class ScreenTextService: ObservableObject {
             return .qr(reading)
         }
 
-        var lines = recognizedLines(in: image,
-                                    level: .accurate,
-                                    automaticallyDetectLanguage: true,
-                                    preferredLanguages: fallbackLanguages)
-        if lines.isEmpty {
+        let attempt: TextRecognitionRecovery.AccurateAttempt
+        var lines: [QuickToolsSupport.RecognizedLine] = []
+        switch recognizedLines(in: image,
+                               level: .accurate,
+                               automaticallyDetectLanguage: true,
+                               preferredLanguages: fallbackLanguages) {
+        case .success(let read):
+            lines = read
+            attempt = .lines(nonEmpty: !read.isEmpty)
+        case .failure:
+            attempt = .restartNeeded
+        }
+        if attempt != .lines(nonEmpty: true) {
             // The fast path uses a different recognition model. It is a
             // separate second chance when the accurate model returns no text.
-            lines = recognizedLines(in: image,
-                                    level: .fast,
-                                    automaticallyDetectLanguage: false,
-                                    preferredLanguages: fallbackLanguages)
+            if case .success(let read) = recognizedLines(in: image,
+                                                         level: .fast,
+                                                         automaticallyDetectLanguage: false,
+                                                         preferredLanguages: fallbackLanguages) {
+                lines = read
+            }
         }
         let text = QuickToolsSupport.joinedRecognizedText(lines,
                                                          removingLineBreaks: removeLineBreaks)
-        return text.isEmpty ? .empty : .text(text)
+        switch TextRecognitionRecovery.screenTextResolution(attempt, fastHasText: !text.isEmpty) {
+        case .accurateText, .fastText(noted: false): return .text(text)
+        case .fastText(noted: true): return .basicText(text)
+        case .empty: return .empty
+        case .restartFailure: return .recognitionFailed
+        }
     }
 
+    /// Any error other than a failed recovery reads as no lines, as it always
+    /// did. Only a failed recovery is told apart, so it is not mistaken for
+    /// an image without text.
     private static func recognizedLines(
         in image: CGImage,
         level: VNRequestTextRecognitionLevel,
         automaticallyDetectLanguage: Bool,
         preferredLanguages: [String] = []
-    ) -> [QuickToolsSupport.RecognizedLine] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = level
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = automaticallyDetectLanguage
-        if !preferredLanguages.isEmpty,
-           let supported = try? request.supportedRecognitionLanguages() {
-            let available = preferredLanguages.filter { supported.contains($0) }
-            if !available.isEmpty { request.recognitionLanguages = available }
-        }
-
-        let handler = VNImageRequestHandler(cgImage: image, options: [:])
-        guard (try? handler.perform([request])) != nil else { return [] }
-
-        return (request.results ?? []).compactMap { observation -> QuickToolsSupport.RecognizedLine? in
-            guard let candidate = observation.topCandidates(1).first else { return nil }
-            return QuickToolsSupport.RecognizedLine(text: candidate.string,
-                                                    x: observation.boundingBox.minX,
-                                                    y: observation.boundingBox.midY)
+    ) -> Result<[QuickToolsSupport.RecognizedLine], TextRecognitionFailure> {
+        let settings = TextRecognitionSettings(accurate: level == .accurate,
+                                               languageCorrection: true,
+                                               automaticallyDetectsLanguage: automaticallyDetectLanguage,
+                                               languages: preferredLanguages)
+        do {
+            let lines = try TextRecognitionRecovery.recognize(image, settings: settings)
+            return .success(lines.map { .init(text: $0.text, x: $0.x, y: $0.y) })
+        } catch let failure as TextRecognitionFailure {
+            return .failure(failure)
+        } catch {
+            return .success([])
         }
     }
 
     /// Shows the copied value only after the pasteboard accepts it. A QR
     /// result panel uses the return value to stay open when copying fails.
     @discardableResult
-    static func copyAndConfirm(_ value: String, openURL: URL? = nil) -> Bool {
+    static func copyAndConfirm(_ value: String, title: String? = nil, openURL: URL? = nil) -> Bool {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.declareVorssaintSource()
         guard pasteboard.setString(value, forType: .string) else { return false }
-        QuickToolHUD.showCopied(title: L10n.shared.s.copiedToClipboard,
+        QuickToolHUD.showCopied(title: title ?? L10n.shared.s.copiedToClipboard,
                                 detail: value,
                                 openURL: openURL)
         return true

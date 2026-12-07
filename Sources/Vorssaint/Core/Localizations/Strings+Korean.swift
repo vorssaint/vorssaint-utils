@@ -193,6 +193,8 @@ extension Strings {
         ocrCopied: "텍스트를 복사했습니다",
         copiedToClipboard: "클립보드에 복사했습니다",
         ocrNoText: "텍스트를 찾을 수 없습니다",
+        ocrRestartNeeded: "텍스트 인식에 실패했습니다. Vorssaint를 다시 시작한 후 다시 시도하세요.",
+        ocrBasicReadingNote: "기본 인식으로 복사했습니다. 악센트 문자를 읽으려면 Vorssaint를 다시 시작하세요.",
         qrScanName: "QR 코드 스캔",
         qrScanCaption: "화면의 영역을 선택합니다. QR 코드가 있으면 복사하거나 링크를 열 수 있도록 내용을 보여 줍니다.",
         qrScanNone: "QR 코드를 찾지 못했습니다",

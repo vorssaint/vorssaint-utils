@@ -55,6 +55,8 @@ enum ScreenTextCompletionTests {
         struct Strings {
             let ocrCopied = "copied"
             let ocrNoText = "empty"
+            let ocrRestartNeeded = "restart"
+            let ocrBasicReadingNote = "basic"
             let copiedToClipboard = "copied"
             let qrScanNone = "none"
         }
@@ -260,6 +262,24 @@ enum ScreenTextCompletionTests {
         suite.expect(NSPasteboard.general.value == "original" && QuickToolHUD.messages == ["empty"],
                      "no text leaves the clipboard intact and reports the empty result")
 
+        // A failed recovery is neither "no text" nor a silent downgrade.
+        reset()
+        State.outcomes[1] = .recognitionFailed
+        let failedService = ScreenTextService()
+        failedService.copyText(from: 1)
+        finish()
+        suite.expect(NSPasteboard.general.value == "original" && QuickToolHUD.messages == ["restart"],
+                     "a failed recovery asks for a restart and leaves the clipboard intact")
+
+        reset()
+        State.outcomes[1] = .basicText("basic text")
+        let basicService = ScreenTextService()
+        basicService.copyText(from: 1)
+        finish()
+        suite.expect(NSPasteboard.general.value == "basic text" && QuickToolHUD.messages == ["basic"]
+                     && QuickToolHUD.details == ["basic text"],
+                     "fast-model text after a failed recovery is copied with a visible note")
+
         let paragraph = "selected paragraph"
         let code = BarcodeDetector.Reading(payload: "https://qr.example/payload",
                                            url: URL(string: "https://qr.example/payload"))
@@ -401,5 +421,19 @@ enum ScreenTextCompletionTests {
                          && preview.recognizingEntryID == nil,
                          "clipboard history confirms recognized text only after copying it")
         }
+
+        reset()
+        let failedPreview = ClipboardPreview()
+        let failedID = UUID()
+        failedPreview.recognizingEntryID = failedID
+        failedPreview.finishCopyText(.recognitionFailed, entryID: failedID, pasteboardChangeCount: 0)
+        suite.expect(QuickToolHUD.messages == ["restart"] && NSPasteboard.general.value == "original",
+                     "clipboard history asks for a restart after a failed recovery")
+        let basicPreview = ClipboardPreview()
+        let basicID = UUID()
+        basicPreview.recognizingEntryID = basicID
+        basicPreview.finishCopyText(.basicText("basic text"), entryID: basicID, pasteboardChangeCount: 0)
+        suite.expect(QuickToolHUD.messages.last == "basic" && NSPasteboard.general.value == "basic text",
+                     "clipboard history notes the basic reading it copied")
     }
 }
