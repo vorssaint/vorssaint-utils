@@ -132,6 +132,9 @@ final class AppVolumeMixer: ObservableObject {
     /// above: the wait before letting a tap go has to be measured from the
     /// moment the audio disappeared, not from whenever the tap was built.
     private var objectsLostAt: [String: Double] = [:]
+    /// When each row's app last stopped producing output while its tap kept
+    /// running, so the tap is released after a grace and not at every pause.
+    private var idleSince: [String: Double] = [:]
     /// The last render count seen for each row's engine, so reconciliation
     /// can tell an engine that is rendering from one the HAL quietly stopped
     /// driving after sleep or a device reconfiguration (issue #341).
@@ -1430,6 +1433,9 @@ final class AppVolumeMixer: ObservableObject {
             scheduleEngineReconcile(after: delay)
             return
         }
+        // A silent app is not tapped: the tap is built when it starts playing,
+        // which the running-output listeners report.
+        guard engines[app.id] != nil || !mayReleaseIdleTap(app) else { return }
         // A tap needs a volume, per-app output or universal output request.
         guard rowMayBeTapped(app) else {
             discardEngine(for: app.id)
@@ -1579,8 +1585,16 @@ final class AppVolumeMixer: ObservableObject {
         configurationRepairs.removeValue(forKey: id)
         engineChangeAt.removeValue(forKey: id)
         objectsLostAt.removeValue(forKey: id)
+        idleSince.removeValue(forKey: id)
         engineRenderProgress.removeValue(forKey: id)
         engineRecovery.clear(id)
+    }
+
+    private func mayReleaseIdleTap(_ app: MixerApp) -> Bool {
+        MixerRoutingSupport.canReleaseIdleTap(isPlaying: app.isPlaying,
+                                              volume: app.volume,
+                                              selectedOutputDeviceUID: app.selectedOutputDeviceUID,
+                                              universalOutputRouteUID: app.universalOutputRouteUID)
     }
 
     /// A format change can briefly refuse a replacement while the device
@@ -2308,6 +2322,21 @@ final class AppVolumeMixer: ObservableObject {
             // The audio came back inside the window, so the next disappearance
             // starts its own wait rather than inheriting this one.
             objectsLostAt.removeValue(forKey: id)
+
+            // A tap on an app that stays silent keeps the audio hardware
+            // running; give it back after a grace (issue #3047).
+            switch MixerRoutingSupport.idleTapAction(eligible: mayReleaseIdleTap(app),
+                                                     idleSince: idleSince[id], now: now) {
+            case .keep:
+                idleSince.removeValue(forKey: id)
+            case .wait(let since, let recheckAfter):
+                idleSince[id] = since
+                nextPassDelay = min(nextPassDelay ?? recheckAfter, recheckAfter)
+            case .release:
+                discardEngine(for: id)
+                clearPermissionIfNoActiveAdjustments()
+                continue
+            }
 
             // A deliberately suspended callback is not a wedged engine.
             // Rebuild even when the process and output snapshots did not
