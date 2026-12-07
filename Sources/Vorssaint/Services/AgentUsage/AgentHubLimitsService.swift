@@ -11,20 +11,24 @@ struct AgentHubStatus: Equatable, Identifiable {
     /// The hub's accounts as last listed, each with its latest reading. A hub
     /// that stops answering keeps them, so their cards can say how old they are.
     var accounts: [AgentHubAccount] = []
+    /// The agents whose accounts the last listing read. Accounts of other
+    /// agents keep their earlier readings.
+    var readFor: Set<AgentProvider> = []
     var checking = false
     /// When the last reading began; nil until one has.
     var attempted: Date?
     var id: String { hub.id }
 
     /// A wrong key is never sent again on its own, since each one counts
-    /// toward the hub's ban; only adding the hub again with a key asks it.
+    /// toward the hub's ban, and an insecure address never gets it; only
+    /// adding the hub again asks it.
     func isDue(at now: Date) -> Bool {
-        if state == .wrongKey { return false }
+        if state == .wrongKey || state == .insecure { return false }
         guard let attempted else { return true }
         let interval: TimeInterval
         switch state {
-        case .wrongKey?: return false
-        case .blocked?, .remoteDisabled?, .managementOff?, .insecure?: interval = AgentHubLimitsService.settledRetry
+        case .wrongKey?, .insecure?: return false
+        case .blocked?, .remoteDisabled?, .managementOff?: interval = AgentHubLimitsService.settledRetry
         case .ready?:
             // Only a window that renewed after its reading asks sooner.
             let renewed = accounts.contains { account in
@@ -43,7 +47,8 @@ struct AgentHubStatus: Equatable, Identifiable {
 /// due, or when a card or Settings asks, and never while the island is away,
 /// the section is off or the Limits card is hidden.
 final class AgentHubLimitsService: ObservableObject {
-    typealias Reader = @Sendable (AgentHub) async -> AgentHubClient.Reading
+    /// Reads a hub's accounts for the agents given.
+    typealias Reader = @Sendable (AgentHub, Set<AgentProvider>) async -> AgentHubClient.Reading
     static let shared = AgentHubLimitsService()
     static let refreshInterval: TimeInterval = 5 * 60
     static let renewedInterval: TimeInterval = 60
@@ -60,12 +65,23 @@ final class AgentHubLimitsService: ObservableObject {
     private let store: ([AgentHub]) -> Bool
     private var loaded = false
     private var visible = false
-    private var running: [String: (token: UUID, task: Task<Void, Never>)] = [:]
+    private struct Running {
+        let token: UUID
+        let providers: Set<AgentProvider>
+        /// Asked by the person, so a restart may run while the page is closed.
+        let forced: Bool
+        let task: Task<Void, Never>
+        /// Stopped because the agents shown changed: asked again once it ends.
+        var restart = false
+    }
+
+    private var running: [String: Running] = [:]
     /// A refused key whose flag could not be saved yet. Until it is, the
     /// key still is not sent, and each later sync tries the save again.
     private var refusalUnsaved = false
 
-    init(defaults: UserDefaults = .standard, reader: @escaping Reader = { await AgentHubClient.read($0) },
+    init(defaults: UserDefaults = .standard,
+         reader: @escaping Reader = { await AgentHubClient.read($0, providers: $1) },
          load: @escaping () -> [AgentHub] = { AgentHubStore.load() },
          store: @escaping ([AgentHub]) -> Bool = { AgentHubStore.save($0) }) {
         self.defaults = defaults
@@ -89,6 +105,20 @@ final class AgentHubLimitsService: ObservableObject {
     func synchronize() {
         synchronizeLoaded()
         if !isEnabled { stopChecks() }
+        // A reading for agents that were since switched on or off sends no
+        // further request; once it ends, it is asked again for the agents
+        // now shown. A hub last read without an agent now on is due at once.
+        let shown = NotchAgentSupport.shownHubProviders(in: defaults)
+        if isEnabled {
+            for (id, entry) in running where entry.providers != shown {
+                entry.task.cancel()
+                running[id]?.restart = true
+            }
+            for index in hubs.indices where !hubs[index].checking && hubs[index].state?.isReady == true
+                && !shown.isSubset(of: hubs[index].readFor) {
+                hubs[index].attempted = nil
+            }
+        }
         syncTimer()
         if visible { refresh() }
     }
@@ -120,8 +150,9 @@ final class AgentHubLimitsService: ObservableObject {
         synchronizeLoaded()
         guard isEnabled, visible || force else { return }
         for status in hubs where id == nil || status.id == id {
-            guard !status.checking, force ? status.state != .wrongKey : status.isDue(at: now) else { continue }
-            start(status.hub, now: now)
+            let barred = status.state == .wrongKey || status.state == .insecure
+            guard !status.checking, force ? !barred : status.isDue(at: now) else { continue }
+            start(status.hub, forced: force, now: now)
         }
     }
 
@@ -163,32 +194,37 @@ final class AgentHubLimitsService: ObservableObject {
         if refusalUnsaved { refusalUnsaved = !store(hubs.map(\.hub)) }
         guard !loaded else { return }
         loaded = true
-        hubs = load().map { AgentHubStatus(hub: $0, state: $0.keyRefused ? .wrongKey : nil) }
+        hubs = load().map { hub in
+            AgentHubStatus(hub: hub, state: hub.keyRefused ? .wrongKey : AgentHub.carriesKeySafely(hub.url) ? nil : .insecure)
+        }
     }
 
-    private func start(_ hub: AgentHub, now: Date) {
+    private func start(_ hub: AgentHub, forced: Bool, now: Date) {
         guard let index = hubs.firstIndex(where: { $0.hub == hub }) else { return }
         hubs[index].checking = true
         hubs[index].attempted = now
         let token = UUID()
         let read = reader
+        let providers = NotchAgentSupport.shownHubProviders(in: defaults)
         let task = Task { @MainActor [weak self] in
-            let reading = await read(hub)
+            let reading = await read(hub, providers)
             self?.finish(hub, token: token, reading: reading)
         }
-        running[hub.id] = (token, task)
+        running[hub.id] = Running(token: token, providers: providers, forced: forced, task: task)
     }
 
     private func finish(_ hub: AgentHub, token: UUID, reading: AgentHubClient.Reading) {
-        guard running[hub.id]?.token == token else { return }
+        guard let entry = running[hub.id], entry.token == token else { return }
         running[hub.id] = nil
         guard let index = hubs.firstIndex(where: { $0.id == hub.id && $0.hub.key == hub.key }) else { return }
         var status = hubs[index]
         status.checking = false
-        // Stopped before it learned anything: asked again once checks can run.
+        // Stopped before it learned anything: asked again once checks can
+        // run, or at once when only the agents shown changed.
         guard reading.state != .checking else {
             status.attempted = nil
             hubs[index] = status
+            if entry.restart { refresh(id: hub.id, force: entry.forced) }
             return
         }
         status.state = reading.state
@@ -199,15 +235,20 @@ final class AgentHubLimitsService: ObservableObject {
             refusalUnsaved = !store(saved)
         }
         if let fresh = reading.accounts {
-            // An account whose check failed keeps its last reading.
+            // An account whose check failed keeps its last reading, and so
+            // does an account of an agent this reading left out.
             let previous = status.accounts
-            status.accounts = fresh.map { account in
+            let read = fresh.map { account in
                 guard account.failure != nil, let old = previous.first(where: { $0.id == account.id }) else { return account }
                 var kept = account
                 kept.limits = old.limits
                 kept.plan = account.plan ?? old.plan
                 return kept
             }
+            status.accounts = (read + previous.filter { !entry.providers.contains($0.provider) })
+                .sorted { $0.provider != $1.provider ? $0.provider == .claude : $0.name < $1.name }
+            status.readFor = entry.providers
+            if case .ready = reading.state { status.state = .ready(accounts: status.accounts.count) }
         }
         hubs[index] = status
     }
@@ -221,7 +262,10 @@ final class AgentHubLimitsService: ObservableObject {
     /// learned: the hub may already have counted a wrong key, and the next
     /// reading must not send it again.
     private func stopChecks() {
-        for entry in running.values { entry.task.cancel() }
+        for id in Array(running.keys) {
+            running[id]?.task.cancel()
+            running[id]?.restart = false
+        }
     }
 
     private func syncTimer() {

@@ -46,6 +46,13 @@ enum AgentHubTests {
         suite.expect(["", "ftp://hub.example.net", "https://user:secret@hub.example.net", "https://"].allSatisfy {
                         AgentHub.normalizedURL($0) == nil },
                      "an address with another scheme, a sign-in or no host is refused")
+        suite.expect([hubURL, "http://localhost:8317", "http://127.0.0.1:8317", "http://127.8.9.10", "http://[::1]:8317",
+                       "http://localhost.:8317"].allSatisfy(AgentHub.carriesKeySafely),
+                     "the key goes over https, or over plain http to this Mac only")
+        suite.expect(["http://192.168.1.10:8317", "http://hub.local:8317", "http://127.0.0.1.example.net",
+                      "http://127.1", "http://localhost.example.net", "http://[::2]", "ftp://localhost"].allSatisfy {
+                        !AgentHub.carriesKeySafely($0) },
+                     "plain http to another machine, or to a name that only looks local, never carries the key")
         suite.expect(AgentHub.normalizedKey(" abc123\n") == "abc123" && AgentHub.normalizedKey("") == nil
                         && AgentHub.normalizedKey("two words") == nil && AgentHub.normalizedKey("line\nbreak") == nil,
                      "a pasted key loses its surrounding space but must be one printable word")
@@ -275,6 +282,39 @@ enum AgentHubTests {
         suite.expect(early == AgentHubClient.Reading(state: .checking, accounts: nil) && untouched.requests.isEmpty,
                      "a reading stopped before it began sends nothing")
 
+        let lan = FakeHub(listing: (200, listingBody))
+        let plain = blocking { await AgentHubClient.read(AgentHub(url: "http://192.168.1.10:8317", label: "", key: "secret-key"),
+                                                         send: { await lan.send($0, $1) }) }
+        suite.expect(plain == AgentHubClient.Reading(state: .insecure, accounts: nil) && lan.requests.isEmpty,
+                     "a hub saved with plain http to another machine is never sent the key")
+
+        let onlyClaude = FakeHub(listing: (200, listingBody))
+        let claudeReading = blocking { await AgentHubClient.read(hub, providers: [.claude], send: { await onlyClaude.send($0, $1) }) }
+        let asked = onlyClaude.requests.compactMap { $0.body["auth_index"] as? String }
+        suite.expect(claudeReading?.accounts?.map(\.provider) == [.claude, .claude] && Set(asked) == ["a1", "7"],
+                     "only the accounts of agents that are on are read")
+
+        // A ban and a wrong key in the same batch: the wrong key decides,
+        // whichever answer comes first.
+        let pair = #"{"files":[{"auth_index":"a1","provider":"claude","email":"a@example.com"},"#
+            + #"{"auth_index":"c2","provider":"codex","email":"c@example.com"}]}"#
+        for wrongKeyFirst in [true, false] {
+            let racing: AgentHubClient.Sender = { request, _ in
+                guard request.url?.path == "/v0/management/api-call" else {
+                    return .success(.init(status: 200, body: Data(pair.utf8)))
+                }
+                let index = request.httpBody.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }?["auth_index"]
+                let isWrongKey = index as? String == "a1"
+                try? await Task.sleep(nanoseconds: isWrongKey == wrongKeyFirst ? 10_000_000 : 150_000_000)
+                return isWrongKey
+                    ? .success(.init(status: 401, body: Data(#"{"error":"invalid management key"}"#.utf8)))
+                    : .success(.init(status: 403, body: Data(#"{"error":"IP banned due to too many failed attempts"}"#.utf8)))
+            }
+            let raced = blocking { await AgentHubClient.read(hub, send: racing) }
+            suite.expect(raced == AgentHubClient.Reading(state: .wrongKey, accounts: nil),
+                         "a wrong key wins over a ban in the same batch when it arrives \(wrongKeyFirst ? "first" : "last")")
+        }
+
         let offline: AgentHubClient.Sender = { _, _ in .failure(.unreachable) }
         suite.expect(blocking { await AgentHubClient.read(hub, send: offline) }
                         == AgentHubClient.Reading(state: .unreachable, accounts: nil),
@@ -362,11 +402,16 @@ enum AgentHubTests {
 
         init(_ next: AgentHubClient.Reading) { self.next = next }
 
-        var reads: Int { lock.withLock { count } }
+        private var asked: [Set<AgentProvider>] = []
 
-        func read(_ hub: AgentHub) async -> AgentHubClient.Reading {
+        var reads: Int { lock.withLock { count } }
+        /// The agents each reading was asked for, in order.
+        var providers: [Set<AgentProvider>] { lock.withLock { asked } }
+
+        func read(_ hub: AgentHub, _ providers: Set<AgentProvider>) async -> AgentHubClient.Reading {
             let answer = lock.withLock { () -> AgentHubClient.Reading in
                 count += 1
+                asked.append(providers)
                 return next
             }
             if delay > 0, ignoresCancellation {
@@ -399,7 +444,7 @@ enum AgentHubTests {
                              resetsAt: now.addingTimeInterval(86_400))], observedAt: now, source: .account)
         let reader = Reader(.init(state: .ready(accounts: 1), accounts: [claude]))
         var saved: [AgentHub] = [AgentHub(url: hubURL, label: "", key: "secret")]
-        let service = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0) }, load: { saved },
+        let service = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0, $1) }, load: { saved },
                                             store: { saved = $0; return true })
         service.synchronize()
         suite.expect(service.hubs.count == 1 && reader.reads == 0 && service.timer == nil,
@@ -459,6 +504,7 @@ enum AgentHubTests {
                      "removing a hub removes its key and its cards")
         service.pause()
         refusal(suite, defaults: defaults)
+        scope(suite, defaults: defaults)
 
         // Five readings settle a status: renewed windows ask sooner, refusals later.
         var status = AgentHubStatus(hub: AgentHub(url: hubURL, label: "", key: "k"))
@@ -477,6 +523,69 @@ enum AgentHubTests {
                      "a hub that refuses this Mac is asked again after half an hour")
     }
 
+    /// Readings follow the agents that are on, and a saved plain-http hub on
+    /// another machine is never asked.
+    private static func scope(_ suite: TestSuite, defaults: UserDefaults) {
+        let reader = Reader(.init(state: .ready(accounts: 0), accounts: []))
+        let insecure = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0, $1) },
+                                             load: { [AgentHub(url: "http://192.168.1.10:8317", label: "", key: "k")] },
+                                             store: { _ in true })
+        insecure.pageDidAppear()
+        insecure.refresh(force: true)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        suite.expect(reader.reads == 0 && insecure.hubs.first?.state == .insecure
+                        && insecure.hubs.first?.isDue(at: Date().addingTimeInterval(86_400)) == false,
+                     "a saved hub with plain http to another machine is never asked, even when asked to")
+        insecure.pause()
+
+        reader.delay = 300_000_000
+        let service = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0, $1) },
+                                            load: { [AgentHub(url: hubURL, label: "", key: "k")] }, store: { _ in true })
+        service.pageDidAppear()
+        wait { reader.reads == 1 }
+        defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
+        service.synchronize()
+        reader.delay = 0
+        wait { reader.reads == 2 && service.hubs.first?.checking == false }
+        suite.expect(reader.providers == [[.claude, .codex], [.claude]] && service.hubs.first?.state == .ready(accounts: 0),
+                     "switching an agent off stops the reading under way and asks again for the agents still on")
+
+        // The accounts of an agent left out keep their cards' readings, and
+        // switching the agent back on asks the hub at once.
+        let both = [account("a", .claude), account("b", .codex)]
+        defaults.set(true, forKey: DefaultsKey.notchAgentsCodex)
+        reader.next = .init(state: .ready(accounts: 2), accounts: both)
+        service.synchronize()
+        wait { reader.reads == 3 && service.hubs.first?.checking == false }
+        defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
+        reader.next = .init(state: .ready(accounts: 1), accounts: [both[0]])
+        service.synchronize()
+        service.refresh(force: true)
+        wait { reader.reads == 4 && service.hubs.first?.checking == false }
+        suite.expect(service.accounts.map(\.provider) == [.claude, .codex] && service.hubs.first?.state == .ready(accounts: 2),
+                     "a reading for some agents keeps the other agents' accounts")
+        defaults.set(true, forKey: DefaultsKey.notchAgentsCodex)
+        reader.next = .init(state: .ready(accounts: 2), accounts: both)
+        service.synchronize()
+        wait { reader.reads == 5 && service.hubs.first?.checking == false }
+        suite.expect(reader.providers.last == [.claude, .codex],
+                     "switching an agent back on asks the hub at once rather than at the next interval")
+        service.pause()
+
+        // A check the person started from Settings, with the page closed,
+        // is not dropped when an agent is switched meanwhile.
+        reader.delay = 300_000_000
+        service.refresh(force: true)
+        wait { reader.reads == 6 }
+        defaults.set(false, forKey: DefaultsKey.notchAgentsCodex)
+        service.synchronize()
+        reader.delay = 0
+        wait { reader.reads == 7 && service.hubs.first?.checking == false }
+        suite.expect(reader.providers.last == [.claude], "a check from Settings starts over for the agents now on")
+        service.pause()
+        defaults.set(true, forKey: DefaultsKey.notchAgentsCodex)
+    }
+
     /// A key the hub refused is never sent again on its own: not by a reading
     /// that was stopped after the hub counted it, nor after the app relaunches.
     private static func refusal(_ suite: TestSuite, defaults: UserDefaults) {
@@ -484,7 +593,7 @@ enum AgentHubTests {
         reader.delay = 300_000_000
         reader.ignoresCancellation = true
         var saved = [AgentHub(url: hubURL, label: "", key: "revoked")]
-        let service = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0) }, load: { saved },
+        let service = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0, $1) }, load: { saved },
                                             store: { saved = $0; return true })
         service.pageDidAppear()
         service.pause()
@@ -498,7 +607,7 @@ enum AgentHubTests {
                      "a refusal that arrives after the island went away still stops the key, and is saved")
         service.pause()
 
-        let relaunched = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0) }, load: { saved },
+        let relaunched = AgentHubLimitsService(defaults: defaults, reader: { await reader.read($0, $1) }, load: { saved },
                                                store: { saved = $0; return true })
         relaunched.pageDidAppear()
         relaunched.refresh(force: true)
@@ -518,7 +627,7 @@ enum AgentHubTests {
         let flaky = Reader(.init(state: .wrongKey, accounts: nil))
         var failing = true
         var kept = [AgentHub(url: hubURL, label: "", key: "flaky")]
-        let unsaved = AgentHubLimitsService(defaults: defaults, reader: { await flaky.read($0) }, load: { kept },
+        let unsaved = AgentHubLimitsService(defaults: defaults, reader: { await flaky.read($0, $1) }, load: { kept },
                                             store: { hubs in
                                                 guard !failing else { return false }
                                                 kept = hubs

@@ -101,6 +101,7 @@ struct AgentHubsSettings: View {
 
     private func save() {
         guard let url = AgentHub.normalizedURL(address) else { problem = text.invalidAddress; return }
+        guard AgentHub.carriesKeySafely(url) else { problem = text.insecure; return }
         guard let key = AgentHub.normalizedKey(key) else { problem = text.invalidKey; return }
         guard service.hubs.count < AgentHub.maximum || service.hubs.contains(where: { $0.id == url }) else {
             problem = text.full

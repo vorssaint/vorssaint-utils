@@ -58,6 +58,22 @@ struct AgentHub: Codable, Equatable, Identifiable {
         return result.string
     }
 
+    /// Whether the key may travel to this address. The key gives full control
+    /// of the hub, so plain http is allowed only to this Mac itself, where it
+    /// never crosses a network. A hub elsewhere needs https: the hub's own
+    /// TLS setting, a proxy, or a tunnel to localhost.
+    static func carriesKeySafely(_ url: String) -> Bool {
+        guard let parts = URLComponents(string: url), let scheme = parts.scheme?.lowercased(),
+              let host = parts.host?.lowercased() else { return false }
+        if scheme == "https" { return true }
+        guard scheme == "http" else { return false }
+        if host == "localhost" || host == "localhost." || host == "[::1]" { return true }
+        // Only a whole IPv4 address in 127.0.0.0/8, not a name that starts like one.
+        var address = in_addr()
+        return host.split(separator: ".").count == 4 && inet_pton(AF_INET, host, &address) == 1
+            && UInt32(bigEndian: address.s_addr) >> 24 == 127
+    }
+
     /// A management key is one line of printable text; a pasted key often
     /// carries a line break.
     static func normalizedKey(_ text: String) -> String? {
@@ -111,10 +127,15 @@ enum AgentHubState: Equatable {
     case blocked
     /// The hub has no management key set, which turns its API off.
     case managementOff
-    /// macOS allows plain http only to an IP address or a `.local` name.
+    /// Plain http to another machine, which would carry the key unencrypted.
     case insecure
     case unreachable
     case failed(status: Int)
+
+    var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
 
     /// Whether the refusal is the hub's rather than one account's. Every
     /// later call would carry the same key and meet the same refusal.

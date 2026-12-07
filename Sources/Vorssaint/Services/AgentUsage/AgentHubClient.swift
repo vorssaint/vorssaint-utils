@@ -33,12 +33,16 @@ enum AgentHubClient {
     static let concurrency = 4
     private static let maximumSize = 4 << 20
 
-    /// Lists the hub's accounts, then reads their limits a few at a time. A
-    /// refusal of the hub itself, like a key revoked after the listing, ends
-    /// the reading: every later call would carry the same key, and wrong keys
-    /// count toward the hub's ban. A cancelled reading starts no request.
-    static func read(_ hub: AgentHub,
+    /// Lists the hub's accounts, then reads the limits of those whose agent is
+    /// in `providers`, a few at a time. A refusal of the hub itself, like a
+    /// key revoked after the listing, ends the reading: every later call
+    /// would carry the same key, and wrong keys count toward the hub's ban. A
+    /// cancelled reading starts no request.
+    static func read(_ hub: AgentHub, providers: Set<AgentProvider> = [.claude, .codex],
                      send: @escaping Sender = { await AgentHubClient.send($0, key: $1) }) async -> Reading {
+        // Checked here too, not only in Settings, so a hub saved with plain
+        // http to another machine never receives the key.
+        guard AgentHub.carriesKeySafely(hub.url) else { return Reading(state: .insecure, accounts: nil) }
         guard let url = hub.management("auth-files") else { return Reading(state: .failed(status: 0), accounts: nil) }
         // Stopped before it began: nothing was sent, so nothing was learned.
         if Task.isCancelled { return Reading(state: .checking, accounts: nil) }
@@ -53,6 +57,7 @@ enum AgentHubClient {
         guard var accounts = AgentHubParser.accounts(listing.body, hub: hub.id) else {
             return Reading(state: .failed(status: listing.status), accounts: nil)
         }
+        accounts.removeAll { !providers.contains($0.provider) }
         var start = 0
         while start < accounts.count {
             if Task.isCancelled { return Reading(state: .checking, accounts: nil) }
@@ -67,7 +72,10 @@ enum AgentHubClient {
                     switch outcome {
                     case .account(let account): accounts[position] = account
                     case .refused(let state):
-                        refusal = refusal ?? state
+                        // A wrong key outranks the other refusals whatever
+                        // order they arrive in: it alone stops the key for
+                        // good, and each one counts toward the hub's ban.
+                        if refusal != .wrongKey { refusal = state }
                         group.cancelAll()
                     }
                 }
