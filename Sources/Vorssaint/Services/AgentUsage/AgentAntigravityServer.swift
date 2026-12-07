@@ -96,10 +96,10 @@ enum AgentAntigravityServer {
             guard let buckets = group["buckets"] as? [[String: Any]] else { continue }
             for bucket in buckets {
                 if bucket["disabled"] as? Bool == true { continue }
-                // Proto3 JSON leaves out a zero field, so an exhausted pool may
-                // carry no fraction at all: nothing remains.
-                let fraction = bucket["remaining_fraction"].flatMap { $0 is NSNull ? nil : $0 } ?? NSNumber(value: 0)
-                guard let remaining = fraction as? NSNumber,
+                // agy prints an exhausted pool as `"remaining_fraction": 0`. A
+                // bucket without the field counts by `remaining_amount` instead,
+                // which has no percentage to show.
+                guard let remaining = bucket["remaining_fraction"] as? NSNumber,
                       CFGetTypeID(remaining) != CFBooleanGetTypeID(), remaining.doubleValue.isFinite else { continue }
                 let resets = bucket["reset_time"].flatMap { $0 is NSNull ? nil : $0 }
                 let parsed = (resets as? String).flatMap(AgentTimestamp.parse)
