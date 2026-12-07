@@ -1114,7 +1114,7 @@ struct UtilitiesSection: View {
 }
 
 private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
-    case mouseScroll, smoothScroll, linearScroll, focusFollowsMouse, mouseAcceleration, mouseNavigation, switcher, cutPaste, autoQuit, shelf, windowMaximize, dockPreview, keyDebounce,
+    case mouseScroll, smoothScroll, linearScroll, focusFollowsMouse, mouseAcceleration, mouseNavigation, switcher, cutPaste, autoQuit, shelf, windowMaximize, hideOnClose, dockPreview, keyDebounce,
          dockClick, dockClickHide, dockClickCycle, middleClick, textSnippets, radialMenu, mouseButtonShortcuts, superKey,
          mouseClickDebounce, notch, spacesOrder
 
@@ -1135,6 +1135,7 @@ private enum ControlPanelItem: String, PanelOrderItem, Identifiable {
         case .autoQuit: return .autoQuit
         case .shelf: return .shelf
         case .windowMaximize: return .windowMaximizer
+        case .hideOnClose: return .hideOnClose
         case .dockPreview: return .dockPreview
         case .keyDebounce: return .keyboardDebounce
         case .dockClick, .dockClickHide, .dockClickCycle: return .dockClick
@@ -1159,7 +1160,7 @@ private enum ControlCategory: String, CaseIterable, Identifiable {
 
     static func category(for item: ControlPanelItem) -> ControlCategory {
         switch item {
-        case .switcher, .dockPreview, .dockClick, .dockClickHide, .dockClickCycle, .windowMaximize, .autoQuit, .notch,
+        case .switcher, .dockPreview, .dockClick, .dockClickHide, .dockClickCycle, .windowMaximize, .hideOnClose, .autoQuit, .notch,
              .spacesOrder:
             return .windows
         case .mouseScroll, .smoothScroll, .linearScroll, .focusFollowsMouse, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick, .keyDebounce,
@@ -1196,6 +1197,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.finderCutPasteEnabled) private var cutPasteEnabled = false
     @AppStorage(DefaultsKey.autoQuitEnabled) private var autoQuitEnabled = false
     @AppStorage(DefaultsKey.shelfEnabled) private var shelfEnabled = false
+    @AppStorage(DefaultsKey.hideOnCloseEnabled) private var hideOnCloseEnabled = false
     @AppStorage(DefaultsKey.windowMaximizeEnabled) private var windowMaximizeEnabled = false
     @AppStorage(DefaultsKey.keyboardDebounceEnabled) private var keyDebounceEnabled = false
     @AppStorage(DefaultsKey.keyboardDebounceWindowMs) private var keyDebounceWindow = Defaults.defaultKeyboardDebounceWindowMs
@@ -1229,6 +1231,7 @@ struct QuickControlsSection: View {
     @AppStorage(DefaultsKey.panelControlCutPaste) private var showCutPaste = true
     @AppStorage(DefaultsKey.panelControlAutoQuit) private var showAutoQuit = true
     @AppStorage(DefaultsKey.panelControlShelf) private var showShelf = true
+    @AppStorage(DefaultsKey.panelControlHideOnClose) private var showHideOnClose = true
     @AppStorage(DefaultsKey.panelControlWindowMaximize) private var showWindowMaximize = true
     @AppStorage(DefaultsKey.panelControlKeyDebounce) private var showKeyDebounce = true
     @AppStorage(DefaultsKey.panelControlDockClick) private var showDockClick = true
@@ -1353,6 +1356,7 @@ struct QuickControlsSection: View {
         case .autoQuit: return autoQuitEnabled
         case .shelf: return shelfEnabled
         case .windowMaximize: return windowMaximizeEnabled
+        case .hideOnClose: return hideOnCloseEnabled
         case .dockPreview: return dockPreviewEnabled
         case .keyDebounce: return keyDebounceEnabled
         case .dockClick: return dockClickEnabled
@@ -1435,6 +1439,7 @@ struct QuickControlsSection: View {
         case .autoQuit: return showAutoQuit
         case .shelf: return showShelf
         case .windowMaximize: return showWindowMaximize
+        case .hideOnClose: return showHideOnClose
         case .dockPreview: return showDockPreview
         case .dockClick: return showDockClick
         case .dockClickHide: return showDockClickHide
@@ -1625,6 +1630,21 @@ struct QuickControlsSection: View {
                            })
                 .onChange(of: shelfEnabled) { _, _ in
                     ShelfService.shared.syncWithPreferences()
+                }
+        case .hideOnClose:
+            PanelToggleRow(title: HideOnCloseStrings.localized(l10n.language).title,
+                           caption: caption(HideOnCloseStrings.localized(l10n.language).caption, needsAccessibility: hideOnCloseEnabled),
+                           systemImage: "eye.slash",
+                           isOn: $hideOnCloseEnabled,
+                           isEditing: editing,
+                           showsDragHandle: true,
+                           visibility: $showHideOnClose,
+                           needsAttention: hideOnCloseEnabled && !permissions.accessibility,
+                           permissionButtonTitle: l10n.s.permissionRequest,
+                           permissionAction: accessibilityPermissionAction(hideOnCloseEnabled))
+                .onChange(of: hideOnCloseEnabled) { _, enabled in
+                    WindowMaximizer.shared.syncWithPreferences()
+                    requestAccessibilityIfNeeded(enabled)
                 }
         case .windowMaximize:
             PanelToggleRow(title: l10n.s.windowMaximizeName,
@@ -1922,6 +1942,7 @@ struct QuickControlsSection: View {
         showAutoQuit = true
         showShelf = true
         showWindowMaximize = true
+        showHideOnClose = true
         showDockPreview = true
         showKeyDebounce = true
         showDockClick = true

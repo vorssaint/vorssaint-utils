@@ -64,6 +64,7 @@ enum ReleaseChangeAliases {
         case .dockClick: return ["dock clicks", "dock click", "click the dock icon", "dock icon", "dock actions"]
         case .windowMaximizer: return ["maximize windows", "window maximizer", .exact("Maximize"),
             "green-button maximization", "green-button maximize"]
+        case .hideOnClose: return ["hide on close", "red-button hide"]
         case .windowLayout: return ["window layout", "window layouts", "snap areas", "edge snapping",
             "window snapping", "snap windows at screen edges", "window dragging", "move and resize by dragging",
             "maximize with margin", "window tools", "resizing windows by dragging"]

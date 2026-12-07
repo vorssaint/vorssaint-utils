@@ -490,6 +490,8 @@ enum SettingsDirectory {
                                         (.windowMaximizer,
                                          [s.windowMaximizeName,
                                           FeatureStrings.windowMaximizerExclusions(language).listTitle]),
+                                        (.hideOnClose, [HideOnCloseStrings.localized(language).title,
+                                                        HideOnCloseStrings.localized(language).exceptions]),
                                       ]),
                 SettingsDirectoryItem(page: .autoQuit, title: s.autoQuitName, icon: "xmark.rectangle",
                                       keywords: [s.autoQuitEnable,

@@ -6,9 +6,8 @@ import ApplicationServices
 import Combine
 import CoreGraphics
 
-/// Makes the green traffic-light button maximize in the current Space instead
-/// of entering macOS fullscreen. The event tap is installed only while the user
-/// has opted in and Accessibility is granted.
+/// Overrides the green and red traffic-light buttons when their respective
+/// features are enabled and Accessibility is granted.
 final class WindowMaximizer: ObservableObject {
     static let shared = WindowMaximizer()
 
@@ -30,9 +29,18 @@ final class WindowMaximizer: ObservableObject {
         SessionActivity.shared.onChange { [weak self] _ in self?.syncWithPreferences() }
     }
 
-    func syncWithPreferences() {
-        let wanted = AppFeature.windowMaximizer.isAvailable
+    private var maximizeWanted: Bool {
+        AppFeature.windowMaximizer.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.windowMaximizeEnabled)
+    }
+
+    private var hideWanted: Bool {
+        AppFeature.hideOnClose.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.hideOnCloseEnabled)
+    }
+
+    func syncWithPreferences() {
+        let wanted = maximizeWanted || hideWanted
         if SessionActivitySupport.tapShouldRun(featureWanted: wanted,
                                                accessibilityGranted: AXIsProcessTrusted(),
                                                sessionIsActive: SessionActivity.shared.isActive) {
@@ -110,7 +118,7 @@ final class WindowMaximizer: ObservableObject {
         switch type {
         case .leftMouseDown:
             guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty,
-                  let target = target(at: event.location)
+                  let target = clickTarget(at: event.location)
             else {
                 pendingClick = nil
                 return Unmanaged.passUnretained(event)
@@ -122,7 +130,21 @@ final class WindowMaximizer: ObservableObject {
             guard let target = pendingClick else { return Unmanaged.passUnretained(event) }
             pendingClick = nil
             if target.acceptsMouseUp(at: event.location, tolerance: clickTolerance) {
-                if let fresh = self.target(at: event.location),
+                if target.kind == .close {
+                    if let fresh = self.target(at: event.location, kind: .close),
+                       fresh.windowID == target.windowID {
+                        if hideWanted && isLastWindow(fresh),
+                           let pid = pid(of: fresh.window),
+                           let app = NSRunningApplication(processIdentifier: pid) {
+                            if AppFeature.autoQuit.isAvailable {
+                                AutoQuitService.shared.cancelCloseRequest(pid: pid)
+                            }
+                            _ = app.hide()
+                        } else {
+                            pressNativeButtonIfSafe(fresh)
+                        }
+                    }
+                } else if let fresh = self.target(at: event.location, kind: .zoom),
                    fresh.windowID == target.windowID {
                     if !toggle(fresh) {
                         pressNativeButtonIfSafe(fresh)
@@ -138,20 +160,55 @@ final class WindowMaximizer: ObservableObject {
         }
     }
 
-    private func target(at point: CGPoint) -> ClickTarget? {
-        guard let candidate = WindowServerTrafficLightHitTest.candidate(at: point, button: .zoom),
-              !isExcluded(pid: candidate.pid),
+    private func clickTarget(at point: CGPoint) -> ClickTarget? {
+        if hideWanted, let target = target(at: point, kind: .close), isLastWindow(target) {
+            return target
+        }
+        return maximizeWanted ? target(at: point, kind: .zoom) : nil
+    }
+
+    private func isLastWindow(_ target: ClickTarget) -> Bool {
+        guard let pid = pid(of: target.window),
+              let app = NSRunningApplication(processIdentifier: pid),
+              app.activationPolicy == .regular else { return false }
+        var targetSubrole: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(target.window, kAXSubroleAttribute as CFString, &targetSubrole) == .success,
+              (targetSubrole as? String) == "AXStandardWindow" else { return false }
+        let element = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(element, 0.35)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return false }
+        var targetPresent = false
+        for window in windows {
+            if CFEqual(window, target.window) {
+                targetPresent = true
+                continue
+            }
+            AXUIElementSetMessagingTimeout(window, 0.35)
+            var subrole: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &subrole) == .success,
+                  let subrole = subrole as? String,
+                  subrole == "AXFloatingWindow" || subrole == "AXSystemDialog"
+            else { return false }
+        }
+        return targetPresent
+    }
+
+    private func target(at point: CGPoint, kind: TrafficLightButton) -> ClickTarget? {
+        guard let candidate = WindowServerTrafficLightHitTest.candidate(at: point, button: kind),
+              !isExcluded(pid: candidate.pid, kind: kind),
               let element = elementAt(point: point),
               let window = topLevelWindow(from: element),
               role(of: window) == (kAXWindowRole as String),
               pid(of: window) == candidate.pid,
               !boolAttribute(window, "AXFullScreen"),
-              let buttonFrame = greenButtonFrame(in: window, containing: point),
+              let buttonFrame = buttonFrame(in: window, containing: point, kind: kind),
               let windowID = AXWindowResolver.windowID(for: window),
               let frame = frame(of: window)
         else { return nil }
 
-        return ClickTarget(window: window,
+        return ClickTarget(kind: kind, window: window,
                            button: buttonFrame.button,
                            windowID: windowID,
                            frame: frame,
@@ -160,9 +217,10 @@ final class WindowMaximizer: ObservableObject {
     }
 
     /// The list is read here rather than cached: this only runs for a press on
-    /// a green button, and a restored backup needs no reload to take effect.
-    private func isExcluded(pid: pid_t) -> Bool {
-        let excluded = UserDefaults.standard.stringArray(forKey: DefaultsKey.windowMaximizeExcludedApps) ?? []
+    /// a traffic-light button, and a restored backup needs no reload to take effect.
+    private func isExcluded(pid: pid_t, kind: TrafficLightButton) -> Bool {
+        let key = kind == .close ? DefaultsKey.hideOnCloseExcludedApps : DefaultsKey.windowMaximizeExcludedApps
+        let excluded = UserDefaults.standard.stringArray(forKey: key) ?? []
         guard !excluded.isEmpty else { return false }
         return WindowMaximizerSupport.excludes(
             bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
@@ -329,11 +387,14 @@ final class WindowMaximizer: ObservableObject {
         return nil
     }
 
-    private func greenButtonFrame(in window: AXUIElement, containing point: CGPoint) -> ButtonFrame? {
-        for entry in [
+    private func buttonFrame(in window: AXUIElement, containing point: CGPoint, kind: TrafficLightButton) -> ButtonFrame? {
+        let entries = kind == .close
+            ? [(attribute: kAXCloseButtonAttribute as String, allowsNativeFallback: true)]
+            : [
             (attribute: kAXZoomButtonAttribute as String, allowsNativeFallback: true),
             (attribute: kAXFullScreenButtonAttribute as String, allowsNativeFallback: false)
-        ] {
+        ]
+        for entry in entries {
             guard let button = elementAttribute(window, entry.attribute),
                   boolAttribute(button, kAXEnabledAttribute as String, default: true),
                   let frame = frame(of: button),
@@ -521,6 +582,7 @@ final class WindowMaximizer: ObservableObject {
 }
 
 private struct ClickTarget {
+    let kind: TrafficLightButton
     let window: AXUIElement
     let button: AXUIElement
     let windowID: CGWindowID

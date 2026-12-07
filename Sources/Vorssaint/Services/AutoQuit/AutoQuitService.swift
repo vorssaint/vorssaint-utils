@@ -773,6 +773,10 @@ final class AutoQuitService: ObservableObject {
         scheduleWindowChecks(pid: pid)
     }
 
+    func cancelCloseRequest(pid: pid_t) {
+        recentCloseButtonRequests[pid] = nil
+    }
+
     func recordProgrammaticCloseRequest(pid: pid_t) {
         guard running, observers[pid] != nil else { return }
         markCloseButtonRequest(pid: pid)

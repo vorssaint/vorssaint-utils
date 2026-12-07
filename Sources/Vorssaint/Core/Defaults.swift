@@ -336,6 +336,9 @@ enum DefaultsKey {
     static let urlCleanerCustomParameters = "urlCleanerCustomParameters"
     static let urlCleanerSiteParameters = "urlCleanerSiteParameters"       // host|name pairs added to one site
     static let urlCleanerDisabledParameters = "urlCleanerDisabledParameters" // built-in host|name pairs switched off
+    static let hideOnCloseEnabled = "hideOnCloseEnabled"
+    static let hideOnCloseExcludedApps = "hideOnCloseExcludedApps"
+    static let panelControlHideOnClose = "panelControlHideOnClose"
     static let windowMaximizeEnabled = "windowMaximizeEnabled"
     static let windowMaximizeExcludedApps = "windowMaximizeExcludedApps" // [bundle id] whose green button stays native
     static let keyboardDebounceEnabled = "keyboardDebounceEnabled"
@@ -1662,6 +1665,9 @@ enum Defaults {
         DefaultsKey.radialMenuAtPointer: true,
         DefaultsKey.radialMenuMouseButton: RadialMenuMouseTrigger.off.rawValue,
         DefaultsKey.radialMenuActivationMode: RadialMenuActivationMode.pressOrHold.rawValue,
+        DefaultsKey.hideOnCloseEnabled: false,
+        DefaultsKey.hideOnCloseExcludedApps: [String](),
+        DefaultsKey.panelControlHideOnClose: true,
         DefaultsKey.windowMaximizeEnabled: false,
         DefaultsKey.windowMaximizeExcludedApps: [String](),
         DefaultsKey.keyboardDebounceEnabled: false,

@@ -9,6 +9,9 @@ struct WindowLayoutSettings: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var service = WindowLayoutService.shared
     @ObservedObject private var maximizer = WindowMaximizer.shared
+    @AppStorage(DefaultsKey.hideOnCloseEnabled) private var hideOnCloseEnabled = false
+    @State private var hideOnCloseExcludedApps = Defaults.sanitizedBundleIdentifierList(
+        UserDefaults.standard.stringArray(forKey: DefaultsKey.hideOnCloseExcludedApps) ?? [])
     @AppStorage(DefaultsKey.windowMaximizeEnabled) private var maximizeEnabled = false
     @ObservedObject private var pointerDisplay = PointerDisplayService.shared
     @AppStorage(DefaultsKey.pointerDisplayEnabled) private var pointerDisplayEnabled = false
@@ -64,6 +67,10 @@ struct WindowLayoutSettings: View {
             // when it is the only one of the two still switched on in the hub.
             if AppFeature.windowMaximizer.isAvailable {
                 windowMaximizerSection
+            }
+
+            if AppFeature.hideOnClose.isAvailable {
+                hideOnCloseSection
             }
 
             if AppFeature.windowLayout.isAvailable || AppFeature.windowMaximizer.isAvailable {
@@ -254,6 +261,34 @@ struct WindowLayoutSettings: View {
             for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshSystemTilingState()
         }
+    }
+
+    private var hideOnCloseSection: some View {
+        let text = HideOnCloseStrings.localized(l10n.language)
+        let picker = FeatureStrings.windowMaximizerExclusions(l10n.language)
+        return Section {
+            Toggle(text.title, isOn: $hideOnCloseEnabled)
+                .onChange(of: hideOnCloseEnabled) { _, _ in
+                    WindowMaximizer.shared.syncWithPreferences()
+                }
+            Text(text.caption)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            AppBundleList(title: text.exceptions,
+                          caption: text.exceptionCaption,
+                          addTitle: picker.addButton,
+                          removeLabel: picker.removeButton,
+                          bundleIDs: hideOnCloseExcludedApps,
+                          reachesEveryApp: true,
+                          onAdd: { saveHideOnCloseExceptions(hideOnCloseExcludedApps + [$0]) },
+                          onRemove: { bundleID in saveHideOnCloseExceptions(hideOnCloseExcludedApps.filter { $0 != bundleID }) })
+        }
+        .settingsFormSectionAnchor(.hideOnClose)
+    }
+
+    private func saveHideOnCloseExceptions(_ apps: [String]) {
+        hideOnCloseExcludedApps = Defaults.sanitizedBundleIdentifierList(apps)
+        UserDefaults.standard.set(hideOnCloseExcludedApps, forKey: DefaultsKey.hideOnCloseExcludedApps)
     }
 
     private var windowMaximizerSection: some View {
