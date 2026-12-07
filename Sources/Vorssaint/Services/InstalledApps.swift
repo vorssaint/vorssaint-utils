@@ -32,7 +32,7 @@ enum InstalledApps {
         }
 
         var icon: NSImage {
-            NSWorkspace.shared.icon(forFile: url.path)
+            InstalledApps.icon(forFileAt: url)
         }
     }
 
@@ -104,7 +104,12 @@ enum InstalledApps {
     }
 
     static func url(for bundleID: String) -> URL? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        if let cached = urlCache.object(forKey: bundleID as NSString) { return cached as URL }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return nil
+        }
+        urlCache.setObject(url as NSURL, forKey: bundleID as NSString)
+        return url
     }
 
     /// A list entry can also be the path of a program that is not packaged as
@@ -136,20 +141,57 @@ enum InstalledApps {
     }
 
     /// `finderName` is the file manager's name for a path. Only a test passes it.
-    static func name(
-        for bundleID: String,
-        finderName: (String) -> String = { FileManager.default.displayName(atPath: $0) }
-    ) -> String {
+    static func name(for bundleID: String, finderName: (String) -> String) -> String {
         guard let url = fileURL(forIdentity: bundleID) else { return bundleID }
         return displayName(fromFinderName: finderName(url.path))
     }
 
+    /// The same name, remembered per identity. Lists sort by it on every
+    /// render, and every call otherwise pays both a Launch Services lookup and
+    /// a localized display-name read from disk.
+    static func name(for bundleID: String) -> String {
+        if let cached = nameCache.object(forKey: bundleID as NSString) { return cached as String }
+        let name = name(for: bundleID) { FileManager.default.displayName(atPath: $0) }
+        nameCache.setObject(name as NSString, forKey: bundleID as NSString)
+        return name
+    }
+
     static func icon(for bundleID: String) -> NSImage {
         if let url = fileURL(forIdentity: bundleID) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+            return icon(forFileAt: url)
         }
         return NSWorkspace.shared.icon(for: .applicationBundle)
     }
+
+    /// Icons are asked for again every time a row is rebuilt, and an app list
+    /// holds more than a hundred of them. The workspace keeps its own cache,
+    /// but each call still crosses into it, so the image stays here too in a
+    /// bounded cache that empties under memory pressure.
+    static func icon(forFileAt url: URL) -> NSImage {
+        let path = url.path
+        if let cached = iconCache.object(forKey: path as NSString) { return cached }
+        let image = NSWorkspace.shared.icon(forFile: path)
+        iconCache.setObject(image, forKey: path as NSString)
+        return image
+    }
+
+    private static let nameCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 512
+        return cache
+    }()
+
+    private static let urlCache: NSCache<NSString, NSURL> = {
+        let cache = NSCache<NSString, NSURL>()
+        cache.countLimit = 512
+        return cache
+    }()
+
+    private static let iconCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 512
+        return cache
+    }()
 
     /// Apps that belong to the system wherever their bundle really sits. An
     /// app inside these is never offered for uninstalling, and only shows up
@@ -204,10 +246,116 @@ enum InstalledApps {
     /// a search that should find them. Pickers that act on whole apps, such as
     /// the uninstaller's, leave them out. `roots` replaces the application
     /// folders, so a test can walk a fixture instead of this Mac.
+    ///
+    /// The walk of the application folders is the expensive part — a Mac with
+    /// vendor folders beside its apps holds tens of thousands of files, and
+    /// every picker used to walk them again (~200 ms here). Its result is kept
+    /// until the folders change, while the paths this call was given are still
+    /// merged fresh, so a copy of an app kept in the home folder, or a test's
+    /// fixture roots, never reads a stale answer.
     static func installedApplications(includeSystemApplications: Bool = false,
                                       includeBundledApplications: Bool = false,
                                       spotlightPaths: [String] = [],
                                       roots folders: [URL]? = nil) -> [InstalledApp] {
+        let fm = FileManager.default
+        let walk: FolderScan
+        if let folders {
+            walk = applicationFolderScan(includeSystemApplications: includeSystemApplications,
+                                         includeBundledApplications: includeBundledApplications,
+                                         roots: folders)
+        } else {
+            walk = cachedApplicationFolderScan(
+                includeSystemApplications: includeSystemApplications,
+                includeBundledApplications: includeBundledApplications)
+        }
+        var seen = walk.seen
+        var apps = walk.apps
+
+        // With no paths to merge the walk already answers: it is sorted the
+        // same way as the final list, so rebuilding it would only re-sort.
+        guard !spotlightPaths.isEmpty else { return apps }
+
+        for path in applicationScanPaths(folderPaths: [],
+                                         spotlightPaths: spotlightPaths,
+                                         homeDirectory: NSHomeDirectory()) {
+            let url = URL(fileURLWithPath: path)
+            guard fm.fileExists(atPath: path),
+                  seen.insert(url.standardizedFileURL.path).inserted else { continue }
+            apps.append(app(at: url, fileManager: fm))
+            // A copy of Xcode kept in the home folder ships the same tools as
+            // one in an application folder.
+            guard includeBundledApplications else { continue }
+            for tool in bundledApplications(in: url, fileManager: fm)
+            where seen.insert(tool.resolvingSymlinksInPath().standardizedFileURL.path).inserted {
+                apps.append(app(at: tool, fileManager: fm))
+            }
+        }
+
+        return apps.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    /// What one walk of the application folders found, and the paths it
+    /// already holds, so a merge can tell a second copy of an app from a new one.
+    private struct FolderScan {
+        let apps: [InstalledApp]
+        let seen: Set<String>
+        let storedAt: Date
+    }
+
+    private struct FolderScanKey: Hashable {
+        let includeSystemApplications: Bool
+        let includeBundledApplications: Bool
+    }
+
+    private static let folderScanLock = NSLock()
+    private static var folderScans: [FolderScanKey: FolderScan] = [:]
+    private static var folderWatcher: ApplicationFolderWatcher?
+
+    private static func cachedApplicationFolderScan(includeSystemApplications: Bool,
+                                                    includeBundledApplications: Bool) -> FolderScan {
+        let key = FolderScanKey(includeSystemApplications: includeSystemApplications,
+                                includeBundledApplications: includeBundledApplications)
+        // The watcher normally clears the cache the moment a folder changes;
+        // the age limit is the fallback for a volume that delivers no events.
+        if let cached = folderScanLock.withLock({ folderScans[key] }),
+           Date().timeIntervalSince(cached.storedAt) < folderScanMaximumAge {
+            return cached
+        }
+        let scan = applicationFolderScan(includeSystemApplications: includeSystemApplications,
+                                         includeBundledApplications: includeBundledApplications,
+                                         roots: nil)
+        folderScanLock.withLock {
+            folderScans[key] = scan
+            if folderWatcher == nil {
+                folderWatcher = ApplicationFolderWatcher(paths: [
+                    "/Applications",
+                    NSHomeDirectory() + "/Applications",
+                    "/System/Applications",
+                ])
+            }
+        }
+        return scan
+    }
+
+    /// How long an answer survives without a folder event. Long enough that
+    /// the walk is rare, short enough that a missed event cannot hide an app
+    /// for the rest of the session.
+    private static let folderScanMaximumAge: TimeInterval = 300
+
+    /// Drops every remembered walk. Called when one of the application folders
+    /// changes, and by anything that knows it altered an installed app.
+    static func invalidateApplicationFolders() {
+        folderScanLock.withLock { folderScans.removeAll(keepingCapacity: true) }
+        nameCache.removeAllObjects()
+        iconCache.removeAllObjects()
+        urlCache.removeAllObjects()
+    }
+
+    private static func applicationFolderScan(includeSystemApplications: Bool,
+                                              includeBundledApplications: Bool,
+                                              roots folders: [URL]?) -> FolderScan {
         let fm = FileManager.default
         var roots = folders ?? [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
@@ -255,25 +403,7 @@ enum InstalledApps {
             }
         }
 
-        for path in applicationScanPaths(folderPaths: [],
-                                         spotlightPaths: spotlightPaths,
-                                         homeDirectory: NSHomeDirectory()) {
-            let url = URL(fileURLWithPath: path)
-            guard fm.fileExists(atPath: path),
-                  seen.insert(url.standardizedFileURL.path).inserted else { continue }
-            apps.append(app(at: url, fileManager: fm))
-            // A copy of Xcode kept in the home folder ships the same tools as
-            // one in an application folder.
-            guard includeBundledApplications else { continue }
-            for tool in bundledApplications(in: url, fileManager: fm)
-            where seen.insert(tool.resolvingSymlinksInPath().standardizedFileURL.path).inserted {
-                apps.append(app(at: tool, fileManager: fm))
-            }
-        }
-
-        return apps.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
+        return FolderScan(apps: apps, seen: seen, storedAt: Date())
     }
 
     /// Merges the normal Applications folders with shallow Spotlight results
@@ -446,5 +576,53 @@ enum AppListSort: Hashable {
                 }
             }
         }
+    }
+}
+
+/// Tells `InstalledApps` when an application folder changed, so a list built a
+/// moment ago never hides an app that was just installed or keeps one that
+/// was just removed. One recursive stream per folder, at a latency that hides
+/// a burst of installer writes behind a single walk.
+private final class ApplicationFolderWatcher {
+    private var stream: FSEventStreamRef?
+    private let queue = DispatchQueue(label: "com.vorssaint.installed-apps-folders")
+
+    init(paths: [String]) {
+        let existing = paths.filter { FileManager.default.fileExists(atPath: $0) }
+        guard !existing.isEmpty else { return }
+        var context = FSEventStreamContext(version: 0,
+                                           info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        let created = FSEventStreamCreate(
+            nil,
+            { _, info, _, _, _, _ in
+                guard let info else { return }
+                Unmanaged<ApplicationFolderWatcher>.fromOpaque(info)
+                    .takeUnretainedValue().foldersChanged()
+            },
+            &context,
+            existing as CFArray,
+            FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+            0.5,
+            FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagNoDefer))
+        guard let created else { return }
+        FSEventStreamSetDispatchQueue(created, queue)
+        guard FSEventStreamStart(created) else {
+            FSEventStreamInvalidate(created)
+            FSEventStreamRelease(created)
+            return
+        }
+        stream = created
+    }
+
+    deinit {
+        guard let stream else { return }
+        FSEventStreamStop(stream)
+        FSEventStreamInvalidate(stream)
+        FSEventStreamRelease(stream)
+    }
+
+    private func foldersChanged() {
+        InstalledApps.invalidateApplicationFolders()
     }
 }
