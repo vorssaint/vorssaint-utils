@@ -26,6 +26,7 @@ struct WindowLayoutSettings: View {
     @AppStorage(DefaultsKey.windowLayoutWindowGap) private var windowGap = 0
     @AppStorage(DefaultsKey.windowLayoutScreenGap) private var screenGap = 0
     @AppStorage(DefaultsKey.windowReserveStageManagerSpace) private var reserveStageManagerSpace = false
+    @AppStorage(DefaultsKey.windowStageManagerOffset) private var stageManagerOffset = 0.0
     @AppStorage(DefaultsKey.windowLayoutMarginPercent) private var marginPercent = WindowLayoutMargin.defaultPercent
     @AppStorage(DefaultsKey.windowLayoutSideRepeatCyclesThirds) private var sideRepeatCyclesThirds = false
     @State private var directionalError: String?
@@ -73,6 +74,12 @@ struct WindowLayoutSettings: View {
                     Text(WindowStageManagerStrings.localized(l10n.language).caption)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if reserveStageManagerSpace {
+                        stageManagerOffsetSlider
+                        Text(WindowStageManagerStrings.localized(l10n.language).offsetCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -336,6 +343,21 @@ struct WindowLayoutSettings: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
+        }
+    }
+
+    private var stageManagerOffsetSlider: some View {
+        HStack(spacing: 12) {
+            Slider(value: Binding(
+                get: { WindowStageManagerOffset.sanitized(stageManagerOffset) },
+                set: { stageManagerOffset = WindowStageManagerOffset.sanitized($0) }
+            ), in: WindowStageManagerOffset.range) {
+                Text(WindowStageManagerStrings.localized(l10n.language).offsetTitle)
+            }
+            Text("\(Int(WindowStageManagerOffset.sanitized(stageManagerOffset)), format: .number.sign(strategy: .always(includingZero: false))) pt")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 56, alignment: .trailing)
         }
     }
 

@@ -429,6 +429,12 @@ enum SettingsFeatureTests {
                 DefaultsKey.windowReserveStageManagerSpace] as? Bool == reserved,
                 "Stage Manager reservation survives a settings backup round trip")
         }
+        let offsetBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
+            key == DefaultsKey.windowStageManagerOffset ? -24.0 : nil
+        }
+        suite.expect(SettingsBackupSupport.sanitizedSettings(from: offsetBackup)?[
+            DefaultsKey.windowStageManagerOffset] as? Double == -24,
+            "Stage Manager offset survives a settings backup round trip")
         let marginBackup = SettingsBackupSupport.payload(appVersion: "test") { key in
             key == DefaultsKey.windowLayoutMarginPercent ? 12.0 : nil
         }
