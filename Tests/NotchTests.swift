@@ -1996,6 +1996,7 @@ enum NotchTests {
         restingGlassContracts(suite)
 
         NotchMissionControlPollingTests.run(suite)
+        NotchCanvasActivationAreaTests.run(suite)
         activitySelectionContracts(suite)
         railContracts(suite)
         musicVolumeLayoutContracts(suite)
