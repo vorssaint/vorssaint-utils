@@ -811,6 +811,10 @@ enum NotchAgentTests {
         suite.expect(AgentPricing.displayName("gemini-2.0-flash-001") == "Gemini 2.0 Flash"
                         && AgentPricing.displayName("gemini-2.5-flash-preview-05-20") == "Gemini 2.5 Flash Preview",
                      "a Gemini build number or preview date is not part of the version")
+        suite.expect(AgentPricing.displayName("gemini-4-hydrogen-xhigh") == AgentPricing.displayName("Gemini 4 Hydrogen (XHigh)")
+                        && AgentPricing.displayName("gemini-4-hydrogen-tiered-high") == "Gemini 4 Hydrogen"
+                        && AgentPricing.displayName("gemini-3.8-flash-tiered") == "Gemini 3.8 Flash",
+                     "the label and the API id of one Gemini model show one name, whatever its effort or tier")
         suite.expect(AgentPricing.normalized("Grok Code Fast 1") == "grok code fast 1"
                         && AgentPricing.displayName("Grok Code Fast 1") == "grok code fast 1"
                         && AgentPricing.normalized("GPT-OSS 120B (Medium)") == "gpt-oss-120b",

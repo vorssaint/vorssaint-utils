@@ -356,7 +356,8 @@ enum AgentPricing {
             var parts = id.dropFirst(7).split(separator: "-").map(String.init)
             parts.removeAll { $0 == "latest" }
             parts.removeAll { $0.count >= 6 && $0.allSatisfy(\.isNumber) }
-            parts.removeAll { $0 == "high" || $0 == "low" || $0 == "medium" }
+            // Reasoning effort and billing tier pick how the same model runs.
+            parts.removeAll { ["minimal", "low", "medium", "high", "xhigh", "max", "tiered"].contains($0) }
             func isNumeric(_ part: String) -> Bool { part.allSatisfy { $0.isNumber || $0 == "." } }
             // The version leads; numbers after a word are a build ("-001")
             // or a preview date ("-05-20"), not part of it.
