@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- AI Agents can explicitly enable Antigravity session activity, tokens, API value, live work, and limits cards from `agy usage`.
+
 ## [3.4.6] - 2026-12-05
 
 ### Summary
