@@ -13,6 +13,7 @@ enum HarnessReaderContractTests {
         openCodeGolden(suite)
         copilotGolden(suite)
         cursorGolden(suite)
+        kimiGolden(suite)
     }
 
     private static func line(_ json: String) -> Data { Data(json.utf8) }
@@ -166,5 +167,82 @@ enum HarnessReaderContractTests {
         suite.expect(reader.parse(end, state: &state, now: now)
                         == [.turnEnded(now, completed: true, duration: nil)] && !state.turnOpen,
                      "a Cursor turn_ended finishes its turn")
+    }
+
+    private static func kimiGolden(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 0)
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "kimi-golden-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let session = folder.appending(path: "sessions/wd_app_0123456789ab/conv-1", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: session.appending(path: "agents/main"), withIntermediateDirectories: true)
+        try? Data(#"{"id":"conv-1","cwd":"/Users/me/code/app","lastPrompt":"secret"}"#.utf8)
+            .write(to: session.appending(path: "state.json"))
+        var state = AgentLogState()
+        KimiReader.adopt(path: session.appending(path: "agents/main/wire.jsonl").path, into: &state)
+        suite.expect(state.session == "conv-1" && state.project == "app",
+                     "a Kimi wire log takes its session from the path and its folder from state.json")
+        var fallback = AgentLogState()
+        KimiReader.adopt(path: "/nowhere/sessions/wd_site_0123456789ab/conv-2/agents/main/wire.jsonl", into: &fallback)
+        suite.expect(fallback.session == "conv-2" && fallback.project == "site",
+                     "without metadata a Kimi session is named after its workspace")
+
+        let reader = AgentProvider.kimi.reader
+        let began = Date(timeIntervalSince1970: 1_793_388_944.155)
+        let start = line(#"{"turnId":0,"queueItemId":"q","type":"agent.turn.started","time":1793388944155,"kind":"event"}"#)
+        suite.expect(reader.parse(start, state: &state, now: now) == [.turnBegan(began), .turnContext(model: "", project: "app")]
+                        && state.turnOpen, "a Kimi turn start opens the turn")
+        let prompt = line(#"{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"hi"}],"turnId":0,"time":1793388944156}"#)
+        suite.expect(reader.parse(prompt, state: &state, now: now).isEmpty, "a Kimi prompt is never decoded")
+        let request = line(#"{"type":"llm.request","agentId":"main","kind":"loop","model":"k3d1-agent","time":1793388944159}"#)
+        let requested = Date(timeIntervalSince1970: 1_793_388_944.159)
+        suite.expect(reader.parse(request, state: &state, now: now)
+                        == [.turnContext(model: "k3d1-agent", project: "app"), .turnActive(requested)],
+                     "a Kimi request names the model in use")
+        let usage = line(#"{"type":"usage.record","agentId":"main","model":"k3d1-agent","usage":{"inputOther":1010,"output":184,"inputCacheRead":20480,"inputCacheCreation":0},"usageScope":"turn","time":1793388951697}"#)
+        let entries = reader.parse(usage, state: &state, now: now)
+        if case .usage(let key, let record, _)? = entries.first {
+            suite.expect(key == "kimi:conv-1:main:turn:1793388951697" && record.provider == .kimi
+                            && record.model == "k3d1-agent" && record.project == "app" && record.session == "conv-1"
+                            && record.tokens == AgentTokens(input: 1010, cacheRead: 20480, output: 184)
+                            && record.date == Date(timeIntervalSince1970: 1_793_388_951.697),
+                         "a Kimi usage record becomes one response")
+        } else {
+            suite.expect(false, "a Kimi usage record becomes one response")
+        }
+        suite.expect(entries.count == 2, "a Kimi response keeps its turn active")
+        let child = line(#"{"type":"usage.record","agentId":"explorer","model":"k3-agent","usage":{"inputOther":5,"output":5,"inputCacheCreation":0},"usageScope":"turn","time":1793388952000}"#)
+        let childEntries = reader.parse(child, state: &state, now: now)
+        if case .usage(let key, let record, _)? = childEntries.first {
+            suite.expect(key.hasPrefix("kimi:conv-1:explorer:") && record.model == "k3-agent" && state.model == "k3d1-agent",
+                         "a Kimi subagent response counts without changing the main model")
+        } else {
+            suite.expect(false, "a Kimi subagent response counts without changing the main model")
+        }
+        let childEnd = line(#"{"type":"turn.ended","agentId":"explorer","turnId":0,"reason":"completed","durationMs":10,"time":1793388952100}"#)
+        suite.expect(reader.parse(childEnd, state: &state, now: now).isEmpty && state.turnOpen,
+                     "a Kimi subagent cannot end the person's turn")
+        let ended = line(#"{"type":"turn.ended","agentId":"main","turnId":0,"reason":"completed","durationMs":1127805,"time":1793390071961}"#)
+        suite.expect(reader.parse(ended, state: &state, now: now)
+                        == [.turnEnded(Date(timeIntervalSince1970: 1_793_390_071.961), completed: true, duration: 1127.805)]
+                        && !state.turnOpen, "a Kimi turn end finishes the turn")
+        let again = line(#"{"turnId":0,"outcome":"done","type":"agent.turn.ended","time":1793390071957,"kind":"event"}"#)
+        suite.expect(reader.parse(again, state: &state, now: now).isEmpty, "the second Kimi turn end is ignored")
+
+        let root = AgentLogRoot(provider: .kimi, url: folder.appending(path: "sessions"))
+        let base = root.url.path
+        suite.expect(root.accepts(base + "/wd_a_1/conv-1/agents/main/wire.jsonl")
+                        && !root.accepts(base + "/wd_a_1/conv-1/agents/main/other.jsonl")
+                        && !root.accepts(base + "/wd_a_1/conv-1/logs/wire.jsonl")
+                        && !root.accepts(base + "/wd_a_1/conv-1/agents/.tmp/wire.jsonl"),
+                     "the Kimi root admits only agent wire logs")
+        let found = AgentLogReader.discover([AgentLogRoot(provider: .kimi, url: folder.appending(path: "sessions"))],
+                                            since: .distantPast)
+        suite.expect(found.isEmpty, "a session without a wire log yields nothing")
+        try? Data().write(to: session.appending(path: "agents/main/wire.jsonl"))
+        let listed = AgentLogReader.discover([AgentLogRoot(provider: .kimi, url: AgentLogRoot.canonical(folder.appending(path: "sessions")))],
+                                             since: .distantPast)
+        suite.expect(listed.count == 1 && listed.first?.provider == .kimi && listed.first?.path.hasSuffix("/agents/main/wire.jsonl") == true,
+                     "Kimi discovery finds each agent's wire log")
     }
 }
