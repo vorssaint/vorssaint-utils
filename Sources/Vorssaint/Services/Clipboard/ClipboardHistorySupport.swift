@@ -1364,6 +1364,18 @@ enum ClipboardHistorySensitiveText {
 }
 
 enum ClipboardHistoryImageSupport {
+    /// An image copied in Finder lands as a one-file entry, so it gets the
+    /// same Edit action as an image copied from a browser.
+    static func canEdit(_ entry: ClipboardHistoryEntry) -> Bool {
+        entry.kind == .image || copiedImageFileURL(entry) != nil
+    }
+
+    static func copiedImageFileURL(_ entry: ClipboardHistoryEntry) -> URL? {
+        guard entry.kind == .files, entry.filePaths.count == 1 else { return nil }
+        let url = URL(fileURLWithPath: entry.filePaths[0], isDirectory: false)
+        return ShelfInteractionSupport.editableImage(in: [url])
+    }
+
     static func editorImage(for entry: ClipboardHistoryEntry, directory: URL) -> NSImage? {
         guard entry.kind == .image, let name = entry.imageFile,
               !name.isEmpty, (name as NSString).lastPathComponent == name
