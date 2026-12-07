@@ -54,7 +54,7 @@ final class FinderNewFileExtension: FIFinderSync {
         for entry in snapshot.entries {
             guard nextTag < Int.max else { break }
             let item = NSMenuItem(title: entry.title, action: #selector(create(_:)), keyEquivalent: "")
-            item.image = NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil)
+            item.image = Self.menuImage(entry.symbol, snapshot: snapshot)
             item.target = self
             item.tag = nextTag
             actions[nextTag] = Action(id: entry.id, directory: directory)
@@ -64,10 +64,16 @@ final class FinderNewFileExtension: FIFinderSync {
         if menuKind == .toolbarItemMenu { return submenu }
         let menu = NSMenu()
         let parent = NSMenuItem(title: strings.title, action: nil, keyEquivalent: "")
-        parent.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        parent.image = Self.menuImage("doc.badge.plus", snapshot: snapshot)
         parent.submenu = submenu
         menu.addItem(parent)
         return menu
+    }
+
+    /// The toolbar button keeps its own image; only the menu items follow the choice.
+    static func menuImage(_ symbol: String, snapshot: FinderNewFileSnapshot) -> NSImage? {
+        guard snapshot.showsIcons else { return nil }
+        return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
     }
 
     static func destination(for kind: FIMenuKind, snapshot: FinderNewFileSnapshot,

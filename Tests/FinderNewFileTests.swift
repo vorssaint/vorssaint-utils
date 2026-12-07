@@ -12,6 +12,7 @@ enum FinderNewFileTests {
         checkIsolatedMainRunLoop(suite)
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
+        checkMenuIcons(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
@@ -301,6 +302,26 @@ enum FinderNewFileTests {
         suite.expect(toolbar(folder) == folder, "the toolbar can create directly in a known folder")
         suite.expect(toolbar(nil) == nil && toolbar(URL(fileURLWithPath: CommandLine.arguments[0])) == nil,
                      "missing and non-folder toolbar targets require an explicit choice")
+    }
+
+    private static func checkMenuIcons(_ suite: TestSuite) {
+        let entry = FinderNewFileMenuItem(id: UUID(), title: "Text", symbol: "doc.text")
+        let legacy = Data(#"{"enabled":true,"language":"en-US","entries":[]}"#.utf8)
+        let decoded = try? JSONDecoder().decode(FinderNewFileSnapshot.self, from: legacy)
+        suite.expect(decoded?.showIcons == nil && decoded?.showsIcons == true,
+                     "a snapshot from a version without the icon choice still shows icons")
+        let hidden = FinderNewFileSnapshot(enabled: true, language: "en-US", entries: [entry], showIcons: false)
+        let restored = (try? JSONEncoder().encode(hidden))
+            .flatMap { try? JSONDecoder().decode(FinderNewFileSnapshot.self, from: $0) }
+        suite.expect(restored?.showsIcons == false, "a hidden icon choice reaches the extension")
+        let shown = FinderNewFileSnapshot(enabled: true, language: "en-US", entries: [entry])
+        for symbol in [entry.symbol, "doc.badge.plus"] {
+            suite.expect(FinderNewFileExtension.menuImage(symbol, snapshot: shown) != nil
+                         && decoded.flatMap { FinderNewFileExtension.menuImage(symbol, snapshot: $0) } != nil,
+                         "menu items keep the \(symbol) icon by default")
+            suite.expect(FinderNewFileExtension.menuImage(symbol, snapshot: hidden) == nil,
+                         "menu items omit the \(symbol) icon when icons are off")
+        }
     }
 
     private static func checkQueuedCreation(_ suite: TestSuite) {

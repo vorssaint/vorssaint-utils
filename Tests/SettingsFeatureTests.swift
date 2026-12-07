@@ -569,8 +569,11 @@ enum SettingsFeatureTests {
                      && backupKeys.contains(DefaultsKey.finderNewFileKinds)
                      && backupKeys.contains(DefaultsKey.finderNewFileCustomItems)
                      && backupKeys.contains(DefaultsKey.finderNewFileItems)
+                     && backupKeys.contains(DefaultsKey.finderNewFileShowIcons)
                      && backupKeys.contains(AppFeature.finderNewFile.availabilityKey),
                      "new file choices and availability travel with settings backup")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.finderNewFileShowIcons] as? Bool == true,
+                     "new file menu icons stay visible by default")
         let newFileItem = FinderNewFileItem(title: "Report", filename: "Monthly", suffix: "docx",
             template: .init(id: UUID(), name: "source.docx"), enabled: false)
         let newFileItems = FinderNewFileItem.encode([newFileItem] + FinderNewFileItem.defaults(nil))
