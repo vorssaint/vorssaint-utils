@@ -182,6 +182,9 @@ enum DefaultsKey {
     static let audioPriorityOutputUIDs = "audioPriorityOutputUIDs"    // [String] ordered device UIDs
     static let audioPriorityInputUIDs = "audioPriorityInputUIDs"     // [String] ordered device UIDs
     static let audioPriorityDeviceNames = "audioPriorityDeviceNames" // [uid: name] last-known names
+    /// Keep enforcing: any change of the default goes back to the list's choice.
+    static let audioPriorityOutputStrict = "audioPriorityOutputStrict"
+    static let audioPriorityInputStrict = "audioPriorityInputStrict"
     static let preferredInputDevice = "preferredInputDevice" // audio input device UID
     static let finderCutPasteEnabled = "finderCutPasteEnabled"
     static let finderCutPasteShowHUD = "finderCutPasteShowHUD"
@@ -403,6 +406,7 @@ enum DefaultsKey {
     static let panelShowControls = "panelShowControls"
     static let panelShowToggles = "panelShowToggles"
     static let panelShowWallpaper = "panelShowWallpaper"
+    static let panelShowAudioPriority = "panelShowAudioPriority"
     // Quick toggles tab: per-action visibility (the order lives in panelToggleOrder).
     static let panelToggleDarkMode = "panelToggleDarkMode"
     static let panelToggleKeyboardLight = "panelToggleKeyboardLight"
@@ -1409,6 +1413,10 @@ enum Defaults {
         DefaultsKey.audioPriorityOutputUIDs: [String](),
         DefaultsKey.audioPriorityInputUIDs: [String](),
         DefaultsKey.audioPriorityDeviceNames: [String: String](),
+        // Off by default: a choice made anywhere stays until the next
+        // inventory change (#1253). Opt-in strict mode is #2985.
+        DefaultsKey.audioPriorityOutputStrict: false,
+        DefaultsKey.audioPriorityInputStrict: false,
         // Finder never benefits from being "quit" (it just relaunches), so
         // it's excepted out of the box.
         DefaultsKey.autoQuitExceptions: mandatoryAutoQuitExceptionBundleIDs,
@@ -1727,6 +1735,7 @@ enum Defaults {
         DefaultsKey.panelShowControls: true,
         DefaultsKey.panelShowToggles: true,
         DefaultsKey.panelShowWallpaper: true,
+        DefaultsKey.panelShowAudioPriority: true,
         DefaultsKey.panelToggleDarkMode: true,
         DefaultsKey.panelToggleKeyboardLight: true,
         DefaultsKey.panelToggleMicMute: true,
