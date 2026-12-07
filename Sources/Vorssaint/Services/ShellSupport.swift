@@ -176,9 +176,12 @@ enum Sudoers {
         }
     }
 
-    static func remove(completion: @escaping (Bool) -> Void) {
+    /// `alsoRemoving` lets a full uninstall take other Vorssaint rule files
+    /// (fixed paths, never user input) away under the same password prompt.
+    static func remove(alsoRemoving extraPaths: [String] = [],
+                       completion: @escaping (Bool) -> Void) {
         // Also removes the rules left behind by earlier app names.
-        let all = ([rulePath] + legacyRulePaths).joined(separator: " ")
+        let all = ([rulePath] + legacyRulePaths + extraPaths).joined(separator: " ")
         AdminShell.run("rm -f \(all)",
                        prompt: L10n.shared.s.adminPromptSudoersRemove) { ok in
             completion(ok)
@@ -233,6 +236,45 @@ enum Sudoers {
 
     private static func pmsetDisableSleepOnQueue(_ on: Bool) -> Bool {
         Shell.run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "disablesleep", on ? "1" : "0"]).status == 0
+    }
+}
+
+/// NOPASSWD rule restricted to `pmset -a lowpowermode 1/0`, so Low Power Mode
+/// can be switched from a shortcut or re-enabled on a power change without a
+/// password. Separate from the closed-lid rule on purpose: installing or
+/// removing one never touches the other. The password is asked only when the
+/// rule is installed or removed.
+enum LowPowerSudoers {
+    static let rulePath = "/etc/sudoers.d/vorssaint-lowpower"
+
+    /// The rule file is readable as a path by anyone (`/etc/sudoers.d` is
+    /// 0755), so this costs no subprocess and no prompt.
+    static var ruleFilePresent: Bool {
+        FileManager.default.fileExists(atPath: rulePath)
+    }
+
+    static func install(completion: @escaping (Bool) -> Void) {
+        // By uid for the same reason as the closed-lid rule (#915). A failed
+        // visudo check rolls the file back, so a broken rule never stays.
+        let rule = SudoersSupport.lowPowerRule(uid: getuid())
+        let command = "mkdir -p /etc/sudoers.d && chmod 0755 /etc/sudoers.d && echo '\(rule)' > \(rulePath) && chmod 0440 \(rulePath) && /usr/sbin/visudo -c -f \(rulePath) || { rm -f \(rulePath); exit 1; }"
+        AdminShell.run(command,
+                       prompt: FeatureStrings.lowPowerMode(L10n.shared.language).adminPromptInstall) { ok in
+            completion(ok && ruleFilePresent)
+        }
+    }
+
+    static func remove(completion: @escaping (Bool) -> Void) {
+        AdminShell.run("rm -f \(rulePath)",
+                       prompt: FeatureStrings.lowPowerMode(L10n.shared.language).adminPromptRemove) { ok in
+            completion(ok)
+        }
+    }
+
+    /// Sets Low Power Mode through the password-free path. Blocking; call it
+    /// off the main thread. False when the rule is missing or pmset failed.
+    static func setLowPowerMode(_ on: Bool) -> Bool {
+        Shell.run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-a", "lowpowermode", on ? "1" : "0"]).status == 0
     }
 }
 

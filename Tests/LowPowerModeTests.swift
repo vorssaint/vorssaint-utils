@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import Foundation
+
+/// Low Power Mode: its own narrow sudoers rule, the power-change decision,
+/// and its place in the catalog, the Energy page and the settings backup.
+enum LowPowerModeContract {
+    static func run(_ suite: TestSuite) {
+        // The rule is granted by uid like the closed-lid one (#915) and lists
+        // exactly the two pmset calls the feature makes, nothing wider.
+        suite.expect(SudoersSupport.lowPowerRule(uid: 501)
+               == "#501 ALL=(root) NOPASSWD: /usr/bin/pmset -a lowpowermode 1, /usr/bin/pmset -a lowpowermode 0",
+               "the Low Power Mode sudoers rule grants only pmset -a lowpowermode 1 and 0 to the uid")
+        suite.expect(SudoersSupport.lowPowerRule(uid: uid_t.max)
+               .range(of: #"^#[0-9]+ [A-Za-z0-9()=:,./ -]+$"#, options: .regularExpression) != nil,
+               "the Low Power Mode sudoers rule never contains shell or sudoers metacharacters")
+        suite.expect(LowPowerSudoers.rulePath == "/etc/sudoers.d/vorssaint-lowpower"
+                && LowPowerSudoers.rulePath != Sudoers.rulePath,
+               "Low Power Mode keeps a rule file of its own, apart from the closed-lid rule")
+        suite.expect(SudoersSupport.clamshellRule(uid: 501)
+               == "#501 ALL=(root) NOPASSWD: /usr/bin/pmset disablesleep 1, /usr/bin/pmset disablesleep 0",
+               "adding Low Power Mode leaves the closed-lid rule unchanged")
+
+        // Power-source notifications fire for every change in charge. Only a
+        // real move between adapter and battery, with the mode off, acts.
+        typealias Support = LowPowerModeSupport
+        suite.expect(Support.powerSource(providingType: "AC Power") == .adapter
+                && Support.powerSource(providingType: "Battery Power") == .battery
+                && Support.powerSource(providingType: "UPS Power") == .other
+                && Support.powerSource(providingType: nil) == .other,
+               "IOKit power source names map to adapter, battery or other")
+        suite.expect(Support.shouldReenable(previous: .adapter, current: .battery, lowPowerModeOn: false)
+                && Support.shouldReenable(previous: .battery, current: .adapter, lowPowerModeOn: false),
+               "unplugging or plugging in the charger switches Low Power Mode back on")
+        suite.expect(!Support.shouldReenable(previous: .battery, current: .battery, lowPowerModeOn: false)
+                && !Support.shouldReenable(previous: .adapter, current: .adapter, lowPowerModeOn: false),
+               "a change in charge on the same source leaves Low Power Mode alone")
+        suite.expect(!Support.shouldReenable(previous: .adapter, current: .battery, lowPowerModeOn: true),
+               "Low Power Mode already on is not switched on again")
+        suite.expect(!Support.shouldReenable(previous: nil, current: .battery, lowPowerModeOn: false)
+                && !Support.shouldReenable(previous: .other, current: .battery, lowPowerModeOn: false)
+                && !Support.shouldReenable(previous: .adapter, current: .other, lowPowerModeOn: false),
+               "an unknown source on either side is never read as a switch")
+
+        // Catalog: an opt-in energy feature that costs nothing at rest and
+        // switches nothing on by itself, since both options need a password.
+        let feature = AppFeature.lowPowerMode
+        suite.expect(feature.group == .energyDisplay
+                && feature.enabledKeys == [DefaultsKey.lowPowerModeAutoEnable,
+                                           DefaultsKey.lowPowerModeShortcutEnabled]
+                && feature.permissions.isEmpty
+                && feature.energyProfile == .idle
+                && !feature.isBeta
+                && !feature.installedByDefault,
+               "Low Power Mode is an opt-in energy feature that costs nothing at rest")
+        let installDefaults = UserDefaults(suiteName: "LowPowerModeContract.install")!
+        installDefaults.removePersistentDomain(forName: "LowPowerModeContract.install")
+        feature.enableOnFirstInstall(in: installDefaults, savedValues: [:])
+        suite.expect(!installDefaults.bool(forKey: DefaultsKey.lowPowerModeAutoEnable)
+                && !installDefaults.bool(forKey: DefaultsKey.lowPowerModeShortcutEnabled),
+               "installing Low Power Mode turns on no option that would need a password")
+        installDefaults.removePersistentDomain(forName: "LowPowerModeContract.install")
+        suite.expect(feature.settingsDestination == FeatureSettingsDestination(.energy, sectionAnchor: .lowPowerMode)
+                && feature.settingsDestination.hasValidSectionAnchor
+                && FeatureVisibilitySupport.features(for: .energy).contains(.lowPowerMode),
+               "Low Power Mode owns a section of the Energy page")
+
+        // Shortcut and backup.
+        suite.expect(GlobalShortcutRole.lowPowerMode.storageKey == DefaultsKey.lowPowerModeShortcut
+                && GlobalShortcutRole.lowPowerMode.requiredEnableKeys == [DefaultsKey.lowPowerModeShortcutEnabled]
+                && GlobalShortcutRole.lowPowerMode.feature == .lowPowerMode
+                && GlobalShortcutRole.lowPowerMode.defaultShortcut == .lowPowerModeDefault,
+               "the Low Power Mode shortcut is gated on its own switch and feature")
+        let registered = Defaults.registeredDefaults
+        suite.expect(registered[DefaultsKey.lowPowerModeAutoEnable] as? Bool == false
+                && registered[DefaultsKey.lowPowerModeShortcutEnabled] as? Bool == false
+                && registered[DefaultsKey.lowPowerModeShortcut] as? String
+                    == GlobalShortcut.lowPowerModeDefault.storageValue
+                && registered[DefaultsKey.panelToggleLowPowerMode] as? Bool == true,
+               "Low Power Mode options start off and its quick toggle starts visible")
+        let backupKeys = SettingsBackupSupport.exportKeys()
+        suite.expect(backupKeys.contains(DefaultsKey.lowPowerModeAutoEnable)
+                && backupKeys.contains(DefaultsKey.lowPowerModeShortcutEnabled)
+                && backupKeys.contains(DefaultsKey.lowPowerModeShortcut)
+                && backupKeys.contains(DefaultsKey.panelToggleLowPowerMode)
+                && backupKeys.contains(feature.availabilityKey),
+               "Low Power Mode settings travel with the settings backup")
+
+        // Every language has its own strings.
+        for language in AppLanguage.allCases {
+            let strings = FeatureStrings.lowPowerMode(language)
+            let values = [strings.pageTitle, strings.hubDescription, strings.stateCaptionOn,
+                          strings.stateCaptionOff, strings.toggleCaption, strings.autoEnable,
+                          strings.autoEnableCaption, strings.permissionTitle, strings.permissionGranted,
+                          strings.permissionMissing, strings.permissionAllow, strings.permissionRemove,
+                          strings.hudOn, strings.hudOff, strings.hudFailed, strings.adminPromptInstall,
+                          strings.adminPromptRemove]
+            suite.expect(values.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
+                   "every Low Power Mode string is filled in for \(language.rawValue)")
+            suite.expect(language == .enUS || strings.pageTitle != LowPowerModeStrings.enUS.pageTitle,
+                   "Low Power Mode has a translated title in \(language.rawValue)")
+            suite.expect(strings.adminPromptInstall.contains("pmset -a lowpowermode"),
+                   "the \(language.rawValue) password prompt names the only command the rule allows")
+        }
+    }
+}

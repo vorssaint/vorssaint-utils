@@ -4,8 +4,8 @@
 import SwiftUI
 
 /// The Energy page: Keep Awake with its live status and options, the
-/// displays' brightness and power, extra brightness on XDR panels, and
-/// Bluetooth on sleep. One card per feature, opened by a row that names it,
+/// displays' brightness and power, extra brightness on XDR panels,
+/// Bluetooth on sleep and Low Power Mode. One card per feature, opened by a row that names it,
 /// says what it is doing right now and switches it.
 struct EnergySettings: View {
     var focus: SettingsSectionAnchor?
@@ -15,6 +15,7 @@ struct EnergySettings: View {
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var extraBrightness = ExtraBrightnessService.shared
     @ObservedObject private var brightness = BrightnessService.shared
+    @ObservedObject private var lowPower = LowPowerModeService.shared
     @AppStorage(DefaultsKey.brightnessControlEnabled) private var brightnessEnabled = false
     @AppStorage(DefaultsKey.brightnessKeysEnabled) private var brightnessKeysEnabled = false
     @AppStorage(DefaultsKey.brightnessOSDEnabled) private var brightnessOSDEnabled = false
@@ -26,6 +27,8 @@ struct EnergySettings: View {
     @AppStorage(DefaultsKey.extraBrightnessLevel) private var extraBrightnessLevel = 100
     @AppStorage(DefaultsKey.bluetoothSleepEnabled) private var bluetoothSleepEnabled = false
     @AppStorage(DefaultsKey.bluetoothSleepRestoreOnWake) private var bluetoothSleepRestoreOnWake = true
+    @AppStorage(DefaultsKey.lowPowerModeAutoEnable) private var lowPowerAutoEnable = false
+    @AppStorage(DefaultsKey.lowPowerModeShortcutEnabled) private var lowPowerShortcutEnabled = false
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration = 0
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
@@ -67,6 +70,10 @@ struct EnergySettings: View {
                     bluetoothCard
                         .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
                 }
+                if (focus == nil || focus == .lowPowerMode), AppFeature.lowPowerMode.isAvailable {
+                    lowPowerModeCard
+                        .settingsSectionAnchor(.lowPowerMode, cornerRadius: 16)
+                }
             }
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
@@ -105,6 +112,7 @@ struct EnergySettings: View {
         case .brightness: return FeatureStrings.brightness(l10n.language).pageTitle
         case .extraBrightness: return l10n.s.extraBrightnessName
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).pageTitle
+        case .lowPowerMode: return FeatureStrings.lowPowerMode(l10n.language).pageTitle
         default: return l10n.s.tabEnergy
         }
     }
@@ -115,6 +123,7 @@ struct EnergySettings: View {
         case .brightness: return FeatureStrings.brightness(l10n.language).hubDescription
         case .extraBrightness: return FeatureStrings.hub(l10n.language).descExtraBrightness
         case .bluetoothSleep: return FeatureStrings.bluetoothSleep(l10n.language).hubDescription
+        case .lowPowerMode: return FeatureStrings.lowPowerMode(l10n.language).hubDescription
         default: return FeatureStrings.settingsPages(l10n.language).energyDescription
         }
     }
@@ -519,6 +528,70 @@ struct EnergySettings: View {
                     EmptyView()
                 }
             }
+        }
+    }
+
+    // MARK: - Low Power Mode
+
+    private var lowPowerModeCard: some View {
+        let strings = FeatureStrings.lowPowerMode(l10n.language)
+        return SettingsCard {
+            SettingsRow(symbol: lowPower.isEnabled ? "leaf.fill" : "leaf", title: strings.pageTitle,
+                        caption: lowPower.isEnabled ? strings.stateCaptionOn : strings.stateCaptionOff) {
+                Toggle(strings.pageTitle, isOn: Binding(
+                    get: { lowPower.isEnabled },
+                    set: { LowPowerModeService.shared.setEnabled($0) }
+                ))
+                .labelsHidden()
+                .disabled(!lowPower.ruleInstalled)
+            }
+            SettingsRow(symbol: "powerplug", title: strings.autoEnable, caption: strings.autoEnableCaption) {
+                Toggle(strings.autoEnable, isOn: $lowPowerAutoEnable)
+                    .labelsHidden()
+                    .onChange(of: lowPowerAutoEnable) { _, on in lowPowerOptionChanged(on) }
+            }
+            SettingsRow(symbol: "keyboard", title: l10n.s.quickToolShortcutToggle) {
+                Toggle(l10n.s.quickToolShortcutToggle, isOn: $lowPowerShortcutEnabled)
+                    .labelsHidden()
+                    .onChange(of: lowPowerShortcutEnabled) { _, on in lowPowerOptionChanged(on) }
+            }
+            if lowPowerShortcutEnabled {
+                ShortcutPreferenceRow(role: .lowPowerMode, isEnabled: lowPowerShortcutEnabled) {
+                    LowPowerModeService.shared.syncWithPreferences()
+                }
+                .padding(.leading, settingsRowTextInset)
+                if lowPower.shortcutRegistrationFailed {
+                    Text(l10n.s.shortcutUnavailable)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .padding(.leading, settingsRowTextInset)
+                }
+            }
+            SettingsRow(symbol: "lock.shield", title: strings.permissionTitle,
+                        caption: lowPower.ruleInstalled ? strings.permissionGranted : strings.permissionMissing) {
+                Button(lowPower.ruleInstalled ? strings.permissionRemove : strings.permissionAllow) {
+                    if lowPower.ruleInstalled {
+                        LowPowerModeService.shared.removeRule()
+                    } else {
+                        LowPowerModeService.shared.installRule()
+                    }
+                }
+                .disabled(lowPower.isAuthorizing)
+            }
+        }
+    }
+
+    /// Turning an option on is the moment to ask for the password, once. A
+    /// declined prompt takes the option back off, so a switch never reads
+    /// on while it cannot work.
+    private func lowPowerOptionChanged(_ on: Bool) {
+        LowPowerModeService.shared.syncWithPreferences()
+        guard on, !lowPower.ruleInstalled, !lowPower.isAuthorizing else { return }
+        LowPowerModeService.shared.installRule { ok in
+            guard !ok else { return }
+            lowPowerAutoEnable = false
+            lowPowerShortcutEnabled = false
+            LowPowerModeService.shared.syncWithPreferences()
         }
     }
 
