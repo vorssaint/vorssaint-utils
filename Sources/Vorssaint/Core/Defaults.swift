@@ -812,6 +812,12 @@ enum DefaultsKey {
     static let recorderSharingEnabled = "recorderSharingEnabled"
     static let panelUtilityScreenRecorder = "panelUtilityScreenRecorder"
     static let panelUtilityPortManager = "panelUtilityPortManager"
+    static let panelUtilityDefaultBrowser = "panelUtilityDefaultBrowser"
+
+    // Default browser — the shortcut and the browsers it moves between.
+    static let defaultBrowserShortcutEnabled = "defaultBrowserShortcutEnabled"
+    static let defaultBrowserShortcut = "defaultBrowserShortcut"
+    static let defaultBrowserRotation = "defaultBrowserRotation"
 
     // Window Layout — snapping, global shortcuts and optional pointer gestures.
     static let windowLayoutShortcutsEnabled = "windowLayoutShortcutsEnabled"
@@ -1008,6 +1014,7 @@ enum DefaultsKey {
     static let notchVolume = "notchVolume"
     static let notchInputSource = "notchInputSource"
     static let notchLevelBelow = "notchLevelBelow" // the open island shows volume, brightness and keyboard light readings in a row along its bottom
+    static let notchDefaultBrowser = "notchDefaultBrowser"
     static let notchMicrophone = "notchMicrophone"
     static let notchBrightness = "notchBrightness"
     static let notchBattery = "notchBattery"
@@ -1632,6 +1639,7 @@ enum Defaults {
         DefaultsKey.notchVolume: true,
         DefaultsKey.notchInputSource: true,
         DefaultsKey.notchLevelBelow: false,
+        DefaultsKey.notchDefaultBrowser: true,
         DefaultsKey.notchMicrophone: true,
         DefaultsKey.notchBrightness: true,
         DefaultsKey.notchBattery: true,
@@ -1987,6 +1995,10 @@ enum Defaults {
         DefaultsKey.recorderSharingEnabled: true,
         DefaultsKey.panelUtilityScreenRecorder: true,
         DefaultsKey.panelUtilityPortManager: true,
+        DefaultsKey.panelUtilityDefaultBrowser: true,
+        DefaultsKey.defaultBrowserShortcutEnabled: false,
+        DefaultsKey.defaultBrowserShortcut: GlobalShortcut.defaultBrowserDefault.storageValue,
+        DefaultsKey.defaultBrowserRotation: [String](),
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
         DefaultsKey.recorderShowCaptureMenuOnShortcut: true,
         DefaultsKey.screenOCRShowCaptureMenuOnShortcut: false,
