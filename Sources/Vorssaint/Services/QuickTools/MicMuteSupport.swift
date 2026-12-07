@@ -44,6 +44,66 @@ enum MicMuteSupport {
         transport == builtInTransport
     }
 
+    /// USB camera mics often ignore mute/volume writes and omit usable
+    /// notifications. Those need a timed poll; built-in inputs with working
+    /// listeners do not.
+    static func needsMuteEnforcementPoll(transport: UInt32?) -> Bool {
+        !honorsDeviceMute(transport: transport)
+    }
+
+    /// Verified system-default swap while mute is on: only recorded after the
+    /// replacement write succeeds, and only restored while that replacement is
+    /// still selected.
+    struct DefaultInputRecovery: Equatable {
+        let original: String
+        let replacement: String
+
+        var storage: [String: String] {
+            ["original": original, "replacement": replacement]
+        }
+    }
+
+    /// What unmute should do with a saved default-input recovery.
+    enum DefaultInputRecoveryDisposition: Equatable {
+        /// Still on the mic this app chose; put the original back.
+        case restore(original: String)
+        /// Already original, or the user picked something else — drop the record.
+        case clear
+        /// No current default to judge; keep the record for a later attempt.
+        case retain
+    }
+
+    /// Accept only a complete original/replacement pair. A bare UID from an
+    /// older build is incomplete and must not drive a restore.
+    static func defaultInputRecovery(from stored: Any?) -> DefaultInputRecovery? {
+        let values: [String: String]?
+        if let typed = stored as? [String: String] {
+            values = typed
+        } else if let any = stored as? [String: Any] {
+            var parsed: [String: String] = [:]
+            for (key, value) in any {
+                guard let string = value as? String else { continue }
+                parsed[key] = string
+            }
+            values = parsed
+        } else {
+            values = nil
+        }
+        guard let values,
+              let original = values["original"], !original.isEmpty,
+              let replacement = values["replacement"], !replacement.isEmpty,
+              original != replacement else { return nil }
+        return DefaultInputRecovery(original: original, replacement: replacement)
+    }
+
+    static func defaultInputRecoveryDisposition(recovery: DefaultInputRecovery,
+                                                currentUID: String?) -> DefaultInputRecoveryDisposition {
+        guard let currentUID else { return .retain }
+        if currentUID == recovery.original { return .clear }
+        if currentUID == recovery.replacement { return .restore(original: recovery.original) }
+        return .clear
+    }
+
     /// A level worth remembering. Saving a zero would make the unmute restore
     /// silence, which is how a re-applied mute could strand a microphone.
     static func shouldSaveVolume(_ volume: Float?) -> Bool {

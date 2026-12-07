@@ -40,6 +40,8 @@ final class MicMuteService: ObservableObject {
     private var topologyGaps: Set<AudioDeviceID> = []
     private var observedDeviceListChange: UInt64?
     private var enforcementWatch: DispatchWorkItem?
+    /// Owned only on `enforcementQueue`: whether the poll loop should keep arming.
+    private var enforcementWanted = false
     /// Separate from `halQueue` and main so inventory/listener recovery timers
     /// stay alone on those queues while mute mode keeps polling for leaks.
     private let enforcementQueue = DispatchQueue(label: "com.vorssaint.utils.micmute.enforce",
@@ -316,24 +318,38 @@ final class MicMuteService: ObservableObject {
         callbackLock.withLock { callbackQueued = false }
     }
 
-    /// While mute mode is on, recheck every input on a short timer so an app
-    /// that raises gain without a usable notification cannot keep hearing.
+    /// While mute mode is on, poll only inputs that ignore device mute so an
+    /// app that raises gain without a usable notification cannot keep hearing.
+    /// The enforcement queue owns the timer and wanted flag; HAL reads hop off
+    /// it, and a cancelled tick cannot rearm itself.
     private func updateEnforcementWatch(wanted: Bool) {
-        enforcementWatch?.cancel()
-        enforcementWatch = nil
-        guard wanted else { return }
+        // Always hop synchronously so a mute arm cannot land after unmute and
+        // revive the poll. Rearm stays on this queue via `armEnforcementWatch`.
+        enforcementQueue.sync {
+            self.enforcementWanted = wanted
+            self.enforcementWatch?.cancel()
+            self.enforcementWatch = nil
+            if wanted { self.armEnforcementWatch() }
+        }
+    }
+
+    private func armEnforcementWatch() {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            guard self.enforcementWanted else { return }
             self.enforcementWatch = nil
-            guard self.wantsMute || self.isMuted else { return }
             self.halQueue.async {
                 let leaking = Self.inputDevices().contains {
-                    !Self.inputControls($0.id).isSilenced
+                    MicMuteSupport.needsMuteEnforcementPoll(transport: Self.transportType(of: $0.id))
+                        && !Self.inputControls($0.id).isSilenced
                 }
-                DispatchQueue.main.async {
-                    guard self.wantsMute || self.isMuted else { return }
-                    if leaking { self.scheduleReapply() }
-                    self.updateEnforcementWatch(wanted: true)
+                self.enforcementQueue.async {
+                    guard self.enforcementWanted else { return }
+                    if leaking {
+                        DispatchQueue.main.async { self.scheduleReapply() }
+                    }
+                    guard self.enforcementWanted else { return }
+                    self.armEnforcementWatch()
                 }
             }
         }
@@ -439,6 +455,9 @@ final class MicMuteService: ObservableObject {
         // A reset between the first mute sweep and publication invalidates
         // every device registration, even if the device IDs stay the same.
         if muted && !wantsSystemListeners { syncSystemListeners(wanted: true) }
+        // Stop the poll with the same urgency as dropping remute listeners so a
+        // tick cannot schedule another mute after the user already unmuted.
+        if announce && !muted { updateEnforcementWatch(wanted: false) }
         halQueue.async { [weak self] in
             guard let self else { return }
             let connection = self.currentAudioGeneration
@@ -1236,28 +1255,65 @@ final class MicMuteService: ObservableObject {
 
     /// Many USB mics keep delivering samples after mute/volume read as zero.
     /// While mute mode is on, make the system default a built-in mic that
-    /// actually silences so default-input apps stop hearing the user.
+    /// actually silences so default-input apps stop hearing the user. The
+    /// recovery record is written only after that swap is verified.
     private static func routeDefaultInputToTrustedSilent(among devices: [InputDevice]) {
         let defaults = UserDefaults.standard
-        guard let current = defaultInputDeviceID() else { return }
-        if defaults.string(forKey: DefaultsKey.micMuteSavedDefaultInput) == nil,
-           let uid = inputUID(of: current) {
-            defaults.set(uid, forKey: DefaultsKey.micMuteSavedDefaultInput)
+        let key = DefaultsKey.micMuteSavedDefaultInput
+        if let recovery = MicMuteSupport.defaultInputRecovery(from: defaults.object(forKey: key)) {
+            guard let current = defaultInputDeviceID(),
+                  inputUID(of: current) != recovery.replacement else { return }
+            if let replacement = inputDevices().first(where: { $0.uid == recovery.replacement })
+                ?? devices.first(where: { $0.uid == recovery.replacement }),
+               setDefaultInputDevice(replacement.id) {
+                return
+            }
+            // Keep the original claim, but refresh the replacement if the
+            // previous trusted mic disappeared so unmute still recognizes ours.
+            let trusted = devices.first { honorsDeviceMute($0.id) }
+                ?? inputDevices().first { honorsDeviceMute($0.id) }
+            guard let trusted, let replacementUID = inputUID(of: trusted.id),
+                  setDefaultInputDevice(trusted.id),
+                  defaultInputDeviceID() == trusted.id else { return }
+            defaults.set(MicMuteSupport.DefaultInputRecovery(original: recovery.original,
+                                                             replacement: replacementUID).storage,
+                         forKey: key)
+            return
         }
-        if honorsDeviceMute(current) { return }
+        guard let current = defaultInputDeviceID(), !honorsDeviceMute(current),
+              let originalUID = inputUID(of: current) else { return }
         let trusted = devices.first { honorsDeviceMute($0.id) }
             ?? inputDevices().first { honorsDeviceMute($0.id) }
-        guard let trusted, trusted.id != current else { return }
-        _ = setDefaultInputDevice(trusted.id)
+        guard let trusted, trusted.id != current,
+              let replacementUID = inputUID(of: trusted.id),
+              setDefaultInputDevice(trusted.id),
+              defaultInputDeviceID() == trusted.id else { return }
+        defaults.set(MicMuteSupport.DefaultInputRecovery(original: originalUID,
+                                                         replacement: replacementUID).storage,
+                     forKey: key)
     }
 
     private static func restoreDefaultInput() {
         let defaults = UserDefaults.standard
-        guard let uid = defaults.string(forKey: DefaultsKey.micMuteSavedDefaultInput) else { return }
-        defaults.removeObject(forKey: DefaultsKey.micMuteSavedDefaultInput)
-        if let current = defaultInputDeviceID(), inputUID(of: current) == uid { return }
-        guard let device = inputDevices().first(where: { $0.uid == uid }) else { return }
-        _ = setDefaultInputDevice(device.id)
+        let key = DefaultsKey.micMuteSavedDefaultInput
+        guard let recovery = MicMuteSupport.defaultInputRecovery(from: defaults.object(forKey: key)) else {
+            // An incomplete legacy UID must not drive a blind restore.
+            if defaults.object(forKey: key) != nil { defaults.removeObject(forKey: key) }
+            return
+        }
+        let currentUID = defaultInputDeviceID().flatMap(inputUID(of:))
+        switch MicMuteSupport.defaultInputRecoveryDisposition(recovery: recovery, currentUID: currentUID) {
+        case .clear:
+            defaults.removeObject(forKey: key)
+        case .retain:
+            break
+        case .restore(let original):
+            guard let device = inputDevices().first(where: { $0.uid == original }),
+                  setDefaultInputDevice(device.id),
+                  let restored = defaultInputDeviceID(),
+                  inputUID(of: restored) == original else { return }
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Every device that can capture audio, skipping the app's own mixing

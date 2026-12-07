@@ -70,6 +70,7 @@ enum MixerInputVolumeContract {
         final class Store {
             var values: [String: Any] = [:]
             var writtenKeys: [String] = []
+            func object(forKey k: String) -> Any? { values[k] }
             func string(forKey k: String) -> String? { values[k] as? String }
             func bool(forKey k: String) -> Bool { values[k] as? Bool ?? false }
             func double(forKey k: String) -> Double { values[k] as? Double ?? 0 }
@@ -1711,6 +1712,11 @@ enum MixerInputVolumeContract {
     }
 
     private static func runTrustedDefaultInputTests(_ suite: TestSuite) {
+        func savedRecovery() -> [String: String]? {
+            UserDefaults.standard.dictionary(forKey: DefaultsKey.micMuteSavedDefaultInput) as? [String: String]
+        }
+        let expectedRecovery = ["original": "device-20", "replacement": "device-10"]
+
         HAL.reset()
         HAL.devices = [10, 20]
         HAL.usb = [20]
@@ -1720,7 +1726,7 @@ enum MixerInputVolumeContract {
         MicMuteService.shared.setMuted(true)
         DispatchQueue.drain()
         suite.expect(MicMuteService.shared.isMuted && HAL.current == 10
-                     && UserDefaults.standard.string(forKey: DefaultsKey.micMuteSavedDefaultInput) == "device-20"
+                     && savedRecovery() == expectedRecovery
                      && HAL.levels[HAL.key(10)] == 0 && HAL.levels[HAL.key(20)] == 0,
                      "mute moves the system default off a USB mic that ignores device mute")
         HAL.current = 20
@@ -1729,14 +1735,170 @@ enum MixerInputVolumeContract {
                                                     scope: kAudioObjectPropertyScopeGlobal)),
                      "the HAL delivers a default-input change while muted")
         DispatchQueue.drain()
-        suite.expect(HAL.current == 10 && MicMuteService.shared.isMuted,
+        suite.expect(HAL.current == 10 && MicMuteService.shared.isMuted
+                     && savedRecovery() == expectedRecovery,
                      "a default-input jump back to the USB mic is corrected while mute stays on")
         MicMuteService.shared.setMuted(false)
         DispatchQueue.drain()
         suite.expect(!MicMuteService.shared.isMuted && HAL.current == 20
-                     && UserDefaults.standard.string(forKey: DefaultsKey.micMuteSavedDefaultInput) == nil
+                     && savedRecovery() == nil
                      && HAL.levels[HAL.key(10)] == 0.5 && HAL.levels[HAL.key(20)] == 0.8,
                      "unmute restores the previous default input and both levels")
+
+        HAL.reset()
+        HAL.devices = [10, 20]
+        HAL.usb = [20]
+        HAL.current = 10
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(MicMuteService.shared.isMuted && HAL.current == 10 && savedRecovery() == nil,
+                     "a built-in default that already silences leaves no recovery record")
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+
+        HAL.reset()
+        HAL.devices = [10, 20]
+        HAL.usb = [20]
+        HAL.current = 20
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        let defaultKey = HAL.key(AudioObjectID(kAudioObjectSystemObject), 0,
+                                 kAudioHardwarePropertyDefaultInputDevice,
+                                 scope: kAudioObjectPropertyScopeGlobal)
+        HAL.writeFails.insert(defaultKey)
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(MicMuteService.shared.isMuted && HAL.current == 20 && savedRecovery() == nil,
+                     "a failed default-input swap does not invent a recovery record")
+        HAL.writeFails.remove(defaultKey)
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+
+        HAL.reset()
+        HAL.devices = [10, 20]
+        HAL.usb = [20]
+        HAL.current = 20
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(savedRecovery() == expectedRecovery, "mute records the verified original and replacement")
+        HAL.devices = [10]
+        HAL.current = 10
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.current == 10 && savedRecovery() == expectedRecovery,
+                     "unmute keeps the recovery when the original USB mic is missing")
+        HAL.devices = [10, 20]
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.current == 20 && savedRecovery() == nil,
+                     "a later unmute restores once the original mic returns")
+
+        HAL.reset()
+        HAL.devices = [10, 20, 30]
+        HAL.usb = [20]
+        HAL.uids[30] = "device-30"
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        HAL.levels[HAL.key(30)] = 0.6
+        HAL.current = 20
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(savedRecovery() == expectedRecovery && HAL.current == 10,
+                     "mute still swaps away from the USB default before a user change")
+        HAL.current = 30
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.current == 30 && savedRecovery() == nil,
+                     "unmute discards recovery when the user already chose a different mic")
+
+        HAL.reset()
+        HAL.devices = [10, 20]
+        HAL.usb = [20]
+        HAL.current = 20
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        HAL.writeFails.insert(defaultKey)
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.current == 10 && savedRecovery() == expectedRecovery,
+                     "a failed restore keeps the verified recovery for another try")
+        HAL.writeFails.remove(defaultKey)
+        MicMuteService.shared.setMuted(true)
+        DispatchQueue.drain()
+        MicMuteService.shared.setMuted(false)
+        DispatchQueue.drain()
+        suite.expect(HAL.current == 20 && savedRecovery() == nil,
+                     "retrying unmute clears the recovery after Core Audio accepts the restore")
+
+        runEnforcementPollTests(suite)
+    }
+
+    private static func runEnforcementPollTests(_ suite: TestSuite) {
+        func fireEnforcement(_ service: MicMuteService) {
+            service.enforcementQueue.runTimers()
+            DispatchQueue.drain()
+        }
+
+        HAL.reset()
+        HAL.devices = [10, 20]
+        HAL.usb = [20]
+        HAL.current = 20
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        let service = MicMuteService.shared
+        service.setMuted(true)
+        DispatchQueue.drain()
+        suite.expect(service.enforcementWanted && service.enforcementWatch != nil,
+                     "mute arms the enforcement poll for USB inputs that ignore device mute")
+        HAL.levels[HAL.key(20)] = 0.9
+        fireEnforcement(service)
+        suite.expect(HAL.levels[HAL.key(20)] == 0 && service.isMuted && service.enforcementWanted,
+                     "the poll remutes a USB mic that raised gain without a notification")
+
+        HAL.levels[HAL.key(10)] = 0.7
+        let sweepsBefore = service.applyGeneration
+        fireEnforcement(service)
+        suite.expect(HAL.levels[HAL.key(10)] == 0.7 && service.applyGeneration == sweepsBefore,
+                     "a listener-backed built-in is left to its notifications instead of being polled")
+        suite.expect(HAL.notifyIfRegistered(HAL.key(10)), "the HAL still delivers a built-in gain change")
+        DispatchQueue.drain()
+        suite.expect(HAL.levels[HAL.key(10)] == 0,
+                     "the built-in remutes from its listener without needing the USB poll path")
+
+        let stale = service.enforcementWatch
+        suite.expect(stale != nil, "mute still has a live enforcement timer before unmute")
+        service.setMuted(false)
+        suite.expect(!service.enforcementWanted && service.enforcementWatch == nil,
+                     "unmute clears enforcement ownership before the audio restore runs")
+        stale?.perform()
+        DispatchQueue.drain()
+        suite.expect(!service.enforcementWanted && service.enforcementWatch == nil && !service.isMuted,
+                     "a cancelled enforcement tick cannot rearm itself after unmute")
+
+        HAL.reset()
+        HAL.devices = [10, 20]
+        HAL.usb = [20]
+        HAL.current = 20
+        HAL.levels[HAL.key(10)] = 0.5
+        HAL.levels[HAL.key(20)] = 0.8
+        service.setMuted(true)
+        DispatchQueue.drain()
+        HAL.levels[HAL.key(20)] = 0.9
+        let lateTick = service.enforcementWatch
+        service.setMuted(false)
+        lateTick?.perform()
+        DispatchQueue.drain()
+        suite.expect(!service.isMuted && HAL.levels[HAL.key(20)] == 0.8
+                     && !service.enforcementWanted && service.enforcementWatch == nil,
+                     "a poll that fires during unmute cannot remute after the user released mute")
     }
 
     private static func runCoalescedReconnectTests(_ suite: TestSuite) {

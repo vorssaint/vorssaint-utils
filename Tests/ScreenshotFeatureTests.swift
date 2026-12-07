@@ -4216,6 +4216,27 @@ enum ScreenshotFeatureTests {
                 && MicMuteSupport.controlValuesMatch(1, 1, isMute: true)
                 && !MicMuteSupport.controlValuesMatch(1, 0, isMute: true),
                "restored gain may settle near the saved level; near-zero residuals and mute switches stay exact")
+        suite.expect(MicMuteSupport.honorsDeviceMute(transport: MicMuteSupport.builtInTransport)
+                && !MicMuteSupport.honorsDeviceMute(transport: 0x75736220)
+                && !MicMuteSupport.needsMuteEnforcementPoll(transport: MicMuteSupport.builtInTransport)
+                && MicMuteSupport.needsMuteEnforcementPoll(transport: 0x75736220),
+               "built-in mics trust mute controls; USB inputs need the enforcement poll")
+        let defaultInputRecovery = MicMuteSupport.DefaultInputRecovery(original: "usb", replacement: "builtin")
+        suite.expect(MicMuteSupport.defaultInputRecovery(from: defaultInputRecovery.storage) == defaultInputRecovery
+                && MicMuteSupport.defaultInputRecovery(from: ["original": "usb", "replacement": "builtin"] as [String: Any])
+                    == defaultInputRecovery
+                && MicMuteSupport.defaultInputRecovery(from: "usb") == nil
+                && MicMuteSupport.defaultInputRecovery(from: ["original": "usb"]) == nil,
+               "default-input recovery requires a verified original and replacement pair")
+        suite.expect(MicMuteSupport.defaultInputRecoveryDisposition(recovery: defaultInputRecovery, currentUID: "builtin")
+                == .restore(original: "usb")
+                && MicMuteSupport.defaultInputRecoveryDisposition(recovery: defaultInputRecovery, currentUID: "usb")
+                == .clear
+                && MicMuteSupport.defaultInputRecoveryDisposition(recovery: defaultInputRecovery, currentUID: "other")
+                == .clear
+                && MicMuteSupport.defaultInputRecoveryDisposition(recovery: defaultInputRecovery, currentUID: nil)
+                == .retain,
+               "unmute restores only while the replacement is still selected")
 
         suite.expect(Defaults.registeredDefaults[DefaultsKey.radialMenuEnabled] as? Bool == false,
                "the radial menu ships off by default")
