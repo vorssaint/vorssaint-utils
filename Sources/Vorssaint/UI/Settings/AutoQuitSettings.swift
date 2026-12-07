@@ -45,7 +45,15 @@ struct AutoQuitSettings: View {
                 }
             }
 
-            if !hideInstead {
+            if hideInstead {
+                Section(l10n.s.autoQuitHowTitle) {
+                    bullet("rectangle.badge.xmark", text.closeStep)
+                    bullet("eye.slash", text.hideStep)
+                    Text(text.keyboardNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
                 Section(l10n.s.autoQuitHowTitle) {
                     bullet("rectangle.badge.xmark", l10n.s.autoQuitStep1)
                     bullet("bolt.fill", l10n.s.autoQuitStep2)
