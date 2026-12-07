@@ -12,6 +12,7 @@ enum FinderNewFileTests {
         checkIsolatedMainRunLoop(suite)
         checkQueuedCreation(suite)
         checkMenuDestination(suite)
+        checkMenuImages(suite)
         checkAtomicPublication(suite)
         let extensionID = "com.vorssaint.utils.dev.finder-new-file"
         func ignored(_ output: String) -> Bool {
@@ -301,6 +302,41 @@ enum FinderNewFileTests {
         suite.expect(toolbar(folder) == folder, "the toolbar can create directly in a known folder")
         suite.expect(toolbar(nil) == nil && toolbar(URL(fileURLWithPath: CommandLine.arguments[0])) == nil,
                      "missing and non-folder toolbar targets require an explicit choice")
+    }
+
+    private static func checkMenuImages(_ suite: TestSuite) {
+        for name in ["doc.text", "doc.badge.plus"] {
+            for dark in [true, false] {
+                let tone = "\(name) in \(dark ? "dark" : "light") mode"
+                guard let image = FinderNewFileExtension.menuImage(name, dark: dark) else {
+                    suite.expect(false, "menu image renders for \(tone)")
+                    continue
+                }
+                suite.expect(!image.isTemplate && image.size.width > 0 && image.size.height > 0,
+                             "menu image carries a baked tone and no template flag for \(tone)")
+                let roundTripped = image.tiffRepresentation.flatMap { NSImage(data: $0) }
+                suite.expect(roundTripped.map { hasInk($0, color: dark ? .white : .black) } == true,
+                             "menu image keeps its baked tone through a TIFF transfer for \(tone)")
+            }
+        }
+    }
+
+    private static func hasInk(_ image: NSImage, color: NSColor) -> Bool {
+        guard let expected = color.usingColorSpace(.deviceRGB),
+              let rep = image.representations.compactMap({ $0 as? NSBitmapImageRep }).first
+        else { return false }
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let actual = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                      actual.alphaComponent > 0.5 else { continue }
+                if abs(actual.redComponent - expected.redComponent) < 0.01,
+                   abs(actual.greenComponent - expected.greenComponent) < 0.01,
+                   abs(actual.blueComponent - expected.blueComponent) < 0.01 {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private static func checkQueuedCreation(_ suite: TestSuite) {
