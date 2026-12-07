@@ -15,7 +15,9 @@ struct NotchFileDropActions {
 
 /// `depart` keeps the leaving content on screen while the shape closes
 /// around it, fading out before the next content takes its place.
-enum NotchContentTransition { case none, reveal, dismiss, depart, replace }
+/// `slideNext` and `slidePrevious` replace a page with its neighbour in the
+/// page order, the next one arriving from the right as a Space does.
+enum NotchContentTransition { case none, reveal, dismiss, depart, replace, slideNext, slidePrevious }
 
 /// The window reserves the transition's bounds once. Core Animation moves
 /// the silhouette independently of SwiftUI layout and the application run loop.
@@ -104,6 +106,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     /// The view has swapped out the departed content; the next one fades in.
     func finishDeparture() { canvas.finishDeparture() }
+    func bumpContent(forward: Bool) { canvas.bumpContent(forward: forward) }
 
     /// Temporary order-outs still belong to the current presentation.
     private var isPresented: Bool { panel.isVisible || concealedForFrameChange || relocationHidden }
@@ -133,8 +136,25 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if panel.ignoresMouseEvents != effective { panel.ignoresMouseEvents = effective }
     }
 
+    /// An animation reserves the old wings until it settles. Release that
+    /// actual window frame as soon as a native menu item needs its place.
+    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool) {
+        if isAnimating, !hidesWhenSettled, overlaps(panel.frame) { settle() }
+        setMouseEventsIgnored(overlaps(panel.frame))
+    }
+
     func setOutline(enabled: Bool, color: NSColor) {
         canvas.setOutline(enabled: enabled, color: color)
+    }
+
+    /// With resting glass the canvas leaves its black fill to the backdrop.
+    func setRestingGlass(_ enabled: Bool) {
+        canvas.setRestingGlass(enabled)
+    }
+
+    /// Resting glass darkens while the pointer is on the island.
+    func setPointerOver(_ over: Bool) {
+        if canvas.backdropPresentation.pointerOver != over { canvas.backdropPresentation.pointerOver = over }
     }
 
     /// The companion stands in the window's own layer while it steps into a
@@ -258,7 +278,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition = .none,
                  quickAccess: NotchQuickAccessConfiguration? = nil, revealFromHidden: Bool = false,
-                 hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false) {
+                 hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false,
+                 reduceMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setFloatingGap(geometry.floatingGap)
@@ -284,8 +305,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             frameProbe = probe
             probe.attach(level: panel.level, screen: geometry.screen)
         }
-        let canAnimate = animated && !relocationHidden && (isPresented || revealing)
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let canTransition = animated && !relocationHidden && (isPresented || revealing)
+        let canAnimate = canTransition && !reduceMotion
         let previousGutter = quickAccessConfiguration == nil ? 0 : NotchQuickAccessLayout.gutter
         let previousBottom = quickAccessBottomInset(for: targetSize, geometry: currentGeometry)
         let previousFrame = currentGeometry.frame(for: CGSize(width: targetSize.width + previousGutter * 2, height: targetSize.height + previousBottom))
@@ -322,8 +343,11 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             if !isAnimating { quickAccessContainer?.motion.setVisible(quickAccessConfiguration != nil, animated: canAnimate) }
             return
         }
-        if canAnimate { canvas.transitionContent(revealing ? .reveal : transitionContent) }
-        else if animated && changesFrame && (revealing || transitionContent == .reveal) {
+        if canAnimate {
+            canvas.transitionContent(revealing ? .reveal : transitionContent)
+        } else if canTransition, !revealing, transitionContent == .slideNext || transitionContent == .slidePrevious {
+            canvas.transitionContent(.replace)
+        } else if animated && changesFrame && (revealing || transitionContent == .reveal) {
             // Reduce Motion, or a panel that was ordered out, puts the island
             // at its new size at once. Shown at once, the page reached the
             // screen in the resting shape, flushed ahead of the resize, or
@@ -785,7 +809,7 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     var contentProbeOpacity: Float { canvas.contentProbeOpacity }
     var contentProbeAnimating: Bool { canvas.contentProbeAnimating }
     var contentProbeAlpha: CGFloat { canvas.contentProbeAlpha }
-    var contentProbeReplacing: Bool { canvas.contentProbeReplacing }
+    var contentProbeTransition: CATransition? { canvas.contentProbeTransition }
     var contentProbeBlurred: Bool { canvas.contentProbeBlurred }
     var contentProbeGrowing: Bool { canvas.contentProbeGrowing }
     var contentProbeGrowthDrift: CGFloat { canvas.contentProbeGrowthDrift }
@@ -982,15 +1006,19 @@ private final class NotchFrameProbe {
     func close() { window.orderOut(nil) }
 }
 
-final class NotchPanel: NSPanel, NotchWaveHold {
+final class NotchPanel: NSPanel, NotchWaveHold, ShelfPresentationWindow {
     static let overlayCollectionBehavior: NSWindow.CollectionBehavior = [
         .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle
     ]
-    // Status items own the screen edge at their level, even when our view's
-    // hit test includes it. Keep the island above them, below native menus.
+    // The resting island belongs behind status items at their level, above
+    // the menu bar background. Open surfaces and notices sit above the items.
+    static let restingLevel = NSWindow.Level.statusBar
     static let normalLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
     static let fullscreenLevel = NSWindow.Level.floating
-    var acceptsKeyFocus = false
+    private(set) var shelfPresentationID = UUID()
+    var acceptsKeyFocus = false {
+        didSet { if !acceptsKeyFocus { shelfPresentationID = UUID() } }
+    }
     var handleScroll: ((NSEvent) -> Bool)?
     var visibilityDidChange: (() -> Void)?
     /// Set while the panel is offscreen only to change displays. The music
@@ -1023,20 +1051,43 @@ final class NotchPanel: NSPanel, NotchWaveHold {
     // sheet's completion, which would leave a dialog opened inside the island
     // waiting forever after a lock, sleep or teardown. End it first.
     override func orderOut(_ sender: Any?) {
+        shelfPresentationID = UUID()
         if let sheet = attachedSheet { endSheet(sheet, returnCode: .cancel) }
         super.orderOut(sender)
         visibilityDidChange?()
     }
 
+    func setPresentationLevel(_ level: NSWindow.Level) {
+        guard self.level != level else { return }
+        self.level = level
+        if level == Self.restingLevel, isVisible { orderBack(nil) }
+    }
+
     override func orderFrontRegardless() {
-        super.orderFrontRegardless()
+        if level == Self.restingLevel {
+            super.order(.below, relativeTo: 0)
+        } else {
+            super.orderFrontRegardless()
+        }
         visibilityDidChange?()
     }
 
     override func sendEvent(_ event: NSEvent) {
+        let restingPress = event.type == .leftMouseDown && level == Self.restingLevel
+        // AppKit can order a clicked panel to the front of its level. If the
+        // island stayed closed, the neighboring status items still own theirs.
+        defer { if restingPress, isVisible, level == Self.restingLevel { orderBack(nil) } }
         if event.type == .scrollWheel,
            handleScroll?(event) == true || HorizontalWheelScrolling.handle(event) { return }
-        super.sendEvent(event)
+        DragSelectionWheel.sendEvent(event, in: self) { super.sendEvent(event) }
+    }
+
+    // The Scratchpad page selects text here too.
+    override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?,
+                            inMode mode: RunLoop.Mode, dequeue deqFlag: Bool) -> NSEvent? {
+        DragSelectionWheel.nextEvent(matching: mask, dequeue: deqFlag, in: self, next: {
+            super.nextEvent(matching: $0, until: expiration, inMode: mode, dequeue: deqFlag)
+        }, scroll: { ($0.window ?? self).sendEvent($0) })
     }
 }
 
@@ -1156,6 +1207,7 @@ private final class NotchCanvas: NSView {
     private let silhouette = CAShapeLayer()
     private let edge = CAShapeLayer()
     private let edgeMask = CALayer()
+    private var restingGlass = false
     /// Nil hangs the island from the top edge; a capsule floats this far inside it.
     private(set) var floatingGap: CGFloat?
     /// The size the silhouette's model path was drawn for.
@@ -1351,7 +1403,7 @@ private final class NotchCanvas: NSView {
     var contentProbeOpacity: Float { contentVisibility.presentation()?.opacity ?? contentVisibility.opacity }
     var contentProbeAnimating: Bool { contentVisibility.animation(forKey: "notch.opacity") != nil }
     var contentProbeAlpha: CGFloat { host.alphaValue }
-    var contentProbeReplacing: Bool { host.layer?.animation(forKey: kCATransition) != nil }
+    var contentProbeTransition: CATransition? { host.layer?.animation(forKey: kCATransition) as? CATransition }
     var contentProbeBlurred: Bool { host.layer?.filters?.isEmpty == false }
     var contentProbeGrowing: Bool { host.layer?.animation(forKey: Self.arrivalScaleKey) != nil }
     /// How far growing content's top centre has left the island's.
@@ -1521,8 +1573,18 @@ private final class NotchCanvas: NSView {
     /// changes: left to the backdrop alone, the island could vanish for a
     /// frame as it began to open or settled after closing. Under glass the
     /// fill gives way as the backdrop's resting black does.
+    func setRestingGlass(_ enabled: Bool) {
+        guard restingGlass != enabled else { return }
+        restingGlass = enabled
+        backdropPresentation.restingGlass = enabled
+        updateCanvasBlack()
+    }
+
+    /// Resting glass draws a light or clear island, so this fill would show
+    /// through it as black; the backdrop alone draws the surface then.
     func updateCanvasBlack() {
-        let alpha = usesGlass ? CGFloat(backdropPresentation.restingBlack) : 1
+        let resting: CGFloat = restingGlass ? 0 : 1
+        let alpha = usesGlass ? CGFloat(backdropPresentation.restingBlack) * resting : resting
         let color = NSColor.black.withAlphaComponent(alpha).cgColor
         guard layer?.backgroundColor != color else { return }
         CATransaction.begin()
@@ -1589,12 +1651,19 @@ private final class NotchCanvas: NSView {
         endArrival()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if kind == .replace {
+        if kind == .replace || kind == .slideNext || kind == .slidePrevious {
             contentVisibility.opacity = 1
             let transition = CATransition()
-            transition.type = .fade
-            transition.duration = 0.18
-            transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            if kind != .replace {
+                transition.type = .push
+                transition.subtype = kind == .slideNext ? .fromRight : .fromLeft
+                transition.duration = 0.34
+                transition.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
+            } else {
+                transition.type = .fade
+                transition.duration = 0.18
+                transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            }
             host.layer?.add(transition, forKey: kCATransition)
         } else {
             // Mask only the content pixels. A black overlay would obscure the
@@ -1635,6 +1704,24 @@ private final class NotchCanvas: NSView {
         }
         CATransaction.commit()
     }
+
+    /// The first or last page gives a little against a swipe past it, as the
+    /// first and last Space do.
+    func bumpContent(forward: Bool) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = host.layer,
+              layer.animation(forKey: kCATransition) == nil else { return }
+        let push: CGFloat = forward ? -14 : 14
+        let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        animation.values = [0, push, 0]
+        animation.keyTimes = [0, 0.35, 1]
+        animation.duration = 0.32
+        animation.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        // Added on top of the arrival's growth rather than replacing it.
+        animation.isAdditive = true
+        layer.add(animation, forKey: Self.bumpKey)
+    }
+
+    private static let bumpKey = "notch.bump"
 
     func finishDeparture() {
         guard departsContent else { return }
