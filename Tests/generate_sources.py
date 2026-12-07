@@ -686,7 +686,11 @@ def main():
           + "}\n}\n")
     fan_control = "Sources/Vorssaint/Services/FanControl/FanControlService.swift"
     fan_panel = "Sources/Vorssaint/UI/MenuPanel"
-    write("FanControlCard.swift", (ROOT / fan_panel / "FanControlCurveEditor.swift").read_text()
+    write("FanControlCard.swift", "import AppKit\n"
+          + (ROOT / fan_panel / "FanControlCurveEditor.swift").read_text()
+          + declaration(fan_panel + "/Sparkline.swift", "struct Sparkline:")
+          + declaration(fan_panel + "/FanControlSection.swift", "struct PointingHandCursor:")
+          + declaration(fan_panel + "/FanControlSection.swift", "extension View {")
           + "\nextension FanControlResumeContract {\ntypealias FanControlService = Service\n"
           + declaration(fan_panel + "/FanControlSection.swift", "struct FanControlCardContent:")
           + "struct Section {\nlet service: Service\n@Binding var modeRaw: String\n"
@@ -713,16 +717,19 @@ def main():
                         "    static func recoverIfNeeded(", "    func syncWithPreferences(",
                         "    func refresh()", "    func panelDidAppear()", "    func panelDidDisappear()",
                         "    private func replaceRegistrationIfNeeded(",
+                        "    private func replaceUnresponsiveRegistration(",
                         "    private func replaceReservedRegistration(",
                         "    func returnToSystem(", "    func forgetResume(", "    private func dismissStop(",
                         "    func resumePreferenceDidChange(",
                         "    private static var resumableConfiguration:", "    private func resume(",
+                        "    private static var helperTeamChanged:",
                         "    private static var helperAwaitsRegistration:",
                         "    private func rememberForResume(", "    private func stopIdleWorkIfPossible(",
                         "    @objc private func workspaceDidWake(", "    @objc private func workspaceWillSleep(",
                         "    private func beginResume(", "    private func cancelResumeRetry(",
                         "    private func resumeDidFail(", "    private func scheduleResumeRetry(",
                         "    private func retryResume(", "    private func applyStatus(", "    private func apply(_ response:",
+                        "    private func resetHistory()",
                         "    private var interruptedStop:", "    private var hadActiveControl:",
                         "    private func restoreAutomatic(supersedingCurrentRequest:",
                         "    private func disconnectForRecovery(",
@@ -735,7 +742,8 @@ def main():
                         "    private func finishSystemHandoff()", "    private func startTimerIfNeeded()",
                         "    private func recordInterruption(", "    private func observeFailedHandoff(",
                         "    private func poll(", "    private func heartbeat(",
-                        "    private func requestStatus(", "    private func connectionLost(",
+                        "    private func requestStatus(", "    private func noteStatusFailure(",
+                        "    private func connectionLost(",
                         "    private func beginRequest(", "    private func finishRequest("])
           + "}\n}\n")
     write("FanControlRecovery.swift", "import Foundation\n"

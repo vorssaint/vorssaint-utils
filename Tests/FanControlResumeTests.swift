@@ -8,6 +8,9 @@ import os
 /// Resuming fan control after a restart or wake runs the production decisions
 /// against doubles: nothing here can reach the helper or the fans.
 enum FanControlResumeContract {
+    enum FanControlIdentifiers {
+        static let teamID = "3D485NHW29"
+    }
     enum Environment {
         static var available = true
     }
@@ -172,6 +175,10 @@ enum FanControlResumeContract {
         var requestGeneration = 0
         var requestInFlight: FanControlRequest?
         var panelIsVisible = false
+        var consecutiveStatusFailures = 0
+        var forcedRepairAttempted = false
+        var fanControlHistory = FanControlHistory()
+        var history: [FanControlHistorySample] = []
         var timer: Invalidating?
         var connection: Invalidating? {
             didSet { connection?.client = self }
@@ -878,12 +885,13 @@ enum FanControlResumeContract {
         }
         func renderCard(apply: ((FanControlConfiguration) -> Void)? = nil) -> NSHostingView<FanControlCardContent> {
             let card = FanControlCardContent(
-                strings: strings, betaLabel: "Beta", snapshot: service.snapshot, fallbackFanSpeeds: [],
+                strings: strings, betaLabel: "Beta", snapshot: service.snapshot, history: [], fallbackFanSpeeds: [],
                 accessState: service.accessState, error: service.error, isWorking: service.isWorking,
                 systemControlUnconfirmed: service.awaitingSystemControl, interruption: service.interruption,
                 mode: mode, coolingLevel: .constant(defaults.values[DefaultsKey.fanControlCoolingLevel] as? Int ?? 100),
                 curves: .constant([FanControlConfiguration.defaultCurve]),
                 resume: .constant(defaults.bool(forKey: DefaultsKey.fanControlResume)),
+                adaptiveSettings: .constant(.balanced),
                 temperatureUnit: .celsius, authorize: {}, applyConfiguration: apply ?? service.applyConfiguration,
                 stopCooling: service.returnToSystem
             )
