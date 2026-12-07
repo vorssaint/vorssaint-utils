@@ -7,6 +7,8 @@ struct NotchAgentStrings {
     let title: String
     let hubDescription: String
     let settingsDescription: String
+    let onlineLimits: String
+    let onlineLimitsHint: String
     let restingTitle: String
     let limitsCard: String
     let spendCard: String
@@ -194,7 +196,9 @@ extension NotchAgentStrings {
     static let enUS = NotchAgentStrings(
         title: "AI Agents",
         hubDescription: "Follow plan limits, tokens, API value and the work in progress of Claude, Codex, OpenCode, GitHub Copilot and Cursor in the Dynamic Island.",
-        settingsDescription: "Reads the usage Claude Code, Codex, OpenCode, GitHub Copilot and Cursor record on this Mac and the plan limits the Claude app saves. Prompts, replies and files are never kept, and your usage never leaves your Mac.",
+        settingsDescription: "Reads the usage Claude Code, Codex, OpenCode, GitHub Copilot and Cursor record on this Mac and the plan limits the Claude app saves. Prompts, replies and files are never kept, and your usage never leaves your Mac. OpenCode’s saved sign-in is used only when you turn on its online limits.",
+        onlineLimits: "Online plan limits",
+        onlineLimitsHint: "Reads the sign-in OpenCode saved and sends it only to opencode.ai: every minute while the AI page is open, otherwise every five. Off by default.",
         restingTitle: "AI limits",
         limitsCard: "Limits",
         spendCard: "Spending",
@@ -293,7 +297,9 @@ extension NotchAgentStrings {
     static let uk = NotchAgentStrings(
         title: "ШІ-агенти",
         hubDescription: "Стежте за лімітами плану, токенами, вартістю API та поточною роботою Claude, Codex, OpenCode, GitHub Copilot і Cursor у Dynamic Island.",
-        settingsDescription: "Читає дані про використання, які Claude Code, Codex, OpenCode, GitHub Copilot і Cursor записують на цьому Mac, та ліміти плану, збережені програмою Claude. Запити, відповіді й файли не зберігаються, а дані про використання не залишають ваш Mac.",
+        settingsDescription: "Читає дані про використання, які Claude Code, Codex, OpenCode, GitHub Copilot і Cursor записують на цьому Mac, та ліміти плану, збережені програмою Claude. Запити, відповіді й файли не зберігаються, а дані про використання не залишають ваш Mac. Збережений OpenCode вхід використовується, лише якщо ви ввімкнете його онлайн-ліміти.",
+        onlineLimits: "Онлайн-ліміти плану",
+        onlineLimitsHint: "Читає збережений OpenCode вхід і надсилає його лише на opencode.ai: щохвилини, коли відкрита сторінка ШІ, інакше що п’ять хвилин. Вимкнено за замовчуванням.",
         restingTitle: "Ліміти ШІ",
         limitsCard: "Ліміти",
         spendCard: "Витрати",
@@ -392,7 +398,9 @@ extension NotchAgentStrings {
     static let ptBR = NotchAgentStrings(
         title: "Agentes de IA",
         hubDescription: "Acompanhe no Dynamic Island os limites do plano, os tokens, o valor de API e o trabalho em andamento do Claude, do Codex, do OpenCode, do GitHub Copilot e do Cursor.",
-        settingsDescription: "Lê o uso que o Claude Code, o Codex, o OpenCode, o GitHub Copilot e o Cursor registram neste Mac e os limites do plano que o app Claude salva. Prompts, respostas e arquivos nunca são guardados, e o seu uso nunca sai do seu Mac.",
+        settingsDescription: "Lê o uso que o Claude Code, o Codex, o OpenCode, o GitHub Copilot e o Cursor registram neste Mac e os limites do plano que o app Claude salva. Prompts, respostas e arquivos nunca são guardados, e o seu uso nunca sai do seu Mac. O login salvo pelo OpenCode só é usado se você ativar os limites online dele.",
+        onlineLimits: "Limites do plano online",
+        onlineLimitsHint: "Lê o login que o OpenCode salvou e o envia apenas para opencode.ai: a cada minuto com a página de IA aberta, caso contrário a cada cinco. Desativado por padrão.",
         restingTitle: "Limites de IA",
         limitsCard: "Limites",
         spendCard: "Gastos",
@@ -491,7 +499,9 @@ extension NotchAgentStrings {
     static let es = NotchAgentStrings(
         title: "Agentes de IA",
         hubDescription: "Sigue en el Dynamic Island los límites del plan, los tokens, el valor de API y el trabajo en curso de Claude, Codex, OpenCode, GitHub Copilot y Cursor.",
-        settingsDescription: "Lee el uso que Claude Code, Codex, OpenCode, GitHub Copilot y Cursor registran en este Mac y los límites del plan que guarda la app de Claude. Nunca se guardan instrucciones, respuestas ni archivos, y tu uso nunca sale de tu Mac.",
+        settingsDescription: "Lee el uso que Claude Code, Codex, OpenCode, GitHub Copilot y Cursor registran en este Mac y los límites del plan que guarda la app de Claude. Nunca se guardan instrucciones, respuestas ni archivos, y tu uso nunca sale de tu Mac. El inicio de sesión guardado por OpenCode solo se usa si activas sus límites en línea.",
+        onlineLimits: "Límites del plan en línea",
+        onlineLimitsHint: "Lee el inicio de sesión que OpenCode guardó y lo envía solo a opencode.ai: cada minuto con la página de IA abierta; si no, cada cinco. Desactivado de forma predeterminada.",
         restingTitle: "Límites de IA",
         limitsCard: "Límites",
         spendCard: "Gasto",
@@ -590,7 +600,9 @@ extension NotchAgentStrings {
     static let sk = NotchAgentStrings(
         title: "AI agenti",
         hubDescription: "Sledujte v Dynamic Island limity plánu, tokeny, hodnotu API a to, na čom práve pracujú Claude, Codex, OpenCode, GitHub Copilot a Cursor.",
-        settingsDescription: "Číta využitie, ktoré si Claude Code, Codex, OpenCode, GitHub Copilot a Cursor zaznamenávajú na tomto Macu, a limity plánu, ktoré ukladá aplikácia Claude. Prompty, odpovede ani súbory sa neuchovávajú a vaše využitie nikdy neopustí váš Mac.",
+        settingsDescription: "Číta využitie, ktoré si Claude Code, Codex, OpenCode, GitHub Copilot a Cursor zaznamenávajú na tomto Macu, a limity plánu, ktoré ukladá aplikácia Claude. Prompty, odpovede ani súbory sa neuchovávajú a vaše využitie nikdy neopustí váš Mac. Prihlásenie uložené OpenCode sa použije, len keď zapnete jeho online limity.",
+        onlineLimits: "Online limity plánu",
+        onlineLimitsHint: "Číta prihlásenie, ktoré OpenCode uložil, a posiela ho iba na opencode.ai: každú minútu, keď je otvorená stránka AI, inak každých päť. Predvolene vypnuté.",
         restingTitle: "Limity AI",
         limitsCard: "Limity",
         spendCard: "Výdavky",
@@ -689,7 +701,9 @@ extension NotchAgentStrings {
     static let de = NotchAgentStrings(
         title: "KI-Agenten",
         hubDescription: "Verfolge im Dynamic Island die Planlimits, Tokens, den API-Wert und die laufende Arbeit von Claude, Codex, OpenCode, GitHub Copilot und Cursor.",
-        settingsDescription: "Liest die Nutzung, die Claude Code, Codex, OpenCode, GitHub Copilot und Cursor auf diesem Mac protokollieren, und die Planlimits, die die Claude-App speichert. Prompts, Antworten und Dateien werden nie gespeichert, und deine Nutzung verlässt nie deinen Mac.",
+        settingsDescription: "Liest die Nutzung, die Claude Code, Codex, OpenCode, GitHub Copilot und Cursor auf diesem Mac protokollieren, und die Planlimits, die die Claude-App speichert. Prompts, Antworten und Dateien werden nie gespeichert, und deine Nutzung verlässt nie deinen Mac. Die von OpenCode gespeicherte Anmeldung wird nur verwendet, wenn du seine Online-Limits einschaltest.",
+        onlineLimits: "Online-Planlimits",
+        onlineLimitsHint: "Liest die von OpenCode gespeicherte Anmeldung und sendet sie nur an opencode.ai: jede Minute bei geöffneter KI-Seite, sonst alle fünf. Standardmäßig aus.",
         restingTitle: "KI-Limits",
         limitsCard: "Limits",
         spendCard: "Ausgaben",
@@ -788,7 +802,9 @@ extension NotchAgentStrings {
     static let fr = NotchAgentStrings(
         title: "Agents IA",
         hubDescription: "Suivez dans le Dynamic Island les limites du forfait, les jetons, la valeur API et le travail en cours de Claude, Codex, OpenCode, GitHub Copilot et Cursor.",
-        settingsDescription: "Lit l’usage que Claude Code, Codex, OpenCode, GitHub Copilot et Cursor enregistrent sur ce Mac et les limites du forfait que l’app Claude enregistre. Les requêtes, réponses et fichiers ne sont jamais conservés, et votre usage ne quitte jamais votre Mac.",
+        settingsDescription: "Lit l’usage que Claude Code, Codex, OpenCode, GitHub Copilot et Cursor enregistrent sur ce Mac et les limites du forfait que l’app Claude enregistre. Les requêtes, réponses et fichiers ne sont jamais conservés, et votre usage ne quitte jamais votre Mac. La connexion enregistrée par OpenCode n’est utilisée que si vous activez ses limites en ligne.",
+        onlineLimits: "Limites du forfait en ligne",
+        onlineLimitsHint: "Lit la connexion enregistrée par OpenCode et l’envoie uniquement à opencode.ai\u{00A0}: chaque minute quand la page IA est ouverte, sinon toutes les cinq. Désactivé par défaut.",
         restingTitle: "Limites IA",
         limitsCard: "Limites",
         spendCard: "Dépenses",
@@ -887,7 +903,9 @@ extension NotchAgentStrings {
     static let it = NotchAgentStrings(
         title: "Agenti IA",
         hubDescription: "Segui nel Dynamic Island i limiti del piano, i token, il valore API e il lavoro in corso di Claude, Codex, OpenCode, GitHub Copilot e Cursor.",
-        settingsDescription: "Legge l’utilizzo che Claude Code, Codex, OpenCode, GitHub Copilot e Cursor registrano su questo Mac e i limiti del piano che l’app Claude salva. Prompt, risposte e file non vengono mai conservati, e il tuo utilizzo non lascia mai il tuo Mac.",
+        settingsDescription: "Legge l’utilizzo che Claude Code, Codex, OpenCode, GitHub Copilot e Cursor registrano su questo Mac e i limiti del piano che l’app Claude salva. Prompt, risposte e file non vengono mai conservati, e il tuo utilizzo non lascia mai il tuo Mac. L’accesso salvato da OpenCode viene usato solo se attivi i suoi limiti online.",
+        onlineLimits: "Limiti del piano online",
+        onlineLimitsHint: "Legge l’accesso salvato da OpenCode e lo invia solo a opencode.ai: ogni minuto con la pagina IA aperta, altrimenti ogni cinque. Disattivato per impostazione predefinita.",
         restingTitle: "Limiti IA",
         limitsCard: "Limiti",
         spendCard: "Spesa",
@@ -986,7 +1004,9 @@ extension NotchAgentStrings {
     static let ru = NotchAgentStrings(
         title: "ИИ-агенты",
         hubDescription: "Следите в Dynamic Island за лимитами тарифа, токенами, стоимостью по API и текущей работой Claude, Codex, OpenCode, GitHub Copilot и Cursor.",
-        settingsDescription: "Читает сведения об использовании, которые Claude Code, Codex, OpenCode, GitHub Copilot и Cursor записывают на этом Mac, и лимиты тарифа, которые сохраняет приложение Claude. Запросы, ответы и файлы не сохраняются, а сведения об использовании никогда не покидают ваш Mac.",
+        settingsDescription: "Читает сведения об использовании, которые Claude Code, Codex, OpenCode, GitHub Copilot и Cursor записывают на этом Mac, и лимиты тарифа, которые сохраняет приложение Claude. Запросы, ответы и файлы не сохраняются, а сведения об использовании никогда не покидают ваш Mac. Сохранённый вход OpenCode используется, только если вы включите его онлайн-лимиты.",
+        onlineLimits: "Онлайн-лимиты тарифа",
+        onlineLimitsHint: "Читает сохранённый OpenCode вход и отправляет его только на opencode.ai: каждую минуту при открытой странице ИИ, иначе каждые пять. По умолчанию выключено.",
         restingTitle: "Лимиты ИИ",
         limitsCard: "Лимиты",
         spendCard: "Расходы",
@@ -1085,7 +1105,9 @@ extension NotchAgentStrings {
     static let tr = NotchAgentStrings(
         title: "YZ Ajanları",
         hubDescription: "Claude, Codex, GitHub Copilot, OpenCode ve Cursor için plan sınırlarını, token’ları, API değerini ve süren işleri Dynamic Island’dan izleyin.",
-        settingsDescription: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor’un bu Mac’e kaydettiği kullanımı ve Claude uygulamasının kaydettiği plan sınırlarını okur. İstemler, yanıtlar ve dosyalar asla saklanmaz ve kullanımınız Mac’inizden asla çıkmaz.",
+        settingsDescription: "Claude Code, Codex, GitHub Copilot, OpenCode ve Cursor’un bu Mac’e kaydettiği kullanımı ve Claude uygulamasının kaydettiği plan sınırlarını okur. İstemler, yanıtlar ve dosyalar asla saklanmaz ve kullanımınız Mac’inizden asla çıkmaz. OpenCode’un kaydettiği oturum açma bilgisi yalnızca çevrimiçi sınırlarını açarsanız kullanılır.",
+        onlineLimits: "Çevrimiçi plan sınırları",
+        onlineLimitsHint: "OpenCode’un kaydettiği oturum açma bilgisini okur ve yalnızca opencode.ai’ye gönderir: AI sayfası açıkken her dakika, aksi halde her beş dakikada bir. Varsayılan olarak kapalı.",
         restingTitle: "YZ sınırları",
         limitsCard: "Sınırlar",
         spendCard: "Harcama",
@@ -1184,7 +1206,9 @@ extension NotchAgentStrings {
     static let ja = NotchAgentStrings(
         title: "AIエージェント",
         hubDescription: "Claude、Codex、OpenCode、GitHub Copilot、Cursorのプラン上限、トークン、API換算額、進行中の作業をDynamic Islandで確認できます。",
-        settingsDescription: "Claude Code、Codex、OpenCode、GitHub Copilot、CursorがこのMacに記録する使用状況と、Claudeアプリが保存するプラン上限を読み取ります。プロンプト、応答、ファイルは保持せず、使用状況がMacの外に送信されることはありません。",
+        settingsDescription: "Claude Code、Codex、OpenCode、GitHub Copilot、CursorがこのMacに記録する使用状況と、Claudeアプリが保存するプラン上限を読み取ります。プロンプト、応答、ファイルは保持せず、使用状況がMacの外に送信されることはありません。 OpenCodeが保存したサインインは、オンライン上限をオンにした場合にのみ使用します。",
+        onlineLimits: "オンラインのプラン上限",
+        onlineLimitsHint: "OpenCodeが保存したサインインを読み取り、opencode.aiにのみ送信します。AIページを開いている間は1分ごと、それ以外は5分ごとです。デフォルトではオフです。",
         restingTitle: "AIの上限",
         limitsCard: "上限",
         spendCard: "使用額",
@@ -1283,7 +1307,9 @@ extension NotchAgentStrings {
     static let ko = NotchAgentStrings(
         title: "AI 에이전트",
         hubDescription: "Claude, Codex, OpenCode, GitHub Copilot, Cursor의 플랜 한도, 토큰, API 환산 금액, 진행 중인 작업을 Dynamic Island에서 확인하세요.",
-        settingsDescription: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor가 이 Mac에 기록하는 사용량과 Claude 앱이 저장하는 플랜 한도를 읽습니다. 프롬프트, 응답, 파일은 보관하지 않으며, 사용량은 Mac 밖으로 나가지 않습니다.",
+        settingsDescription: "Claude Code, Codex, OpenCode, GitHub Copilot, Cursor가 이 Mac에 기록하는 사용량과 Claude 앱이 저장하는 플랜 한도를 읽습니다. 프롬프트, 응답, 파일은 보관하지 않으며, 사용량은 Mac 밖으로 나가지 않습니다. OpenCode가 저장한 로그인 정보는 온라인 한도를 켤 때만 사용합니다.",
+        onlineLimits: "온라인 플랜 한도",
+        onlineLimitsHint: "OpenCode가 저장한 로그인 정보를 읽어 opencode.ai로만 보냅니다. AI 페이지가 열려 있으면 1분마다, 아니면 5분마다 확인합니다. 기본적으로 꺼져 있습니다.",
         restingTitle: "AI 한도",
         limitsCard: "한도",
         spendCard: "사용 금액",
@@ -1382,7 +1408,9 @@ extension NotchAgentStrings {
     static let zhHans = NotchAgentStrings(
         title: "AI 智能体",
         hubDescription: "在 Dynamic Island 中查看 Claude、Codex、OpenCode、GitHub Copilot 和 Cursor 的套餐额度、令牌、API 价值与正在进行的工作。",
-        settingsDescription: "读取 Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 在这台 Mac 上记录的用量，以及 Claude App 保存的套餐额度。不会保留提示、回复和文件，你的用量也不会离开你的 Mac。",
+        settingsDescription: "读取 Claude Code、Codex、OpenCode、GitHub Copilot 和 Cursor 在这台 Mac 上记录的用量，以及 Claude App 保存的套餐额度。不会保留提示、回复和文件，你的用量也不会离开你的 Mac。 只有开启在线额度后，才会使用 OpenCode 保存的登录信息。",
+        onlineLimits: "在线套餐额度",
+        onlineLimitsHint: "读取 OpenCode 保存的登录信息，仅发送至 opencode.ai：AI 页面打开时每分钟一次，否则每五分钟一次。默认关闭。",
         restingTitle: "AI 额度",
         limitsCard: "额度",
         spendCard: "花费",
@@ -1481,7 +1509,9 @@ extension NotchAgentStrings {
     static let zhTW = NotchAgentStrings(
         title: "AI 代理",
         hubDescription: "在 Dynamic Island 中查看 Claude、Codex、OpenCode、GitHub Copilot 與 Cursor 的方案額度、Token、API 價值與進行中的工作。",
-        settingsDescription: "讀取 Claude Code、Codex、OpenCode、GitHub Copilot 與 Cursor 在這台 Mac 上記錄的用量，以及 Claude App 儲存的方案額度。不會保留提示、回覆與檔案，你的用量也不會離開你的 Mac。",
+        settingsDescription: "讀取 Claude Code、Codex、OpenCode、GitHub Copilot 與 Cursor 在這台 Mac 上記錄的用量，以及 Claude App 儲存的方案額度。不會保留提示、回覆與檔案，你的用量也不會離開你的 Mac。 只有開啟線上額度後，才會使用 OpenCode 儲存的登入資訊。",
+        onlineLimits: "線上方案額度",
+        onlineLimitsHint: "讀取 OpenCode 儲存的登入資訊，僅傳送至 opencode.ai：AI 頁面開啟時每分鐘一次，否則每五分鐘一次。預設關閉。",
         restingTitle: "AI 額度",
         limitsCard: "額度",
         spendCard: "花費",
@@ -1580,7 +1610,9 @@ extension NotchAgentStrings {
     static let zhHK = NotchAgentStrings(
         title: "AI 代理",
         hubDescription: "在 Dynamic Island 中查看 Claude、Codex、OpenCode、GitHub Copilot 與 Cursor 的計劃額度、Token、API 價值與進行中的工作。",
-        settingsDescription: "讀取 Claude Code、Codex、OpenCode、GitHub Copilot 與 Cursor 在這部 Mac 上記錄的用量，以及 Claude App 儲存的計劃額度。不會保留提示、回覆與檔案，你的用量也不會離開你的 Mac。",
+        settingsDescription: "讀取 Claude Code、Codex、OpenCode、GitHub Copilot 與 Cursor 在這部 Mac 上記錄的用量，以及 Claude App 儲存的計劃額度。不會保留提示、回覆與檔案，你的用量也不會離開你的 Mac。 只有開啟線上額度後，才會使用 OpenCode 儲存的登入資料。",
+        onlineLimits: "線上方案額度",
+        onlineLimitsHint: "讀取 OpenCode 儲存的登入資料，僅傳送至 opencode.ai：AI 頁面開啟時每分鐘一次，否則每五分鐘一次。預設關閉。",
         restingTitle: "AI 額度",
         limitsCard: "額度",
         spendCard: "花費",
