@@ -644,8 +644,26 @@ enum AppUpdatesSupport {
         guard let shownParts = numericParts(shown), let releaseParts = numericParts(release),
               releaseParts.count == shownParts.count + 1,
               zip(shownParts, releaseParts).allSatisfy({ compareDigits($0, $1) == .orderedSame }),
-              let catalogBuild = releaseParts.last, stripLeadingZeros(catalogBuild).count >= 3,
+              let catalogBuild = releaseParts.last,
               let buildParts = numericParts(build) else { return app.version }
+
+        // A multi-part build that reports the same number of parts as the shown
+        // version and ends with the catalog's extra segment confirms that segment
+        // even when the build uses a different prefix format (e.g. OneDrive's
+        // CFBundleVersion "26218.1108.0006" for short version "26.218.1108").
+        // Only accept the Microsoft-style combined-prefix form: the build's first
+        // segment joins the shown version's first two segments, remaining prefix
+        // segments match in place, and the last segment matches the catalog extra.
+        if buildParts.count == shownParts.count,
+           shownParts.count >= 2,
+           let ownBuild = buildParts.last,
+           compareDigits(ownBuild, catalogBuild) == .orderedSame,
+           buildParts[0] == shownParts[0] + shownParts[1],
+           zip(shownParts.dropFirst(2), buildParts.dropFirst().dropLast()).allSatisfy({ compareDigits($0, $1) == .orderedSame }) {
+            return "\(shown).\(catalogBuild)"
+        }
+
+        guard stripLeadingZeros(catalogBuild).count >= 3 else { return app.version }
         if buildParts.count == releaseParts.count,
            zip(shownParts, buildParts).allSatisfy({ compareDigits($0, $1) == .orderedSame }),
            let ownBuild = buildParts.last,
