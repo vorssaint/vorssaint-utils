@@ -333,7 +333,10 @@ def main():
     feature_hub = "Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift"
     write("FeatureHubLayout.swift", "import AppKit\nimport SwiftUI\nextension FeatureHubLayoutTests.Page {\n"
           + "".join(declaration(feature_hub, prefix).replace("    private var", "    var", 1)
-                    for prefix in ["    private var content:", "    private var restartCard:"])
+                    for prefix in ["    private var content:", "    private var restartCard:",
+                                   "    private var isSearching:", "    private var featureSearchField:"])
+          + declaration(feature_hub, "    private var searchResults:").replace("private var", "@ViewBuilder var", 1)
+          + declaration(feature_hub, "    private func groupTitle(").replace("private func", "func", 1)
           + "}\nextension FeatureHubLayoutTests {\n"
           + declaration("Sources/Vorssaint/UI/Settings/SettingsCard.swift", "struct SettingsCard<")
           + "}\n"
@@ -995,7 +998,8 @@ def main():
               "    private static func pollPasteboard(", "    private static func writeToPasteboard("])
           + "}\n")
     write("CommandBarFeatureNames.swift", "import Foundation\nextension AppFeature {\n"
-          + declaration("Sources/Vorssaint/UI/Settings/FeatureHubSettings.swift", "    func hubTitle(")
+          + declaration(feature_hub, "    func hubTitle(")
+          + declaration(feature_hub, "    func hubDescription(")
           + "}\n")
     write("CommandBarCatalogBuild.swift", "import Foundation\n"
           + "extension CommandBarFeatureTests.CatalogBuildHost {\n"
