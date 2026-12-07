@@ -191,7 +191,10 @@ enum AgentAntigravityServerTests {
             "command": ["name": "usage", "data": ["groups": [[
                 "name": "Gemini Models",
                 "buckets": [
-                    ["id": "gemini-5h", "window": "5h", "reset_time": "2026-11-15T11:46:12Z"],
+                    ["id": "gemini-5h", "window": "5h", "remaining_fraction": 0,
+                     "reset_time": "2026-11-15T11:46:12Z"],
+                    ["id": "gemini-credits", "window": "weekly", "remaining_amount": 3,
+                     "reset_time": "2026-11-15T11:46:12Z"],
                     ["id": "gemini-weekly", "window": "weekly", "remaining_fraction": "full",
                      "reset_time": "2026-11-15T11:46:12Z"]
                 ]
@@ -200,7 +203,7 @@ enum AgentAntigravityServerTests {
         let exhausted = AgentAntigravityServer.limits(exhaustedSample, observed: now)
         suite.expect(exhausted?.windows.map(\.id) == ["antigravity.gemini-5h"]
                         && exhausted?.windows.first?.usedPercent == 100,
-                     "a pool with no remaining fraction shows fully used, and a malformed fraction is still skipped")
+                     "an explicit zero fraction shows fully used; an amount-only bucket and a malformed fraction are skipped")
         suite.expect(AgentAntigravityServer.current(untouched, now: now.addingTimeInterval(60))?
                         .windows.filter { $0.scope == "Claude/GPT" }.count == 2,
                      "an unused pool survives the next refresh check instead of expiring at once")
