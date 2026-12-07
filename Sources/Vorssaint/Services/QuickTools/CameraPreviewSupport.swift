@@ -13,6 +13,15 @@ enum CameraPreviewLayout {
         return CGSize(width: max(0, surface.width - 2 * inset),
                       height: max(0, surface.height - 2 * inset))
     }
+
+    /// A saved frame is reused only while one display still shows all of it;
+    /// a monitor unplugged since then sends the mirror back to its default spot.
+    static func savedFrame(_ raw: String?, screens: [CGRect]) -> CGRect? {
+        guard let raw else { return nil }
+        let frame = NSRectFromString(raw)
+        guard !frame.isEmpty, screens.contains(where: { $0.contains(frame) }) else { return nil }
+        return frame
+    }
 }
 
 /// Queued capture configuration can be cancelled before it touches a device.
