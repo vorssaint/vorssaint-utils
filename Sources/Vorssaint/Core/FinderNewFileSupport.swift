@@ -201,14 +201,16 @@ struct FinderNewFileSnapshot: Codable {
     let entries: [FinderNewFileMenuItem]
 }
 
-/// A short-lived request carries the selected directory and a stable item ID.
+/// A short-lived request identifies an item and either supplies Finder's
+/// directory or explicitly asks the host to present a folder chooser.
 /// The older built-in kind field is accepted only for wire compatibility.
 /// The host separately authenticates the system-provided Apple event sender.
 struct FinderNewFileRequest: Codable, Equatable {
     let id: UUID
     let kind: FinderNewFileKind?
     let customID: UUID?
-    let directory: URL
+    let directory: URL?
+    private let chooseDirectory: Bool?
     let createdAt: Date
 
     init(kind: FinderNewFileKind, directory: URL, id: UUID = UUID(), createdAt: Date = Date()) {
@@ -216,6 +218,7 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.kind = kind
         self.customID = nil
         self.directory = directory
+        self.chooseDirectory = nil
         self.createdAt = createdAt
     }
 
@@ -224,6 +227,16 @@ struct FinderNewFileRequest: Codable, Equatable {
         self.kind = nil
         self.customID = customID
         self.directory = directory
+        self.chooseDirectory = nil
+        self.createdAt = createdAt
+    }
+
+    init(choosingDirectoryFor customID: UUID, id: UUID = UUID(), createdAt: Date = Date()) {
+        self.id = id
+        self.kind = nil
+        self.customID = customID
+        self.directory = nil
+        self.chooseDirectory = true
         self.createdAt = createdAt
     }
 
@@ -240,8 +253,9 @@ struct FinderNewFileRequest: Codable, Equatable {
 
     func isValid(now: Date = Date()) -> Bool {
         let age = now.timeIntervalSince(createdAt)
-        return (kind != nil) != (customID != nil) && age >= -2 && age <= Self.maximumAge
-            && Self.isLocalDirectoryURL(directory)
+        guard (kind != nil) != (customID != nil), age >= -2, age <= Self.maximumAge else { return false }
+        if let directory { return chooseDirectory == nil && Self.isLocalDirectoryURL(directory) }
+        return chooseDirectory == true && customID != nil
     }
 
     static var scheme: String {
