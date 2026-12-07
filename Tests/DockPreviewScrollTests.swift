@@ -31,7 +31,7 @@ enum DockPreviewScrollTests {
         let isPinned: Bool
         var body: some View {
             DockPreviewPanelContent(
-                windows: model.windows, previews: [:], selectedWindowID: model.selectedWindowID,
+                windows: model.windows, appWindowIDs: [], previews: [:], selectedWindowID: model.selectedWindowID,
                 currentAppName: "Test", isPinned: isPinned, orientation: orientation,
                 onPreview: model.preview,
                 onEndPreview: { _ in if !isPinned { model.selectedWindowID = nil } },

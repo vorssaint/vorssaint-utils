@@ -1172,6 +1172,15 @@ def main():
           + declaration("Sources/Vorssaint/Services/Switcher/WindowEnumerator.swift",
                         "    static func dockPreviewMayActivate(")
           + "}\n")
+    write("DockPreviewCloseSession.swift", "import CoreGraphics\nimport Foundation\n"
+          + "extension DockPreviewCloseSessionTests.Service {\n"
+          + declaration(dock, "    private func close(", scope="final class DockPreviewService:")
+          .replace("private func", "func", 1)
+          + "}\nextension DockPreviewCloseSessionTests.PinnedPanel {\n"
+          + "".join(declaration(dock, prefix, scope="final class DockPreviewPinnedPanel:")
+                    .replace("private func", "func", 1)
+                    for prefix in ["    private func close(", "    func closePreviewPanel()"])
+          + "}\n")
     write("PreviewCapturePause.swift", "import Foundation\n"
           + "extension SwitcherModelFeatureTests.PreviewProvider {\n"
           + declaration("Sources/Vorssaint/Services/Switcher/WindowPreviewProvider.swift",

@@ -14,6 +14,25 @@ private func requestDockPreviewApplicationQuit(_ item: SwitcherItem) -> Bool {
     return app.terminate()
 }
 
+/// The app's windows on every desktop, whatever the panel's desktop filter.
+/// The walk asks the window server and Accessibility, and a busy app would
+/// stall the panel, so it runs off the main thread and hands the IDs back on
+/// main. A failed lookup hands back an empty list.
+private func lookUpDockPreviewAppWindowIDs(for pid: pid_t,
+                                           completion: @escaping ([CGWindowID]) -> Void) {
+    let snapshot = WindowEnumerator.snapshot()
+    DispatchQueue.global(qos: .userInitiated).async {
+        let ids = WindowEnumerator.listWindows(for: pid, snapshot: snapshot).compactMap(\.windowID)
+        DispatchQueue.main.async { completion(ids) }
+    }
+}
+
+/// Last-window mode is the only close behaviour that needs the lookup.
+private func dockPreviewQuitsOnLastWindowOnly() -> Bool {
+    UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitAppOnClose)
+        && UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitOnLastWindowOnly)
+}
+
 final class DockPreviewService: ObservableObject {
     static let shared = DockPreviewService()
 
@@ -24,6 +43,9 @@ final class DockPreviewService: ObservableObject {
     @Published private(set) var windows: [SwitcherItem] = []
     @Published private(set) var previews: [CGWindowID: CGImage] = [:]
     @Published private(set) var selectedWindowID: CGWindowID?
+    /// The session app's windows on every desktop, for the close button's
+    /// label in last-window mode. Empty until a lookup lands.
+    @Published private(set) var appWindowIDs: [CGWindowID] = []
     @Published private(set) var currentAppName: String?
     @Published private(set) var isPinned = false
     /// Which edge the Dock is on, so the panel can run its cards along it.
@@ -51,6 +73,10 @@ final class DockPreviewService: ObservableObject {
     private var panel: NSPanel?
     /// The app of the currently shown panel. `nil` means no session.
     private var currentSessionPID: pid_t?
+    /// Moves on whenever a preview session starts, re-points or ends, so a
+    /// window lookup still running for an earlier session is dropped even when
+    /// the user reopened the preview for the same app in the meantime.
+    private var previewSessionGeneration = 0
     /// True once the cursor has reached the panel. Before this, the icon and
     /// corridor keep the session alive so the icon→panel hop survives; after it,
     /// only the panel keeps it alive, so returning to the Dock closes or switches
@@ -235,8 +261,31 @@ final class DockPreviewService: ObservableObject {
               let windowID = item.windowID
         else { return }
 
+        guard quitAppOnClose, dockPreviewQuitsOnLastWindowOnly() else {
+            performClose(item, windowID: windowID, quitAppOnClose: quitAppOnClose,
+                         quitOnLastWindowOnly: false, appWindowIDs: [])
+            return
+        }
+        let generation = previewSessionGeneration
+        lookUpDockPreviewAppWindowIDs(for: item.pid) { [weak self] ids in
+            // Only the session that asked may act: the preview can have closed,
+            // moved to another app, or reopened for this one during the lookup.
+            guard let self, self.isVisible, self.previewSessionGeneration == generation,
+                  let current = self.windows.first(where: { $0.windowID == windowID })
+            else { return }
+            self.appWindowIDs = ids
+            self.performClose(current, windowID: windowID, quitAppOnClose: true,
+                              quitOnLastWindowOnly: true, appWindowIDs: ids)
+        }
+    }
+
+    private func performClose(_ item: SwitcherItem, windowID: CGWindowID, quitAppOnClose: Bool,
+                              quitOnLastWindowOnly: Bool, appWindowIDs: [CGWindowID]) {
         DockPreviewSupport.performCloseAction(
             quitAppOnClose: quitAppOnClose,
+            quitOnLastWindowOnly: quitOnLastWindowOnly,
+            selectedWindowID: windowID,
+            appWindowIDs: appWindowIDs,
             requestQuit: { [weak self] in
                 let accepted = requestDockPreviewApplicationQuit(item)
                 if accepted { self?.endSession() }
@@ -750,11 +799,13 @@ final class DockPreviewService: ObservableObject {
             tearDownVisuals()
         }
 
+        previewSessionGeneration &+= 1
         currentSessionPID = hit.app.processIdentifier
         isPinned = false
         hasEnteredPanel = false
         currentAppName = hit.app.localizedName ?? hit.app.bundleIdentifier ?? ""
         windows = list
+        refreshAppWindowIDs(for: hit.app.processIdentifier)
         previews = Dictionary(uniqueKeysWithValues: list.compactMap { item in
             item.previewWindowID.flatMap { id in
                 WindowPreviewProvider.shared.cachedPreview(for: id).map { (id, $0) }
@@ -803,6 +854,8 @@ final class DockPreviewService: ObservableObject {
         previews = [:]
         selectedWindowID = nil
         currentAppName = nil
+        appWindowIDs = []
+        previewSessionGeneration &+= 1
         currentSessionPID = nil
         isPinned = false
         activePanelFrame = nil
@@ -904,7 +957,20 @@ final class DockPreviewService: ObservableObject {
             return
         }
 
+        if dockPreviewQuitsOnLastWindowOnly() {
+            appWindowIDs = refreshed.compactMap(\.windowID)
+        }
         applyClosedWindowRemoval(windowID)
+    }
+
+    private func refreshAppWindowIDs(for pid: pid_t) {
+        appWindowIDs = []
+        guard dockPreviewQuitsOnLastWindowOnly() else { return }
+        let generation = previewSessionGeneration
+        lookUpDockPreviewAppWindowIDs(for: pid) { [weak self] ids in
+            guard let self, self.isVisible, self.previewSessionGeneration == generation else { return }
+            self.appWindowIDs = ids
+        }
     }
 
     private func applyClosedWindowRemoval(_ closedWindowID: CGWindowID) {
@@ -1507,6 +1573,9 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
     @Published private(set) var windows: [SwitcherItem]
     @Published private(set) var previews: [CGWindowID: CGImage]
     @Published private(set) var selectedWindowID: CGWindowID?
+    /// The app's windows on every desktop, for the close button's label in
+    /// last-window mode. Empty until a lookup lands.
+    @Published private(set) var appWindowIDs: [CGWindowID] = []
     let currentAppName: String?
 
     weak var panel: NSPanel?
@@ -1531,6 +1600,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         self.currentAppName = currentAppName
         self.onClose = onClose
         startRefreshTimer()
+        refreshAppWindowIDs()
     }
 
     deinit {
@@ -1569,13 +1639,52 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
         close(item, quitAppOnClose: UserDefaults.standard.bool(forKey: DefaultsKey.dockPreviewQuitAppOnClose))
     }
 
+    /// A pinned panel is one preview session; closing it moves this on, so a
+    /// window lookup still running for it is dropped.
+    private var previewSessionGeneration = 0
+
     private func close(_ item: SwitcherItem, quitAppOnClose: Bool) {
         guard windows.contains(item),
               let windowID = item.windowID
         else { return }
 
+        guard quitAppOnClose, dockPreviewQuitsOnLastWindowOnly() else {
+            performClose(item, windowID: windowID, quitAppOnClose: quitAppOnClose,
+                         quitOnLastWindowOnly: false, appWindowIDs: [])
+            return
+        }
+        let generation = previewSessionGeneration
+        lookUpDockPreviewAppWindowIDs(for: item.pid) { [weak self] ids in
+            // Only the session that asked may act: the panel can have closed, or
+            // its cards changed, during the lookup.
+            guard let self, self.previewSessionGeneration == generation,
+                  let current = self.windows.first(where: { $0.windowID == windowID })
+            else { return }
+            self.appWindowIDs = ids
+            self.performClose(current, windowID: windowID, quitAppOnClose: true,
+                              quitOnLastWindowOnly: true, appWindowIDs: ids)
+        }
+    }
+
+    private func refreshAppWindowIDs() {
+        guard dockPreviewQuitsOnLastWindowOnly() else {
+            appWindowIDs = []
+            return
+        }
+        let generation = previewSessionGeneration
+        lookUpDockPreviewAppWindowIDs(for: appPID) { [weak self] ids in
+            guard let self, self.previewSessionGeneration == generation else { return }
+            self.appWindowIDs = ids
+        }
+    }
+
+    private func performClose(_ item: SwitcherItem, windowID: CGWindowID, quitAppOnClose: Bool,
+                              quitOnLastWindowOnly: Bool, appWindowIDs: [CGWindowID]) {
         DockPreviewSupport.performCloseAction(
             quitAppOnClose: quitAppOnClose,
+            quitOnLastWindowOnly: quitOnLastWindowOnly,
+            selectedWindowID: windowID,
+            appWindowIDs: appWindowIDs,
             requestQuit: { [weak self] in
                 let accepted = requestDockPreviewApplicationQuit(item)
                 if accepted { self?.closePreviewPanel() }
@@ -1610,6 +1719,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
 
     func closePreviewPanel() {
         refreshTimer?.invalidate()
+        previewSessionGeneration &+= 1
         pendingMinimizeConfirmations.removeAll()
         previewCaptureTask?.cancel()
         previewCaptureTask = nil
@@ -1733,6 +1843,7 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
 
         if windowIDsChanged {
             resizePanel()
+            refreshAppWindowIDs()
         }
         refreshMissingPreviews(for: refreshed,
                                windowIDsChanged: windowIDsChanged,
@@ -1766,6 +1877,9 @@ final class DockPreviewPinnedPanel: ObservableObject, Identifiable {
             return
         }
 
+        if dockPreviewQuitsOnLastWindowOnly() {
+            appWindowIDs = refreshed.compactMap(\.windowID)
+        }
         windows.removeAll { $0.windowID == windowID }
         previews.removeValue(forKey: windowID)
         if selectedWindowID == windowID {
