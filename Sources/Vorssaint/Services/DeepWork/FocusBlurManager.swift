@@ -196,7 +196,9 @@ final class FocusBlurManager: ObservableObject {
         let windows = entries.compactMap(FocusBlurWindowInfo.init(dictionary:))
         let ownNumbers = Set(overlays.map(\.windowNumber).filter { $0 > 0 })
         let frontApp = NSWorkspace.shared.frontmostApplication
-        let frontmost = frontApp?.processIdentifier
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let frontmost = FocusBlurSupport.anchorPID(frontmostPID: frontApp?.processIdentifier, ownPID: ownPID,
+                                                   in: windows.filter { !ownNumbers.contains($0.number) })
         switch FocusBlurSupport.frontDecision(frontBundleID: frontApp?.bundleIdentifier,
                                               ownBundleID: Bundle.main.bundleIdentifier,
                                               rules: settings.ignoredApps) {
@@ -215,7 +217,7 @@ final class FocusBlurManager: ObservableObject {
                                                                mode: settings.mode,
                                                                excluding: ownNumbers,
                                                                recentCount: settings.recentCount,
-                                                               ownPID: ProcessInfo.processInfo.processIdentifier) else {
+                                                               ownPID: ownPID) else {
             lastAnchor = nil
             overlays.forEach { $0.orderOut(nil) }
             return

@@ -205,6 +205,14 @@ enum FocusBlurSupport {
         }
     }
 
+    /// The app the blur anchors to. While this app is in front (its island
+    /// or Settings took the click), that is the app whose window is frontmost
+    /// on screen, so turning the blur on from the island shows it at once.
+    static func anchorPID(frontmostPID: Int32?, ownPID: Int32?, in windows: [FocusBlurWindowInfo]) -> Int32? {
+        guard let frontmostPID, frontmostPID == ownPID else { return frontmostPID }
+        return windows.first { $0.ownerPID != ownPID && $0.isNormalWindow }?.ownerPID
+    }
+
     /// How often the front window is looked at when Accessibility is not granted.
     static let pollInterval: TimeInterval = 0.5
 

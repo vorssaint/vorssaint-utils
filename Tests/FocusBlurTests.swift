@@ -99,6 +99,16 @@ enum FocusBlurTests {
                                                   rules: [:]) == .keepInPlace
                 && decide("com.vorssaint.utils", own: nil) == .reanchor,
                      "this app is always ignored, even with nothing listed")
+        let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let ownFront = [FocusBlurWindowInfo(number: 1, ownerPID: 9, layer: 0, bounds: screen),
+                     FocusBlurWindowInfo(number: 2, ownerPID: 5, layer: 0, bounds: CGRect(x: 0, y: 0, width: 40, height: 40)),
+                     FocusBlurWindowInfo(number: 3, ownerPID: 7, layer: 0, bounds: screen),
+                     FocusBlurWindowInfo(number: 4, ownerPID: 5, layer: 0, bounds: screen)]
+        suite.expect(FocusBlurSupport.anchorPID(frontmostPID: 9, ownPID: 9, in: ownFront) == 7
+                && FocusBlurSupport.anchorPID(frontmostPID: 9, ownPID: 9, in: Array(ownFront.prefix(1))) == nil
+                && FocusBlurSupport.anchorPID(frontmostPID: 7, ownPID: 9, in: ownFront) == 7
+                && FocusBlurSupport.anchorPID(frontmostPID: nil, ownPID: 9, in: ownFront) == nil,
+                     "with this app in front (its island took the click) the blur anchors to the app whose window is on top")
         suite.expect(FocusBlurSupport.ignoredApps(from: ["a.b": "hide", "c.d": "keepInPlace", "e.f": "bogus",
                                                          "": "hide", "g.h": 3]) == ["a.b": .hide, "c.d": .keepInPlace]
                 && FocusBlurSupport.ignoredApps(from: nil).isEmpty
