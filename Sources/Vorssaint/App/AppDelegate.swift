@@ -198,6 +198,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             MaxCapacityProbe.shared.refreshIfStale()
         }
         UpdateService.shared.startAutomaticChecks()
+        // The command bar's app rows come from a walk of the application
+        // folders. Its first opening otherwise pays for that walk while the
+        // person is already typing; warming the shared scan once, well after
+        // the status item is up and launch work is done, makes the first
+        // opening as quick as every later one.
+        if AppFeature.commandBar.isAvailable {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 8) {
+                _ = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                        includeBundledApplications: true)
+            }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
 

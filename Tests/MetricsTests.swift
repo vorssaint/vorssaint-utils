@@ -55,6 +55,7 @@ struct MetricsTests {
             ("preferences", { PreferencesFeatureTests.run(suite) }),
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
+                InstalledAppsCacheTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
                 AppUsageMeasurementTests.run(suite)
             }),

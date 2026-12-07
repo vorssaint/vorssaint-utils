@@ -3209,6 +3209,11 @@ final class CommandBarService: ObservableObject {
         appsLoading = true
         let listsUninstallable = AppFeature.uninstaller.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.uninstallerCommandBarEnabled)
+        // Read on the main thread, compared off it: a scan that found the list
+        // the bar already holds must not repeat the per-app disk check behind
+        // the uninstall rows.
+        let previousApps = cachedApps
+        let previousUninstallable = uninstallableAppIDs
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let apps = SpotlightNames.enriching(InstalledApps.installedApplications(
                 includeSystemApplications: true,
@@ -3216,8 +3221,14 @@ final class CommandBarService: ObservableObject {
                 spotlightPaths: Self.spotlightApplicationPaths()))
             // The uninstall browse offers only what the uninstaller will
             // take, and its check reads the disk for every app.
-            let uninstallable = listsUninstallable
-                ? UninstallerSupport.acceptedApplicationIDs(apps) : []
+            let uninstallable: Set<String>
+            if listsUninstallable {
+                uninstallable = apps == previousApps
+                    ? previousUninstallable
+                    : UninstallerSupport.acceptedApplicationIDs(apps)
+            } else {
+                uninstallable = []
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.appsLoading = false

@@ -470,7 +470,13 @@ final class AppUninstaller: ObservableObject {
                 }
                 do {
                     try fm.trashItem(at: item.url, resultingItemURL: nil)
-                    if item.category == .app { removedTarget = true }
+                    if item.category == .app {
+                        removedTarget = true
+                        // The pickers and the command bar keep the walk of the
+                        // application folders; drop it now rather than when
+                        // the folder watcher notices.
+                        InstalledApps.invalidateApplicationFolders()
+                    }
                     freed += item.size
                 } catch {
                     if UninstallerSupport.isConfirmedAbsent(at: item.url) {
