@@ -287,6 +287,7 @@ enum KeepAwakeLidSleepTests {
         KeepAwakeDimmingTests.run(expect: expect)
         powerNotifications(expect: expect)
         powerDisconnectDelay(expect: expect)
+        openEndedSessionFollowsPowerRule(expect: expect)
     }
 
     private static func assertionFailures(expect: (Bool, String) -> Void) {
@@ -563,5 +564,113 @@ enum KeepAwakeLidSleepTests {
         expect(!lowBatteryWithApp.isActive && !lowBatteryWithApp.assertionsHeld
                 && lowBatteryWithApp.powerDisconnectEvaluation == nil,
                "battery protection wins on unplug even if another Any condition still matches")
+    }
+
+    /// Issue #4501: a manual session is restored on relaunch, and an Infinite
+    /// one has no end time, so only the Power rule can still end it.
+    private static func openEndedSessionFollowsPowerRule(expect: (Bool, String) -> Void) {
+        let key = C.DefaultsKey.keepAwakeSessionEnd
+        func service(delay: Int = 0, conditions: Set<KeepAwakeAutomationCondition> = [.power],
+                     requireAll: Bool = false, onPower: Bool = true) -> C.Service {
+            let service = C.reset()
+            service.clamshellPreferred = false
+            service.recoveryCompleted = true
+            C.UserDefaults.standard.set(delay, forKey: C.DefaultsKey.keepAwakePowerDisconnectDelay)
+            service.enabledConditions = conditions
+            service.requireAll = requireAll
+            service.matchingConditions = onPower ? [.power] : []
+            return service
+        }
+        func evaluate(_ service: C.Service, matching conditions: Set<KeepAwakeAutomationCondition>) {
+            service.matchingConditions = conditions
+            service.evaluateAutomation()
+        }
+
+        let infinite = service()
+        infinite.activate(minutes: 0)
+        infinite.evaluateAutomation()
+        expect(infinite.isActive && infinite.sessionTrigger == .manual && infinite.endDate == nil,
+               "an Infinite manual session stays manual while the Mac is on power")
+        evaluate(infinite, matching: [])
+        expect(!infinite.isActive && !infinite.assertionsHeld && C.UserDefaults.standard.object(forKey: key) == nil,
+               "unplugging ends an Infinite manual session when the Power rule is on, and forgets it")
+        evaluate(infinite, matching: [.power])
+        expect(infinite.isActive && infinite.sessionTrigger == .automation,
+               "plugging back in starts the automatic session again")
+        infinite.deactivate(reason: .manual)
+
+        let restored = service(onPower: false)
+        C.UserDefaults.standard.set(["end": 0.0], forKey: key)
+        restored.activateOnLaunchIfNeeded()
+        restored.evaluateAutomation()
+        expect(restored.isActive && restored.sessionTrigger == .manual,
+               "an Infinite session restored on relaunch while on battery stays on until it has seen power")
+        evaluate(restored, matching: [.power])
+        evaluate(restored, matching: [])
+        expect(!restored.isActive && !restored.assertionsHeld && C.UserDefaults.standard.object(forKey: key) == nil,
+               "once plugged in, unplugging ends the restored Infinite session")
+
+        let onBattery = service(onPower: false)
+        onBattery.activate(minutes: 0)
+        onBattery.evaluateAutomation()
+        evaluate(onBattery, matching: [])
+        expect(onBattery.isActive && onBattery.sessionTrigger == .manual,
+               "an Infinite session started by hand on battery is not ended by the Power rule")
+        onBattery.deactivate(reason: .manual)
+        let restoredOnPower = service()
+        C.UserDefaults.standard.set(["end": 0.0], forKey: key)
+        restoredOnPower.activateOnLaunchIfNeeded()
+        restoredOnPower.evaluateAutomation()
+        expect(restoredOnPower.isActive && restoredOnPower.sessionTrigger == .manual,
+               "an Infinite session restored on relaunch while on power keeps running")
+        evaluate(restoredOnPower, matching: [])
+        expect(!restoredOnPower.isActive, "and it ends when the power goes away later")
+
+        let timed = service()
+        timed.activate(minutes: 15)
+        let timedEnd = timed.endDate
+        evaluate(timed, matching: [])
+        expect(timed.isActive && timed.assertionsHeld && timed.endDate == timedEnd,
+               "a timed manual session keeps its own end when power is lost")
+        timed.deactivate(reason: .manual)
+
+        let ruleOff = service(conditions: [.runningApps], onPower: false)
+        ruleOff.activate(minutes: 0)
+        ruleOff.evaluateAutomation()
+        expect(ruleOff.isActive && ruleOff.sessionTrigger == .manual,
+               "an Infinite session is left alone when the Power rule is not enabled")
+        ruleOff.deactivate(reason: .manual)
+
+        let desktop = service(onPower: false)
+        desktop.powerSourceReadable = false
+        desktop.activate(minutes: 0)
+        desktop.evaluateAutomation()
+        expect(desktop.isActive, "a Mac with no readable battery never loses an Infinite session to the Power rule")
+        desktop.deactivate(reason: .manual)
+
+        let anyMode = service(conditions: [.power, .externalDisplay])
+        anyMode.activate(minutes: 0)
+        evaluate(anyMode, matching: [.externalDisplay])
+        expect(anyMode.isActive, "another matching Any condition keeps an Infinite session when power is lost")
+        evaluate(anyMode, matching: [])
+        expect(!anyMode.isActive, "and losing the last match ends it")
+
+        let allMode = service(conditions: [.power, .externalDisplay], requireAll: true)
+        allMode.activate(minutes: 0)
+        evaluate(allMode, matching: [.power])
+        expect(allMode.isActive, "under All a missing display alone does not end an Infinite session while on power")
+        evaluate(allMode, matching: [.externalDisplay])
+        expect(!allMode.isActive, "under All losing power ends it even with the display connected")
+
+        let delayed = service(delay: 20)
+        delayed.activate(minutes: 0)
+        delayed.evaluateAutomation()
+        evaluate(delayed, matching: [])
+        expect(delayed.isActive && delayed.assertionsHeld && delayed.powerDisconnectEvaluation != nil,
+               "the unplug delay applies to an Infinite manual session as well")
+        evaluate(delayed, matching: [.power])
+        expect(delayed.isActive && delayed.powerDisconnectEvaluation == nil,
+               "reconnecting inside the delay keeps the Infinite session")
+        delayed.deactivate(reason: .manual)
     }
 }
