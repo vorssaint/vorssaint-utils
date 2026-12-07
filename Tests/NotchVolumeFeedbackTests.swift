@@ -343,8 +343,13 @@ enum NotchVolumeFeedbackTests {
         usb.systemOutputVolume = 0.45
         usb.systemOutputVolume = 0.47
         drain()
-        suite.expect(native.presented.map(\.level) == [0.45],
-                     "a delayed one-percent key step announces once and the existing adaptive ramp stays quiet")
+        suite.expect(native.presented.isEmpty,
+                     "a delayed one-percent key step is left to macOS's own HUD, and the adaptive ramp stays quiet")
+        ProcessInfo.processInfo.systemUptime += 5
+        usb.systemOutputVolume = 0.47 + 1.0 / 16
+        drain()
+        suite.expect(native.presented.map(\.level) == [0.47 + 1.0 / 16],
+                     "a level changed by something other than that press still reports once its window has passed")
         native.presented.removeAll()
         native.noteNativeVolumeKey(.volumeDown)
         usb.systemOutputVolume = 0.48
@@ -380,8 +385,8 @@ enum NotchVolumeFeedbackTests {
         native.noteNativeVolumeKey(.mute)
         usb.systemOutputMuted = true
         drain()
-        suite.expect(native.presented.map(\.level) == [0],
-                     "a confirmed native mute announces once even after an island slider adjustment")
+        suite.expect(native.presented.isEmpty,
+                     "a confirmed native mute is left to macOS's own HUD, island slider adjustment or not")
         native.subscriptions.removeAll()
     }
 }

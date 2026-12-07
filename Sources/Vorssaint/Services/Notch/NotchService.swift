@@ -4944,8 +4944,9 @@ final class NotchService: ObservableObject {
             .store(in: &subscriptions)
     }
 
-    /// A native press has no level to show yet. Allow its next matching
-    /// change to announce even when the hardware reports less than a fine step.
+    /// A press handed to macOS is answered by macOS's own volume HUD. Recognize
+    /// the change it causes, even a fine step the hardware reports in part, so
+    /// the island does not put a second indicator over the same press.
     func noteNativeVolumeKey(_ key: PreciseVolumeMediaKey) {
         pendingNativeVolumeKey = nil
         let mixer = AppVolumeMixer.shared
@@ -4986,9 +4987,10 @@ final class NotchService: ObservableObject {
             pendingNativeVolumeKey = nil
             return
         }
-        let nativeKey = confirmsNativeVolumeKey(volume: volume, muted: muted)
-        guard nativeKey || volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
-        guard nativeKey || !ownsLevelAdjustment(.volume) else { return }
+        // The level this press moved is already on screen in macOS's own HUD.
+        if confirmsNativeVolumeKey(volume: volume, muted: muted) { return }
+        guard volume != baseline || (muteBaseline != nil && muted != muteBaseline) else { return }
+        guard !ownsLevelAdjustment(.volume) else { return }
         // A level the output set on its own carries no news: adaptive volume
         // rides the level for as long as the room is noisy, and each step
         // used to reschedule the indicator's dismissal, so it never left the
@@ -4996,7 +4998,7 @@ final class NotchService: ObservableObject {
         // brightness change raises no notice of its own. Muting always
         // reports, and so does a key step.
         let muteChanged = muteBaseline != nil && muted != muteBaseline
-        if !nativeKey && !muteChanged {
+        if !muteChanged {
             let origin = NotchSupport.volumeChangeOrigin(
                 from: baseline, to: volume,
                 sinceRide: ProcessInfo.processInfo.systemUptime - lastVolumeRide)
@@ -5005,7 +5007,7 @@ final class NotchService: ObservableObject {
                 return
             }
         }
-        if !nativeKey { lastVolumeRide = -.infinity }
+        lastVolumeRide = -.infinity
         showVolume(volume, muted: muted)
     }
 
