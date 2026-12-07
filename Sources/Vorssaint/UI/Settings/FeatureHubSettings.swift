@@ -16,6 +16,7 @@ struct FeatureHubSettings: View {
     @ObservedObject private var router = SettingsRouter.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tab: Tab = .features
+    @State private var searchQuery = ""
     @State private var confirmingPreset: FeaturePreset?
     /// Tracks the feature-target request currently being revealed, so a
     /// delayed retry from an older request cannot act after a newer one has
@@ -40,6 +41,9 @@ struct FeatureHubSettings: View {
     private enum Tab { case features, permissions }
 
     private var hub: FeatureHubStrings { FeatureStrings.hub(l10n.language) }
+    private var isSearching: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -74,11 +78,12 @@ struct FeatureHubSettings: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    if tab == .features { featureSearchField }
                     // The restart notice comes first on either tab.
                     if features.needsRestartToUnload {
                         restartCard
                     }
-                    if tab == .features {
+                    if tab == .features && !isSearching {
                         VStack(alignment: .leading, spacing: 20) {
                             summaryCard
                             neverUsedCard
@@ -87,7 +92,9 @@ struct FeatureHubSettings: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background { FeatureHubScrollAnchor() }
-                if tab == .features {
+                if tab == .features && isSearching {
+                    searchResults
+                } else if tab == .features {
                     dynamicIslandCard
                     presetsCard
                     ForEach(FeatureGroup.allCases.filter { $0 != .dynamicIsland }, id: \.self) { group in
@@ -140,6 +147,7 @@ struct FeatureHubSettings: View {
         guard let request = router.pendingFeatureTarget else { return }
         router.consumeFeatureTarget(id: request.id)
         revealID = request.id
+        searchQuery = ""
         if tab == .permissions { tab = .features }
         if request.feature.group == .dynamicIsland {
             if request.feature != .notch { islandExtensionsExpanded = true }
@@ -182,6 +190,64 @@ struct FeatureHubSettings: View {
         } else {
             withAnimation(.easeOut(duration: 0.25)) {
                 highlightedFeature = nil
+            }
+        }
+    }
+
+    private var featureSearchField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(hub.searchPlaceholder, text: $searchQuery)
+                .textFieldStyle(.plain)
+                .onExitCommand { searchQuery = "" }
+            if !searchQuery.isEmpty {
+                Button { searchQuery = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(l10n.s.urlCleanerClearButton)
+            }
+        }
+        .padding(7)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    @ViewBuilder
+    private var searchResults: some View {
+        let groups = [FeatureGroup.dynamicIsland] + FeatureGroup.allCases.filter { $0 != .dynamicIsland }
+        let matches = groups.compactMap { group -> (group: FeatureGroup, features: [AppFeature])? in
+            let title = groupTitle(group)
+            let features = AppFeature.features(in: group).filter { feature in
+                SettingsSearchSupport.matches(query: searchQuery, title: feature.hubTitle(l10n.s, hub: hub),
+                                              keywords: [feature.hubDescription(hub), title])
+            }
+            return features.isEmpty ? nil : (group, features)
+        }
+        if matches.isEmpty {
+            Text(FeatureStrings.clipboard(l10n.language).noResults)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 90)
+        } else {
+            ForEach(matches, id: \.group) { match in
+                SettingsCard {
+                    Text(groupTitle(match.group)).font(.headline)
+                    featureRows(match.features)
+                }
+            }
+        }
+    }
+
+    private func featureRows(_ members: [AppFeature]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(members, id: \.self) { feature in
+                FeatureHubRow(feature: feature, hub: hub, isHighlighted: highlightedFeature == feature)
+                    .id(feature)
+                if feature != members.last {
+                    Divider().padding(.leading, 8)
+                }
             }
         }
     }
@@ -357,16 +423,7 @@ struct FeatureHubSettings: View {
                 isExpanded: $islandExtensionsExpanded
             ) {
                 if islandExtensionsExpanded {
-                    VStack(spacing: 0) {
-                        ForEach(members.filter { $0 != .notch }, id: \.self) { feature in
-                            FeatureHubRow(feature: feature, hub: hub,
-                                          isHighlighted: highlightedFeature == feature)
-                                .id(feature)
-                            if feature != members.last {
-                                Divider().padding(.leading, 8)
-                            }
-                        }
-                    }
+                    featureRows(members.filter { $0 != .notch })
                 }
             }
         }
@@ -387,19 +444,7 @@ struct FeatureHubSettings: View {
                 }
             )) {
                 if expandedGroups.contains(group) {
-                    VStack(spacing: 0) {
-                        ForEach(members, id: \.self) { feature in
-                            FeatureHubRow(
-                                feature: feature,
-                                hub: hub,
-                                isHighlighted: highlightedFeature == feature
-                            )
-                            .id(feature)
-                            if feature != members.last {
-                                Divider().padding(.leading, 8)
-                            }
-                        }
-                    }
+                    featureRows(members)
                     if group == .monitor,
                        !FeatureVisibilitySupport.monitorFeatures.contains(where: \.isAvailable) {
                         Text(hub.monitorAllOffNote)
@@ -708,10 +753,7 @@ private struct FeatureHubRow: View {
     var body: some View {
         Group {
             if feature == .finderNewFile, installed {
-                VStack(alignment: .leading, spacing: 8) {
-                    primaryRow
-                    FinderNewFileExtensionStatus()
-                }
+                primaryRow.modifier(FinderNewFileExtensionNotice())
             } else {
                 primaryRow
             }

@@ -8,7 +8,8 @@ import FinderSync
 final class FinderNewFileExtension: FIFinderSync {
     private struct Action {
         let id: UUID
-        let directory: URL
+        // Finder can omit the toolbar's target in a File Provider folder.
+        let directory: URL?
     }
 
     // Finder serializes menu items. Tags survive; representedObject may not.
@@ -25,18 +26,30 @@ final class FinderNewFileExtension: FIFinderSync {
         ]
     }
 
+    override var toolbarItemName: String {
+        let language = FinderNewFileExchange.snapshot()?.language ?? Bundle.main.preferredLocalizations.first ?? "en-US"
+        return FinderNewFileStrings.localized(language).title
+    }
+
+    override var toolbarItemToolTip: String { toolbarItemName }
+
+    override var toolbarItemImage: NSImage {
+        let image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: toolbarItemName) ?? NSImage()
+        image.isTemplate = true
+        return image
+    }
+
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let controller = FIFinderSyncController.default()
-        guard let snapshot = FinderNewFileExchange.snapshot(),
-              let directory = Self.destination(for: menuKind, snapshot: snapshot,
-                                               target: controller.targetedURL,
-                                               selection: controller.selectedItemURLs),
-              FinderNewFileRequest.isLocalDirectoryURL(directory) else { return nil }
+        guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled, !snapshot.entries.isEmpty else { return nil }
+        let directory = Self.destination(for: menuKind, snapshot: snapshot,
+                                         target: controller.targetedURL,
+                                         selection: controller.selectedItemURLs)
+        if menuKind != .toolbarItemMenu {
+            guard let directory, FinderNewFileRequest.isLocalDirectoryURL(directory) else { return nil }
+        }
         let strings = FinderNewFileStrings.localized(snapshot.language)
         if actions.count > 256 { actions.removeAll() }
-        let menu = NSMenu()
-        let parent = NSMenuItem(title: strings.title, action: nil, keyEquivalent: "")
-        parent.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
         let submenu = NSMenu()
         for entry in snapshot.entries {
             guard nextTag < Int.max else { break }
@@ -48,6 +61,10 @@ final class FinderNewFileExtension: FIFinderSync {
             nextTag += 1
             submenu.addItem(item)
         }
+        if menuKind == .toolbarItemMenu { return submenu }
+        let menu = NSMenu()
+        let parent = NSMenuItem(title: strings.title, action: nil, keyEquivalent: "")
+        parent.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
         parent.submenu = submenu
         menu.addItem(parent)
         return menu
@@ -60,6 +77,11 @@ final class FinderNewFileExtension: FIFinderSync {
         switch kind {
         case .contextualMenuForContainer, .contextualMenuForSidebar:
             return target()
+        case .toolbarItemMenu:
+            guard let folder = target(), FinderNewFileRequest.isLocalDirectoryURL(folder),
+                  let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+                  values.isDirectory == true, values.isPackage == false else { return nil }
+            return folder
         case .contextualMenuForItems:
             guard let items = selection(), items.count == 1,
                   let item = items.first else { return nil }
@@ -76,7 +98,12 @@ final class FinderNewFileExtension: FIFinderSync {
         guard let action = actions.removeValue(forKey: item.tag) else { return }
         guard let snapshot = FinderNewFileExchange.snapshot(), snapshot.enabled,
               snapshot.entries.contains(where: { $0.id == action.id }) else { return }
-        let request = FinderNewFileRequest(customID: action.id, directory: action.directory)
+        let request: FinderNewFileRequest
+        if let directory = action.directory {
+            request = FinderNewFileRequest(customID: action.id, directory: directory)
+        } else {
+            request = FinderNewFileRequest(choosingDirectoryFor: action.id)
+        }
         guard request.isValid() else { return }
         guard let url = request.url else { return }
 
