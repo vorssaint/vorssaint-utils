@@ -35,8 +35,9 @@ final class WindowMaximizer: ObservableObject {
     }
 
     private var hideWanted: Bool {
-        AppFeature.hideOnClose.isAvailable
-            && UserDefaults.standard.bool(forKey: DefaultsKey.hideOnCloseEnabled)
+        AppFeature.autoQuit.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.autoQuitEnabled)
+            && UserDefaults.standard.bool(forKey: DefaultsKey.autoQuitHideInstead)
     }
 
     func syncWithPreferences() {
@@ -136,9 +137,6 @@ final class WindowMaximizer: ObservableObject {
                         if hideWanted && isLastWindow(fresh),
                            let pid = pid(of: fresh.window),
                            let app = NSRunningApplication(processIdentifier: pid) {
-                            if AppFeature.autoQuit.isAvailable {
-                                AutoQuitService.shared.cancelCloseRequest(pid: pid)
-                            }
                             _ = app.hide()
                         } else {
                             pressNativeButtonIfSafe(fresh)
@@ -219,8 +217,16 @@ final class WindowMaximizer: ObservableObject {
     /// The list is read here rather than cached: this only runs for a press on
     /// a traffic-light button, and a restored backup needs no reload to take effect.
     private func isExcluded(pid: pid_t, kind: TrafficLightButton) -> Bool {
-        let key = kind == .close ? DefaultsKey.hideOnCloseExcludedApps : DefaultsKey.windowMaximizeExcludedApps
-        let excluded = UserDefaults.standard.stringArray(forKey: key) ?? []
+        if kind == .close {
+            guard let app = NSRunningApplication(processIdentifier: pid) else { return true }
+            return AutoQuitSupport.isQuitExempt(
+                bundleIdentifier: app.bundleIdentifier,
+                bundleURL: app.bundleURL,
+                isInDock: app.activationPolicy == .regular,
+                exceptions: UserDefaults.standard.stringArray(forKey: DefaultsKey.autoQuitExceptions) ?? [],
+                dockApps: [])
+        }
+        let excluded = UserDefaults.standard.stringArray(forKey: DefaultsKey.windowMaximizeExcludedApps) ?? []
         guard !excluded.isEmpty else { return false }
         return WindowMaximizerSupport.excludes(
             bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,

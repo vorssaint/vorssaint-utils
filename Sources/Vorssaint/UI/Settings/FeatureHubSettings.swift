@@ -1197,9 +1197,8 @@ extension AppFeature {
         case .dockPreview: return s.dockPreviewName
         case .dockClick: return hub.titleDockClick
         case .windowMaximizer: return s.windowMaximizeName
-        case .hideOnClose: return HideOnCloseStrings.localized(language).title
         case .windowLayout: return FeatureStrings.windowLayout(language).title
-        case .autoQuit: return s.autoQuitName
+        case .autoQuit: return HideOnCloseStrings.localized(language).featureTitle
         case .spacesOrder: return s.spacesOrderName
         case .quitWindowProtection: return FeatureStrings.quitProtection(language).name
         case .scrollInverter: return s.invertMouseScroll
@@ -1286,9 +1285,8 @@ extension AppFeature {
         case .dockPreview: return hub.descDockPreview
         case .dockClick: return hub.descDockClick
         case .windowMaximizer: return hub.descWindowMaximizer
-        case .hideOnClose: return HideOnCloseStrings.localized(L10n.shared.language).caption
         case .windowLayout: return hub.descWindowLayout
-        case .autoQuit: return hub.descAutoQuit
+        case .autoQuit: return HideOnCloseStrings.localized(L10n.shared.language).featureCaption
         case .spacesOrder: return L10n.shared.s.spacesOrderCaption
         case .quitWindowProtection: return FeatureStrings.quitProtection(L10n.shared.language).description
         case .scrollInverter: return hub.descScrollInverter

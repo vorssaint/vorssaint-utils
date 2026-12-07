@@ -196,6 +196,7 @@ enum DefaultsKey {
     static let finderPasteImageAsFile = "finderPasteImageAsFile"
     static let diskImageInstallerUseUserApplications = "diskImageInstallerUseUserApplications"
     static let autoQuitEnabled = "autoQuitEnabled"
+    static let autoQuitHideInstead = "autoQuitHideInstead"
     static let autoQuitExceptions = "autoQuitExceptions"  // [bundle id] kept running
     static let autoQuitDockApps = "autoQuitDockApps"  // [bundle id] menu bar apps explicitly allowed to quit in the Dock
     // Quit/close protection: each shortcut owns its full configuration and app list.
@@ -336,9 +337,6 @@ enum DefaultsKey {
     static let urlCleanerCustomParameters = "urlCleanerCustomParameters"
     static let urlCleanerSiteParameters = "urlCleanerSiteParameters"       // host|name pairs added to one site
     static let urlCleanerDisabledParameters = "urlCleanerDisabledParameters" // built-in host|name pairs switched off
-    static let hideOnCloseEnabled = "hideOnCloseEnabled"
-    static let hideOnCloseExcludedApps = "hideOnCloseExcludedApps"
-    static let panelControlHideOnClose = "panelControlHideOnClose"
     static let windowMaximizeEnabled = "windowMaximizeEnabled"
     static let windowMaximizeExcludedApps = "windowMaximizeExcludedApps" // [bundle id] whose green button stays native
     static let keyboardDebounceEnabled = "keyboardDebounceEnabled"
@@ -1414,6 +1412,7 @@ enum Defaults {
         DefaultsKey.audioPriorityDeviceNames: [String: String](),
         // Finder never benefits from being "quit" (it just relaunches), so
         // it's excepted out of the box.
+        DefaultsKey.autoQuitHideInstead: false,
         DefaultsKey.autoQuitExceptions: mandatoryAutoQuitExceptionBundleIDs,
         DefaultsKey.autoQuitDockApps: [String](),
         DefaultsKey.quitProtectionQuitEnabled: false,
@@ -1665,9 +1664,6 @@ enum Defaults {
         DefaultsKey.radialMenuAtPointer: true,
         DefaultsKey.radialMenuMouseButton: RadialMenuMouseTrigger.off.rawValue,
         DefaultsKey.radialMenuActivationMode: RadialMenuActivationMode.pressOrHold.rawValue,
-        DefaultsKey.hideOnCloseEnabled: false,
-        DefaultsKey.hideOnCloseExcludedApps: [String](),
-        DefaultsKey.panelControlHideOnClose: true,
         DefaultsKey.windowMaximizeEnabled: false,
         DefaultsKey.windowMaximizeExcludedApps: [String](),
         DefaultsKey.keyboardDebounceEnabled: false,

@@ -87,11 +87,12 @@ final class AutoQuitService: ObservableObject {
     func syncWithPreferences() {
         let enabled = AppFeature.autoQuit.isAvailable
             && UserDefaults.standard.bool(forKey: DefaultsKey.autoQuitEnabled)
-        if enabled, Permissions.shared.accessibility {
+        if enabled, !UserDefaults.standard.bool(forKey: DefaultsKey.autoQuitHideInstead), Permissions.shared.accessibility {
             start()
         } else {
             stop()
         }
+        WindowMaximizer.shared.syncWithPreferences()
     }
 
     private func start() {
@@ -771,10 +772,6 @@ final class AutoQuitService: ObservableObject {
         // through Accessibility could never be quit.
         hadWindows[pid] = true
         scheduleWindowChecks(pid: pid)
-    }
-
-    func cancelCloseRequest(pid: pid_t) {
-        recentCloseButtonRequests[pid] = nil
     }
 
     func recordProgrammaticCloseRequest(pid: pid_t) {

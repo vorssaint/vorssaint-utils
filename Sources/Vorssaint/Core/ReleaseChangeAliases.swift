@@ -64,11 +64,10 @@ enum ReleaseChangeAliases {
         case .dockClick: return ["dock clicks", "dock click", "click the dock icon", "dock icon", "dock actions"]
         case .windowMaximizer: return ["maximize windows", "window maximizer", .exact("Maximize"),
             "green-button maximization", "green-button maximize"]
-        case .hideOnClose: return ["hide on close", "red-button hide"]
         case .windowLayout: return ["window layout", "window layouts", "snap areas", "edge snapping",
             "window snapping", "snap windows at screen edges", "window dragging", "move and resize by dragging",
             "maximize with margin", "window tools", "resizing windows by dragging"]
-        case .autoQuit: return ["quit on close", "auto quit", "quit on last window close"]
+        case .autoQuit: return ["quit on close", "hide on close", "quit or hide on close", "auto quit", "quit on last window close"]
         case .spacesOrder: return ["spaces order", "keep spaces in a fixed order"]
         case .scrollInverter: return ["scroll inverter", "invert mouse scrolling", "inverted mouse scrolling",
             "invert scrolling", "inverted scrolling", "scroll inversion"]
