@@ -2511,6 +2511,7 @@ final class NotchService: ObservableObject {
 
     @discardableResult
     func show(_ incoming: NotchNotice) -> Bool {
+        moveForNotice(incoming.event)
         guard showsSystemFeedback, NotchSupport.routes(incoming.event),
               NotchSupport.shouldReplace(notice?.event, with: incoming.event, held: noticeExpanded) else { return false }
         // A replacement can see the pointer outside before the old banner's
@@ -2550,6 +2551,23 @@ final class NotchService: ObservableObject {
             scheduleNoticeDismissal(after: incoming.event.duration)
         }
         return true
+    }
+
+    /// With the island on every display, a full-screen app on the island's
+    /// display would otherwise drop every notice while the other displays
+    /// show an idle copy. The island moves to a display whose copy is showing,
+    /// as a click on that copy brings it, and the notice appears there. It
+    /// stays while the notice does, then follows the pointer back on its next move.
+    private func moveForNotice(_ event: NotchEvent) {
+        guard showsOnAllDisplays, acceptsUserInteraction, canFollowPointer, NotchSupport.routes(event) else { return }
+        let screens = NSScreen.screens
+        let visibleCopies = Set(mirrors.compactMap { $0.value.model.shown ? $0.key : nil })
+        guard let target = NotchSupport.noticeDisplay(for: event, islandDisplay: displayID,
+                                                      hiddenInFullscreen: hiddenInFullscreen,
+                                                      displays: screens.map(\.notchDisplayID),
+                                                      visibleCopies: visibleCopies),
+              let screen = screens.first(where: { $0.notchDisplayID == target }) else { return }
+        move(to: screen)
     }
 
     /// The strip keeps its outgoing button until another notice or page takes its place.
