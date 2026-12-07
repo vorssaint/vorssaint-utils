@@ -990,6 +990,9 @@ struct Strings {
     let diskMenuBarUsedPercentage: String
     let diskMenuBarAvailableSpace: String
     let diskMenuBarUsedSpace: String
+    let monitorBatteryStyleLabel: String
+    let batteryStyleRegular: String
+    let batteryStyleBar: String
     let diskAvailable: String
     let diskPurgeable: String
     let diskInternal: String
@@ -2151,6 +2154,9 @@ extension Strings {
         diskMenuBarUsedPercentage: "Porcentagem usada",
         diskMenuBarAvailableSpace: "Espaço disponível",
         diskMenuBarUsedSpace: "Espaço usado",
+        monitorBatteryStyleLabel: "Mostrar bateria como",
+        batteryStyleRegular: "Normal",
+        batteryStyleBar: "Barra",
         diskAvailable: "disponível",
         diskPurgeable: "purgável",
         diskInternal: "Interno",
@@ -3300,6 +3306,9 @@ extension Strings {
         diskMenuBarUsedPercentage: "Used percentage",
         diskMenuBarAvailableSpace: "Available space",
         diskMenuBarUsedSpace: "Used space",
+        monitorBatteryStyleLabel: "Show battery as",
+        batteryStyleRegular: "Regular",
+        batteryStyleBar: "Bar",
         diskAvailable: "available",
         diskPurgeable: "purgeable",
         diskInternal: "Internal",
