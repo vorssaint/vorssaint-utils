@@ -139,6 +139,8 @@ struct GlobalShortcut: Equatable, Hashable {
         keyCode: Int64(kVK_ANSI_Minus), modifiers: [.shift, .command])
     static let displayBrightnessIncreaseDefault = GlobalShortcut(
         keyCode: Int64(kVK_ANSI_Equal), modifiers: [.shift, .command])
+    static let displayInputNextDefault = GlobalShortcut(keyCode: Int64(kVK_ANSI_X),
+                                                        modifiers: [.control, .option, .command])
     static let keyboardBrightnessDecreaseDefault = GlobalShortcut(
         keyCode: Int64(kVK_ANSI_Minus), modifiers: [.option, .command])
     static let keyboardBrightnessIncreaseDefault = GlobalShortcut(
@@ -746,6 +748,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case screenRecorder
     case displayBrightnessDecrease
     case displayBrightnessIncrease
+    case displayInputNext
     case keyboardBrightnessDecrease
     case keyboardBrightnessIncrease
     case pointerNextDisplay
@@ -787,6 +790,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenRecorder: return DefaultsKey.recorderShortcut
         case .displayBrightnessDecrease: return DefaultsKey.displayBrightnessDecreaseShortcut
         case .displayBrightnessIncrease: return DefaultsKey.displayBrightnessIncreaseShortcut
+        case .displayInputNext: return DefaultsKey.displayInputShortcut
         case .keyboardBrightnessDecrease: return DefaultsKey.keyboardBrightnessDecreaseShortcut
         case .keyboardBrightnessIncrease: return DefaultsKey.keyboardBrightnessIncreaseShortcut
         case .pointerNextDisplay: return DefaultsKey.pointerDisplayShortcut
@@ -828,6 +832,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenRecorder: return .screenRecorderDefault
         case .displayBrightnessDecrease: return .displayBrightnessDecreaseDefault
         case .displayBrightnessIncrease: return .displayBrightnessIncreaseDefault
+        case .displayInputNext: return .displayInputNextDefault
         case .keyboardBrightnessDecrease: return .keyboardBrightnessDecreaseDefault
         case .keyboardBrightnessIncrease: return .keyboardBrightnessIncreaseDefault
         case .pointerNextDisplay: return .pointerNextDisplayDefault
@@ -916,6 +921,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             return FeatureStrings.brightness(L10n.shared.language).displayBrightnessDecrease
         case .displayBrightnessIncrease:
             return FeatureStrings.brightness(L10n.shared.language).displayBrightnessIncrease
+        case .displayInputNext: return DisplayInputStrings.localized(L10n.shared.language).shortcutTitle
         case .keyboardBrightnessDecrease:
             return FeatureStrings.brightness(L10n.shared.language).keyboardBrightnessDecrease
         case .keyboardBrightnessIncrease:
@@ -984,6 +990,8 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .screenRecorder: return [DefaultsKey.recorderShortcutEnabled]
         case .displayBrightnessDecrease, .displayBrightnessIncrease:
             return [DefaultsKey.brightnessControlEnabled, DefaultsKey.displayBrightnessShortcutsEnabled]
+        case .displayInputNext:
+            return [DefaultsKey.brightnessControlEnabled, DefaultsKey.displayInputShortcutEnabled]
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease:
             return [DefaultsKey.keyboardBrightnessShortcutsEnabled]
         case .pointerNextDisplay: return [DefaultsKey.pointerDisplayEnabled]
@@ -1018,7 +1026,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .commandBar: return .commandBar
         case .commandBarEmoji: return .commandBar
         case .screenRecorder: return .screenRecorder
-        case .displayBrightnessDecrease, .displayBrightnessIncrease: return .brightness
+        case .displayBrightnessDecrease, .displayBrightnessIncrease, .displayInputNext: return .brightness
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
         case .notch: return .notch

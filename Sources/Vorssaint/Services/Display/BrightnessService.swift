@@ -44,6 +44,9 @@ struct BrightnessDisplay: Identifiable, Equatable {
     let readable: Bool
     /// Manual dimming choices need a stable display-and-connection key.
     var canChooseDimming = false
+    /// A DDC channel was matched to this monitor, so its input can be
+    /// switched even while its brightness is dimmed in software.
+    var canSwitchInput = false
     /// Captured before this display is disabled, while its identity is still
     /// available. A reused display number must not transfer recovery ownership.
     var restorationFingerprint: String? = nil
@@ -100,10 +103,16 @@ final class BrightnessService: ObservableObject {
     /// the panel (issue #1589).
     @Published private(set) var softwareDimmingPreferred = Set<CGDirectDisplayID>()
     @Published private(set) var extendedDimmingPreferred = Set<CGDirectDisplayID>()
+    /// Input menus of DDC monitors, read once per connection when a menu
+    /// first shows (issue #885). The current input is read again when a
+    /// menu opens.
+    @Published private(set) var inputStates: [CGDirectDisplayID: DisplayInputState] = [:]
+    @Published private(set) var inputSwitchPending = Set<CGDirectDisplayID>()
     @Published private(set) var displayControlFailure: DisplayControlFailure?
     @Published private(set) var brightnessOSDSupported = false
     @Published private(set) var keyboardLightEnabled: Bool?
     @Published private(set) var displayBrightnessShortcutRegistrationFailed = false
+    @Published private(set) var displayInputShortcutRegistrationFailed = false
     @Published private(set) var keyboardBrightnessShortcutRegistrationFailed = false
     /// The display the island's brightness level shows: the one the
     /// brightness keys last moved, or the one picked there. Nil shows the
@@ -157,6 +166,9 @@ final class BrightnessService: ObservableObject {
         var extendedDimming = false
         var lastDDCValue: UInt16?
         var chipAddress: UInt32
+        /// The matched DDC channel of a software route, kept for input
+        /// switching only: brightness never writes through it.
+        var inputService: CFTypeRef? = nil
     }
 
     private var deferredRestoration = BrightnessSupport.DeferredDisplayRestoration()
@@ -312,6 +324,14 @@ final class BrightnessService: ObservableObject {
     /// When the previous DDC command to each display finished, so the next
     /// one keeps the standard's spacing. Touched only on the work queue.
     private var ddcCommandEnds: [CGDirectDisplayID: UInt64] = [:]
+    /// Displays whose input menu is being read. Main thread only.
+    private var inputDetections = Set<CGDirectDisplayID>()
+    /// When an input write was last accepted, per monitor. A monitor can
+    /// answer with the input it is leaving for a few seconds after a switch.
+    private var inputWriteTimes: [CGDirectDisplayID: TimeInterval] = [:]
+    /// Monitors with a menu read waiting for a switch to settle.
+    private var inputRefreshWaiting = Set<CGDirectDisplayID>()
+    private static let inputSettleSeconds: TimeInterval = 5
     /// The unmodified gamma curve of each software-dimmed display, captured
     /// before the first change so restoring is exact. Touched only on the
     /// work queue.
@@ -396,6 +416,7 @@ final class BrightnessService: ObservableObject {
     private var keyboardLightBridge: KeyboardLightBridge? { Self.sharedKeyboardLightBridge }
     private let displayBrightnessDecreaseHotkey = QuickToolHotkey(id: 59)
     private let displayBrightnessIncreaseHotkey = QuickToolHotkey(id: 60)
+    private let displayInputHotkey = QuickToolHotkey(id: 64)
     private let keyboardBrightnessDecreaseHotkey = QuickToolHotkey(id: 57)
     private let keyboardBrightnessIncreaseHotkey = QuickToolHotkey(id: 58)
     /// Stale rebuilds (an unplug mid-scan) must not overwrite fresh state.
@@ -411,6 +432,9 @@ final class BrightnessService: ObservableObject {
         }
         displayBrightnessIncreaseHotkey.onPress = { [weak self] in
             self?.stepDisplayBrightness(delta: BrightnessSupport.brightnessKeyStep)
+        }
+        displayInputHotkey.onPress = { [weak self] in
+            self?.cycleInputUnderPointer()
         }
         keyboardBrightnessDecreaseHotkey.onPress = { [weak self] in
             self?.stepKeyboardLight(direction: -1)
@@ -594,6 +618,7 @@ final class BrightnessService: ObservableObject {
         syncKeyTap()
         syncKeyboardBrightnessHotkeys()
         syncDisplayBrightnessHotkeys()
+        syncDisplayInputHotkey()
         PreciseVolumeRollerService.shared.syncWithPreferences()
     }
 
@@ -636,6 +661,211 @@ final class BrightnessService: ObservableObject {
     /// Read at each press, like the other key options.
     private var keyStep: BrightnessSupport.KeyStep {
         .sanitized(UserDefaults.standard.string(forKey: DefaultsKey.brightnessKeyStep))
+    }
+
+    // MARK: - Input source
+
+    /// Reads which inputs a DDC monitor offers and which one shows this Mac,
+    /// once per connection. Write-only channels get the common list. Tried
+    /// even where luminance reads failed: these requests carry the checksum
+    /// stricter monitors need.
+    func detectInputSources(for id: CGDirectDisplayID) {
+        guard running, inputStates[id] == nil, !inputDetections.contains(id),
+              displays.contains(where: { $0.id == id && $0.isActive && $0.canSwitchInput })
+        else { return }
+        inputDetections.insert(id)
+        let vendorID = Self.vendorID(id)
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let state = self.readInputState(for: id, vendorID: vendorID)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inputDetections.remove(id)
+                self.storeInputState(state, for: id)
+            }
+        }
+    }
+
+    /// Switches a monitor to another input. A monitor that leaves this Mac
+    /// usually disconnects, and the display rebuild drops its state then.
+    func switchInput(_ input: DisplayInput, for id: CGDirectDisplayID) {
+        guard running, !inputSwitchPending.contains(id) else { return }
+        inputSwitchPending.insert(id)
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let accepted = self.writeInput(input, to: id)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inputSwitchPending.remove(id)
+                guard accepted else { return }
+                self.inputWriteTimes[id] = ProcessInfo.processInfo.systemUptime
+                if var state = self.inputStates[id] {
+                    state.recordSwitch(to: input, from: nil)
+                    self.storeInputState(state, for: id)
+                }
+            }
+        }
+    }
+
+    /// Reads only which input a known monitor shows, when its menu opens: its
+    /// buttons or another computer may have moved it while it stayed
+    /// connected. The input list is not read again. Put off while a switch
+    /// is under way or settling, then read once it has, and kept as it was
+    /// when the monitor does not answer.
+    func refreshCurrentInput(for id: CGDirectDisplayID) {
+        guard running, inputStates[id] != nil, !inputDetections.contains(id),
+              displays.contains(where: { $0.id == id && $0.isActive && $0.canSwitchInput })
+        else { return }
+        let settling = inputWriteTimes[id].map {
+            $0 + Self.inputSettleSeconds - ProcessInfo.processInfo.systemUptime } ?? 0
+        let wait = inputSwitchPending.contains(id) ? Self.inputSettleSeconds : settling
+        if wait > 0 {
+            // One waiting read per monitor; it checks again when it fires,
+            // so a later switch pushes it back once more.
+            guard inputRefreshWaiting.insert(id).inserted else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                guard let self, self.inputRefreshWaiting.remove(id) != nil else { return }
+                self.refreshCurrentInput(for: id)
+            }
+            return
+        }
+        inputDetections.insert(id)
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let reply = self.ddcRoute(id).flatMap {
+                self.ddcReadValue(code: DisplayInputSupport.inputCode, for: id,
+                                  service: $0.service, chip: $0.chip)
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inputDetections.remove(id)
+                guard let value = reply.flatMap(DisplayInputSupport.inputValue(fromReply:)),
+                      var state = self.inputStates[id] else { return }
+                state.observe(value)
+                self.storeInputState(state, for: id)
+            }
+        }
+    }
+
+    /// The shortcut: moves the DDC monitor under the pointer, or the only one
+    /// when the pointer is elsewhere, to its next ticked input. The monitor's
+    /// own input is read at each press, so a switch made with its buttons or
+    /// from another computer does not throw the order off. A monitor that
+    /// does not answer goes on from the input last switched to.
+    private func cycleInputUnderPointer() {
+        guard running, AppFeature.brightness.isAvailable, SessionActivity.shared.isActive,
+              UserDefaults.standard.bool(forKey: DefaultsKey.displayInputShortcutEnabled)
+        else { return }
+        let pointer = NSEvent.mouseLocation
+        let pointerDisplay = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
+            .flatMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
+        let eligible = displays.filter { $0.isActive && !$0.isBuiltIn && $0.canSwitchInput
+            && !pendingDisplayIDs.contains($0.id) }.map(\.id)
+        guard let id = DisplayInputSupport.shortcutDisplay(pointerDisplay: pointerDisplay, eligible: eligible),
+              !inputSwitchPending.contains(id) else { return }
+        inputSwitchPending.insert(id)
+        let known = inputStates[id]
+        let excluded = inputCycleExclusions(for: id)
+        let vendorID = Self.vendorID(id)
+        // Read on the work queue, choose on the main thread against the
+        // state as it is then (a menu read may have landed meanwhile), write
+        // on the work queue, record on the main thread.
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let detected = known == nil ? self.readInputState(for: id, vendorID: vendorID) : nil
+            let reported = self.ddcRoute(id).flatMap {
+                self.ddcReadValue(code: DisplayInputSupport.inputCode, for: id,
+                                  service: $0.service, chip: $0.chip)
+            }.flatMap(DisplayInputSupport.inputValue(fromReply:))
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard self.running, var state = self.inputStates[id] ?? detected else {
+                    self.inputSwitchPending.remove(id)
+                    return
+                }
+                state.observe(reported)
+                self.storeInputState(state, for: id)
+                let cycle = DisplayInputSupport.cycledInputs(state.inputs, excluded: excluded)
+                guard let next = state.nextInput(in: cycle) else {
+                    self.inputSwitchPending.remove(id)
+                    return
+                }
+                self.writeNextInput(next, to: id, from: reported)
+            }
+        }
+    }
+
+    private func writeNextInput(_ next: DisplayInput, to id: CGDirectDisplayID, from reported: UInt8?) {
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            let accepted = self.writeInput(next, to: id)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.inputSwitchPending.remove(id)
+                guard accepted else { return }
+                self.inputWriteTimes[id] = ProcessInfo.processInfo.systemUptime
+                if var state = self.inputStates[id] {
+                    state.recordSwitch(to: next, from: reported)
+                    self.storeInputState(state, for: id)
+                }
+                if self.running {
+                    let name = DisplayInputSupport.label(of: next)
+                    let monitor = self.displays.first { $0.id == id }?.label ?? ""
+                    // The island usually sits on another screen, so it stays
+                    // in sight when the monitor leaves this Mac.
+                    if !(NotchSupport.routes(.brightness)
+                         && NotchService.shared.showDisplayInput(name, monitor: monitor)) {
+                        DisplayInputOSD.show(displayID: id, name: name)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Inputs a person unticked for the shortcut, kept per monitor so a
+    /// reconnected monitor keeps its choice.
+    func inputCycleExclusions(for id: CGDirectDisplayID) -> Set<String> {
+        let stored = UserDefaults.standard.dictionary(forKey: DefaultsKey.displayInputCycleExclusions)
+        return Set(stored?[Self.displayFingerprint(id)] as? [String] ?? [])
+    }
+
+    func setInput(_ input: DisplayInput, cycled: Bool, for id: CGDirectDisplayID) {
+        var stored = UserDefaults.standard.dictionary(forKey: DefaultsKey.displayInputCycleExclusions)
+            as? [String: [String]] ?? [:]
+        let key = Self.displayFingerprint(id)
+        var excluded = Set(stored[key] ?? [])
+        if cycled { excluded.remove(input.id) } else { excluded.insert(input.id) }
+        stored[key] = excluded.isEmpty ? nil : excluded.sorted()
+        objectWillChange.send()
+        UserDefaults.standard.set(stored, forKey: DefaultsKey.displayInputCycleExclusions)
+    }
+
+    private func syncDisplayInputHotkey() {
+        let enabled = running && AppFeature.brightness.isAvailable
+            && UserDefaults.standard.bool(forKey: DefaultsKey.displayInputShortcutEnabled)
+        let shortcut = GlobalShortcutRole.displayInputNext.savedShortcut
+        let conflicts = enabled && shortcut.conflictsWithSystemShortcut
+            && !SystemShortcutTakeover.isTakenOver(GlobalShortcutRole.displayInputNext.storageKey)
+        let registered = displayInputHotkey.sync(
+            enabled: enabled && !conflicts, shortcut: shortcut,
+            storageKey: GlobalShortcutRole.displayInputNext.storageKey)
+        displayInputShortcutRegistrationFailed = conflicts || !registered
+    }
+
+    private func storeInputState(_ state: DisplayInputState?, for id: CGDirectDisplayID) {
+        guard running, let state,
+              displays.contains(where: { $0.id == id && $0.canSwitchInput }),
+              inputStates[id] != state else { return }
+        inputStates[id] = state
+    }
+
+    private func forgetInputStates(keeping displays: [BrightnessDisplay]) {
+        let kept = Set(displays.filter { $0.isActive && $0.canSwitchInput }.map(\.id))
+        if inputStates.keys.contains(where: { !kept.contains($0) }) {
+            inputStates = inputStates.filter { kept.contains($0.key) }
+        }
+        inputWriteTimes = inputWriteTimes.filter { kept.contains($0.key) }
+        inputRefreshWaiting = inputRefreshWaiting.filter { kept.contains($0) }
     }
 
     private func syncKeyboardBrightnessHotkeys() {
@@ -690,8 +920,15 @@ final class BrightnessService: ObservableObject {
         displayBrightnessDecreaseHotkey.unregister()
         displayBrightnessIncreaseHotkey.unregister()
         displayBrightnessShortcutRegistrationFailed = false
+        displayInputHotkey.unregister()
+        displayInputShortcutRegistrationFailed = false
         guard running else { return }
         running = false
+        inputStates = [:]
+        inputDetections = []
+        inputSwitchPending = []
+        inputWriteTimes = [:]
+        inputRefreshWaiting = []
         systemRouteRechecks = .init()
         removeFunctionKeyTap()
         removeAudioOutputObserver()
@@ -726,6 +963,7 @@ final class BrightnessService: ObservableObject {
         displayControlFailure = nil
         brightnessOSDSupported = false
         BrightnessOSD.teardown()
+        DisplayInputOSD.teardown()
         if !displays.isEmpty { displays = [] }
         if !drawableDisplays.isEmpty { drawableDisplays = [] }
         // Queue on the work queue first so this lands AFTER any operation
@@ -2393,11 +2631,13 @@ final class BrightnessService: ObservableObject {
                                          method: previous.method, isActive: true,
                                          brightness: previous.brightness,
                                          readable: previous.readable,
-                                         canChooseDimming: previous.canChooseDimming)
+                                         canChooseDimming: previous.canChooseDimming,
+                                         canSwitchInput: previous.canSwitchInput)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.running, generation == self.rebuildGeneration else { return }
                 self.publishDisplayNames(discovered, keys: nameKeys)
+                self.forgetInputStates(keeping: discovered)
                 if self.drawableDisplays != drawableIDs { self.drawableDisplays = drawableIDs }
             }
         }
@@ -2413,6 +2653,7 @@ final class BrightnessService: ObservableObject {
         var forcedSoftwareIDs = Set<CGDirectDisplayID>()
         var extendedDimmingIDs = Set<CGDirectDisplayID>()
         var softwarePathKeys: [CGDirectDisplayID: String] = [:]
+        var softwareTransports: [CGDirectDisplayID: (service: CFTypeRef, chip: UInt32)] = [:]
         var retryDelay: TimeInterval?
         // Candidates the pass found no service for. Without a note here they
         // fall to software dimming silently, which hid why one launch never
@@ -2442,6 +2683,7 @@ final class BrightnessService: ObservableObject {
                     // probe on a channel whose answer was already rejected.
                     forcedSoftwareIDs.insert(id)
                     softwarePathKeys[id] = pathKey
+                    softwareTransports[id] = (matched.service, matched.chipAddress)
                     continue
                 }
                 let writeOnlyPaths = writeOnlyDDCPaths()
@@ -2471,6 +2713,7 @@ final class BrightnessService: ObservableObject {
                     // back to hardware now that the transport is available.
                     forcedSoftwareIDs.insert(id)
                     softwarePathKeys[id] = pathKey
+                    softwareTransports[id] = (matched.service, matched.chipAddress)
                     continue
                 }
                 switch probe {
@@ -2509,7 +2752,7 @@ final class BrightnessService: ObservableObject {
                     built[candidate.index] = BrightnessDisplay(
                         id: id, name: built[candidate.index].name, isBuiltIn: false,
                         method: .ddc, isActive: true, brightness: level,
-                        readable: true, canChooseDimming: pathKey != nil)
+                        readable: true, canChooseDimming: pathKey != nil, canSwitchInput: true)
                     newRoutes[id] = Route(method: .ddc, service: matched.service,
                                           maximum: ceiling, ddcReadable: true,
                                           ddcPathKey: pathKey, extendedDimming: extendsDimming,
@@ -2545,7 +2788,7 @@ final class BrightnessService: ObservableObject {
                     built[candidate.index] = BrightnessDisplay(
                         id: id, name: built[candidate.index].name, isBuiltIn: false,
                         method: .ddc, isActive: true, brightness: seed,
-                        readable: false, canChooseDimming: pathKey != nil)
+                        readable: false, canChooseDimming: pathKey != nil, canSwitchInput: true)
                     newRoutes[id] = Route(method: .ddc, service: matched.service,
                                           maximum: 100, ddcPathKey: pathKey,
                                           chipAddress: matched.chipAddress)
@@ -2609,10 +2852,12 @@ final class BrightnessService: ObservableObject {
             built[index] = BrightnessDisplay(
                 id: id, name: built[index].name, isBuiltIn: false,
                 method: .software, isActive: true, brightness: value, readable: true,
-                canChooseDimming: softwarePathKeys[id] != nil)
+                canChooseDimming: softwarePathKeys[id] != nil,
+                canSwitchInput: softwareTransports[id] != nil)
             newRoutes[id] = Route(method: .software, service: nil, maximum: 100,
                                   ddcPathKey: softwarePathKeys[id],
-                                  chipAddress: BrightnessSupport.chipAddress)
+                                  chipAddress: softwareTransports[id]?.chip ?? BrightnessSupport.chipAddress,
+                                  inputService: softwareTransports[id]?.service)
             if value < 0.999 || dimmedDisplays.contains(id) {
                 _ = applySoftwareDim(id, value: value)
             }
@@ -2725,6 +2970,7 @@ final class BrightnessService: ObservableObject {
                 for index in resolved.indices { resolved[index].audio = nil }
             }
             self.publishDisplayNames(resolved, keys: nameKeys)
+            self.forgetInputStates(keeping: resolved)
             if self.softwareDimmingPreferred != forcedSoftwareIDs {
                 self.softwareDimmingPreferred = forcedSoftwareIDs
             }
@@ -2945,6 +3191,7 @@ final class BrightnessService: ObservableObject {
     }
 
     private func ddcSend(to id: CGDirectDisplayID, service: CFTypeRef, chip: UInt32, packet: @autoclosure () -> [UInt8]?,
+                         hostAddress: UInt32 = BrightnessSupport.dataAddress,
                          acceptPartialWrite: Bool = false, once: Bool = false,
                          whileCurrent: () -> Bool = { true }) -> Bool {
         guard let write = BrightnessBridge.writeI2C else { return false }
@@ -2958,7 +3205,7 @@ final class BrightnessService: ObservableObject {
                 usleep(BrightnessSupport.writePauseMicroseconds)
                 guard whileCurrent(), var bytes = packet() else { return acceptPartialWrite && success }
                 let accepted = write(service, chip,
-                                     BrightnessSupport.dataAddress,
+                                     hostAddress,
                                      &bytes, UInt32(bytes.count)) == KERN_SUCCESS
                 success = accepted || success
             }
@@ -2968,6 +3215,108 @@ final class BrightnessService: ObservableObject {
             }
         }
         return success
+    }
+
+    // MARK: - Input source (work queue)
+
+    private static func vendorID(_ id: CGDirectDisplayID) -> Int64? {
+        (displayInfoDictionary(id)?[kDisplayVendorID] as? NSNumber)?.int64Value
+    }
+
+    private func ddcRoute(_ id: CGDirectDisplayID) -> (service: CFTypeRef, chip: UInt32)? {
+        stateLock.lock()
+        let route = routes[id]
+        stateLock.unlock()
+        guard let route,
+              let service = route.method == .ddc ? route.service : route.inputService else { return nil }
+        return (service, route.chipAddress)
+    }
+
+    /// Work queue only.
+    private func readInputState(for id: CGDirectDisplayID, vendorID: Int64?) -> DisplayInputState? {
+        guard let (service, chip) = ddcRoute(id) else { return nil }
+        let capabilities = ddcReadCapabilities(for: id, service: service, chip: chip)
+        let reported = capabilities.flatMap(DisplayInputSupport.inputValues(fromCapabilities:))
+        let list = DisplayInputSupport.inputs(capabilities: reported, vendorID: vendorID)
+        let current = ddcReadValue(code: DisplayInputSupport.inputCode, for: id, service: service, chip: chip)
+        Self.log.log("input sources display \(id) detected \(list.detected) count \(list.inputs.count) current \(current.map { String($0) } ?? "none", privacy: .public)")
+        return DisplayInputState(
+            inputs: list.inputs,
+            current: current.flatMap(DisplayInputSupport.inputValue(fromReply:))
+                .map { DisplayInputSupport.currentInput(value: $0, among: list.inputs) },
+            detected: list.detected)
+    }
+
+    /// Work queue only.
+    private func writeInput(_ input: DisplayInput, to id: CGDirectDisplayID) -> Bool {
+        guard let (service, chip) = ddcRoute(id) else { return false }
+        let write = DisplayInputSupport.writePacket(for: input)
+        let accepted = ddcSend(to: id, service: service, chip: chip, packet: write.packet,
+                               hostAddress: write.hostAddress)
+        Self.log.log("switched display \(id) input \(input.id, privacy: .public) ok \(accepted)")
+        return accepted
+    }
+
+    /// One Get VCP Feature read, retried like a luminance read.
+    private func ddcReadValue(code: UInt8, for id: CGDirectDisplayID, service: CFTypeRef,
+                              chip: UInt32) -> UInt16? {
+        guard let write = BrightnessBridge.writeI2C,
+              let read = BrightnessBridge.readI2C else { return nil }
+        paceDDCCommand(for: id)
+        defer { recordDDCCommandEnd(for: id) }
+        var request = BrightnessSupport.readRequestPacket(code: code)
+        for attempt in 0...BrightnessSupport.retryAttempts {
+            usleep(BrightnessSupport.writePauseMicroseconds)
+            _ = write(service, chip, BrightnessSupport.dataAddress,
+                      &request, UInt32(request.count))
+            usleep(BrightnessSupport.readPauseMicroseconds)
+            var reply = [UInt8](repeating: 0, count: BrightnessSupport.replyLength)
+            if read(service, chip, 0, &reply, UInt32(reply.count)) == KERN_SUCCESS,
+               let parsed = BrightnessSupport.parseReply(reply, code: code) {
+                return parsed.current
+            }
+            if attempt < BrightnessSupport.retryAttempts {
+                usleep(BrightnessSupport.retryPauseMicroseconds)
+            }
+        }
+        return nil
+    }
+
+    /// Reads the capabilities string fragment by fragment, each at the offset
+    /// the previous ones reached, until the monitor sends an empty fragment.
+    private func ddcReadCapabilities(for id: CGDirectDisplayID, service: CFTypeRef,
+                                     chip: UInt32) -> String? {
+        guard let write = BrightnessBridge.writeI2C,
+              let read = BrightnessBridge.readI2C else { return nil }
+        var text: [UInt8] = []
+        while text.count < DisplayInputSupport.capabilitiesMaximumLength {
+            let offset = UInt16(text.count)
+            var fragment: [UInt8]?
+            paceDDCCommand(for: id)
+            for attempt in 0...BrightnessSupport.retryAttempts where fragment == nil {
+                var request = DisplayInputSupport.capabilitiesRequestPacket(offset: offset)
+                usleep(BrightnessSupport.writePauseMicroseconds)
+                _ = write(service, chip, BrightnessSupport.dataAddress,
+                          &request, UInt32(request.count))
+                usleep(BrightnessSupport.readPauseMicroseconds)
+                var reply = [UInt8](repeating: 0, count: DisplayInputSupport.capabilitiesReplyLength)
+                if read(service, chip, 0, &reply, UInt32(reply.count)) == KERN_SUCCESS {
+                    fragment = DisplayInputSupport.capabilitiesFragment(reply, offset: offset)
+                }
+                if fragment == nil, attempt < BrightnessSupport.retryAttempts {
+                    usleep(BrightnessSupport.retryPauseMicroseconds)
+                }
+            }
+            recordDDCCommandEnd(for: id)
+            guard let fragment else { break }
+            if fragment.isEmpty { break }
+            text += fragment
+        }
+        let trimmed = text.prefix { $0 != 0 }
+        guard !trimmed.isEmpty else { return nil }
+        let string = String(decoding: trimmed, as: UTF8.self)
+        Self.log.log("capabilities display \(id): \(string, privacy: .public)")
+        return string
     }
 
     private enum DDCProbe: Equatable {
