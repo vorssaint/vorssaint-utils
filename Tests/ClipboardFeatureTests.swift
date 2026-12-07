@@ -1399,6 +1399,20 @@ enum ClipboardFeatureTests {
         suite.expect(CopyOnSelectSupport.isNewSelection("new", lastCopied: "old", sawTextCursor: false)
                && CopyOnSelectSupport.isNewSelection("new", lastCopied: nil, sawTextCursor: false),
                "new text copies in an app that does not draw the standard text cursor")
+        suite.expect(CopyOnSelectSupport.gestureTargetHolds(processAtRelease: 42, frontmostProcess: 42,
+                                                            gestureAtRelease: 7, currentGesture: 7),
+               "a copy goes ahead while the gesture's app stays in front and no new press started")
+        suite.expect(!CopyOnSelectSupport.gestureTargetHolds(processAtRelease: 42, frontmostProcess: 99,
+                                                             gestureAtRelease: 7, currentGesture: 7),
+               "switching apps before the copy lands cancels it, so the new app's selection is never copied")
+        suite.expect(!CopyOnSelectSupport.gestureTargetHolds(processAtRelease: 42, frontmostProcess: 42,
+                                                             gestureAtRelease: 7, currentGesture: 8),
+               "a new press before the copy lands cancels it")
+        suite.expect(!CopyOnSelectSupport.gestureTargetHolds(processAtRelease: nil, frontmostProcess: 42,
+                                                             gestureAtRelease: 7, currentGesture: 7)
+               && !CopyOnSelectSupport.gestureTargetHolds(processAtRelease: 42, frontmostProcess: nil,
+                                                          gestureAtRelease: 7, currentGesture: 7),
+               "a gesture whose app cannot be told copies nothing")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.clipboardCopyOnSelect] as? Bool == false,
                "copy on select stays off until someone turns it on")
         suite.expect(!AppFeature.clipboardHistory.enabledKeys.contains(DefaultsKey.clipboardCopyOnSelect),

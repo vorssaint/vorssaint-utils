@@ -60,6 +60,20 @@ enum CopyOnSelectSupport {
         sawTextCursor || text != lastCopied
     }
 
+    /// Whether a copy prepared for one gesture may still go ahead. The app is
+    /// taken at mouse-up, from the window the release landed in, and must still
+    /// be the one in front; and no new press may have started since. Switching
+    /// apps while the selection is read would otherwise copy the new app's
+    /// selection or send it the shortcut. An app that could not be told at
+    /// mouse-up never passes.
+    static func gestureTargetHolds(processAtRelease: pid_t?,
+                                   frontmostProcess: pid_t?,
+                                   gestureAtRelease: Int,
+                                   currentGesture: Int) -> Bool {
+        guard let processAtRelease else { return false }
+        return processAtRelease == frontmostProcess && gestureAtRelease == currentGesture
+    }
+
     /// Whether the selection should replace what the pasteboard holds. Text that
     /// is only whitespace is left alone, since a double click on a gap selects
     /// the gap, and text the pasteboard already holds is not written again, so

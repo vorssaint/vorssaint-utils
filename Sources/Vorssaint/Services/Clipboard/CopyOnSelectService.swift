@@ -34,6 +34,9 @@ final class CopyOnSelectService {
     private var gesture = CopyOnSelectGesture()
     private var sawTextCursor = false
     private var lastCursorSample: TimeInterval = 0
+    /// Counts presses, so a copy prepared for one gesture can tell that
+    /// another has started since.
+    private var gestureCount = 0
     /// The last text this service read and copied, kept only in memory.
     private var lastCopiedSelection: String?
     /// Only ever one read in flight: it asks another app, which can be slow.
@@ -76,6 +79,7 @@ final class CopyOnSelectService {
     private func handle(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
+            gestureCount &+= 1
             gesture.press(at: NSEvent.mouseLocation)
             sawTextCursor = Self.pointerShowsTextCursor()
             lastCursorSample = event.timestamp
@@ -88,11 +92,32 @@ final class CopyOnSelectService {
         case .leftMouseUp:
             if !sawTextCursor { sawTextCursor = Self.pointerShowsTextCursor() }
             if gesture.release(at: NSEvent.mouseLocation, clickCount: event.clickCount) {
-                copySelectionAfterSettling(sawTextCursor: sawTextCursor)
+                copySelectionAfterSettling(sawTextCursor: sawTextCursor,
+                                           processAtRelease: Self.processUnderPointer(event),
+                                           gestureAtRelease: gestureCount)
             }
         default:
             break
         }
+    }
+
+    /// The app owning the window the release landed in, asked of the window
+    /// server so it is known at mouse-up and not when the app in front next
+    /// changes.
+    private static func processUnderPointer(_ event: NSEvent) -> pid_t? {
+        guard let location = event.cgEvent?.location,
+              let window = WindowServerSupport.receivingWindow(at: location) else { return nil }
+        return WindowServerSupport.ownerProcessID(ofWindowID: window)
+    }
+
+    /// Whether the gesture's app is still in front and no new press has
+    /// started, checked before reading, before writing and before the shortcut.
+    private func gestureTargetHolds(processAtRelease: pid_t?, gestureAtRelease: Int) -> Bool {
+        CopyOnSelectSupport.gestureTargetHolds(
+            processAtRelease: processAtRelease,
+            frontmostProcess: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            gestureAtRelease: gestureAtRelease,
+            currentGesture: gestureCount)
     }
 
     /// The system hands back its own cursor object, never the shared one, so the
@@ -105,15 +130,16 @@ final class CopyOnSelectService {
             && current.image.tiffRepresentation == textCursor.image.tiffRepresentation
     }
 
-    private func copySelectionAfterSettling(sawTextCursor: Bool) {
-        guard AXIsProcessTrusted() else { return }
+    private func copySelectionAfterSettling(sawTextCursor: Bool, processAtRelease: pid_t?, gestureAtRelease: Int) {
+        guard AXIsProcessTrusted(),
+              let processID = processAtRelease,
+              processID != ProcessInfo.processInfo.processIdentifier else { return }
         let generation = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
             guard let self, self.generation == generation, !self.readInFlight,
-                  let app = NSWorkspace.shared.frontmostApplication,
-                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+                  self.gestureTargetHolds(processAtRelease: processID,
+                                          gestureAtRelease: gestureAtRelease) else { return }
             self.readInFlight = true
-            let processID = app.processIdentifier
             // Reading blocks on the other app, which can be slow to answer, so
             // never on the main thread: a stalled main thread stalls every
             // event tap in the app with it.
@@ -124,8 +150,12 @@ final class CopyOnSelectService {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.generation == generation else { return }
                     self.readInFlight = false
+                    guard self.gestureTargetHolds(processAtRelease: processID,
+                                                  gestureAtRelease: gestureAtRelease) else { return }
                     if sendsShortcut {
-                        self.postCopyShortcut(generation: generation)
+                        self.postCopyShortcut(generation: generation,
+                                              processAtRelease: processID,
+                                              gestureAtRelease: gestureAtRelease)
                     } else if let text, !text.isEmpty,
                               CopyOnSelectSupport.isNewSelection(text,
                                                                  lastCopied: self.lastCopiedSelection,
@@ -141,8 +171,9 @@ final class CopyOnSelectService {
     /// Sends Command-C to the app in front. Skipped while a modifier is held,
     /// such as Shift extending a selection, which would turn it into another
     /// shortcut.
-    private func postCopyShortcut(generation: Int) {
+    private func postCopyShortcut(generation: Int, processAtRelease: pid_t, gestureAtRelease: Int) {
         guard self.generation == generation,
+              gestureTargetHolds(processAtRelease: processAtRelease, gestureAtRelease: gestureAtRelease),
               CGEventSource.flagsState(.combinedSessionState)
                   .intersection([.maskCommand, .maskAlternate, .maskShift, .maskControl]).isEmpty,
               let keyDown = CGEvent(keyboardEventSource: nil,
