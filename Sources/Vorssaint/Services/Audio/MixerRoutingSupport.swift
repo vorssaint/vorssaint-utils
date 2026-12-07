@@ -611,6 +611,25 @@ enum MixerRoutingSupport {
         return .wait(since: idleSince, recheckAfter: grace - elapsed)
     }
 
+    /// Seconds between reads of the output state while some app could need a
+    /// tap, or nil when none does and nothing should run at all.
+    ///
+    /// Some macOS 26 systems reportedly never deliver the IsRunningOutput and
+    /// IsRunningInput listener callbacks, so an app that starts or stops
+    /// playing would otherwise go unnoticed: its tap would not be built, and
+    /// an idle one would never be released. A slow read of the few process
+    /// objects involved covers that without a fast timer.
+    static func outputStatePollDelay(appsThatMayNeedATap: Int) -> Double? {
+        appsThatMayNeedATap > 0 ? 1 : nil
+    }
+
+    /// Whether a polled read disagrees with the state the mixer holds, for the
+    /// rows present in both. A difference is handled exactly like a listener
+    /// notification (one refresh); no difference means no work at all.
+    static func polledOutputStateDiffers(known: [String: Bool], polled: [String: Bool]) -> Bool {
+        polled.contains { id, playing in known[id].map { $0 != playing } ?? false }
+    }
+
     /// The last gate before a tap is built: a row is tapped only when the user
     /// adjusted its volume, chose its output, or asked to move all audio to an
     /// output that this process did not follow. Merely listing an app never

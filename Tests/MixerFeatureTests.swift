@@ -407,6 +407,20 @@ enum MixerFeatureTests {
         suite.expect(MixerRoutingSupport.idleTapAction(eligible: true, idleSince: 100, now: 90, grace: 15)
                         == .wait(since: 100, recheckAfter: 15),
                      "a clock that moved back never releases early")
+        // Some macOS 26 systems never deliver IsRunningOutput listener callbacks.
+        suite.expect(MixerRoutingSupport.outputStatePollDelay(appsThatMayNeedATap: 0) == nil,
+                     "nothing is polled while no app could need a tap")
+        suite.expect(MixerRoutingSupport.outputStatePollDelay(appsThatMayNeedATap: 1) == 1,
+                     "an app that could need a tap is polled about once a second")
+        suite.expect(MixerRoutingSupport.polledOutputStateDiffers(known: ["a": false], polled: ["a": true]),
+                     "a polled start of output refreshes like a listener would")
+        suite.expect(MixerRoutingSupport.polledOutputStateDiffers(known: ["a": true], polled: ["a": false]),
+                     "a polled stop of output refreshes like a listener would")
+        suite.expect(!MixerRoutingSupport.polledOutputStateDiffers(known: ["a": true, "b": false],
+                                                                   polled: ["a": true, "b": false]),
+                     "an unchanged state does no work")
+        suite.expect(!MixerRoutingSupport.polledOutputStateDiffers(known: [:], polled: ["a": true]),
+                     "a row that is already gone is left to the next refresh")
         suite.expect(!MixerRoutingSupport.requiresEngine(volume: 1,
                                                    selectedOutputDeviceUID: nil,
                                                    targetOutputDeviceUID: "BuiltInSpeakerDevice",

@@ -581,6 +581,66 @@ final class AppVolumeMixer: ObservableObject {
 
     private static let listenerRefreshInterval: CFAbsoluteTime = 0.2
 
+    // MARK: - Output state poll
+
+    /// Fallback for HALs that never send the IsRunningOutput notification.
+    /// Runs only while an app could need a tap, reads on the HAL queue and
+    /// hands a changed state to the same refresh a listener would trigger.
+    private var outputPollPending = false
+
+    private func outputPollTargets() -> [String: [AudioObjectID]] {
+        var targets: [String: [AudioObjectID]] = [:]
+        for app in apps where !app.audioObjects.isEmpty && (appNeedsEngine(app) || engines[app.id] != nil) {
+            targets[app.id] = app.audioObjects
+        }
+        return targets
+    }
+
+    /// Main thread. Starts the poll when an app could need a tap; a running
+    /// poll ends on its own once none does.
+    private func startOutputStatePollIfNeeded() {
+        guard !outputPollPending, listenerInstalled, !stopped, processMonitoringEnabled,
+              let delay = MixerRoutingSupport.outputStatePollDelay(
+                appsThatMayNeedATap: outputPollTargets().count) else { return }
+        outputPollPending = true
+        scheduleOutputStatePoll(after: delay)
+    }
+
+    private func scheduleOutputStatePoll(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            guard !self.stopped, self.listenerInstalled else {
+                self.outputPollPending = false
+                return
+            }
+            let targets = self.outputPollTargets()
+            guard MixerRoutingSupport.outputStatePollDelay(appsThatMayNeedATap: targets.count) != nil else {
+                self.outputPollPending = false
+                return
+            }
+            self.halQueue.async { [weak self] in
+                var polled: [String: Bool] = [:]
+                for (id, objects) in targets {
+                    polled[id] = objects.contains { object in
+                        var running: UInt32 = 0
+                        _ = Self.read(object, kAudioProcessPropertyIsRunningOutput, &running)
+                        return running != 0
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    // Compared with what is held now: a listener that did fire
+                    // has already updated it, and then nothing more is done.
+                    let known = Dictionary(self.apps.map { ($0.id, $0.isPlaying) }, uniquingKeysWith: { $0 || $1 })
+                    if MixerRoutingSupport.polledOutputStateDiffers(known: known, polled: polled) {
+                        self.refreshApps()
+                    }
+                    self.scheduleOutputStatePoll(after: 1)
+                }
+            }
+        }
+    }
+
     // MARK: - Volume API (panel)
 
     /// Whether the output in use is a monitor's own speakers. The panel and the
@@ -1850,6 +1910,7 @@ final class AppVolumeMixer: ObservableObject {
         // The pass resolved volumes from a copy captured when it was requested,
         // and a write made while it read the HAL is newer than that copy.
         let next = applyingCurrentVolumes(to: readApps)
+        defer { startOutputStatePollIfNeeded() }
         guard audioEnvironmentChanged || next != apps else { return }
         if apps != next {
             apps = next
