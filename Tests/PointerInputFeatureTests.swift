@@ -1871,8 +1871,34 @@ enum PointerInputFeatureTests {
                 && MouseButtonShortcutSupport.canMap(MouseButtonShortcutSupport.sideWheelRightInput)
                 && !MouseButtonShortcutSupport.canMap(0) && !MouseButtonShortcutSupport.canMap(1)
                 && !MouseButtonShortcutSupport.canMap(2) && !MouseButtonShortcutSupport.canMap(32)
-                && !MouseButtonShortcutSupport.canMap(-3),
-               "only extra buttons and both side-wheel directions can carry a shortcut")
+                && MouseButtonShortcutSupport.canMap(MouseButtonShortcutSupport.gestureButtonInput)
+                && !MouseButtonShortcutSupport.canMap(-4),
+               "extra buttons, both side-wheel directions and the gesture button can carry a shortcut")
+        let gestureChord: CGEventFlags = [.maskControl, .maskAlternate]
+        suite.expect(MouseButtonShortcutSupport.gestureButtonInput(keyCode: Int64(kVK_Tab), flags: gestureChord)
+                == MouseButtonShortcutSupport.gestureButtonInput
+                && MouseButtonShortcutSupport.gestureButtonInput(
+                    keyCode: Int64(kVK_Tab), flags: gestureChord.union(.maskSecondaryFn))
+                == MouseButtonShortcutSupport.gestureButtonInput
+                && MouseButtonShortcutSupport.gestureButtonInput(
+                    keyCode: Int64(kVK_Tab), flags: gestureChord.union(.maskShift)) == nil
+                && MouseButtonShortcutSupport.gestureButtonInput(keyCode: Int64(kVK_Tab), flags: .maskControl) == nil
+                && MouseButtonShortcutSupport.gestureButtonInput(keyCode: Int64(kVK_Space), flags: gestureChord) == nil,
+               "the gesture button is exactly Control-Option-Tab, whatever device flags ride along")
+        // Ending the first gesture capture stops the tap while the button is
+        // still down. The held key must keep the tap draining, or its Tab
+        // key-up reaches the shortcut recorder and ends the recording.
+        let gestureServiceCode = ((try? String(
+            contentsOfFile: "Sources/Vorssaint/Services/MouseButtons/MouseButtonShortcutService.swift",
+            encoding: .utf8)) ?? "")
+            .components(separatedBy: "\n")
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        suite.expect(gestureServiceCode.contains(
+                    "private var hasPendingRelease: Bool { !consumedButtons.isEmpty || gestureKeyHeld }")
+                && gestureServiceCode.contains("if hasPendingRelease, tap != nil {")
+                && gestureServiceCode.contains("gestureKeyHeld = false\n            finishDrainIfReleased()"),
+               "a held gesture button keeps the tap draining until its Tab key-up, like a consumed button")
         suite.expect(MouseButtonShortcutSupport.backButtonNumber == MouseNavigationSupport.backButtonNumber
                 && MouseButtonShortcutSupport.forwardButtonNumber == MouseNavigationSupport.forwardButtonNumber,
                "button shortcuts and mouse navigation agree on which button is which")
