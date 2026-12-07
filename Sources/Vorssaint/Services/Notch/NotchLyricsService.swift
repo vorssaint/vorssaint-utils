@@ -12,6 +12,7 @@ final class NotchLyricsService: ObservableObject {
     @Published private var memory = NotchLyricsMemory()
     var lyrics: NotchLyrics? { memory.lyrics }
     var offset: Double { memory.offset }
+    var importedName: String? { memory.importedName }
     private var track: NotchMusicIdentity? { memory.track }
     private var session: URLSession?
     private var generation = UUID()
@@ -284,7 +285,9 @@ final class NotchLyricsService: ObservableObject {
               let parent = NotchService.shared.presentationWindow,
               canReturnToLyrics(parent, track: track) else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "lrc") ?? .plainText, .plainText]
+        panel.allowedContentTypes = [UTType(filenameExtension: "lrc") ?? .plainText,
+                                     UTType(filenameExtension: "ttml") ?? UTType(importedAs: "org.w3.ttml", conformingTo: .xml),
+                                     .xml, .plainText]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.message = FeatureStrings.notchMusicExtras(L10n.shared.language).importHint
@@ -316,22 +319,20 @@ final class NotchLyricsService: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                var lines: [NotchLyricLine] = []
+                var imported: NotchLyrics?
                 if let handle = try? FileHandle(forReadingFrom: url) {
                     defer { try? handle.close() }
                     if let data = try? handle.read(upToCount: NotchLyricsSupport.maximumBytes + 1),
-                       data.count <= NotchLyricsSupport.maximumBytes,
-                       let text = String(data: data, encoding: .utf8) {
-                        lines = NotchLyricsSupport.parse(text, duration: track.duration)
+                       data.count <= NotchLyricsSupport.maximumBytes {
+                        imported = NotchTTMLSupport.decode(data, duration: track.duration)
                     }
                 }
-                let imported = lines
+                let result = imported
                 DispatchQueue.main.async {
                     guard self.generation == importedGeneration, self.track == track, self.visible,
                           NotchLyricsSupport.isEnabled() else { return }
-                    guard self.memory.replace(imported.isEmpty ? nil : NotchLyrics(lines: imported, plain: "", instrumental: false),
-                                              for: track) else { return }
-                    self.state = imported.isEmpty ? .failed : .ready
+                    guard self.memory.replace(result, for: track, importedName: url.lastPathComponent) else { return }
+                    self.state = result == nil ? .failed : .ready
                 }
             }
         }
