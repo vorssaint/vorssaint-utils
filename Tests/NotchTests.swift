@@ -2741,8 +2741,8 @@ enum NotchTests {
         suite.expect(ScreenshotSupport.selectionDimAlpha(notchControls: false, isFrozen: true, isDragging: false) == 0.22,
                "the standalone capture chooser keeps its existing contrast")
         for tool in ScreenCaptureTool.allCases {
-            suite.expect(tool.capturesAudio == (tool == .recording),
-                   "only screen recording shows microphone and system-audio controls: \(tool.rawValue)")
+            suite.expect(tool.capturesAudio == (tool == .recording || tool == .audioRecording),
+                   "only recording modes show microphone and system-audio controls: \(tool.rawValue)")
         }
         suite.expect(!NotchSupport.routes(.clipboard, in: defaults) && NotchSupport.routes(.capture, in: defaults),
                "clipboard activity still needs history capture while installed captures start enabled")

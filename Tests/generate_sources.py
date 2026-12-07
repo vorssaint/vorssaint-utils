@@ -1007,6 +1007,15 @@ def main():
                         "    static func build(")
           + "}\n")
     catalog_source = "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift"
+    recorder_service = "Sources/Vorssaint/Services/Recorder/ScreenRecorderService.swift"
+    write("AudioRecorderEntries.swift", "import AppKit\nimport Combine\n"
+          + declaration(recorder_service, "final class RecorderSelectionAudioOptions:")
+          + "extension RecorderFeatureTests.AudioCatalog {\n"
+          + "static func entries(language: AppLanguage) -> [CommandBarEntry] {\n"
+          + "var entries: [CommandBarEntry] = []\n"
+          + declaration(catalog_source, "        if AppFeature.screenRecorder.isAvailable {")
+            .replace("RecorderSelectionAudioOptions()", "RecorderSelectionAudioOptions(defaults: defaults)")
+          + "return entries\n}\n}\n")
     write("CommandBarMicrophone.swift", "import Foundation\nimport Combine\n"
           + "extension CommandBarMicMuteTests.CommandBarCatalog {\n"
           + "static func build(automationDenied: Bool) -> [CommandBarEntry] {\n"
@@ -2725,7 +2734,8 @@ def main():
           + "func close() { closed = true }\nfunc attach(_ panel: NSPanel) { installKeyMonitor(for: panel) }\n"
           + declaration(preview, "    private func installKeyMonitor(for panel:")
           + "}\nfinal class Selection {\n"
-          + "final class Options { var controlsInNotch = true; var hasFocusedControl = false }\n"
+          + "final class Options { var controlsInNotch = true; var hasFocusedControl = false; var onStartAudio: (() -> Void)? }\n"
+          + "var activeTool: ScreenCaptureTool?\nvar finished = false\n"
           + "enum Outcome { case cancelled }\nvar screenCaptureOptions: Options? = Options()\n"
           + "var keyMonitor: Any?\nvar globalKeyMonitor: Any?\nvar spaceIsDown = false\n"
           + "var acceptsWindowClick = true\nvar loupeAcceptsKeyboardActions = false\n"

@@ -744,6 +744,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     case commandBar
     case commandBarEmoji
     case screenRecorder
+    case audioRecorder
     case displayBrightnessDecrease
     case displayBrightnessIncrease
     case keyboardBrightnessDecrease
@@ -784,6 +785,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .snippetLibrary: return DefaultsKey.snippetLibraryShortcut
         case .commandBar: return DefaultsKey.commandBarShortcut
         case .commandBarEmoji: return DefaultsKey.commandBarEmojiShortcut
+        case .audioRecorder: return DefaultsKey.audioRecorderShortcut
         case .screenRecorder: return DefaultsKey.recorderShortcut
         case .displayBrightnessDecrease: return DefaultsKey.displayBrightnessDecreaseShortcut
         case .displayBrightnessIncrease: return DefaultsKey.displayBrightnessIncreaseShortcut
@@ -825,7 +827,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .snippetLibrary: return .snippetLibraryDefault
         case .commandBar: return .commandBarDefault
         case .commandBarEmoji: return .commandBarEmojiDefault
-        case .screenRecorder: return .screenRecorderDefault
+        case .screenRecorder, .audioRecorder: return .screenRecorderDefault
         case .displayBrightnessDecrease: return .displayBrightnessDecreaseDefault
         case .displayBrightnessIncrease: return .displayBrightnessIncreaseDefault
         case .keyboardBrightnessDecrease: return .keyboardBrightnessDecreaseDefault
@@ -841,13 +843,17 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     static let clearedShortcutStorageValue = "none"
 
-    var supportsClearing: Bool { self == .keepAwake || self == .snippetLibrary }
+    var supportsClearing: Bool { self == .keepAwake || self == .snippetLibrary || self == .audioRecorder }
+
+    var defaultAssignedShortcut: GlobalShortcut? {
+        self == .audioRecorder ? nil : defaultShortcut
+    }
 
     func assignedShortcut(storedValue: (String) -> String? = { UserDefaults.standard.string(forKey: $0) })
         -> GlobalShortcut? {
         let raw = storedValue(storageKey)
         if supportsClearing && raw == Self.clearedShortcutStorageValue { return nil }
-        return raw.flatMap(GlobalShortcut.init(storageValue:)) ?? defaultShortcut
+        return raw.flatMap(GlobalShortcut.init(storageValue:)) ?? defaultAssignedShortcut
     }
 
     /// The switcher's event tap can handle its native combinations without
@@ -911,6 +917,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .snippetLibrary: return FeatureStrings.snippets(L10n.shared.language).libraryTitle
         case .commandBar: return FeatureStrings.commandBar(L10n.shared.language).pageTitle
         case .commandBarEmoji: return FeatureStrings.commandBar(L10n.shared.language).sourceEmoji
+        case .audioRecorder: return FeatureStrings.recorder(L10n.shared.language).audioRecordButton
         case .screenRecorder: return FeatureStrings.recorder(L10n.shared.language).pageTitle
         case .displayBrightnessDecrease:
             return FeatureStrings.brightness(L10n.shared.language).displayBrightnessDecrease
@@ -981,6 +988,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .snippetLibrary: return [DefaultsKey.snippetLibraryEnabled]
         case .commandBar: return [DefaultsKey.commandBarShortcutEnabled]
         case .commandBarEmoji: return [DefaultsKey.commandBarEmojiShortcutEnabled]
+        case .audioRecorder: return [DefaultsKey.audioRecorderShortcutEnabled]
         case .screenRecorder: return [DefaultsKey.recorderShortcutEnabled]
         case .displayBrightnessDecrease, .displayBrightnessIncrease:
             return [DefaultsKey.brightnessControlEnabled, DefaultsKey.displayBrightnessShortcutsEnabled]
@@ -1017,7 +1025,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
         case .snippetLibrary: return .textSnippets
         case .commandBar: return .commandBar
         case .commandBarEmoji: return .commandBar
-        case .screenRecorder: return .screenRecorder
+        case .screenRecorder, .audioRecorder: return .screenRecorder
         case .displayBrightnessDecrease, .displayBrightnessIncrease: return .brightness
         case .keyboardBrightnessDecrease, .keyboardBrightnessIncrease: return .brightness
         case .pointerNextDisplay: return .windowLayout
@@ -1043,7 +1051,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
     /// promise refuses the combination instead of making it.
     var supportsTakeOver: Bool {
         switch self {
-        case .switcher, .switcherWindow, .switcherAllWindows, .radialMenu: return false
+        case .switcher, .switcherWindow, .switcherAllWindows, .radialMenu, .audioRecorder: return false
         default: return true
         }
     }
@@ -1113,7 +1121,7 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
 
     /// Chooser tools first, in chooser order, then shared history and screenshot extras.
     static let captureDisplayOrder: [GlobalShortcutRole] = [
-        .screenshot, .screenRecorder, .screenOCR, .screenQR, .colorPicker, .screenshotScrolling,
+        .screenshot, .screenRecorder, .audioRecorder, .screenOCR, .screenQR, .colorPicker, .screenshotScrolling,
         .recentCaptures, .screenshotFullScreen, .screenshotLastCapture, .screenshotClipboard, .screenshotUpload,
     ]
 

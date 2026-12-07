@@ -5,17 +5,22 @@ import AVFoundation
 import AppKit
 import CoreMedia
 
-/// The two choices shown while the area is being picked. They write through to
+/// The two audio choices shared by both recorder modes. They write through to
 /// preferences immediately, so the selection and Settings always start alike.
 final class RecorderSelectionAudioOptions: ObservableObject {
+    private let defaults: UserDefaults
+
     @Published var systemAudio: Bool {
-        didSet { UserDefaults.standard.set(systemAudio, forKey: DefaultsKey.recorderSystemAudio) }
+        didSet { defaults.set(systemAudio, forKey: DefaultsKey.recorderSystemAudio) }
     }
     @Published var microphone: Bool {
-        didSet { UserDefaults.standard.set(microphone, forKey: DefaultsKey.recorderMicrophone) }
+        didSet { defaults.set(microphone, forKey: DefaultsKey.recorderMicrophone) }
     }
 
+    var hasSource: Bool { RecorderSupport.hasAudioSource(systemAudio: systemAudio, microphone: microphone) }
+
     init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         systemAudio = defaults.bool(forKey: DefaultsKey.recorderSystemAudio)
         microphone = defaults.bool(forKey: DefaultsKey.recorderMicrophone)
     }
@@ -446,9 +451,36 @@ final class ScreenRecorderService: ObservableObject {
         ScreenCaptureService.shared.capture(initial: .recording)
     }
 
+    var isRecordingAudio: Bool { isRecording && session?.isAudioOnly == true && !isFinishing }
+
+    func toggleAudioRecording(allowsStarting: Bool = true, allowsStopping: Bool = true) {
+        guard AppFeature.screenRecorder.isAvailable, !isTerminating else { return }
+        if allowsStarting, !hasActiveCapture, !ScreenCaptureService.shared.canStartAudioCapture {
+            // Report the rejected shortcut without covering the chooser or replacing its countdown.
+            NSSound.beep()
+            return
+        }
+        let audio = RecorderSelectionAudioOptions()
+        switch RecorderSupport.audioShortcutAction(isActive: hasActiveCapture,
+                                                    isRecordingAudio: isRecordingAudio,
+                                                    hasSource: audio.hasSource) {
+        case .start:
+            guard allowsStarting else { return }
+            recordAudio(systemAudio: audio.systemAudio, microphone: audio.microphone)
+        case .stop:
+            if allowsStopping { stop() }
+        case .ignore:
+            break
+        case .needsSource:
+            guard allowsStarting else { return }
+            QuickToolHUD.show(icon: "waveform", message: strings.audioSourcesRequired)
+        }
+    }
+
     func recordAudio(systemAudio: Bool, microphone: Bool) {
         guard !isTerminating, AppFeature.screenRecorder.isAvailable, !hasActiveCapture,
-              systemAudio || microphone else { return }
+              ScreenCaptureService.shared.canStartAudioCapture,
+              RecorderSupport.hasAudioSource(systemAudio: systemAudio, microphone: microphone) else { return }
         guard RecorderSupport.canStart(freeBytes: RecorderTakeStore.shared.freeBytes()) else {
             reportNoSpace()
             return

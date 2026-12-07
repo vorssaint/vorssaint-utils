@@ -3795,7 +3795,7 @@ enum SwitcherModelFeatureTests {
         suite.expect(Set(globalShortcutValues).count == globalShortcutValues.count,
                "no two features ship the same default combination")
         suite.expect(globalShortcutValues.count == GlobalShortcutRole.allCases.count,
-               "every role ships with a default combination registered")
+               "every role registers a default combination or an explicit unassigned value")
         suite.expect(GlobalShortcut(keyCode: Int64(kVK_ISO_Section),
                               modifiers: [.control, .option, .command]).isValid,
                "the extra ISO key (paragraph/caret above Tab) is recordable as a shortcut")
@@ -6836,7 +6836,8 @@ enum SwitcherModelFeatureTests {
                && SystemShortcutTakeoverSupport.recorderDecision(shortcut: .screenshotDefault, conflictsWithMacOS: false,
                                                                  takenOver: true, current: areaShot) == .save(clearTakeOver: true),
                "a taken-over row re-records its own key silently, is asked again for any other macOS key or when no key is recorded, and forgets the take-over when it leaves macOS keys")
-        suite.expect(GlobalShortcutRole.allCases.filter { !$0.supportsTakeOver } == [.switcher, .switcherWindow, .switcherAllWindows, .radialMenu]
+        suite.expect(GlobalShortcutRole.allCases.filter { !$0.supportsTakeOver }
+                == [.switcher, .switcherWindow, .switcherAllWindows, .radialMenu, .audioRecorder]
                && GlobalShortcutRole.keepAwake.supportsTakeOver && GlobalShortcutRole.finderRename.supportsTakeOver,
                "only the rows whose key a feature claims may offer to take a macOS shortcut over")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.systemShortcutTakeOverKeys)

@@ -1882,9 +1882,12 @@ enum FeatureCatalogTests {
         suite.expect(!GlobalShortcutRole.switcher.supportsClearing
                      && GlobalShortcutRole.switcher.assignedShortcut(storedValue: { _ in "none" }) == .switcherDefault,
                      "roles outside this change retain their existing invalid-value fallback")
-        suite.expect(GlobalShortcutRole.activeRoles(isOn: { _ in true }).count
-                == GlobalShortcutRole.allCases.count,
-               "the availability-free overload keeps every enabled current role")
+        let enabledDefaults = GlobalShortcutRole.activeRoles(isOn: { _ in true },
+                                                              storedValue: { _ in nil })
+        suite.expect(enabledDefaults == GlobalShortcutRole.allCases.filter { $0.defaultAssignedShortcut != nil },
+               "the availability-free overload keeps enabled roles with assigned defaults")
+        suite.expect(!enabledDefaults.contains(.audioRecorder),
+               "enabling the audio shortcut before assigning a combination does not register it")
         suite.expect(!GlobalShortcutRole.activeRoles(isOn: { _ in true },
                                                isAvailable: { $0 != .shelf }).contains(.shelf),
                "a role leaves the shortcuts page when its feature is off in the hub")

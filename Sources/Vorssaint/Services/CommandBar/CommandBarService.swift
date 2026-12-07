@@ -305,6 +305,10 @@ final class CommandBarService: ObservableObject {
         reloadPreferenceCaches()
         syncRowHotkeys()
         if !available {
+            if GlobalShortcutRole.audioRecorder.isActive(),
+               ScreenCaptureService.shared.toolShortcutRegistrationFailures.contains(.audioRecording) {
+                ScreenCaptureService.shared.syncWithPreferences()
+            }
             hide()
             panel = nil
             // Uninstalled means uninstalled: the catalog, the app scan and the
@@ -912,10 +916,16 @@ final class CommandBarService: ObservableObject {
     /// The one write path for a row binding: the ordinary save, the offer's
     /// acceptance and the removal all land here.
     private func storeRowShortcut(_ shortcut: GlobalShortcut?, forKey key: String) {
-        let next = CommandBarRowShortcuts.setting(shortcut, for: key, in: rowShortcuts)
+        let previous = rowShortcuts
+        let next = CommandBarRowShortcuts.setting(shortcut, for: key, in: previous)
         UserDefaults.standard.set(CommandBarRowShortcuts.encode(next),
                                   forKey: DefaultsKey.commandBarRowShortcuts)
         syncRowHotkeys()
+        if let released = previous[key], released != next[key],
+           released == GlobalShortcutRole.audioRecorder.assignedShortcut(),
+           ScreenCaptureService.shared.toolShortcutRegistrationFailures.contains(.audioRecording) {
+            ScreenCaptureService.shared.syncWithPreferences()
+        }
         refreshAfterPreferenceChange()
     }
 

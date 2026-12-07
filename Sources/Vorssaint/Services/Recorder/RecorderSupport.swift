@@ -238,6 +238,21 @@ final class RecorderPauseClock {
 /// decided without a stream, a writer or a window, so it can be reasoned about
 /// and tested on its own.
 enum RecorderSupport {
+    enum AudioShortcutAction: Equatable {
+        case start, stop, ignore, needsSource
+    }
+
+    static func audioShortcutAction(isActive: Bool, isRecordingAudio: Bool,
+                                    hasSource: Bool) -> AudioShortcutAction {
+        if isRecordingAudio { return .stop }
+        if isActive { return .ignore }
+        return hasSource ? .start : .needsSource
+    }
+
+    static func hasAudioSource(systemAudio: Bool, microphone: Bool) -> Bool {
+        systemAudio || microphone
+    }
+
     static func pendingStartIsAuthorized(requestGeneration: Int,
                                          currentGeneration: Int,
                                          featureIsAvailable: Bool) -> Bool {

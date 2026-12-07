@@ -15,9 +15,8 @@ enum ScreenCaptureTool: String, CaseIterable {
     case text
     case color
     case scrolling
-    // Append tools. ScreenCaptureService assigns Carbon hotkey ids from this
-    // order, starting at 25, so inserting a case would renumber the rest.
     case qr
+    case audioRecording
 
     var settingsDestination: FeatureSettingsDestination {
         switch self {
@@ -25,8 +24,20 @@ enum ScreenCaptureTool: String, CaseIterable {
             return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenshotScrolling)
         case .qr:
             return FeatureSettingsDestination(.screenshot, sectionAnchor: .screenQR)
-        case .screenshot, .recording, .text, .color:
+        case .screenshot, .recording, .audioRecording, .text, .color:
             return feature.settingsDestination
+        }
+    }
+
+    var carbonHotkeyID: UInt32 {
+        switch self {
+        case .screenshot: return 25
+        case .recording: return 26
+        case .text: return 27
+        case .color: return 28
+        case .scrolling: return 29
+        case .qr: return 30
+        case .audioRecording: return 31
         }
     }
 
@@ -38,6 +49,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .color: return "4"
         case .scrolling: return "5"
         case .qr: return "6"
+        case .audioRecording: return "7"
         }
     }
 
@@ -49,7 +61,7 @@ enum ScreenCaptureTool: String, CaseIterable {
     var feature: AppFeature {
         switch self {
         case .screenshot, .scrolling: return .screenshot
-        case .recording: return .screenRecorder
+        case .recording, .audioRecording: return .screenRecorder
         case .text: return .screenOCR
         case .color: return .colorPicker
         case .qr: return .screenOCR
@@ -78,6 +90,9 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .scrolling:
             return DedicatedShortcut(role: .screenshotScrolling,
                                      enabledKey: DefaultsKey.screenshotScrollingShortcutEnabled)
+        case .audioRecording:
+            return DedicatedShortcut(role: .audioRecorder,
+                                     enabledKey: DefaultsKey.audioRecorderShortcutEnabled)
         case .recording:
             return DedicatedShortcut(role: .screenRecorder,
                                      enabledKey: DefaultsKey.recorderShortcutEnabled)
@@ -97,7 +112,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         switch self {
         case .screenshot: return DefaultsKey.screenshotShowCaptureMenuOnShortcut
         case .scrolling: return DefaultsKey.screenshotScrollingShowCaptureMenuOnShortcut
-        case .recording: return DefaultsKey.recorderShowCaptureMenuOnShortcut
+        case .recording, .audioRecording: return DefaultsKey.recorderShowCaptureMenuOnShortcut
         case .text: return DefaultsKey.screenOCRShowCaptureMenuOnShortcut
         case .qr: return DefaultsKey.screenQRShowCaptureMenuOnShortcut
         case .color: return DefaultsKey.colorPickerShowCaptureMenuOnShortcut
@@ -105,7 +120,8 @@ enum ScreenCaptureTool: String, CaseIterable {
     }
 
     func showsCaptureMenu(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
-        !fromShortcut || (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true)
+        !fromShortcut || (requiresScreenSelection
+            && (defaults.object(forKey: showCaptureMenuOnShortcutKey) as? Bool ?? true))
     }
 
     /// How a finished text or QR selection should read the picture.
@@ -124,7 +140,7 @@ enum ScreenCaptureTool: String, CaseIterable {
             return .qr
         case .text:
             return dedicatedTextShortcut ? .text : .combined
-        case .screenshot, .recording, .color, .scrolling:
+        case .screenshot, .recording, .audioRecording, .color, .scrolling:
             return nil
         }
     }
@@ -133,7 +149,7 @@ enum ScreenCaptureTool: String, CaseIterable {
     /// from it would stop the take. A shortcut that skips the menu can only
     /// reach its own tool, so it may run on top of the recording.
     func opensDuringRecording(fromShortcut: Bool, defaults: UserDefaults = .standard) -> Bool {
-        self != .recording && !showsCaptureMenu(fromShortcut: fromShortcut, defaults: defaults)
+        self != .recording && requiresScreenSelection && !showsCaptureMenu(fromShortcut: fromShortcut, defaults: defaults)
     }
 
     var systemImageName: String {
@@ -141,6 +157,7 @@ enum ScreenCaptureTool: String, CaseIterable {
         case .screenshot: return "camera.viewfinder"
         case .scrolling: return "rectangle.stack"
         case .recording: return "record.circle"
+        case .audioRecording: return "waveform"
         case .text: return "text.viewfinder"
         case .qr: return "qrcode"
         case .color: return "eyedropper"
@@ -150,13 +167,15 @@ enum ScreenCaptureTool: String, CaseIterable {
     /// Only the recorder writes sound, so its microphone and system-audio
     /// choices are the only tool controls that belong under the chooser.
     /// Every other mode leaves them out entirely, reserving no space for them.
-    var capturesAudio: Bool { self == .recording }
+    var capturesAudio: Bool { self == .recording || self == .audioRecording }
+    var requiresScreenSelection: Bool { self != .audioRecording }
 
     func settingsTitle(_ strings: Strings, language: AppLanguage) -> String {
         switch self {
         case .screenshot: return FeatureStrings.screenshot(language).pageTitle
         case .scrolling: return FeatureStrings.screenshot(language).scrollingCaptureTitle
         case .recording: return FeatureStrings.recorder(language).pageTitle
+        case .audioRecording: return FeatureStrings.recorder(language).audioRecordButton
         case .text: return strings.ocrName
         case .qr: return strings.qrScanName
         case .color: return strings.colorPickerName
@@ -184,6 +203,7 @@ enum ScreenshotSupport {
         /// Vorssaint windows" is off, which that flag alone cannot tell apart.
         let keepsContentWindowsOut: Bool
         let usesGeometry: Bool
+        var requiresScreenSelection = true
 
         /// Two tools can want the same photograph and still do different
         /// things with it, so only the fields that decide which pixels are
@@ -193,6 +213,7 @@ enum ScreenshotSupport {
                 && includePointer == other.includePointer
                 && hideVorssaintWindows == other.hideVorssaintWindows
                 && keepsContentWindowsOut == other.keepsContentWindowsOut
+                && requiresScreenSelection == other.requiresScreenSelection
         }
     }
 
@@ -202,11 +223,24 @@ enum ScreenshotSupport {
                                      screenshotHideVorssaintWindows: Bool)
         -> UnifiedCapturePolicy {
         UnifiedCapturePolicy(
-            freeze: tool == .scrolling ? false : tool == .screenshot ? screenshotFreeze : true,
+            freeze: tool.requiresScreenSelection && tool != .scrolling
+                && (tool != .screenshot || screenshotFreeze),
             includePointer: tool == .screenshot && screenshotIncludePointer,
             hideVorssaintWindows: tool != .recording && screenshotHideVorssaintWindows,
             keepsContentWindowsOut: tool == .recording || screenshotHideVorssaintWindows,
-            usesGeometry: tool == .recording || tool == .scrolling)
+            usesGeometry: tool == .recording || tool == .scrolling,
+            requiresScreenSelection: tool.requiresScreenSelection)
+    }
+
+    static func toolForCaptureMenu(selected: ScreenCaptureTool,
+                                   available: [ScreenCaptureTool], showsMenu: Bool,
+                                   screenRecordingAllowed: Bool, accessibilityAllowed: Bool) -> ScreenCaptureTool {
+        let missingScreenAccess = selected != .color && !screenRecordingAllowed
+        let missingVideoAccess = selected == .recording && !accessibilityAllowed
+        if showsMenu, available.contains(.audioRecording), missingScreenAccess || missingVideoAccess {
+            return .audioRecording
+        }
+        return selected
     }
 
     static func captureAvailabilityChanged(activeTools: [ScreenCaptureTool],

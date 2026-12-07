@@ -219,6 +219,7 @@ struct ShortcutsSettings: View {
 
     private func symbolName(for role: GlobalShortcutRole) -> String {
         switch role {
+        case .audioRecorder: return ScreenCaptureTool.audioRecording.systemImageName
         case .screenshotScrolling: return ScreenCaptureTool.scrolling.systemImageName
         case .screenQR: return ScreenCaptureTool.qr.systemImageName
         default: return role.isKeyboardBrightness ? "keyboard" : role.feature.symbolName
@@ -244,6 +245,7 @@ struct ShortcutsSettings: View {
             includeInactiveConflicts: true,
             reservesClearButtonSpace: reservesClearButtonSpace,
             additionalConflict: { shortcut in
+                if role == .audioRecorder { return ScreenCaptureService.shared.audioShortcutConflictTitle(shortcut) }
                 guard AppFeature.windowLayout.isAvailable else { return nil }
                 return WindowLayoutService.shared.shortcutConflictTitle(shortcut, excluding: nil)
             },

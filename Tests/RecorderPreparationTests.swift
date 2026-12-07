@@ -16,6 +16,10 @@ enum RecorderPreparationTests {
         func integer(forKey key: String) -> Int { 30 }
         func bool(forKey key: String) -> Bool { false }
     }
+    final class ScreenCaptureService {
+        static let shared = ScreenCaptureService()
+        var canStartAudioCapture = true
+    }
     struct Permissions {
         static let shared = Self()
         enum Grant { case granted, undetermined, denied, unknown }
@@ -115,6 +119,7 @@ enum RecorderPreparationTests {
             pixelRect: CGRect(x: 0, y: 0, width: 64, height: 64), anchorRect: .zero, scale: 1)
         func reset() {
             AppFeature.available = true
+            ScreenCaptureService.shared.canStartAudioCapture = true
             Permissions.microphoneState = .granted
             Permissions.microphoneReplies = []
             Permissions.screenRequests = 0
@@ -137,6 +142,13 @@ enum RecorderPreparationTests {
                          && Permissions.accessibilityRequests == 0,
                          "audio admission does not invoke screen or Accessibility permission flow")
         }
+        reset()
+        ScreenCaptureService.shared.canStartAudioCapture = false
+        let occupied = Service()
+        occupied.recordAudio(systemAudio: true, microphone: false)
+        suite.expect(!occupied.hasActiveCapture && RecorderTakeStore.shared.made.isEmpty,
+                     "another capture or chooser prevents the canonical audio start from reserving a take")
+
         reset()
         let noSources = Service()
         noSources.recordAudio(systemAudio: false, microphone: false)

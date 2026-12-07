@@ -21,6 +21,8 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
     @Published private(set) var selectedTool: ScreenCaptureTool
     @Published var offersRepeatLastRegion = false
     var onSelectionChange: (() -> Void)?
+    var canSelectTool: ((ScreenCaptureTool) -> Bool)?
+    var onStartAudio: (() -> Void)?
 
     init(availableTools: [ScreenCaptureTool], selectedTool: ScreenCaptureTool,
          showsCaptureMenu: Bool, controlsInNotch: Bool = false,
@@ -34,7 +36,8 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
     }
 
     func select(_ tool: ScreenCaptureTool) {
-        guard availableTools.contains(tool), selectedTool != tool else { return }
+        guard availableTools.contains(tool), selectedTool != tool,
+              canSelectTool?(tool) ?? true else { return }
         selectedTool = tool
         onSelectionChange?()
     }
@@ -49,23 +52,20 @@ final class ScreenCaptureService: ObservableObject {
     /// settings can say so.
     @Published private(set) var toolShortcutRegistrationFailures: Set<ScreenCaptureTool> = []
 
-    /// One hotkey per tool, built from the tool list so a new mode cannot be
-    /// added without one. Ids continue past the hand-assigned quick tool
-    /// range, which ends at 24.
-    private let toolHotkeys: [ScreenCaptureTool: QuickToolHotkey] = {
-        var next: UInt32 = 25
-        var hotkeys: [ScreenCaptureTool: QuickToolHotkey] = [:]
-        for tool in ScreenCaptureTool.allCases {
-            hotkeys[tool] = QuickToolHotkey(id: next)
-            next += 1
-        }
-        return hotkeys
-    }()
+    /// Tool IDs are persisted independently of chooser order.
+    private let toolHotkeys = Dictionary(uniqueKeysWithValues: ScreenCaptureTool.allCases.map {
+        ($0, QuickToolHotkey(id: $0.carbonHotkeyID))
+    })
     private var selection: ScreenshotSelectionController?
     private var options: ScreenCaptureSelectionOptions?
     private var countdown: DispatchWorkItem?
     private var countdownTools: [ScreenCaptureTool]?
     private var countdownRemaining = 0
+
+    var canStartAudioCapture: Bool {
+        selection == nil && countdown == nil && !ScreenshotSelectionController.isSessionOnScreen
+            && !ScreenshotService.shared.hasActiveCapture
+    }
 
     var protectedWindowIDs: Set<CGWindowID> {
         selection?.protectedWindowIDs ?? []
@@ -102,12 +102,33 @@ final class ScreenCaptureService: ObservableObject {
         for (tool, hotkey) in toolHotkeys {
             let keys = tool.dedicatedShortcut
             let enabled = availableTools.contains(tool) && defaults.bool(forKey: keys.enabledKey)
-            if !hotkey.sync(enabled: enabled, shortcut: keys.role.savedShortcut,
-                            storageKey: keys.role.storageKey) {
+            guard let shortcut = keys.role.assignedShortcut(storedValue: defaults.string(forKey:)) else {
+                hotkey.unregister()
+                continue
+            }
+            if enabled, tool == .audioRecording,
+               GlobalShortcutRole.conflict(for: shortcut, excluding: keys.role) != nil
+                || audioShortcutConflictTitle(shortcut, defaults: defaults) != nil
+                || shortcut.conflictsWithSystemShortcut(for: keys.role) {
+                hotkey.unregister()
+                failures.insert(tool)
+                continue
+            }
+            if !hotkey.sync(enabled: enabled, shortcut: shortcut, storageKey: keys.role.storageKey) {
                 failures.insert(tool)
             }
         }
         toolShortcutRegistrationFailures = failures
+    }
+
+    func audioShortcutConflictTitle(_ shortcut: GlobalShortcut, defaults: UserDefaults = .standard) -> String? {
+        if AppFeature.commandBar.isAvailable,
+           CommandBarRowShortcuts.decode(defaults.string(forKey: DefaultsKey.commandBarRowShortcuts))
+            .values.contains(shortcut) {
+            return FeatureStrings.commandBar(L10n.shared.language).pageTitle
+        }
+        guard AppFeature.windowLayout.isAvailable else { return nil }
+        return WindowLayoutService.shared.shortcutConflictTitle(shortcut)
     }
 
     func suspend() {
@@ -121,6 +142,10 @@ final class ScreenCaptureService: ObservableObject {
     func capture(initial preferred: ScreenCaptureTool? = nil, fromShortcut: Bool = false) {
         if preferred == .scrolling, ScreenshotService.shared.finishScrollingCaptureIfActive() { return }
         let recorder = ScreenRecorderService.shared
+        if preferred == .audioRecording, fromShortcut {
+            recorder.toggleAudioRecording()
+            return
+        }
         if preferred == .recording, AppFeature.screenRecorder.isAvailable,
            recorder.stopOrCancelActiveCapture() {
             return
@@ -134,14 +159,19 @@ final class ScreenCaptureService: ObservableObject {
 
         let available = ScreenCaptureTool.available()
         guard !available.isEmpty else { return }
-        let selected = preferred.flatMap { available.contains($0) ? $0 : nil }
+        let preferredTool = preferred.flatMap { available.contains($0) ? $0 : nil }
             ?? (available.contains(.screenshot) ? .screenshot : available[0])
-        if duringRecording, selected != preferred { return }
+        if duringRecording, preferredTool != preferred { return }
+        let showsCaptureMenu = preferredTool.showsCaptureMenu(fromShortcut: fromShortcut)
+        let selected = ScreenshotSupport.toolForCaptureMenu(
+            selected: preferredTool, available: available, showsMenu: showsCaptureMenu,
+            screenRecordingAllowed: Permissions.shared.screenRecording,
+            accessibilityAllowed: Permissions.shared.accessibility)
         // The digit keys switch tools even with the menu hidden, so a
         // selection that runs over a recording offers only its own tool.
         let tools = duringRecording ? [selected] : available
 
-        guard Permissions.shared.screenRecording else {
+        if selected.requiresScreenSelection, !Permissions.shared.screenRecording {
             // Color sampling itself needs no capture permission, so its
             // direct action keeps the native path when capture access is off.
             if selected == .color {
@@ -156,7 +186,6 @@ final class ScreenCaptureService: ObservableObject {
             return
         }
 
-        let showsCaptureMenu = selected.showsCaptureMenu(fromShortcut: fromShortcut)
         // Only the Copy text shortcut forces OCR. Every other text capture
         // still honors Read QR codes, which is the combined mode.
         let dedicatedTextCapture = fromShortcut && selected == .text
@@ -208,6 +237,28 @@ final class ScreenCaptureService: ObservableObject {
                                                     showsCaptureMenu: showsCaptureMenu,
                                                     controlsInNotch: NotchSupport.routesCaptureControls() && NotchService.shared.acceptsSystemFeedback,
                                                     dedicatedTextCapture: dedicatedTextCapture)
+        options.canSelectTool = { [weak self] tool in
+            guard tool.requiresScreenSelection else { return true }
+            if !Permissions.shared.screenRecording {
+                self?.cancelSelection()
+                if tool == .color { ColorSamplerService.shared.pickNative() }
+                else { Permissions.shared.requestScreenRecording() }
+                return false
+            }
+            if tool == .recording, !Permissions.shared.accessibility {
+                self?.cancelSelection()
+                Permissions.shared.requestAccessibility()
+                return false
+            }
+            return true
+        }
+        options.onStartAudio = { [weak self, weak options] in
+            guard let self, let options, self.options === options,
+                  options.selectedTool == .audioRecording, options.recorderAudio.hasSource else { return }
+            self.cancelSelection()
+            let audio = options.recorderAudio
+            ScreenRecorderService.shared.recordAudio(systemAudio: audio.systemAudio, microphone: audio.microphone)
+        }
         self.options = options
         startSelection(options: options)
     }
@@ -298,7 +349,7 @@ final class ScreenCaptureService: ObservableObject {
                 } else {
                     ScreenTextService.shared.receiveUnifiedCapture(capture)
                 }
-            case .recording, .color, .scrolling:
+            case .recording, .audioRecording, .color, .scrolling:
                 showFailure(for: selected)
             }
         case .region(let region):

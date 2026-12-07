@@ -4,7 +4,7 @@
 import SwiftUI
 
 private enum NotchCaptureControl: Hashable {
-    case collapse, close, tool(ScreenCaptureTool), systemAudio, microphone
+    case collapse, close, tool(ScreenCaptureTool), systemAudio, microphone, startAudio
 }
 
 /// The same selection model drives keyboard shortcuts and the screen overlay.
@@ -31,7 +31,9 @@ struct NotchCaptureControlsView: View {
             }
             .padding(.horizontal, 18)
             if options.selectedTool.capturesAudio {
-                NotchRecordingAudioOptions(options: options.recorderAudio, focusedControl: $focusedControl)
+                NotchRecordingAudioOptions(options: options.recorderAudio,
+                                           start: options.selectedTool == .audioRecording ? options.onStartAudio : nil,
+                                           focusedControl: $focusedControl)
             }
         }
         .padding(.top, layout.headerTop)
@@ -98,6 +100,7 @@ struct NotchCaptureControlsView: View {
 private struct NotchRecordingAudioOptions: View {
     @ObservedObject var options: RecorderSelectionAudioOptions
     @ObservedObject private var l10n = L10n.shared
+    let start: (() -> Void)?
     var focusedControl: FocusState<NotchCaptureControl?>.Binding
     var body: some View {
         HStack(spacing: 16) {
@@ -105,6 +108,14 @@ private struct NotchRecordingAudioOptions: View {
                 .focused(focusedControl, equals: .systemAudio)
             Toggle(FeatureStrings.recorder(l10n.language).microphoneTrackLabel, isOn: $options.microphone)
                 .focused(focusedControl, equals: .microphone)
+            if let start {
+                Button(action: start) {
+                    Label(FeatureStrings.recorder(l10n.language).audioRecordButton, systemImage: "waveform")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!options.hasSource)
+                .focused(focusedControl, equals: .startAudio)
+            }
         }
         .toggleStyle(.switch)
         .tint(.green)

@@ -1107,7 +1107,8 @@ enum ScreenshotFeatureTests {
         let captureMenuSuite = "com.vorssaint.tests.capture-menu.\(UUID().uuidString)"
         let captureMenuDefaults = UserDefaults(suiteName: captureMenuSuite)!
         defer { captureMenuDefaults.removePersistentDomain(forName: captureMenuSuite) }
-        for tool in ScreenCaptureTool.allCases {
+        let screenTools = ScreenCaptureTool.allCases.filter(\.requiresScreenSelection)
+        for tool in screenTools {
             suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: captureMenuDefaults),
                    "an existing install keeps the capture menu for \(tool)")
             let menuOnByDefault = tool != .text && tool != .qr
@@ -1116,23 +1117,23 @@ enum ScreenshotFeatureTests {
                    "capture menu preferences travel with settings backups")
         }
         captureMenuDefaults.register(defaults: Defaults.registeredDefaults)
-        var shortcutMenu = Dictionary(uniqueKeysWithValues: ScreenCaptureTool.allCases.map { tool in
+        var shortcutMenu = Dictionary(uniqueKeysWithValues: screenTools.map { tool in
             (tool, Defaults.registeredDefaults[tool.showCaptureMenuOnShortcutKey] as? Bool ?? true)
         })
         for (tool, on) in shortcutMenu {
             captureMenuDefaults.set(on, forKey: tool.showCaptureMenuOnShortcutKey)
         }
-        for hiddenTool in ScreenCaptureTool.allCases {
+        for hiddenTool in screenTools {
             captureMenuDefaults.set(false, forKey: hiddenTool.showCaptureMenuOnShortcutKey)
             let reopenedDefaults = UserDefaults(suiteName: captureMenuSuite)!
-            for tool in ScreenCaptureTool.allCases {
+            for tool in screenTools {
                 let expected = tool == hiddenTool ? false : shortcutMenu[tool] == true
                 suite.expect(tool.showsCaptureMenu(fromShortcut: true, defaults: reopenedDefaults) == expected,
                        "hiding the menu for \(hiddenTool) persists without changing \(tool)'s preference")
                 suite.expect(tool.showsCaptureMenu(fromShortcut: false, defaults: reopenedDefaults),
                        "buttons still open the capture menu even when a shortcut hides it")
             }
-            for tool in ScreenCaptureTool.allCases {
+            for tool in screenTools {
                 let menuOff = tool == hiddenTool || shortcutMenu[tool] == false
                 suite.expect(tool.opensDuringRecording(fromShortcut: true, defaults: reopenedDefaults)
                         == (menuOff && tool != .recording),
@@ -1170,12 +1171,12 @@ enum ScreenshotFeatureTests {
         suite.expect(narrowScreen.cardSize.width <= 180,
                "a narrow display keeps the card on screen")
         let recordingOnly: Set<AppFeature> = [.screenRecorder]
-        suite.expect(ScreenCaptureTool.available(isAvailable: recordingOnly.contains) == [.recording],
+        suite.expect(ScreenCaptureTool.available(isAvailable: recordingOnly.contains) == [.recording, .audioRecording],
                "the capture chooser hides every uninstalled mode")
         let captureFeatures: Set<AppFeature> = [.screenshot, .screenRecorder,
                                                 .screenOCR, .colorPicker]
         suite.expect(ScreenCaptureTool.available(isAvailable: captureFeatures.contains)
-                == [.screenshot, .recording, .text, .color, .scrolling, .qr],
+                == [.screenshot, .recording, .text, .color, .scrolling, .qr, .audioRecording],
                "the capture chooser keeps a stable order for every installed mode")
         let captureSettingsSource = (try? String(
             contentsOfFile: "Sources/Vorssaint/UI/Settings/ScreenCaptureSettings.swift",
@@ -1222,14 +1223,14 @@ enum ScreenshotFeatureTests {
                     selected: .screenshot,
                     isAvailable: { _ in false }),
                "a capture result is routed only while its selected feature remains installed")
-        suite.expect(ScreenCaptureTool.allCases.map(\.shortcutKey) == ["1", "2", "3", "4", "5", "6"]
+        suite.expect(ScreenCaptureTool.allCases.map(\.shortcutKey) == ["1", "2", "3", "4", "5", "6", "7"]
                 && ScreenCaptureTool.matchingShortcut("1") == .screenshot
                 && ScreenCaptureTool.matchingShortcut("2") == .recording
                 && ScreenCaptureTool.matchingShortcut("3") == .text
                 && ScreenCaptureTool.matchingShortcut("4") == .color
                 && ScreenCaptureTool.matchingShortcut("5") == .scrolling
                 && ScreenCaptureTool.matchingShortcut("6") == .qr
-                && ScreenCaptureTool.matchingShortcut("7") == nil,
+                && ScreenCaptureTool.matchingShortcut("7") == .audioRecording,
                "number keys select the same capture mode shown in the chooser")
         suite.expect(ScreenCaptureTool.available(isAvailable: { $0 == .screenshot })
                 == [.screenshot, .scrolling]
@@ -1447,9 +1448,7 @@ enum ScreenshotFeatureTests {
             "override func mouseExited(with event: NSEvent) {\n        refreshPointerState()\n        refreshGuideVisibility()"),
                "system chrome cannot hide the capture chooser while the pointer remains on its display")
         suite.expect(captureSelectionSource.contains(
-            "screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146")
-                && captureSelectionSource.contains(
-                    ".opacity(options.selectedTool == .recording ? 1 : 0)"),
+            "screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146"),
                "capture modes reserve the recording controls' height so the chooser never jumps")
         suite.expect(captureSelectionSource.contains("screenCaptureToolDidChange()")
                 && captureSelectionSource.contains("!nextPolicy.sharesSource(with: capturePolicy)")
@@ -4338,8 +4337,27 @@ enum ScreenshotFeatureTests {
                     == DefaultsKey.screenshotShortcutEnabled,
                "the screenshot tool keeps the old general shortcut's keys as its own")
         suite.expect(ScreenCaptureTool.allCases.map { $0.dedicatedShortcut.role }
-                == [.screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling, .screenQR],
+                == [.screenshot, .screenRecorder, .screenOCR, .colorPicker, .screenshotScrolling, .screenQR, .audioRecorder],
                "every capture tool owns a shortcut role, in tool order")
+        suite.expect(ScreenCaptureTool.allCases.map(\.carbonHotkeyID) == [25, 26, 27, 28, 29, 30, 31],
+               "adding audio preserves all six existing Carbon IDs")
+        let role = GlobalShortcutRole.audioRecorder
+        let audioKey = GlobalShortcut.screenRecorderDefault
+        suite.expect(role.assignedShortcut(storedValue: { _ in nil }) == nil
+                && Defaults.registeredDefaults[role.storageKey] as? String == "none"
+                && Defaults.registeredDefaults[DefaultsKey.audioRecorderShortcutEnabled] as? Bool == false,
+               "audio recording has no preset combination and ships disabled")
+        let storedAudioShortcut: (String) -> String? = { $0 == role.storageKey ? audioKey.storageValue : nil }
+        suite.expect(role.assignedShortcut(storedValue: storedAudioShortcut) == audioKey
+                && !role.isActive(isOn: { _ in false }, storedValue: storedAudioShortcut)
+                && role.isActive(isOn: { _ in true }, storedValue: storedAudioShortcut)
+                && Set(role.requiredEnableKeys + [role.storageKey]).isSubset(of: SettingsBackupSupport.exportKeys()),
+               "a saved audio shortcut honors its enable switch and is backed up")
+        suite.expect(GlobalShortcutRole.conflict(for: audioKey, excluding: role,
+                    isOn: { $0 == DefaultsKey.recorderShortcutEnabled },
+                    isAvailable: { $0 == .screenRecorder },
+                    storedValue: { _ in nil }) == .screenRecorder,
+               "the audio shortcut cannot take the video recorder combination")
         suite.expect(ScreenCaptureTool.qr.feature == .screenOCR
                 && ScreenCaptureTool.qr.dedicatedShortcut.enabledKey == DefaultsKey.screenQRShortcutEnabled
                 && GlobalShortcutRole.screenQR.defaultShortcut == .screenQRDefault
