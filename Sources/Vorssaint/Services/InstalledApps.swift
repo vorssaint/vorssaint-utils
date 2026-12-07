@@ -200,6 +200,25 @@ enum InstalledApps {
         }
     }
 
+    /// The folders `installedApplications` walks unless a caller replaces them
+    /// with its own. macOS keeps Keychain Access, Wireless Diagnostics and
+    /// Folder Actions Setup in CoreServices rather than /System/Applications,
+    /// so a search that includes system apps must walk that folder too
+    /// (issue #4828).
+    static func applicationRoots(includeSystemApplications: Bool,
+                                 homeDirectory: String) -> [URL] {
+        var roots = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: homeDirectory).appendingPathComponent("Applications", isDirectory: true),
+        ]
+        if includeSystemApplications {
+            roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
+            roots.append(URL(fileURLWithPath: "/System/Library/CoreServices/Applications",
+                             isDirectory: true))
+        }
+        return roots
+    }
+
     /// `includeBundledApplications` adds the tools apps ship for people, for
     /// a search that should find them. Pickers that act on whole apps, such as
     /// the uninstaller's, leave them out. `roots` replaces the application
@@ -209,13 +228,8 @@ enum InstalledApps {
                                       spotlightPaths: [String] = [],
                                       roots folders: [URL]? = nil) -> [InstalledApp] {
         let fm = FileManager.default
-        var roots = folders ?? [
-            URL(fileURLWithPath: "/Applications", isDirectory: true),
-            URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Applications", isDirectory: true),
-        ]
-        if includeSystemApplications, folders == nil {
-            roots.append(URL(fileURLWithPath: "/System/Applications", isDirectory: true))
-        }
+        let roots = folders ?? applicationRoots(includeSystemApplications: includeSystemApplications,
+                                                homeDirectory: NSHomeDirectory())
         let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey]
         var seen = Set<String>()
         var apps: [InstalledApp] = []

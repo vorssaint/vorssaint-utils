@@ -673,6 +673,28 @@ enum AppManagementFeatureTests {
         try? FileManager.default.moveItem(at: mimoApp, to: listedRoot.appendingPathComponent("Mimo.app"))
         suite.expect(InstalledApps.installedApplications(roots: [listedRoot]).map(\.name) == ["Mimo"],
                "the application walk lists a wrapper once, not the bundle inside it")
+        let ordinaryRoots = InstalledApps.applicationRoots(includeSystemApplications: false,
+                                                           homeDirectory: "/Users/tester")
+        suite.expect(ordinaryRoots.map(\.path) == ["/Applications", "/Users/tester/Applications"],
+               "the ordinary application walk covers only the two Applications folders")
+        let systemRoots = InstalledApps.applicationRoots(includeSystemApplications: true,
+                                                         homeDirectory: "/Users/tester")
+        suite.expect(systemRoots.contains { $0.path == "/System/Applications" }
+                && systemRoots.contains { $0.path == "/System/Library/CoreServices/Applications" }
+                && systemRoots.contains { $0.path == "/Applications" }
+                && systemRoots.contains { $0.path == "/Users/tester/Applications" },
+               "system app search also walks CoreServices, where Keychain Access lives (#4828)")
+        let emptyRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vorssaint-empty-root-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: emptyRoot, withIntermediateDirectories: true)
+        let injectedApps = InstalledApps.installedApplications(includeSystemApplications: true,
+                                                               roots: [emptyRoot])
+        suite.expect(!injectedApps.contains { app in
+                   app.url.path.hasPrefix("/System/Applications/")
+                       || app.url.path.hasPrefix("/System/Library/CoreServices/Applications/")
+               },
+               "caller supplied roots still replace every system application folder")
+        try? FileManager.default.removeItem(at: emptyRoot)
         try? FileManager.default.removeItem(at: selectionFixture)
         // While the Finder shows every extension, the file manager spells an
         // app's name with its ".app" ("Google Chrome.app"). The lists read it
