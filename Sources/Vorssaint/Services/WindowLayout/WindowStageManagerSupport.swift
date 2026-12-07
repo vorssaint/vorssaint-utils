@@ -26,8 +26,10 @@ enum WindowStageManagerSupport {
 
     /// `stripFrames` is lazy: the default/off paths never query the window server.
     /// Keep the existing menu-bar and Dock exclusions and remove only the strip's
-    /// side. A hidden/temporarily unavailable strip gets a 75pt fallback, allowing
-    /// a window which already covers it to move out of the way on the first use.
+    /// side. A covered strip keeps its thumbnails parked just past the screen
+    /// edge and gets a 75pt fallback, allowing a window which already covers it
+    /// to move out of the way on the first use. A display with no thumbnails
+    /// beside it has no recent apps to show, so nothing is reserved there.
     static func adjustedFrame(visibleFrame: CGRect,
                               screenFrame: CGRect,
                               enabled: Bool,
@@ -39,14 +41,21 @@ enum WindowStageManagerSupport {
         guard enabled, stageManagerEnabled, autoHide == false,
               visibleFrame.width > 80, visibleFrame.height > 0 else { return visibleFrame }
         let onRight = dockPosition == "left" || (dockPosition != "right" && rightToLeft)
-        let candidates = stripFrames().filter { frame in
+        let reach = screenFrame.width / 4
+        // WindowManager also owns desktop overlays and a dragged-window
+        // proxy. Only narrow artwork beside the expected edge, on screen or
+        // parked just past it, can belong to this display's recent-apps strip.
+        let thumbnails = stripFrames().filter { frame in
             guard !frame.isNull, !frame.isInfinite,
                   frame.width >= 16, frame.height >= 32,
-                  frame.width <= screenFrame.width / 4,
+                  frame.width <= reach,
                   frame.minY >= screenFrame.minY, frame.maxY <= screenFrame.maxY else { return false }
-            // WindowManager also owns desktop overlays and a dragged-window
-            // proxy. Only narrow, on-screen artwork beside the expected edge
-            // can describe this display's recent-apps strip.
+            return onRight
+                ? frame.minX >= screenFrame.maxX - reach && frame.maxX <= screenFrame.maxX + reach
+                : frame.maxX <= screenFrame.minX + reach && frame.minX >= screenFrame.minX - reach
+        }
+        guard !thumbnails.isEmpty else { return visibleFrame }
+        let candidates = thumbnails.filter { frame in
             let distance = onRight ? screenFrame.maxX - frame.maxX : frame.minX - screenFrame.minX
             return distance >= -1 && distance <= 24
         }
