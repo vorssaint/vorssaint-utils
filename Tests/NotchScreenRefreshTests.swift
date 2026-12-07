@@ -131,6 +131,8 @@ enum NotchScreenRefreshContract {
         var running = true
         var suspended = false
         var expanded = false
+        /// Whether the pointer is on the island.
+        var inside = false
         var hiddenUntilHover = false
         /// Hidden until hover and set to show activity, as Settings has it.
         var hiddenShowsActivity = false
@@ -142,6 +144,50 @@ enum NotchScreenRefreshContract {
         var coversMenus = false
         var menuSpaceTimer: Timer?
         var menuSpaceGeneration = 0
+        var menuSpaceRoom: CGFloat?
+        var statusItemOverlap = false
+        var cgStatusItemOverlap = false
+        func syncHostedStatusMonitoring() {}
+        var statusItemOverlapHold: CGRect?
+        var statusItemOverlapScreen: CGRect?
+        var statusItemOverlapTimer: Timer?
+        /// Status-item windows and their timer are an AppKit boundary; these
+        /// contracts assert when the reader starts and stops, while the pure
+        /// overlap predicates are covered by NotchTests.
+        var showsCompactActivityPicker = false
+        var fullscreenCompact = false
+        var dragPlaceholder = false
+        var restingMenuSpaceFrame: CGRect? {
+            guard !expanded, !peeking, !showsCompactActivityPicker, notice == nil,
+                  captureControls == nil, !dragPlaceholder, !fullscreenCompact,
+                  compactActivity == nil else { return nil }
+            return geometry.frame(for: geometry.collapsed)
+        }
+        func stopMenuSpaceTimer() {
+            menuSpaceTimer?.invalidate()
+            menuSpaceTimer = nil
+            menuSpaceGeneration += 1
+        }
+        func stopStatusItemOverlapMonitoring() {
+            statusItemOverlapTimer?.invalidate()
+            statusItemOverlapTimer = nil
+            resetStatusItemOverlap()
+        }
+        func startStatusItemOverlapMonitoring() {
+            guard statusItemOverlapTimer == nil, restingMenuSpaceFrame != nil else { return }
+            statusItemOverlapTimer = Timer(timeInterval: 0.15, repeats: true) { _ in }
+        }
+        func resetStatusItemOverlap() {
+            statusItemOverlap = false
+            statusItemOverlapHold = nil
+            statusItemOverlapScreen = nil
+        }
+        func clearStatusItemOverlap() {
+            guard statusItemOverlap else { return }
+            stopStatusItemOverlapMonitoring()
+            applyEffectiveMenuSpace(menuSpaceRoom)
+        }
+        var screenEdgePress: (area: CGRect, point: CGPoint, notice: NotchNotice?)?
         var screenRefreshWork: DispatchWorkItem?
         var preferenceSyncWork: DispatchWorkItem?
         var geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
@@ -162,9 +208,11 @@ enum NotchScreenRefreshContract {
         var collapses = 0
         func syncWithPreferences() { preferenceSyncs += 1 }
         func readMenuSpace() { reads += 1 }
-        func applyMenuSpace(_ room: CGFloat?) {
+        func applyEffectiveMenuSpace(_ room: CGFloat?) {
+            guard geometry.compactSideRoom != room else { return }
             appliedRooms.append(room)
             geometry.compactSideRoom = room
+            presentations += 1
         }
         func refreshPresentation(animated: Bool) {
             presentations += 1
@@ -245,12 +293,15 @@ enum NotchScreenRefreshContract {
         let initialSize = service.geometry.compactMusicGeometry.compactActivitySize
         var pendingPeak = 0
         var geometryChanged = false
+        service.screenEdgePress = (.zero, .zero, nil)
         for _ in 0..<120 {
             service.screenParametersDidChange()
             pendingPeak = max(pendingPeak, DispatchQueue.main.pending)
             DispatchQueue.main.advance(1.0 / 60)
             geometryChanged = geometryChanged || service.geometry.compactMusicGeometry.compactActivitySize != initialSize
         }
+        suite.expect(service.screenEdgePress == nil,
+                     "display geometry invalidation cancels a press recorded against the previous menu position")
         suite.expect(service.preferenceSyncs == 0 && pendingPeak == 1,
                "a two-second screen-parameter burst retains one pending refresh instead of resynchronizing each event")
         suite.expect(!geometryChanged && !service.geometry.compactMusicGeometry.compactActivityUsesFooter,
@@ -309,12 +360,13 @@ enum NotchScreenRefreshContract {
         virtual.accessibilityGranted = true
         virtual.syncMenuSpaceMonitoring()
         var timer = virtual.menuSpaceTimer
-        suite.expect(timer != nil && virtual.reads == 1,
-               "granting Accessibility starts the existing menu reader without restarting the app")
+        suite.expect(timer != nil && virtual.reads == 1 && virtual.statusItemOverlapTimer == nil,
+               "granting Accessibility starts the existing menu reader without polling status items while the pointer is away")
         virtual.hiddenUntilHover = true
         virtual.syncMenuSpaceMonitoring()
-        suite.expect(virtual.menuSpaceTimer == nil && timer?.invalidated == true,
-               "hidden mode stops menu polling while no window occupies the menu bar")
+        suite.expect(virtual.menuSpaceTimer == nil && timer?.invalidated == true
+               && virtual.statusItemOverlapTimer == nil,
+               "hidden mode stops menu polling and the status item check while no window occupies the menu bar")
         virtual.hiddenUntilHover = false
         virtual.syncMenuSpaceMonitoring()
         timer = virtual.menuSpaceTimer
@@ -366,8 +418,9 @@ enum NotchScreenRefreshContract {
                "a bare simulated cutout still checks that its center does not cover menus")
         simulated.compactActivity = true
         simulated.syncMenuSpaceMonitoring()
-        suite.expect(simulated.menuSpaceTimer != nil && simulated.reads == 2,
-               "starting compact activity reuses the simulated notch's existing menu reader")
+        suite.expect(simulated.menuSpaceTimer != nil && simulated.reads == 2
+               && simulated.statusItemOverlapTimer == nil,
+               "starting compact activity reuses the simulated notch's existing menu reader and stops the idle-only check")
 
         simulated.geometry.compactSideRoom = 64
         let beforeChange = simulated.menuSpaceGeneration
@@ -436,8 +489,23 @@ enum NotchScreenRefreshContract {
                + "without Accessibility or a menu reader")
         covering.accessibilityGranted = true
         covering.syncMenuSpaceMonitoring()
-        suite.expect(covering.menuSpaceTimer == nil && covering.reads == 0 && covering.geometry.compactSideRoom == emptyBar,
-               "granting Accessibility starts no reader for menus the island may cover")
+        suite.expect(covering.menuSpaceTimer == nil && covering.reads == 0 && covering.geometry.compactSideRoom == emptyBar
+               && covering.statusItemOverlapTimer == nil,
+               "Show over menus keeps the idle island visible without polling full menu geometry when the pointer is away")
+        covering.inside = true
+        covering.syncMenuSpaceMonitoring()
+        suite.expect(covering.statusItemOverlapTimer != nil,
+                     "the pointer reaching the island starts the fast status item check")
+        covering.statusItemOverlap = true
+        covering.statusItemOverlapHold = covering.restingMenuSpaceFrame?.insetBy(dx: -8, dy: 0)
+        covering.statusItemOverlapScreen = covering.geometry.screen
+        covering.hiddenInFullscreen = true
+        covering.syncMenuSpaceMonitoring()
+        suite.expect(!covering.statusItemOverlap && covering.statusItemOverlapHold == nil
+                     && covering.statusItemOverlapScreen == nil && covering.statusItemOverlapTimer == nil,
+                     "hiding in full screen clears a covering item's state, so a full-screen hover still opens")
+        covering.hiddenInFullscreen = false
+        covering.inside = false
         covering.running = false
         let applied = covering.appliedRooms.count
         covering.syncMenuSpaceMonitoring()
@@ -460,7 +528,14 @@ enum NotchScreenRefreshContract {
                                                       barHeight: idleSimulated.geometry.menuBarHeight, occupied: [])
         suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.appliedRooms == [idleEmptyBar]
                && idleSimulated.geometry.compactSideRoom == idleEmptyBar,
-               "an external display keeps the idle island visible when menu coverage is enabled")
+               "an external display without Accessibility keeps the idle island visible when menu coverage is enabled")
+        idleSimulated.accessibilityGranted = true
+        idleSimulated.inside = true
+        idleSimulated.syncMenuSpaceMonitoring()
+        suite.expect(idleSimulated.menuSpaceTimer == nil && idleSimulated.statusItemOverlapTimer != nil
+                     && idleSimulated.geometry.compactSideRoom == idleEmptyBar && idleSimulated.reads == 0,
+                     "with Show over menus an absent AX result cannot hide the idle island; the pointer still enables the fast check")
+        idleSimulated.inside = false
         idleSimulated.compactActivity = true
         idleSimulated.syncMenuSpaceMonitoring()
         suite.expect(idleSimulated.geometry.compactSideRoom.map { $0 > 0 } == true,
