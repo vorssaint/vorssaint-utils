@@ -11,6 +11,10 @@ import Foundation
 /// switched on for the user, which is the part a plain sleep-and-wake toggle
 /// gets wrong.
 enum BluetoothSleepSupport {
+    static func pausesForKeepAwake(keepAwakeAvailable: Bool, clamshellPreferred: Bool) -> Bool {
+        keepAwakeAvailable && clamshellPreferred
+    }
+
     static func shouldReconnect(enabled: Bool, restoresOnWake: Bool) -> Bool {
         enabled && restoresOnWake
     }

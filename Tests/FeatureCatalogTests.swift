@@ -851,6 +851,16 @@ enum FeatureCatalogTests {
                                                boolFor: { $0 == DefaultsKey.bluetoothLidEnabled },
                                                stringFor: { _ in nil }) == [.bluetoothSleep],
                "the lid rule still uses Bluetooth when wake restoration is off")
+        suite.expect(AppFeature.activeFeatures(using: .bluetooth,
+                                               isAvailable: { $0 == .bluetoothSleep || $0 == .keepAwake },
+                                               boolFor: { _ in true },
+                                               stringFor: { _ in nil }).isEmpty,
+               "Keep Going with the lid closed pauses every Bluetooth on sleep option")
+        suite.expect(AppFeature.activeFeatures(using: .bluetooth,
+                                               isAvailable: { $0 == .bluetoothSleep },
+                                               boolFor: { _ in true },
+                                               stringFor: { _ in nil }) == [.bluetoothSleep],
+               "a saved closed-lid preference does not pause Bluetooth after removing Keep Awake")
         suite.expect(AppFeature.bluetoothSleep.settingsDestination
                 == FeatureSettingsDestination(.energy, sectionAnchor: .bluetoothSleep)
                 && AppFeature.bluetoothSleep.settingsDestination.hasValidSectionAnchor

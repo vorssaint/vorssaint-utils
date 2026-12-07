@@ -141,7 +141,9 @@ private final class BluetoothDeviceObserver: NSObject {
         self.onChange = onChange
     }
 
-    private var active: Bool { lock.withLock { !stopped } }
+    private var active: Bool {
+        lock.withLock { !stopped } && !BluetoothSleepService.isPausedForKeepAwake
+    }
 
     func start() {
         worker.perform { [self] in

@@ -31,6 +31,7 @@ struct EnergySettings: View {
     private var bluetoothSleepCustomMinutes = BluetoothSleepSupport.Delay.defaultCustomMinutes
     @AppStorage(DefaultsKey.bluetoothLidEnabled) private var bluetoothLidEnabled = false
     @AppStorage(DefaultsKey.bluetoothReconnectEnabled) private var bluetoothReconnectEnabled = false
+    @AppStorage(DefaultsKey.clamshellPreferred) private var clamshellPreferred = false
     @AppStorage(DefaultsKey.defaultDuration) private var defaultDuration = 0
     @AppStorage(DefaultsKey.batteryLimit) private var batteryLimit = 10
     @AppStorage(DefaultsKey.keepAwakeAutoStart) private var keepAwakeAutoStart = false
@@ -69,17 +70,20 @@ struct EnergySettings: View {
                         .settingsSectionAnchor(.extraBrightness, cornerRadius: 16)
                 }
                 if (focus == nil || focus == .bluetoothSleep), AppFeature.bluetoothSleep.isAvailable {
-                    if BluetoothSleepService.isSupported, permissions.bluetooth != .granted {
+                    let paused = BluetoothSleepSupport.pausesForKeepAwake(
+                        keepAwakeAvailable: AppFeature.keepAwake.isAvailable, clamshellPreferred: clamshellPreferred)
+                    if BluetoothSleepService.isSupported, permissions.bluetooth != .granted, !paused {
                         SettingsCard {
                             PermissionsPortalSections(hub: FeatureStrings.hub(l10n.language),
                                                        visiblePermissions: [.bluetooth])
                         }
                         .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
                     } else {
-                        bluetoothCard
+                        bluetoothCard(paused: paused)
                             .settingsSectionAnchor(.bluetoothSleep, cornerRadius: 16)
                         if BluetoothSleepService.isSupported {
                             bluetoothOptionsCard
+                                .disabled(paused)
                         }
                     }
                 }
@@ -515,10 +519,17 @@ struct EnergySettings: View {
 
     // MARK: - Bluetooth on sleep
 
-    private var bluetoothCard: some View {
+    private func bluetoothCard(paused: Bool) -> some View {
         let strings = FeatureStrings.bluetoothSleep(l10n.language)
         return SettingsCard {
             if BluetoothSleepService.isSupported {
+                if paused {
+                    Label(String(format: strings.pausedForKeepAwake, l10n.s.clamshellTitle),
+                          systemImage: "pause.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 SettingsRow(symbol: "dot.radiowaves.left.and.right", title: strings.enable,
                             caption: strings.enableCaption) {
                     Toggle(strings.enable, isOn: $bluetoothSleepEnabled)
@@ -527,6 +538,7 @@ struct EnergySettings: View {
                             BluetoothSleepService.shared.syncWithPreferences()
                         }
                 }
+                .disabled(paused)
                 if BluetoothSleepService.supportsLid {
                     SettingsRow(symbol: "laptopcomputer", title: strings.lid, caption: strings.lidCaption) {
                         Toggle(strings.lid, isOn: $bluetoothLidEnabled)
@@ -535,6 +547,7 @@ struct EnergySettings: View {
                                 BluetoothSleepService.shared.syncWithPreferences()
                             }
                     }
+                    .disabled(paused)
                 }
             } else {
                 SettingsRow(symbol: "dot.radiowaves.left.and.right", title: strings.pageTitle,

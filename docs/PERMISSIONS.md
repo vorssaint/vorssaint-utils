@@ -100,6 +100,8 @@ The optional notch calendar asks for access when you press its permission button
 - **Notch**, for the optional accessory alerts when an accessory connects or runs low.
 - **Bluetooth on sleep**, which asks for Bluetooth access before installing. It switches Bluetooth off when the MacBook lid closes and automatically restores it when the lid opens if the app switched it off. If you enable automatic reconnection, it remembers connected, paired devices and tries them when Bluetooth comes back on.
 
+When **Keep going with the lid closed** is on, Bluetooth on sleep pauses all of its rules and any pending reconnection attempts until the option is turned off.
+
 **If you say no.** Accessories that report their battery to macOS directly, as many keyboards, mice and trackpads do, still show it. Others can be missing from the list and from accessory alerts. Bluetooth on sleep may be unable to switch Bluetooth off and back on.
 
 **Optional.** Yes. Battery levels, Bluetooth state and the list of devices to reconnect stay on your Mac.

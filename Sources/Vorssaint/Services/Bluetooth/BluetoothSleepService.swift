@@ -22,8 +22,16 @@ final class BluetoothSleepService {
 
     static let supportsLid = BrightnessService.lidClosed() != nil
 
+    static var isPausedForKeepAwake: Bool {
+        BluetoothSleepSupport.pausesForKeepAwake(
+            keepAwakeAvailable: AppFeature.keepAwake.isAvailable,
+            clamshellPreferred: UserDefaults.standard.bool(forKey: DefaultsKey.clamshellPreferred))
+    }
+
     private let defaults = UserDefaults.standard
     private var observers: [NSObjectProtocol] = []
+    private var keepAwakeObserver: NSObjectProtocol?
+    private var appliedKeepAwakePause = false
     private var lidPort: IONotificationPortRef?
     private var lidNotification: io_object_t = 0
     private var lidState = BluetoothSleepSupport.LidState()
@@ -37,13 +45,26 @@ final class BluetoothSleepService {
 
     func syncWithPreferences() {
         guard Self.isSupported else { return }
+        let isAvailable = AppFeature.bluetoothSleep.isAvailable
+        appliedKeepAwakePause = Self.isPausedForKeepAwake
+        syncKeepAwakeObserver(available: isAvailable)
+        if appliedKeepAwakePause {
+            stop()
+            stopReconnecting()
+            defaults.removeObject(forKey: DefaultsKey.bluetoothReconnectPendingAddresses)
+            poweredOffForScreenSleep = false
+            // Return power this feature previously took away before handing
+            // the controller back to the user for the duration of the pause.
+            restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothLidRestorePending)
+            restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothSleepRestorePending)
+            return
+        }
         guard BluetoothPermissionRequest.status == .granted else {
-            reconnect?.stop()
-            reconnect = nil
+            stopReconnecting()
             stop()
             return
         }
-        let reconnectEnabled = AppFeature.bluetoothSleep.isAvailable
+        let reconnectEnabled = isAvailable
             && BluetoothSleepSupport.shouldReconnect(
                 enabled: defaults.bool(forKey: DefaultsKey.bluetoothReconnectEnabled),
                 restoresOnWake: restoresOnWake)
@@ -54,8 +75,7 @@ final class BluetoothSleepService {
                 service.start()
             }
         } else {
-            reconnect?.stop()
-            reconnect = nil
+            stopReconnecting()
             defaults.removeObject(forKey: DefaultsKey.bluetoothReconnectPendingAddresses)
         }
 
@@ -75,15 +95,36 @@ final class BluetoothSleepService {
         }
     }
 
-    private var sleepEnabled: Bool {
-        AppFeature.bluetoothSleep.isAvailable && defaults.bool(forKey: DefaultsKey.bluetoothSleepEnabled)
+    private func syncKeepAwakeObserver(available: Bool) {
+        if available, keepAwakeObserver == nil {
+            keepAwakeObserver = NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                guard let self, self.appliedKeepAwakePause != Self.isPausedForKeepAwake else { return }
+                self.syncWithPreferences()
+            }
+        } else if !available, let keepAwakeObserver {
+            NotificationCenter.default.removeObserver(keepAwakeObserver)
+            self.keepAwakeObserver = nil
+        }
+    }
+
+    private func stopReconnecting() {
+        reconnect?.stop()
+        reconnect = nil
+    }
+
+    private var canAutomate: Bool {
+        !Self.isPausedForKeepAwake && AppFeature.bluetoothSleep.isAvailable
             && BluetoothPermissionRequest.status == .granted
     }
 
+    private var sleepEnabled: Bool {
+        canAutomate && defaults.bool(forKey: DefaultsKey.bluetoothSleepEnabled)
+    }
+
     private var lidEnabled: Bool {
-        Self.supportsLid && AppFeature.bluetoothSleep.isAvailable
-            && defaults.bool(forKey: DefaultsKey.bluetoothLidEnabled)
-            && BluetoothPermissionRequest.status == .granted
+        Self.supportsLid && canAutomate && defaults.bool(forKey: DefaultsKey.bluetoothLidEnabled)
     }
 
     private var lidKeepsBluetoothOff: Bool {
@@ -256,7 +297,7 @@ final class BluetoothSleepService {
     }
 
     private func restoreAfterSleep() {
-        guard !lidKeepsBluetoothOff else { return }
+        guard !Self.isPausedForKeepAwake, !lidKeepsBluetoothOff else { return }
         poweredOffForScreenSleep = false
         restoreBluetooth(ifOwedBy: DefaultsKey.bluetoothSleepRestorePending)
     }

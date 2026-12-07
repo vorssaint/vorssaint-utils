@@ -527,6 +527,9 @@ extension AppFeature {
             guard keys.isEmpty || keys.contains(where: boolFor) else { return false }
             switch (feature, permission) {
             case (.bluetoothSleep, .bluetooth):
+                guard !BluetoothSleepSupport.pausesForKeepAwake(
+                    keepAwakeAvailable: isAvailable(.keepAwake),
+                    clamshellPreferred: boolFor(DefaultsKey.clamshellPreferred)) else { return false }
                 return boolFor(DefaultsKey.bluetoothSleepEnabled) || boolFor(DefaultsKey.bluetoothLidEnabled)
                     || BluetoothSleepSupport.shouldReconnect(
                         enabled: boolFor(DefaultsKey.bluetoothReconnectEnabled),

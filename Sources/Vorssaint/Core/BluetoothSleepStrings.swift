@@ -27,6 +27,7 @@ struct BluetoothSleepStrings {
     let reconnect: String
     let reconnectCaption: String
     let reconnectRequiresRestore: String
+    let pausedForKeepAwake: String
 }
 
 extension FeatureStrings {
@@ -72,7 +73,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Bluetooth turns back on when you open the lid if this option switched it off.",
         reconnect: "Reconnect Bluetooth devices automatically",
         reconnectCaption: "Remembers connected, paired devices when Bluetooth turns off and tries to reconnect them when it turns on.",
-        reconnectRequiresRestore: "Turn on Bluetooth restoration at wake to use automatic reconnection."
+        reconnectRequiresRestore: "Turn on Bluetooth restoration at wake to use automatic reconnection.",
+        pausedForKeepAwake: "Bluetooth automation is paused while “%@” is on."
     )
 
     static let ptBR = BluetoothSleepStrings(
@@ -95,7 +97,8 @@ extension BluetoothSleepStrings {
         lidCaption: "O Bluetooth volta a ligar ao abrir a tampa se esta opção o desligou.",
         reconnect: "Reconectar dispositivos Bluetooth automaticamente",
         reconnectCaption: "Lembra os dispositivos emparelhados que estavam conectados e tenta reconectá-los quando o Bluetooth é ligado.",
-        reconnectRequiresRestore: "Ative a opção de ligar o Bluetooth ao despertar para usar a reconexão automática."
+        reconnectRequiresRestore: "Ative a opção de ligar o Bluetooth ao despertar para usar a reconexão automática.",
+        pausedForKeepAwake: "A automação do Bluetooth fica pausada enquanto “%@” estiver ativado."
     )
 
     static let tr = BluetoothSleepStrings(
@@ -118,7 +121,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Bu seçenek Bluetooth’u kapattıysa kapağı açtığınızda yeniden açar.",
         reconnect: "Bluetooth aygıtlarını otomatik olarak yeniden bağla",
         reconnectCaption: "Bluetooth kapanırken bağlı olan eşlenmiş aygıtları hatırlar ve Bluetooth açılınca yeniden bağlanmayı dener.",
-        reconnectRequiresRestore: "Otomatik yeniden bağlanma için uyanışta Bluetooth’u açma seçeneğini etkinleştirin."
+        reconnectRequiresRestore: "Otomatik yeniden bağlanma için uyanışta Bluetooth’u açma seçeneğini etkinleştirin.",
+        pausedForKeepAwake: "“%@” açıkken Bluetooth otomasyonu duraklatılır."
     )
 
     static let ru = BluetoothSleepStrings(
@@ -141,7 +145,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Bluetooth включается при открытии крышки, если его выключила эта настройка.",
         reconnect: "Автоматически переподключать устройства Bluetooth",
         reconnectCaption: "Запоминает сопряжённые устройства, подключённые при выключении Bluetooth, и пытается подключить их снова, когда Bluetooth включится.",
-        reconnectRequiresRestore: "Чтобы устройства подключались автоматически, включите восстановление Bluetooth при пробуждении."
+        reconnectRequiresRestore: "Чтобы устройства подключались автоматически, включите восстановление Bluetooth при пробуждении.",
+        pausedForKeepAwake: "Автоматизация Bluetooth приостановлена, пока включена функция «%@»."
     )
 
     static let es = BluetoothSleepStrings(
@@ -164,7 +169,8 @@ extension BluetoothSleepStrings {
         lidCaption: "El Bluetooth vuelve a activarse al abrir la tapa si esta opción lo apagó.",
         reconnect: "Reconectar dispositivos Bluetooth automáticamente",
         reconnectCaption: "Recuerda los dispositivos enlazados que estaban conectados e intenta reconectarlos cuando se vuelve a activar el Bluetooth.",
-        reconnectRequiresRestore: "Activa la opción de volver a encender el Bluetooth al despertar para usar la reconexión automática."
+        reconnectRequiresRestore: "Activa la opción de volver a encender el Bluetooth al despertar para usar la reconexión automática.",
+        pausedForKeepAwake: "La automatización de Bluetooth se pausa mientras «%@» está activado."
     )
 
     static let sk = BluetoothSleepStrings(
@@ -187,7 +193,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Po otvorení veka sa Bluetooth znova zapne, ak ho vypla táto možnosť.",
         reconnect: "Automaticky znova pripojiť zariadenia Bluetooth",
         reconnectCaption: "Zapamätá si pripojené spárované zariadenia a pri zapnutí Bluetooth sa ich pokúsi znova pripojiť.",
-        reconnectRequiresRestore: "Pre automatické opätovné pripojenie zapnite obnovu Bluetooth pri prebudení."
+        reconnectRequiresRestore: "Pre automatické opätovné pripojenie zapnite obnovu Bluetooth pri prebudení.",
+        pausedForKeepAwake: "Automatizácia Bluetooth je pozastavená, kým je zapnuté „%@“."
     )
 
     static let de = BluetoothSleepStrings(
@@ -210,7 +217,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Wenn diese Option Bluetooth ausgeschaltet hat, schaltet sie es beim Öffnen des Deckels wieder ein.",
         reconnect: "Bluetooth-Geräte automatisch wieder verbinden",
         reconnectCaption: "Merkt sich beim Ausschalten verbundene, gekoppelte Geräte und versucht, sie beim Einschalten erneut zu verbinden.",
-        reconnectRequiresRestore: "Aktiviere das Wiedereinschalten von Bluetooth beim Aufwachen, um Geräte automatisch neu zu verbinden."
+        reconnectRequiresRestore: "Aktiviere das Wiedereinschalten von Bluetooth beim Aufwachen, um Geräte automatisch neu zu verbinden.",
+        pausedForKeepAwake: "Die Bluetooth-Automatisierung pausiert, solange „%@“ aktiv ist."
     )
 
     static let fr = BluetoothSleepStrings(
@@ -233,7 +241,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Le Bluetooth se réactive à l’ouverture du capot si cette option l’a coupé.",
         reconnect: "Reconnecter automatiquement les appareils Bluetooth",
         reconnectCaption: "Mémorise les appareils jumelés qui étaient connectés et tente de les reconnecter lorsque le Bluetooth est réactivé.",
-        reconnectRequiresRestore: "Activez la réactivation du Bluetooth au réveil pour utiliser la reconnexion automatique."
+        reconnectRequiresRestore: "Activez la réactivation du Bluetooth au réveil pour utiliser la reconnexion automatique.",
+        pausedForKeepAwake: "L’automatisation du Bluetooth est en pause tant que « %@ » est activé."
     )
 
     static let it = BluetoothSleepStrings(
@@ -256,7 +265,8 @@ extension BluetoothSleepStrings {
         lidCaption: "Il Bluetooth si riattiva all’apertura del coperchio se questa opzione lo ha spento.",
         reconnect: "Riconnetti automaticamente i dispositivi Bluetooth",
         reconnectCaption: "Memorizza i dispositivi abbinati che erano connessi e prova a riconnetterli quando il Bluetooth viene riattivato.",
-        reconnectRequiresRestore: "Attiva la riaccensione del Bluetooth al risveglio per usare la riconnessione automatica."
+        reconnectRequiresRestore: "Attiva la riaccensione del Bluetooth al risveglio per usare la riconnessione automatica.",
+        pausedForKeepAwake: "L’automazione del Bluetooth è in pausa quando “%@” è attivo."
     )
 
     static let ja = BluetoothSleepStrings(
@@ -279,7 +289,8 @@ extension BluetoothSleepStrings {
         lidCaption: "この設定で Bluetooth をオフにした場合、蓋を開くとオンに戻ります。",
         reconnect: "Bluetooth デバイスを自動的に再接続",
         reconnectCaption: "Bluetooth をオフにする前に接続されていたペアリング済みデバイスを記憶し、オンにしたときに再接続を試みます。",
-        reconnectRequiresRestore: "自動再接続を使うには、スリープからの復帰時に Bluetooth をオンにする設定を有効にしてください。"
+        reconnectRequiresRestore: "自動再接続を使うには、スリープからの復帰時に Bluetooth をオンにする設定を有効にしてください。",
+        pausedForKeepAwake: "「%@」がオンの間は、Bluetooth の自動操作が一時停止します。"
     )
 
     static let ko = BluetoothSleepStrings(
@@ -302,7 +313,8 @@ extension BluetoothSleepStrings {
         lidCaption: "이 옵션으로 Bluetooth를 껐다면 덮개를 열 때 다시 켜집니다.",
         reconnect: "Bluetooth 기기 자동 재연결",
         reconnectCaption: "Bluetooth가 꺼질 때 연결된 페어링 기기를 기억하고 다시 켜지면 재연결을 시도합니다.",
-        reconnectRequiresRestore: "자동 재연결을 사용하려면 깨울 때 Bluetooth를 다시 켜는 옵션을 켜세요."
+        reconnectRequiresRestore: "자동 재연결을 사용하려면 깨울 때 Bluetooth를 다시 켜는 옵션을 켜세요.",
+        pausedForKeepAwake: "‘%@’이 켜져 있는 동안 Bluetooth 자동화가 일시 정지됩니다."
     )
 
     static let zhHans = BluetoothSleepStrings(
@@ -325,7 +337,8 @@ extension BluetoothSleepStrings {
         lidCaption: "如果蓝牙是由此选项关闭的，打开上盖时会重新打开蓝牙。",
         reconnect: "自动重新连接蓝牙设备",
         reconnectCaption: "记住关闭蓝牙时已连接的配对设备，并在蓝牙重新打开时尝试重连。",
-        reconnectRequiresRestore: "开启唤醒时重新打开蓝牙的选项，即可使用自动重连。"
+        reconnectRequiresRestore: "开启唤醒时重新打开蓝牙的选项，即可使用自动重连。",
+        pausedForKeepAwake: "“%@”开启时，蓝牙自动化会暂停。"
     )
 
     static let zhTW = BluetoothSleepStrings(
@@ -348,7 +361,8 @@ extension BluetoothSleepStrings {
         lidCaption: "若藍牙是由此選項關閉的，打開上蓋時會重新開啟藍牙。",
         reconnect: "自動重新連接藍牙裝置",
         reconnectCaption: "記住關閉藍牙時已連接的配對裝置，並在重新開啟藍牙時嘗試重新連接。",
-        reconnectRequiresRestore: "開啟喚醒時重新開啟藍牙的選項，即可使用自動重新連接。"
+        reconnectRequiresRestore: "開啟喚醒時重新開啟藍牙的選項，即可使用自動重新連接。",
+        pausedForKeepAwake: "「%@」開啟時，藍牙自動化會暫停。"
     )
 
     static let zhHK = BluetoothSleepStrings(
@@ -371,7 +385,8 @@ extension BluetoothSleepStrings {
         lidCaption: "如果藍牙是由此選項關閉的，打開上蓋時會重新開啟藍牙。",
         reconnect: "自動重新連接藍牙裝置",
         reconnectCaption: "記住關閉藍牙時已連接的配對裝置，並在重新開啟藍牙時嘗試重新連接。",
-        reconnectRequiresRestore: "開啟喚醒時重新開啟藍牙的選項，即可使用自動重新連接。"
+        reconnectRequiresRestore: "開啟喚醒時重新開啟藍牙的選項，即可使用自動重新連接。",
+        pausedForKeepAwake: "「%@」開啟時，藍牙自動化會暫停。"
     )
     static let uk = BluetoothSleepStrings(
         pageTitle: "Bluetooth під час сну",
@@ -393,6 +408,7 @@ extension BluetoothSleepStrings {
         lidCaption: "Bluetooth знову ввімкнеться під час відкривання кришки, якщо його вимкнула ця опція.",
         reconnect: "Автоматично перепідключати пристрої Bluetooth",
         reconnectCaption: "Запам’ятовує спарені пристрої, підключені перед вимкненням Bluetooth, і намагається знову підключити їх після ввімкнення.",
-        reconnectRequiresRestore: "Увімкніть відновлення Bluetooth після пробудження, щоб користуватися автоматичним перепідключенням."
+        reconnectRequiresRestore: "Увімкніть відновлення Bluetooth після пробудження, щоб користуватися автоматичним перепідключенням.",
+        pausedForKeepAwake: "Автоматизацію Bluetooth призупинено, доки ввімкнено «%@»."
     )
 }

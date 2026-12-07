@@ -171,6 +171,8 @@ Reorder or hide panel sections, choose a compact layout, and export settings to 
 
 Install **Bluetooth on sleep** from **Features** and allow macOS Bluetooth access. In **Settings → Energy → Bluetooth on sleep**, choose **Immediately** for system sleep or a preset or custom delay after display sleep. A new installation starts with a five-minute delay. In the feature's **Settings** card, automatic reconnection is available while **Turn Bluetooth back on when the Mac wakes** is on.
 
+Turning on **Keep going with the lid closed** in Keep Awake pauses Bluetooth on sleep, including the lid rule, display-sleep countdown and automatic reconnection. Turning it off resumes the saved Bluetooth settings.
+
 ## Install
 
 With [Homebrew](https://brew.sh):
