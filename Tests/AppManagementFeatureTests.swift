@@ -1422,6 +1422,58 @@ enum AppManagementFeatureTests {
             Defaults.finderBundleIdentifier, " \(Defaults.phoneBundleIdentifier) ",
         ]) == ["com.example.One", "com.example.Two"],
                "menu bar opt-ins are trimmed and deduplicated without permitting mandatory exceptions")
+        suite.expect(registeredDefaults[DefaultsKey.autoQuitOnlyListedApps] as? Bool == false,
+               "Quit on close keeps the exclude-list mode by default")
+        suite.expect((registeredDefaults[DefaultsKey.autoQuitIncludedApps] as? [String]) == [],
+               "Quit on close allowlist starts empty")
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.kept",
+                                                 bundleURL: nil,
+                                                 isInDock: true,
+                                                 exceptions: ["com.example.kept"],
+                                                 dockApps: [],
+                                                 onlyListedApps: false,
+                                                 includedApps: []),
+               "exclude mode protects an excepted app")
+        suite.expect(!AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.other",
+                                                  bundleURL: nil,
+                                                  isInDock: true,
+                                                  exceptions: ["com.example.kept"],
+                                                  dockApps: [],
+                                                  onlyListedApps: false,
+                                                  includedApps: ["com.example.other"]),
+               "exclude mode ignores the allowlist and quits an app that is not excepted")
+        suite.expect(!AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.listed",
+                                                  bundleURL: nil,
+                                                  isInDock: true,
+                                                  exceptions: [],
+                                                  dockApps: [],
+                                                  onlyListedApps: true,
+                                                  includedApps: ["com.example.listed"]),
+               "allowlist mode quits a listed app")
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.unlisted",
+                                                 bundleURL: nil,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: ["com.example.listed"]),
+               "allowlist mode keeps an unlisted app running")
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: nil,
+                                                 bundleURL: nil,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: ["com.example.listed"]),
+               "allowlist mode keeps an app with no bundle identifier running")
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: Defaults.finderBundleIdentifier,
+                                                 bundleURL: nil,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: [Defaults.finderBundleIdentifier]),
+               "allowlist mode never quits Finder even when it is listed")
         suite.expect(AutoQuitSupport.isExcepted(bundleIdentifier: "com.example.direct",
                                           bundleURL: nil,
                                           exceptions: ["com.example.direct"]),
@@ -1522,12 +1574,16 @@ enum AppManagementFeatureTests {
         let menuBarID = "com.example.menu-bar"
         func menuBarIsExempt(isInDock: Bool = true,
                              exceptions: [String] = [],
-                             dockApps: [String] = []) -> Bool {
+                             dockApps: [String] = [],
+                             onlyListedApps: Bool = false,
+                             includedApps: [String] = []) -> Bool {
             AutoQuitSupport.isQuitExempt(bundleIdentifier: menuBarID,
                                          bundleURL: menuBarApp,
                                          isInDock: isInDock,
                                          exceptions: exceptions,
-                                         dockApps: dockApps)
+                                         dockApps: dockApps,
+                                         onlyListedApps: onlyListedApps,
+                                         includedApps: includedApps)
         }
         // The production decision must protect an unselected app throughout
         // a delayed return to the menu bar, including when watching begins
@@ -1547,6 +1603,20 @@ enum AppManagementFeatureTests {
                "removing a Dock opt-in restores protection on the next decision")
         suite.expect(menuBarIsExempt(exceptions: [menuBarID], dockApps: [menuBarID]),
                "an explicit keep-running exception takes precedence over a Dock opt-in")
+        // Allowlist mode (issue #2943) must compose with the Dock opt-in, not
+        // replace it: both choices are needed before a menu bar app quits.
+        suite.expect(!menuBarIsExempt(dockApps: [menuBarID], onlyListedApps: true, includedApps: [menuBarID]),
+               "allowlist mode quits a listed menu bar app that is opted in and still in the Dock")
+        suite.expect(menuBarIsExempt(onlyListedApps: true, includedApps: [menuBarID]),
+               "allowlist mode keeps a listed menu bar app running without its Dock opt-in")
+        suite.expect(menuBarIsExempt(isInDock: false, dockApps: [menuBarID],
+                                     onlyListedApps: true, includedApps: [menuBarID]),
+               "allowlist mode protects a listed, opted-in menu bar app after it leaves the Dock")
+        suite.expect(menuBarIsExempt(dockApps: [menuBarID], onlyListedApps: true, includedApps: []),
+               "allowlist mode keeps an opted-in menu bar app running when it is not listed")
+        suite.expect(!menuBarIsExempt(exceptions: [menuBarID], dockApps: [menuBarID],
+                                      onlyListedApps: true, includedApps: [menuBarID]),
+               "allowlist mode ignores the exception list for a listed, opted-in menu bar app")
         suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: nil,
                                                  bundleURL: menuBarApp,
                                                  isInDock: true,
@@ -1592,6 +1662,46 @@ enum AppManagementFeatureTests {
                                                  exceptions: [],
                                                  dockApps: ["com.parallels.desktop.console"]),
                "opting in a guest-window host does not opt in its generated menu bar apps")
+        // Allowlist mode grants permission to quit, so it must match only the
+        // exact identifier the user selected. The exception matcher widens to
+        // nested apps and guest windows, which is safe only for keeping apps running.
+        let nestedRegularApp = outerApp.appendingPathComponent("Contents/Helpers/Viewer.app")
+        try? FileManager.default.createDirectory(at: nestedRegularApp.appendingPathComponent("Contents"),
+                                                 withIntermediateDirectories: true)
+        NSDictionary(dictionary: ["CFBundleIdentifier": "com.example.viewer"])
+            .write(to: nestedRegularApp.appendingPathComponent("Contents/Info.plist"), atomically: true)
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.viewer",
+                                                 bundleURL: nestedRegularApp,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: ["com.example.container"]),
+               "allowlisting an outer app does not let a regular app nested inside it quit")
+        suite.expect(!AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.viewer",
+                                                  bundleURL: nestedRegularApp,
+                                                  isInDock: true,
+                                                  exceptions: [],
+                                                  dockApps: [],
+                                                  onlyListedApps: true,
+                                                  includedApps: ["com.example.viewer"]),
+               "a nested regular app quits in allowlist mode when its own identifier is listed")
+        suite.expect(AutoQuitSupport.isQuitExempt(bundleIdentifier: guestAppID,
+                                                 bundleURL: nil,
+                                                 isInDock: true,
+                                                 exceptions: [],
+                                                 dockApps: [],
+                                                 onlyListedApps: true,
+                                                 includedApps: ["com.parallels.desktop.console"]),
+               "allowlisting a guest-window host does not let its generated guest apps quit")
+        suite.expect(!AutoQuitSupport.isQuitExempt(bundleIdentifier: guestAppID,
+                                                  bundleURL: nil,
+                                                  isInDock: true,
+                                                  exceptions: [],
+                                                  dockApps: [],
+                                                  onlyListedApps: true,
+                                                  includedApps: [guestAppID]),
+               "a guest app quits in allowlist mode when its own identifier is listed")
         let regularApp = agentBundle("RegularDecision", [:])
         suite.expect([false, true].allSatisfy {
             !AutoQuitSupport.isQuitExempt(bundleIdentifier: "com.example.regular",

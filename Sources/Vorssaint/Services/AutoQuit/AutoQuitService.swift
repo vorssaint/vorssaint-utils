@@ -22,6 +22,8 @@ final class AutoQuitService: ObservableObject {
     @Published private(set) var exceptions: [String] = []
     /// Menu bar apps explicitly allowed to quit while they are in the Dock.
     @Published private(set) var dockApps: [String] = []
+    @Published private(set) var onlyListedApps = false
+    @Published private(set) var includedApps: [String] = []
 
     private static let appNotifications = [
         kAXWindowCreatedNotification,
@@ -78,6 +80,7 @@ final class AutoQuitService: ObservableObject {
     private init() {
         reloadExceptions()
         reloadDockApps()
+        reloadAllowlist()
     }
 
     var isRunning: Bool { running }
@@ -353,7 +356,9 @@ final class AutoQuitService: ObservableObject {
                                                         bundleURL: app.bundleURL,
                                                         isInDock: app.activationPolicy == .regular,
                                                         exceptions: exceptions,
-                                                        dockApps: dockApps)
+                                                        dockApps: dockApps,
+                                                        onlyListedApps: onlyListedApps,
+                                                        includedApps: includedApps)
         let hiddenByCloseRequest = app.isHidden && hasRecentCloseButtonRequest(pid: pid)
 
         // Cheap early-outs before any synchronous AX IPC: excepted apps and
@@ -1003,6 +1008,36 @@ final class AutoQuitService: ObservableObject {
         let list = Defaults.sanitizedAutoQuitDockApps(dockApps.filter { $0 != bundleID })
         UserDefaults.standard.set(list, forKey: DefaultsKey.autoQuitDockApps)
         reloadDockApps()
+    }
+
+    // MARK: - Allowlist mode (issue #2943)
+
+    func reloadAllowlist() {
+        onlyListedApps = UserDefaults.standard.bool(forKey: DefaultsKey.autoQuitOnlyListedApps)
+        let raw = UserDefaults.standard.stringArray(forKey: DefaultsKey.autoQuitIncludedApps) ?? []
+        let sanitized = Defaults.sanitizedBundleIdentifierList(raw)
+        if raw != sanitized {
+            UserDefaults.standard.set(sanitized, forKey: DefaultsKey.autoQuitIncludedApps)
+        }
+        includedApps = sanitized
+    }
+
+    func setOnlyListedApps(_ value: Bool) {
+        UserDefaults.standard.set(value, forKey: DefaultsKey.autoQuitOnlyListedApps)
+        reloadAllowlist()
+    }
+
+    func addIncludedApp(_ bundleID: String) {
+        let bundleID = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleID.isEmpty, !includedApps.contains(bundleID) else { return }
+        UserDefaults.standard.set(includedApps + [bundleID], forKey: DefaultsKey.autoQuitIncludedApps)
+        reloadAllowlist()
+    }
+
+    func removeIncludedApp(_ bundleID: String) {
+        UserDefaults.standard.set(includedApps.filter { $0 != bundleID },
+                                  forKey: DefaultsKey.autoQuitIncludedApps)
+        reloadAllowlist()
     }
 }
 
