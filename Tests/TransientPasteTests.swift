@@ -52,6 +52,13 @@ enum TransientPasteTests {
         }
     }
 
+    /// The app in front, set by each case. Nil means none.
+    final class NSWorkspace {
+        struct App { let processIdentifier: pid_t }
+        static let shared = NSWorkspace()
+        var frontmostApplication: App?
+    }
+
     enum ClipboardHistoryService {
         static let shared = History()
         struct History { func ignoreNextChange(upTo: Int) {} }
@@ -165,5 +172,39 @@ enum TransientPasteTests {
                      "a copy during forwarding cancels before callbacks or synthetic keys")
         suite.expect(pasteboard.string(forType: .string) == "new media copy",
                      "cancelled forwarding preserves the newer clipboard")
+
+        suite.expect(TransientPaste.isTargetInFront(nil, frontmost: nil)
+                     && TransientPaste.isTargetInFront(nil, frontmost: 7),
+                     "a shortcut without a target app goes to whichever app is in front")
+        suite.expect(TransientPaste.isTargetInFront(7, frontmost: 7)
+                     && !TransientPaste.isTargetInFront(7, frontmost: 8)
+                     && !TransientPaste.isTargetInFront(7, frontmost: nil),
+                     "a shortcut with a target app goes only to that app")
+
+        reset()
+        posted = 0; failed = 0
+        NSWorkspace.shared.frontmostApplication = .init(processIdentifier: 7)
+        suite.expect(host.forwardCopy(to: 7, didFail: { failed += 1 }),
+                     "a copy for the app in front is admitted")
+        CGEventSource.held = []
+        pump { CGEvent.keyUps == 1 || failed == 1 }
+        suite.expect(failed == 0 && CGEvent.inserted.count == 1 && CGEvent.keyUps == 1,
+                     "a copy goes out while the selection's app stays in front")
+
+        reset()
+        failed = 0
+        NSWorkspace.shared.frontmostApplication = .init(processIdentifier: 7)
+        let switchCaptures = GeneralPasteboardAccess.shared.completions
+        suite.expect(host.forwardCopy(to: 7, didFail: { failed += 1 }),
+                     "a copy is admitted before an app switch")
+        pump { GeneralPasteboardAccess.shared.completions > switchCaptures }
+        NSWorkspace.shared.frontmostApplication = .init(processIdentifier: 8)
+        CGEventSource.held = []
+        pump { failed == 1 }
+        suite.expect(failed == 1 && CGEvent.inserted.isEmpty && CGEvent.keyUps == 0,
+                     "switching apps during the modifier wait cancels the copy")
+        suite.expect(pasteboard.string(forType: .string) == "original",
+                     "a cancelled copy leaves the clipboard as it was")
+        NSWorkspace.shared.frontmostApplication = nil
     }
 }

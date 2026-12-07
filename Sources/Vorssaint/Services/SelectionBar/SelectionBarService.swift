@@ -84,12 +84,13 @@ final class SelectionBarService {
             let selection = SelectedTextReader.read(processID: processID, details: true)
             DispatchQueue.main.async {
                 guard expected == self.generation, let selection else { return }
-                self.present(selection, press: press, release: release)
+                self.present(selection, processID: processID, press: press, release: release)
             }
         }
     }
 
-    private func present(_ selection: SelectedTextReader.Selection, press: CGPoint?, release: CGPoint) {
+    private func present(_ selection: SelectedTextReader.Selection, processID: pid_t,
+                         press: CGPoint?, release: CGPoint) {
         let text = selection.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard SelectionBarSupport.shows(text) else { return }
 
@@ -105,7 +106,7 @@ final class SelectionBarService {
         guard SelectionBarSupport.isCurrent(release: release, press: press,
                                             selection: usableBounds ?? element) else { return }
         let actions = selectionActions(for: text, exact: selection.text, isEditable: selection.isEditable,
-                                       typesOver: !selection.fromTextMarkers)
+                                       typesOver: !selection.fromTextMarkers, processID: processID)
         panel.show(enabled(actions),
                    selection: usableBounds,
                    pointer: release,
@@ -130,9 +131,10 @@ final class SelectionBarService {
     /// `exact` is the selection as the app holds it. The case rows type over
     /// it and keep its spaces and line breaks. `typesOver` is false for a web
     /// page read through a text marker range, as in the command bar.
-    private func selectionActions(for text: String, exact: String,
-                                  isEditable: Bool, typesOver: Bool) -> [SelectionBarAction] {
-        let copy = action("copy") { _ = TransientPaste.shared.forwardCopy() }
+    /// `processID` is the app the selection came from. Copy goes to it only.
+    private func selectionActions(for text: String, exact: String, isEditable: Bool,
+                                  typesOver: Bool, processID: pid_t) -> [SelectionBarAction] {
+        let copy = action("copy") { _ = TransientPaste.shared.forwardCopy(to: processID) }
         let rows = CommandBarCatalog.selectionEntries(text,
                                                       exactly: exact,
                                                       typesOver: typesOver,
