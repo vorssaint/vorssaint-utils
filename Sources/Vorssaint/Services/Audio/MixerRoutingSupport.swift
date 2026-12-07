@@ -1184,3 +1184,100 @@ enum AudioListenerClients {
         lock.withLock { entries[UInt(bitPattern: client)] = nil }
     }
 }
+
+// MARK: - Shared headphones
+
+extension MixerRoutingSupport {
+    /// The public Multi-Output device that plays the system output on every
+    /// connected pair of headphones at once. Public so macOS can make it the
+    /// default output; a fixed UID so a later launch recognizes the one it made.
+    static let sharedHeadphonesDeviceUID = "com.vorssaint.utils.shared-headphones"
+    static let sharedHeadphonesDeviceName = "Shared Headphones"
+    static let sharedHeadphonesMinimumMembers = 2
+
+    struct SharedHeadphonesCandidate: Equatable {
+        let uid: String
+        let isHeadphones: Bool
+        let isBluetooth: Bool
+        let canBeDefaultOutput: Bool
+    }
+
+    /// Outputs that join the shared device, in the order listed. The first one
+    /// is the clock the others follow. Wireless outputs count as headphones even
+    /// when their name and stream terminals say nothing. The shared device itself
+    /// and anything macOS cannot play through directly never join. Fewer than two
+    /// members leave nothing to share.
+    static func sharedHeadphonesMemberUIDs(_ outputs: [SharedHeadphonesCandidate]) -> [String] {
+        var seen = Set<String>()
+        let members = outputs.compactMap { output -> String? in
+            guard output.canBeDefaultOutput,
+                  output.isHeadphones || output.isBluetooth,
+                  let uid = sanitizedDeviceUID(output.uid),
+                  uid != sharedHeadphonesDeviceUID,
+                  seen.insert(uid).inserted else { return nil }
+            return uid
+        }
+        return members.count >= sharedHeadphonesMinimumMembers ? members : []
+    }
+
+    /// Where stopping the share returns the sound: the output in use before it
+    /// started, when it is still connected, otherwise the first headphones that
+    /// were sharing. Nil leaves the fallback to macOS.
+    static func sharedHeadphonesRestoreUID(previousUID: String?,
+                                           memberUIDs: [String],
+                                           availableUIDs: Set<String>) -> String? {
+        let ordered = [previousUID].compactMap { $0 } + memberUIDs
+        return ordered.first { uid in
+            uid != sharedHeadphonesDeviceUID && availableUIDs.contains(uid)
+        }
+    }
+
+    enum SharedHeadphonesAction: Equatable {
+        case keep
+        /// The device exists but the sound went elsewhere: delete it, so it is
+        /// not left in the output list after its headphones are gone.
+        case remove
+        /// In use with fewer than two headphones left: hand the sound to the
+        /// headphones still connected, or back to the previous output.
+        case fallBack(to: String?)
+        /// In use, and headphones that are not part of it connected since.
+        case rebuild
+        /// Not sharing, and automatic sharing found two or more headphones.
+        case start
+    }
+
+    /// What to do with the shared device after the outputs changed.
+    /// `memberUIDs` is the device's own member list, including members that
+    /// are disconnected. `rebuiltFor` is the candidate list the device was last
+    /// built from: a pair that cannot join is not retried on every change.
+    /// `declinedFor` is the set of headphones the user stopped sharing, or
+    /// moved the sound away from: automatic sharing waits until that set
+    /// changes, so it never undoes the user's own choice.
+    static func sharedHeadphonesAction(deviceExists: Bool,
+                                       currentUID: String?,
+                                       memberUIDs: [String],
+                                       availableUIDs: Set<String>,
+                                       candidateUIDs: [String],
+                                       previousUID: String?,
+                                       rebuiltFor: [String]?,
+                                       autoShare: Bool = false,
+                                       declinedFor: Set<String>? = nil) -> SharedHeadphonesAction {
+        // An unknown default is the HAL settling, not a choice to act on.
+        guard let currentUID else { return .keep }
+        guard deviceExists else {
+            return autoShare && candidateUIDs.count >= sharedHeadphonesMinimumMembers
+                && Set(candidateUIDs) != declinedFor ? .start : .keep
+        }
+        guard currentUID == sharedHeadphonesDeviceUID else { return .remove }
+        let live = memberUIDs.filter { availableUIDs.contains($0) && $0 != sharedHeadphonesDeviceUID }
+        if live.count < sharedHeadphonesMinimumMembers {
+            // Headphones still on someone's head come before the speakers.
+            return .fallBack(to: live.first
+                ?? sharedHeadphonesRestoreUID(previousUID: previousUID, memberUIDs: [],
+                                              availableUIDs: availableUIDs))
+        }
+        let joined = Set(candidateUIDs).subtracting(live)
+        if !joined.isEmpty, candidateUIDs != rebuiltFor { return .rebuild }
+        return .keep
+    }
+}
