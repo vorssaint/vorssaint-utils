@@ -19,6 +19,14 @@ enum AntigravityReaderTests {
                         && !root.accepts("/Users/test/.gemini/antigravity/brain/d3fdadff/scratch/notes.jsonl"),
                      "Antigravity log root accepts only conversation transcript.jsonl files")
 
+        let fakeHome = URL(fileURLWithPath: "/Users/test", isDirectory: true)
+        let agyRoots = AgentLogRoot.all(home: fakeHome, providers: [.antigravity]).map(\.url.path)
+        suite.expect(agyRoots == [
+            "/Users/test/.gemini/antigravity/brain",
+            "/Users/test/.gemini/antigravity-cli/brain",
+            "/Users/test/.gemini/antigravity-ide/brain"
+        ], "Antigravity discovers desktop app, CLI, and IDE brain directories")
+
         state.session = "conv-1"
         let reader = AntigravityReader()
 
