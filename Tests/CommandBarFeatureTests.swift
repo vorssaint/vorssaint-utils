@@ -99,7 +99,9 @@ enum CommandBarFeatureTests {
             var activeCategory: CommandBarSource?
             var prefilled: [String] = []
             var hidden = 0
+            var aliases: [UUID: String] = [:]
             init() { scriptRunner.onResult = { [weak self] in self?.refresh() } }
+            func alias(forLink link: CommandBarLink) -> String? { aliases[link.id] }
             func prefill(_ text: String) {
                 prefilled.append(text)
                 query = text
@@ -113,7 +115,9 @@ enum CommandBarFeatureTests {
             func refresh() {
                 let text = query.trimmingCharacters(in: .whitespaces)
                 guard mode == .search, activeCategory == nil, !text.isEmpty,
-                      let match = CommandBarLinks.matchingScriptLink(in: Defaults.standard.links, query: text)
+                      let match = CommandBarLinks.matchingScriptLink(in: Defaults.standard.links,
+                                                                     query: text,
+                                                                     alias: alias(forLink:))
                 else {
                     scriptRunner.cancelPending()
                     return
@@ -860,6 +864,19 @@ enum CommandBarFeatureTests {
             returnOnScript(needsInput, typed: "co", saved: [needsInput])
             suite.expect(bar.prefilled == ["Copy Path "] && runs(needsInput) == 0,
                    "a script that needs input still asks for it instead of running")
+            bar.aliases[needsInput.id] = "cp"
+            returnOnScript(needsInput, typed: "cp", saved: [needsInput])
+            suite.expect(bar.prefilled == ["cp "] && runs(needsInput) == 0,
+                   "a script that needs input asks under the alias that was typed, found \(bar.prefilled)")
+            let aliasedScript = script("Copy Path", printing: "/tmp/notes")
+            bar.aliases[aliasedScript.id] = "cp"
+            returnOnScript(aliasedScript, typed: "cp notes", saved: [aliasedScript])
+            suite.expect(runs(aliasedScript) == 1
+                         && bar.scriptRunner.cachedResult(linkID: aliasedScript.id,
+                                                          argument: "notes")?.text == "/tmp/notes",
+                   "the alias passes its argument to the script like the name does")
+            bar.aliases[needsInput.id] = nil
+            bar.aliases[aliasedScript.id] = nil
         }
         for (x, expected, beeps) in [(50.0, [CGDirectDisplayID(2)], 0), (150.0, [], 1)] {
             BrightnessHost.Event.mouseLocation = NSPoint(x: x, y: 50)
@@ -2629,6 +2646,30 @@ enum CommandBarFeatureTests {
                "a longer word is not the name, and the name alone is not an argument")
         suite.expect(CommandBarLinks.trailingArgument(query: "bd\u{3000}123", name: "bd") == "123",
                "a full-width space separates the name from its argument")
+        // A name the person gave a saved search is another way to name it, and
+        // has to carry the argument instead of replacing it.
+        let aliasedNames = CommandBarLinks.argumentNames(name: "gh", alias: "g")
+        suite.expect(aliasedNames == ["gh", "g"],
+                "a saved search answers to its alias as another name")
+        suite.expect(CommandBarLinks.argument(query: "g vorssaint", after: aliasedNames)?.argument
+                == "vorssaint",
+                "the alias passes what follows it into the saved search")
+        suite.expect(CommandBarLinks.bareName(query: "  G  ", names: aliasedNames) == "g",
+                "the bare alias is a name with no argument")
+        suite.expect(CommandBarLinks.argumentPrompt(query: "g", names: aliasedNames,
+                                                    alias: "g", title: "gh") == "g "
+                && CommandBarLinks.argumentPrompt(query: "gh vorssaint", names: aliasedNames,
+                                                  alias: "g", title: "gh") == nil,
+                "a bare alias is offered back as typed, while a real argument is kept")
+        suite.expect(CommandBarLinks.argumentNames(name: "gh", alias: "  ") == ["gh"],
+                "an empty alias is no second name")
+        suite.expect(CommandBarLinks.argumentNames(name: "gh", alias: "gh") == ["gh"],
+                "an alias repeating the name does not name it twice")
+        suite.expect(CommandBarPreferences.rowUsingAlias("dw", in: ["link.x": "dx"],
+                                                          excluding: "action.defineWord") == nil
+                && CommandBarPreferences.rowUsingAlias("dw", in: ["link.x": "dw"],
+                                                       excluding: "action.defineWord") == "link.x",
+                "an alias stays clear of other names and is still refused when another row has it")
         suite.expect(CommandBarLink(name: "gh", kind: .link, destination: "https://x/{query}").takesQuery
                 && !CommandBarLink(name: "a", kind: .link, destination: "https://x").takesQuery,
                "a destination that waits for a query is a search")
@@ -2738,6 +2779,29 @@ enum CommandBarFeatureTests {
                "nothing is dropped for a script that did not match, or for a non-script link")
         suite.expect(CommandBarLinks.matchingScriptLink(in: scriptLinks, query: "a 100 usd eur") == nil,
                "a non-script link never matches, even with an argument")
+        // The alias of a script row is a name like any other for the same
+        // match, its answer row, and its argument.
+        let aliasedScript = [CommandBarLink(name: "cur", kind: .script, destination: "/tmp/x")]
+        let scriptAlias: (CommandBarLink) -> String? = { _ in "c" }
+        suite.expect(CommandBarLinks.matchingScriptLink(in: aliasedScript, query: "c 100 usd eur",
+                                                        alias: scriptAlias)?.argument
+                == "100 usd eur",
+                "a script's alias passes its argument the same way its name does")
+        suite.expect(CommandBarLinks.matchingScriptLink(in: aliasedScript, query: "c",
+                                                        alias: scriptAlias) == nil,
+                "the bare alias of a script that needs input has nothing to run yet")
+        suite.expect(CommandBarLinks.matchingScriptLinks(in: aliasedScript, query: "c 1",
+                                                          alias: scriptAlias).map(\.name) == ["cur"],
+                "the alias match is dropped from the list like the name match")
+        let bareAliased = [CommandBarLink(name: "clean", kind: .script, destination: "/tmp/clean",
+                                          runsWithoutArgument: true)]
+        suite.expect(CommandBarLinks.matchingScriptLink(in: bareAliased, query: "  C  ",
+                                                        alias: scriptAlias)?.argument == "",
+                "a script that needs nothing also runs on its bare alias")
+        suite.expect(CommandBarLinks.queryShowsAnswer(for: bareAliased[0], argument: "",
+                                                      query: "c", in: bareAliased,
+                                                      alias: scriptAlias),
+                "the alias grows the same answer row the name does")
         // Return on a script row waits for its answer row only when the field
         // will show one; a row reached by part of its name has to finish the
         // run itself, or the output is dropped (issue #3094).

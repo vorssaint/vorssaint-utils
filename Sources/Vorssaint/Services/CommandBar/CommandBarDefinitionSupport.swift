@@ -53,12 +53,18 @@ enum CommandBarDefinition {
         return names
     }
 
-    /// The same names for a row that also answers to another language's title,
-    /// without asking the same name twice: the helper the catalog builds and
-    /// the tests feed to `word(fromQuery:names:)`.
-    static func argumentNames(for titles: [String]) -> [String] {
+    /// The same names for a row that also answers to another language's title
+    /// and to the alias the person gave it, without asking the same name twice:
+    /// the helper the catalog builds and the tests feed to
+    /// `word(fromQuery:names:)`.
+    static func argumentNames(for titles: [String], alias: String? = nil) -> [String] {
         var seen = Set<String>()
-        return titles.flatMap { acceptedNames(for: $0) }.filter { seen.insert($0).inserted }
+        var names = titles.flatMap { acceptedNames(for: $0) }.filter { seen.insert($0).inserted }
+        if let alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !alias.isEmpty, seen.insert(alias).inserted {
+            names.append(alias)
+        }
+        return names
     }
 
     /// The word typed after one of `names`, or nil when there is nothing to
@@ -68,35 +74,10 @@ enum CommandBarDefinition {
     /// the argument. A query that is exactly a name has no argument at all: a
     /// bare "define word" asks for a word instead of looking up "word".
     static func word(fromQuery query: String, names: [String]) -> String? {
-        let candidates = names
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let foldedQuery = CommandBarSearch.normalized(query)
-        guard !candidates.contains(where: { CommandBarSearch.normalized($0) == foldedQuery })
+        guard CommandBarLinks.bareName(query: query, names: names) == nil,
+              let match = CommandBarLinks.argument(query: query, after: names)
         else { return nil }
-        for name in candidates.sorted(by: {
-            $0.split(whereSeparator: \.isWhitespace).count
-                > $1.split(whereSeparator: \.isWhitespace).count
-        }) {
-            guard let argument = CommandBarLinks.trailingArgument(query: query, name: name)
-            else { continue }
-            return normalizedWord(argument)
-        }
-        return nil
-    }
-
-    /// Whether something was typed after one of `names`, even if that
-    /// something is not a word a dictionary should be asked about. Lets the
-    /// row tell "no argument yet", where it offers the field, from "an
-    /// argument it refused", where replacing what was typed would lose it.
-    static func hasArgument(query: String, names: [String]) -> Bool {
-        let candidates = names
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let foldedQuery = CommandBarSearch.normalized(query)
-        guard !candidates.contains(where: { CommandBarSearch.normalized($0) == foldedQuery })
-        else { return false }
-        return candidates.contains { CommandBarLinks.trailingArgument(query: query, name: $0) != nil }
+        return normalizedWord(match.argument)
     }
 
     /// The word as Dictionary Services and Dictionary.app both take it: no

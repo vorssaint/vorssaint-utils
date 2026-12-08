@@ -30,11 +30,44 @@ enum CommandBarDefinitionTests {
                          "a multi-word term keeps its own spelling")
             let refused = "define one two three four five six seven"
             suite.expect(CommandBarDefinition.word(fromQuery: refused, names: names) == nil
-                         && CommandBarDefinition.hasArgument(query: refused, names: names),
+                         && CommandBarLinks.argumentPrompt(query: refused, names: names,
+                                                           alias: nil, title: "Define Word") == nil,
                          "a refused argument is not \"nothing typed\": the row must not replace it")
-            suite.expect(!CommandBarDefinition.hasArgument(query: "define", names: names)
-                         && !CommandBarDefinition.hasArgument(query: "define word", names: names),
-                         "a bare command or its full name has no argument to preserve")
+            suite.expect(CommandBarLinks.argumentPrompt(query: "define", names: names,
+                                                        alias: nil, title: "Define Word")
+                         == "Define Word "
+                         && CommandBarLinks.argumentPrompt(query: "define word", names: names,
+                                                           alias: nil, title: "Define Word")
+                         == "Define Word ",
+                         "a bare command or its full name leaves the field ready for the word")
+
+            // The name the person gave this row is a third way to name it, and
+            // has to carry the word exactly like the built-in names do.
+            let aliased = CommandBarDefinition.argumentNames(for: ["Define Word"], alias: "dw")
+            suite.expect(aliased == ["Define Word", "Define", "dw"],
+                         "the row also answers to its alias")
+            suite.expect(CommandBarDefinition.word(fromQuery: "dw serenity", names: aliased) == "serenity",
+                         "the alias finds the word after it")
+            suite.expect(CommandBarDefinition.word(fromQuery: "DW   serenity", names: aliased) == "serenity",
+                         "the alias is matched without case and extra spaces do not matter")
+            suite.expect(CommandBarDefinition.word(fromQuery: "dw", names: aliased) == nil
+                         && CommandBarLinks.argumentPrompt(query: "dw", names: aliased,
+                                                           alias: "dw", title: "Define Word") == "dw ",
+                         "the bare alias asks for the word under the name that was typed")
+            suite.expect(CommandBarLinks.argumentPrompt(query: "dw   ", names: aliased,
+                                                        alias: "dw", title: "Define Word") == "dw ",
+                         "wrapping spaces around the bare alias do not change the prompt")
+            suite.expect(CommandBarDefinition.word(fromQuery: "dword serenity", names: aliased) == nil,
+                         "a longer word starting with the alias is not the alias")
+            let renamed = CommandBarDefinition.argumentNames(for: ["Define Word"], alias: "dx")
+            suite.expect(CommandBarDefinition.word(fromQuery: "dw serenity", names: renamed) == nil
+                         && CommandBarDefinition.word(fromQuery: "dx serenity", names: renamed) == "serenity",
+                         "the alias is read when the row runs, so a renamed one replaces the old name")
+            let unnamed = CommandBarDefinition.argumentNames(for: ["Define Word"], alias: "  ")
+            suite.expect(unnamed == ["Define Word", "Define"]
+                         && CommandBarDefinition.word(fromQuery: "define serenity", names: unnamed)
+                         == "serenity",
+                         "an empty alias leaves the row exactly as it was")
         }
 
         suite.run("dictionary text") {
@@ -78,10 +111,10 @@ enum CommandBarDefinitionTests {
             suite.expect(CommandBarDefinition.dictionaryURL(for: "New York")?.absoluteString
                          == "dict://New%20York",
                          "a multi-word term stays one address")
-        suite.expect(CommandBarDefinition.dictionaryURL(for: "Привет")?.absoluteString
+            suite.expect(CommandBarDefinition.dictionaryURL(for: "Привет")?.absoluteString
                          == "dict://%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82",
                          "a word in another script is escaped, not dropped")
-        suite.expect(CommandBarDefinition.dictionaryURL(for: "a&b")?.absoluteString
+            suite.expect(CommandBarDefinition.dictionaryURL(for: "a&b")?.absoluteString
                          == "dict://a%26b",
                          "characters that mean something in an address stay part of the word")
             suite.expect(CommandBarDefinition.dictionaryURL(for: "  ") == nil,
@@ -115,6 +148,7 @@ enum CommandBarDefinitionTests {
             func keepsEnglishRow(_ query: String) -> Bool {
                 let name = CommandBarLinks.argumentName(name: "Определить",
                                                         englishTitle: "Define Word",
+                                                        alias: nil,
                                                         query: query)
                 let candidate = CommandBarCandidate(
                     index: 0,
@@ -128,6 +162,25 @@ enum CommandBarDefinitionTests {
             suite.expect(keepsEnglishRow("define serenity") && keepsEnglishRow("define s"),
                          "a localized row keeps matching an English command as its word is typed")
 
+            // The alias the person gave the row is a name like any other for
+            // the ranking, including a different case than the stored one.
+            func keepsAliasRow(_ query: String) -> Bool {
+                let name = CommandBarLinks.argumentName(name: "Define",
+                                                        englishTitle: nil,
+                                                        alias: "dw",
+                                                        query: query)
+                let candidate = CommandBarCandidate(
+                    index: 0,
+                    normalizedTitle: CommandBarSearch.normalized(
+                        CommandBarLinks.rankingTitle(name: name, query: query)),
+                    normalizedKeywords: CommandBarSearch.normalized(
+                        "define dictionary word meaning definition look up dw"),
+                    priority: 0)
+                return CommandBarSearch.rankedIndexes(candidates: [candidate], matching: query) == [0]
+            }
+            suite.expect(keepsAliasRow("dw serenity") && keepsAliasRow("DW s"),
+                         "the row survives the word typed after its alias, in any case")
+
             let service = (try? String(
                 contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
                 encoding: .utf8)) ?? ""
@@ -137,6 +190,8 @@ enum CommandBarDefinitionTests {
                          "the service ranks an argument row against the name the argument follows")
             suite.expect(ranking.contains("CommandBarLinks.argumentName("),
                          "the service asks for the argument name in either language")
+            suite.expect(ranking.contains("alias(forStableKey:"),
+                         "the ranking reads the alias when it runs, not from the catalog build")
             let catalog = (try? String(
                 contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                 encoding: .utf8)) ?? ""
@@ -144,6 +199,10 @@ enum CommandBarDefinitionTests {
                 .components(separatedBy: "run: { _ in").first ?? ""
             suite.expect(row.contains("matchTitle:"),
                          "the dictionary row carries the verb it takes its argument after")
+            let run = (catalog.components(separatedBy: "id: \"action.defineWord\"").last ?? "")
+                .components(separatedBy: "if AppFeature.killProcess").first ?? ""
+            suite.expect(run.contains("alias(forStableKey: \"action.defineWord\")"),
+                         "the dictionary row reads its current alias at the moment it runs")
         }
     }
 }

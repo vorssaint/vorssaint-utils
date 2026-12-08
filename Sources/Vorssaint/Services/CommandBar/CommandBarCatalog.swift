@@ -836,17 +836,20 @@ enum CommandBarCatalog {
             takesArgument: true,
             run: { _ in
                 let service = CommandBarService.shared
+                let alias = service.alias(forStableKey: "action.defineWord")
                 let names = CommandBarDefinition.argumentNames(
-                    for: [bar.definitionTitle, CommandBarFeatureStrings.enUS.definitionTitle])
+                    for: [bar.definitionTitle, CommandBarFeatureStrings.enUS.definitionTitle],
+                    alias: alias)
                 let query = service.queryWhenRun
                 if let word = CommandBarDefinition.word(fromQuery: query, names: names) {
                     service.showDefinition(word: word)
-                } else if !CommandBarDefinition.hasArgument(query: query, names: names) {
+                } else if let prefill = CommandBarLinks.argumentPrompt(
+                    query: query, names: names, alias: alias, title: bar.definitionTitle) {
                     // Nothing typed after the command yet: leave the field
-                    // ready for the word instead of opening an empty card. An
-                    // argument that was refused (too long, too many words) is
-                    // left in the field as it was typed.
-                    service.prefill(bar.definitionTitle + " ")
+                    // ready for the word, under the name that was typed — the
+                    // alias when there is one, the title otherwise. A refused
+                    // word (too long, too many) is left where it was typed.
+                    service.prefill(prefill)
                 }
             }))
         if AppFeature.killProcess.isAvailable,
@@ -1515,14 +1518,20 @@ enum CommandBarCatalog {
         let service = CommandBarService.shared
         // What was typed and what was selected are read from the moment the
         // row ran: closing the bar wipes both, and a saved search lives on
-        // exactly the words that were typed after its name.
+        // exactly the words that were typed after its name. Its alias is read
+        // now too: the catalog is not rebuilt when a name changes.
         let typed = service.queryWhenRun.trimmingCharacters(in: .whitespaces)
-        let argument = CommandBarLinks.trailingArgument(query: typed, name: link.name) ?? ""
-        // A saved search with nothing to search for puts its own name in the
-        // field instead of opening an empty result page. The bar was kept open
-        // for this, so there is a field to put it in.
+        let alias = service.alias(forLink: link)
+        let names = CommandBarLinks.argumentNames(name: link.name, alias: alias)
+        let argument = CommandBarLinks.argument(query: typed, after: names)?.argument ?? ""
+        // A saved search with nothing to search for puts its own name — or the
+        // alias that was typed — in the field instead of opening an empty
+        // result page. The bar was kept open for this, so there is a field to
+        // put it in.
         if link.takesQuery, argument.isEmpty {
-            service.prefill(link.name + " ")
+            service.prefill(CommandBarLinks.argumentPrompt(query: typed, names: names,
+                                                           alias: alias, title: link.name)
+                            ?? link.name + " ")
             return
         }
         // Everything below opens something, so the bar is done. A row that
@@ -1588,11 +1597,16 @@ enum CommandBarCatalog {
     private static func runScript(_ link: CommandBarLink) {
         let service = CommandBarService.shared
         let typed = service.queryWhenRun.trimmingCharacters(in: .whitespaces)
-        let argument = CommandBarLinks.trailingArgument(query: typed, name: link.name) ?? ""
+        let alias = service.alias(forLink: link)
+        let names = CommandBarLinks.argumentNames(name: link.name, alias: alias)
+        let argument = CommandBarLinks.argument(query: typed, after: names)?.argument ?? ""
         // A script that needs something to work on asks for it rather than
-        // running on nothing; one marked as needing nothing just runs.
+        // running on nothing; one marked as needing nothing just runs. The
+        // field keeps the alias that was typed when that is what named the row.
         if argument.isEmpty, !link.runsWithoutArgument {
-            service.prefill(link.name + " ")
+            service.prefill(CommandBarLinks.argumentPrompt(query: typed, names: names,
+                                                           alias: alias, title: link.name)
+                            ?? link.name + " ")
             return
         }
         if let cached = service.scriptRunner.cachedResult(linkID: link.id, argument: argument) {
@@ -1604,7 +1618,8 @@ enum CommandBarCatalog {
             UserDefaults.standard.data(forKey: DefaultsKey.commandBarLinks))
         guard service.activeCategory != nil
                 || !CommandBarLinks.queryShowsAnswer(for: link, argument: argument,
-                                                     query: typed, in: savedLinks) else {
+                                                     query: typed, in: savedLinks,
+                                                     alias: service.alias(forLink:)) else {
             service.scriptRunner.runNow(link: link, argument: argument)
             return
         }

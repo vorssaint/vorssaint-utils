@@ -1443,8 +1443,21 @@ final class CommandBarService: ObservableObject {
         }
     }
 
+    /// The name the person gave a row, read now rather than frozen into the
+    /// catalog: an alias can change while the catalog stays built.
+    func alias(forStableKey key: String) -> String? {
+        guard let alias = aliasCache[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !alias.isEmpty else { return nil }
+        return alias
+    }
+
+    /// The alias of a saved link's row, under the stable key that row uses.
+    func alias(forLink link: CommandBarLink) -> String? {
+        alias(forStableKey: "link.\(link.id.uuidString)")
+    }
+
     func alias(for entry: CommandBarEntry) -> String? {
-        aliasCache[entry.stableKey]
+        alias(forStableKey: entry.stableKey)
     }
 
     /// Pinning, naming, hiding and forgetting all write through here so the
@@ -1949,9 +1962,11 @@ final class CommandBarService: ObservableObject {
         // row pay for it. `matchTitle` is the name the argument is typed
         // after — "Define" in "Define Word" — so the row keeps matching while
         // the word itself is being typed. A localized row also answers to its
-        // English name, and scores against that name when the word follows it.
+        // English name, and any row to the alias the person gave it; the alias
+        // is read now, because the catalog is not rebuilt when it changes.
         let name = CommandBarLinks.argumentName(name: entry.matchTitle ?? entry.title,
                                                 englishTitle: entry.englishTitle,
+                                                alias: alias(forStableKey: entry.stableKey),
                                                 query: query)
         return CommandBarSearch.normalized(
             CommandBarLinks.rankingTitle(name: name, query: query))
@@ -2079,7 +2094,8 @@ final class CommandBarService: ObservableObject {
         let savedLinks = CommandBarLinks.decode(
             UserDefaults.standard.data(forKey: DefaultsKey.commandBarLinks))
         let scriptMatch = isEnabled(.links)
-            ? CommandBarLinks.matchingScriptLink(in: savedLinks, query: trimmed)
+            ? CommandBarLinks.matchingScriptLink(in: savedLinks, query: trimmed,
+                                                 alias: alias(forLink:))
             : nil
         var scriptAnswer: CommandBarEntry?
         if let scriptMatch, !hiddenCache.contains("link.\(scriptMatch.link.id.uuidString)") {
@@ -2141,7 +2157,8 @@ final class CommandBarService: ObservableObject {
         if let scriptMatch {
             let winnerID = "link.\(scriptMatch.link.id.uuidString)"
             let matchingScriptIDs = Set(
-                CommandBarLinks.matchingScriptLinks(in: savedLinks, query: trimmed)
+                CommandBarLinks.matchingScriptLinks(in: savedLinks, query: trimmed,
+                                                    alias: alias(forLink:))
                     .map { "link.\($0.id.uuidString)" })
             pool.removeAll {
                 matchingScriptIDs.contains($0.id) && (scriptAnswer != nil || $0.id != winnerID)
