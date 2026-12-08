@@ -228,6 +228,17 @@ enum BrightnessSupport {
         return writeAccepted ? .writeOnly : .dead
     }
 
+    /// A label needs a real serial unique among all the rows, including any
+    /// monitor we switched off that no longer appears in the online list.
+    static func renameableDisplays(_ online: [UInt32: String], offline: [UInt32: String] = [:]) -> [UInt32: String] {
+        let identities = online.merging(offline) { current, _ in current }
+        let groups = Dictionary(grouping: identities.values, by: { $0 })
+        return identities.filter { _, key in
+            guard let serial = key.split(separator: ":").last.flatMap({ UInt32($0) }) else { return false }
+            return serial != 0 && serial != UInt32.max && groups[key]?.count == 1
+        }
+    }
+
     /// Identifies one physical monitor on one connection path. A monitor may
     /// answer DDC directly but become write-only behind a particular hub, so
     /// neither the display fingerprint nor the port is sufficient alone.
@@ -307,6 +318,45 @@ enum BrightnessSupport {
     static func keepsSoftwareDimOnDiscovery(previouslySoftware: Bool,
                                              dimmed: Bool, pending: Double?) -> Bool {
         previouslySoftware && (dimmed || pending.map { $0 < 0.999 } == true)
+    }
+
+    /// Published system routes stay eligible across a wake and unrelated display changes.
+    /// A disconnected or replaced monitor cannot pass its retry budget to its successor.
+    struct SystemRouteRechecks {
+        private struct SystemDisplay {
+            var fingerprint: String?
+
+            func matches(_ current: String?) -> Bool {
+                guard let fingerprint, let current else { return true }
+                return fingerprint == current
+            }
+        }
+        private var known: [UInt32: SystemDisplay] = [:]
+        private var retries = ServiceDiscoveryRetries()
+
+        mutating func resetDeadlines() { retries = ServiceDiscoveryRetries() }
+
+        mutating func record(online: Set<UInt32>, fingerprints: [UInt32: String],
+                             responses: [UInt32: Bool], now: TimeInterval) -> TimeInterval? {
+            for (id, display) in known {
+                if !online.contains(id) || !display.matches(fingerprints[id]) {
+                    known[id] = nil
+                    retries.found(id)
+                } else if let fingerprint = fingerprints[id] {
+                    known[id]?.fingerprint = fingerprint
+                }
+            }
+            var nextDelay: TimeInterval?
+            for (id, answered) in responses {
+                if answered {
+                    known[id] = SystemDisplay(fingerprint: fingerprints[id] ?? known[id]?.fingerprint)
+                    retries.found(id)
+                } else if known[id] != nil, let delay = retries.missing(id, now: now) {
+                    nextDelay = min(nextDelay ?? delay, delay)
+                }
+            }
+            return nextDelay
+        }
     }
 
     static let volumeKeyRescanInterval: TimeInterval = 10
@@ -887,9 +937,11 @@ enum BrightnessSupport {
     }
 
     struct MonitorSpeakerOutput: Equatable {
-        let target: SpeakerTarget
+        var target: SpeakerTarget
         let volume: Double
+        /// A monitor can report its physical mute even when its connection cannot be verified for a write.
         let muted: Bool?
+        let canToggleMute: Bool
     }
 
     /// The mute write that goes with one level change on a monitor's speakers,
@@ -949,11 +1001,11 @@ enum BrightnessSupport {
     /// Runs on the DDC queue. Every successful result describes a level the
     /// monitor reported. The transport checks the target before each write.
     static func applySpeakerChange(
-        _ change: SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?,
+        _ change: SpeakerChange, hasNativeMute: Bool, unmutesLeavingZero: Bool, muteVersion: UInt16?, hasEndpointID: Bool,
         keySettings: MonitorVolumeKeySettings, unmuteCeiling: (UInt16) -> UInt16, canVerifyUnmute: () -> Bool,
         needsUnmute: inout Bool, confirmedZeroUnmute: inout Bool,
         read: (UInt8) -> VCPReading?, write: (UInt8, UInt16) -> UInt16?
-    ) -> (level: SpeakerLevel, muted: Bool?)? {
+    ) -> (level: SpeakerLevel, muted: Bool?, accepted: Bool)? {
         guard let initial = SpeakerLevel(read(audioVolumeCode)) else { return nil }
         var unmuteReadZero = false
         func readMute(afterUnmute: Bool = false) -> Bool? {
@@ -994,13 +1046,21 @@ enum BrightnessSupport {
                 }
             }
             let mutesAtZero = !raises && initial.raw == 0 && keySettings.minimumPercent == 0 && muted == false
-            guard target != start || mutesAtZero || (needsUnmute && raises && target > 0) else { return (initial, muted) }
+            guard target != start || mutesAtZero || (needsUnmute && raises && target > 0) else { return (initial, muted, true) }
             desiredMute = monitorMuteChange(from: initial.volume, muted: muted,
                                             to: Double(target) / Double(initial.maximum), raises: raises)
         case .toggleMute:
             requestsLevel = false
             guard let muted else { return nil }
             desiredMute = !muted
+        }
+
+        // Without an endpoint ID we cannot release a mute latched by zero.
+        // Keep an audible speaker at its lowest positive step and leave an
+        // already-zero speaker alone when asked to lower it.
+        if requestsLevel, target == 0, !hasEndpointID, hasNativeMute || unmutesLeavingZero {
+            target = min(initial.raw, 1)
+            desiredMute = nil
         }
 
         func setNativeMute(_ value: Bool) -> Bool {
@@ -1010,7 +1070,7 @@ enum BrightnessSupport {
 
         if !requestsLevel, desiredMute == false {
             let ceiling = keySettings.ceiling(for: initial.maximum)
-            guard ceiling > 0 else { return (initial, muted) }
+            guard ceiling > 0 else { return (initial, muted, true) }
             // Under a reduced ceiling, replace an unknown default with the
             // lowest positive setting and confirm it before releasing mute.
             if ceiling < initial.maximum { target = min(max(target, 1), ceiling) }
@@ -1018,6 +1078,8 @@ enum BrightnessSupport {
 
         let releasesZeroLatch = !hasNativeMute && unmutesLeavingZero && target > 0 && (initial.raw == 0 || needsUnmute)
         if desiredMute == false || releasesZeroLatch {
+            // The reading is still valid even when the connection only supports reporting mute.
+            guard hasEndpointID else { return (initial, muted, false) }
             guard canVerifyUnmute() else { return nil }
         }
         if releasesZeroLatch { needsUnmute = true }
@@ -1056,7 +1118,7 @@ enum BrightnessSupport {
             }
             // Zero can select the monitor's default volume. A level readback
             // alone cannot establish its mute state.
-            return (confirmed, nil)
+            return (confirmed, nil, true)
         }
         if desiredMute == false {
             guard write(audioMuteCode, audioUnmutedValue) != nil else { return nil }
@@ -1069,14 +1131,14 @@ enum BrightnessSupport {
                 return nil
             }
             if unmuteReadZero { confirmedZeroUnmute = true }
-            return (final, false)
+            return (final, false, true)
         }
         guard let actualMute = readMute(), desiredMute == nil || desiredMute == actualMute else { return nil }
         if desiredMute == true && target == initial.raw {
             guard let final = SpeakerLevel(read(audioVolumeCode)) else { return nil }
-            return (final, actualMute)
+            return (final, actualMute, true)
         }
-        return (confirmed, actualMute)
+        return (confirmed, actualMute, true)
     }
 
     /// Match against every connected external display, including those whose
