@@ -24,6 +24,8 @@ final class ClipboardHistoryService: ObservableObject {
     @Published private(set) var entries: [ClipboardHistoryEntry] = [] {
         didSet {
             entriesStamp &+= 1
+            let entryIDs = Set(entries.map(\.id))
+            fileCaptureTokens = fileCaptureTokens.filter { entryIDs.contains($0.key) }
             searchCache.prune(keeping: entries)
             // The result array holds full entry texts, so a cleared or edited
             // history's content must not linger in it until the next search.
@@ -92,6 +94,9 @@ final class ClipboardHistoryService: ObservableObject {
     /// system wide (issue #189). The shared access lane also keeps the URL
     /// cleaner from touching AppKit's mutable pasteboard cache concurrently.
     private var captureState = ClipboardHistoryCaptureState()
+    /// A baseline can revisit the same entry without changing copiedAt.
+    /// Tokens reject older file reads when that happens.
+    private var fileCaptureTokens: [UUID: UUID] = [:]
     /// Keep at most one history write queued or executing, even after its
     /// caller timed out. A blocked provider cannot accumulate user actions.
     private var copyInFlight = false
@@ -766,6 +771,7 @@ final class ClipboardHistoryService: ObservableObject {
         isRunning = false
         ClipboardIgnoredApps.shared.setHistoryRunning(false)
         captureState.invalidate()
+        fileCaptureTokens.removeAll()
         pendingRestore = nil
         // Otherwise the last known copy keeps showing in the menu bar preview
         // for the moment between history starting to watch again and the
@@ -1053,6 +1059,8 @@ final class ClipboardHistoryService: ObservableObject {
     private func retainFileResources(_ urls: [URL], for entryID: UUID) {
         guard !urls.isEmpty, let index = entries.firstIndex(where: { $0.id == entryID }) else { return }
         let previous = entries[index].fileReferences
+        let token = UUID()
+        fileCaptureTokens[entryID] = token
         let capturedAt = entries[index].copiedAt
         let paths = entries[index].filePaths
         // The path alone cannot establish identity. Remove the old snapshot
@@ -1062,17 +1070,19 @@ final class ClipboardHistoryService: ObservableObject {
         if latestPasteboardEntry?.id == entryID { latestPasteboardEntry = entries[index] }
         save()
         ClipboardHistoryFileCapture.captureAsync(urls) { [weak self] resources in
-            guard let self, let index = self.entries.firstIndex(where: {
-                $0.id == entryID && $0.copiedAt == capturedAt && $0.filePaths == paths
-            }) else { return }
+            guard let self, self.fileCaptureTokens[entryID] == token,
+                  let index = self.entries.firstIndex(where: {
+                      $0.id == entryID && $0.copiedAt == capturedAt && $0.filePaths == paths
+                  }) else { return }
             ClipboardHistoryFileResolver.remember(resources)
             self.entries[index].fileReferences = resources.map(\.reference)
             if self.latestPasteboardEntry?.id == entryID { self.latestPasteboardEntry = self.entries[index] }
             self.save()
             ClipboardFileStore.persist(resources, previous: previous) { [weak self] batch in
-                guard let self, let index = self.entries.firstIndex(where: {
-                    $0.id == entryID && $0.copiedAt == capturedAt && $0.filePaths == paths
-                }) else { batch.finish(keeping: false); return }
+                guard let self, self.fileCaptureTokens[entryID] == token,
+                      let index = self.entries.firstIndex(where: {
+                          $0.id == entryID && $0.copiedAt == capturedAt && $0.filePaths == paths
+                      }) else { batch.finish(keeping: false); return }
                 self.entries[index].fileReferences = batch.references
                 if self.latestPasteboardEntry?.id == entryID {
                     self.latestPasteboardEntry = self.entries[index]

@@ -32,9 +32,12 @@ enum ClipboardCaptureRestoreTests {
         typealias ClipboardIgnoredApps = Sources
         enum ClipboardHistoryFileCapture {
             static var scheduled = 0
+            static var defersCompletion = false
+            static var pending: [([ClipboardCapturedFile]) -> Void] = []
             static func captureAsync(_ urls: [URL], completion: @escaping ([ClipboardCapturedFile]) -> Void) {
                 scheduled += 1
-                RealClipboardFileCapture.captureAsync(urls, completion: completion)
+                if defersCompletion { pending.append(completion) }
+                else { RealClipboardFileCapture.captureAsync(urls, completion: completion) }
             }
         }
         enum ClipboardFileStore {
@@ -219,6 +222,7 @@ enum ClipboardCaptureRestoreTests {
                      "a delayed capture cannot restore or record content after history stops")
         Fixture.Lane.shared.pending = nil
         baselineFiles(suite, board: board)
+        recaptureRejectsOlderCompletion(suite)
 
         Fixture.Lane.shared.defersDelivery = false
         defer { Fixture.UserDefaults.standard.includeImages = false }
@@ -338,6 +342,35 @@ enum ClipboardCaptureRestoreTests {
         suite.expect(linkID != nil && spreadsheet.latestPasteboardEntry?.id == linkID
                      && spreadsheet.latestPasteboardEntry?.text == link,
                      "republishing a URL cell as plain text keeps its literal spelling and identity")
+    }
+
+    private static func recaptureRejectsOlderCompletion(_ suite: TestSuite) {
+        let capture = Fixture.ClipboardHistoryFileCapture.self
+        capture.defersCompletion = true
+        capture.pending = []
+        defer { capture.defersCompletion = false; capture.pending = [] }
+        let url = URL(fileURLWithPath: "/tmp/recaptured-file.txt")
+        let entry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [url.path])
+        let service = Service()
+        service.setEntries([entry])
+        service.retainFileResources([url], for: entry.id)
+        service.retainFileResources([url], for: entry.id)
+        guard capture.pending.count == 2 else {
+            suite.expect(false, "both file reads were scheduled")
+            return
+        }
+        let older = ClipboardCapturedFile(url: url,
+            reference: ClipboardHistoryFileReference(path: url.path, bookmark: Data([1]), snapshotDirectory: nil),
+            snapshot: nil)
+        let newer = ClipboardCapturedFile(url: url,
+            reference: ClipboardHistoryFileReference(path: url.path, bookmark: Data([2]), snapshotDirectory: nil),
+            snapshot: nil)
+        capture.pending[0]([older])
+        suite.expect(service.entries[0].fileReferences.isEmpty,
+                     "an older baseline file read cannot attach to a newer capture with the same timestamp")
+        capture.pending[1]([newer])
+        suite.expect(service.entries[0].fileReferences.first?.bookmark == Data([2]),
+                     "the newest baseline file read attaches to the matching entry")
     }
 
     private static func baselineFiles(_ suite: TestSuite, board: AppKit.NSPasteboard) {

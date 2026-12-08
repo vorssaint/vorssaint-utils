@@ -2237,6 +2237,7 @@ enum ClipboardPreviewContract {
     }
 
     class Fixture {
+        var fileCaptureTokens: [UUID: UUID] = [:]
         func pruneQuickBatchSelection() {}
         var latestPasteboardEntry: ClipboardHistoryEntry?
         var entriesStamp = 0
