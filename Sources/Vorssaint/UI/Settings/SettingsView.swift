@@ -135,6 +135,10 @@ struct SettingsView: View {
         router.request(item.destination, sidebarFeature: feature)
     }
 
+    /// The window's toolbar follows the system's direction, not the language
+    /// picked in the app, so its arrows have to follow the toolbar.
+    private var toolbarRunsRightToLeft: Bool { NSApp.userInterfaceLayoutDirection == .rightToLeft }
+
     var body: some View {
         let searchResults: SearchResultsSnapshot = {
             guard hasSearchQuery else { return SearchResultsSnapshot(query: searchQuery, groups: []) }
@@ -188,7 +192,7 @@ struct SettingsView: View {
                 Button {
                     router.goBack(isPageVisible: isPageVisible)
                 } label: {
-                    Label(strings.back, systemImage: "chevron.backward")
+                    Label(strings.back, systemImage: toolbarRunsRightToLeft ? "chevron.right" : "chevron.left")
                 }
                 .disabled(!router.canGoBack(isPageVisible: isPageVisible))
                 .help(strings.back)
@@ -196,7 +200,7 @@ struct SettingsView: View {
                 Button {
                     router.goForward(isPageVisible: isPageVisible)
                 } label: {
-                    Label(strings.forward, systemImage: "chevron.forward")
+                    Label(strings.forward, systemImage: toolbarRunsRightToLeft ? "chevron.left" : "chevron.right")
                 }
                 .disabled(!router.canGoForward(isPageVisible: isPageVisible))
                 .help(strings.forward)
