@@ -24,6 +24,7 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
+    @AppStorage(DefaultsKey.notchAgentsLimitsWhileWorking) private var limitsWhileWorking = false
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
     @AppStorage(DefaultsKey.notchAgentsDailyBudget) private var dailyBudget = 0.0
     @AppStorage(DefaultsKey.notchAgentsPriceUpdates) private var priceUpdates = true
@@ -89,6 +90,12 @@ struct NotchAgentsSettingsControls: View {
                 ForEach(NotchAgentLimitFocus.allCases) { focus in
                     Text(text.limitFocus(focus)).tag(focus.rawValue)
                 }
+            }
+            // Only the agents that start their own CLI to read the account.
+            if claude || kimi {
+                switchRow("bolt.horizontal.circle", text.limitsWhileWorking, isOn: $limitsWhileWorking)
+                Text(text.limitsWhileWorkingHelp).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider()

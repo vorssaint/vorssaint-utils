@@ -216,6 +216,21 @@ enum NotchAgentSupport {
     /// Whether anything shows or alerts on the plan limits: their alerts, the
     /// live reading when it shows a limit, the resting island's allowance or,
     /// while the AI page shows, its Limits card. Nothing asks for them otherwise.
+    /// An agent that wrote this recently may still be spending; the check
+    /// after a turn ends also catches what that turn spent.
+    static let workingWindow: TimeInterval = 10 * 60
+
+    /// Whether an agent's own CLI may be started to read its limits now. By
+    /// default on a timer; with checks only while an agent works, only while
+    /// it has a turn open or wrote to its logs within `workingWindow`.
+    static func checksLimits(of provider: AgentProvider, snapshot: AgentUsageSnapshot, now: Date,
+                             in defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.bool(forKey: DefaultsKey.notchAgentsLimitsWhileWorking) else { return true }
+        if snapshot.live.contains(where: { $0.provider == provider }) { return true }
+        guard let last = snapshot.lastActivity[provider] else { return false }
+        return now.timeIntervalSince(last) < workingWindow
+    }
+
     static func limitsInUse(pageShown: Bool, in defaults: UserDefaults = .standard) -> Bool {
         limitThreshold(in: defaults) != nil
             || (showsLiveActivity(in: defaults) && readout(in: defaults) == .limit)

@@ -288,8 +288,7 @@ final class AgentUsageService: ObservableObject {
     func checkClaudeAccount() {
         guard running, !paused, claudeAccountRequest == nil else { return }
         claudeAccountAttempted = .distantPast
-        refreshClaudeLimits(pageShows: true)
-        refreshKimiLimits(pageShows: true)
+        refreshClaudeLimits(pageShows: true, deliberate: true)
     }
 
     // MARK: Reading
@@ -894,8 +893,8 @@ final class AgentUsageService: ObservableObject {
 
     // Main thread. Every minute only while the page shows; failures back
     // off, and looking at the page does not bypass that.
-    func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false) {
-        guard claudeLimitsDue(at: now, pageShows: pageShows) else { return }
+    func refreshClaudeLimits(now: Date = Date(), pageShows: Bool = false, deliberate: Bool = false) {
+        guard claudeLimitsDue(at: now, pageShows: pageShows, deliberate: deliberate) else { return }
         claudeAccountAttempted = now
         claudeAccountChecking = true
         let request = AgentClaudeServer.Request()
@@ -944,10 +943,13 @@ final class AgentUsageService: ObservableObject {
     }
 
     /// Never while the feature is off, asleep, offline or already checking,
-    /// nor while nothing shows or alerts on the limits. Main thread.
-    private func claudeLimitsDue(at now: Date, pageShows: Bool) -> Bool {
+    /// nor while nothing shows or alerts on the limits, nor, when the person
+    /// asked for checks only while an agent works, while Claude is idle. A
+    /// deliberate retry skips that last condition. Main thread.
+    private func claudeLimitsDue(at now: Date, pageShows: Bool, deliberate: Bool = false) -> Bool {
         guard running, !paused, online, providers.contains(.claude), claudeAccountRequest == nil,
-              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows),
+              deliberate || NotchAgentSupport.checksLimits(of: .claude, snapshot: snapshot, now: now) else { return false }
         return now.timeIntervalSince(claudeAccountAttempted) >= AgentClaudeServer.interval(
             after: claudeAccountFailure, repeated: claudeAccountUnreachable, pageVisible: pageVisible)
     }
@@ -977,8 +979,8 @@ final class AgentUsageService: ObservableObject {
 
     // Main thread. As for Claude: every minute only while the page shows,
     // and failures back off.
-    func refreshKimiLimits(now: Date = Date(), pageShows: Bool = false) {
-        guard kimiLimitsDue(at: now, pageShows: pageShows) else { return }
+    func refreshKimiLimits(now: Date = Date(), pageShows: Bool = false, deliberate: Bool = false) {
+        guard kimiLimitsDue(at: now, pageShows: pageShows, deliberate: deliberate) else { return }
         kimiAccountAttempted = now
         let request = AgentKimiServer.Request()
         kimiAccountRequest = request
@@ -1018,10 +1020,11 @@ final class AgentUsageService: ObservableObject {
         kimiAccountAttempted = .distantPast
     }
 
-    /// Main thread.
-    private func kimiLimitsDue(at now: Date, pageShows: Bool) -> Bool {
+    /// As for Claude. Main thread.
+    private func kimiLimitsDue(at now: Date, pageShows: Bool, deliberate: Bool = false) -> Bool {
         guard running, !paused, online, providers.contains(.kimi), kimiAccountRequest == nil,
-              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows) else { return false }
+              NotchAgentSupport.limitsInUse(pageShown: pageVisible || pageShows),
+              deliberate || NotchAgentSupport.checksLimits(of: .kimi, snapshot: snapshot, now: now) else { return false }
         return now.timeIntervalSince(kimiAccountAttempted) >= AgentKimiServer.interval(
             after: kimiAccountFailure, repeated: kimiAccountUnreachable, pageVisible: pageVisible)
     }
