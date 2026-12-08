@@ -50,6 +50,9 @@ color picker start a new selection.
   `application(_:open:)`, the same path Finder New File uses, and a link that
   arrives at a cold start waits until the app is ready. A link that started
   the launch suppresses the onboarding and What's New windows for that launch.
+- A `command-bar?q=` link that arrives while the bar shows a card or a category
+  leaves it first, the way Esc does, and searches the whole bar; a bare
+  `command-bar` link only brings the open bar forward.
 - The Developer build registers `vorssaint-dev://` instead, so it can be
   installed next to the release app without one answering for the other.
 - URLs longer than 2048 bytes and `q` values longer than 512 bytes are

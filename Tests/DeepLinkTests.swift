@@ -274,10 +274,19 @@ enum DeepLinkTests {
         let showQuery = service.components(separatedBy: "func show(query: String?) {")
             .dropFirst().first?
             .components(separatedBy: "\n    private func ").first ?? ""
+        let leavesOverlay = showQuery.range(of: "leaveOverlayForSearch()")
         let leavesCategory = showQuery.range(of: "setCategory(nil)")
         let fillsField = showQuery.range(of: "self.query = query")
-        suite.expect(leavesCategory != nil && fillsField != nil
+        suite.expect(leavesOverlay != nil && leavesCategory != nil && fillsField != nil
+                && leavesOverlay!.lowerBound < leavesCategory!.lowerBound
                 && leavesCategory!.lowerBound < fillsField!.lowerBound,
-                     "a link's text leaves an open category before it fills the field, so the bar searches everything")
+                     "a link's text leaves the card, then the category, before it fills the field")
+        let leaveOverlay = service.components(separatedBy: "func leaveOverlayForSearch() {")
+            .dropFirst().first?
+            .components(separatedBy: "\n    private func ").first ?? ""
+        suite.expect(leaveOverlay.contains("while mode != .search")
+                && leaveOverlay.contains("stepBack()")
+                && !leaveOverlay.contains("mode = .search"),
+                     "the deep-link exit walks Esc's own cleanup instead of repeating the mode resets")
     }
 }
