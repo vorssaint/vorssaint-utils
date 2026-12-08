@@ -40,6 +40,10 @@ final class StatusItemController {
     /// Dynamic Island or for separate metrics, as opposed to macOS dropping
     /// it. Recovery leaves such an item alone.
     private(set) var mainItemHiddenByChoice = false
+    /// True while the app glyph itself is hidden on the main item (for
+    /// metrics-only mode or Dynamic Island). While hidden, the combined
+    /// readings are the main item's only clickable surface.
+    private var isGlyphHidden = false
     private var heldMicBadgeActive: Bool?
     private var heldKeepAwakeSignal: Bool?
     /// A settings reply already waiting for the next turn of the run loop.
@@ -421,6 +425,7 @@ final class StatusItemController {
                 renderedTitleLength: button.attributedTitle.length,
                 mustShowForSignal: signal || keepAwakeSignal)
         mainItemHiddenByChoice = mainItemHidden
+        isGlyphHidden = hidden
         let keepAwakeActive = KeepAwakeManager.shared.isActive
 
         // refresh() runs on every monitor tick and lands here; re-rendering
@@ -460,7 +465,10 @@ final class StatusItemController {
             onRightClick?(statusItem.button)
             return
         }
-        if !combinedMetricHitRuns.isEmpty, let event, event.type == .leftMouseUp, let button = statusItem.button {
+        if MenuBarSpacingSupport.routesCombinedMetricClicks(glyphHidden: isGlyphHidden),
+           !combinedMetricHitRuns.isEmpty,
+           let event, event.type == .leftMouseUp,
+           let button = statusItem.button {
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { $0.frame.contains(mouse) }
             let drawnPoint = screen.flatMap { localPoint(mouse, on: $0, in: button) }

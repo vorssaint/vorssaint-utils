@@ -229,6 +229,15 @@ enum MenuBarSpacingSupport {
             && !mustShowForSignal
     }
 
+    /// Whether a click on a metric drawn inside the combined main status item
+    /// opens that metric's detail instead of the normal panel. When the app
+    /// glyph is hidden from the main item, the combined readings are its only
+    /// clickable surface, so clicking them keeps opening the normal panel
+    /// instead of jumping straight into a single metric detail (#4838).
+    static func routesCombinedMetricClicks(glyphHidden: Bool) -> Bool {
+        !glyphHidden
+    }
+
     /// Whether a running Keep Awake session needs the glyph that metrics
     /// hide: the tinted or swapped glyph is the session's only mark there.
     /// Untinted, the app's own mark looks the same idle and active.

@@ -2987,6 +2987,16 @@ enum SwitcherModelFeatureTests {
                      "the dismissal hit test uses the same drawn-button coordinates as the reading click")
         suite.expect(statusHitTestCode.contains("clipboardPreviewStatusItem"),
                "status-item hit testing also covers the clipboard preview item")
+        let statusUpdateIconCode = stripCommentLines((statusControllerSource
+            .components(separatedBy: "private func updateIconAppearance() {").last ?? "")
+            .components(separatedBy: "\n    }").first ?? "")
+        let statusClickedCode = stripCommentLines((statusControllerSource
+            .components(separatedBy: "@objc private func clicked() {").last ?? "")
+            .components(separatedBy: "\n    }").first ?? "")
+        suite.expect(statusUpdateIconCode.contains("isGlyphHidden = hidden"),
+               "StatusItemController keeps isGlyphHidden synced with updateIconAppearance()")
+        suite.expect(statusClickedCode.contains("MenuBarSpacingSupport.routesCombinedMetricClicks(glyphHidden: isGlyphHidden)"),
+               "StatusItemController.clicked() gates combined metric hit routing on routesCombinedMetricClicks")
 
         // MARK: The panel surface reaches the popover arrow (issue #1030)
 
@@ -3148,6 +3158,19 @@ enum SwitcherModelFeatureTests {
                                                            metricsEnabled: true, renderedTitleLength: 12,
                                                            mustShowForSignal: true),
                "an available update or muted mic brings the glyph back to carry the signal")
+        let hiddenByMetricsOnly = MenuBarSpacingSupport.shouldHideStatusIcon(
+            optionEnabled: true, separateMetrics: false,
+            metricsEnabled: true, renderedTitleLength: 12, mustShowForSignal: false)
+        suite.expect(!MenuBarSpacingSupport.routesCombinedMetricClicks(glyphHidden: hiddenByMetricsOnly),
+               "a hidden glyph turns combined-item clicks back to the normal panel instead of jumping to a metric detail (#4838)")
+        let shownWithSignal = MenuBarSpacingSupport.shouldHideStatusIcon(
+            optionEnabled: true, separateMetrics: false,
+            metricsEnabled: true, renderedTitleLength: 12, mustShowForSignal: true)
+        suite.expect(MenuBarSpacingSupport.routesCombinedMetricClicks(glyphHidden: shownWithSignal),
+               "a visible glyph keeps per-metric click routing on combined items")
+        suite.expect(!MenuBarSpacingSupport.routesCombinedMetricClicks(glyphHidden: true)
+                     && MenuBarSpacingSupport.routesCombinedMetricClicks(glyphHidden: false),
+               "combined-metric click routing is enabled only while the app glyph is shown")
         suite.expect(MenuBarSpacingSupport.shouldHideMainStatusItem(optionEnabled: true, separateMetrics: true,
                                                               metricItemsShown: 2, renderedTitleLength: 0,
                                                               mustShowForSignal: false),
