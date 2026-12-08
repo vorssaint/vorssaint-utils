@@ -221,7 +221,9 @@ enum ClipboardCaptureRestoreTests {
         suite.expect(stopped.entries.map(\.text) == ["A"] && stopped.latestPasteboardEntry == nil,
                      "a delayed capture cannot restore or record content after history stops")
         Fixture.Lane.shared.pending = nil
+        Fixture.Lane.shared.defersDelivery = false
         baselineFiles(suite, board: board)
+        restoredFilesRefreshCapture(suite, board: board)
         recaptureRejectsOlderCompletion(suite)
 
         Fixture.Lane.shared.defersDelivery = false
@@ -371,6 +373,32 @@ enum ClipboardCaptureRestoreTests {
         capture.pending[1]([newer])
         suite.expect(service.entries[0].fileReferences.first?.bookmark == Data([2]),
                      "the newest baseline file read attaches to the matching entry")
+    }
+
+    private static func restoredFilesRefreshCapture(_ suite: TestSuite, board: AppKit.NSPasteboard) {
+        let capture = Fixture.ClipboardHistoryFileCapture.self
+        capture.defersCompletion = true
+        capture.pending = []
+        Fixture.UserDefaults.standard.includeImages = true
+        Fixture.Sources.shared.excluded = false
+        defer {
+            capture.defersCompletion = false
+            capture.pending = []
+            Fixture.UserDefaults.standard.includeImages = false
+        }
+        let url = URL(fileURLWithPath: "/tmp/restored-file.pdf")
+        let old = ClipboardHistoryFileReference(path: url.path, bookmark: Data([1]), snapshotDirectory: UUID().uuidString)
+        let entry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [url.path], fileReferences: [old])
+        let service = Service()
+        service.setEntries([entry])
+        service.captureState.didBaseline()
+        service.lastChangeCount = board.changeCount
+        board.clearContents()
+        service.pendingRestore = (entry, Date())
+        board.writeObjects([url as NSURL])
+        service.captureIfChanged()
+        suite.expect(capture.pending.count == 1 && service.entries[0].fileReferences.isEmpty,
+                     "restored file paths trigger a fresh capture and clear unverified previous bytes")
     }
 
     private static func baselineFiles(_ suite: TestSuite, board: AppKit.NSPasteboard) {

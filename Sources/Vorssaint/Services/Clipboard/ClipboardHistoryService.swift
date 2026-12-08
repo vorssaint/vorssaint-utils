@@ -898,6 +898,11 @@ final class ClipboardHistoryService: ObservableObject {
                 }
                 self.touch([restored.id])
                 self.latestPasteboardEntry = self.entries.first { $0.id == restored.id }
+                // The same path can now name different bytes, even when a
+                // transient write restored the previous pasteboard contents.
+                if case .files(_, let urls) = content {
+                    self.retainFileResources(urls, for: restored.id)
+                }
                 return
             }
             switch content {
