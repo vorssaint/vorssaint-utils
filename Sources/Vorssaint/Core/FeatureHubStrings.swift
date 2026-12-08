@@ -1981,6 +1981,7 @@ extension FeatureHubStrings {
 
     static let ar = FeatureHubStrings(
         pageTitle: "المزايا",
+        searchPlaceholder: "البحث في الميزات",
         intro: "ثبّت ما تستخدمه فقط. وكل ما تلغي تثبيته يختفي من التطبيق بأكمله ويتوقف عن التحميل.",
         tabFeatures: "المزايا",
         tabPermissions: "الأذونات",
@@ -2100,6 +2101,7 @@ extension FeatureHubStrings {
 
     static let fa = FeatureHubStrings(
         pageTitle: "قابلیت‌ها",
+        searchPlaceholder: "جستجوی قابلیت‌ها",
         intro: "فقط آنچه را استفاده می‌کنید نصب کنید. هر چه را حذف کنید از کل برنامه ناپدید می‌شود و دیگر بارگذاری نمی‌شود.",
         tabFeatures: "قابلیت‌ها",
         tabPermissions: "مجوزها",

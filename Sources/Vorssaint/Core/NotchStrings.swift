@@ -1757,6 +1757,8 @@ extension NotchStrings {
         playbackPosition: "موضع التشغيل",
         musicHint: "تظهر هنا موسيقاك وعناصر التحكم بالتشغيل.",
         music: "الموسيقى",
+        levelBelow: "إظهار المستويات في الأسفل",
+        levelBelowHint: "عندما تكون الجزيرة الديناميكية مفتوحة، يظهر مستوى الصوت والسطوع وإضاءة لوحة المفاتيح في صف على امتداد حافتها السفلية بدلًا من الصف العلوي.",
         captures: "اللقطات",
         newTrack: "مقطع جديد",
         customizeTools: "تخصيص الأدوات",
@@ -1768,7 +1770,13 @@ extension NotchStrings {
         quickAccessRight: "يمين",
         translucentBackground: "خلفية شفافة",
         translucentBackgroundHint: "عند فتحها، تُضبّب الجزيرة الديناميكية ما خلفها بخامة النظام نفسها.",
-        translucentBackgroundGlassHint: "مع تفعيل Liquid Glass، تستخدمه الجزيرة الديناميكية بدلًا من ذلك.")
+        translucentBackgroundGlassHint: "مع تفعيل Liquid Glass، تستخدمه الجزيرة الديناميكية بدلًا من ذلك.",
+        restingGlass: "زجاج بدلًا من الأسود",
+        restingGlassHint: "عند إغلاقها، تُظهر الجزيرة الديناميكية ما خلفها على الشاشة بدلًا من اللون الأسود المصمت.",
+        restingGlassTransparency: "الشفافية",
+        restingGlassTransparencyHint: "عند 100% لا يُعتَّم الزجاج.",
+        restingGlassFrost: "التغبيش",
+        restingGlassFrostHint: "مقدار تمويه الزجاج لما خلفه. وعند 0% يبقى صافيًا.")
 
     static let fa = NotchStrings(
         title: "Dynamic Island",
@@ -1851,6 +1859,8 @@ extension NotchStrings {
         playbackPosition: "موضع پخش",
         musicHint: "موسیقی و کنترل‌های پخش شما اینجا ظاهر می‌شود.",
         music: "موسیقی",
+        levelBelow: "نمایش سطح‌ها در پایین",
+        levelBelowHint: "وقتی Dynamic Island باز است، صدا، روشنایی و نور صفحه‌کلید به‌جای ردیف بالا در ردیفی کنار لبهٔ پایینی آن نمایش داده می‌شوند.",
         captures: "ضبط‌ها",
         newTrack: "آهنگ جدید",
         customizeTools: "سفارشی‌سازی ابزارها",
@@ -1862,6 +1872,12 @@ extension NotchStrings {
         quickAccessRight: "راست",
         translucentBackground: "پس‌زمینهٔ نیمه‌شفاف",
         translucentBackgroundHint: "وقتی باز است، Dynamic Island آنچه را پشت آن است با مادهٔ خود سیستم محو می‌کند.",
-        translucentBackgroundGlassHint: "با روشن بودن Liquid Glass، Dynamic Island به‌جای آن از آن استفاده می‌کند.")
+        translucentBackgroundGlassHint: "با روشن بودن Liquid Glass، Dynamic Island به‌جای آن از آن استفاده می‌کند.",
+        restingGlass: "شیشه به‌جای سیاه",
+        restingGlassHint: "\u{200F}Dynamic Island در حالت بسته، به‌جای سیاه یکدست، صفحهٔ پشت خود را نشان می‌دهد.",
+        restingGlassTransparency: "شفافیت",
+        restingGlassTransparencyHint: "در 100٪ شیشه تیره نمی‌شود.",
+        restingGlassFrost: "ماتی",
+        restingGlassFrostHint: "میزان محو شدن آنچه پشت شیشه است. در 0٪ شیشه شفاف می‌ماند.")
 
 }

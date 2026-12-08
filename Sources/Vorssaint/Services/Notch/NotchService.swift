@@ -4625,7 +4625,8 @@ final class NotchService: ObservableObject {
             NotchMusicService.shared.skipFromGesture(forward: action == .nextTrack)
         case .nextPanel, .previousPanel:
             guard panelSurface else { gesture = NotchGestureSupport(); return false }
-            stepPanel(backwards: action == .previousPanel)
+            // Pages mirror with the interface, so the swipe that reaches them does too.
+            stepPanel(backwards: (action == .previousPanel) != L10n.shared.language.isRightToLeft)
         }
         return true
     }

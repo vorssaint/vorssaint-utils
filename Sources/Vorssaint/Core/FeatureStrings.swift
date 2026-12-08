@@ -3497,7 +3497,10 @@ extension ClipboardFeatureStrings {
         historyLayout: "تخطيط السجل",
         historyLayoutCards: "بطاقات",
         historyLayoutList: "قائمة",
-        showSourceAppIconsInList: "إظهار أيقونات التطبيقات المصدر في عرض القائمة")
+        showSourceAppIconsInList: "إظهار أيقونات التطبيقات المصدر في عرض القائمة",
+        addNote: "إضافة وصف…",
+        editNote: "تعديل الوصف…",
+        noteTitle: "الوصف")
 
     static let fa = ClipboardFeatureStrings(
         title: "کلیپ‌بورد",
@@ -3567,7 +3570,10 @@ extension ClipboardFeatureStrings {
         historyLayout: "چیدمان تاریخچه",
         historyLayoutCards: "کارت‌ها",
         historyLayoutList: "فهرست",
-        showSourceAppIconsInList: "نمایش نماد برنامهٔ مبدأ در نمای فهرست")
+        showSourceAppIconsInList: "نمایش نماد برنامهٔ مبدأ در نمای فهرست",
+        addNote: "افزودن توضیح…",
+        editNote: "ویرایش توضیح…",
+        noteTitle: "توضیح")
 }
 
 extension WindowLayoutFeatureStrings {

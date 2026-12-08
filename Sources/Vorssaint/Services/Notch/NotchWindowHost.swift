@@ -1239,7 +1239,7 @@ private final class NotchCanvas: NSView {
 
     init(content: AnyView, background: (NotchBackdropPresentation) -> AnyView, size: CGSize) {
         contentSize = size
-        backdrop = NotchHostingView(rootView: AnyView(background(backdropPresentation).appLayoutDirection()))
+        backdrop = NotchHostingView(rootView: AnyView(background(backdropPresentation).unmirroredLayout()))
         backdrop.sizingOptions = []
         backdrop.wantsLayer = true
         backdrop.autoresizingMask = []
@@ -1665,7 +1665,9 @@ private final class NotchCanvas: NSView {
             let transition = CATransition()
             if kind != .replace {
                 transition.type = .push
-                transition.subtype = kind == .slideNext ? .fromRight : .fromLeft
+                // Right-to-left languages keep the next page on the left.
+                let fromRight = (kind == .slideNext) != L10n.shared.language.isRightToLeft
+                transition.subtype = fromRight ? .fromRight : .fromLeft
                 transition.duration = 0.34
                 transition.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.85, 0.25, 1)
             } else {
@@ -1719,7 +1721,7 @@ private final class NotchCanvas: NSView {
     func bumpContent(forward: Bool) {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = host.layer,
               layer.animation(forKey: kCATransition) == nil else { return }
-        let push: CGFloat = forward ? -14 : 14
+        let push: CGFloat = forward != L10n.shared.language.isRightToLeft ? -14 : 14
         let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
         animation.values = [0, push, 0]
         animation.keyTimes = [0, 0.35, 1]
