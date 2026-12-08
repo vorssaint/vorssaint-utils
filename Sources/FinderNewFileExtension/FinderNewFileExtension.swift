@@ -71,7 +71,9 @@ final class FinderNewFileExtension: FIFinderSync {
             for format in FinderNewFileClipboardFormat.allCases {
                 guard nextTag < Int.max else { break }
                 let item = NSMenuItem(title: format.menuTitle(strings), action: #selector(create(_:)), keyEquivalent: "")
-                item.image = NSImage(systemSymbolName: format.symbol, accessibilityDescription: nil)
+                let image = NSImage(systemSymbolName: format.symbol, accessibilityDescription: nil)
+                image?.isTemplate = true
+                item.image = image
                 item.target = self
                 item.tag = nextTag
                 actions[nextTag] = Action(target: .clipboard(format), directory: directory)

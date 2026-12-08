@@ -148,35 +148,13 @@ enum FinderNewFileService {
         for request in requests { handle(request) }
     }
 
+    private static let pasteboardTimeout: TimeInterval = 5
+
     private static func handle(_ request: FinderNewFileRequest) {
         guard !quitting, enabled, extensionEnabled,
               replayGuard.accept(request), let ticket = io.ticket else { return }
         if let format = request.clipboardFormat {
-            let text = NSPasteboard.general.string(forType: .string)
-            switch FinderNewFileClipboardFormat.clipboardData(from: text) {
-            case .failure(let error):
-                let strings = FeatureStrings.finderNewFile(L10n.shared.language)
-                let message = (error as? CocoaError)?.code == .fileReadNoSuchFile
-                    ? strings.emptyClipboardError
-                    : error.localizedDescription
-                let directory = request.directory
-                DispatchQueue.main.async {
-                    guard !quitting, io.isCurrent(ticket), enabled else { return }
-                    showCreationError(message, in: directory)
-                }
-            case .success(let data):
-                if let directory = request.directory {
-                    enqueueClipboardCreation(data: data, format: format, in: directory, ticket: ticket)
-                } else {
-                    chooseDirectory(
-                        message: "Untitled.\(format.suffix)",
-                        isStillValid: { !quitting && io.isCurrent(ticket) && enabled && extensionEnabled },
-                        completion: { directory in
-                            enqueueClipboardCreation(data: data, format: format, in: directory, ticket: ticket)
-                        }
-                    )
-                }
-            }
+            handleClipboard(format, in: request.directory, ticket: ticket)
             return
         }
         guard let id = request.customID ?? request.kind?.itemID,
@@ -192,6 +170,40 @@ enum FinderNewFileService {
                 }
             )
         }
+    }
+
+    private static func handleClipboard(_ format: FinderNewFileClipboardFormat,
+                                        in directory: URL?, ticket: UUID) {
+        GeneralPasteboardAccess.shared.async(timeout: pasteboardTimeout, { isExpired -> String? in
+            guard !isExpired() else { return nil }
+            let pasteboard = NSPasteboard.general
+            let typeNames = (pasteboard.types ?? []).map(\.rawValue)
+            guard !ClipboardHistorySensitiveText.isConcealed(typeNames),
+                  !ClipboardHistorySensitiveText.isTransient(typeNames) else { return nil }
+            return PastePlainService.plainText(from: pasteboard)
+        }, then: { text in
+            guard !quitting, io.isCurrent(ticket), enabled, extensionEnabled else { return }
+            switch FinderNewFileClipboardFormat.clipboardData(from: text) {
+            case .failure(let error):
+                let strings = FeatureStrings.finderNewFile(L10n.shared.language)
+                let message = (error as? CocoaError)?.code == .fileReadNoSuchFile
+                    ? strings.emptyClipboardError
+                    : error.localizedDescription
+                showCreationError(message, in: directory)
+            case .success(let data):
+                if let directory {
+                    enqueueClipboardCreation(data: data, format: format, in: directory, ticket: ticket)
+                } else {
+                    chooseDirectory(
+                        message: "Untitled.\(format.suffix)",
+                        isStillValid: { !quitting && io.isCurrent(ticket) && enabled && extensionEnabled },
+                        completion: { chosen in
+                            enqueueClipboardCreation(data: data, format: format, in: chosen, ticket: ticket)
+                        }
+                    )
+                }
+            }
+        })
     }
 
     private static func cancelDestinationPanel() {
