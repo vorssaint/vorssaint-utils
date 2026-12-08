@@ -1446,6 +1446,13 @@ struct CommandBarView: View {
 
     // MARK: - Footer
 
+    /// The card is read, not walked: it has no list behind it, so the footer
+    /// does not offer the keys that move one.
+    private var showsListKeys: Bool {
+        if case .definition = service.mode { return false }
+        return true
+    }
+
     private var footer: some View {
         HStack(spacing: 5) {
             Image(systemName: "keyboard")
@@ -1465,10 +1472,12 @@ struct CommandBarView: View {
                     .foregroundStyle(.tertiary)
                     .padding(.trailing, 4)
             }
-            Text(service.isShowingSuggestions && !service.categoryChips.isEmpty ? "⌃P ⌃N ↑↓ ←→" : "⌃P ⌃N ↑↓")
-                .font(.system(size: 9, weight: .semibold, design: .rounded))
-                .foregroundStyle(.tertiary)
-            if service.selectedEntry?.reusableExpression != nil {
+            if showsListKeys {
+                Text(service.isShowingSuggestions && !service.categoryChips.isEmpty ? "⌃P ⌃N ↑↓ ←→" : "⌃P ⌃N ↑↓")
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.tertiary)
+            }
+            if service.selectedEntry?.reusableExpression != nil, showsListKeys {
                 Text("⇥")
                     .font(.system(size: 9, weight: .semibold, design: .rounded))
                     .foregroundStyle(.tertiary)

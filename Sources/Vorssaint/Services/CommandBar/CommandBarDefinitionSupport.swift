@@ -85,6 +85,20 @@ enum CommandBarDefinition {
         return nil
     }
 
+    /// Whether something was typed after one of `names`, even if that
+    /// something is not a word a dictionary should be asked about. Lets the
+    /// row tell "no argument yet", where it offers the field, from "an
+    /// argument it refused", where replacing what was typed would lose it.
+    static func hasArgument(query: String, names: [String]) -> Bool {
+        let candidates = names
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let foldedQuery = CommandBarSearch.normalized(query)
+        guard !candidates.contains(where: { CommandBarSearch.normalized($0) == foldedQuery })
+        else { return false }
+        return candidates.contains { CommandBarLinks.trailingArgument(query: query, name: $0) != nil }
+    }
+
     /// The word as Dictionary Services and Dictionary.app both take it: no
     /// wrapping or doubled spaces. Its case is kept for the card and for
     /// Dictionary.app, where "US" and "Polish" are not the same as "us" and

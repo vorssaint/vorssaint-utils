@@ -28,6 +28,13 @@ enum CommandBarDefinitionTests {
                          "a bare command or a word that merely begins like it opens nothing")
             suite.expect(CommandBarDefinition.word(fromQuery: "define New York", names: names) == "New York",
                          "a multi-word term keeps its own spelling")
+            let refused = "define one two three four five six seven"
+            suite.expect(CommandBarDefinition.word(fromQuery: refused, names: names) == nil
+                         && CommandBarDefinition.hasArgument(query: refused, names: names),
+                         "a refused argument is not \"nothing typed\": the row must not replace it")
+            suite.expect(!CommandBarDefinition.hasArgument(query: "define", names: names)
+                         && !CommandBarDefinition.hasArgument(query: "define word", names: names),
+                         "a bare command or its full name has no argument to preserve")
         }
 
         suite.run("dictionary text") {
@@ -71,6 +78,12 @@ enum CommandBarDefinitionTests {
             suite.expect(CommandBarDefinition.dictionaryURL(for: "New York")?.absoluteString
                          == "dict://New%20York",
                          "a multi-word term stays one address")
+        suite.expect(CommandBarDefinition.dictionaryURL(for: "Привет")?.absoluteString
+                         == "dict://%D0%9F%D1%80%D0%B8%D0%B2%D0%B5%D1%82",
+                         "a word in another script is escaped, not dropped")
+        suite.expect(CommandBarDefinition.dictionaryURL(for: "a&b")?.absoluteString
+                         == "dict://a%26b",
+                         "characters that mean something in an address stay part of the word")
             suite.expect(CommandBarDefinition.dictionaryURL(for: "  ") == nil,
                          "no word, nothing to open")
         }
@@ -96,6 +109,25 @@ enum CommandBarDefinitionTests {
             suite.expect(!keepsRow("serenity"),
                          "the argument alone does not conjure the command")
 
+            // On a non-English bar the row also answers to its English name;
+            // the ranking has to follow that name, or the row would drop on
+            // the first letter of an English word.
+            func keepsEnglishRow(_ query: String) -> Bool {
+                let name = CommandBarLinks.argumentName(name: "Определить",
+                                                        englishTitle: "Define Word",
+                                                        query: query)
+                let candidate = CommandBarCandidate(
+                    index: 0,
+                    normalizedTitle: CommandBarSearch.normalized(
+                        CommandBarLinks.rankingTitle(name: name, query: query)),
+                    normalizedKeywords: CommandBarSearch.normalized(
+                        "define dictionary word meaning definition look up"),
+                    priority: 0)
+                return CommandBarSearch.rankedIndexes(candidates: [candidate], matching: query) == [0]
+            }
+            suite.expect(keepsEnglishRow("define serenity") && keepsEnglishRow("define s"),
+                         "a localized row keeps matching an English command as its word is typed")
+
             let service = (try? String(
                 contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
                 encoding: .utf8)) ?? ""
@@ -103,6 +135,8 @@ enum CommandBarDefinitionTests {
                 .components(separatedBy: "\n    private ").first ?? ""
             suite.expect(ranking.contains("entry.matchTitle ?? entry.title"),
                          "the service ranks an argument row against the name the argument follows")
+            suite.expect(ranking.contains("CommandBarLinks.argumentName("),
+                         "the service asks for the argument name in either language")
             let catalog = (try? String(
                 contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarCatalog.swift",
                 encoding: .utf8)) ?? ""

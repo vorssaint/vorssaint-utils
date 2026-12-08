@@ -187,6 +187,20 @@ enum CommandBarLinks {
         trailingArgument(query: query, name: name) != nil ? query : name
     }
 
+    /// The name a row's argument follows, whichever language the person typed
+    /// it in. A localized row also answers to its English name, and the
+    /// argument has to keep that name matched too; scored against the
+    /// localized name alone, the row would vanish on the first letter of an
+    /// English word.
+    static func argumentName(name: String, englishTitle: String?, query: String) -> String {
+        guard let englishTitle,
+              let english = englishTitle.split(whereSeparator: \.isWhitespace).first.map(String.init),
+              english != name,
+              trailingArgument(query: query, name: english) != nil
+        else { return name }
+        return english
+    }
+
     /// What a script would run with for this query, or nil when the query does
     /// not name it. Ordinarily that is whatever follows the name; a script that
     /// was marked as needing nothing also answers to its bare name, and runs

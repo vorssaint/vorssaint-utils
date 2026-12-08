@@ -838,14 +838,16 @@ enum CommandBarCatalog {
                 let service = CommandBarService.shared
                 let names = CommandBarDefinition.argumentNames(
                     for: [bar.definitionTitle, CommandBarFeatureStrings.enUS.definitionTitle])
-                guard let word = CommandBarDefinition.word(fromQuery: service.queryWhenRun,
-                                                           names: names) else {
+                let query = service.queryWhenRun
+                if let word = CommandBarDefinition.word(fromQuery: query, names: names) {
+                    service.showDefinition(word: word)
+                } else if !CommandBarDefinition.hasArgument(query: query, names: names) {
                     // Nothing typed after the command yet: leave the field
-                    // ready for the word instead of opening an empty card.
+                    // ready for the word instead of opening an empty card. An
+                    // argument that was refused (too long, too many words) is
+                    // left in the field as it was typed.
                     service.prefill(bar.definitionTitle + " ")
-                    return
                 }
-                service.showDefinition(word: word)
             }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {

@@ -1948,9 +1948,13 @@ final class CommandBarService: ObservableObject {
         // keystroke. Only the handful of saved searches and the dictionary
         // row pay for it. `matchTitle` is the name the argument is typed
         // after — "Define" in "Define Word" — so the row keeps matching while
-        // the word itself is being typed.
+        // the word itself is being typed. A localized row also answers to its
+        // English name, and scores against that name when the word follows it.
+        let name = CommandBarLinks.argumentName(name: entry.matchTitle ?? entry.title,
+                                                englishTitle: entry.englishTitle,
+                                                query: query)
         return CommandBarSearch.normalized(
-            CommandBarLinks.rankingTitle(name: entry.matchTitle ?? entry.title, query: query))
+            CommandBarLinks.rankingTitle(name: name, query: query))
     }
 
     private weak var searchedClipboardHistory: ClipboardHistoryService?
