@@ -336,48 +336,59 @@ struct LyricsTextModeView: View {
         let edge = clock.edges.isEmpty ? (start: 0.0, end: 1.0) : clock.edges[min(current, clock.edges.count - 1)]
         let arrive = min(1, max(0, (clock.progress - edge.start) / 0.09))
         let eased = 1 - pow(1 - arrive, 3)
-        let shown = words.isEmpty ? [] : Array(max(0, current - 3)...min(current, words.count - 1))
+        let shown: [Int] = words.isEmpty ? [] : Array(max(0, current - 3)...min(current, words.count - 1))
         return ZStack {
-            Canvas { gc, size in
-                var rng = LyricsSeed(state: UInt64(truncatingIfNeeded: clock.index) &* 131 &+ UInt64(current) &* 17)
-                let center = CGPoint(x: size.width / 2, y: size.height * 0.62)
-                for _ in 0..<10 {
-                    let angle = Double.random(in: 0..<(2 * .pi), using: &rng)
-                    let near = Double.random(in: 0.12...0.4, using: &rng) * Double(size.width)
-                    let length = Double.random(in: 0.04...0.16, using: &rng) * Double(size.width) * (1 - eased * 0.5)
-                    let drift = eased * Double(size.width) * 0.06
-                    var path = Path()
-                    path.move(to: CGPoint(x: center.x + cos(angle) * (near + drift), y: center.y + sin(angle) * (near + drift) * 0.55))
-                    path.addLine(to: CGPoint(x: center.x + cos(angle) * (near + drift + length),
-                                             y: center.y + sin(angle) * (near + drift + length) * 0.55))
-                    gc.stroke(path, with: .color(.white.opacity(0.55 * (1 - eased))), lineWidth: 1.2)
-                }
-            }
-            .allowsHitTesting(false)
+            kineticStreaks(seed: clock.index * 131 + current * 17, eased: eased)
             ForEach(shown, id: \.self) { i in
-                let isCurrent = i == current
-                let depth = isCurrent ? 0 : Double(current - 1 - i) + eased
-                let slot = Self.kineticSlot(depth)
-                let wobble = CGFloat(((i * 37 + clock.index * 11) % 7) - 3) * unit * 0.2
-                let size = unit * CGFloat(slot.size)
-                Text(words[i])
-                    .font(.system(size: size, weight: .heavy))
-                    .tracking(-size * 0.03)
-                    .lineLimit(1).minimumScaleFactor(0.3)
-                    .foregroundStyle(lyricFace(isCurrent ? .white : accent.opacity(0.9)))
-                    .lyricDepth(size, strength: isCurrent ? 1 : 0.3)
-                    .shadow(color: accent.opacity(isCurrent ? 0.55 : 0), radius: unit * 0.9)
-                    .scaleEffect(isCurrent ? 1 + (1 - eased) * 0.38 : 1)
-                    .blur(radius: isCurrent ? (1 - eased) * unit * 0.5 : 0)
-                    .opacity(isCurrent ? min(1, arrive * 2.5) : slot.alpha)
-                    .offset(x: wobble * (isCurrent ? 0.5 : 1.3),
-                            y: unit * CGFloat(slot.y) + (isCurrent ? (1 - eased) * unit * 0.3 : 0))
+                kineticWord(words[i], isCurrent: i == current, behind: current - 1 - i, spread: i * 37 + clock.index * 11,
+                            arrive: arrive, eased: eased, unit: unit)
             }
             if words.isEmpty { Text("♪").font(.system(size: unit * 1.6, weight: .heavy)).foregroundStyle(.white.opacity(0.4)) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .id(clock.index)
         .transition(.opacity)
+    }
+
+    /// A few streaks of light thrown out behind a landing word.
+    private func kineticStreaks(seed: Int, eased: Double) -> some View {
+        Canvas { gc, size in
+            var rng = LyricsSeed(state: UInt64(truncatingIfNeeded: seed))
+            let width = Double(size.width)
+            let center = CGPoint(x: size.width / 2, y: size.height * 0.62)
+            for _ in 0..<10 {
+                let angle = Double.random(in: 0..<(2 * .pi), using: &rng)
+                let near = Double.random(in: 0.12...0.4, using: &rng) * width + eased * width * 0.06
+                let length = Double.random(in: 0.04...0.16, using: &rng) * width * (1 - eased * 0.5)
+                let dx = cos(angle), dy = sin(angle) * 0.55
+                var path = Path()
+                path.move(to: CGPoint(x: center.x + dx * near, y: center.y + dy * near))
+                path.addLine(to: CGPoint(x: center.x + dx * (near + length), y: center.y + dy * (near + length)))
+                gc.stroke(path, with: .color(.white.opacity(0.55 * (1 - eased))), lineWidth: 1.2)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func kineticWord(_ word: String, isCurrent: Bool, behind: Int, spread: Int, arrive: Double, eased: Double,
+                             unit: CGFloat) -> some View {
+        let depth = isCurrent ? 0 : Double(behind) + eased
+        let slot = Self.kineticSlot(depth)
+        let wobble = CGFloat((spread % 7) - 3) * unit * 0.2
+        let size = unit * CGFloat(slot.size)
+        let lift = isCurrent ? CGFloat(1 - eased) : 0
+        let face: LinearGradient = lyricFace(isCurrent ? Color.white : accent.opacity(0.9))
+        return Text(word)
+            .font(.system(size: size, weight: .heavy))
+            .tracking(-size * 0.03)
+            .lineLimit(1).minimumScaleFactor(0.3)
+            .foregroundStyle(face)
+            .lyricDepth(size, strength: isCurrent ? 1 : 0.3)
+            .shadow(color: accent.opacity(isCurrent ? 0.55 : 0), radius: unit * 0.9)
+            .scaleEffect(1 + lift * 0.38)
+            .blur(radius: lift * unit * 0.5)
+            .opacity(isCurrent ? min(1, arrive * 2.5) : slot.alpha)
+            .offset(x: wobble * (isCurrent ? 0.5 : 1.3), y: unit * CGFloat(slot.y) + lift * unit * 0.3)
     }
 
     // MARK: Stack
