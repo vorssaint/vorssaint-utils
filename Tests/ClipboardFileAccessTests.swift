@@ -17,6 +17,7 @@ enum ClipboardFileAccessTests {
             try boundsAndBookmarks(suite, in: directory)
             try scopeLifetime(suite, in: directory)
             try ordinaryAndSpecialTargets(suite, in: directory)
+            slowCaptureDoesNotBlockPasteboard(suite)
         } catch {
             suite.expect(false, "clipboard file fixtures: \(error)")
         }
@@ -141,6 +142,17 @@ enum ClipboardFileAccessTests {
             again.finish(keeping: true)
         } else { suite.expect(false, "reusing a file snapshot completes") }
 
+        // Reusing the path is not evidence that a later copy contains the
+        // same bytes: oversized or unreadable replacements have no snapshot.
+        let replacement = ClipboardCapturedFile(url: first,
+            reference: ClipboardHistoryFileReference(path: first.path, bookmark: nil, snapshotDirectory: nil),
+            snapshot: nil)
+        if let replaced = persisted([replacement], in: cache, previous: [reference]) {
+            suite.expect(replaced.references[0].snapshotDirectory == nil && replaced.references[0].bookmark == nil,
+                         "a recopy without captured bytes never retains the previous file's snapshot or bookmark")
+            replaced.finish(keeping: true)
+        } else { suite.expect(false, "uncaptured replacement storage completes") }
+
         let moved = directory.appendingPathComponent("renamed.bin")
         try fm.moveItem(at: first, to: moved)
         let bookmarked = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [first.path],
@@ -171,6 +183,24 @@ enum ClipboardFileAccessTests {
             startAccessing: { _ in starts += 1; return true }, stopAccessing: { _ in stops += 1 })
         suite.expect(rejected == nil && starts == 2 && stops == 2,
                      "failed file access also relinquishes the grant without leaking a lease")
+    }
+
+    private static func slowCaptureDoesNotBlockPasteboard(_ suite: TestSuite) {
+        let started = DispatchSemaphore(value: 0)
+        let unblock = DispatchSemaphore(value: 0)
+        let pasteboardProgress = DispatchSemaphore(value: 0)
+        let lane = GeneralPasteboardAccess(label: "clipboard-file-capture-test")
+        ClipboardHistoryFileCapture.captureAsync([], read: { _ in
+            started.signal()
+            _ = unblock.wait(timeout: .now() + 3)
+            return []
+        }, completion: { _ in })
+        let running = started.wait(timeout: .now() + 2) == .success
+        lane.async { pasteboardProgress.signal() }
+        let independent = pasteboardProgress.wait(timeout: .now() + 1) == .success
+        unblock.signal()
+        suite.expect(running && independent,
+                     "a stalled admitted file read cannot block later shared pasteboard work")
     }
 
     private static func ordinaryAndSpecialTargets(_ suite: TestSuite, in directory: URL) throws {

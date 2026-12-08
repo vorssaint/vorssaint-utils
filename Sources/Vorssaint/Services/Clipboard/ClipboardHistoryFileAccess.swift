@@ -56,10 +56,22 @@ struct ClipboardCapturedFile {
 }
 
 /// Captures use the pasteboard's native URL while its grant is still present.
-/// Bytes stay in memory until source exclusions have admitted the entry.
+/// Called only after source exclusions have admitted the entry.
 enum ClipboardHistoryFileCapture {
     static let maxSnapshotBytes = 32 * 1024 * 1024
     static let maxCaptureSnapshotBytes = 64 * 1024 * 1024
+    private static let captureQueue = DispatchQueue(label: "com.vorssaint.utils.clipboard-file-capture", qos: .utility)
+
+    /// The captured native URLs remain alive while the background task opens
+    /// and reads them; a slow file never holds up the shared pasteboard lane.
+    static func captureAsync(_ urls: [URL],
+                             read: @escaping ([URL]) -> [ClipboardCapturedFile] = { capture($0) },
+                             completion: @escaping ([ClipboardCapturedFile]) -> Void) {
+        captureQueue.async {
+            let files = read(urls)
+            DispatchQueue.main.async { completion(files) }
+        }
+    }
 
     static func capture(_ urls: [URL], snapshotByteLimit: Int = maxSnapshotBytes,
                         totalSnapshotByteLimit: Int = maxCaptureSnapshotBytes) -> [ClipboardCapturedFile] {
@@ -201,11 +213,9 @@ enum ClipboardFileStore {
             let references = files.map { file -> ClipboardHistoryFileReference in
                 var reference = file.reference
                 let old = previous.first { $0.path == reference.path }
-                reference.bookmark = reference.bookmark ?? old?.bookmark
-                guard let data = file.snapshot else {
-                    reference.snapshotDirectory = old?.snapshotDirectory
-                    return reference
-                }
+                // A missing snapshot is not proof that the old bytes still
+                // describe this copy (it may now be oversized or unreadable).
+                guard let data = file.snapshot else { return reference }
                 if let old, let url = snapshotURL(for: old, directory: directory),
                    (try? Data(contentsOf: url)) == data {
                     reference.snapshotDirectory = old.snapshotDirectory

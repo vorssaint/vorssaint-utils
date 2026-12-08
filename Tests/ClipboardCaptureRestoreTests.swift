@@ -8,9 +8,14 @@ import Foundation
 /// The production poll, metadata/text reader and history mutations run against
 /// a private pasteboard. App attribution, delivery timing and disk writes are
 /// inert; these checks do not read or replace the user's clipboard.
+private typealias RealClipboardFileCapture = ClipboardHistoryFileCapture
+
 enum ClipboardCaptureRestoreTests {
     class Fixture: ClipboardPreviewContract.Fixture {
-        enum NSPasteboard { static let general = AppKit.NSPasteboard.withUniqueName() }
+        enum NSPasteboard {
+            typealias PasteboardType = AppKit.NSPasteboard.PasteboardType
+            static let general = AppKit.NSPasteboard.withUniqueName()
+        }
         final class Sources {
             static let shared = Sources()
             var excluded = false
@@ -25,6 +30,13 @@ enum ClipboardCaptureRestoreTests {
             }
         }
         typealias ClipboardIgnoredApps = Sources
+        enum ClipboardHistoryFileCapture {
+            static var scheduled = 0
+            static func captureAsync(_ urls: [URL], completion: @escaping ([ClipboardCapturedFile]) -> Void) {
+                scheduled += 1
+                RealClipboardFileCapture.captureAsync(urls, completion: completion)
+            }
+        }
         enum ClipboardFileStore {
             struct Batch {
                 let references: [ClipboardHistoryFileReference]
@@ -55,22 +67,23 @@ enum ClipboardCaptureRestoreTests {
         var timer: Timer?
         var retentionTimer: Timer?
         static let pasteboardTimeout: TimeInterval = 5
-        // Rich payload decoding is covered elsewhere; this fixture exercises
-        // the production metadata and text path with images/files disabled.
-        static func copiedFileURLs(from board: AppKit.NSPasteboard) -> [URL]? {
-            guard let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-                  !urls.isEmpty else { return nil }
-            return urls
-        }
-        static func copiedPNGImage(from board: AppKit.NSPasteboard)
-            -> (data: Data, width: Int, height: Int)? { nil }
-        static func webURLString(from board: AppKit.NSPasteboard) -> String? { nil }
+        var capturedImageSizes: [CGSize] = []
+        var capturedFilePaths: [String] = []
         static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }
-        func promoteFiles(_ paths: [String], resources: [ClipboardCapturedFile] = [], source: String?, keepsSource: Bool) {
-            preconditionFailure("file capture is outside this text fixture")
+        func promoteFiles(_ paths: [String], urls: [URL] = [], source: String?, keepsSource: Bool) {
+            capturedFilePaths = paths
         }
         func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?, keepsSource: Bool) {
-            preconditionFailure("image capture is outside this text fixture")
+            capturedImageSizes.append(CGSize(width: image.width, height: image.height))
+        }
+    }
+
+    private final class PromisedFileName: NSObject, NSPasteboardItemDataProvider {
+        var reads = 0
+        func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem,
+                        provideDataForType type: NSPasteboard.PasteboardType) {
+            reads += 1
+            item.setString("report.xlsx", forType: type)
         }
     }
 
@@ -80,7 +93,7 @@ enum ClipboardCaptureRestoreTests {
         defer {
             board.releaseGlobally()
             Fixture.UserDefaults.standard.skipSensitive = false
-            Fixture.UserDefaults.standard.includeImagesFiles = false
+            Fixture.UserDefaults.standard.includeImages = false
             Fixture.Lane.shared.pending = nil
             Fixture.Lane.shared.defersDelivery = false
         }
@@ -204,16 +217,134 @@ enum ClipboardCaptureRestoreTests {
         Fixture.Lane.shared.pending?()
         suite.expect(stopped.entries.map(\.text) == ["A"] && stopped.latestPasteboardEntry == nil,
                      "a delayed capture cannot restore or record content after history stops")
-        Fixture.Lane.shared.defersDelivery = false
         Fixture.Lane.shared.pending = nil
         baselineFiles(suite, board: board)
+
+        Fixture.Lane.shared.defersDelivery = false
+        defer { Fixture.UserDefaults.standard.includeImages = false }
+        let pixels = ScreenshotCanvasSupportTests.image(width: 2, height: 2)
+        guard let tiff = NSBitmapImageRep(cgImage: pixels).tiffRepresentation else {
+            suite.expect(false, "the private clipboard image fixture encodes as TIFF")
+            return
+        }
+        func writeCells(_ text: String, html: String? = nil) {
+            board.clearContents()
+            board.setString(text, forType: .string)
+            if let html {
+                board.setData(Data(html.utf8), forType: .html)
+            } else {
+                board.setData(Data(text.utf8), forType: .tabularText)
+            }
+            board.setData(tiff, forType: .tiff)
+        }
+
+        for includeImages in [false, true] {
+            Fixture.UserDefaults.standard.includeImages = includeImages
+            let singleCell = start()
+            writeCells(" B1 ", html: "<table><tr><td> B1 </td></tr></table>")
+            singleCell.captureIfChanged()
+            suite.expect(singleCell.latestPasteboardEntry?.text == " B1 " && singleCell.capturedImageSizes.isEmpty,
+                         "a single HTML table cell preserves its contents when image capture is \(includeImages)")
+        }
+
+        let largeText = String(repeating: "data\t", count: ClipboardHistoryEditing.maxCharacters / 5 + 1)
+        let large = start()
+        writeCells(largeText)
+        large.captureIfChanged()
+        suite.expect(large.entries.isEmpty && large.capturedImageSizes == [CGSize(width: 2, height: 2)],
+                     "a grid above the text limit still captures its available picture")
+        let filtered = start()
+        Fixture.UserDefaults.standard.skipSensitive = true
+        writeCells("\texampleTestPass12345!!\t")
+        filtered.captureIfChanged()
+        suite.expect(filtered.entries.isEmpty && filtered.capturedImageSizes.isEmpty,
+                     "filtering sensitive grid text does not save it as a picture")
+        writeCells(credential + "\t" + largeText)
+        filtered.captureIfChanged()
+        suite.expect(filtered.entries.isEmpty && filtered.capturedImageSizes.isEmpty,
+                     "an oversized grid containing a credential cannot fall back to a picture with filtering on")
+
+        let file = start()
+        let fileURL = URL(fileURLWithPath: "/tmp/report.xlsx")
+        let provider = PromisedFileName()
+        let fileItem = NSPasteboardItem()
+        fileItem.setString(fileURL.absoluteString, forType: .fileURL)
+        fileItem.setDataProvider(provider, forTypes: [.string])
+        board.clearContents()
+        suite.expect(board.writeObjects([fileItem]), "the private clipboard accepts a file with a promised name")
+        file.captureIfChanged()
+        suite.expect(file.capturedFilePaths == [fileURL.standardizedFileURL.path] && provider.reads == 0,
+                     "copying a file captures its URL without requesting its promised plain-text name")
+
+        let wrapper = FileWrapper(regularFileWithContents: tiff)
+        wrapper.preferredFilename = "picture.tiff"
+        let attachment = NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper))
+        let rtfd = attachment.rtfd(from: NSRange(location: 0, length: attachment.length), documentAttributes: [:])
+        suite.expect(rtfd != nil, "the image fixture encodes as an RTFD attachment")
+        for webImage in [false, true] {
+            let picture = start()
+            board.clearContents()
+            board.setData(tiff, forType: .tiff)
+            if webImage {
+                let url = "https://example.com/picture.png"
+                board.setString(url, forType: .URL)
+                board.setString(url, forType: .string)
+                board.setData(rtfd, forType: .rtfd)
+                board.setString("<img src='\(url)'>", forType: .html)
+            }
+            picture.captureIfChanged()
+            suite.expect(picture.entries.isEmpty && picture.capturedImageSizes == [CGSize(width: 2, height: 2)],
+                         "a copied picture stays an image with or without browser URL and attachment formats")
+        }
+
+        let spreadsheet = start()
+        let cells = "\tB1\r\nA2\t"
+        writeCells(cells)
+        board.setString("B1\r\nA2", forType: .string)
+        spreadsheet.captureIfChanged()
+        guard let table = spreadsheet.latestPasteboardEntry else {
+            suite.expect(false, "the spreadsheet with a TIFF preview enters history as text")
+            return
+        }
+        suite.expect(table.kind == .text && table.text == cells && spreadsheet.capturedImageSizes.isEmpty,
+                     "a spreadsheet copy preserves blank edge cells and row separators")
+        copy("B1\r\nA2", to: spreadsheet)
+        writeCells(cells)
+        spreadsheet.captureIfChanged()
+        suite.expect(spreadsheet.entries.count == 2 && spreadsheet.latestPasteboardEntry?.id == table.id,
+                     "the tabular representation reuses the exact grid without merging a differently shaped copy")
+        var restoreNotices = 0
+        let restoreSubscription = spreadsheet.capturedEntry.sink { _ in restoreNotices += 1 }
+        defer { restoreSubscription.cancel() }
+        copy("Temporary text", to: spreadsheet, mark: transient)
+        let write = ClipboardHistoryWrite.text(table.text).write(to: board, isExpired: { false })
+        suite.expect(write?.succeeded == true && board.string(forType: .string) == cells,
+                     "pasting the saved entry writes the original cells and separators to the private clipboard")
+        spreadsheet.captureIfChanged()
+        suite.expect(spreadsheet.latestPasteboardEntry?.id == table.id && restoreNotices == 0,
+                     "restoring only the plain text matches the saved grid without another capture notice")
+        spreadsheet.stop()
+        spreadsheet.isRunning = true
+        spreadsheet.captureState.restart()
+        spreadsheet.captureIfChanged()
+        suite.expect(spreadsheet.latestPasteboardEntry?.id == table.id,
+                     "a fresh baseline recognizes the exact grid previously written as plain text")
+
+        let link = "https://example.org/café"
+        writeCells(link)
+        spreadsheet.captureIfChanged()
+        let linkID = spreadsheet.latestPasteboardEntry?.id
+        copy(link, to: spreadsheet)
+        suite.expect(linkID != nil && spreadsheet.latestPasteboardEntry?.id == linkID
+                     && spreadsheet.latestPasteboardEntry?.text == link,
+                     "republishing a URL cell as plain text keeps its literal spelling and identity")
     }
 
     private static func baselineFiles(_ suite: TestSuite, board: AppKit.NSPasteboard) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("baseline-\(UUID()).pdf")
         defer {
             try? FileManager.default.removeItem(at: url)
-            Fixture.UserDefaults.standard.includeImagesFiles = false
+            Fixture.UserDefaults.standard.includeImages = false
             Fixture.Sources.shared.excluded = false
         }
         do {
@@ -222,7 +353,7 @@ enum ClipboardCaptureRestoreTests {
                                                  kind: .files, filePaths: [url.path])
             original.sourceBundleID = "com.tencent.xinWeChat"
             let other = ClipboardHistoryEntry(text: "another saved entry")
-            Fixture.UserDefaults.standard.includeImagesFiles = true
+            Fixture.UserDefaults.standard.includeImages = true
             for excluded in [false, true] {
                 board.clearContents()
                 board.writeObjects([url as NSURL])
@@ -230,10 +361,17 @@ enum ClipboardCaptureRestoreTests {
                 if excluded { board.setString("1", forType: .remoteClipboard) }
                 Fixture.Sources.shared.excluded = excluded
                 let service = Service()
+                Fixture.ClipboardHistoryFileCapture.scheduled = 0
                 service.setEntries([other, original])
                 var notices = 0
                 let subscription = service.capturedEntry.sink { _ in notices += 1 }
                 service.captureIfChanged()
+                if !excluded {
+                    let deadline = Date().addingTimeInterval(5)
+                    while service.entries[1].fileReferences.isEmpty && Date() < deadline {
+                        RunLoop.current.run(until: Date().addingTimeInterval(0.005))
+                    }
+                }
                 let repaired = service.entries[1]
                 suite.expect(service.entries.map(\.id) == [other.id, original.id]
                              && repaired.copiedAt == original.copiedAt && repaired.pinnedAt == original.pinnedAt
@@ -241,6 +379,8 @@ enum ClipboardCaptureRestoreTests {
                              "baseline file access repair preserves history identity, order, timing, source and notices")
                 suite.expect(excluded ? repaired.fileReferences.isEmpty : repaired.fileReferences.first?.bookmark != nil,
                              "baseline repairs access only after the current source passes exclusions")
+                suite.expect(Fixture.ClipboardHistoryFileCapture.scheduled == (excluded ? 0 : 1),
+                             "excluded sources never schedule a file-content read")
                 suite.expect(Fixture.Sources.shared.lastRemote == excluded,
                              "baseline file admission checks remote clipboard metadata before retaining contents")
                 subscription.cancel()
