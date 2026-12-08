@@ -53,6 +53,14 @@ enum CommandBarDefinition {
         return names
     }
 
+    /// The same names for a row that also answers to another language's title,
+    /// without asking the same name twice: the helper the catalog builds and
+    /// the tests feed to `word(fromQuery:names:)`.
+    static func argumentNames(for titles: [String]) -> [String] {
+        var seen = Set<String>()
+        return titles.flatMap { acceptedNames(for: $0) }.filter { seen.insert($0).inserted }
+    }
+
     /// The word typed after one of `names`, or nil when there is nothing to
     /// look up.
     ///

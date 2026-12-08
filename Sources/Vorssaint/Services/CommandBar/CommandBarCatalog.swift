@@ -836,8 +836,8 @@ enum CommandBarCatalog {
             takesArgument: true,
             run: { _ in
                 let service = CommandBarService.shared
-                let names = CommandBarDefinition.acceptedNames(for: bar.definitionTitle)
-                    + CommandBarDefinition.acceptedNames(for: CommandBarFeatureStrings.enUS.definitionTitle)
+                let names = CommandBarDefinition.argumentNames(
+                    for: [bar.definitionTitle, CommandBarFeatureStrings.enUS.definitionTitle])
                 guard let word = CommandBarDefinition.word(fromQuery: service.queryWhenRun,
                                                            names: names) else {
                     // Nothing typed after the command yet: leave the field

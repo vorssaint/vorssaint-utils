@@ -11,7 +11,7 @@ import Foundation
 enum CommandBarDefinitionTests {
     static func run(_ suite: TestSuite) {
         suite.run("dictionary word") {
-            let names = CommandBarDefinition.acceptedNames(for: "Define Word")
+            let names = CommandBarDefinition.argumentNames(for: ["Define Word"])
             suite.expect(names == ["Define Word", "Define"],
                          "the row answers to its whole name and to its verb")
             suite.expect(CommandBarDefinition.word(fromQuery: "define serenity", names: names) == "serenity",
@@ -79,7 +79,7 @@ enum CommandBarDefinitionTests {
             // The ranking asks the row against what follows its verb, so the
             // row stays while the word is typed. Scoring the whole title
             // instead drops it on the first letter of the argument.
-            let names = CommandBarDefinition.acceptedNames(for: "Define Word")
+            let names = CommandBarDefinition.argumentNames(for: ["Define Word"])
             let matchTitle = names.dropFirst().first ?? names[0]
             func keepsRow(_ query: String) -> Bool {
                 let candidate = CommandBarCandidate(
