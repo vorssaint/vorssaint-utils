@@ -11,6 +11,8 @@ struct NotchFileDropActions {
     let accept: (NSPasteboard) -> Bool
     let exit: () -> Void
     var update: ((CGPoint) -> Bool)? = nil
+    /// A file drag is over the window's margin, outside the island itself.
+    var overMargin: (() -> Void)? = nil
 }
 
 /// `depart` keeps the leaving content on screen while the shape closes
@@ -1390,7 +1392,7 @@ private final class NotchCanvas: NSView {
             // and come back only over the island itself.
             if dropActions != nil, sender.draggingSource == nil,
                sender.draggingPasteboard.types?.contains(.fileURL) == true {
-                NotchService.shared.fileDragChanged(true)
+                dropActions?.overMargin?()
             }
             return []
         }

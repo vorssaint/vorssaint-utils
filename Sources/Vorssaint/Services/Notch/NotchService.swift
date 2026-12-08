@@ -3943,7 +3943,8 @@ final class NotchService: ObservableObject {
                     self.endFileDrop()
                     self.hover(self.windowHost?.contains(NSEvent.mouseLocation) == true)
                 },
-                update: { [weak self] in self?.updateFileDrop(at: $0) == true }))
+                update: { [weak self] in self?.updateFileDrop(at: $0) == true },
+                overMargin: { [weak self] in self?.fileDragChanged(true) }))
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
