@@ -252,7 +252,8 @@ struct ScreenshotEditorView: View {
         .onContinuousHover { phase in
             switch phase {
             case .active(let location):
-                updateHoverCursor(at: imagePoint(from: location, zoom: zoom))
+                updateHoverCursor(at: imagePoint(from: location, zoom: zoom),
+                                  optionHeld: NSEvent.modifierFlags.contains(.option))
             case .ended:
                 NSCursor.arrow.set()
             }
@@ -428,7 +429,8 @@ struct ScreenshotEditorView: View {
                     drag.begin(at: value.startLocation)
                     dragCanvasArea = available
                     commitEditingTextIfNeeded()
-                    model.beginDrag(at: imagePoint(from: value.startLocation, zoom: zoom))
+                    model.beginDrag(at: imagePoint(from: value.startLocation, zoom: zoom),
+                                    duplicating: NSEvent.modifierFlags.contains(.option))
                     if value.location != value.startLocation {
                         model.continueDrag(to: point)
                     }
@@ -463,12 +465,36 @@ struct ScreenshotEditorView: View {
         return CGPoint(x: viewPoint.x / zoom - pad, y: viewPoint.y / zoom - pad)
     }
 
-    private func updateHoverCursor(at point: CGPoint) {
+    private func updateHoverCursor(at point: CGPoint, optionHeld: Bool) {
         // The same rule a press follows: a spotlight region offers only its
         // handles and edge while its tool is active, and expanding the canvas
         // never moves a mark.
-        if model.tool != .select, model.tool != .expandCanvas,
-           model.selectedAnnotationOwns(point, includingInterior: model.tool != .spotlight) {
+        let owned = model.tool != .select && model.tool != .expandCanvas
+            && model.selectedAnnotationOwns(point, includingInterior: model.tool != .spotlight)
+        let grip = model.tool == .select || owned ? model.selectedTextHandle(at: point) : nil
+        if let grip {
+            switch grip {
+            case .left, .right:
+                NSCursor.resizeLeftRight.set()
+            case .topLeft, .topRight, .bottomLeft, .bottomRight:
+                if #available(macOS 15, *) {
+                    let position: NSCursor.FrameResizePosition = switch grip {
+                    case .topLeft: .topLeft
+                    case .topRight: .topRight
+                    case .bottomLeft: .bottomLeft
+                    default: .bottomRight
+                    }
+                    NSCursor.frameResize(position: position, directions: .all).set()
+                } else {
+                    NSCursor.crosshair.set()
+                }
+            case .top, .bottom:
+                NSCursor.resizeUpDown.set()
+            }
+        } else if optionHeld, owned || (model.tool == .select && model.hitTest(point) != nil) {
+            // Option-dragging a mark drops a copy of it.
+            NSCursor.dragCopy.set()
+        } else if owned {
             NSCursor.openHand.set()
         } else if model.tool != .select {
             NSCursor.crosshair.set()
@@ -585,15 +611,17 @@ struct ScreenshotEditorView: View {
             : selected.rect.insetBy(dx: -3 * scale, dy: -3 * scale)
         cg.stroke(box)
         cg.setLineDash(phase: 0, lengths: [])
-        if selected.tool.resizesWithHandles {
-            for handle in ScreenshotSupport.Handle.allCases {
-                let position = handle.position(in: selected.rect)
-                let dot = CGRect(x: position.x - 3.5 * scale, y: position.y - 3.5 * scale,
-                                 width: 7 * scale, height: 7 * scale)
-                cg.setFillColor(CGColor(gray: 1, alpha: 1))
-                cg.fillEllipse(in: dot)
-                cg.strokeEllipse(in: dot)
-            }
+        // Text grips: corners scale it, sides set the width it wraps at.
+        let handles: [ScreenshotSupport.Handle] = selected.tool == .text
+            ? [.topLeft, .topRight, .bottomLeft, .bottomRight, .left, .right]
+            : selected.tool.resizesWithHandles ? ScreenshotSupport.Handle.allCases : []
+        for handle in handles {
+            let position = handle.position(in: selected.rect)
+            let dot = CGRect(x: position.x - 3.5 * scale, y: position.y - 3.5 * scale,
+                             width: 7 * scale, height: 7 * scale)
+            cg.setFillColor(CGColor(gray: 1, alpha: 1))
+            cg.fillEllipse(in: dot)
+            cg.strokeEllipse(in: dot)
         }
     }
 
@@ -639,12 +667,15 @@ struct ScreenshotEditorView: View {
             let fontSize = max(11, ScreenshotRenderer.fontSize(for: annotation.textSize,
                                                                scale: model.scale) * zoom)
             let pad = model.backdropPaddingPixels
-            TextField(strings.textPlaceholder, text: $model.editingText)
+            // Text with a wrap width wraps in the editor at the width it exports at.
+            TextField(strings.textPlaceholder, text: $model.editingText,
+                      axis: annotation.textWrapWidth == nil ? .horizontal : .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: fontSize, weight: .semibold))
                 .foregroundStyle(Color(nsColor: ScreenshotRenderer.nsColor(annotation.color)))
                 .focused($textFieldFocused)
-                .frame(minWidth: 130)
+                .frame(minWidth: annotation.textWrapWidth == nil ? 130 : nil)
+                .frame(width: annotation.textWrapWidth.map { max(1, ($0 - 4) * zoom) })
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(.black.opacity(0.35),

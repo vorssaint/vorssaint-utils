@@ -60,8 +60,10 @@ enum ScreenshotCanvasModelTests {
         var selectedWordIndexes: [Int] = []
         var activeHandle: ScreenshotSupport.Handle?
         var dragRegistered = false
+        var duplicatesOnDrag = false
         var dragStart: CGPoint = .zero
         var moveOrigin: CGRect = .zero
+        var textResizeOrigin: ScreenshotSupport.Annotation?
         var movePoints: [CGPoint] = []
         init(image: CGImage) { baseImage = image }
         func clearTextSelection() {}
@@ -168,7 +170,7 @@ enum ScreenshotCanvasModelTests {
         Alert.shown = 0
         func tapText() {
             let point = CGPoint(x: 20, y: 20)
-            model.beginDrag(at: point)
+            model.beginDrag(at: point, duplicating: false)
             model.endDrag(at: point, isTap: true)
         }
 
@@ -319,14 +321,14 @@ enum ScreenshotCanvasModelTests {
         click.tool = .rect
         click.annotations = [existing]
         click.selectedID = existing.id
-        click.beginDrag(at: start)
+        click.beginDrag(at: start, duplicating: false)
         click.endDrag(at: start, isTap: true)
         suite.expect(click.annotations.map(\.id) == [existing.id] && click.selectedID == nil
                      && click.draftID == nil && click.undoStack.count == 1 && click.redoStack.count == 1,
                      "a tap without a drawing drops the draft and preserves undo and redo")
 
         click.selectedID = existing.id
-        click.beginDrag(at: start)
+        click.beginDrag(at: start, duplicating: false)
         let drawing = click.draftID
         suite.expect(drawing != nil && click.annotations.last?.id == drawing && click.selectedID == nil,
                      "pressing to draw clears the previous selection and leaves the new shape unselected")
@@ -435,6 +437,10 @@ enum ScreenshotCanvasModelTests {
     static func run(_ suite: TestSuite) {
         historyStopsByBytes(suite)
         closingWithInlineText(suite)
+        optionDragClones(suite)
+        textSidesSetWrapWidth(suite)
+        textCornersScale(suite)
+        wrappedTextExports(suite)
         if ProcessInfo.processInfo.environment["VORSSAINT_SCREENSHOT_MEMORY_SMOKE"] == "1" {
             largeCanvasHistory(suite)
         }
@@ -683,6 +689,139 @@ enum ScreenshotCanvasModelTests {
         lane.run()
         suite.expect(host.model.annotations.count == 1 && Paste.NSSound.beeps == 1,
                      "a clipboard without an image beeps")
+    }
+
+    /// Option-dragging a mark leaves it in place and drops a copy where the
+    /// drag ends, the way Preview does; an Option-click without a drag adds nothing.
+    private static func optionDragClones(_ suite: TestSuite) {
+        let host = Host(image: ScreenshotCanvasSupportTests.image(width: 200, height: 100))
+        let label = ScreenshotSupport.Annotation(tool: .text, rect: CGRect(x: 10, y: 10, width: 60, height: 20),
+                                                 text: "hello")
+        let arrow = ScreenshotSupport.Annotation(tool: .arrow, points: [CGPoint(x: 100, y: 80), CGPoint(x: 180, y: 80)])
+        host.annotations = [label, arrow]
+        host.beginDrag(at: CGPoint(x: 20, y: 20), duplicating: true)
+        host.endDrag(at: CGPoint(x: 20, y: 20), isTap: true)
+        suite.expect(host.annotations == [label, arrow] && host.undoStack.isEmpty,
+                     "an Option-click without a drag adds nothing")
+        host.beginDrag(at: CGPoint(x: 20, y: 20), duplicating: true)
+        host.continueDrag(to: CGPoint(x: 45, y: 40))
+        host.continueDrag(to: CGPoint(x: 70, y: 50))
+        host.endDrag(at: CGPoint(x: 70, y: 50), isTap: false)
+        let copy = host.annotations.last
+        suite.expect(host.annotations.count == 3 && host.annotations[0] == label
+                     && copy?.id != label.id && copy?.text == "hello"
+                     && copy?.rect == CGRect(x: 60, y: 40, width: 60, height: 20)
+                     && host.selectedID == copy?.id,
+                     "an Option-drag leaves the text in place and selects a copy at the drop point")
+        host.undo()
+        suite.expect(host.annotations == [label, arrow], "one undo removes the copy")
+        host.beginDrag(at: CGPoint(x: 140, y: 80), duplicating: true)
+        host.continueDrag(to: CGPoint(x: 140, y: 90))
+        host.endDrag(at: CGPoint(x: 140, y: 90), isTap: false)
+        suite.expect(host.annotations.count == 3 && host.annotations[1] == arrow
+                     && host.annotations[2].points == [CGPoint(x: 100, y: 90), CGPoint(x: 180, y: 90)],
+                     "an Option-drag clones any mark, not only text")
+        host.beginDrag(at: CGPoint(x: 20, y: 20), duplicating: false)
+        host.continueDrag(to: CGPoint(x: 30, y: 20))
+        host.endDrag(at: CGPoint(x: 30, y: 20), isTap: false)
+        suite.expect(host.annotations.count == 3 && host.annotations[0].rect.minX == 20,
+                     "a plain drag still moves without cloning")
+    }
+
+    /// A side grip on selected text sets the width it wraps at, like a
+    /// Preview text box: the box takes that width and grows a line taller.
+    private static func textSidesSetWrapWidth(_ suite: TestSuite) {
+        let host = Host(image: ScreenshotCanvasSupportTests.image(width: 400, height: 200))
+        let text = "hello wide world"
+        let single = ScreenshotRenderer.textBounds(text, at: CGPoint(x: 20, y: 20), textSize: 24, scale: 1,
+                                                   wrapWidth: nil)
+        let label = ScreenshotSupport.Annotation(tool: .text, rect: single, text: text, textSize: 24)
+        host.annotations = [label]
+        host.selectedID = label.id
+        func drag(from start: CGPoint, to end: CGPoint) {
+            host.beginDrag(at: start, duplicating: false)
+            host.continueDrag(to: end)
+            host.endDrag(at: end, isTap: false)
+        }
+        drag(from: CGPoint(x: single.maxX, y: single.midY), to: CGPoint(x: single.minX + 90, y: single.midY))
+        let wrapped = host.annotations[0]
+        suite.expect(wrapped.textWrapWidth == 90 && wrapped.rect.minX == single.minX && wrapped.rect.minY == single.minY
+                     && wrapped.rect.width == 90 && wrapped.rect.height >= single.height * 1.8,
+                     "dragging the right side narrows the text box and wraps the text onto more lines: \(wrapped.rect)")
+        drag(from: CGPoint(x: wrapped.rect.minX, y: wrapped.rect.midY),
+             to: CGPoint(x: wrapped.rect.minX - 30, y: wrapped.rect.midY + 40))
+        let widened = host.annotations[0]
+        suite.expect(widened.textWrapWidth == 120 && widened.rect.maxX == wrapped.rect.maxX
+                     && widened.rect.minY == wrapped.rect.minY,
+                     "dragging the left side keeps the right side and top in place: \(widened.rect)")
+        host.editingTextID = label.id
+        host.editingText = text + " again and again"
+        host.commitText(label.id)
+        suite.expect(host.annotations[0].rect.width == 120 && host.annotations[0].rect.height > widened.rect.height,
+                     "editing wrapped text keeps the width and grows the box downward")
+        host.undo()
+        host.undo()
+        host.undo()
+        suite.expect(host.annotations == [label], "each resize and edit undoes back to the single line")
+    }
+
+    /// A corner grip on selected text scales it, and a wrap width scales
+    /// along so the lines break at the same words. The opposite corner stays put.
+    private static func textCornersScale(_ suite: TestSuite) {
+        let host = Host(image: ScreenshotCanvasSupportTests.image(width: 600, height: 400))
+        let text = "hello wide world"
+        let rect = ScreenshotRenderer.textBounds(text, at: CGPoint(x: 200, y: 100), textSize: 24, scale: 1,
+                                                 wrapWidth: 90)
+        let label = ScreenshotSupport.Annotation(tool: .text, rect: rect, text: text, textSize: 24,
+                                                 textWrapWidth: 90)
+        host.annotations = [label]
+        host.selectedID = label.id
+        func drag(from start: CGPoint, to end: CGPoint) {
+            host.beginDrag(at: start, duplicating: false)
+            host.continueDrag(to: end)
+            host.endDrag(at: end, isTap: false)
+        }
+        drag(from: CGPoint(x: rect.maxX, y: rect.maxY), to: CGPoint(x: rect.minX + 180, y: rect.minY + rect.height * 2))
+        let grown = host.annotations[0]
+        suite.expect(grown.textSize == 48 && grown.textWrapWidth == 180
+                     && grown.rect.origin == rect.origin && grown.rect.height >= rect.height * 1.8,
+                     "dragging the bottom-right corner doubles the text and its wrap width from the top-left: \(grown.rect)")
+        drag(from: CGPoint(x: grown.rect.minX, y: grown.rect.minY),
+             to: CGPoint(x: grown.rect.maxX - 90, y: grown.rect.maxY - grown.rect.height / 2))
+        let shrunk = host.annotations[0]
+        suite.expect(shrunk.textSize == 24 && shrunk.textWrapWidth == 90
+                     && shrunk.rect.maxX == grown.rect.maxX && shrunk.rect.maxY == grown.rect.maxY,
+                     "dragging the top-left corner scales back down around the bottom-right: \(shrunk.rect)")
+        host.undo()
+        host.undo()
+        suite.expect(host.annotations == [label], "each scale undoes on its own")
+    }
+
+    /// The export breaks wrapped text where the box does: no ink past its
+    /// right side, and a line of ink below the first.
+    private static func wrappedTextExports(_ suite: TestSuite) {
+        let base = ScreenshotImageLayerTests.solid(NSColor(deviceRed: 1, green: 1, blue: 1, alpha: 1),
+                                                   width: 300, height: 200)
+        let text = "MMMM MMMM MMMM"
+        let single = ScreenshotRenderer.textBounds(text, at: CGPoint(x: 20, y: 20), textSize: 24, scale: 1,
+                                                   wrapWidth: nil)
+        let rect = ScreenshotRenderer.textBounds(text, at: CGPoint(x: 20, y: 20), textSize: 24, scale: 1,
+                                                 wrapWidth: 110)
+        let label = ScreenshotSupport.Annotation(tool: .text, rect: rect, text: text, color: .red, textSize: 24,
+                                                 textWrapWidth: 110)
+        guard let image = ScreenshotImageLayerTests.render(base, [label], sources: .none) else {
+            suite.expect(false, "wrapped text exports")
+            return
+        }
+        func inked(_ area: CGRect) -> Bool {
+            let bytes = ScreenshotImageLayerTests.bytes(image, in: area)
+            return stride(from: 0, to: bytes.count, by: 4).contains { bytes[$0 + 1] < 200 }
+        }
+        let past = CGRect(x: rect.maxX, y: rect.minY, width: 300 - rect.maxX, height: single.height)
+        let secondLine = CGRect(x: rect.minX, y: rect.minY + single.height, width: rect.width,
+                                height: single.height)
+        suite.expect(!inked(past) && inked(secondLine),
+                     "wrapped text exports inside its width and onto a second line")
     }
 
     private static func counterSizeAfterExpansion(_ suite: TestSuite) {
