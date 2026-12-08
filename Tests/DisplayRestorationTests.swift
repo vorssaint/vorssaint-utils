@@ -48,6 +48,13 @@ enum DisplayRestorationTests {
         static var active: Set<UInt32> = [1, 2]
         static var virtual: Set<UInt32> = []
         static var mirrorSources: [UInt32: UInt32] = [:]
+        static var mainDisplay: UInt32 = 1
+        static var appliesMainDisplay = true
+        static var bounds: [UInt32: CGRect] = [:]
+        static var stagedOrigins: [UInt32: CGPoint] = [:]
+        static var rejectOriginFor: UInt32?
+        static var completedWith: CGConfigureOption?
+        static var cancellations = 0
     }
     enum DefaultsKey {
         static let displaysSwitchedOff = "off"
@@ -101,14 +108,29 @@ enum DisplayRestorationTests {
         }
     }
     static func CGDisplayIsBuiltin(_ id: UInt32) -> UInt32 { id == 1 ? 1 : 0 }
+    static func CGMainDisplayID() -> UInt32 { Hardware.mainDisplay }
+    static func CGDisplayIsActive(_ id: UInt32) -> UInt32 { Hardware.active.contains(id) ? 1 : 0 }
+    static func CGDisplayMirrorsDisplay(_ id: UInt32) -> UInt32 { Hardware.mirrorSources[id] ?? 0 }
+    static func CGDisplayBounds(_ id: UInt32) -> CGRect { Hardware.bounds[id] ?? .null }
     static func CGSessionCopyCurrentDictionary() -> CFDictionary? { Hardware.session as CFDictionary? }
     static func CGBeginDisplayConfiguration(_ reference: inout Int?) -> CGError {
         Hardware.transactions += 1
+        Hardware.stagedOrigins = [:]
         reference = 1
         return .success
     }
-    static func CGCancelDisplayConfiguration(_ reference: Int) {}
+    static func CGConfigureDisplayOrigin(_ reference: Int, _ id: UInt32, _ x: Int32, _ y: Int32) -> CGError {
+        guard id != Hardware.rejectOriginFor else { return .failure }
+        Hardware.stagedOrigins[id] = CGPoint(x: Int(x), y: Int(y))
+        return .success
+    }
+    static func CGCancelDisplayConfiguration(_ reference: Int) { Hardware.cancellations += 1 }
     static func CGCompleteDisplayConfiguration(_ reference: Int, _ option: CGConfigureOption) -> CGError {
+        Hardware.completedWith = option
+        if Hardware.succeeds, Hardware.appliesMainDisplay, option == .permanently,
+           let target = Hardware.stagedOrigins.first(where: { $0.value == .zero }) {
+            Hardware.mainDisplay = target.key
+        }
         Hardware.callback?()
         return Hardware.succeeds ? .success : .failure
     }
@@ -154,6 +176,7 @@ enum DisplayRestorationTests {
         func forgetWriteOnlyRechecks() {}
         var displays: [BrightnessDisplay] = []
         var refreshes = 0
+        var mainDisplayRefreshes = 0
         var running = false
         var wakeObserversInstalled = false
         var wakeRebuild: DispatchWorkItem?
@@ -179,6 +202,7 @@ enum DisplayRestorationTests {
             "Display"
         }
         func refresh(force: Bool = false) { refreshes += 1 }
+        func refreshMainDisplayChoices() { mainDisplayRefreshes += 1 }
         func installWakeObservers() { wakeObserversInstalled = true }
         func removeWakeObservers() {
             wakeObserversInstalled = false
@@ -187,6 +211,52 @@ enum DisplayRestorationTests {
             displayPowerIsSuspended = false
         }
 
+    }
+
+    private static func checkMainDisplayChanges(_ suite: TestSuite) {
+        let desktopIDs: [UInt32] = [1, 2, 3]
+        Hardware.active = Set(desktopIDs)
+        Hardware.bounds = [
+            1: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            2: CGRect(x: -1920, y: -180, width: 1920, height: 1080),
+            3: CGRect(x: 200, y: -1080, width: 1920, height: 1080)
+        ]
+        suite.expect(MainDisplayConfiguration.apply(1, desktopIDs: desktopIDs) && Hardware.transactions == 0,
+                     "selecting the current main display leaves the layout alone")
+        suite.expect(!MainDisplayConfiguration.apply(4, desktopIDs: desktopIDs) && Hardware.transactions == 0,
+                     "a target outside the desktop cannot become main")
+        Hardware.mirrorSources[2] = 1
+        suite.expect(!MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs) && Hardware.transactions == 0,
+                     "a display that started mirroring cannot become main")
+        Hardware.mirrorSources = [:]
+        Hardware.active.remove(3)
+        suite.expect(!MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs) && Hardware.transactions == 0,
+                     "a disconnected neighbor invalidates the saved arrangement")
+        Hardware.active.insert(3)
+        let topDisplay = Hardware.bounds[3]
+        Hardware.bounds[3] = .null
+        suite.expect(!MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs) && Hardware.transactions == 0,
+                     "an active display without valid bounds cannot be placed at a guessed origin")
+        Hardware.bounds[3] = topDisplay
+        suite.expect(MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs)
+                     && Hardware.transactions == 1 && Hardware.completedWith == .permanently
+                     && Hardware.stagedOrigins == [1: CGPoint(x: 1920, y: 180), 2: .zero,
+                                                   3: CGPoint(x: 2120, y: -900)],
+                     "the new main moves to zero while all displays keep their horizontal and vertical offsets")
+        Hardware.mainDisplay = 1
+        Hardware.completedWith = nil
+        Hardware.rejectOriginFor = 3
+        suite.expect(!MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs)
+                     && Hardware.cancellations == 1 && Hardware.completedWith == nil,
+                     "rejected display origins cancel the transaction before a partial arrangement commits")
+        Hardware.rejectOriginFor = nil
+        Hardware.succeeds = false
+        suite.expect(!MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs),
+                     "a failed display configuration commit reports failure")
+        Hardware.succeeds = true
+        Hardware.appliesMainDisplay = false
+        suite.expect(!MainDisplayConfiguration.apply(2, desktopIDs: desktopIDs),
+                     "a successful commit that leaves the wrong screen main reports failure")
     }
 
     static func run(_ suite: TestSuite) {
@@ -217,6 +287,9 @@ enum DisplayRestorationTests {
             Hardware.active = [1, 2]
             Hardware.virtual = []
             Hardware.mirrorSources = [:]
+            Hardware.mainDisplay = 1
+            Hardware.appliesMainDisplay = true
+            Hardware.cancellations = 0
             return BrightnessService()
         }
         // Exercise the transaction/deferred primitive independently from
@@ -1074,8 +1147,14 @@ enum DisplayRestorationTests {
         DispatchQueue.main.drain()
         suite.expect(service.refreshes == 2, "stopping a mirror rebuilds its routes")
         service.recordDiscoveredTopology(online: [1, 2, 3], active: [1, 2, 3], mirrorSources: [:])
+        let previousMainDisplayRefreshes = service.mainDisplayRefreshes
         service.screensChanged()
         DispatchQueue.main.drain()
         suite.expect(service.refreshes == 2, "a notification with an unchanged layout does not rebuild")
+        suite.expect(service.mainDisplayRefreshes == previousMainDisplayRefreshes + 1,
+                     "changing the main display in System Settings refreshes choices even with the same screens")
+
+        _ = make()
+        checkMainDisplayChanges(suite)
     }
 }

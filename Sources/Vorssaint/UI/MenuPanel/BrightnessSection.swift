@@ -29,6 +29,7 @@ struct BrightnessSection: View {
                         row(display)
                     }
                 }
+                MainDisplayPicker()
                 if let failure = service.displayControlFailure {
                     Text(displayControlFailureText(failure, strings: strings))
                         .font(.system(size: 10.5))
@@ -230,6 +231,29 @@ struct MonitorSpeakerVolumeRow: View {
         }
         .onChange(of: audio.target) { _, _ in feedback.cancel() }
         .onDisappear { feedback.cancel() }
+    }
+}
+
+struct MainDisplayPicker: View {
+    @ObservedObject private var l10n = L10n.shared
+    @ObservedObject private var service = BrightnessService.shared
+
+    var body: some View {
+        let choices = service.mainDisplayChoices
+        if let current = choices.first(where: \.isMain) {
+            Divider()
+            Picker(FeatureStrings.notch(l10n.language).mainDisplay, selection: Binding(
+                get: { current.id },
+                set: { service.setMainDisplay($0) }
+            )) {
+                ForEach(choices, id: \.id) { choice in
+                    Text(choice.name).tag(choice.id)
+                }
+            }
+            .pickerStyle(.menu)
+            .controlSize(.small)
+            .disabled(choices.count < 2 || !service.pendingDisplayIDs.isEmpty)
+        }
     }
 }
 

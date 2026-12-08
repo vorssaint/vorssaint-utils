@@ -78,6 +78,7 @@ final class BrightnessService: ObservableObject {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "vorssaint",
                                     category: "display")
 
+    @Published private(set) var mainDisplayChoices: [MainDisplayChoice] = []
     @Published private(set) var displays: [BrightnessDisplay] = [] {
         didSet {
             guard displays.map(SpeakerRoute.init) != oldValue.map(SpeakerRoute.init) else { return }
@@ -727,6 +728,7 @@ final class BrightnessService: ObservableObject {
         brightnessOSDSupported = false
         BrightnessOSD.teardown()
         if !displays.isEmpty { displays = [] }
+        if !mainDisplayChoices.isEmpty { mainDisplayChoices = [] }
         if !drawableDisplays.isEmpty { drawableDisplays = [] }
         // Queue on the work queue first so this lands AFTER any operation
         // already in flight, then hand the reconfigurations to the main
@@ -774,6 +776,8 @@ final class BrightnessService: ObservableObject {
     /// keys, System Settings, the monitor's own buttons).
     func refresh(force: Bool = false) {
         guard running, !displayPowerIsSuspended else { return }
+        let names = Self.localizedScreenNames()
+        refreshMainDisplayChoices(screenNames: names)
         let topology = Self.currentTopology()
         let previousDisplays = displays
         stateLock.lock()
@@ -789,7 +793,7 @@ final class BrightnessService: ObservableObject {
         stateLock.unlock()
         ddcRetry?.cancel()
         ddcRetry = nil
-        var screenNames = Self.localizedScreenNames()
+        var screenNames = names
         // A panel mirroring another display has no screen of its own, so the
         // name it had before mirroring started labels its row.
         if let id = screenNames.keys.first(where: { CGDisplayIsBuiltin($0) != 0 }) {
@@ -815,6 +819,34 @@ final class BrightnessService: ObservableObject {
             names[id] = screen.localizedName
         }
         return names
+    }
+
+    private func refreshMainDisplayChoices(screenNames: [CGDirectDisplayID: String]? = nil) {
+        let disabled = stateLock.withLock { managedDisabledIDs }
+        let choices = MainDisplayConfiguration.choices(
+            screenNames: screenNames ?? Self.localizedScreenNames(), excluding: disabled)
+        if choices != mainDisplayChoices { mainDisplayChoices = choices }
+    }
+
+    @discardableResult
+    func setMainDisplay(_ id: String) -> Bool {
+        guard Thread.isMainThread else { return false }
+        guard running, !displayPowerIsSuspended, pendingDisplayIDs.isEmpty else {
+            displayControlFailure = .unavailable
+            return false
+        }
+        // Resolve the saved UUID again in case a search result or an open menu
+        // outlived an unplug. Never move a mirror follower, which would unmirror it.
+        refreshMainDisplayChoices()
+        let desktops = Self.activeDisplayIDs().filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }
+        guard let target = mainDisplayChoices.first(where: { $0.id == id }),
+              MainDisplayConfiguration.apply(target.displayID, desktopIDs: desktops.sorted()) else {
+            displayControlFailure = .failed
+            return false
+        }
+        refreshMainDisplayChoices()
+        displayControlFailure = nil
+        return true
     }
 
     /// Moves one display's brightness. The published value updates on the
@@ -1992,6 +2024,9 @@ final class BrightnessService: ObservableObject {
             guard let self else { return }
             self.rebuildDebounce = nil
             guard self.running, !self.displayPowerIsSuspended else { return }
+            // System Settings can change the main display without connecting or
+            // disconnecting any screens. Update this even if no DDC rebuild is needed.
+            self.refreshMainDisplayChoices()
             // Discovery may already have cached an active monitor before
             // this notification settles. Enforce the choice independently
             // of whether the cached topology still looks different.

@@ -484,7 +484,9 @@ def main():
           + "}\n}\n")
     brightness = "Sources/Vorssaint/Services/Display/BrightnessService.swift"
     write("DisplayRestoration.swift", "import CoreGraphics\nimport Foundation\n"
-          + "extension DisplayRestorationTests {\nfinal class BrightnessService: Fixture {\n"
+          + "extension DisplayRestorationTests {\nenum MainDisplayConfiguration {\n"
+          + declaration("Sources/Vorssaint/Services/Display/MainDisplayConfiguration.swift", "    static func apply(")
+          + "}\nfinal class BrightnessService: Fixture {\n"
           + declaration(brightness, "    enum DisplayControlFailure:")
           + "".join(declaration(brightness, prefix).replace("private ", "", 1) for prefix in [
               "    private static func restorationDisplayFingerprint(",
