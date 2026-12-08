@@ -70,7 +70,8 @@ struct NotchAgentsView: View {
         let claudeActive = Set([usage.claudeAccountIdentity].compactMap { $0.flatMap { $0.account ?? $0.email } })
             .union(claudeExtras.activeKeys)
         result[.claude] = memory.signedOut(.claude, excluding: claudeActive)
-        result[.codex] = memory.signedOut(.codex, excluding: accounts.activeKeys)
+        let codexActive = accounts.activeKeys.union([usage.codexAccountIdentity?.key].compactMap { $0 })
+        result[.codex] = memory.signedOut(.codex, excluding: codexActive)
         return result.filter { !$0.value.isEmpty }
     }
 
@@ -152,7 +153,7 @@ struct NotchAgentsView: View {
                     card(lead.claude, now: now, expanded: true)
                     VStack(spacing: NotchAgentSupport.spacing) {
                         ForEach(lead.stack) { tile in
-                            card(tile, now: now).frame(height: NotchAgentSupport.height(of: [tile]))
+                            card(tile, now: now, expanded: tile.provider == .codex).frame(height: NotchAgentSupport.stackedHeight(of: tile))
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -182,7 +183,7 @@ struct NotchAgentsView: View {
                 if tile.pages.count > 1 {
                     // Every account of the agent is a page of one card.
                     NotchAgentAccountStack(count: tile.pages.count, tint: provider.tint) { page in
-                        limitsCard(provider, id: tile.pages[page], shade: page, now: now, expanded: expanded)
+                        limitsCard(provider, id: tile.pages[page], shade: page, now: now, expanded: expanded, multiple: true)
                     }
                 } else {
                     limitsCard(provider, id: tile.accountID ?? "", shade: 0, now: now, expanded: expanded)
@@ -210,12 +211,15 @@ struct NotchAgentsView: View {
     }
 
     /// One page of an agent's limits card: the live login or one of its accounts.
-    private func limitsCard(_ provider: AgentProvider, id: String, shade: Int, now: Date, expanded: Bool) -> some View {
+    private func limitsCard(_ provider: AgentProvider, id: String, shade: Int, now: Date, expanded: Bool,
+                            multiple: Bool = false) -> some View {
         let account = account(provider, id: id, shade: shade, now: now)
         return NotchAgentLimitsCard(provider: provider, snapshot: usage.snapshot, now: now,
                                     display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining, text: text,
                                     account: account,
-                                    accountName: provider == .claude ? claudeAccountName : nil,
+                                    accountName: provider == .claude ? claudeAccountName
+                                        : provider == .codex && multiple ? usage.codexAccountIdentity?.email : nil,
+                                    liveKey: provider == .codex ? usage.codexAccountIdentity?.key : nil,
                                     expanded: expanded,
                                     accountUnreachable: provider == .kiro && usage.kiroAccountFailure != nil)
     }
@@ -234,7 +238,7 @@ struct NotchAgentsView: View {
                 .locale(l10n.language.formattingLocale()))
             return NotchAgentAccount(name: entry.label, limits: entry.limits(at: now), plan: entry.plan, checking: false,
                                      failure: nil, refreshHint: AgentAccountText.signedOutHint, checkLabel: AgentAccountText.forget,
-                                     remembered: AgentAccountText.signedOut(seen)) {
+                                     remembered: AgentAccountText.signedOut(seen), usageKey: entry.id) {
                 memory.forget(provider: provider, id: entry.id)
             }
         }
@@ -264,10 +268,16 @@ struct NotchAgentsView: View {
             case .unavailable, .cancelled: return strings.failed
             }
         }
+        // Codex's use is read from the usual home, so only that home's card has any to show.
+        let usual = CodexIdentity.authURL().deletingLastPathComponent().resolvingSymlinksInPath().path
+        let isUsual = URL(fileURLWithPath: state.profile.directory).resolvingSymlinksInPath().path == usual
         return NotchAgentAccount(name: state.email.map { state.profile.name + " · " + $0 } ?? state.profile.name,
                                  limits: state.currentLimits(at: now), plan: state.plan,
                                  checking: state.checking, failure: failure, refreshHint: strings.refreshHint,
-                                 checkLabel: strings.check) { accounts.refresh(id: accountID, force: true) }
+                                 checkLabel: strings.check,
+                                 usageKey: isUsual ? usage.codexAccountIdentity?.key : nil, hasUsage: isUsual) {
+            accounts.refresh(id: accountID, force: true)
+        }
     }
 
     private var claudeAccountName: String {
@@ -358,9 +368,14 @@ private struct NotchAgentAccount {
     var remembered: String? = nil
     let refresh: () -> Void
     var tint: Color? = nil
+    /// Whose use Codex's details show: the login's key, or nil for every login together.
+    var usageKey: String? = nil
+    /// Codex's use is read for the usual home only; another home has none to show.
+    var hasUsage = true
 
     init(name: String, limits: AgentLimits?, plan: String?, checking: Bool, failure: String?, refreshHint: String,
-         checkLabel: String, remembered: String? = nil, refresh: @escaping () -> Void) {
+         checkLabel: String, remembered: String? = nil, usageKey: String? = nil, hasUsage: Bool = true,
+         refresh: @escaping () -> Void) {
         self.name = name
         self.limits = limits
         self.plan = plan
@@ -369,6 +384,8 @@ private struct NotchAgentAccount {
         self.refreshHint = refreshHint
         self.checkLabel = checkLabel
         self.remembered = remembered
+        self.usageKey = usageKey
+        self.hasUsage = hasUsage
         self.refresh = refresh
     }
 }
@@ -381,6 +398,8 @@ private struct NotchAgentLimitsCard: View {
     let text: NotchAgentStrings
     var account: NotchAgentAccount? = nil
     var accountName: String? = nil
+    /// Who is signed in to the usual Codex home, for the details of its live card.
+    var liveKey: String? = nil
     /// Claude's tall card: its status line's details under the limits.
     var expanded = false
     /// The agent's own check of its account failed, so no reading is coming.
@@ -470,6 +489,11 @@ private struct NotchAgentLimitsCard: View {
                 if expanded, provider == .claude, account == nil {
                     Divider().overlay(.white.opacity(0.12))
                     NotchAgentClaudeStatus(now: now)
+                }
+                if expanded, provider == .codex {
+                    Divider().overlay(.white.opacity(0.12))
+                    NotchAgentCodexDetails(snapshot: snapshot, text: text, key: account?.usageKey ?? liveKey,
+                                           available: account?.hasUsage ?? true)
                 }
             }
         }
@@ -1569,6 +1593,85 @@ private struct NotchAgentResetsCard: View {
 /// The details Claude Code gives its status line, under the limits on
 /// Claude's tall card: the model and branch, how full the context is, what the
 /// session has used and cost, and what it changed.
+/// Codex's tall card: what it did today and over the week, from its own local
+/// sessions, under its limits: the models in use, the tokens in and out, the
+/// share read from cache, the cost and the number of requests.
+private struct NotchAgentCodexDetails: View {
+    let snapshot: AgentUsageSnapshot
+    let text: NotchAgentStrings
+    /// The login whose use this is, when Codex has had more than one.
+    var key: String? = nil
+    /// False for an account whose use is not read here.
+    var available = true
+    @Environment(\.locale) private var locale
+
+    /// One login's column in the split, or nil for every login together.
+    private var column: Int? {
+        guard let key, let split = snapshot.accountSplits[.codex] else { return nil }
+        return split.accounts.firstIndex { $0.key == key }
+    }
+    private func totals(_ period: AgentPeriod) -> AgentTotals {
+        if key != nil, let split = snapshot.accountSplits[.codex] {
+            guard let column, let parts = split.periods[period], parts.indices.contains(column) else { return AgentTotals() }
+            return parts[column]
+        }
+        return snapshot.usage(period).byProvider[.codex] ?? AgentTotals()
+    }
+    private var today: AgentTotals { totals(.today) }
+    private var week: AgentTotals { totals(.week) }
+    /// The models are not told apart by login, so they show for every login together.
+    private var models: [AgentShare] {
+        guard snapshot.accountSplits[.codex] == nil else { return [] }
+        return Array(snapshot.usage(.week).models.filter { $0.provider == .codex }.prefix(2))
+    }
+
+    var body: some View {
+        if !available {
+            Text("Usage is read for the account signed in to the usual Codex folder.")
+                .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(3)
+        } else {
+            details
+        }
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                ForEach(models) { NotchAgentChip(text: $0.name, tint: AgentProvider.codex.tint) }
+                Spacer(minLength: 0)
+                if let rate = today.tokens.cacheHitRate, rate > 0 {
+                    Text(text.cached(AgentFormat.percent(rate))).font(.system(size: 9)).foregroundStyle(.tertiary)
+                }
+            }
+            if today.requests == 0 && week.requests == 0 {
+                Text(text.period(.today) + " · " + text.tokens("0")).font(.system(size: 10)).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8, alignment: .leading),
+                                    GridItem(.flexible(), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 2) {
+                    ForEach(stats, id: \.0) { stat in
+                        HStack(spacing: 4) {
+                            Text(stat.0).foregroundStyle(.secondary)
+                            Text(stat.1).foregroundStyle(.white.opacity(0.9)).monospacedDigit()
+                        }
+                        .font(.system(size: 9.5)).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private var stats: [(String, String)] {
+        var items: [(String, String)] = []
+        items.append(("In", AgentFormat.tokens(today.tokens.input + today.tokens.cacheWrite + today.tokens.cacheRead)))
+        items.append(("Out", AgentFormat.tokens(today.tokens.output)))
+        items.append((text.period(.today), AgentFormat.cost(today.cost, locale: locale)))
+        items.append((text.period(.week), AgentFormat.cost(week.cost, locale: locale)))
+        items.append(("Asks", today.requests.formatted()))
+        if today.tokens.reasoning > 0 { items.append(("Reasoning", AgentFormat.tokens(today.tokens.reasoning))) }
+        return items
+    }
+}
+
 private struct NotchAgentClaudeStatus: View {
     let now: Date
     @Environment(\.locale) private var locale

@@ -864,7 +864,7 @@ enum NotchMusicStripLayout {
 }
 
 enum NotchCompactActivity: String, Identifiable {
-    case timer, watch, downloads, agents, calendar, music, keepAwake
+    case timer, watch, downloads, convert, agents, calendar, music, keepAwake
 
     var id: String { rawValue }
 
@@ -873,6 +873,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .timer: return FeatureStrings.notchActivities(language).timer
         case .watch: return FeatureStrings.notchWatch(language).title
         case .downloads: return FeatureStrings.notchFiles(language).downloadsTitle
+        case .convert: return "Convert"
         case .agents: return FeatureStrings.notchAgents(language).title
         case .calendar: return FeatureStrings.notchCalendar(language).title
         case .music: return FeatureStrings.notch(language).music
@@ -886,6 +887,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .timer: return .timer
         case .watch: return .watch
         case .downloads: return .downloads
+        case .convert: return .files
         case .agents: return .agents
         case .calendar: return .calendar
         case .music: return .music
@@ -894,7 +896,11 @@ enum NotchCompactActivity: String, Identifiable {
     }
 
     var symbol: String {
-        self == .keepAwake ? NotchControlItem.keepAwake.symbol : module.symbol
+        switch self {
+        case .keepAwake: return NotchControlItem.keepAwake.symbol
+        case .convert: return NotchConvertSupport.symbol
+        default: return module.symbol
+        }
     }
 }
 
@@ -1911,10 +1917,10 @@ enum NotchSupport {
     /// Keep Awake comes last: a session can run all day, even more than
     /// music plays, and it only says that the Mac stays awake. A watch
     /// follows the timer: the person started both and is waiting on them.
-    static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
+    static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, convert: Bool = false, agents: Bool,
                                   calendar: Bool, music: Bool, keepAwake: Bool = false) -> [NotchCompactActivity] {
         let candidates: [(Bool, NotchCompactActivity)] = [
-            (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
+            (timer, .timer), (watch, .watch), (convert, .convert), (downloads, .downloads), (agents, .agents),
             (calendar, .calendar), (music, .music), (keepAwake, .keepAwake)
         ]
         return candidates.compactMap { $0.0 ? $0.1 : nil }
@@ -2188,6 +2194,12 @@ enum NotchSupport {
 
     static func routesShelf(in defaults: UserDefaults = .standard) -> Bool {
         showsFiles(in: defaults) && defaults.bool(forKey: DefaultsKey.notchShelf)
+    }
+
+    /// The closed island shows a conversion's progress while the Files page it runs on is closed.
+    static func showsConvertProgress(in defaults: UserDefaults = .standard) -> Bool {
+        showsFiles(in: defaults) && defaults.bool(forKey: DefaultsKey.convertEnabled)
+            && AppFeature.shelf.isAvailable
     }
 
     static func revealsShelfDrag(in defaults: UserDefaults = .standard) -> Bool {
@@ -3439,5 +3451,20 @@ enum NotchTranslucentTint {
             (Double($0 / height), opacity(atDepth: $0, stripHeight: stripHeight,
                                           openness: openness, increasedContrast: increasedContrast))
         }
+    }
+}
+
+
+/// The closed island's strip for a conversion in the background.
+enum NotchConvertSupport {
+    /// Wide enough for the file's name and the percentage beside the camera.
+    static let stripWing: CGFloat = 96
+    static let symbol = "arrow.triangle.2.circlepath"
+
+    /// The batch's overall progress: the mean of its jobs, a finished one counting as whole.
+    static func overall(_ progress: [(done: Bool, value: Double)]) -> Double? {
+        guard !progress.isEmpty else { return nil }
+        let total = progress.reduce(0.0) { $0 + ($1.done ? 1 : min(1, max(0, $1.value))) }
+        return min(1, max(0, total / Double(progress.count)))
     }
 }

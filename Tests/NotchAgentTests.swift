@@ -49,6 +49,7 @@ enum NotchAgentTests {
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
         AgentAccountsTests.run(suite)
+        AgentRenewalTests.run(suite)
         AgentKiloTests.run(suite)
         AgentTerminalKeysTests.run(suite)
         JobProgressEstimateTests.run(suite)
@@ -3375,4 +3376,26 @@ enum NotchAgentTests {
 private func * (count: Int, tokens: AgentTokens) -> AgentTokens {
     AgentTokens(input: tokens.input * count, cacheWrite: tokens.cacheWrite * count, cacheRead: tokens.cacheRead * count,
                 output: tokens.output * count, reasoning: tokens.reasoning * count)
+}
+
+enum AgentRenewalTests {
+    static func run(_ suite: TestSuite) {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func week(_ used: Double, resets: Date?) -> AgentLimitWindow {
+            AgentLimitWindow(id: "claude-week", kind: .weekly, minutes: 10_080, scope: nil, usedPercent: used, resetsAt: resets)
+        }
+        let warned = week(88, resets: now.addingTimeInterval(-60))
+        suite.expect(!AgentLimitSupport.renewalIsReal(warned, current: week(86, resets: now.addingTimeInterval(86_400)), now: now),
+                     "a week the reading shows running with about the same use has not renewed")
+        suite.expect(!AgentLimitSupport.renewalIsReal(warned, current: week(75, resets: now.addingTimeInterval(86_400)), now: now),
+                     "two sources a few points apart are not a renewal")
+        suite.expect(AgentLimitSupport.renewalIsReal(warned, current: week(2, resets: now.addingTimeInterval(604_800)), now: now),
+                     "a week whose use has fallen to near nothing has renewed")
+        suite.expect(AgentLimitSupport.renewalIsReal(warned, current: week(88, resets: now.addingTimeInterval(-10)), now: now),
+                     "a reading whose own renewal time has passed agrees that it renewed")
+        suite.expect(!AgentLimitSupport.bankedReset(week(85, resets: nil), to: week(78, resets: nil), observedAt: now),
+                     "a small fall between readings is not a banked reset")
+        suite.expect(AgentLimitSupport.bankedReset(week(85, resets: nil), to: week(3, resets: nil), observedAt: now),
+                     "a fall to near nothing is a banked reset")
+    }
 }

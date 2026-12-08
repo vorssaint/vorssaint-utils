@@ -569,6 +569,11 @@ final class NotchService: ObservableObject {
             && NotchDownloadService.shared.items.contains { $0.active && !$0.completed }
     }
 
+    /// A conversion is under way and the Files page that shows it is not open.
+    var hasConvertActivity: Bool {
+        NotchSupport.showsConvertProgress() && MainActor.assumeIsolated { ConvertProgress.shared.active }
+    }
+
     var hasMusicActivity: Bool {
         let playback = NotchMusicService.shared.playback
         // A song paused from the strip's button counts as playing while the pointer stays.
@@ -600,7 +605,7 @@ final class NotchService: ObservableObject {
 
     var compactActivities: [NotchCompactActivity] {
         NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
-                                      agents: hasAgentActivity, calendar: hasCalendarActivity,
+                                      convert: hasConvertActivity, agents: hasAgentActivity, calendar: hasCalendarActivity,
                                       music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
     }
 
@@ -720,6 +725,7 @@ final class NotchService: ObservableObject {
         case .downloads:
             let name = NotchDownloadService.shared.items.first { $0.active && !$0.completed }?.name
             return geometry.compactDownloadGeometry(wing: NotchDownloadSupport.compactWing(for: name, in: geometry))
+        case .convert: return geometry.compactDownloadGeometry(wing: NotchConvertSupport.stripWing)
         case .agents: return geometry.compactAgentGeometry(wing: agentStripWing(in: geometry))
         case .watch: return geometry.compactWatchGeometry(wing: watchStripWing(in: geometry))
         case .calendar:
@@ -1161,6 +1167,9 @@ final class NotchService: ObservableObject {
         case .downloads:
             return layout.downloadSurface(name: download?.name ?? FeatureStrings.notchFiles(language).downloadsTitle,
                                           hasProgress: download?.fraction != nil, geometry: geometry, language: language)
+        case .convert:
+            let convert = MainActor.assumeIsolated { (ConvertProgress.shared.name, ConvertProgress.shared.fraction != nil) }
+            return layout.downloadSurface(name: convert.0, hasProgress: convert.1, geometry: geometry, language: language)
         case .agents:
             let reading = NotchAgentSupport.stripReading(AgentUsageService.shared.snapshot, readout: NotchAgentSupport.readout(),
                                                          display: NotchAgentSupport.limitDisplay(),
@@ -1717,7 +1726,9 @@ final class NotchService: ObservableObject {
             updateCaptureControlsHover(wasInside: wasInside)
             return
         }
-        guard !pinned, !heldDrag, !keepsWorkingSurface else {
+        // A file drag that revealed the island keeps it until the drag ends: the
+        // pointer crossing its edge on the way must not open or close anything.
+        guard !pinned, !heldDrag, !dragPlaceholder, !keepsWorkingSurface else {
             hoverWork?.cancel(); hoverWork = nil
             // A dialog or menu keeps the island, not a banner the pointer left.
             if !inside { releaseNotification() }
@@ -3941,7 +3952,8 @@ final class NotchService: ObservableObject {
                     self.endFileDrop()
                     self.hover(self.windowHost?.contains(NSEvent.mouseLocation) == true)
                 },
-                update: { [weak self] in self?.updateFileDrop(at: $0) == true }))
+                update: { [weak self] in self?.updateFileDrop(at: $0) == true },
+                overMargin: { [weak self] in self?.fileDragChanged(true) }))
         } else { windowHost?.setFileDropActions(nil) }
         panel?.sharingType = NotchSupport.showsInCaptures() ? .readOnly : .none
         updateFullscreenVisibility(displayID: screen.notchDisplayID)
@@ -4579,6 +4591,15 @@ final class NotchService: ObservableObject {
                     self.refreshPresentation()
                 }.store(in: &subscriptions)
         }
+        // A conversion in the background widens the closed island like a download does.
+        ConvertProgress.shared.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.syncMenuSpaceMonitoring()
+                self.objectWillChange.send()
+                self.refreshPresentation()
+            }
+        }.store(in: &subscriptions)
         if NotchSupport.routes(.download) {
             NotchDownloadService.shared.$items.receive(on: DispatchQueue.main).sink { [weak self] _ in
                 self?.syncMenuSpaceMonitoring()

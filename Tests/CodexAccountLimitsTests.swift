@@ -8,6 +8,7 @@ enum CodexAccountLimitsTests {
     static func run(_ suite: TestSuite) {
         strings(suite)
         rules(suite)
+        identity(suite)
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appendingPathComponent("codex-accounts-" + UUID().uuidString)
         defer { try? manager.removeItem(at: root) }
@@ -23,6 +24,36 @@ enum CodexAccountLimitsTests {
             try conversations(suite, root: root, profiles: profiles)
             lifecycle(suite, profiles: profiles)
         } catch { suite.expect(false, "Codex account contract: \(error)") }
+    }
+
+    private static func identity(_ suite: TestSuite) {
+        func token(_ claims: [String: Any]) -> String {
+            func part(_ object: [String: Any]) -> String {
+                let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+                return data.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+                    .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+            }
+            return part(["alg": "none"]) + "." + part(claims) + ".sig"
+        }
+        func file(_ claims: [String: Any]) -> Data {
+            (try? JSONSerialization.data(withJSONObject: ["tokens": ["id_token": token(claims)]])) ?? Data()
+        }
+        let both = CodexIdentity.decode(file(["email": "me@example.com",
+                                              "https://api.openai.com/auth": ["chatgpt_account_id": "acct-1"]]))
+        suite.expect(both?.email == "me@example.com" && both?.account == "acct-1" && both?.key == "acct-1",
+                     "a Codex login is told by its account id, with its address to show")
+        let onlyEmail = CodexIdentity.decode(file(["email": "me@example.com"]))
+        suite.expect(onlyEmail?.key == "me@example.com", "without an account id the address tells the login")
+        suite.expect(CodexIdentity.decode(file(["sub": "x"])) == nil, "a token with neither claim names no login")
+        suite.expect(CodexIdentity.decode(Data("{\"OPENAI_API_KEY\":\"k\"}".utf8)) == nil, "an API key names no login")
+        suite.expect(CodexIdentity.decode(Data("not json".utf8)) == nil, "unreadable data names no login")
+        let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
+        suite.expect(CodexIdentity.authURL(home: home, environment: [:]).path == "/Users/someone/.codex/auth.json",
+                     "the sign-in is in the usual Codex home")
+        suite.expect(CodexIdentity.authURL(home: home, environment: ["CODEX_HOME": "/tmp/codex-x"]).path == "/tmp/codex-x/auth.json",
+                     "CODEX_HOME moves it")
+        suite.expect(CodexIdentity.authURL(home: home, environment: ["CODEX_HOME": "relative"]).path == "/Users/someone/.codex/auth.json",
+                     "a CODEX_HOME that is not a full path is ignored")
     }
 
     private static func strings(_ suite: TestSuite) {

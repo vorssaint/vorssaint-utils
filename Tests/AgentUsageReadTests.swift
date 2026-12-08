@@ -87,6 +87,7 @@ enum AgentUsageReadTests {
         func loadPrices() {}
         func closeEndedTurns(_ roots: [AgentLogRoot], atLaunch: Bool) {}
         func readClaudePlan() {}
+        func readCodexIdentity() {}
         func readClaudeApp(now: Date) {}
         var kiroAccountLimits: AgentLimits?
         func readKiroAccount(now: Date) {}

@@ -93,8 +93,12 @@ enum AgentKiloTests {
             suite.expect(false, "a wide page leads with Claude's card")
             return
         }
-        suite.expect(lead.stack.first?.card == .kilo && !lead.stack.contains { $0.card == .resets },
-                     "the Kilo Code card takes the top spot beside Claude's card")
+        suite.expect(lead.stack.first.map { $0.card == .limits && $0.provider == .codex } == true
+                        && lead.stack.last?.card == .kilo && !lead.stack.contains { $0.card == .resets },
+                     "Codex's card takes the top spot beside Claude's card, with the Kilo Code card under it")
+        suite.expect(NotchAgentSupport.stackedHeight(of: lead.stack[0]) > NotchAgentSupport.height(of: [lead.stack[0]])
+                        && NotchAgentSupport.stackedHeight(of: lead.stack[1]) == NotchAgentSupport.height(of: [lead.stack[1]]),
+                     "only Codex's card runs taller, for its details")
         let rows = NotchAgentSupport.rows(lead.rest, width: wide)
         let resetsRow = rows.first { $0.contains { $0.card == .resets } }
         suite.expect(resetsRow?.count == 2 && resetsRow?.first?.card == .live
@@ -104,8 +108,11 @@ enum AgentKiloTests {
                      "a narrow page still gives every card a row")
 
         let withoutKilo = NotchAgentSupport.tiles(cards: cards.filter { $0 != .kilo }, providers: [.claude, .codex])
-        suite.expect(NotchAgentSupport.lead(withoutKilo, width: wide)?.stack.first?.card == .resets,
+        suite.expect(NotchAgentSupport.lead(withoutKilo, width: wide)?.stack.last?.card == .resets,
                      "without the Kilo Code card the Resets card keeps its place beside Claude's")
+        let noCodex = NotchAgentSupport.tiles(cards: cards, providers: [.claude, .opencode])
+        suite.expect(NotchAgentSupport.lead(noCodex, width: wide)?.stack.first?.card == .kilo,
+                     "without Codex the Kilo Code card keeps the top spot")
         let noGap = NotchAgentSupport.tiles(cards: [.spend, .live, .resets], providers: [.codex])
         suite.expect(NotchAgentSupport.rows(noGap, width: wide).map { $0.map(\.card) } == [[.spend, .live], [.resets]],
                      "with no gap to fill the Resets card keeps its place in the order")

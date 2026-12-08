@@ -17,13 +17,15 @@ extension Permissions {
     }
 
     /// Launch with `--dump-permissions` to write what is allowed to
-    /// /tmp/vorssaint-permissions.txt, then quit. Never prompts.
+    /// /tmp/vorssaint-permissions.txt, then quit. Never prompts, so it does not
+    /// list protected folders: Full Disk Access reads as off unless the system's
+    /// own database can be read.
     static var launchDumpsPermissions: Bool {
         CommandLine.arguments.contains("--dump-permissions")
     }
 
     func dumpPermissions() {
-        refresh()
+        refresh(listsProtectedFolders: false)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
             DispatchQueue.global(qos: .userInitiated).async {
                 let finder = Self.automationStatus(for: .finder)
