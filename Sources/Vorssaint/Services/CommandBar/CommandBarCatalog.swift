@@ -819,6 +819,34 @@ enum CommandBarCatalog {
             icon: .symbol("face.smiling"),
             keepsBarOpen: true,
             run: { _ in CommandBarService.shared.openEmojiGrid() }))
+        // A word in a dictionary, from the ones the Mac already has. It reads
+        // whatever follows its name, including the shorter verb alone, and
+        // stays open for a word so the person can keep typing one. Its
+        // `matchTitle` is the verb the argument follows: scored against the
+        // whole title, the row would vanish the moment the word was typed.
+        entries.append(CommandBarEntry(
+            id: "action.defineWord",
+            title: bar.definitionTitle,
+            subtitle: bar.definitionKind,
+            keywords: "define dictionary word meaning definition look up",
+            icon: .symbol("character.book.closed"),
+            matchTitle: CommandBarDefinition.acceptedNames(for: bar.definitionTitle).dropFirst().first
+                ?? bar.definitionTitle,
+            keepsBarOpen: true,
+            takesArgument: true,
+            run: { _ in
+                let service = CommandBarService.shared
+                let names = CommandBarDefinition.acceptedNames(for: bar.definitionTitle)
+                    + CommandBarDefinition.acceptedNames(for: CommandBarFeatureStrings.enUS.definitionTitle)
+                guard let word = CommandBarDefinition.word(fromQuery: service.queryWhenRun,
+                                                           names: names) else {
+                    // Nothing typed after the command yet: leave the field
+                    // ready for the word instead of opening an empty card.
+                    service.prefill(bar.definitionTitle + " ")
+                    return
+                }
+                service.showDefinition(word: word)
+            }))
         if AppFeature.killProcess.isAvailable,
            UserDefaults.standard.bool(forKey: DefaultsKey.killProcessCommandBarEnabled) {
             let killStrings = FeatureStrings.killProcess(language)
@@ -1625,7 +1653,8 @@ enum CommandBarCatalog {
                                  exactly selected: String? = nil,
                                  typesOver: Bool = true,
                                  bar: CommandBarFeatureStrings,
-                                 useInSearch: @escaping (String) -> Void) -> [CommandBarEntry] {
+                                 useInSearch: @escaping (String) -> Void,
+                                 lookUp: @escaping (String) -> Void) -> [CommandBarEntry] {
         guard !text.isEmpty else { return [] }
         let english = FeatureStrings.commandBar(.enUS)
         let kind = bar.kindSelection
@@ -1650,6 +1679,20 @@ enum CommandBarCatalog {
             countsUsage: false,
             keepsBarOpen: true,
             run: { _ in useInSearch(text) }))
+
+        // A word, not a passage: a selected paragraph has nothing a dictionary
+        // can answer, and the card would only say it found nothing.
+        if CommandBarDefinition.normalizedWord(text) != nil {
+            entries.append(CommandBarEntry(
+                id: "selection.define",
+                title: bar.selectionDictionary,
+                subtitle: kind,
+                keywords: english.selectionDictionary,
+                icon: .symbol("character.book.closed"),
+                countsUsage: false,
+                keepsBarOpen: true,
+                run: { _ in lookUp(text) }))
+        }
 
         if AppFeature.urlCleaner.isAvailable,
            let cleaned = URLCleanerService.shared.clean(text), cleaned.url != text {

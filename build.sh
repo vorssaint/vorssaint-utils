@@ -544,6 +544,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/CommandBar/CommandBarColors.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarEmoji.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarLinks.swift
+        Sources/Vorssaint/Services/CommandBar/CommandBarDefinitionSupport.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarDates.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarRowShortcuts.swift
         Sources/Vorssaint/Services/CommandBar/CommandBarSystemSettingsSupport.swift

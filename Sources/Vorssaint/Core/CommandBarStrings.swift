@@ -180,6 +180,14 @@ struct CommandBarFeatureStrings {
     let emojiShortcutCaption: String
     let asciiLayoutToggle: String
     let asciiLayoutCaption: String
+
+    let definitionTitle: String
+    let definitionKind: String
+    let definitionHint: String
+    let definitionNotFound: String
+    let definitionCopy: String
+    let definitionOpen: String
+    let selectionDictionary: String
 }
 
 extension FeatureStrings {
@@ -378,7 +386,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Global shortcut for the emoji grid",
         emojiShortcutCaption: "The shortcut opens the emoji grid straight from anywhere. If macOS answers the same combination with its own emoji picker, the offer below takes the combination over from it.",
         asciiLayoutToggle: "Switch to an ABC layout while the bar is open",
-        asciiLayoutCaption: "The field types Latin characters whatever layout was active, and the previous layout comes back when the bar closes.")
+        asciiLayoutCaption: "The field types Latin characters whatever layout was active, and the previous layout comes back when the bar closes.",
+        definitionTitle: "Define Word",
+        definitionKind: "Dictionary",
+        definitionHint: "Return copies · ⌘Return opens Dictionary · Esc goes back",
+        definitionNotFound: "No definition found",
+        definitionCopy: "Copy Definition",
+        definitionOpen: "Open in Dictionary",
+        selectionDictionary: "Look Up in Dictionary")
 
     static let ptBR = CommandBarFeatureStrings(
         pageTitle: "Barra de comando",
@@ -553,7 +568,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Atalho global para a grade de emojis",
         emojiShortcutCaption: "O atalho abre a grade de emojis de qualquer lugar. Se o macOS responde à mesma combinação com seu seletor, a oferta abaixo a toma dele.",
         asciiLayoutToggle: "Mudar para um layout ABC enquanto a barra está aberta",
-        asciiLayoutCaption: "O campo digita caracteres latinos independente do layout ativo, e o layout anterior volta quando a barra fecha.")
+        asciiLayoutCaption: "O campo digita caracteres latinos independente do layout ativo, e o layout anterior volta quando a barra fecha.",
+        definitionTitle: "Definir palavra",
+        definitionKind: "Dicionário",
+        definitionHint: "Return copia · ⌘Return abre o Dicionário · Esc volta",
+        definitionNotFound: "Nenhuma definição encontrada",
+        definitionCopy: "Copiar definição",
+        definitionOpen: "Abrir no Dicionário",
+        selectionDictionary: "Consultar no Dicionário")
 
     static let tr = CommandBarFeatureStrings(
         pageTitle: "Komut çubuğu",
@@ -728,7 +750,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Emoji ızgarası için genel kısayol",
         emojiShortcutCaption: "Kısayol her yerden emoji ızgarasını açar. macOS seçicisi aynı kombinasyona yanıt veriyorsa, aşağıdaki teklif onu ondan alır.",
         asciiLayoutToggle: "Çubuk açıkken ABC düzene geç",
-        asciiLayoutCaption: "Alan, etkin düzen ne olursa olsun Latin karakterler yazar; çubuk kapandığında önceki düzen geri gelir.")
+        asciiLayoutCaption: "Alan, etkin düzen ne olursa olsun Latin karakterler yazar; çubuk kapandığında önceki düzen geri gelir.",
+        definitionTitle: "Sözcük tanımla",
+        definitionKind: "Sözlük",
+        definitionHint: "Return kopyalar · ⌘Return Sözlük’ü açar · Esc geri döner",
+        definitionNotFound: "Tanım bulunamadı",
+        definitionCopy: "Tanımı kopyala",
+        definitionOpen: "Sözlük’te aç",
+        selectionDictionary: "Sözlük’te ara")
 
     static let ru = CommandBarFeatureStrings(
         pageTitle: "Командная панель",
@@ -903,7 +932,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Глобальное сочетание для сетки эмодзи",
         emojiShortcutCaption: "Сочетание открывает сетку эмодзи откуда угодно. Если то же сочетание отвечает системный пикер macOS, предложение ниже перехватит его.",
         asciiLayoutToggle: "Переключаться на ABC-раскладку, пока открыта строка",
-        asciiLayoutCaption: "Поле набирает латиницу, какая бы раскладка ни была активна; при закрытии строки прежняя раскладка возвращается.")
+        asciiLayoutCaption: "Поле набирает латиницу, какая бы раскладка ни была активна; при закрытии строки прежняя раскладка возвращается.",
+        definitionTitle: "Определить слово",
+        definitionKind: "Словарь",
+        definitionHint: "Return копирует · ⌘Return открывает Словарь · Esc возвращает",
+        definitionNotFound: "Определение не найдено",
+        definitionCopy: "Скопировать определение",
+        definitionOpen: "Открыть в Словаре",
+        selectionDictionary: "Найти в Словаре")
 
     static let es = CommandBarFeatureStrings(
         pageTitle: "Barra de comandos",
@@ -1078,7 +1114,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Atajo global para la cuadrícula de emojis",
         emojiShortcutCaption: "El atajo abre la cuadrícula de emojis desde cualquier lugar. Si macOS responde a la misma combinación con su selector, la oferta de abajo se la toma.",
         asciiLayoutToggle: "Cambiar a una disposición ABC mientras la barra esté abierta",
-        asciiLayoutCaption: "El campo escribe caracteres latinos aunque haya otra disposición activa, y la anterior vuelve al cerrar la barra.")
+        asciiLayoutCaption: "El campo escribe caracteres latinos aunque haya otra disposición activa, y la anterior vuelve al cerrar la barra.",
+        definitionTitle: "Definir palabra",
+        definitionKind: "Diccionario",
+        definitionHint: "Retorno copia · ⌘Retorno abre el Diccionario · Esc vuelve",
+        definitionNotFound: "No se encontró ninguna definición",
+        definitionCopy: "Copiar definición",
+        definitionOpen: "Abrir en el Diccionario",
+        selectionDictionary: "Buscar en el Diccionario")
 
     static let sk = CommandBarFeatureStrings(
         pageTitle: "Príkazová lišta",
@@ -1253,7 +1296,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Globálna skratka pre mriežku emoji",
         emojiShortcutCaption: "Skratka otvára mriežku emoji odkiaľkoľvek. Ak na tú istú skratku reaguje výber v macOS, ponuka ju dole prevezme.",
         asciiLayoutToggle: "Prepnúť na rozloženie ABC, kým je lišta otvorená",
-        asciiLayoutCaption: "Pole píše latinské znaky bez ohľadu na aktívne rozloženie a po zatvorení lišty sa vráti predchádzajúce rozloženie.")
+        asciiLayoutCaption: "Pole píše latinské znaky bez ohľadu na aktívne rozloženie a po zatvorení lišty sa vráti predchádzajúce rozloženie.",
+        definitionTitle: "Definovať slovo",
+        definitionKind: "Slovník",
+        definitionHint: "Return kopíruje · ⌘Return otvorí Slovník · Esc sa vráti",
+        definitionNotFound: "Definícia sa nenašla",
+        definitionCopy: "Kopírovať definíciu",
+        definitionOpen: "Otvoriť v Slovníku",
+        selectionDictionary: "Vyhľadať v Slovníku")
 
     static let de = CommandBarFeatureStrings(
         pageTitle: "Befehlsleiste",
@@ -1428,7 +1478,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Globaler Kurzbefehl für das Emoji-Raster",
         emojiShortcutCaption: "Der Kurzbefehl öffnet das Emoji-Raster von überall. Antwortet macOS auf dieselbe Kombination mit seiner Auswahl, übernimmt das Angebot unten sie von dort.",
         asciiLayoutToggle: "Bei geöffneter Leiste zum ABC-Layout wechseln",
-        asciiLayoutCaption: "Das Feld tippt lateinische Zeichen, egal welches Layout aktiv ist; beim Schließen kehrt das vorherige Layout zurück.")
+        asciiLayoutCaption: "Das Feld tippt lateinische Zeichen, egal welches Layout aktiv ist; beim Schließen kehrt das vorherige Layout zurück.",
+        definitionTitle: "Wort definieren",
+        definitionKind: "Wörterbuch",
+        definitionHint: "Return kopiert · ⌘Return öffnet das Wörterbuch · Esc geht zurück",
+        definitionNotFound: "Keine Definition gefunden",
+        definitionCopy: "Definition kopieren",
+        definitionOpen: "Im Wörterbuch öffnen",
+        selectionDictionary: "Im Wörterbuch nachschlagen")
 
     static let fr = CommandBarFeatureStrings(
         pageTitle: "Barre de commande",
@@ -1603,7 +1660,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Raccourci global pour la grille d’émojis",
         emojiShortcutCaption: "Le raccourci ouvre la grille d’émojis depuis n’importe où. Si macOS répond à la même combinaison avec son sélecteur, l’offre ci-dessous la lui reprend.",
         asciiLayoutToggle: "Passer en disposition ABC quand la barre est ouverte",
-        asciiLayoutCaption: "Le champ saisit des caractères latins quelle que soit la disposition active, et la précédente revient à la fermeture de la barre.")
+        asciiLayoutCaption: "Le champ saisit des caractères latins quelle que soit la disposition active, et la précédente revient à la fermeture de la barre.",
+        definitionTitle: "Définir un mot",
+        definitionKind: "Dictionnaire",
+        definitionHint: "Retour copie · ⌘Retour ouvre le Dictionnaire · Esc revient",
+        definitionNotFound: "Aucune définition trouvée",
+        definitionCopy: "Copier la définition",
+        definitionOpen: "Ouvrir dans le Dictionnaire",
+        selectionDictionary: "Chercher dans le Dictionnaire")
 
     static let it = CommandBarFeatureStrings(
         pageTitle: "Barra dei comandi",
@@ -1778,7 +1842,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Scorciatoia globale per la griglia di emoji",
         emojiShortcutCaption: "La scorciatoia apre la griglia di emoji da ovunque. Se macOS risponde alla stessa combinazione con il suo selettore, l’offerta qui sotto la prende da lui.",
         asciiLayoutToggle: "Passa a un layout ABC mentre la barra è aperta",
-        asciiLayoutCaption: "Il campo digita caratteri latini indipendentemente dal layout attivo; alla chiusura torna il layout precedente.")
+        asciiLayoutCaption: "Il campo digita caratteri latini indipendentemente dal layout attivo; alla chiusura torna il layout precedente.",
+        definitionTitle: "Definisci parola",
+        definitionKind: "Dizionario",
+        definitionHint: "Return copia · ⌘Return apre il Dizionario · Esc torna",
+        definitionNotFound: "Nessuna definizione trovata",
+        definitionCopy: "Copia definizione",
+        definitionOpen: "Apri nel Dizionario",
+        selectionDictionary: "Cerca nel Dizionario")
 
     static let ja = CommandBarFeatureStrings(
         pageTitle: "コマンドバー",
@@ -1953,7 +2024,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "絵文字グリッドのグローバルショートカット",
         emojiShortcutCaption: "ショートカットはどこからでも絵文字グリッドを開きます。macOSのセレクタが同じ組み合わせに応答する場合、下の提案がそちらから受け取ります。",
         asciiLayoutToggle: "バーを開いている間はABCレイアウトに切り替える",
-        asciiLayoutCaption: "アクティブなレイアウトに関係なく、フィールドにはラテン文字が入力されます。バーを閉じると元のレイアウトに戻ります。")
+        asciiLayoutCaption: "アクティブなレイアウトに関係なく、フィールドにはラテン文字が入力されます。バーを閉じると元のレイアウトに戻ります。",
+        definitionTitle: "単語を調べる",
+        definitionKind: "辞書",
+        definitionHint: "Return でコピー · ⌘Return で辞書を開く · Esc で戻る",
+        definitionNotFound: "定義が見つかりません",
+        definitionCopy: "定義をコピー",
+        definitionOpen: "辞書で開く",
+        selectionDictionary: "辞書で調べる")
 
     static let ko = CommandBarFeatureStrings(
         pageTitle: "명령 막대",
@@ -2128,7 +2206,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "이모티콘 그리드의 전역 단축키",
         emojiShortcutCaption: "단축키가 어디서든 이모티콘 그리드를 엽니다. macOS 선택기가 같은 조합에 응답한다면, 아래 제안이 그쪽에서 가져옵니다.",
         asciiLayoutToggle: "막대가 열려 있는 동안 ABC 자판으로 전환",
-        asciiLayoutCaption: "활성 자판과 관계없이 입력 필드에는 라틴 문자가 입력되고, 막대를 닫으면 이전 자판으로 돌아갑니다.")
+        asciiLayoutCaption: "활성 자판과 관계없이 입력 필드에는 라틴 문자가 입력되고, 막대를 닫으면 이전 자판으로 돌아갑니다.",
+        definitionTitle: "단어 정의",
+        definitionKind: "사전",
+        definitionHint: "Return 복사 · ⌘Return 사전 열기 · Esc 뒤로",
+        definitionNotFound: "정의를 찾을 수 없음",
+        definitionCopy: "정의 복사",
+        definitionOpen: "사전에서 열기",
+        selectionDictionary: "사전에서 찾기")
 
     static let uk = CommandBarFeatureStrings(
         pageTitle: "Панель команд",
@@ -2303,7 +2388,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "Глобальне клавіатурне скорочення для сітки емодзі",
         emojiShortcutCaption: "Клавіатурне скорочення відкриває сітку емодзі звідусіль. Якщо macOS відповідає власним вибором емодзі на те саме скорочення, пропозиція нижче дасть змогу забрати його в macOS.",
         asciiLayoutToggle: "Перемикатися на розкладку ABC, поки відкрита панель команд",
-        asciiLayoutCaption: "У полі вводяться латинські символи незалежно від активної розкладки. Після закриття панелі команд повертається попередня розкладка."
+        asciiLayoutCaption: "У полі вводяться латинські символи незалежно від активної розкладки. Після закриття панелі команд повертається попередня розкладка.",
+        definitionTitle: "Визначити слово",
+        definitionKind: "Словник",
+        definitionHint: "Return копіює · ⌘Return відкриває Словник · Esc повертає",
+        definitionNotFound: "Визначення не знайдено",
+        definitionCopy: "Скопіювати визначення",
+        definitionOpen: "Відкрити у Словнику",
+        selectionDictionary: "Знайти у Словнику"
     )
     static let zhHans = CommandBarFeatureStrings(
         pageTitle: "命令栏",
@@ -2478,7 +2570,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "表情网格的全局快捷键",
         emojiShortcutCaption: "快捷键从任何地方打开表情网格。如果 macOS 选择器响应相同的组合，下方的提议将从其接管。",
         asciiLayoutToggle: "命令栏打开时切换到 ABC 布局",
-        asciiLayoutCaption: "无论当前布局为何，输入栏都会键入拉丁字符；命令栏关闭后恢复原布局。")
+        asciiLayoutCaption: "无论当前布局为何，输入栏都会键入拉丁字符；命令栏关闭后恢复原布局。",
+        definitionTitle: "查词",
+        definitionKind: "词典",
+        definitionHint: "Return 复制 · ⌘Return 打开词典 · Esc 返回",
+        definitionNotFound: "未找到释义",
+        definitionCopy: "复制释义",
+        definitionOpen: "在词典中打开",
+        selectionDictionary: "在词典中查询")
 
     static let zhTW = CommandBarFeatureStrings(
         pageTitle: "指令列",
@@ -2653,7 +2752,14 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "表情符號格線的全域快速鍵",
         emojiShortcutCaption: "快速鍵從任何地方開啟表情符號格線。若 macOS 選擇器響應相同的組合，下方的提議會從其接管。",
         asciiLayoutToggle: "指令列開啟時切換到 ABC 配置",
-        asciiLayoutCaption: "無論目前配置為何，輸入欄都會鍵入拉丁字元；指令列關閉後恢復原配置。")
+        asciiLayoutCaption: "無論目前配置為何，輸入欄都會鍵入拉丁字元；指令列關閉後恢復原配置。",
+        definitionTitle: "查詞",
+        definitionKind: "辭典",
+        definitionHint: "Return 複製 · ⌘Return 開啟辭典 · Esc 返回",
+        definitionNotFound: "找不到釋義",
+        definitionCopy: "複製釋義",
+        definitionOpen: "在辭典中開啟",
+        selectionDictionary: "在辭典中查詢")
 
     static let zhHK = CommandBarFeatureStrings(
         pageTitle: "指令列",
@@ -2828,5 +2934,12 @@ extension CommandBarFeatureStrings {
         emojiShortcutToggle: "表情符號格線的全域快速鍵",
         emojiShortcutCaption: "快速鍵從任何地方開啟表情符號格線。若 macOS 選擇器響應相同的組合，下方的提議會從其接管。",
         asciiLayoutToggle: "指令列開啟時切換到 ABC 配置",
-        asciiLayoutCaption: "無論目前配置為何，輸入欄都會鍵入拉丁字元；指令列關閉後恢復原配置。")
+        asciiLayoutCaption: "無論目前配置為何，輸入欄都會鍵入拉丁字元；指令列關閉後恢復原配置。",
+        definitionTitle: "查詞",
+        definitionKind: "辭典",
+        definitionHint: "Return 複製 · ⌘Return 開啟辭典 · Esc 返回",
+        definitionNotFound: "找不到釋義",
+        definitionCopy: "複製釋義",
+        definitionOpen: "在辭典中開啟",
+        selectionDictionary: "在辭典中查詢")
 }

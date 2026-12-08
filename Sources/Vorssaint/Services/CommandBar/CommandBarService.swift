@@ -35,6 +35,10 @@ final class CommandBarService: ObservableObject {
         /// Waiting for the person to press the combination they want for one
         /// row. Every other key is theirs while this lasts.
         case capturingShortcut(entryID: String)
+        /// One word and what the Mac's dictionaries said about it. The state
+        /// says whether the dictionaries are still being read and whether they
+        /// knew the word, so the card never shows an empty page as an answer.
+        case definition(CommandBarDefinition.State)
 
         var isUninstallFlow: Bool {
             switch self {
@@ -1077,6 +1081,67 @@ final class CommandBarService: ObservableObject {
         query = text
     }
 
+    // MARK: - Dictionary
+
+    /// Shows the word and its definition in place of the list. The typed
+    /// search is put aside so Esc returns to it, exactly as an argument or a
+    /// confirmation does; the field itself is emptied because the word is
+    /// already on the card.
+    ///
+    /// The dictionaries are read off the main thread: the first lookup loads
+    /// them, and Return must not freeze the bar while it does. The answer is
+    /// applied only to the opening that asked for it and only while the card
+    /// still shows the same word; Esc or a new search in between drops it.
+    func showDefinition(word raw: String) {
+        guard let word = CommandBarDefinition.normalizedWord(raw) else { return }
+        savedQuery = query
+        let opening = presentationID
+        mode = .definition(.init(word: word, text: nil, isLoading: true))
+        query = ""
+        refreshPanelLayout()
+        CommandBarDefinition.lookup(word, then: { [weak self] lookup in
+            guard let self, self.isVisible, self.presentationID == opening,
+                  case .definition(let current) = self.mode,
+                  current.word == word else { return }
+            self.mode = .definition(.init(word: word, text: lookup?.text, isLoading: false))
+            self.refreshPanelLayout()
+        })
+    }
+
+    /// ⌘Return on the definition card: the same word, opened in Dictionary.app
+    /// through the address the app advertises. Its own dictionaries are the
+    /// ones the card just read, so the two never disagree.
+    func openSelectedDefinitionInDictionary() {
+        guard case .definition(let state) = mode,
+              let url = CommandBarDefinition.dictionaryURL(for: state.word) else {
+            NSSound.beep()
+            return
+        }
+        hide()
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Return on the definition card: the whole definition on the clipboard.
+    /// The bar closes at once, before the pasteboard lane answers, so a
+    /// completion that arrives later can never close a bar that has since
+    /// reopened for something else. The write itself goes through that lane
+    /// for the same reason every other copy does (issue #887).
+    private func copyDefinition() {
+        guard case .definition(let state) = mode, let text = state.text else { return }
+        let word = state.word
+        hide()
+        GeneralPasteboardAccess.shared.async({
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.declareVorssaintSource()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }, then: { copied in
+            QuickToolHUD.show(icon: copied ? "character.book.closed" : "exclamationmark.circle",
+                              message: copied
+                                  ? word
+                                  : FeatureStrings.commandBar(L10n.shared.language).copyFailed)
+        })
+    }
+
     /// The chip order. Fixed, so the row never reshuffles under a pointer.
     private static let chipOrder: [CommandBarSource] = [
         .actions, .apps, .clipboard, .windows, .menus, .settingsPages, .macSettings,
@@ -1717,7 +1782,7 @@ final class CommandBarService: ObservableObject {
                                                       hasCategory: activeCategory != nil,
                                                       isPeeking: isPeekingHome))
         case .argument, .confirm, .uninstallReview, .uninstallHomebrewConfirm, .actions, .naming,
-             .capturingShortcut:
+             .capturingShortcut, .definition:
             setCompactHome(false)
         }
         let awaiting = fileSearch.isAwaiting || scriptRunner.isAwaiting
@@ -1880,9 +1945,12 @@ final class CommandBarService: ObservableObject {
             return folded?.title ?? CommandBarSearch.normalized(entry.matchTitle ?? entry.title)
         }
         // Not cacheable by design: what this row answers to changes with every
-        // keystroke. Only the handful of saved searches pay for it.
+        // keystroke. Only the handful of saved searches and the dictionary
+        // row pay for it. `matchTitle` is the name the argument is typed
+        // after — "Define" in "Define Word" — so the row keeps matching while
+        // the word itself is being typed.
         return CommandBarSearch.normalized(
-            CommandBarLinks.rankingTitle(name: entry.title, query: query))
+            CommandBarLinks.rankingTitle(name: entry.matchTitle ?? entry.title, query: query))
     }
 
     private weak var searchedClipboardHistory: ClipboardHistoryService?
@@ -2216,6 +2284,9 @@ final class CommandBarService: ObservableObject {
     /// the two pairs together, so one pair must not move by one tile while the
     /// other moves by five.
     private func stepSelection(_ direction: Int) {
+        // The definition card has no list behind it: the arrows must not walk
+        // rows nobody can see.
+        if case .definition = mode { return }
         switch CommandBarEmojiGridNavigation.verticalStep(
             direction: direction, gridIsNavigable: isEmojiGridNavigable,
             modeIsActions: isActionsMode) {
@@ -2925,6 +2996,8 @@ final class CommandBarService: ObservableObject {
                 return
             }
             finish(entry, value: value)
+        case .definition:
+            copyDefinition()
         case .search:
             guard let entry = selectedEntry else {
                 // The no-results state promises a way out; Return takes it.
@@ -3022,6 +3095,11 @@ final class CommandBarService: ObservableObject {
                 leaveActions()
             }
         case .argument, .confirm:
+            mode = .search
+            query = savedQuery
+            refreshResults()
+        case .definition:
+            // Esc puts the search that found the word back where it was.
             mode = .search
             query = savedQuery
             refreshResults()
@@ -3381,12 +3459,14 @@ final class CommandBarService: ObservableObject {
                 let bar = FeatureStrings.commandBar(L10n.shared.language)
                 self.selectedText = text
                 self.selectionEntries = CommandBarCatalog.selectionEntries(text, exactly: exact,
-                                                                           typesOver: typesOver, bar: bar) {
-                    [weak self] selected in
+                                                                           typesOver: typesOver, bar: bar,
+                                                                           useInSearch: { [weak self] selected in
                     // The bar stays open: the point is to convert, add up or
                     // look up what was selected without retyping it.
                     self?.query = selected
-                }
+                }, lookUp: { [weak self] word in
+                    self?.showDefinition(word: word)
+                })
                 self.selectionPreview = text.isEmpty ? "" : CommandBarText.preview(text)
                 self.indexEntries()
                 self.refreshResults()
@@ -3779,14 +3859,19 @@ final class CommandBarService: ObservableObject {
                     // is floating over.
                     return nil
                 case ",":
+                    // The definition card owns the panel; its own keys are
+                    // Return, ⌘Return and Esc. Settings is one Esc away.
+                    if case .definition = self.mode { return nil }
                     self.hide()
                     SettingsRouter.shared.page = .commandBar
                     appDelegate()?.openSettingsWindow()
                     return nil
                 case "k":
+                    if case .definition = self.mode { return nil }
                     self.openActions()
                     return nil
                 case "p":
+                    if case .definition = self.mode { return nil }
                     if let entry = self.selectedEntry, !entry.isAnswer,
                        CommandBarPreferences.acceptsPin(rowID: entry.id) {
                         self.togglePin(entry)
@@ -3806,9 +3891,14 @@ final class CommandBarService: ObservableObject {
             }
             // ⌘Return shows the selected row where it lives. Guarded by the
             // row's own rule, so a row with nowhere to go hands the keys back
-            // and Return goes on meaning what it always did.
+            // and Return goes on meaning what it always did. On the definition
+            // card it opens the same word in Dictionary.app instead.
             if event.modifierFlags.contains(.command),
                Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter {
+                if case .definition = self.mode {
+                    self.openSelectedDefinitionInDictionary()
+                    return nil
+                }
                 if case .search = self.mode, let entry = self.selectedEntry,
                    entry.canRevealInFinder {
                     self.revealInFinder(entry)
@@ -3894,8 +3984,13 @@ final class CommandBarService: ObservableObject {
                 }
                 // Typing while a confirmation is up takes the confirmation
                 // down. Otherwise a destructive Return stays armed behind
-                // what looks like an ordinary search.
+                // what looks like an ordinary search. A definition is read,
+                // not edited: the first letter starts a fresh search.
                 if case .confirm = self.mode { self.stepBack() }
+                if case .definition = self.mode {
+                    self.mode = .search
+                    self.refreshResults()
+                }
                 if case .naming = self.mode { self.aliasWarning = nil }
                 // A key typed before the field took the keyboard goes to it, or
                 // waits for it while the island is still drawing the bar.
