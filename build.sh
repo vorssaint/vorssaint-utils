@@ -356,6 +356,7 @@ if (( TEST )); then
         Sources/Vorssaint/Services/AgentUsage/ClaudeAccountProfile.swift
         Sources/Vorssaint/Services/AgentUsage/AgentCodexServer.swift
         Sources/Vorssaint/Services/AgentUsage/CodexAccountLimits.swift
+        Sources/Vorssaint/Services/AgentUsage/CodexIdentity.swift
         Sources/Vorssaint/Services/AgentUsage/CodexProfileLimitsService.swift
         Sources/Vorssaint/Services/AgentUsage/AgentAccountLedger.swift
         Sources/Vorssaint/Services/AgentUsage/AgentAccountSplit.swift

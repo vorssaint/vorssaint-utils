@@ -29,6 +29,8 @@ final class AgentUsageService: ObservableObject {
     @Published private(set) var claudeAccountFailure: AgentClaudeServer.Failure?
     @Published private(set) var claudeProfile = ClaudeAccountProfile()
     @Published private(set) var claudeAccountIdentity: ClaudeAccountProfile.Identity?
+    /// Who is signed in to the usual Codex home, when its sign-in can be read.
+    @Published private(set) var codexAccountIdentity: CodexIdentity?
     @Published private(set) var antigravityAccountChecking = false
     @Published private(set) var antigravityAccountFailure: AgentAntigravityServer.Failure?
     @Published private(set) var kiroAccountFailure: AgentKiroServer.Failure?
@@ -113,6 +115,8 @@ final class AgentUsageService: ObservableObject {
     /// The organization Claude Code signs in to, when its profile says.
     private var claudeOrganization: String?
     private var claudeIdentity: ClaudeAccountProfile.Identity?
+    private var codexIdentity: CodexIdentity?
+    private var codexAuthModified: Date?
     private var splitCache: (key: SplitKey, value: [AgentProvider: AgentAccountSplit])?
     private var readerClaudeProfile = ClaudeAccountProfile()
     private var claudeProfileModified: Date?
@@ -246,6 +250,7 @@ final class AgentUsageService: ObservableObject {
         snapshot = AgentUsageSnapshot()
         claudeAppChecked = nil
         claudeAccountIdentity = nil
+        codexAccountIdentity = nil
         queue.async { [self] in
             readerSession = -1
             readerCancellation = nil
@@ -266,6 +271,8 @@ final class AgentUsageService: ObservableObject {
             claudePlan = nil
             claudeOrganization = nil
             claudeIdentity = nil
+            codexIdentity = nil
+            codexAuthModified = nil
             claudeProfileModified = nil
             claudeAppModified = nil
             claudeAppSamples = []
@@ -302,6 +309,7 @@ final class AgentUsageService: ObservableObject {
         queue.async { [self] in
             guard readerSession >= 0 else { return }
             readClaudePlan()
+            readCodexIdentity()
             readClaudeApp(now: Date())
             readAntigravityLimits(now: Date())
             checkLimits()
@@ -370,6 +378,7 @@ final class AgentUsageService: ObservableObject {
             closeEndedTurns(roots, atLaunch: true)
             // The account Claude Code uses picks the Claude app's readings.
             readClaudePlan()
+            readCodexIdentity()
             readClaudeApp(now: now)
             // The last launch's reading stands until Kiro answers again; one
             // that answered while the logs were read is newer.
@@ -758,6 +767,7 @@ final class AgentUsageService: ObservableObject {
                 lastRootCheck = now
             }
             readClaudePlan()
+            readCodexIdentity()
             readClaudeApp(now: now)
             readAntigravityLimits(now: now)
             readKiroAccount(now: now)
@@ -780,6 +790,7 @@ final class AgentUsageService: ObservableObject {
         let claudePlan: AgentPlan?
         let claudeOrganization: String?
         let claudeIdentity: ClaudeAccountProfile.Identity?
+        let codexIdentity: CodexIdentity?
         let claudeApp: [AgentClaudeAppUsage.Sample]
         let kiroPlan: AgentPlan?
         let claudeCommandWaiting: Bool
@@ -789,6 +800,7 @@ final class AgentUsageService: ObservableObject {
     private var inputs: Inputs {
         Inputs(records: store.records.count, turns: store.turns, limits: store.limits, codexPlan: store.codexPlan,
                claudePlan: claudePlan, claudeOrganization: claudeOrganization, claudeIdentity: claudeIdentity,
+               codexIdentity: codexIdentity,
                claudeApp: claudeAppSamples, kiroPlan: kiroPlan, claudeCommandWaiting: claudeWaitsOnCommand)
     }
 
@@ -822,10 +834,12 @@ final class AgentUsageService: ObservableObject {
         let listed = AgentPricing.list.updated
         let prices = listed == AgentPriceList.empty.updated ? nil : listed
         let identity = claudeIdentity
+        let codexLogin = codexIdentity
         DispatchQueue.main.async { [weak self] in
             guard let self, self.running, self.session == session else { return }
             if self.claudeAppChecked != checked { self.claudeAppChecked = checked }
             if self.claudeAccountIdentity != identity { self.claudeAccountIdentity = identity }
+            if self.codexAccountIdentity != codexLogin { self.codexAccountIdentity = codexLogin }
             if self.pricesUpdated != prices { self.pricesUpdated = prices }
             if self.snapshot != next { self.snapshot = next }
         }
@@ -969,6 +983,36 @@ final class AgentUsageService: ObservableObject {
         }
         claudeOrganization = identity.organization
         claudePlan = reading.plan
+    }
+
+    /// Who is signed in to the usual Codex home. When the login changes, the one
+    /// leaving keeps its last limits beside the new one, as Claude's does, and the
+    /// agent's use is told apart by login from here on. Runs on `queue`.
+    private func readCodexIdentity() {
+        guard enabled.contains(.codex) else { return }
+        let url = CodexIdentity.authURL()
+        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        guard modified != codexAuthModified else { return }
+        codexAuthModified = modified
+        let next = CodexIdentity.read(at: url)
+        if next != codexIdentity {
+            if let leaving = codexIdentity, let key = leaving.key, next?.key != key {
+                AgentAccountMemory.shared.remember(provider: .codex, id: key, label: leaving.email ?? key,
+                                                   plan: AgentPlans.codex(planType: store.codexPlan)?.name,
+                                                   limits: store.limits[.codex])
+            }
+            // Limits are read from Codex's own session files, so the last login's reading
+            // must not stand for the new one.
+            if codexIdentity != nil, next?.key != codexIdentity?.key {
+                store.clearLimits(.codex)
+                previousLimits[.codex] = nil
+                warned = warned.filter { $0.value.provider != .codex }
+            }
+            codexIdentity = next
+        }
+        if let key = next?.key {
+            AgentAccountMemory.shared.began(provider: .codex, account: key, label: next?.email ?? key)
+        }
     }
 
     /// Reads the limits the Claude app saved when the file changes, and

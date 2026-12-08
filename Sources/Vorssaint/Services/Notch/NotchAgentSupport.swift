@@ -460,7 +460,7 @@ enum NotchAgentSupport {
     /// A card in the stack beside Claude's: Codex's runs taller, for its details.
     static func stackedHeight(of tile: NotchAgentTile) -> CGFloat {
         let base = height(of: [tile])
-        return tile.card == .limits && tile.provider == .codex && tile.accountID == nil && tile.pages.count <= 1
+        return tile.card == .limits && tile.provider == .codex && tile.accountID == nil
             ? base + codexDetailHeight : base
     }
 
