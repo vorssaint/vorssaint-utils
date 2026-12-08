@@ -788,11 +788,14 @@ def main():
                     .replace("from pasteboard: NSPasteboard", "from pasteboard: AppKit.NSPasteboard")
                     .replace("NSPasteboard.PasteboardType", "AppKit.NSPasteboard.PasteboardType")
                     for prefix in [
-                        "    private enum CapturedContent", "    private static func readPasteboard(",
+                        "    private final class FilePreviewSource", "    private enum CapturedContent",
+                        "    private static func readPasteboard(", "    private static func copiedFilePreviewSource(",
                         "    private static func copiedFilePaths(",
                         "    private static func copiedFileImage(", "    private static func copiedPNGImage(",
                         "    private static func normalizedPNGImage(", "    private func promoteFiles(",
-                        "    private func cachingFilePreview(", "    private static func webURLString(",
+                        "    private func cachingFilePreview(", "    private func scheduleFilePreview(",
+                        "    private func applyFilePreview(",
+                        "    private static func webURLString(",
                         "    private static func isWebURL("])
           + "}\n}\n")
     pending_restore = [line for line in clipboard_lines if line.startswith("    private var pendingRestore:")]
@@ -810,7 +813,8 @@ def main():
           + "".join(declaration(clipboard, prefix).replace("from pasteboard: NSPasteboard",
                                                            "from pasteboard: AppKit.NSPasteboard")
                     .replace("NSPasteboard.PasteboardType", "AppKit.NSPasteboard.PasteboardType")
-                    for prefix in ["    private static func copiedFilePaths(", "    private static func copiedFileImage(",
+                    for prefix in ["    private static func copiedFilePaths(", "    private static func copiedFilePreviewSource(",
+                                   "    private static func copiedFileImage(",
                                    "    private static func copiedPNGImage(", "    private static func normalizedPNGImage(",
                                    "    private static func isWebURL("])
           + declaration(clipboard, "    private static func webURLString(")
@@ -819,7 +823,8 @@ def main():
                 .replace("{\n", "{\n        duringRead?()\n", 1)
           + declaration(clipboard, "    @Published private(set) var entries:")
           + "".join(declaration(clipboard, prefix).replace("private ", "", 1) for prefix in [
-              "    private enum CapturedContent", "    private func captureIfChanged(",
+              "    private final class FilePreviewSource", "    private enum CapturedContent",
+              "    private func captureIfChanged(",
               "    private static func readPasteboard(", "    private func matchingEntry(",
               "    private func stop()", "    private func promote(", "    private func touch(",
               "    private var firstRecentIndex:", "    private func normalizeEntryOrder(",

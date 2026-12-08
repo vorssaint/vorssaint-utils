@@ -20,8 +20,23 @@ enum ClipboardImageCaptureTests {
     }
     class Fixture {
         typealias NSPasteboard = Board
+        final class Lane {
+            static let shared = Lane()
+            var pending: (() -> Void)?
+            var deferred = false
+            func async<T>(timeout: TimeInterval, _ work: @escaping (() -> Bool) -> T?,
+                          then: @escaping (T?) -> Void, didFinish: @escaping (T?) -> Void) {
+                let perform = { let value = work { false }; didFinish(value); then(value) }
+                if deferred { pending = perform } else { perform() }
+            }
+        }
+        typealias GeneralPasteboardAccess = Lane
+        static let pasteboardTimeout: TimeInterval = 5
+        let filePreviewQueue = DispatchQueue(label: "ClipboardImageCaptureTests.filePreview")
         var entries: [ClipboardHistoryEntry] = []
         var saves = 0
+        var isRunning = true
+        var filePreviewJobs: [UUID: UUID] = [:]
         var latestPasteboardEntry: ClipboardHistoryEntry?
         var capturedEntries: [ClipboardHistoryEntry] = []
         func insertPromoted(_ entry: ClipboardHistoryEntry, source: String?) {
@@ -45,6 +60,8 @@ enum ClipboardImageCaptureTests {
             try? FileManager.default.removeItem(at: directory)
             ClipboardImageStore.stored = []
             ClipboardImageStore.fails = false
+            Fixture.Lane.shared.pending = nil
+            Fixture.Lane.shared.deferred = false
         }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -75,15 +92,16 @@ enum ClipboardImageCaptureTests {
                     suite.expect(false, "a copied chat/Finder image remains a file entry")
                     continue
                 }
-                suite.expect(paths == [url.path] && preview?.width == 32 && preview?.height == 64,
-                             "URL-only \(name) captures its image while preserving the original file path")
-                suite.expect(preview.flatMap { NSBitmapImageRep(data: $0.data) } != nil,
+                let image = preview.flatMap { Reader.copiedFileImage(from: $0) }
+                suite.expect(paths == [url.path] && image?.width == 32 && image?.height == 64,
+                             "URL-only \(name) retains its scoped URL and original file path")
+                suite.expect(image.flatMap { NSBitmapImageRep(data: $0.data) } != nil,
                              "the copied file snapshot is a decodable stored image")
-                snapshot = preview
+                snapshot = image
                 suite.expect(Reader.readPasteboard(includeImagesFiles: false) == nil,
                              "images/files disabled never captures file pixels")
                 try FileManager.default.removeItem(at: url)
-                suite.expect(preview.flatMap { NSBitmapImageRep(data: $0.data) } != nil,
+                suite.expect(image.flatMap { NSBitmapImageRep(data: $0.data) } != nil,
                              "captured pixels survive removal of the source app's temporary image")
             }
 
@@ -103,7 +121,8 @@ enum ClipboardImageCaptureTests {
             board.clearContents()
             board.writeObjects([invalid as NSURL])
             if case .files(_, let preview)? = Reader.readPasteboard(includeImagesFiles: true) {
-                suite.expect(preview == nil, "a misleading image extension does not create a corrupt preview")
+                suite.expect(preview.flatMap { Reader.copiedFileImage(from: $0) } == nil,
+                             "a misleading image extension does not create a corrupt preview")
             } else { suite.expect(false, "an invalid image file remains a file") }
 
             board.clearContents()
@@ -135,8 +154,40 @@ enum ClipboardImageCaptureTests {
             board.writeObjects([invalid as NSURL])
             board.setData(png, forType: .png)
             if case .files(_, let preview)? = Reader.readPasteboard(includeImagesFiles: true) {
-                suite.expect(preview?.width == 32 && preview?.height == 64,
-                             "embedded image bytes provide a preview if the original file cannot decode")
+                suite.expect(preview.flatMap { Reader.copiedFileImage(from: $0) } == nil,
+                             "unreadable files defer embedded-image fallback until source acceptance")
+                if let preview {
+                    let asyncHistory = Reader()
+                    let entry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [invalid.path])
+                    asyncHistory.entries = [entry]
+                    asyncHistory.latestPasteboardEntry = entry
+                    asyncHistory.scheduleFilePreview(preview, for: entry, changeCount: board.changeCount)
+                    let deadline = Date(timeIntervalSinceNow: 5)
+                    while asyncHistory.entries[0].imageFile == nil && Date() < deadline {
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                    }
+                    suite.expect(asyncHistory.entries[0].imageFile != nil,
+                                 "an accepted unreadable file can still use its unchanged embedded image")
+
+                    let staleHistory = Reader()
+                    let staleEntry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: [invalid.path])
+                    staleHistory.entries = [staleEntry]
+                    Fixture.Lane.shared.deferred = true
+                    staleHistory.scheduleFilePreview(preview, for: staleEntry, changeCount: board.changeCount)
+                    let fallbackDeadline = Date(timeIntervalSinceNow: 5)
+                    while Fixture.Lane.shared.pending == nil && Date() < fallbackDeadline {
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                    }
+                    suite.expect(Fixture.Lane.shared.pending != nil,
+                                 "a failed scoped-file read requests the embedded fallback")
+                    board.clearContents()
+                    board.setData(png, forType: .png)
+                    Fixture.Lane.shared.pending?()
+                    Fixture.Lane.shared.pending = nil
+                    Fixture.Lane.shared.deferred = false
+                    suite.expect(staleHistory.entries[0].imageFile == nil,
+                                 "fallback never reads pixels from a newer pasteboard copy")
+                }
             } else { suite.expect(false, "file plus image data still retains file copy semantics") }
 
             board.setString("1", forType: .init("org.nspasteboard.ConcealedType"))
@@ -180,6 +231,24 @@ enum ClipboardImageCaptureTests {
                          && failedWrite.id == repaired.id && failedWrite.note == repaired.note
                          && failedWrite.pinnedAt == repaired.pinnedAt && failedWrite.filePaths == repaired.filePaths,
                          "a failed snapshot write drops stale pixels while preserving file identity and metadata")
+            ClipboardImageStore.fails = false
+            let oldJob = UUID()
+            let newJob = UUID()
+            history.entries = [unreadable]
+            history.latestPasteboardEntry = unreadable
+            history.filePreviewJobs[unreadable.id] = newJob
+            history.applyFilePreview(snapshot, for: unreadable, job: oldJob)
+            suite.expect(history.entries[0].imageFile == nil && history.filePreviewJobs[unreadable.id] == newJob,
+                         "a late snapshot from an older copy cannot overwrite the newer copy")
+            history.isRunning = false
+            history.applyFilePreview(snapshot, for: unreadable, job: newJob)
+            suite.expect(history.entries[0].imageFile == nil,
+                         "a pending file preview cannot update history after it stops")
+            history.isRunning = true
+            history.applyFilePreview(snapshot, for: unreadable, job: newJob)
+            suite.expect(history.entries[0].imageFile != nil
+                         && history.latestPasteboardEntry?.imageFile == history.entries[0].imageFile,
+                         "the current accepted snapshot updates its entry and current clipboard preview")
         } catch {
             suite.expect(false, "clipboard image capture fixture: \(error)")
         }

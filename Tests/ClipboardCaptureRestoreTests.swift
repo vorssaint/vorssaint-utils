@@ -55,11 +55,18 @@ enum ClipboardCaptureRestoreTests {
         static var duringRead: (() -> Void)?
         var capturedImageSizes: [CGSize] = []
         var capturedFilePaths: [String] = []
+        var filePreviewJobs: [UUID: UUID] = [:]
+        var scheduledPreviews = 0
+        func scheduleFilePreview(_ source: Service.FilePreviewSource, for entry: ClipboardHistoryEntry,
+                                 changeCount: Int) { scheduledPreviews += 1 }
         static func sha256Hex(_ data: Data) -> String { data.base64EncodedString() }
         func promoteFiles(_ paths: [String], preview: (data: Data, width: Int, height: Int)?,
                           source: String?, keepsSource: Bool) {
             capturedFilePaths = paths
+            latestPasteboardEntry = ClipboardHistoryEntry(text: "", kind: .files, filePaths: paths)
         }
+        func cachingFilePreview(_ preview: (data: Data, width: Int, height: Int)?,
+                                in entry: ClipboardHistoryEntry) -> ClipboardHistoryEntry { entry }
         func promoteImage(_ image: (data: Data, width: Int, height: Int), source: String?, keepsSource: Bool) {
             capturedImageSizes.append(CGSize(width: image.width, height: image.height))
         }
@@ -281,6 +288,17 @@ enum ClipboardCaptureRestoreTests {
         file.captureIfChanged()
         suite.expect(file.capturedFilePaths == [fileURL.standardizedFileURL.path] && provider.reads == 0,
                      "copying a file captures its URL without requesting its promised plain-text name")
+
+        for excluded in [true, false] {
+            let service = start()
+            Fixture.UserDefaults.standard.includeImages = true
+            Fixture.Sources.shared.excluded = excluded
+            board.clearContents()
+            board.writeObjects([URL(fileURLWithPath: "/tmp/scope-check.png") as NSURL])
+            service.captureIfChanged()
+            suite.expect(service.scheduledPreviews == (excluded ? 0 : 1),
+                         "image-file preview work starts only after the source is accepted")
+        }
 
         let wrapper = FileWrapper(regularFileWithContents: tiff)
         wrapper.preferredFilename = "picture.tiff"
