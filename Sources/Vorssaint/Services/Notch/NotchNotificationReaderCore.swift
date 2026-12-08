@@ -60,6 +60,7 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
     private var deadline: TimeInterval = 0
     private var remainingNodes = 0
     private var incomplete = false
+    private var lastFocusedAt: TimeInterval?
 
     init(access: Access,
          allowed: @escaping () -> Bool,
@@ -85,8 +86,19 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
     func centerIsFocused() -> Bool? {
         beginRead()
         guard let focused = fetch({ try access.hasFocusedWindow() }) else { showNative(); return nil }
-        if focused { showNative() }
+        if focused {
+            lastFocusedAt = clock()
+            showNative()
+        }
         return focused
+    }
+
+    /// A quick open and close may end before the delayed check. The list
+    /// still belongs to the center if a scan saw it focused during this opening.
+    func centerWasFocused(since opening: TimeInterval) -> Bool? {
+        let current = centerIsFocused()
+        if let lastFocusedAt, lastFocusedAt >= opening { return true }
+        return current
     }
 
     /// Measured after the actual move, not when its work entered the queue.
@@ -154,7 +166,18 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
 
     func open(_ id: UUID) -> ActionResult {
         beginRead()
-        guard let target = validatedTarget(id), actions(target.root).contains("AXPress"), usable else { return .unavailable }
+        guard var target = validatedTarget(id) else { return .unavailable }
+        if hiddenWindows.contains(where: { access.same($0.window, target.window) }) {
+            // Notification Center can accept an off-screen press without opening
+            // the conversation. Restoring the window may rebuild or expire the card.
+            guard actions(target.root).contains("AXPress"), usable, show(target.window),
+                  read() != nil else { return .unavailable }
+            beginRead()
+            guard let restored = validatedTarget(id), access.same(restored.window, target.window),
+                  placement(of: restored.window) == .onScreen else { return .unavailable }
+            target = restored
+        }
+        guard actions(target.root).contains("AXPress"), usable else { return .unavailable }
         return access.press(target.root) ? .handedOff : .uncertain
     }
 
@@ -184,10 +207,8 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
         // read ever produced a notification target for that window.
         for window in hiddenWindows.filter(\.restoring).map(\.window) { show(window) }
         guard allowsNativeClose() else { showNative(); return [] }
-        beginRead()
         // The open center keeps its banners in the same window as its list.
-        guard let focused = fetch({ try access.hasFocusedWindow() }) else { showNative(); return [] }
-        guard !focused else { showNative(); return [] }
+        guard centerIsFocused() == false else { return [] }
         var groups: [(window: Access.Element, targets: [Target])] = []
         for target in targets where liveIDs.contains(target.item.id) {
             if let index = groups.firstIndex(where: { access.same($0.window, target.window) }) {
@@ -235,8 +256,7 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
     /// the island goes on to show never draws its first frames.
     func prehide(_ window: Access.Element) {
         guard allowsNativeClose() else { return }
-        beginRead()
-        guard let focused = fetch({ try access.hasFocusedWindow() }), !focused else { showNative(); return }
+        guard centerIsFocused() == false else { return }
         guard allowsNativeClose(), hide(window) == true,
               hiddenWindows.contains(where: { access.same($0.window, window) }) else { return }
         prehiddenWindows.removeAll { access.same($0.window, window) }
@@ -262,12 +282,13 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
     /// tries again on the next one instead of closing the banner.
     private func hide(_ window: Access.Element) -> Bool? {
         guard !hiddenWindows.contains(where: { $0.restoring && access.same($0.window, window) }) else { return nil }
-        let screens = displays().reduce(CGRect.null) { $0.union($1) }
-        guard !screens.isNull, let read = fetch({ try access.frame(window) }), usable else { return nil }
+        let screens = displays()
+        guard !screens.isEmpty, let read = fetch({ try access.frame(window) }), usable else { return nil }
         guard let frame = read else { return false }
         // Already out of sight.
-        guard frame.intersects(screens) else { return true }
-        let away = CGPoint(x: screens.minX - frame.width - 1_000, y: screens.minY - frame.height - 1_000)
+        guard isVisible(frame, on: screens) else { return true }
+        let bounds = screens.reduce(CGRect.null) { $0.union($1) }
+        let away = CGPoint(x: bounds.minX - frame.width - 1_000, y: bounds.minY - frame.height - 1_000)
         guard access.move(window, to: away) else { return false }
         // The move already happened. Keep its origin before any fallible
         // confirmation, so an unsuccessful rollback cannot lose the window.
@@ -276,7 +297,7 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
         // A window that ignores the move, or lands on a display anyway, goes
         // back to where it was, and its banners are closed instead.
         let moved = fetch({ try access.frame(window) }) ?? nil
-        guard let moved, !moved.intersects(screens) else {
+        guard let moved, !isVisible(moved, on: screens) else {
             _ = access.move(window, to: frame.origin)
             if [.onScreen, .gone].contains(placement(of: window)) {
                 hiddenWindows.removeAll { access.same($0.window, window) }
@@ -309,14 +330,18 @@ final class NotchNotificationReaderCore<Access: NotchNotificationAccess> {
 
     private enum Placement { case onScreen, offScreen, gone, unknown }
 
+    private func isVisible(_ frame: CGRect, on screens: [CGRect]) -> Bool {
+        screens.contains { !$0.intersection(frame).isEmpty }
+    }
+
     /// Reads outside the traversal budget, so putting windows back never
     /// depends on the reader still being allowed to run.
     private func placement(of window: Access.Element) -> Placement {
-        let screens = displays().reduce(CGRect.null) { $0.union($1) }
-        guard !screens.isNull else { return .unknown }
+        let screens = displays()
+        guard !screens.isEmpty else { return .unknown }
         do {
             guard let frame = try access.frame(window) else { return .gone }
-            return frame.intersects(screens) ? .onScreen : .offScreen
+            return isVisible(frame, on: screens) ? .onScreen : .offScreen
         } catch {
             return .unknown
         }

@@ -76,6 +76,7 @@ enum ReleaseChangeAliases {
         case .focusFollowsMouse: return ["focus follows mouse", "focus follows the mouse"]
         case .smoothScroll: return ["smooth scrolling", "smooth scroll"]
         case .linearScroll: return ["linear scrolling", "linear scroll"]
+        case .scrollSpeed: return ["scroll speed", "faster scrolling", "modifier scroll speed"]
         case .mouseAcceleration: return ["mouse acceleration", "pointer acceleration"]
         case .mouseNavigation: return ["mouse navigation", "side buttons", "side button", "side clicks",
             "back/forward mouse buttons"]
@@ -96,6 +97,7 @@ enum ReleaseChangeAliases {
         case .pastePlain: return ["paste as plain text", "paste plain text"]
         case .finderCutPaste: return ["cut & paste", "cut and paste", "cut files", "finder cut", "cut operations"]
         case .finderRename: return ["finder shortcuts", "rename shortcut", "renames selected files"]
+        case .finderNewFile: return ["finder new file", "new file from finder", "new file context menu"]
         case .shelf: return [.exact("Shelf"), .island("shelf"), "drop zone", "docked shelf", "temporary shelf",
             "on the shelf", "shelf files"]
         case .urlCleaner: return ["clean url", "url cleaner", "url cleaning"]
@@ -145,6 +147,7 @@ enum ReleaseChangeAliases {
             "mute key", "volume feedback", "volume indicator", "volume notice", "new track indicator",
             "displays without a notch", "displays without a camera cutout"]
         case .notchCalendar: return [.island("calendar"), "event countdown", "event countdowns", "week numbers",
+            "join meeting", "join button", "zoom", "teams", "google meet",
             "calendar indicator", .island("appointment"), .island("appointments"), .island("next event"),
             .island("upcoming event")]
         case .notchNotifications: return [.island("notifications"), .island("notification"), "notification banners",
@@ -183,7 +186,7 @@ enum ReleaseChangeAliases {
     }
 
     private static let mousePage: [AppFeature] = [.scrollInverter, .scrollHorizontal, .focusFollowsMouse,
-        .smoothScroll, .linearScroll, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick,
+        .smoothScroll, .linearScroll, .scrollSpeed, .mouseAcceleration, .mouseNavigation, .mouseButtonShortcuts, .middleClick,
         .mouseClickDebounce]
     private static let monitorMetrics: [AppFeature] = [.monitorCPU, .monitorGPU, .monitorMemory, .monitorNetwork,
         .monitorDisk, .monitorPower]

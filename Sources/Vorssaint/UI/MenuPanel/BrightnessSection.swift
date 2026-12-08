@@ -121,7 +121,7 @@ struct BrightnessSection: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
-                Text(display.name)
+                Text(display.label)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -141,9 +141,12 @@ struct BrightnessSection: View {
                 Slider(value: brightnessBinding(display), in: 0...1)
                     .controlSize(.small)
                     .disabled(service.isDisplayPending(display.id))
-                    .accessibilityLabel(display.name)
+                    .accessibilityLabel(display.label)
             }
             SoftwareDimmingButton(display: display, compact: true)
+            if display.isActive, let audio = display.audio {
+                MonitorSpeakerVolumeRow(displayName: display.label, audio: audio, strings: strings, compact: true)
+            }
         }
     }
 
@@ -181,6 +184,52 @@ struct BrightnessSection: View {
         Binding(get: { display.brightness },
                 set: { service.setBrightness($0, for: display.id,
                                              showOSD: brightnessOSDEnabled) })
+    }
+}
+
+struct MonitorSpeakerVolumeRow: View {
+    let displayName: String
+    let audio: BrightnessDisplay.Audio
+    let strings: BrightnessFeatureStrings
+    let compact: Bool
+    @State private var feedback = SpeakerSliderFeedback { BrightnessService.shared.sliderFeedbackOutput }
+
+    var body: some View {
+        HStack(spacing: compact ? 6 : 12) {
+            if let muted = audio.muted {
+                Button {
+                    BrightnessService.shared.requestSpeakers(.set(volume: nil, muted: !muted), target: audio.target)
+                } label: {
+                    Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: compact ? 10 : 12, weight: .semibold))
+                        .foregroundStyle(muted ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                        .frame(width: 16)
+                }
+                .buttonStyle(.plain)
+                .disabled(!audio.canToggleMute)
+                .help(muted ? strings.unmute : strings.mute)
+                .accessibilityLabel("\(displayName): \(muted ? strings.unmute : strings.mute)")
+            } else {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: compact ? 10 : 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+            }
+            Slider(value: Binding(get: { audio.volume }, set: { volume in
+                let request = feedback.request()
+                BrightnessService.shared.requestSpeakers(.set(volume: volume, muted: nil),
+                                                         target: audio.target, sliderFeedback: request)
+            }), in: 0...1, onEditingChanged: feedback.editingChanged)
+                .controlSize(compact ? .small : .regular)
+                .accessibilityLabel("\(displayName) \(strings.volumeLabel)")
+            Text("\(Int((audio.volume * 100).rounded()))%")
+                .font(compact ? .system(size: 10, weight: .semibold).monospacedDigit() : .body.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .frame(minWidth: compact ? 30 : 52, alignment: .trailing)
+        }
+        .onChange(of: audio.target) { _, _ in feedback.cancel() }
+        .onDisappear { feedback.cancel() }
     }
 }
 
@@ -275,7 +324,7 @@ struct SoftwareDimmingButton: View {
         }
         .buttonStyle(.plain)
         .disabled(service.isDisplayPending(display.id))
-        .accessibilityLabel("\(display.name): \(title)")
+        .accessibilityLabel("\(display.label): \(title)")
     }
 }
 
