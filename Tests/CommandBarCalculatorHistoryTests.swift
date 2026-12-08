@@ -61,6 +61,19 @@ enum CommandBarCalculatorHistoryTests {
         suite.expect(CommandBarCalculatorHistory.removing(id: UUID(), from: [second, first]).count == 2,
                      "deleting an id that is no longer there changes nothing")
 
+        // MARK: What is worth remembering
+
+        suite.expect(CommandBarCalculatorHistory.records(entryID: "math.result", enabled: true),
+                     "the calculator's used answer is remembered while the history is on")
+        suite.expect(!CommandBarCalculatorHistory.records(entryID: "math.result", enabled: false),
+                     "switching the history off stops the answer row being remembered")
+        for id in ["color.result", "color.preview", "date.result", "selection.copy",
+                   "selection.search", "link.\(UUID().uuidString)", "calculation.clear",
+                   CommandBarCalculatorHistory.rowID(for: second)] {
+            suite.expect(!CommandBarCalculatorHistory.records(entryID: id, enabled: true),
+                         "\(id) is used but is not a sum to remember")
+        }
+
         // MARK: Sanitizing what an older build left behind
 
         let blanks = [
@@ -107,6 +120,27 @@ enum CommandBarCalculatorHistoryTests {
             CommandBarCalculatorHistory.decode($0)
         }?.isEmpty == true,
                      "an empty history is valid JSON")
+
+        // MARK: Disk
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("calculator-history-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent(CommandBarCalculatorHistoryStore.fileName)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        suite.expect(CommandBarCalculatorHistoryStore.save(history, to: file)
+                && CommandBarCalculatorHistoryStore.load(from: file) == history,
+                     "the history written to disk reads back unchanged")
+        try? Data("not json".utf8).write(to: file)
+        suite.expect(CommandBarCalculatorHistoryStore.load(from: file).isEmpty,
+                     "a corrupt file reads as an empty history")
+        let corrupt = file.deletingPathExtension().appendingPathExtension("corrupt.json")
+        suite.expect(FileManager.default.fileExists(atPath: corrupt.path)
+                && !FileManager.default.fileExists(atPath: file.path),
+                     "the unreadable file is set aside instead of being overwritten")
+        suite.expect(CommandBarCalculatorHistoryStore.save([], to: file)
+                && CommandBarCalculatorHistoryStore.load(from: file).isEmpty,
+                     "clearing writes an empty list that survives a reload")
 
         // MARK: Row identity and date
 

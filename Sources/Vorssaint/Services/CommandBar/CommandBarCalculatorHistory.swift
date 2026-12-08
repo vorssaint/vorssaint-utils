@@ -76,6 +76,14 @@ enum CommandBarCalculatorHistory {
         calculations.filter { $0.id != id }
     }
 
+    /// What a finished row is worth remembering. Only the calculator's own
+    /// answer row is: a color, a date, a script answer, a selection row or a
+    /// history row's own copy are used, but none of them is a sum to keep.
+    /// Typing, Tab and reusing an expression never reach this at all.
+    static func records(entryID: String, enabled: Bool) -> Bool {
+        enabled && entryID == "math.result"
+    }
+
     /// A stored file is not trusted: blank rows and repeats are dropped, and
     /// a file an older build left oversized is cut back to the current cap.
     static func sanitized(_ calculations: [CommandBarCalculation]) -> [CommandBarCalculation] {

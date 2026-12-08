@@ -723,8 +723,8 @@ final class CommandBarService: ObservableObject {
             indexEntries()
         }
         // What was typed is remembered for the next opening, where the first
-        // keystroke replaces it. It never reaches disk: the promise is that
-        // nothing typed here is saved, and memory is not saving.
+        // keystroke replaces it. It never reaches disk: only a calculation the
+        // person actually used is written, to its own history.
         lastQuery = query
         query = ""
         presentationLifecycle.hide()
@@ -3179,10 +3179,11 @@ final class CommandBarService: ObservableObject {
         // Handed over before hiding, which wipes the field and the selection.
         queryWhenRun = query
         selectionWhenRun = selectedText
-        if entry.id == "math.result",
-           CommandBarPreferences.isEnabled(
-               .calculatorHistory,
-               disabledRaw: UserDefaults.standard.string(forKey: DefaultsKey.commandBarDisabledSources) ?? "") {
+        if CommandBarCalculatorHistory.records(
+            entryID: entry.id,
+            enabled: CommandBarPreferences.isEnabled(
+                .calculatorHistory,
+                disabledRaw: UserDefaults.standard.string(forKey: DefaultsKey.commandBarDisabledSources) ?? "")) {
             CommandBarCalculatorHistoryStore.record(expression: queryWhenRun, result: entry.title)
         }
         guard !entry.keepsBarOpen else {
@@ -4026,9 +4027,14 @@ final class CommandBarService: ObservableObject {
                 }
                 return self.moveCategory(1) ? nil : event
             case kVK_Tab:
-                if case .search = self.mode, let entry = self.selectedEntry,
-                   CommandBarCalculatorHistory.calculationID(fromRowID: entry.id) != nil {
-                    self.reuseCalculation(entry)
+                // In the history list Tab belongs to the row, like ⌥Return:
+                // it puts a calculation back in the field and does nothing on
+                // the Clear row. Outside that list it completes the search.
+                if case .search = self.mode, self.activeCategory == .calculatorHistory {
+                    if let entry = self.selectedEntry,
+                       CommandBarCalculatorHistory.calculationID(fromRowID: entry.id) != nil {
+                        self.reuseCalculation(entry)
+                    }
                 } else {
                     self.completeSelection()
                 }
