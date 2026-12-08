@@ -1550,6 +1550,16 @@ enum UtilitiesFeatureTests {
                 && !QuickTogglesSupport.finderFlag(nil, default: false)
                 && QuickTogglesSupport.finderFlag("maybe", default: true),
                "absent or unreadable values fall back to the given default")
+        suite.expect(!QuickTogglesSupport.dockAutoHides(nil)
+                && !QuickTogglesSupport.dockAutoHides("maybe"),
+               "a Dock with no readable auto-hide preference stays visible, the system default")
+        suite.expect(QuickTogglesSupport.dockAutoHides(true)
+                && QuickTogglesSupport.dockAutoHides(NSNumber(value: 1))
+                && !QuickTogglesSupport.dockAutoHides(false),
+               "the Dock auto-hide preference reads like the other system flags")
+        suite.expect(QuickTogglesSupport.dockDomain == "com.apple.dock"
+                && QuickTogglesSupport.dockAutoHideKey == "autohide",
+               "the fallback writes the preference the Dock itself reads")
         suite.expect(QuickTogglesSupport.shouldOfferEject(isInternal: false, isRemovable: true,
                                                     isEjectable: false, isLocal: true,
                                                     isRootFileSystem: false)

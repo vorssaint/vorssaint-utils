@@ -810,6 +810,7 @@ final class RadialMenuService: ObservableObject {
             case .lockScreen: toggles.lockScreen()
             case .displayOff: toggles.turnDisplayOff()
             case .screenSaver: toggles.startScreenSaver()
+            case .dockAutoHide: toggles.toggleDockAutoHide()
             }
         }
     }

@@ -80,6 +80,7 @@ struct QuickTogglesList: View {
     @AppStorage(DefaultsKey.panelToggleEjectDisks) private var showEjectDisks = true
     @AppStorage(DefaultsKey.panelToggleHiddenFiles) private var showHiddenFiles = true
     @AppStorage(DefaultsKey.panelToggleDesktopIcons) private var showDesktopIcons = true
+    @AppStorage(DefaultsKey.panelToggleDockAutoHide) private var showDockAutoHide = true
     @AppStorage(DefaultsKey.panelToggleLockScreen) private var showLockScreen = true
     @AppStorage(DefaultsKey.panelToggleDisplayOff) private var showDisplayOff = true
     @AppStorage(DefaultsKey.panelToggleScreenSaver) private var showScreenSaver = true
@@ -115,7 +116,8 @@ struct QuickTogglesList: View {
                     DefaultsKey.panelToggleMicMute,
                     DefaultsKey.panelToggleEmptyTrash, DefaultsKey.panelToggleQuitAllApps,
                     DefaultsKey.panelToggleEjectDisks, DefaultsKey.panelToggleHiddenFiles,
-                    DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleLockScreen,
+                    DefaultsKey.panelToggleDesktopIcons, DefaultsKey.panelToggleDockAutoHide,
+                    DefaultsKey.panelToggleLockScreen,
                     DefaultsKey.panelToggleDisplayOff, DefaultsKey.panelToggleScreenSaver] {
             defaults.set(true, forKey: key)
         }
@@ -158,6 +160,7 @@ struct QuickTogglesList: View {
         case .ejectDisks: return $showEjectDisks
         case .hiddenFiles: return $showHiddenFiles
         case .desktopIcons: return $showDesktopIcons
+        case .dockAutoHide: return $showDockAutoHide
         case .lockScreen: return $showLockScreen
         case .displayOff: return $showDisplayOff
         case .screenSaver: return $showScreenSaver
@@ -267,6 +270,17 @@ struct QuickTogglesList: View {
                                 captionStaysVisible: true,
                                 action: {
                                     QuickTogglesService.shared.toggleDesktopIcons()
+                                })
+        case .dockAutoHide:
+            UtilityActionButton(title: toggles.dockAutoHides ? strings.dockAutoHideOff : strings.dockAutoHideOn,
+                                caption: caption(for: item, idle: strings.dockAutoHideCaption),
+                                systemImage: toggles.dockAutoHides ? "dock.arrow.up.rectangle" : "dock.arrow.down.rectangle",
+                                isEditing: editing,
+                                showsDragHandle: true,
+                                visibility: visibilityBinding(item),
+                                captionStaysVisible: reportsState(item),
+                                action: {
+                                    QuickTogglesService.shared.toggleDockAutoHide()
                                 })
         case .lockScreen:
             UtilityActionButton(title: strings.lockScreenTitle,

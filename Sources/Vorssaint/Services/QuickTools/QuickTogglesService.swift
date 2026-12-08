@@ -10,7 +10,7 @@ enum QuickToggleAction: String, PanelOrderItem, Identifiable {
     // because it is the tab's headline action (issue request). Quit all sits
     // next to Empty the Trash (issue #855).
     case darkMode, keyboardLight, micMute, emptyTrash, quitAllApps, ejectDisks, hiddenFiles,
-         desktopIcons, lockScreen, displayOff, screenSaver
+         desktopIcons, dockAutoHide, lockScreen, displayOff, screenSaver
 
     var id: String { rawValue }
 
@@ -90,6 +90,17 @@ final class QuickTogglesService: ObservableObject {
 
     var desktopIconsShown: Bool {
         finderFlag(QuickTogglesSupport.createDesktopKey, default: true)
+    }
+
+    /// Whether the Dock hides itself, asked from the Dock when the private
+    /// call is there, otherwise read from its preference.
+    var dockAutoHides: Bool {
+        if let dock = Self.coreDockAutoHide {
+            return dock.get() != 0
+        }
+        let value = CFPreferencesCopyAppValue(QuickTogglesSupport.dockAutoHideKey as CFString,
+                                              QuickTogglesSupport.dockDomain as CFString)
+        return QuickTogglesSupport.dockAutoHides(value)
     }
 
     func ejectableVolumeCount() -> Int {
@@ -237,6 +248,31 @@ final class QuickTogglesService: ObservableObject {
         toggleFinderFlag(.desktopIcons,
                          key: QuickTogglesSupport.createDesktopKey,
                          to: !desktopIconsShown)
+    }
+
+    // MARK: - Dock
+
+    /// Flips Dock auto-hide, the same switch as "Automatically hide and show
+    /// the Dock" in System Settings. The Dock's own call applies it at once,
+    /// animated and saved by the Dock itself, with no consent involved.
+    /// Without that symbol the preference is written directly and the Dock
+    /// restarts to read it, the way the Finder toggles apply theirs.
+    func toggleDockAutoHide() {
+        guard available, beginRun(.dockAutoHide) else { return }
+        let hide = !dockAutoHides
+        if let dock = Self.coreDockAutoHide {
+            dock.set(hide ? 1 : 0)
+            finishRun(.dockAutoHide, state: nil)
+            return
+        }
+        workQueue.async {
+            CFPreferencesSetAppValue(QuickTogglesSupport.dockAutoHideKey as CFString,
+                                     hide as CFBoolean,
+                                     QuickTogglesSupport.dockDomain as CFString)
+            CFPreferencesAppSynchronize(QuickTogglesSupport.dockDomain as CFString)
+            let restarted = Shell.run("/usr/bin/killall", ["Dock"]).status == 0
+            self.finishRun(.dockAutoHide, state: restarted ? nil : .failed)
+        }
     }
 
     // MARK: - Disks
@@ -491,6 +527,21 @@ final class QuickTogglesService: ObservableObject {
         guard let handle = dlopen(path, RTLD_LAZY),
               let symbol = dlsym(handle, "SACLockScreenImmediate") else { return nil }
         return unsafeBitCast(symbol, to: (@convention(c) () -> Int32).self)
+    }()
+
+    private typealias DockAutoHideGet = @convention(c) () -> UInt8
+    private typealias DockAutoHideSet = @convention(c) (UInt8) -> Void
+
+    /// The Dock's auto-hide switch (CoreDock in HIServices), resolved once
+    /// and guarded like the symbols below; without it the toggle falls back
+    /// to the preference and a Dock restart.
+    private static let coreDockAutoHide: (get: DockAutoHideGet, set: DockAutoHideSet)? = {
+        let path = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices"
+        guard let handle = dlopen(path, RTLD_LAZY),
+              let getSymbol = dlsym(handle, "CoreDockGetAutoHideEnabled"),
+              let setSymbol = dlsym(handle, "CoreDockSetAutoHideEnabled") else { return nil }
+        return (unsafeBitCast(getSymbol, to: DockAutoHideGet.self),
+                unsafeBitCast(setSymbol, to: DockAutoHideSet.self))
     }()
 
     private typealias AppearanceGet = @convention(c) () -> Bool
