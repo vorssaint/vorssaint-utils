@@ -1368,6 +1368,9 @@ final class ClipboardHistoryService: ObservableObject {
     }
 
     func showHistoryWindow(preferNotch: Bool = true) {
+        // A panel the hub switched off never opens, whichever path asks for
+        // it: the status item, the shortcut and a deep link all land here.
+        guard AppFeature.clipboardHistory.isAvailable else { return }
         if preferNotch, NotchSupport.routesClipboardWindow(), NotchService.shared.showClipboard() { return }
         let panel = ensurePanel()
         rememberPasteTarget()

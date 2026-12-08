@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import AVFoundation
 import Carbon.HIToolbox
 import os.log
 import Combine
@@ -78,10 +79,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var updateWindowsKeepingAppRegular = Set<ObjectIdentifier>()
     private var settingsFloatsForWhatsNew = false
 
+    // MARK: - Deep links
+
+    /// Links that arrived before launch finished, kept in the form the parser
+    /// accepts. A cold start has no status item, no panel and no Settings
+    /// window yet, and a relaunch for the bundle rename drops the open event
+    /// that caused it.
+    private var pendingDeepLinkStrings: [String] = []
+    private var deepLinksAreReady = false
+
+    private lazy var deepLinkRouter = DeepLinkRouter(
+        environment: DeepLinkRouter.Environment(
+            isAvailable: { $0.isAvailable },
+            // The live questions, not the cached mirror: a grant revoked since
+            // the last refresh must not let a link reach the code that asks
+            // the system for it again.
+            screenRecordingIsGranted: { CGPreflightScreenCaptureAccess() },
+            cameraIsGranted: { AVCaptureDevice.authorizationStatus(for: .video) == .authorized }),
+        actions: DeepLinkRouter.Actions(
+            openCommandBar: { query in
+                if let query {
+                    CommandBarService.shared.show(query: query)
+                } else {
+                    CommandBarService.shared.show()
+                }
+            },
+            openFeature: { [weak self] feature in
+                SettingsRouter.shared.request(feature.settingsDestination, targetFeature: feature)
+                self?.openSettingsWindow()
+            },
+            showClipboard: { ClipboardHistoryService.shared.showHistoryWindow() },
+            captureScreenshot: { ScreenshotService.shared.capture() },
+            showScratchpad: { ScratchpadService.shared.show() },
+            showCamera: { CameraPreviewService.shared.show() },
+            toggleKeepAwake: { KeepAwakeManager.shared.toggle() },
+            pickColor: { ColorSamplerService.shared.pick() },
+            captureText: { ScreenTextService.shared.capture() },
+            dismissKeyHolders: {
+                if CommandBarService.shared.isVisible { CommandBarService.shared.hide() }
+                if ScratchpadService.shared.isVisible { ScratchpadService.shared.hide() }
+            },
+            activate: { NSApp.activate(ignoringOtherApps: true) }))
+
     // MARK: - Lifecycle
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        FinderNewFileService.handleOpenURLs(urls)
+        var otherURLs: [URL] = []
+        for url in urls {
+            // A registered scheme reaches this same path. The parser tells
+            // our own routes from Finder New File's scheme, which still goes
+            // through the service that audits its sender.
+            guard let link = DeepLink(url: url) else {
+                otherURLs.append(url)
+                continue
+            }
+            guard !isTerminating else { continue }
+            if deepLinksAreReady {
+                deepLinkRouter.perform(link)
+            } else {
+                pendingDeepLinkStrings.append(url.absoluteString)
+            }
+        }
+        if !otherURLs.isEmpty { FinderNewFileService.handleOpenURLs(otherURLs) }
+    }
+
+    /// Links a previous launch could not deliver, left on disk because the
+    /// bundle rename quit the app before it could act on them.
+    private func restorePendingDeepLinks() {
+        let stored = UserDefaults.standard.stringArray(forKey: DefaultsKey.pendingDeepLinks) ?? []
+        for raw in stored where !pendingDeepLinkStrings.contains(raw) {
+            pendingDeepLinkStrings.append(raw)
+        }
+    }
+
+    /// Kept until the links are actually handled, so a launch that dies on the
+    /// way up still gets them next time.
+    private func savePendingDeepLinksForRelaunch() {
+        guard !pendingDeepLinkStrings.isEmpty else { return }
+        UserDefaults.standard.set(pendingDeepLinkStrings, forKey: DefaultsKey.pendingDeepLinks)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -101,10 +176,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // it. Each click still resolves the current process independently.
         _ = AssistiveKeyboard.isRunning
 
+        // A link opened while the app was not running arrives before the
+        // launch finishes. Pick it up before the migration can quit us, so the
+        // relaunch keeps it.
+        restorePendingDeepLinks()
+
         // Finish the on-disk rename for installs carried over from a pre-2.5
         // build, or retire a leftover old-named bundle. Returns true when we are
         // quitting to relaunch under the new name, so skip the rest of startup.
-        if BundleMigration.run() { return }
+        if BundleMigration.run() {
+            savePendingDeepLinksForRelaunch()
+            return
+        }
 
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
@@ -252,6 +335,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let skipStartupWindows = startupOfPreviousRunDidNotFinish
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // A link that started this launch is the window the person asked
+            // for; onboarding or What's New would only cover it.
+            guard self.pendingDeepLinkStrings.isEmpty else { return }
             #if VORSSAINT_DEVELOPMENT
             if CommandLine.arguments.contains("--preview-notch-tour") {
                 self.showUpdateHighlights(isReview: true)
@@ -286,6 +372,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 guard !skipStartupWindows else { return }
                 self.recoverStatusItemAfterUpdate(previousVersion: previousVersion)
                 self.presentUpdateIntros()
+            }
+        }
+
+        // Links that started this launch run once the startup windows had
+        // their turn, so a cold start does not stack Settings on the
+        // onboarding the same launch decided to show.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.deepLinksAreReady = true
+            let strings = self.pendingDeepLinkStrings
+            self.pendingDeepLinkStrings = []
+            UserDefaults.standard.removeObject(forKey: DefaultsKey.pendingDeepLinks)
+            for raw in strings {
+                guard let link = DeepLink.parse(raw) else { continue }
+                self.deepLinkRouter.perform(link)
             }
         }
     }
@@ -360,6 +461,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
+        // A link that arrived before the app was ready, or between the last
+        // launch and this quit, is still worth delivering next time.
+        savePendingDeepLinksForRelaunch()
         CommandBarService.shared.restoreBorrowedInputSource()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
         // Quitting properly means the start worked, whenever it happened.

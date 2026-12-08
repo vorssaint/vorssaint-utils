@@ -420,6 +420,24 @@ final class CommandBarService: ObservableObject {
         show(promptingFor: nil)
     }
 
+    /// The same bar with the field already filled. A link that arrives while
+    /// the bar is open fills it instead of reopening it: a new presentation
+    /// would drop what is already typed. The deferred home hydration that
+    /// follows an opening only refreshes the results of whatever the field
+    /// holds, so the text set here stays.
+    func show(query: String?) {
+        guard AppFeature.commandBar.isAvailable else { return }
+        if isVisible {
+            if let panel, panel.isVisible {
+                panel.makeKey()
+                focusField(in: panel)
+            }
+        } else {
+            show()
+        }
+        if let query { self.query = query }
+    }
+
     private func show(promptingFor stableKey: String?) {
         guard AppFeature.commandBar.isAvailable else { return }
         // A shortcut that opens the bar or the grid over an uninstall review
