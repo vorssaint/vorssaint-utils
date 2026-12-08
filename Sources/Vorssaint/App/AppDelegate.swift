@@ -98,11 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             cameraIsGranted: { AVCaptureDevice.authorizationStatus(for: .video) == .authorized }),
         actions: DeepLinkRouter.Actions(
             openCommandBar: { query in
-                if let query {
-                    CommandBarService.shared.show(query: query)
-                } else {
-                    CommandBarService.shared.show()
-                }
+                // One entry point for both: a bare link must not reopen an
+                // open bar (that would clear what is typed), and a link with
+                // text replaces the field in the bar that is already there.
+                CommandBarService.shared.show(query: query)
             },
             openFeature: { [weak self] feature in
                 SettingsRouter.shared.request(feature.settingsDestination, targetFeature: feature)
@@ -125,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func application(_ application: NSApplication, open urls: [URL]) {
         var otherURLs: [URL] = []
+        var queuedDeepLink = false
         for url in urls {
             // A registered scheme reaches this same path. The parser tells
             // our own routes from Finder New File's scheme, which still goes
@@ -138,13 +138,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 deepLinkRouter.perform(link)
             } else {
                 pendingDeepLinkStrings.append(url.absoluteString)
+                queuedDeepLink = true
             }
+        }
+        if queuedDeepLink {
+            // Written now, not only on the way out: a launch that dies before
+            // the link is delivered would otherwise lose it with the process.
+            savePendingDeepLinksForRelaunch()
         }
         if !otherURLs.isEmpty { FinderNewFileService.handleOpenURLs(otherURLs) }
     }
 
-    /// Links a previous launch could not deliver, left on disk because the
-    /// bundle rename quit the app before it could act on them.
+    /// Links a previous launch saved instead of delivering, either because the
+    /// bundle rename quit the app or because it died on the way up.
     private func restorePendingDeepLinks() {
         let stored = UserDefaults.standard.stringArray(forKey: DefaultsKey.pendingDeepLinks) ?? []
         for raw in stored where !pendingDeepLinkStrings.contains(raw) {

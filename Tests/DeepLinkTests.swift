@@ -49,6 +49,8 @@ enum DeepLinkTests {
                      "a Cyrillic query arrives intact")
         suite.expect(link("vorssaint://command-bar?q=a+b") == .commandBar(query: "a+b"),
                      "a plus in a custom-scheme query is a literal plus")
+        suite.expect(link("vorssaint://command-bar?q=a%2520b") == .commandBar(query: "a%20b"),
+                     "the query is decoded exactly once, so an escaped percent stays text")
         suite.expect(link("vorssaint://command-bar?q=") == .commandBar(query: nil),
                      "an empty q is no query at all")
         suite.expect(link("VORSSAINT://COMMAND-BAR") == .commandBar(query: nil),
@@ -57,6 +59,8 @@ enum DeepLinkTests {
                      "a link with no host is refused instead of guessed")
         suite.expect(link("vorssaint://command-bar//") == .commandBar(query: nil),
                      "trailing slashes do not change the route")
+        suite.expect(link("vorssaint://command-bar?q=hello#frag") == .commandBar(query: "hello"),
+                     "a fragment routes nowhere: the link still asks for the same surface")
 
         suite.expect(link("vorssaint://feature/clipboardHistory") == .feature(.clipboardHistory),
                      "feature ids are the AppFeature raw values")
@@ -194,8 +198,21 @@ enum DeepLinkTests {
             let effects = Effects()
             router(effects).perform(keepAwake)
             suite.expect(effects.calls == ["keepAwake"], "keep-awake toggles without opening a window")
+
+            let off = Effects()
+            router(off, available: []).perform(keepAwake)
+            suite.expect(off.calls.isEmpty, "an uninstalled keep-awake is not toggled by a link")
         } else {
-            suite.expect(false, "keep-awake link parses")
+            suite.expect(false, "keep-awake/toggle link parses")
+        }
+
+        if let scratchpad = link("vorssaint://scratchpad") {
+            let off = Effects()
+            router(off, available: []).perform(scratchpad)
+            suite.expect(off.calls.isEmpty,
+                         "an uninstalled scratchpad opens nothing and does not activate the app")
+        } else {
+            suite.expect(false, "scratchpad link parses")
         }
 
         if let color = link("vorssaint://color-picker") {
@@ -203,6 +220,11 @@ enum DeepLinkTests {
             router(effects).perform(color)
             suite.expect(effects.calls == ["dismissKeyHolders", "colorPicker", "activate"],
                          "the color picker closes the key holders and opens its loupe")
+
+            let off = Effects()
+            router(off, available: []).perform(color)
+            suite.expect(off.calls.isEmpty,
+                         "an uninstalled color picker opens nothing and does not activate the app")
         } else {
             suite.expect(false, "color-picker link parses")
         }
@@ -227,6 +249,8 @@ enum DeepLinkTests {
                      "the Developer build rewrites the deep-link scheme by index, not the Finder New File one")
         suite.expect(buildScript.contains("Sources/Vorssaint/Core/DeepLink.swift"),
                      "the test build compiles the parser")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.pendingDeepLinks] == nil,
+                     "a link waiting for its launch is machine state, not a setting or settings-backup entry")
 
         // One Apple event handler is enough: AppKit's own application(_:open:)
         // is what Finder New File relies on, and a second kAEGetURL handler
@@ -237,5 +261,23 @@ enum DeepLinkTests {
                      "deep links ride application(_:open:) instead of replacing AppKit's URL handler")
         suite.expect(delegate.contains("DeepLink(url: url)") && delegate.contains("FinderNewFileService.handleOpenURLs(otherURLs)"),
                      "unrecognized schemes still reach Finder New File")
+
+        // Both command-bar links take the query-taking entry point, so a repeat
+        // with nothing typed focuses the open bar instead of reopening it and
+        // clearing the field.
+        suite.expect(delegate.contains("CommandBarService.shared.show(query: query)")
+                && !delegate.contains("CommandBarService.shared.show()"),
+                     "the delegate opens the bar only through show(query:), which does not reset an open bar")
+
+        let service = (try? String(contentsOfFile: "Sources/Vorssaint/Services/CommandBar/CommandBarService.swift",
+                                   encoding: .utf8)) ?? ""
+        let showQuery = service.components(separatedBy: "func show(query: String?) {")
+            .dropFirst().first?
+            .components(separatedBy: "\n    private func ").first ?? ""
+        let leavesCategory = showQuery.range(of: "setCategory(nil)")
+        let fillsField = showQuery.range(of: "self.query = query")
+        suite.expect(leavesCategory != nil && fillsField != nil
+                && leavesCategory!.lowerBound < fillsField!.lowerBound,
+                     "a link's text leaves an open category before it fills the field, so the bar searches everything")
     }
 }

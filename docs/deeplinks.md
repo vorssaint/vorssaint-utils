@@ -31,8 +31,10 @@ open "vorssaint://ocr"
 | `vorssaint://color-picker` | Color picker |
 | `vorssaint://ocr` | Copy text from the screen |
 
-Repeating a link is safe: surfaces already open come forward instead of
-closing, and the bar keeps what is typed in it.
+Repeating a link does not close what it opened: panels come forward, and the
+bar keeps what is typed in it. Tools that are actions rather than surfaces keep
+their own meaning: `keep-awake/toggle` flips the state, and screenshot, OCR and
+color picker start a new selection.
 
 ## What a link never does
 

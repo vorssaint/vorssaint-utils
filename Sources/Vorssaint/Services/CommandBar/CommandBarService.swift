@@ -424,7 +424,8 @@ final class CommandBarService: ObservableObject {
     /// the bar is open fills it instead of reopening it: a new presentation
     /// would drop what is already typed. The deferred home hydration that
     /// follows an opening only refreshes the results of whatever the field
-    /// holds, so the text set here stays.
+    /// holds, so the text set here stays. An open category narrows typing to
+    /// its own rows, so the text leaves it first and searches the whole bar.
     func show(query: String?) {
         guard AppFeature.commandBar.isAvailable else { return }
         if isVisible {
@@ -435,7 +436,9 @@ final class CommandBarService: ObservableObject {
         } else {
             show()
         }
-        if let query { self.query = query }
+        guard let query else { return }
+        if activeCategory != nil { setCategory(nil) }
+        self.query = query
     }
 
     private func show(promptingFor stableKey: String?) {
