@@ -16,6 +16,9 @@ enum AgentAccountText {
     static let rememberHelp = "Keeps each account's last limits beside the one you sign in to next. Only its address, plan and limits are kept, on this Mac."
     static let addClaudeFolder = "Add a Claude account folder…"
     static let addClaudeHelp = "Each folder is another Claude login, shown together with the others. Use one folder per account, as Claude Code's multiple-account setup describes."
+    static let findClaude = "Find local accounts"
+    static let nothingFound = "No other Claude account folders found. Sign in with CLAUDE_CONFIG_DIR=~/.claude-name claude, then look again."
+    static func found(_ count: Int) -> String { count == 1 ? "Added 1 account folder." : "Added \(count) account folders." }
     static let remove = "Remove"
     static let forgetAll = "Forget all signed-out accounts"
     static let noneRemembered = "No signed-out accounts yet."

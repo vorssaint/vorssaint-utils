@@ -37,8 +37,12 @@ struct AgentAccountsSettings: View {
                             .buttonStyle(.plain).help(AgentAccountText.remove).accessibilityLabel(AgentAccountText.remove)
                     }
                 }
-                Button(AgentAccountText.addClaudeFolder) { addFolder() }
-                    .disabled(folders.count >= ClaudeExtraAccountsService.maximum)
+                HStack {
+                    Button(AgentAccountText.findClaude) { findFolders() }
+                        .disabled(folders.count >= ClaudeExtraAccountsService.maximum)
+                    Button(AgentAccountText.addClaudeFolder) { addFolder() }
+                        .disabled(folders.count >= ClaudeExtraAccountsService.maximum)
+                }
                 Text(AgentAccountText.addClaudeHelp).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -59,7 +63,7 @@ struct AgentAccountsSettings: View {
                     Button(AgentAccountText.forgetAll) { memory.forgetAll() }
                 }
             }
-            if let message { Text(message).font(.caption).foregroundStyle(.orange) }
+            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
         }
         .onChange(of: remember) { _, _ in memory.synchronize() }
         .onChange(of: saved) { _, _ in ClaudeExtraAccountsService.shared.synchronize() }
@@ -67,6 +71,21 @@ struct AgentAccountsSettings: View {
 
     private func save(_ profiles: [ClaudeAccountProfile]) {
         saved = ClaudeExtraAccountsService.encode(profiles)
+    }
+
+    /// Account folders in the usual places: `~/.claude-<name>` and `~/.config/claude`. The
+    /// ordinary `~/.claude` is the default login, which already has its card.
+    private func findFolders() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let usual = home.appending(path: ".claude", directoryHint: .isDirectory).standardizedFileURL.path
+        let existing = Set(folders.map(\.directory))
+        let found = ClaudeAccountProfile.discover(home: home).filter {
+            URL(fileURLWithPath: $0.directory).standardizedFileURL.path != usual
+                && $0.directory != followed && !existing.contains($0.directory)
+        }
+        guard !found.isEmpty else { message = AgentAccountText.nothingFound; return }
+        save(Array((folders + found).prefix(ClaudeExtraAccountsService.maximum)))
+        message = AgentAccountText.found(found.count)
     }
 
     private func addFolder() {
