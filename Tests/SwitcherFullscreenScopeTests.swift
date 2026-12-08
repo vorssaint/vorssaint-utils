@@ -45,10 +45,6 @@ enum SwitcherFullscreenScopeTests {
             return answers.filter { pids.contains($0.key) }
         }
 
-        static func orderByUse(_ windows: [SwitcherItem], frontToBack: [CGWindowID]) -> [SwitcherItem] {
-            windows
-        }
-
         /// The apps the window server may name that the running-apps
         /// snapshot does not know.
         final class RunningApplication {
@@ -200,11 +196,23 @@ enum SwitcherFullscreenScopeTests {
     }
 
     final class Tracker {
+        struct FrontToBack {
+            let windows: [CGWindowID]
+            let apps: [pid_t]
+        }
         static let shared = Tracker()
         let historyRevision = UUID()
-        static func frontToBack() -> [CGWindowID] { [] }
-        func reconcile(existingWindows: Set<CGWindowID>, frontToBack: [CGWindowID],
-                       running: Set<pid_t>, revision: UUID) {}
+        var history: [CGWindowID] = []
+        static func frontToBack() -> FrontToBack { FrontToBack(windows: [], apps: []) }
+        func reconcile(
+            existingWindows: Set<CGWindowID>,
+            frontToBack: FrontToBack,
+            running: Set<pid_t>,
+            revision: UUID
+        ) {}
+        func order(_ entries: [WindowUseOrder.Entry], frontToBack: [CGWindowID]) -> [Int] {
+            WindowUseOrder.order(entries, windowHistory: history, appHistory: [], frontToBack: frontToBack)
+        }
         func rank(of pid: pid_t) -> Int { Int(pid) }
     }
 
@@ -480,6 +488,18 @@ enum SwitcherFullscreenScopeTests {
         Bridge.windowServerTags[41] = windowTags([0, 19, 30, 32])
         suite.expect(listed().compactMap(\.windowID) == [40, 41],
                      "the same surface without the flag is listed as a window on another desktop")
+        // AX identified one watermark and omitted another window on that desktop.
+        // Neither surface has a cycling exclusion from the window server.
+        Bridge.memberships[42] = [2]
+        surfaceBeside([40, 41, 42], described: [40])
+        Enumerator.answers[1]?.rejectedWindowIDs = [41]
+        Enumerator.answers[1]?.overlayWindowIDs = [41]
+        for unresolvedTimeout in [false, true] {
+            Enumerator.answers[1]?.everyWindowUnanswered = unresolvedTimeout
+            suite.expect(Set(listed().compactMap(\.windowID)) == [40, 42],
+                         "the switcher retains another desktop's window and vetoes its confirmed watermark, even after a timeout")
+        }
+        surfaceBeside([40, 41], described: [40])
         Bridge.windowServerTags[41] = windowTags([0, 18, 19, 30, 32])
         Bridge.windowQuery = nil
         suite.expect(listed().compactMap(\.windowID) == [40, 41],

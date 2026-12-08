@@ -266,6 +266,25 @@ enum NotchLayout {
     static let navigationHeight: CGFloat = 36
     static let spacing: CGFloat = 12
     static let bottomInset: CGFloat = 16
+    /// A level reading shown below the page: its capsule and the gap above it.
+    static let levelBelowRowHeight: CGFloat = 28 + spacing
+
+    /// Whether the open island can grow by a level row within its limit, the
+    /// display or a custom height, as the page itself does.
+    static func levelRowFits(pageHeight: CGFloat, limit: CGFloat) -> Bool {
+        pageHeight + levelBelowRowHeight <= limit
+    }
+
+    /// How much the open island grows for a level reading below its page:
+    /// the row while the island shows one there for volume, brightness or
+    /// keyboard light and the row fits, else nothing. A reading that ended,
+    /// or was replaced, while the island was closed leaves no row.
+    static func levelRowHeight(shown: Bool, event: NotchEvent?, hasLevel: Bool,
+                               pageHeight: CGFloat, limit: CGFloat) -> CGFloat {
+        guard shown, hasLevel, let event, [.volume, .brightness, .keyboardLight].contains(event),
+              levelRowFits(pageHeight: pageHeight, limit: limit) else { return 0 }
+        return levelBelowRowHeight
+    }
     static var chromeHeight: CGFloat { headerHeight + spacing + bottomInset }
     /// The island stays a wide strip: pages scroll within the preset's budget.
     static let compactContentHeight: CGFloat = 180
@@ -356,12 +375,6 @@ enum NotchLayout {
         min(30, max(16, ((height - calendarMonthWeekdayHeight) / 6).rounded(.down)))
     }
 
-    /// The preview fills the page. A wide strip crops the camera to 16:9 and a
-    /// narrow, tall island to 4:3, so a face stays in frame on either.
-    static func cameraPreviewSize(in size: CGSize) -> CGSize {
-        let width = max(0, size.width), height = max(0, size.height)
-        return CGSize(width: min(width, height * 16 / 9), height: min(height, width * 3 / 4))
-    }
     /// The mixer's faders at their shortest, the whole page below the top
     /// row: each track still long enough to drag between its icon and level.
     static let mixerMinimumHeight: CGFloat = 104
@@ -399,7 +412,8 @@ enum NotchLayout {
     }
 
     /// A closed capsule is round at its ends; an open one keeps the island's corners.
-    static func capsuleRadius(height: CGFloat) -> CGFloat { min(max(0, height) / 2, 28) }
+    static let maximumCapsuleRadius: CGFloat = 28
+    static func capsuleRadius(height: CGFloat) -> CGFloat { min(max(0, height) / 2, maximumCapsuleRadius) }
 
     /// The bare capsule at rest is shorter than the gap between an
     /// activity's wings, closer to the phone's proportions.
@@ -1144,13 +1158,15 @@ enum NotchCapsuleLayout {
 
     /// An event beside what shares the capsule with it: that activity's
     /// mark, then the event's dot and countdown. Its title moves to the
-    /// tooltip and VoiceOver.
+    /// tooltip and VoiceOver. An optional Join control sits with the clock.
     static func calendarPairSurface(companion: NotchCompactActivity, workingAgents: Int, downloadPercent: Bool,
                                     geometry: NotchGeometry, language: AppLanguage,
-                                    calendarLeadTime: TimeInterval = NotchCalendarSupport.timeLeftLeadTime) -> CGSize {
+                                    calendarLeadTime: TimeInterval = NotchCalendarSupport.timeLeftLeadTime,
+                                    showsJoin: Bool = false) -> CGSize {
         let mark = timerMarkWidth(companion: companion, workingAgents: workingAgents, downloadPercent: downloadPercent,
                                   geometry: geometry, language: language)
-        return surface(content: mark + markGap(.calendar) + calendarClockWidth(leadTime: calendarLeadTime),
+        let join = showsJoin ? markSpacing + NotchCalendarSupport.stripJoinWidth : 0
+        return surface(content: mark + markGap(.calendar) + join + calendarClockWidth(leadTime: calendarLeadTime),
                        leading: companion == .music ? artworkInset(geometry) : endPadding,
                        maximum: Maximum.activity, geometry: geometry)
     }
@@ -1182,10 +1198,13 @@ enum NotchCapsuleLayout {
     }
 
     /// An event's color and title, then its countdown at its widest and the
-    /// time it starts or ends.
+    /// time it starts or ends. An optional Join control sits with the clock.
     static func calendarSurface(title: String, time: String, geometry: NotchGeometry,
-                                calendarLeadTime: TimeInterval = NotchCalendarSupport.timeLeftLeadTime) -> CGSize {
+                                calendarLeadTime: TimeInterval = NotchCalendarSupport.timeLeftLeadTime,
+                                showsJoin: Bool = false) -> CGSize {
+        let join = showsJoin ? groupSpacing + NotchCalendarSupport.stripJoinWidth : 0
         let content = calendarDotSide + spacing + width(title, font: titleFont) + groupSpacing
+            + join
             + width(NotchCalendarSupport.countdownShape(leadTime: calendarLeadTime), font: readingFont)
             + markSpacing + width(time, font: smallFont)
         return surface(content: content, maximum: Maximum.calendar, geometry: geometry)
@@ -1674,7 +1693,7 @@ enum NotchSupport {
         value.isFinite ? min(hoverDelayRange.upperBound, max(hoverDelayRange.lowerBound, value)) : defaultHoverDelay
     }
 
-    /// How long an island opened by hover waits after the pointer leaves.
+    /// How long an automatically closing island waits after the pointer leaves.
     static let defaultCloseDelay = NotchQuickAccessLayout.hoverExitDelay
     static let closeDelayRange = 0.10...2.0
 
@@ -1986,6 +2005,12 @@ enum NotchSupport {
         }
     }
 
+    /// The open island shows level readings in a row along its bottom instead
+    /// of over its top row.
+    static func levelReadingBelow(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: DefaultsKey.notchLevelBelow)
+    }
+
     static func visibleIdleContent(isPlaying: Bool, in defaults: UserDefaults = .standard) -> NotchIdleContent {
         let choice = idleContent(in: defaults)
         // When the companion is the only thing at rest, real playback takes
@@ -2020,10 +2045,10 @@ enum NotchSupport {
             + (AppFeature.connectedDevices.isAvailable(in: defaults) ? 1 : 0)
     }
 
-    /// Direct openings are dismissed explicitly, never by the pointer's
-    /// initial position at the menu bar or in the application being used.
-    static func closesOnPointerExit(expanded: Bool, peeking: Bool, openedByHover: Bool) -> Bool {
-        peeking || (expanded && openedByHover)
+    /// Direct openings stay open unless pointer-exit closing is explicitly enabled.
+    static func closesOnPointerExit(expanded: Bool, peeking: Bool, openedByHover: Bool,
+                                    closeAfterClick: Bool = false) -> Bool {
+        peeking || (expanded && (openedByHover || closeAfterClick))
     }
 
     /// Another app becoming active closes the open island like a click away.
@@ -2248,6 +2273,7 @@ struct NotchGeometry: Equatable {
     /// notice reaches further toward its wider side. Zero everywhere else.
     var surfaceShift: CGFloat = 0
     let cameraWidth: CGFloat
+    let physicalCamera: CGRect?
     /// The island's camera region, including optional menu-bar coverage,
     /// manual fit and outline clearance, rather than just the hardware inset.
     let cameraHeight: CGFloat
@@ -2286,7 +2312,7 @@ struct NotchGeometry: Equatable {
     /// Narrower wings than this are dropped rather than drawn cramped.
     private var minimumWing: CGFloat = 44
 
-    init(screen: CGRect, safeAreaTop: CGFloat, cameraWidth: CGFloat, layout: NotchSize = .compact,
+    init(screen: CGRect, safeAreaTop: CGFloat, cameraWidth: CGFloat, physicalCameraX: CGFloat? = nil, layout: NotchSize = .compact,
          menuBarHeight: CGFloat = 24, compactSideRoom: CGFloat? = nil,
          customWidth: Double = NotchSize.defaultWidth, customHeight: Double = NotchSize.defaultHeight,
          cameraFit: NotchCameraFit = .zero, silhouette: NotchSilhouette = .notch, capsuleFit: NotchCapsuleFit = .zero,
@@ -2297,6 +2323,8 @@ struct NotchGeometry: Equatable {
         self.customHeight = NotchSize.clamped(customHeight, to: NotchSize.heightRange, fallback: NotchSize.defaultHeight)
         let barHeight = menuBarHeight.isFinite ? min(64, max(16, menuBarHeight)) : 24
         isNotched = safeAreaTop.isFinite && safeAreaTop > 0 && cameraWidth.isFinite && cameraWidth > 0
+        physicalCamera = isNotched ? CGRect(x: physicalCameraX ?? (screen.midX - cameraWidth / 2),
+                                           y: screen.maxY - safeAreaTop, width: cameraWidth, height: safeAreaTop) : nil
         // Only a physical camera has an outline to match; a simulated one follows the bar.
         let fit = isNotched ? cameraFit : .zero
         // A capsule replaces only a simulated cutout. It is as wide as the
@@ -2341,7 +2369,7 @@ struct NotchGeometry: Equatable {
     var floats: Bool { floatingGap != nil }
 
     func hasSameMenuBar(as other: NotchGeometry) -> Bool {
-        screen == other.screen && cameraWidth == other.cameraWidth
+        screen == other.screen && cameraWidth == other.cameraWidth && physicalCamera == other.physicalCamera
             && menuBarHeight == other.menuBarHeight && isNotched == other.isNotched
     }
 
@@ -2533,6 +2561,9 @@ struct NotchGeometry: Equatable {
         return compact
     }
     static let calendarWingRange: ClosedRange<CGFloat> = 72...120
+    /// Room for a Join pill beside the countdown clock without clipping under
+    /// the camera.
+    static let calendarWingRangeWithJoin: ClosedRange<CGFloat> = 72...140
     /// Give the title useful space beside the camera, as wide as the title or
     /// the clock needs, so neither wing ends in a band of empty black. When
     /// menus leave less than a readable wing, a physical notch uses one row
@@ -2540,10 +2571,10 @@ struct NotchGeometry: Equatable {
     /// title, only the event's clock and the other's mark, so they fit those
     /// as a timer's pair does instead of keeping a title's minimum.
     var compactCalendarGeometry: NotchGeometry { compactCalendarGeometry(wing: Self.calendarWingRange.upperBound) }
-    func compactCalendarGeometry(wing: CGFloat, paired: Bool = false) -> NotchGeometry {
+    func compactCalendarGeometry(wing: CGFloat, paired: Bool = false, showsJoin: Bool = false) -> NotchGeometry {
         var compact = self
         let room = compactSideRoom ?? 0
-        let range = Self.calendarWingRange
+        let range = showsJoin ? Self.calendarWingRangeWithJoin : Self.calendarWingRange
         let lowest = paired ? NotchTimerSupport.stripWingRange.lowerBound : range.lowerBound
         let fitted = min(range.upperBound, max(lowest, wing.isFinite ? wing.rounded(.up) : 0))
         // The narrowest wing still drawn: a readable title, or a whole pair.
@@ -2655,15 +2686,14 @@ struct NotchGeometry: Equatable {
         let wings = noticeWings(preferred)
         return (wings.trailing - wings.leading) / 2
     }
-    /// A held notification opens as a card about as wide as a native banner,
-    /// never wider than the island itself.
+    /// A preview uses its ordinary card width unless a pointer near the tip
+    /// of an asymmetric banner needs more room to reach the centered card.
     var notificationPreviewWidth: CGFloat { min(max(400, cameraWidth + 200), expandedWidth) }
-    var notificationPreviewContentWidth: CGFloat {
-        max(0, notificationPreviewWidth - NotchLayout.horizontalInset * 2)
-    }
-    func notificationPreviewSize(contentHeight: CGFloat) -> CGSize {
-        let height = safeContentTop + max(0, contentHeight) + NotchLayout.bottomInset
-        return CGSize(width: notificationPreviewWidth, height: min(height, screen.height - 48))
+    func notificationPreviewSize(minimumWidth: CGFloat = 0, contentHeight: (CGFloat) -> CGFloat) -> CGSize {
+        let width = max(notificationPreviewWidth, min(minimumWidth, screen.width - 24))
+        let contentWidth = max(0, width - NotchLayout.horizontalInset * 2)
+        let height = safeContentTop + max(0, contentHeight(contentWidth)) + NotchLayout.bottomInset
+        return CGSize(width: width, height: min(height, screen.height - 48))
     }
     var peek: CGSize {
         CGSize(width: min(screen.width - 24, max(cameraWidth + 110, 340)), height: safeContentTop + 52)
@@ -3165,12 +3195,71 @@ struct NotchGlassFade: Equatable {
 enum NotchMenuBarLayout {
     /// A successful AX read can contain menu items from another display.
     /// Without an item on this display, its menu space remains unknown.
-    static func measuredSideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
-                                 menuItems: [CGRect], statusItems: [CGRect]) -> CGFloat? {
+    /// Only status windows actually centered inside this display's bar are evidence about its icons.
+    static func statusFrames(screen: CGRect, barHeight: CGFloat, windows: [CGRect],
+                             requiresExtras: Bool, extras: (CGRect) -> [CGRect]?) -> [CGRect]? {
         let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
-        guard menuItems.contains(where: { $0.intersects(bar) }) else { return nil }
+        func onBar(_ rect: CGRect) -> Bool {
+            !rect.isEmpty && bar.contains(CGPoint(x: rect.midX, y: rect.midY))
+        }
+        let legacy = windows.filter(onBar)
+        if !requiresExtras, !legacy.isEmpty { return legacy }
+        guard let reported = extras(bar) else { return nil }
+        let visible = reported.filter(onBar)
+        guard !visible.isEmpty else { return nil }
+        return visible + legacy
+    }
+
+    /// A missing or unreadable item can be the one nearest the island.
+    static func completeFrames<Item>(_ items: [Item], limit: Int, read: (Item) -> CGRect?) -> [CGRect]? {
+        guard items.count <= limit else { return nil }
+        var frames: [CGRect] = []
+        for item in items {
+            guard let frame = read(item) else { return nil }
+            frames.append(frame)
+        }
+        return frames
+    }
+
+    static func measuredSideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
+                                 menuItems: [CGRect], statusItems: [CGRect], physicalCamera: CGRect? = nil) -> CGFloat? {
+        let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
+        guard menuItems.contains(where: { !$0.intersection(bar).isEmpty }) else { return nil }
+        let visibleStatus = statusItems.compactMap {
+            visibleStatusItem($0, screen: screen, barHeight: barHeight, physicalCamera: physicalCamera)
+        }
         return sideRoom(screen: screen, cameraWidth: cameraWidth, barHeight: barHeight,
-                        occupied: menuItems + statusItems)
+                        occupied: menuItems + visibleStatus)
+    }
+
+    /// Clip an item's hit area to this display's bar. The hardware cutout
+    /// can obscure a whole slot, even when a manager still reports its frame.
+    static func visibleStatusItem(_ frame: CGRect, screen: CGRect, barHeight: CGFloat,
+                                  physicalCamera: CGRect?) -> CGRect? {
+        let bar = CGRect(x: screen.minX, y: screen.maxY - barHeight, width: screen.width, height: barHeight)
+        guard bar.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+        let visible = frame.intersection(bar)
+        guard !visible.isEmpty, physicalCamera?.contains(visible) != true else { return nil }
+        return visible
+    }
+
+    /// A status item window that can take a click. A menu bar manager parks
+    /// its hidden section in one window as wide as the bar (Ice uses 10,000
+    /// points); that window is transparent, not a target, and would otherwise
+    /// look like it covers every island.
+    static func isClickableStatusItem(width: CGFloat, height: CGFloat, alpha: Double,
+                                      screen: CGRect, barHeight: CGFloat) -> Bool {
+        alpha > 0 && width > 0 && width < screen.width - 2
+            && height > 0 && height <= barHeight + 2
+    }
+
+    /// Whether any of `statusItems` covers `frame`.
+    static func statusItemOverlaps(_ frame: CGRect, statusItems: [CGRect], physicalCamera: CGRect? = nil) -> Bool {
+        guard frame.width > 0, frame.height > 0 else { return false }
+        return statusItems.contains {
+            let overlap = $0.intersection(frame)
+            return !overlap.isEmpty && physicalCamera?.contains(overlap) != true
+        }
     }
 
     static func sideRoom(screen: CGRect, cameraWidth: CGFloat, barHeight: CGFloat,
@@ -3187,6 +3276,60 @@ enum NotchMenuBarLayout {
             if rect.minX >= camera.maxX { right = min(right, rect.minX - 8) }
         }
         return max(0, min(camera.minX - left, right - camera.maxX))
+    }
+}
+
+/// Optional glass in place of the closed island's solid black, for panels
+/// such as OLED where a fixed black shape ages differently from the rest of
+/// the screen. A black tint lies over the system's behind-window blur; both
+/// are fractions from 0 to 1. Reduce Transparency keeps the island black.
+enum NotchRestingGlass {
+    static let defaultTint = 0.35
+    static let defaultFrost = 1.0
+
+    static func isEnabled(in defaults: UserDefaults = .standard,
+                          reduceTransparency: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) -> Bool {
+        !reduceTransparency && defaults.bool(forKey: DefaultsKey.notchRestingGlass)
+    }
+
+    /// A stored level kept within 0...1; a value that is not a number falls back.
+    static func level(_ value: Double, fallback: Double) -> Double {
+        value.isFinite ? min(max(value, 0), 1) : fallback
+    }
+
+    static func tint(in defaults: UserDefaults = .standard) -> Double {
+        level(defaults.double(forKey: DefaultsKey.notchRestingGlassTint), fallback: defaultTint)
+    }
+
+    static func frost(in defaults: UserDefaults = .standard) -> Double {
+        level(defaults.double(forKey: DefaultsKey.notchRestingGlassFrost), fallback: defaultFrost)
+    }
+
+    /// The least tint while the pointer is on the island, so its content
+    /// reads clearly however light the glass rests.
+    static let hoverTint = 0.6
+
+    /// The tint and frost drawn: the stored levels at rest, darker full
+    /// frost glass while the pointer is on the island.
+    static func surface(tint: Double, frost: Double, pointerOver: Bool) -> (tint: Double, frost: Double) {
+        let tint = level(tint, fallback: defaultTint), frost = level(frost, fallback: defaultFrost)
+        return pointerOver ? (max(tint, hoverTint), 1) : (tint, frost)
+    }
+
+    /// Whether the island draws resting glass now. The Command Bar keeps the
+    /// island black, as an open panel is, though it opens without the glass
+    /// surface's fade.
+    static func drawn(enabled: Bool, commandBarOpen: Bool) -> Bool {
+        enabled && !commandBarOpen
+    }
+
+    /// How much solid black covers resting glass as the island opens with
+    /// neither Liquid Glass nor Translucent background: it rises with the
+    /// opening, so an open panel stands on the black it always had. With
+    /// either of those on, the glass they draw takes over instead.
+    static func openBlack(restingGlass: Bool, opening: Bool, openSurfaceDrawn: Bool, openness: Double) -> Double {
+        guard restingGlass, opening, !openSurfaceDrawn else { return 0 }
+        return openness.isFinite ? min(max(openness, 0), 1) : 1
     }
 }
 

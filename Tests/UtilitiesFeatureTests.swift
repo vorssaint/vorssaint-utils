@@ -13,6 +13,7 @@ import VMStatisticsCompat
 
 enum UtilitiesFeatureTests {
     static func run(_ suite: TestSuite) {
+        FinderNewFileTests.run(suite)
         // MARK: Port manager parser
 
         let lsofFixture = """
@@ -24,15 +25,30 @@ enum UtilitiesFeatureTests {
         n[::1]:3000
         n*:3001
         p456
+        cDNS Resolver
+        PUDP
+        n*:5353
+        n[::]:5353
+        n192.168.1.5:61234->1.1.1.1:443
+        n[fe80::1%en0]:50000->[2606:4700::1111]:443
+        p789
         cOther Server
         PTCP
         n*:3000
         """
         let parsedPorts = PortManagerSupport.parseLsof(lsofFixture)
-        suite.expect(parsedPorts.map(\.port) == [3000, 3000, 3000, 3001],
-               "port parser keeps every distinct listening endpoint and removes exact duplicates")
+        suite.expect(parsedPorts.map(\.port) == [3000, 3000, 3000, 3001, 5353, 5353].sorted(),
+               "port parser keeps distinct TCP and UDP endpoints and removes exact duplicates")
         suite.expect(parsedPorts.filter { $0.pid == 123 }.count == 3,
                "port parser keeps multiple ports and address families for one process")
+        suite.expect(parsedPorts.filter { $0.protocolName == "TCP" }.count == 4
+                     && parsedPorts.filter { $0.protocolName == "UDP" }.count == 2,
+               "port parser preserves each socket's protocol")
+        suite.expect(!parsedPorts.contains { $0.port == 443 || $0.port == 61234 || $0.port == 50000 },
+               "connected UDP sockets are not listed, and never under their peer's port")
+        suite.expect(PortManagerSupport.lsofArguments.contains("-iUDP")
+                     && PortManagerSupport.lsofArguments.contains("-sTCP:LISTEN"),
+               "port snapshot includes UDP without broadening TCP beyond listeners")
 
         let invalidEndpointFixture = """
         p789
@@ -863,6 +879,28 @@ enum UtilitiesFeatureTests {
                 && RadialNowPlayingSupport.playbackIsActive(remoteIsPlaying: true, info: [:])
                 && !RadialNowPlayingSupport.playbackIsActive(remoteIsPlaying: false, info: nowPlayingInfo),
                "Now Playing accepts the remote state or a positive playback rate")
+        // Safari reports its WebKit GPU helper, whose icon is blank (#3590).
+        // Pids as measured: Safari 1479, its GPU helper 1490, and another
+        // app's GPU helper 27306 under the same identifier.
+        let regularApps: Set<pid_t> = [1479, 900]
+        let owners: [pid_t: pid_t] = [1490: 1479, 27306: 900]
+        func player(_ bundleMatch: pid_t?, _ reading: pid_t?) -> pid_t? {
+            RadialNowPlayingSupport.playerPID(bundleMatch: bundleMatch, readingPID: reading,
+                                              isRegularApp: { regularApps.contains($0) },
+                                              regularOwner: { owners[$0] })
+        }
+        suite.expect(player(900, 900) == 900 && player(nil, 1479) == 1479,
+               "a regular player is shown as itself")
+        suite.expect(player(1490, 1490) == 1479,
+               "a WebKit helper is shown as the app it plays for")
+        suite.expect(player(27306, 1490) == 1479,
+               "the reading's own helper decides the app when another app's helper shares its identifier")
+        suite.expect(player(1490, nil) == 1490 && player(27306, nil) == 27306,
+               "a shared helper stays unresolved when the reading has no pid")
+        suite.expect(player(900, nil) == 900 && player(27306, 1479) == 1479,
+               "a regular player still resolves by its bundle or its reading's pid")
+        suite.expect(player(nil, 4242) == 4242 && player(nil, nil) == nil,
+               "a helper no app answers for is still shown as itself")
         let nowPlayingSnapshot = RadialNowPlayingSupport.snapshot(
             info: nowPlayingInfo,
             isPlaying: true,

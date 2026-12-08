@@ -108,10 +108,28 @@ enum ClipboardImageCaptureTests {
 
             board.clearContents()
             board.setData(jpeg, forType: .init("public.jpeg"))
-            if case .image(let preview)? = Reader.readPasteboard(includeImagesFiles: true) {
+            if case .image(let preview, let sensitive)? = Reader.readPasteboard(includeImagesFiles: true) {
                 suite.expect(preview.width == 32 && preview.height == 64,
                              "native JPEG-only clipboard images are normalized and captured")
+                suite.expect(!sensitive, "ordinary clipboard images have no sensitive grid text")
             } else { suite.expect(false, "native JPEG clipboard image is recognized") }
+
+            board.clearContents()
+            board.setString("A1\tB1\nA2\tB2", forType: .tabularText)
+            board.setData(png, forType: .png)
+            if case .text(let cells, _)? = Reader.readPasteboard(includeImagesFiles: true) {
+                suite.expect(cells == "A1\tB1\nA2\tB2",
+                             "spreadsheet text takes precedence over its image preview")
+            } else { suite.expect(false, "a copied spreadsheet with an image remains text") }
+
+            let oversized = "export GITHUB_TOKEN=exampleCredential\t"
+                + String(repeating: "cell\t", count: ClipboardHistoryEditing.maxCharacters / 5 + 1)
+            board.clearContents()
+            board.setString(oversized, forType: .tabularText)
+            board.setData(png, forType: .png)
+            if case .image(_, let sensitive)? = Reader.readPasteboard(includeImagesFiles: true) {
+                suite.expect(sensitive, "an oversized sensitive grid marks its image fallback as sensitive")
+            } else { suite.expect(false, "an oversized spreadsheet falls back to its image") }
 
             board.clearContents()
             board.writeObjects([invalid as NSURL])
@@ -129,7 +147,7 @@ enum ClipboardImageCaptureTests {
 
             let history = Reader()
             var original = ClipboardHistoryEntry(text: "", copiedAt: .distantPast, pinnedAt: .distantPast,
-                                                   kind: .files, filePaths: [a.path])
+                                                   kind: .files, filePaths: [a.path], note: "Keep this label")
             original.sourceBundleID = "com.tencent.xinWeChat"
             let repaired = history.cachingFilePreview(snapshot, in: original)
             suite.expect(repaired.id == original.id && repaired.copiedAt == original.copiedAt
@@ -148,12 +166,20 @@ enum ClipboardImageCaptureTests {
                          && history.entries[0].pinnedAt == original.pinnedAt,
                          "recopying a pinned file reuses its preview and preserves its source")
             history.promoteFiles([a.path], preview: nil, source: "com.tencent.qq", keepsSource: false)
-            suite.expect(history.entries[0].imageFile == repaired.imageFile
-                         && history.entries[0].sourceBundleID == "com.tencent.qq",
-                         "a later unreadable copy retains its durable image while updating attribution")
+            let unreadable = history.entries[0]
+            suite.expect(unreadable.imageFile == nil && unreadable.imageHash == nil
+                         && unreadable.imageWidth == nil && unreadable.imageHeight == nil
+                         && unreadable.id == original.id && unreadable.pinnedAt == original.pinnedAt
+                         && unreadable.note == original.note && unreadable.filePaths == original.filePaths
+                         && unreadable.sourceBundleID == "com.tencent.qq",
+                         "a recopy whose file cannot be read drops old pixels and preserves the file and metadata")
             ClipboardImageStore.fails = true
-            suite.expect(history.cachingFilePreview((Data("changed".utf8), 2, 3), in: repaired) == repaired,
-                         "failed preview writes preserve the previous pixels and metadata")
+            let failedWrite = history.cachingFilePreview((Data("changed".utf8), 2, 3), in: repaired)
+            suite.expect(failedWrite.imageFile == nil && failedWrite.imageHash == nil
+                         && failedWrite.imageWidth == nil && failedWrite.imageHeight == nil
+                         && failedWrite.id == repaired.id && failedWrite.note == repaired.note
+                         && failedWrite.pinnedAt == repaired.pinnedAt && failedWrite.filePaths == repaired.filePaths,
+                         "a failed snapshot write drops stale pixels while preserving file identity and metadata")
         } catch {
             suite.expect(false, "clipboard image capture fixture: \(error)")
         }
