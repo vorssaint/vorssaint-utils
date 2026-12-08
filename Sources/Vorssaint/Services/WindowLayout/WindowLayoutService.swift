@@ -559,7 +559,8 @@ final class WindowLayoutService: ObservableObject {
         var unidentified: Set<pid_t> = []
         var active = WindowLayoutActiveWindows()
         for window in windows {
-            guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+            guard let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue,
+                  WindowServerSupport.isSnapEligibleWindowLayer(layer),
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   let windowID = (window[kCGWindowNumber as String] as? NSNumber)?.uint32Value
             else { continue }

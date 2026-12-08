@@ -5069,6 +5069,16 @@ enum SwitcherModelFeatureTests {
                                                    ownProcessID: 501,
                                                    pidIsEligible: { $0 != 1001 })?.pid == 1002,
                "the click lookup carries on behind a window it was told to leave alone")
+        var floatingPanel = windowServerEntry(scannedWindow, pid: 1001, number: 21)
+        floatingPanel[kCGWindowLayer as String] = NSNumber(value: Int(CGWindowLevelForKey(.floatingWindow)))
+        var highOverlay = windowServerEntry(scannedWindow, pid: 1003, number: 22)
+        highOverlay[kCGWindowLayer as String] = NSNumber(value: 25)
+        suite.expect(WindowServerSupport.windowCandidate(
+            in: [highOverlay, floatingPanel, windowServerEntry(scannedWindow, pid: 1002, number: 12)],
+            at: scannedCloseButtonPoint,
+            ownProcessID: 501,
+            pidIsEligible: { _ in true })?.windowID == 21,
+               "a floating-layer panel such as Quick Look is returned over a regular window while higher overlays are skipped")
 
         // Unlike the click scan, hover must stop at our interactive surfaces
         // before making any Accessibility call, even for a tiny raised panel.

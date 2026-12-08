@@ -121,6 +121,14 @@ enum WindowServerSupport {
         return nil
     }
 
+    /// Normal windows (`0`) and floating panels such as Finder Quick Look
+    /// (`CGWindowLevelForKey(.floatingWindow)`, `3`) are eligible for
+    /// drag-to-edge snapping; Accessibility later filters out `"AXFloatingWindow"`
+    /// panels and non-resizable windows while keeping `"Quick Look"`.
+    static func isSnapEligibleWindowLayer(_ layer: Int) -> Bool {
+        layer == 0 || layer == Int(CGWindowLevelForKey(.floatingWindow))
+    }
+
     /// The frontmost window that answers for a click, with the edges compared
     /// by hand so that a point sitting exactly on the right or bottom edge is
     /// still inside, which `CGRect.contains` would drop. Every condition is
@@ -136,7 +144,7 @@ enum WindowServerSupport {
                   point.x >= bounds.minX, point.x <= bounds.maxX,
                   point.y >= bounds.minY, point.y <= bounds.maxY,
                   let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue,
-                  layer == 0,
+                  isSnapEligibleWindowLayer(layer),
                   (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1 > 0,
                   let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
                   pid != ownProcessID,
