@@ -594,6 +594,28 @@ enum AgentLimitSupport {
     /// its renewal moved on once the old one went by. A renewal that only
     /// moves before then is the same window read another way, as the Claude
     /// app's latest possible end is the account's exact one minutes later.
+    /// How far use must fall for a window to have renewed. Two readings of the same
+    /// window, from the app and from the account, differ by a few points at most;
+    /// a renewal, banked or not, takes use down to near nothing.
+    static let renewalDrop = 20.0
+
+    /// Whether `current`, the reading now, shows the window `before` renewed, once
+    /// `before`'s own renewal time has passed. A window the reading shows still
+    /// running, with use that has not fallen, has not.
+    static func renewalIsReal(_ before: AgentLimitWindow, current: AgentLimitWindow, now: Date) -> Bool {
+        guard let resets = current.resetsAt, resets > now else { return true }
+        return current.usedPercent + renewalDrop <= before.usedPercent
+    }
+
+    /// Whether a warned window has been renewed ahead of its time, as a banked reset
+    /// does: use fell to near nothing, or its renewal moved on once the old one went
+    /// by. A small fall is two readings of the window, not a renewal.
+    static func bankedReset(_ before: AgentLimitWindow, to window: AgentLimitWindow, observedAt: Date) -> Bool {
+        if window.usedPercent + renewalDrop <= before.usedPercent { return true }
+        guard let was = before.resetsAt, let resets = window.resetsAt else { return false }
+        return resets.timeIntervalSince(was) > 60 && observedAt >= was
+    }
+
     static func renewed(_ before: AgentLimitWindow, to window: AgentLimitWindow, observedAt: Date) -> Bool {
         if window.usedPercent + 1 < before.usedPercent { return true }
         guard let was = before.resetsAt, let resets = window.resetsAt else { return false }

@@ -898,9 +898,11 @@ final class AgentUsageService: ObservableObject {
         // news now rather than at the renewal it replaced or, as a Claude
         // week keeps its renewal, at that one.
         for (id, entry) in warned {
+            // Every notice reads the one merged reading the cards show, so two sources
+            // that differ a little can never read as a renewal.
             guard let reading = store.limits[entry.provider],
                   let window = reading.windows.first(where: { $0.id == id }), window.usedPercent < threshold,
-                  AgentLimitSupport.renewed(entry.window, to: window, observedAt: reading.observedAt) else { continue }
+                  AgentLimitSupport.bankedReset(entry.window, to: window, observedAt: reading.observedAt) else { continue }
             warned[id] = nil
             report(.limitReset(provider: entry.provider, window: window))
         }
@@ -911,6 +913,15 @@ final class AgentUsageService: ObservableObject {
     private func reportRenewals(now: Date) {
         for (id, entry) in warned {
             guard let resets = entry.window.resetsAt, resets <= now else { continue }
+            // The merged reading has the last word once it was taken after the renewal time. A window it still shows running, with
+            // use that has not fallen, has not renewed: the warning's renewal time came
+            // from another reading of it, so the window is followed on from the one shown.
+            if let reading = store.limits[entry.provider], reading.observedAt >= resets,
+               let current = reading.windows.first(where: { $0.id == id }),
+               !AgentLimitSupport.renewalIsReal(entry.window, current: current, now: now) {
+                if current.resetsAt.map({ $0 > now }) == true { warned[id] = (entry.provider, current) }
+                continue
+            }
             warned[id] = nil
             report(.limitReset(provider: entry.provider, window: entry.window))
         }
