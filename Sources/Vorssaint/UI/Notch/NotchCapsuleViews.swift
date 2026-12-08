@@ -437,7 +437,7 @@ private struct NotchCapsuleCompanionMark: View {
                     NotchCapsuleCalendarStrip.clockMark(countdown, now: context.date)
                 }
             }
-        case .timer, .keepAwake, .watch:
+        case .timer, .keepAwake, .watch, .convert:
             EmptyView()
         }
     }
@@ -530,6 +530,39 @@ struct NotchCapsuleDownloadStrip: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(item?.fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")
+        .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+    }
+}
+
+/// The same on a floating capsule.
+struct NotchCapsuleConvertStrip: View {
+    @ObservedObject var service: NotchService
+    let size: CGSize
+    var displayGeometry: NotchGeometry? = nil
+    @ObservedObject private var progress = ConvertProgress.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        NotchCapsuleRow(size: size, geometry: displayGeometry ?? service.geometry) {
+            HStack(spacing: CapsuleLayout.spacing) {
+                NotchCapsuleSymbol(name: NotchCompactActivity.convert.symbol)
+                Text(progress.name).font(Font(CapsuleLayout.detailFont as CTFont)).lineLimit(1).truncationMode(.middle)
+                if let fraction = progress.fraction {
+                    NotchMeter(value: fraction, height: CapsuleLayout.meterHeight)
+                        .frame(width: CapsuleLayout.downloadMeterWidth)
+                        .padding(.leading, CapsuleLayout.groupSpacing - CapsuleLayout.spacing)
+                    Text(fraction, format: NotchDownloadSupport.percentFormat(l10n.language))
+                        .font(Font(CapsuleLayout.smallFont as CTFont))
+                        .lineLimit(1)
+                        .frame(width: CapsuleLayout.downloadPercentWidth(l10n.language), alignment: .trailing)
+                } else {
+                    ProgressView().controlSize(.mini).frame(width: CapsuleLayout.spinnerWidth)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(progress.name)
+        .accessibilityValue(progress.fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")
         .accessibilityHint(FeatureStrings.notch(l10n.language).open)
     }
 }
