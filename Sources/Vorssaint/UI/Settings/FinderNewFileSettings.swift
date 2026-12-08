@@ -191,13 +191,13 @@ private struct FinderNewFileToolbarGuide: View {
     // A small map of the two places to look, with the same symbol as the extension.
     private var toolbarIllustration: some View {
         HStack(spacing: 10) {
-            Image(systemName: "chevron.left")
+            Image(systemName: "chevron.backward")
             Text(strings.page).fontWeight(.medium)
             Divider().frame(height: 16)
             Label(strings.title, systemImage: "doc.badge.plus")
                 .fontWeight(.semibold)
                 .foregroundStyle(Color.accentColor)
-            Image(systemName: "chevron.right.2")
+            Image(systemName: "chevron.forward.2")
         }
         .font(.callout)
         .foregroundStyle(.secondary)
