@@ -130,15 +130,22 @@ final class MouseAppExceptions: ObservableObject {
 
     // MARK: - The question the taps ask
 
-    /// True when the app under the pointer or the app that posted the event is
-    /// on this feature's list. Source ids are used only by the two scroll taps;
-    /// hardware wheel events have no app source and keep the original path.
+    /// True when the app under the pointer, the app that posted the event or
+    /// the process the event is annotated to reach is on this feature's list.
+    /// Source and target ids are used only by the two scroll taps; hardware
+    /// wheel events have no app source, while the annotated tap already knows
+    /// the receiving process.
     func excludesPointerTarget(_ scope: MouseExceptionScope,
                                at point: CGPoint,
-                               sourceProcessID: Int64 = 0) -> Bool {
+                               sourceProcessID: Int64 = 0,
+                               targetProcessID: Int64 = 0) -> Bool {
         let (exceptions, sources) = lookup(scope)
         guard !exceptions.isEmpty else { return false }
         if let pid = MouseAppExceptionSupport.sourceProcessID(sourceProcessID),
+           sources.contains(pid) {
+            return true
+        }
+        if let pid = MouseAppExceptionSupport.sourceProcessID(targetProcessID),
            sources.contains(pid) {
             return true
         }

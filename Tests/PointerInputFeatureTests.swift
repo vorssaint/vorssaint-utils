@@ -3557,6 +3557,21 @@ enum PointerInputFeatureTests {
                 exceptions.setSourceTracking(true, for: .smoothScroll)
                 suite.expect(exceptions.runningScopes.contains(.smoothScroll),
                        "an app listed by the path of its file is found among the running apps")
+                let coveredPoint = CGPoint(x: 20, y: 20)
+                let targetedExceptions = MouseAppExceptions(
+                    uptime: PointerInputTestClock().read,
+                    onScreenWindows: {
+                        [MouseAppExceptionSupport.Window(frame: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                                         layer: 0, processID: 5, number: 20)]
+                    },
+                    receivingWindow: { _ in nil },
+                    identitiesForProcess: { _ in ["com.example.other"] })
+                targetedExceptions.setSourceTracking(true, for: .smoothScroll)
+                suite.expect(!targetedExceptions.excludesPointerTarget(.smoothScroll, at: coveredPoint)
+                        && targetedExceptions.excludesPointerTarget(.smoothScroll, at: coveredPoint,
+                                                                     targetProcessID: Int64(front.processIdentifier)),
+                       "an exact wheel receiver listed by path is left alone although the window under the pointer belongs to another app")
+                targetedExceptions.setSourceTracking(false, for: .smoothScroll)
                 exceptions.setSourceTracking(false, for: .smoothScroll)
             }
         }
