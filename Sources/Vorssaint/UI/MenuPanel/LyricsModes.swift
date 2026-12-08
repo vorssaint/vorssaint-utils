@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The ways the wallpaper and the lock screen can show a lyric.
 enum LyricsMode: String, CaseIterable, Identifiable {
-    case constellation, scroll, typewriter, big, karaoke, pop, highlight, stack
+    case constellation, scroll, typewriter, big, karaoke, pop, highlight, stack, kinetic
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum LyricsMode: String, CaseIterable, Identifiable {
         case .pop: return "Word pop"
         case .highlight: return "Highlight"
         case .stack: return "Stack"
+        case .kinetic: return "Kinetic"
         }
     }
 
@@ -32,6 +33,7 @@ enum LyricsMode: String, CaseIterable, Identifiable {
         case .pop: return "bubbles.and.sparkles"
         case .highlight: return "highlighter"
         case .stack: return "list.bullet.indent"
+        case .kinetic: return "wand.and.rays"
         }
     }
 
@@ -61,9 +63,15 @@ struct LyricsLineClock {
     let edges: [(start: Double, end: Double)]
     let previous: String?
     let next: String?
+    /// Where the song stood and when the line began, in seconds.
+    let position: Double
+    let start: Double
 
     init?(lyrics: NotchLyrics, playback: NotchPlayback, offset: Double, date: Date) {
-        let position = playback.position(at: date)
+        self.init(lyrics: lyrics, position: playback.position(at: date), offset: offset)
+    }
+
+    init?(lyrics: NotchLyrics, position: Double, offset: Double) {
         guard let i = lyrics.activeIndex(at: position, offset: offset) else { return nil }
         index = i
         text = lyrics.lines[i].text
@@ -71,6 +79,8 @@ struct LyricsLineClock {
         previous = i > 0 ? lyrics.lines[i - 1].text : nil
         next = i + 1 < lyrics.lines.count ? lyrics.lines[i + 1].text : nil
         let start = lyrics.lines[i].time + offset
+        self.position = position
+        self.start = start
         let end = i + 1 < lyrics.lines.count ? lyrics.lines[i + 1].time + offset : start + 5
         let gap = max(end - start, 0.8)
         let natural = Double(words.count) * 0.6 + 1
@@ -185,12 +195,14 @@ struct LyricsTextModeView: View {
     let playback: NotchPlayback
     let offset: Double
     let accent: Color
+    @State private var smoother = LyricsPlaybackSmoother()
 
     var body: some View {
         GeometryReader { proxy in
             let unit = max(proxy.size.height / 10, 8)
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !playback.isPlaying || !active)) { context in
-                if let clock = LyricsLineClock(lyrics: lyrics, playback: playback, offset: offset, date: context.date) {
+            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !playback.isPlaying || !active)) { context in
+                if let clock = LyricsLineClock(lyrics: lyrics, position: smoother.position(playback, at: context.date),
+                                               offset: offset) {
                     content(clock, unit: unit, date: context.date)
                         .frame(width: proxy.size.width, height: proxy.size.height)
                         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: clock.index)
@@ -206,6 +218,7 @@ struct LyricsTextModeView: View {
         case .karaoke: karaoke(clock, unit: unit)
         case .pop: pop(clock, unit: unit)
         case .highlight: highlight(clock, unit: unit)
+        case .kinetic: kinetic(clock, unit: unit)
         default: stack(clock, unit: unit)
         }
     }
@@ -301,6 +314,72 @@ struct LyricsTextModeView: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
+    // MARK: Kinetic
+
+    /// Size, height and opacity of a word `depth` places back from the one
+    /// being sung, which sits at depth zero: each word that follows it pushes
+    /// the earlier ones up the screen, smaller and fainter, until they leave.
+    private static func kineticSlot(_ depth: Double) -> (size: Double, y: Double, alpha: Double) {
+        let sizes = [1.9, 0.78, 0.55, 0.4], heights = [0.5, -0.62, -1.1, -1.45], alphas = [1.0, 0.62, 0.3, 0.0]
+        let d = min(3, max(0, depth))
+        let low = Int(d), high = min(3, low + 1), t = d - Double(low)
+        func mix(_ values: [Double]) -> Double { values[low] + (values[high] - values[low]) * t }
+        return (mix(sizes), mix(heights), mix(alphas))
+    }
+
+    /// One word at a time, large and heavy over the cover, as it is sung: it
+    /// lands out of a blur with a few streaks of light behind it, and the
+    /// words before it step up and back.
+    private func kinetic(_ clock: LyricsLineClock, unit: CGFloat) -> some View {
+        let words = clock.words
+        let current = clock.edges.lastIndex { clock.progress >= $0.start } ?? 0
+        let edge = clock.edges.isEmpty ? (start: 0.0, end: 1.0) : clock.edges[min(current, clock.edges.count - 1)]
+        let arrive = min(1, max(0, (clock.progress - edge.start) / 0.09))
+        let eased = 1 - pow(1 - arrive, 3)
+        let shown = words.isEmpty ? [] : Array(max(0, current - 3)...min(current, words.count - 1))
+        return ZStack {
+            Canvas { gc, size in
+                var rng = LyricsSeed(state: UInt64(truncatingIfNeeded: clock.index) &* 131 &+ UInt64(current) &* 17)
+                let center = CGPoint(x: size.width / 2, y: size.height * 0.62)
+                for _ in 0..<10 {
+                    let angle = Double.random(in: 0..<(2 * .pi), using: &rng)
+                    let near = Double.random(in: 0.12...0.4, using: &rng) * Double(size.width)
+                    let length = Double.random(in: 0.04...0.16, using: &rng) * Double(size.width) * (1 - eased * 0.5)
+                    let drift = eased * Double(size.width) * 0.06
+                    var path = Path()
+                    path.move(to: CGPoint(x: center.x + cos(angle) * (near + drift), y: center.y + sin(angle) * (near + drift) * 0.55))
+                    path.addLine(to: CGPoint(x: center.x + cos(angle) * (near + drift + length),
+                                             y: center.y + sin(angle) * (near + drift + length) * 0.55))
+                    gc.stroke(path, with: .color(.white.opacity(0.55 * (1 - eased))), lineWidth: 1.2)
+                }
+            }
+            .allowsHitTesting(false)
+            ForEach(shown, id: \.self) { i in
+                let isCurrent = i == current
+                let depth = isCurrent ? 0 : Double(current - 1 - i) + eased
+                let slot = Self.kineticSlot(depth)
+                let wobble = CGFloat(((i * 37 + clock.index * 11) % 7) - 3) * unit * 0.2
+                let size = unit * CGFloat(slot.size)
+                Text(words[i])
+                    .font(.system(size: size, weight: .heavy))
+                    .tracking(-size * 0.03)
+                    .lineLimit(1).minimumScaleFactor(0.3)
+                    .foregroundStyle(lyricFace(isCurrent ? .white : accent.opacity(0.9)))
+                    .lyricDepth(size, strength: isCurrent ? 1 : 0.3)
+                    .shadow(color: accent.opacity(isCurrent ? 0.55 : 0), radius: unit * 0.9)
+                    .scaleEffect(isCurrent ? 1 + (1 - eased) * 0.38 : 1)
+                    .blur(radius: isCurrent ? (1 - eased) * unit * 0.5 : 0)
+                    .opacity(isCurrent ? min(1, arrive * 2.5) : slot.alpha)
+                    .offset(x: wobble * (isCurrent ? 0.5 : 1.3),
+                            y: unit * CGFloat(slot.y) + (isCurrent ? (1 - eased) * unit * 0.3 : 0))
+            }
+            if words.isEmpty { Text("♪").font(.system(size: unit * 1.6, weight: .heavy)).foregroundStyle(.white.opacity(0.4)) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .id(clock.index)
+        .transition(.opacity)
+    }
+
     // MARK: Stack
 
     private func stack(_ clock: LyricsLineClock, unit: CGFloat) -> some View {
@@ -344,5 +423,18 @@ extension View {
         } else {
             self.shadow(color: .black.opacity(0.4 * strength), radius: max(1, size * 0.16), x: 0, y: size * 0.05)
         }
+    }
+}
+
+
+/// A repeatable run of numbers for a view's scatter, so the same moment draws the same way.
+struct LyricsSeed: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

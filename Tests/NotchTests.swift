@@ -2047,6 +2047,7 @@ enum NotchTests {
         NotchSectionPagingTests.run(suite)
         NotchKeyboardLightTests.run(suite)
         NotchActivityTests.run(suite)
+        LyricsSmootherTests.run(suite)
         NotchWatchTests.run(suite)
         NotchMascotTests.run(suite)
         NotchCompanionTests.run(suite)

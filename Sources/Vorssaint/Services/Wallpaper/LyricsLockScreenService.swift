@@ -83,7 +83,7 @@ final class LyricsLockScreenService {
         // camera's own footprint.
         let island = Self.islandRect(on: screen)
         let notched = AppFeature.notch.isAvailable && NotchService.shared.geometry.isNotched
-        let expanded = CGSize(width: 540, height: island.height + 156)
+        let expanded = CGSize(width: 540, height: island.height + 226)
         let surfaceFrame = CGRect(x: screen.frame.midX - expanded.width / 2, y: screen.frame.maxY - expanded.height,
                                   width: expanded.width, height: expanded.height)
         model.pickerOpen = false
