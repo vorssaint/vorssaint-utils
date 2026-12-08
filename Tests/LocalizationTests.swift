@@ -89,6 +89,7 @@ enum LocalizationTests {
                 ("stageManager", { WindowStageManagerStrings.localized($0) }),
                 ("edgeSnapRestore", { WindowEdgeSnapRestoreStrings.localized($0) }),
                 ("pointerDisplay", { PointerDisplayStrings.localized($0) }),
+                ("displayArrangement", { DisplayArrangementStrings.localized($0) }),
                 ("graphScale", { GraphScaleStrings.localized($0) }),
                 ("notchLowBattery", { NotchLowBatteryStrings.localized($0) }),
                 ("downloadOrganizer", { WhatsAppOrganizerStrings.localized($0) }),

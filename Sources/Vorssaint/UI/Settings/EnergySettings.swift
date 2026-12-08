@@ -326,6 +326,7 @@ struct EnergySettings: View {
                         }
                     }
                 }
+                DisplayArrangementView(height: 220)
                 if let failure = brightness.displayControlFailure {
                     Text(displayControlFailureText(failure, strings: strings))
                         .font(.caption)
