@@ -1717,7 +1717,9 @@ final class NotchService: ObservableObject {
             updateCaptureControlsHover(wasInside: wasInside)
             return
         }
-        guard !pinned, !heldDrag, !keepsWorkingSurface else {
+        // A file drag that revealed the island keeps it until the drag ends: the
+        // pointer crossing its edge on the way must not open or close anything.
+        guard !pinned, !heldDrag, !dragPlaceholder, !keepsWorkingSurface else {
             hoverWork?.cancel(); hoverWork = nil
             // A dialog or menu keeps the island, not a banner the pointer left.
             if !inside { releaseNotification() }
