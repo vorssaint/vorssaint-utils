@@ -123,6 +123,9 @@ struct AgentUsageSnapshot: Equatable {
     var limits: [AgentProvider: AgentLimits] = [:]
     var plans: [AgentProvider: AgentPlan] = [:]
     var live: [AgentLiveSession] = []
+    /// An agent's use split by the login that was signed in, for each agent
+    /// that has had more than one.
+    var accountSplits: [AgentProvider: AgentAccountSplit] = [:]
     /// A Claude turn has gone quiet but still waits on a shell command, as
     /// with a long build. It is not in `live`, since it writes nothing.
     var claudeCommandWaiting = false

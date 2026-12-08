@@ -357,6 +357,10 @@ if (( TEST )); then
         Sources/Vorssaint/Services/AgentUsage/AgentCodexServer.swift
         Sources/Vorssaint/Services/AgentUsage/CodexAccountLimits.swift
         Sources/Vorssaint/Services/AgentUsage/CodexProfileLimitsService.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAccountLedger.swift
+        Sources/Vorssaint/Services/AgentUsage/AgentAccountSplit.swift
+        Sources/Vorssaint/Services/AgentUsage/ClaudeExtraAccountsService.swift
+        Sources/Vorssaint/UI/Notch/AgentAccountShade.swift
         Sources/Vorssaint/Services/AgentUsage/AgentOpenCodeReader.swift
         Sources/Vorssaint/Services/AgentUsage/AgentKiloReader.swift
         Sources/Vorssaint/Services/AgentUsage/AgentKiloService.swift

@@ -59,6 +59,10 @@ struct NotchAgentTile: Identifiable, Equatable {
     let provider: AgentProvider?
     /// An explicitly chosen account's card; nil for the default reading.
     var accountID: String? = nil
+    /// The accounts one card holds, in the order a swipe steps through them: an
+    /// empty string is the signed-in login the agent's own logs describe. Empty
+    /// when the agent has a single account.
+    var pages: [String] = []
     /// The Resets card beside added Codex homes, which says whose resets they are.
     var namesDefaultAccount = false
     /// When nothing is running, the Now card lists each visible provider.
@@ -331,17 +335,29 @@ enum NotchAgentSupport {
     /// card, the usual home among them when they add it.
     static func tiles(cards: [NotchAgentCard], providers: [AgentProvider],
                       codexAccounts: [String] = [], claudeAccount: String? = nil,
+                      claudeExtra: [String] = [], remembered: [AgentProvider: [String]] = [:],
                       snapshot: AgentUsageSnapshot = AgentUsageSnapshot()) -> [NotchAgentTile] {
         let activityOnly = providers == [.cursor] && !snapshot.days.contains { ($0.byProvider[.cursor]?.tokens.total ?? 0) > 0 }
         let shown = activityOnly ? cards.filter { $0 == .live } : cards
         return shown.flatMap { card -> [NotchAgentTile] in
             switch card {
-            case .limits: return providers.filter(\.reportsLimits).flatMap { provider -> [NotchAgentTile] in
-                if provider == .claude, let claudeAccount {
-                    return [NotchAgentTile(card: .limits, provider: provider, accountID: claudeAccount)]
+            case .limits: return providers.filter(\.reportsLimits).map { provider -> NotchAgentTile in
+                // One card per agent; each account it has is a page of it, the
+                // live ones first and then those that signed out, newest first.
+                var pages: [String]
+                var primary: String?
+                if provider == .claude {
+                    primary = claudeAccount
+                    pages = [claudeAccount ?? ""] + claudeExtra
+                } else if provider == .codex, !codexAccounts.isEmpty {
+                    primary = codexAccounts[0]
+                    pages = codexAccounts
+                } else {
+                    pages = [""]
                 }
-                guard provider == .codex, !codexAccounts.isEmpty else { return [NotchAgentTile(card: .limits, provider: provider)] }
-                return codexAccounts.map { NotchAgentTile(card: .limits, provider: provider, accountID: $0) }
+                pages += remembered[provider] ?? []
+                return NotchAgentTile(card: .limits, provider: provider, accountID: primary,
+                                      pages: pages.count > 1 ? pages : [])
             }
             // Banked resets belong to a Codex account: the default one, which
             // the card names once others have cards.
@@ -426,7 +442,7 @@ enum NotchAgentSupport {
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {
         if row.contains(where: \.card.fullWidth) { return chartHeight }
-        let base = row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        let base = row.contains { $0.accountID != nil || $0.pages.count > 1 || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
         guard let count = row.first(where: { $0.idleProviderCount > 0 })?.idleProviderCount else { return base }
         // Vertical padding, header and header gap take 44 points. Each idle
         // mark needs 15 points, with a 5-point gap between providers.
