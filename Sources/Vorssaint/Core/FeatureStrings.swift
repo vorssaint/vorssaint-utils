@@ -4,6 +4,11 @@
 import Foundation
 
 enum FeatureStrings {
+    /// Use the same localized strings as the embedded Finder extension.
+    static func finderNewFile(_ language: AppLanguage) -> FinderNewFileStrings {
+        FinderNewFileStrings.localized(language.rawValue)
+    }
+
     static func settingsCategories(_ language: AppLanguage) -> SettingsCategoryStrings {
         switch language {
         case .enUS: return .enUS
@@ -190,6 +195,11 @@ extension ClipboardFeatureStrings {
         includeImagesFiles: "복사한 이미지와 파일도 저장",
         includeImagesFilesCaption: "이미지는 기록에 추가되고 파일은 위치 링크로 저장됩니다. 텍스트 항목처럼 고정하고 붙여넣을 수 있습니다.",
         imageEntryLabel: "이미지",
+        cardKindText: "텍스트",
+        cardKindLink: "링크",
+        cardKindColor: "색상",
+        cardKindFile: "파일",
+        cardCharacterCountFormat: "%d자",
         fileCountFormat: "파일 %d개",
         pasteImageAsFile: "복사한 이미지를 파일로 붙여넣기",
         pasteImageAsFileCaption: "Finder가 활성화되어 있을 때 ⌘V를 누르면 복사한 이미지가 현재 폴더에 PNG로 저장됩니다.",
@@ -213,7 +223,10 @@ extension ClipboardFeatureStrings {
         historyLayout: "기록 레이아웃",
         historyLayoutCards: "카드",
         historyLayoutList: "목록",
-        showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시"
+        showSourceAppIconsInList: "목록 보기에 원본 앱 아이콘 표시",
+        addNote: "설명 추가…",
+        editNote: "설명 편집…",
+        noteTitle: "설명"
     )
 }
 
@@ -317,7 +330,7 @@ extension WindowLayoutFeatureStrings {
 extension MonitorAlertFeatureStrings {
     static let ko = MonitorAlertFeatureStrings(
         section: "알림",
-        caption: "선택한 기준에 도달하면 알림이 표시됩니다. CPU 사용량과 온도 알림은 기준을 약 12초 동안 계속 넘어야 하므로 짧은 급증은 무시됩니다. 반복 설정은 같은 알림의 반복만 제한합니다.",
+        caption: "선택한 기준에 도달하면 알림이 표시됩니다. CPU 사용량과 온도 알림은 기준을 약 12초 동안 계속 넘어야 하므로 짧은 급증은 무시됩니다. 같은 볼륨의 디스크 공간 알림은 6시간 후에 반복됩니다. 여유 공간이 선택한 기준의 절반 미만으로 줄어들면 한 번 더 일찍 알립니다. 반복 설정은 그 외 알림에 각각 적용됩니다.",
         notificationsDenied: "시스템 설정에서 Vorssaint 알림이 꺼져 있어 경고를 표시할 수 없습니다.",
         cpu: "높은 CPU 사용량",
         cpuTemperature: "높은 CPU 온도",
@@ -341,7 +354,7 @@ extension MonitorAlertFeatureStrings {
         memoryTitle: "위험한 메모리",
         memoryBody: "메모리 압력이 위험 수준에 도달했습니다.",
         diskTitle: "부족한 디스크 공간",
-        diskBodyFormat: "%@의 여유 공간이 %d%% 미만입니다.",
+        diskBodyFormat: "%@의 여유 공간이 %@%% 미만입니다.",
         batteryTitle: "낮은 배터리",
         batteryBodyFormat: "배터리 잔량이 %d%%입니다.",
         batteryTemperature: "높은 배터리 온도",
@@ -517,6 +530,11 @@ struct ClipboardFeatureStrings {
     let includeImagesFiles: String
     let includeImagesFilesCaption: String
     let imageEntryLabel: String
+    let cardKindText: String
+    let cardKindLink: String
+    let cardKindColor: String
+    let cardKindFile: String
+    let cardCharacterCountFormat: String
     let fileCountFormat: String
     let pasteImageAsFile: String
     let pasteImageAsFileCaption: String
@@ -541,6 +559,9 @@ struct ClipboardFeatureStrings {
     let historyLayoutCards: String
     let historyLayoutList: String
     let showSourceAppIconsInList: String
+    let addNote: String
+    let editNote: String
+    let noteTitle: String
 
     static let enUS = ClipboardFeatureStrings(
         title: "Clipboard",
@@ -582,6 +603,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Also save copied images and files",
         includeImagesFilesCaption: "Images join the history and files are remembered as links to their location. Pin and paste them like any text item.",
         imageEntryLabel: "Image",
+        cardKindText: "Text",
+        cardKindLink: "Link",
+        cardKindColor: "Color",
+        cardKindFile: "File",
+        cardCharacterCountFormat: "%d characters",
         fileCountFormat: "%d files",
         pasteImageAsFile: "Paste copied images as files",
         pasteImageAsFileCaption: "When Finder is active, ⌘V saves a copied image as a PNG in the current folder.",
@@ -605,7 +631,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "History layout",
         historyLayoutCards: "Cards",
         historyLayoutList: "List",
-        showSourceAppIconsInList: "Show source app icons in list view"
+        showSourceAppIconsInList: "Show source app icons in list view",
+        addNote: "Add Description…",
+        editNote: "Edit Description…",
+        noteTitle: "Description"
     )
 
     static let ptBR = ClipboardFeatureStrings(
@@ -648,6 +677,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Guardar também imagens e arquivos copiados",
         includeImagesFilesCaption: "Imagens entram no histórico e arquivos são lembrados como links para o local deles. Fixe e cole como qualquer texto.",
         imageEntryLabel: "Imagem",
+        cardKindText: "Texto",
+        cardKindLink: "Link",
+        cardKindColor: "Cor",
+        cardKindFile: "Arquivo",
+        cardCharacterCountFormat: "%d caracteres",
         fileCountFormat: "%d arquivos",
         pasteImageAsFile: "Colar imagens copiadas como arquivos",
         pasteImageAsFileCaption: "Com o Finder ativo, ⌘V salva uma imagem copiada como PNG na pasta atual.",
@@ -671,7 +705,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Layout do histórico",
         historyLayoutCards: "Cartões",
         historyLayoutList: "Lista",
-        showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista"
+        showSourceAppIconsInList: "Mostrar ícones dos apps de origem na lista",
+        addNote: "Adicionar descrição…",
+        editNote: "Editar descrição…",
+        noteTitle: "Descrição"
     )
 
     static let tr = ClipboardFeatureStrings(
@@ -714,6 +751,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Kopyalanan görselleri ve dosyaları da kaydet",
         includeImagesFilesCaption: "Görseller geçmişe eklenir, dosyalar konumlarına bağlantı olarak hatırlanır. Metin gibi sabitle ve yapıştır.",
         imageEntryLabel: "Görsel",
+        cardKindText: "Metin",
+        cardKindLink: "Bağlantı",
+        cardKindColor: "Renk",
+        cardKindFile: "Dosya",
+        cardCharacterCountFormat: "%d karakter",
         fileCountFormat: "%d dosya",
         pasteImageAsFile: "Kopyalanan görselleri dosya olarak yapıştır",
         pasteImageAsFileCaption: "Finder etkinken ⌘V, kopyalanan görseli geçerli klasöre PNG olarak kaydeder.",
@@ -737,7 +779,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Geçmiş yerleşimi",
         historyLayoutCards: "Kartlar",
         historyLayoutList: "Liste",
-        showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster"
+        showSourceAppIconsInList: "Liste görünümünde kaynak uygulama simgelerini göster",
+        addNote: "Açıklama Ekle…",
+        editNote: "Açıklamayı Düzenle…",
+        noteTitle: "Açıklama"
     )
 
     static let ru = ClipboardFeatureStrings(
@@ -780,6 +825,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Сохранять также изображения и файлы",
         includeImagesFilesCaption: "Изображения попадают в историю, а файлы запоминаются как ссылки на их расположение. Закрепляйте и вставляйте их как текст.",
         imageEntryLabel: "Изображение",
+        cardKindText: "Текст",
+        cardKindLink: "Ссылка",
+        cardKindColor: "Цвет",
+        cardKindFile: "Файл",
+        cardCharacterCountFormat: "Символов: %d",
         fileCountFormat: "Файлов: %d",
         pasteImageAsFile: "Вставлять скопированные изображения как файлы",
         pasteImageAsFileCaption: "Когда Finder активен, ⌘V сохраняет скопированное изображение как PNG в текущей папке.",
@@ -803,7 +853,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Макет истории",
         historyLayoutCards: "Карточки",
         historyLayoutList: "Список",
-        showSourceAppIconsInList: "Показывать значки исходных приложений в списке"
+        showSourceAppIconsInList: "Показывать значки исходных приложений в списке",
+        addNote: "Добавить описание…",
+        editNote: "Изменить описание…",
+        noteTitle: "Описание"
     )
 
     static let es = ClipboardFeatureStrings(
@@ -846,6 +899,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Guardar también imágenes y archivos copiados",
         includeImagesFilesCaption: "Las imágenes entran en el historial y los archivos se recuerdan como enlaces a su ubicación. Fíjalos y pégalos como cualquier texto.",
         imageEntryLabel: "Imagen",
+        cardKindText: "Texto",
+        cardKindLink: "Enlace",
+        cardKindColor: "Color",
+        cardKindFile: "Archivo",
+        cardCharacterCountFormat: "%d caracteres",
         fileCountFormat: "%d archivos",
         pasteImageAsFile: "Pegar imágenes copiadas como archivos",
         pasteImageAsFileCaption: "Con Finder activo, ⌘V guarda una imagen copiada como PNG en la carpeta actual.",
@@ -869,7 +927,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Diseño del historial",
         historyLayoutCards: "Tarjetas",
         historyLayoutList: "Lista",
-        showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista"
+        showSourceAppIconsInList: "Mostrar iconos de las apps de origen en la lista",
+        addNote: "Añadir descripción…",
+        editNote: "Editar descripción…",
+        noteTitle: "Descripción"
     )
 
     static let sk = ClipboardFeatureStrings(
@@ -912,6 +973,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Ukladať aj skopírované obrázky a súbory",
         includeImagesFilesCaption: "Obrázky sa pridajú do histórie a súbory sa zapamätajú ako odkazy na ich umiestnenie. Pripínajte a prilepujte ich ako hocijaký text.",
         imageEntryLabel: "Obrázok",
+        cardKindText: "Text",
+        cardKindLink: "Odkaz",
+        cardKindColor: "Farba",
+        cardKindFile: "Súbor",
+        cardCharacterCountFormat: "Znaky: %d",
         fileCountFormat: "Súbory: %d",
         pasteImageAsFile: "Prilepiť skopírované obrázky ako súbory",
         pasteImageAsFileCaption: "Keď je aktívny Finder, ⌘V uloží skopírovaný obrázok ako PNG do aktuálneho priečinka.",
@@ -935,7 +1001,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Rozloženie histórie",
         historyLayoutCards: "Karty",
         historyLayoutList: "Zoznam",
-        showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname"
+        showSourceAppIconsInList: "Zobraziť ikony zdrojových aplikácií v zozname",
+        addNote: "Pridať popis…",
+        editNote: "Upraviť popis…",
+        noteTitle: "Popis"
     )
 
     static let de = ClipboardFeatureStrings(
@@ -978,6 +1047,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Auch kopierte Bilder und Dateien speichern",
         includeImagesFilesCaption: "Bilder wandern in den Verlauf, Dateien werden als Verweise auf ihren Ort gemerkt. Anheften und Einsetzen wie bei Text.",
         imageEntryLabel: "Bild",
+        cardKindText: "Text",
+        cardKindLink: "Link",
+        cardKindColor: "Farbe",
+        cardKindFile: "Datei",
+        cardCharacterCountFormat: "%d Zeichen",
         fileCountFormat: "%d Dateien",
         pasteImageAsFile: "Kopierte Bilder als Dateien einsetzen",
         pasteImageAsFileCaption: "Wenn Finder aktiv ist, speichert ⌘V ein kopiertes Bild als PNG im aktuellen Ordner.",
@@ -1001,7 +1075,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Verlaufslayout",
         historyLayoutCards: "Karten",
         historyLayoutList: "Liste",
-        showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen"
+        showSourceAppIconsInList: "Symbole der Quell-Apps in der Liste anzeigen",
+        addNote: "Beschreibung hinzufügen…",
+        editNote: "Beschreibung bearbeiten…",
+        noteTitle: "Beschreibung"
     )
 
     static let fr = ClipboardFeatureStrings(
@@ -1044,6 +1121,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Enregistrer aussi les images et fichiers copiés",
         includeImagesFilesCaption: "Les images rejoignent l’historique et les fichiers sont mémorisés comme des liens vers leur emplacement. Épinglez-les et collez-les comme du texte.",
         imageEntryLabel: "Image",
+        cardKindText: "Texte",
+        cardKindLink: "Lien",
+        cardKindColor: "Couleur",
+        cardKindFile: "Fichier",
+        cardCharacterCountFormat: "%d caractères",
         fileCountFormat: "%d fichiers",
         pasteImageAsFile: "Coller les images copiées comme fichiers",
         pasteImageAsFileCaption: "Lorsque Finder est actif, ⌘V enregistre l’image copiée au format PNG dans le dossier actuel.",
@@ -1067,7 +1149,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Disposition de l’historique",
         historyLayoutCards: "Cartes",
         historyLayoutList: "Liste",
-        showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste"
+        showSourceAppIconsInList: "Afficher les icônes des apps sources dans la liste",
+        addNote: "Ajouter une description…",
+        editNote: "Modifier la description…",
+        noteTitle: "Description"
     )
 
     static let it = ClipboardFeatureStrings(
@@ -1110,6 +1195,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "Salva anche immagini e file copiati",
         includeImagesFilesCaption: "Le immagini entrano nella cronologia e i file vengono ricordati come collegamenti alla loro posizione. Fissali e incollali come qualsiasi testo.",
         imageEntryLabel: "Immagine",
+        cardKindText: "Testo",
+        cardKindLink: "Link",
+        cardKindColor: "Colore",
+        cardKindFile: "File",
+        cardCharacterCountFormat: "%d caratteri",
         fileCountFormat: "%d file",
         pasteImageAsFile: "Incolla le immagini copiate come file",
         pasteImageAsFileCaption: "Quando Finder è attivo, ⌘V salva un’immagine copiata come PNG nella cartella attuale.",
@@ -1133,7 +1223,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "Layout cronologia",
         historyLayoutCards: "Schede",
         historyLayoutList: "Elenco",
-        showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco"
+        showSourceAppIconsInList: "Mostra le icone delle app di origine nell’elenco",
+        addNote: "Aggiungi descrizione…",
+        editNote: "Modifica descrizione…",
+        noteTitle: "Descrizione"
     )
 
     static let ja = ClipboardFeatureStrings(
@@ -1176,6 +1269,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "コピーした画像やファイルも保存",
         includeImagesFilesCaption: "画像は履歴に入り、ファイルは場所へのリンクとして記憶されます。テキストと同じようにピン留めやペーストができます。",
         imageEntryLabel: "画像",
+        cardKindText: "テキスト",
+        cardKindLink: "リンク",
+        cardKindColor: "カラー",
+        cardKindFile: "ファイル",
+        cardCharacterCountFormat: "%d文字",
         fileCountFormat: "%d個のファイル",
         pasteImageAsFile: "コピーした画像をファイルとしてペースト",
         pasteImageAsFileCaption: "Finder がアクティブなとき、⌘V でコピーした画像を現在のフォルダに PNG として保存します。",
@@ -1199,7 +1297,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "履歴のレイアウト",
         historyLayoutCards: "カード",
         historyLayoutList: "リスト",
-        showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示"
+        showSourceAppIconsInList: "リストにコピー元のアプリのアイコンを表示",
+        addNote: "説明を追加…",
+        editNote: "説明を編集…",
+        noteTitle: "説明"
     )
 
     static let zhHans = ClipboardFeatureStrings(
@@ -1242,6 +1343,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "同时保存拷贝的图片和文件",
         includeImagesFilesCaption: "图片会进入历史记录，文件会以其位置链接的形式被记住。可以像文本一样固定和粘贴。",
         imageEntryLabel: "图片",
+        cardKindText: "文本",
+        cardKindLink: "链接",
+        cardKindColor: "颜色",
+        cardKindFile: "文件",
+        cardCharacterCountFormat: "%d 个字符",
         fileCountFormat: "%d 个文件",
         pasteImageAsFile: "将拷贝的图片粘贴为文件",
         pasteImageAsFileCaption: "Finder 处于活动状态时，按 ⌘V 会将拷贝的图片以 PNG 格式存储到当前文件夹。",
@@ -1265,7 +1371,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "历史布局",
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
-        showSourceAppIconsInList: "在列表中显示来源应用图标"
+        showSourceAppIconsInList: "在列表中显示来源应用图标",
+        addNote: "添加说明…",
+        editNote: "编辑说明…",
+        noteTitle: "说明"
     )
 
     static let zhTW = ClipboardFeatureStrings(
@@ -1308,6 +1417,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "同時保存拷貝的圖片和檔案",
         includeImagesFilesCaption: "圖片會進入歷史記錄，檔案會以其位置連結的形式被記住。可以像文字一樣固定和貼上。",
         imageEntryLabel: "圖片",
+        cardKindText: "文字",
+        cardKindLink: "連結",
+        cardKindColor: "顏色",
+        cardKindFile: "檔案",
+        cardCharacterCountFormat: "%d 個字元",
         fileCountFormat: "%d 個檔案",
         pasteImageAsFile: "將複製的圖片貼上為檔案",
         pasteImageAsFileCaption: "Finder 啟用時，按下 ⌘V 會將複製的圖片以 PNG 格式儲存到目前的資料夾。",
@@ -1331,7 +1445,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "剪貼簿紀錄佈局",
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
-        showSourceAppIconsInList: "在列表中顯示來源 App 圖示"
+        showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        addNote: "新增說明…",
+        editNote: "編輯說明…",
+        noteTitle: "說明"
     )
 
     static let zhHK = ClipboardFeatureStrings(
@@ -1374,6 +1491,11 @@ struct ClipboardFeatureStrings {
         includeImagesFiles: "同時儲存拷貝的圖片和檔案",
         includeImagesFilesCaption: "圖片會加入歷史記錄，檔案會以其位置連結的形式被記住。可以像文字一樣固定和貼上。",
         imageEntryLabel: "圖片",
+        cardKindText: "文字",
+        cardKindLink: "連結",
+        cardKindColor: "顏色",
+        cardKindFile: "檔案",
+        cardCharacterCountFormat: "%d 個字元",
         fileCountFormat: "%d 個檔案",
         pasteImageAsFile: "將複製的圖片貼上為檔案",
         pasteImageAsFileCaption: "Finder 啟用時，按下 ⌘V 會將複製的圖片以 PNG 格式儲存到目前的資料夾。",
@@ -1397,7 +1519,10 @@ struct ClipboardFeatureStrings {
         historyLayout: "剪貼簿記錄佈局",
         historyLayoutCards: "卡片",
         historyLayoutList: "列表",
-        showSourceAppIconsInList: "在列表中顯示來源 App 圖示"
+        showSourceAppIconsInList: "在列表中顯示來源 App 圖示",
+        addNote: "新增說明…",
+        editNote: "編輯說明…",
+        noteTitle: "說明"
     )
 }
 
@@ -2767,7 +2892,7 @@ struct MonitorAlertFeatureStrings {
 
     static let enUS = MonitorAlertFeatureStrings(
         section: "Alerts",
-        caption: "Alerts fire when their selected limits are reached. CPU use and temperature alerts ignore spikes shorter than about 12 seconds. The repeat setting only limits repeats of the same alert.",
+        caption: "Alerts fire when their selected limits are reached. CPU use and temperature alerts ignore spikes shorter than about 12 seconds. Alerts for the same disk volume repeat after 6 hours, with one earlier alert if free space drops below half the selected limit. The repeat setting applies separately to each other alert.",
         notificationsDenied: "Notifications for Vorssaint are off in System Settings, so alerts cannot appear.",
         cpu: "High CPU",
         cpuTemperature: "High CPU temperature",
@@ -2791,7 +2916,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Critical memory",
         memoryBody: "Memory pressure reached the critical level.",
         diskTitle: "Low disk space",
-        diskBodyFormat: "%@ has less than %d%% free.",
+        diskBodyFormat: "%@ has less than %@%% free.",
         batteryTitle: "Low battery",
         batteryBodyFormat: "Battery is at %d%%.",
         batteryTemperature: "High battery temperature",
@@ -2802,7 +2927,7 @@ struct MonitorAlertFeatureStrings {
 
     static let ptBR = MonitorAlertFeatureStrings(
         section: "Alertas",
-        caption: "Os alertas disparam quando os limites escolhidos são atingidos. O uso da CPU e os alertas de temperatura ignoram picos com menos de 12 segundos. A opção de repetição só limita o mesmo alerta.",
+        caption: "Os alertas disparam quando os limites escolhidos são atingidos. O uso da CPU e os alertas de temperatura ignoram picos com menos de 12 segundos. O alerta de espaço para o mesmo volume se repete após 6 horas, com um aviso antecipado se o espaço livre cair abaixo da metade do limite escolhido. A opção de repetição vale separadamente para cada outro alerta.",
         notificationsDenied: "As notificações do Vorssaint estão desativadas nos Ajustes do Sistema, então os alertas não aparecem.",
         cpu: "CPU alta",
         cpuTemperature: "Temperatura alta da CPU",
@@ -2826,7 +2951,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Memória crítica",
         memoryBody: "A pressão de memória chegou ao nível crítico.",
         diskTitle: "Pouco espaço em disco",
-        diskBodyFormat: "%@ está com menos de %d%% livre.",
+        diskBodyFormat: "%@ está com menos de %@%% livre.",
         batteryTitle: "Bateria baixa",
         batteryBodyFormat: "A bateria está em %d%%.",
         batteryTemperature: "Temperatura alta da bateria",
@@ -2837,7 +2962,7 @@ struct MonitorAlertFeatureStrings {
 
     static let tr = MonitorAlertFeatureStrings(
         section: "Uyarılar",
-        caption: "Uyarılar seçilen eşiklere ulaşıldığında gönderilir. CPU kullanımı ve sıcaklık uyarıları yaklaşık 12 saniyeden kısa sıçramaları yok sayar. Tekrarlama ayarı yalnızca aynı uyarının tekrarlanmasını sınırlar.",
+        caption: "Uyarılar seçilen eşiklere ulaşıldığında gönderilir. CPU kullanımı ve sıcaklık uyarıları yaklaşık 12 saniyeden kısa sıçramaları yok sayar. Aynı disk birimi için uyarılar 6 saat sonra yinelenir. Boş alan, seçilen eşiğin yarısının altına düşerse bir uyarı daha erken gönderilir. Yineleme ayarı diğer her uyarı için ayrı ayrı geçerlidir.",
         notificationsDenied: "Sistem Ayarları’nda Vorssaint bildirimleri kapalı, bu yüzden uyarılar görünemez.",
         cpu: "Yüksek CPU",
         cpuTemperature: "Yüksek CPU sıcaklığı",
@@ -2861,7 +2986,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Kritik bellek",
         memoryBody: "Bellek basıncı kritik seviyeye ulaştı.",
         diskTitle: "Düşük disk alanı",
-        diskBodyFormat: "%@ diskinde %d%% altında boş alan var.",
+        diskBodyFormat: "%@ diskinde %@%% altında boş alan var.",
         batteryTitle: "Düşük pil",
         batteryBodyFormat: "Pil %d%% seviyesinde.",
         batteryTemperature: "Yüksek pil sıcaklığı",
@@ -2872,7 +2997,7 @@ struct MonitorAlertFeatureStrings {
 
     static let ru = MonitorAlertFeatureStrings(
         section: "Оповещения",
-        caption: "Оповещения появляются при достижении выбранных порогов. Загрузка CPU и температурные оповещения игнорируют скачки короче примерно 12 секунд. Настройка повтора ограничивает только повтор одного и того же оповещения.",
+        caption: "Оповещения появляются при достижении выбранных порогов. Загрузка CPU и температурные оповещения игнорируют скачки короче примерно 12 секунд. Оповещения о месте на одном и том же томе повторяются через 6 часов. Если свободного места станет меньше половины выбранного порога, одно оповещение придёт раньше. Настройка повтора действует отдельно для каждого из остальных оповещений.",
         notificationsDenied: "Уведомления Vorssaint выключены в Системных настройках, поэтому оповещения не появятся.",
         cpu: "Высокая нагрузка CPU",
         cpuTemperature: "Высокая температура CPU",
@@ -2896,7 +3021,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Критическая память",
         memoryBody: "Давление памяти достигло критического уровня.",
         diskTitle: "Мало места на диске",
-        diskBodyFormat: "На %@ осталось меньше %d%% свободного места.",
+        diskBodyFormat: "На %@ осталось меньше %@%% свободного места.",
         batteryTitle: "Низкий заряд батареи",
         batteryBodyFormat: "Заряд батареи: %d%%.",
         batteryTemperature: "Высокая температура батареи",
@@ -2907,7 +3032,7 @@ struct MonitorAlertFeatureStrings {
 
     static let es = MonitorAlertFeatureStrings(
         section: "Alertas",
-        caption: "Las alertas aparecen cuando se alcanzan los límites elegidos. El uso de CPU y las alertas de temperatura ignoran los picos de menos de unos 12 segundos. El ajuste de repetición solo limita la repetición de la misma alerta.",
+        caption: "Las alertas aparecen cuando se alcanzan los límites elegidos. El uso de CPU y las alertas de temperatura ignoran los picos de menos de unos 12 segundos. Las alertas de espacio para un mismo volumen se repiten tras 6 horas. Si el espacio libre cae por debajo de la mitad del límite elegido, se emite un aviso antes de tiempo. El ajuste de repetición se aplica por separado a cada una de las demás alertas.",
         notificationsDenied: "Las notificaciones de Vorssaint están desactivadas en Ajustes del Sistema, así que las alertas no aparecen.",
         cpu: "CPU alta",
         cpuTemperature: "Temperatura de CPU alta",
@@ -2931,7 +3056,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Memoria crítica",
         memoryBody: "La presión de memoria llegó al nivel crítico.",
         diskTitle: "Poco espacio en disco",
-        diskBodyFormat: "%@ tiene menos de %d%% libre.",
+        diskBodyFormat: "%@ tiene menos de %@%% libre.",
         batteryTitle: "Batería baja",
         batteryBodyFormat: "La batería está al %d%%.",
         batteryTemperature: "Temperatura de la batería alta",
@@ -2942,7 +3067,7 @@ struct MonitorAlertFeatureStrings {
 
     static let sk = MonitorAlertFeatureStrings(
         section: "Hlásenia",
-        caption: "Hlásenia sa spustia po dosiahnutí vybraných limitov. Hlásenia o vyťažení a teplote CPU ignorujú výkyvy kratšie ako približne 12 sekúnd. Nastavenie opakovania obmedzuje iba opakovanie toho istého hlásenia.",
+        caption: "Hlásenia sa spustia po dosiahnutí vybraných limitov. Hlásenia o vyťažení a teplote CPU ignorujú výkyvy kratšie ako približne 12 sekúnd. Upozornenia na voľné miesto na tom istom zväzku sa opakujú po 6 hodinách. Ak voľné miesto klesne pod polovicu zvoleného limitu, jedno upozornenie príde skôr. Nastavenie opakovania platí osobitne pre každé ďalšie upozornenie.",
         notificationsDenied: "Hlásenia pre Vorssaint sú vypnuté v Systémových nastaveniach, takže sa nemôžu zobraziť.",
         cpu: "Vysoké vyťaženie CPU",
         cpuTemperature: "Vysoká teplota CPU",
@@ -2966,7 +3091,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Kritická pamäť",
         memoryBody: "Tlak na pamäť dosiahol kritickú úroveň.",
         diskTitle: "Málo miesta na disku",
-        diskBodyFormat: "%@ má menej ako %d%% voľného miesta.",
+        diskBodyFormat: "%@ má menej ako %@%% voľného miesta.",
         batteryTitle: "Nízka batéria",
         batteryBodyFormat: "Batéria je na %d%%.",
         batteryTemperature: "Vysoká teplota batérie",
@@ -2977,7 +3102,7 @@ struct MonitorAlertFeatureStrings {
 
     static let de = MonitorAlertFeatureStrings(
         section: "Warnungen",
-        caption: "Warnungen erscheinen, wenn die gewählten Grenzwerte erreicht werden. CPU-Auslastung und Temperaturwarnungen ignorieren Spitzen, die kürzer als etwa 12 Sekunden dauern. Die Wiederholungseinstellung begrenzt nur die Wiederholung derselben Warnung.",
+        caption: "Warnungen erscheinen, wenn die gewählten Grenzwerte erreicht werden. CPU-Auslastung und Temperaturwarnungen ignorieren Spitzen, die kürzer als etwa 12 Sekunden dauern. Für dasselbe Volume werden Speicherplatzwarnungen nach 6 Stunden wiederholt. Fällt der freie Speicherplatz unter die Hälfte des gewählten Grenzwerts, kann eine Warnung früher erscheinen. Die Wiederholungseinstellung gilt für jede andere Warnung einzeln.",
         notificationsDenied: "Mitteilungen für Vorssaint sind in den Systemeinstellungen aus, daher können keine Warnungen erscheinen.",
         cpu: "Hohe CPU",
         cpuTemperature: "Hohe CPU-Temperatur",
@@ -3001,7 +3126,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Kritischer Speicher",
         memoryBody: "Der Speicherdruck hat den kritischen Wert erreicht.",
         diskTitle: "Wenig Speicherplatz",
-        diskBodyFormat: "%@ hat weniger als %d%% frei.",
+        diskBodyFormat: "%@ hat weniger als %@%% frei.",
         batteryTitle: "Niedriger Akkustand",
         batteryBodyFormat: "Der Akku ist bei %d%%.",
         batteryTemperature: "Hohe Akkutemperatur",
@@ -3012,7 +3137,7 @@ struct MonitorAlertFeatureStrings {
 
     static let fr = MonitorAlertFeatureStrings(
         section: "Alertes",
-        caption: "Les alertes apparaissent lorsque les seuils choisis sont atteints. L’utilisation du processeur et les alertes de température ignorent les pics de moins de 12 secondes environ. Le réglage de répétition limite uniquement la répétition de la même alerte.",
+        caption: "Les alertes apparaissent lorsque les seuils choisis sont atteints. L’utilisation du processeur et les alertes de température ignorent les pics de moins de 12 secondes environ. Pour un même volume, les alertes d’espace disque se répètent après 6 heures. Une alerte peut s’afficher plus tôt si l’espace libre passe sous la moitié du seuil choisi. Le réglage de répétition s’applique séparément à chaque autre alerte.",
         notificationsDenied: "Les notifications de Vorssaint sont désactivées dans Réglages Système, les alertes ne peuvent donc pas apparaître.",
         cpu: "CPU élevé",
         cpuTemperature: "Température CPU élevée",
@@ -3036,7 +3161,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Mémoire critique",
         memoryBody: "La pression mémoire a atteint le niveau critique.",
         diskTitle: "Espace disque faible",
-        diskBodyFormat: "%@ a moins de %d%% libre.",
+        diskBodyFormat: "%@ a moins de %@%% libre.",
         batteryTitle: "Batterie faible",
         batteryBodyFormat: "La batterie est à %d%%.",
         batteryTemperature: "Température de la batterie élevée",
@@ -3047,7 +3172,7 @@ struct MonitorAlertFeatureStrings {
 
     static let it = MonitorAlertFeatureStrings(
         section: "Avvisi",
-        caption: "Gli avvisi compaiono quando vengono raggiunte le soglie scelte. L’uso della CPU e gli avvisi di temperatura ignorano i picchi più brevi di circa 12 secondi. L’impostazione di ripetizione limita solo la ripetizione dello stesso avviso.",
+        caption: "Gli avvisi compaiono quando vengono raggiunte le soglie scelte. L’uso della CPU e gli avvisi di temperatura ignorano i picchi più brevi di circa 12 secondi. Gli avvisi sullo spazio libero dello stesso volume si ripetono dopo 6 ore. Se lo spazio libero scende sotto metà della soglia scelta, può comparire un avviso in anticipo. L’impostazione di ripetizione si applica separatamente a ciascun altro avviso.",
         notificationsDenied: "Le notifiche di Vorssaint sono disattivate in Impostazioni di Sistema, quindi gli avvisi non compaiono.",
         cpu: "CPU alta",
         cpuTemperature: "Temperatura CPU alta",
@@ -3071,7 +3196,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "Memoria critica",
         memoryBody: "La pressione della memoria ha raggiunto il livello critico.",
         diskTitle: "Poco spazio su disco",
-        diskBodyFormat: "%@ ha meno del %d%% libero.",
+        diskBodyFormat: "%@ ha meno del %@%% libero.",
         batteryTitle: "Batteria scarica",
         batteryBodyFormat: "La batteria è al %d%%.",
         batteryTemperature: "Temperatura batteria alta",
@@ -3082,7 +3207,7 @@ struct MonitorAlertFeatureStrings {
 
     static let ja = MonitorAlertFeatureStrings(
         section: "アラート",
-        caption: "選択したしきい値に達すると通知します。CPU 使用率と温度の通知は約 12 秒未満の短い急上昇を無視します。繰り返し設定は同じ通知の繰り返しだけを制限します。",
+        caption: "選択したしきい値に達すると通知します。CPU 使用率と温度の通知は約 12 秒未満の短い急上昇を無視します。同じボリュームの空き容量に関する通知は 6 時間後に繰り返されます。空き容量が設定したしきい値の半分を下回ると、1 回だけ早めに通知します。繰り返し設定はその他の通知に個別に適用されます。",
         notificationsDenied: "システム設定でVorssaintの通知がオフのため、アラートは表示されません。",
         cpu: "CPU 高負荷",
         cpuTemperature: "CPU 温度が高い",
@@ -3106,7 +3231,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "メモリが深刻",
         memoryBody: "メモリ圧迫が深刻レベルに達しました。",
         diskTitle: "ディスク空き容量不足",
-        diskBodyFormat: "%@ の空き容量が %d%% 未満です。",
+        diskBodyFormat: "%@ の空き容量が %@%% 未満です。",
         batteryTitle: "バッテリー残量低下",
         batteryBodyFormat: "バッテリー残量は %d%% です。",
         batteryTemperature: "バッテリー温度が高い",
@@ -3117,7 +3242,7 @@ struct MonitorAlertFeatureStrings {
 
     static let zhHans = MonitorAlertFeatureStrings(
         section: "提醒",
-        caption: "达到所选阈值时会发出提醒。CPU 使用率和温度提醒会忽略短于约 12 秒的短暂峰值。重复设置仅限制同一提醒的重复频率。",
+        caption: "达到所选阈值时会发出提醒。CPU 使用率和温度提醒会忽略短于约 12 秒的短暂峰值。同一宗卷的磁盘空间提醒间隔为 6 小时。可用空间降至所选阈值的一半以下时，会提前提醒一次。重复设置分别适用于其他各项提醒。",
         notificationsDenied: "Vorssaint 的通知已在系统设置中关闭，警报无法显示。",
         cpu: "CPU 过高",
         cpuTemperature: "CPU 温度过高",
@@ -3141,7 +3266,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "内存严重",
         memoryBody: "内存压力已达到严重级别。",
         diskTitle: "磁盘空间不足",
-        diskBodyFormat: "%@ 的可用空间低于 %d%%。",
+        diskBodyFormat: "%@ 的可用空间低于 %@%%。",
         batteryTitle: "电池电量低",
         batteryBodyFormat: "电池电量为 %d%%。",
         batteryTemperature: "电池温度过高",
@@ -3152,7 +3277,7 @@ struct MonitorAlertFeatureStrings {
 
     static let zhTW = MonitorAlertFeatureStrings(
         section: "提醒",
-        caption: "達到所選門檻時會發出提醒。CPU 使用率和溫度提醒會忽略短於約 12 秒的短暫尖峰。重複設定只限制相同提醒的重複頻率。",
+        caption: "達到所選門檻時會發出提醒。CPU 使用率和溫度提醒會忽略短於約 12 秒的短暫尖峰。同一卷宗的磁碟空間提醒間隔為 6 小時。可用空間降至所選門檻的一半以下時，會提前提醒一次。重複設定分別適用於其他各項提醒。",
         notificationsDenied: "Vorssaint 的通知已在系統設定中關閉，警示無法顯示。",
         cpu: "CPU 使用率過高",
         cpuTemperature: "CPU 溫度過高",
@@ -3176,7 +3301,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "記憶體壓力過高",
         memoryBody: "記憶體壓力已達到嚴重等級。",
         diskTitle: "磁碟空間不足",
-        diskBodyFormat: "%@ 的可用空間低於 %d%%。",
+        diskBodyFormat: "%@ 的可用空間低於 %@%%。",
         batteryTitle: "電池電量偏低",
         batteryBodyFormat: "電池電量為 %d%%。",
         batteryTemperature: "電池溫度過高",
@@ -3187,7 +3312,7 @@ struct MonitorAlertFeatureStrings {
 
     static let zhHK = MonitorAlertFeatureStrings(
         section: "提示",
-        caption: "達到所選門檻時會發出提示。CPU 使用率和溫度提示會忽略短於約 12 秒的短暫尖峰。重複設定只限制相同提示的重複頻率。",
+        caption: "達到所選門檻時會發出提示。CPU 使用率和溫度提示會忽略短於約 12 秒的短暫尖峰。同一卷宗的磁碟空間提示相隔 6 小時。可用空間跌至所選門檻的一半以下時，會提早發出一次提示。重複設定分別適用於其他各項提示。",
         notificationsDenied: "Vorssaint 的通知已在系統設定中關閉，警示無法顯示。",
         cpu: "CPU 使用率過高",
         cpuTemperature: "CPU 溫度過高",
@@ -3211,7 +3336,7 @@ struct MonitorAlertFeatureStrings {
         memoryTitle: "記憶體壓力過高",
         memoryBody: "記憶體壓力已達至嚴重水平。",
         diskTitle: "磁碟空間不足",
-        diskBodyFormat: "%@ 的可用空間低於 %d%%。",
+        diskBodyFormat: "%@ 的可用空間低於 %@%%。",
         batteryTitle: "電池電量偏低",
         batteryBodyFormat: "電池電量為 %d%%。",
         batteryTemperature: "電池溫度過高",
@@ -3273,6 +3398,11 @@ extension ClipboardFeatureStrings {
         includeImagesFiles: "Також зберігати скопійовані зображення та файли",
         includeImagesFilesCaption: "Зображення потрапляють в історію, а файли запам’ятовуються як посилання на їхнє розташування. Закріплюйте та вставляйте їх як будь-який текстовий елемент.",
         imageEntryLabel: "Зображення",
+        cardKindText: "Текст",
+        cardKindLink: "Посилання",
+        cardKindColor: "Колір",
+        cardKindFile: "Файл",
+        cardCharacterCountFormat: "Символів: %d",
         fileCountFormat: "Файлів: %d",
         pasteImageAsFile: "Вставляти скопійовані зображення як файли",
         pasteImageAsFileCaption: "Коли активний Finder, ⌘V зберігає скопійоване зображення як PNG у поточній папці.",
@@ -3296,7 +3426,10 @@ extension ClipboardFeatureStrings {
         historyLayout: "Розкладка історії",
         historyLayoutCards: "Картки",
         historyLayoutList: "Список",
-        showSourceAppIconsInList: "Показувати значки вихідних програм у списку"
+        showSourceAppIconsInList: "Показувати значки вихідних програм у списку",
+        addNote: "Додати опис…",
+        editNote: "Змінити опис…",
+        noteTitle: "Опис"
     )
 }
 
@@ -3400,7 +3533,7 @@ extension WindowLayoutFeatureStrings {
 extension MonitorAlertFeatureStrings {
     static let uk = MonitorAlertFeatureStrings(
         section: "Сповіщення",
-        caption: "Сповіщення спрацьовують, коли досягаються вибрані межі. Сповіщення про використання й температуру CPU ігнорують сплески коротші за 12 секунд. Налаштування повтору обмежує лише повтори того самого сповіщення.",
+        caption: "Сповіщення спрацьовують, коли досягаються вибрані межі. Сповіщення про використання й температуру CPU ігнорують сплески коротші за 12 секунд. Сповіщення про вільне місце на тому самому томі повторюються через 6 годин. Якщо вільного місця залишиться менше половини вибраного порога, одне сповіщення з’явиться раніше. Налаштування повтору діє окремо для кожного іншого сповіщення.",
         notificationsDenied: "Сповіщення Vorssaint вимкнено в Системних параметрах, тому вони не можуть з’являтися.",
         cpu: "Високий CPU",
         cpuTemperature: "Висока температура CPU",
@@ -3424,7 +3557,7 @@ extension MonitorAlertFeatureStrings {
         memoryTitle: "Критична пам’ять",
         memoryBody: "Тиск пам’яті досяг критичного рівня.",
         diskTitle: "Мало місця на диску",
-        diskBodyFormat: "На %@ залишилося менше %d%%.",
+        diskBodyFormat: "На %@ залишилося менше %@%%.",
         batteryTitle: "Низький заряд акумулятора",
         batteryBodyFormat: "Заряд акумулятора становить %d%%.",
         batteryTemperature: "Висока температура акумулятора",

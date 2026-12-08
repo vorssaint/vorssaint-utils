@@ -829,14 +829,19 @@ enum FinderBridge {
         return (result.ok, result.errorNumber == -128)
     }
 
-    static func insertionLocationPath() -> String? {
-        guard AppleScriptRunner.consentToAutomate(bundleID: finderBundleID) else { return nil }
+    static func insertionLocationPath(requestPermission: Bool = true) -> String? {
+        let allowed = requestPermission
+            ? AppleScriptRunner.consentToAutomate(bundleID: finderBundleID)
+            : Permissions.automationStatus(for: .finder) == .granted
+        guard allowed else { return nil }
         let script = """
         tell application "Finder"
             return POSIX path of (insertion location as alias)
         end tell
         """
-        let result = AppleScriptRunner.run(script)
+        // A folder suggestion is optional and must not hold the chooser up
+        // for AppleScript's default two-minute timeout when Finder is busy.
+        let result = AppleScriptRunner.run(requestPermission ? script : "with timeout of 1 second\n\(script)\nend timeout")
         guard result.ok else { return nil }
         let path = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         return path.isEmpty ? nil : path
