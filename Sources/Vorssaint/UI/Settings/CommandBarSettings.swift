@@ -573,6 +573,7 @@ struct CommandBarSettings: View {
         case .folders: return text.sourceFolders
         case .answers: return text.sourceAnswers
         case .calculator: return text.sourceCalculator
+        case .calculatorHistory: return text.sourceCalculatorHistory
         case .selection: return text.sourceSelection
         case .links: return text.linksTitle
         case .files: return text.sourceFiles

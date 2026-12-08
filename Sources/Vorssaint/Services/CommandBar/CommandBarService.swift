@@ -1080,7 +1080,7 @@ final class CommandBarService: ObservableObject {
     /// The chip order. Fixed, so the row never reshuffles under a pointer.
     private static let chipOrder: [CommandBarSource] = [
         .actions, .apps, .clipboard, .windows, .menus, .settingsPages, .macSettings,
-        .snippets, .emoji, .folders, .links,
+        .snippets, .emoji, .calculatorHistory, .folders, .links,
     ]
 
     /// Walks the chips with the arrow keys. Only while the field is empty:
@@ -1127,6 +1127,16 @@ final class CommandBarService: ObservableObject {
         if !isVisible { show() }
         query = ""
         setCategory(.emoji)
+    }
+
+    /// The calculator history's door, from the row the search offers. The
+    /// query that found the door is left at the threshold, so the list opens
+    /// as a browse instead of a filtered search.
+    func openCalculatorHistory() {
+        guard isEnabled(.calculatorHistory) else { return }
+        if !isVisible { show() }
+        query = ""
+        setCategory(.calculatorHistory)
     }
 
     func setCategory(_ source: CommandBarSource?) {
@@ -1183,6 +1193,8 @@ final class CommandBarService: ObservableObject {
             }
         case .killProcess:
             return AppFeature.killProcess.isAvailable
+        case .calculatorHistory:
+            return !calculationHistory.isEmpty
         case .quitApps, .uninstallApps, .answers, .calculator, .selection, .files:
             return false
         }
@@ -1213,6 +1225,10 @@ final class CommandBarService: ObservableObject {
                 self?.paste(entry)
             }
         case .killProcess: rows = killProcessEntries
+        case .calculatorHistory:
+            rows = isEnabled(.calculatorHistory)
+                ? CommandBarCatalog.calculationHistoryEntries(calculationHistory, bar: bar)
+                : []
         case .quitApps, .answers, .calculator, .selection, .files:
             rows = []
         }
@@ -1222,6 +1238,15 @@ final class CommandBarService: ObservableObject {
     /// The heading a category shows above its rows, with how many there are.
     private func categoryHeading(_ source: CommandBarSource, count: Int) -> String {
         categoryTitle(source) + " · \(count)"
+    }
+
+    /// The Clear row is a door, not a calculation, so it must not be counted
+    /// in the heading above the list.
+    private func categoryCount(_ rows: [CommandBarEntry], for source: CommandBarSource) -> Int {
+        guard source == .calculatorHistory else { return rows.count }
+        return rows.filter {
+            CommandBarCalculatorHistory.calculationID(fromRowID: $0.id) != nil
+        }.count
     }
 
     /// The localized name of a category. Mostly the words the Settings toggles
@@ -1246,6 +1271,7 @@ final class CommandBarService: ObservableObject {
         case .folders: return bar.sourceFolders
         case .answers: return bar.sourceAnswers
         case .calculator: return bar.sourceCalculator
+        case .calculatorHistory: return bar.sourceCalculatorHistory
         case .selection: return bar.sourceSelection
         case .files: return bar.sourceFiles
         case .links: return bar.linksTitle
@@ -1255,6 +1281,12 @@ final class CommandBarService: ObservableObject {
 
     func isEnabled(_ source: CommandBarSource) -> Bool {
         source.isAlwaysOn || !disabledCache.contains(source)
+    }
+
+    /// The history has no saved calculations, so its empty state can say so
+    /// instead of the generic "nothing found" a fruitless filter deserves.
+    var isCalculatorHistoryEmpty: Bool {
+        CommandBarCalculatorHistoryStore.entries.isEmpty
     }
 
     /// What the person pinned and what they bound, kept in memory. Both are
@@ -1272,6 +1304,11 @@ final class CommandBarService: ObservableObject {
     private var hiddenCache: Set<String> = []
     private var disabledCache: Set<CommandBarSource> = []
     private var usageCache: [String: CommandBarUse] = [:]
+    /// The sums the person used. Read from `CommandBarCalculatorHistoryStore`
+    /// only where the history category needs them, never in the flat pool.
+    private var calculationHistory: [CommandBarCalculation] {
+        CommandBarCalculatorHistoryStore.entries
+    }
     /// Cached like the pins: read once per open, checked on every keystroke.
     private var compactMode = false
     /// The list was asked for anyway, through `peekHome()`. Cleared on the
@@ -1667,7 +1704,8 @@ final class CommandBarService: ObservableObject {
                         .compactMap { byID[$0] }
                     sectionTitles = rows.isEmpty
                         ? [:]
-                        : [0: categoryHeading(category, count: rows.count)]
+                        : [0: categoryHeading(category,
+                                              count: categoryCount(rows, for: category))]
                 } else if showsBrowse {
                     let suggestions = suggestionRows()
                     rows = suggestions.rows
@@ -1690,7 +1728,9 @@ final class CommandBarService: ObservableObject {
                 // of its own. Inside a category it carries exactly one, because
                 // a filtered search that looks unfiltered turns "nothing here"
                 // into a lie about the whole bar.
-                sectionTitles = activeCategory.map { [0: categoryHeading($0, count: rows.count)] }
+                sectionTitles = activeCategory.map {
+                    [0: categoryHeading($0, count: categoryCount(rows, for: $0))]
+                }
                     ?? [:]
                 isShowingSuggestions = false
             }
@@ -1849,7 +1889,8 @@ final class CommandBarService: ObservableObject {
         case .snippets: return bar.kindSnippet
         case .folders: return bar.kindFolder
         case .actions, .apps, .menus, .windows, .quitApps, .uninstallApps, .settingsPages,
-             .macSettings, .clipboard, .emoji, .calculator, .selection, .files, .killProcess:
+             .macSettings, .clipboard, .emoji, .calculator, .calculatorHistory, .selection,
+             .files, .killProcess:
             return entry.subtitle.isEmpty ? bar.everythingTitle : entry.subtitle
         }
     }
@@ -2335,12 +2376,44 @@ final class CommandBarService: ObservableObject {
     /// there is nothing to pin, name or hide about it: the bar says so by not
     /// offering the panel at all instead of opening an empty one.
     var canOpenActions: Bool {
-        guard case .search = mode, let entry = selectedEntry, !entry.isAnswer,
-              entriesByID[entry.id] != nil else { return false }
+        guard case .search = mode, let entry = selectedEntry else { return false }
+        // A history row is rebuilt from disk and never enters the index, but
+        // it still owns copy, reuse and delete.
+        if CommandBarCalculatorHistory.calculationID(fromRowID: entry.id) != nil { return true }
+        guard !entry.isAnswer, entriesByID[entry.id] != nil else { return false }
         return !actions(for: entry).isEmpty
     }
 
+    /// The three things a remembered sum can do. They are the row's own
+    /// actions, not the pin/name/hide list a catalog row gets: a history row's
+    /// identity is its saved UUID and nothing about it is durable enough to
+    /// name or pin.
+    private func calculationActions(for entry: CommandBarEntry, id: UUID) -> [RowAction] {
+        let bar = FeatureStrings.commandBar(L10n.shared.language)
+        return [
+            RowAction(id: "copyCalculation", title: bar.actionCopyCalculation,
+                      symbolName: "doc.on.doc") { [weak self] in
+                self?.leaveActions()
+                entry.run(nil)
+            },
+            RowAction(id: "reuseCalculation", title: bar.actionReuseCalculation,
+                      symbolName: "arrow.uturn.backward") { [weak self] in
+                self?.leaveActions()
+                self?.reuseCalculation(entry)
+            },
+            RowAction(id: "deleteCalculation", title: bar.actionDeleteCalculation,
+                      symbolName: "trash", isDestructive: true) { [weak self] in
+                guard let self else { return }
+                self.deleteCalculation(id: id)
+                self.leaveActions()
+            },
+        ]
+    }
+
     private func actions(for entry: CommandBarEntry) -> [RowAction] {
+        if let id = CommandBarCalculatorHistory.calculationID(fromRowID: entry.id) {
+            return calculationActions(for: entry, id: id)
+        }
         let bar = FeatureStrings.commandBar(L10n.shared.language)
         var actions: [RowAction] = []
         if let app = installedApp(for: entry) {
@@ -3106,6 +3179,12 @@ final class CommandBarService: ObservableObject {
         // Handed over before hiding, which wipes the field and the selection.
         queryWhenRun = query
         selectionWhenRun = selectedText
+        if entry.id == "math.result",
+           CommandBarPreferences.isEnabled(
+               .calculatorHistory,
+               disabledRaw: UserDefaults.standard.string(forKey: DefaultsKey.commandBarDisabledSources) ?? "") {
+            CommandBarCalculatorHistoryStore.record(expression: queryWhenRun, result: entry.title)
+        }
         guard !entry.keepsBarOpen else {
             entry.run(value)
             return
@@ -3117,6 +3196,57 @@ final class CommandBarService: ObservableObject {
         // waits a moment for one, as Keep Awake's arrives just after.
         NotchService.shared.reactMascot(.celebrate, after: 0.3)
         entry.run(value)
+    }
+
+    // MARK: - Calculator history
+
+    private func deleteCalculation(id: UUID) {
+        guard isEnabled(.calculatorHistory) else { return }
+        let bar = FeatureStrings.commandBar(L10n.shared.language)
+        guard CommandBarCalculatorHistoryStore.remove(id: id) else {
+            QuickToolHUD.show(icon: "exclamationmark.circle", message: bar.saveFailed)
+            return
+        }
+        // Keep the next calculation selected, so holding ⌫ walks down the
+        // list instead of jumping home after every removal.
+        if let index = rows.firstIndex(where: {
+            CommandBarCalculatorHistory.calculationID(fromRowID: $0.id) == id
+        }) {
+            let isCalculation: (CommandBarEntry) -> Bool = {
+                CommandBarCalculatorHistory.calculationID(fromRowID: $0.id) != nil
+            }
+            let after = rows[(index + 1)...].first(where: isCalculation)
+            let before = rows[..<index].last(where: isCalculation)
+            selectedID = (after ?? before)?.id
+        }
+        refreshResults()
+    }
+
+    /// Called by the category's own Clear row, after its confirmation.
+    func clearCalculatorHistory() {
+        guard isEnabled(.calculatorHistory) else { return }
+        guard CommandBarCalculatorHistoryStore.clearAll() else {
+            QuickToolHUD.show(icon: "exclamationmark.circle",
+                              message: FeatureStrings.commandBar(L10n.shared.language).saveFailed)
+            return
+        }
+        selectedID = nil
+        refreshResults()
+    }
+
+    /// Puts the expression that produced the answer back in the field, outside
+    /// the category so the calculator answers it again while it is edited.
+    /// The editor replaces the text natively, which keeps undo and the caret.
+    private func reuseCalculation(_ entry: CommandBarEntry) {
+        guard let expression = entry.reusableExpression else { return }
+        let oldQuery = query
+        if activeCategory != nil { setCategory(nil) }
+        if let editor = panel?.firstResponder as? NSTextView, editor.string == oldQuery {
+            editor.insertText(expression,
+                              replacementRange: NSRange(location: 0,
+                                                        length: (oldQuery as NSString).length))
+        }
+        query = expression
     }
 
     // MARK: - Clipboard paste
@@ -3815,6 +3945,36 @@ final class CommandBarService: ObservableObject {
                     return nil
                 }
             }
+            // ⌥Return puts a remembered sum back in the field so it can be
+            // edited. The gesture belongs to the history list; everywhere else
+            // Option+Return keeps whatever meaning it had. On the Clear row it
+            // does nothing rather than falling through to a confirmation.
+            if !event.modifierFlags.contains(.command),
+               event.modifierFlags.contains(.option),
+               Int(event.keyCode) == kVK_Return || Int(event.keyCode) == kVK_ANSI_KeypadEnter,
+               case .search = self.mode,
+               self.activeCategory == .calculatorHistory {
+                if let entry = self.selectedEntry,
+                   CommandBarCalculatorHistory.calculationID(fromRowID: entry.id) != nil {
+                    self.reuseCalculation(entry)
+                }
+                return nil
+            }
+            // ⌫ takes one sum out of the history while the list is browsed
+            // with a truly empty field and no modifier; repeats do nothing, so
+            // holding the key cannot empty the list.
+            if (Int(event.keyCode) == kVK_Delete || Int(event.keyCode) == kVK_ForwardDelete),
+               !event.isARepeat,
+               navigationModifiers.isEmpty,
+               case .search = self.mode,
+               self.activeCategory == .calculatorHistory,
+               self.query.isEmpty,
+               let id = self.selectedEntry.flatMap({
+                   CommandBarCalculatorHistory.calculationID(fromRowID: $0.id)
+               }) {
+                self.deleteCalculation(id: id)
+                return nil
+            }
             // In a checklist, native controls own Tab, Space and arrows.
             // Only Return in the search field means the flow's primary action,
             // and only a fresh press: a Return still held from the app list
@@ -3866,7 +4026,12 @@ final class CommandBarService: ObservableObject {
                 }
                 return self.moveCategory(1) ? nil : event
             case kVK_Tab:
-                self.completeSelection()
+                if case .search = self.mode, let entry = self.selectedEntry,
+                   CommandBarCalculatorHistory.calculationID(fromRowID: entry.id) != nil {
+                    self.reuseCalculation(entry)
+                } else {
+                    self.completeSelection()
+                }
                 return nil
             default:
                 // ⌘1…⌘9 run by position; plain digits belong to the field.

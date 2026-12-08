@@ -569,7 +569,7 @@ enum CommandBarFeatureTests {
         suite.expect(CommandBarSource.allCases.map(\.rawValue) == [
             "actions", "apps", "menus", "windows", "quitApps", "uninstallApps", "settingsPages",
             "macSettings", "snippets", "clipboard", "emoji", "folders", "answers", "calculator",
-            "selection", "links", "files", "killProcess",
+            "calculatorHistory", "selection", "links", "files", "killProcess",
         ], "source ids are stable (they persist inside the disabled list)")
         // The four rows that open another category are built as the app's
         // own actions, but they carry that category's prefix, so a filter on
@@ -587,16 +587,18 @@ enum CommandBarFeatureTests {
         let actionBrowseIDs: Set<String> = [
             CommandBarPreferences.emojiBrowserRowID,
             CommandBarPreferences.killProcessBrowserRowID,
+            CommandBarPreferences.calculatorHistoryBrowserRowID,
             "uninstall.browse", "uninstall.finder",
         ]
         suite.expect(CommandBarPreferences.actionBrowseRowIDs == actionBrowseIDs
                 && actionEntriesCode.contains("id: \"uninstall.browse\"")
                 && actionEntriesCode.contains("id: \"uninstall.finder\"")
                 && actionEntriesCode.contains("id: CommandBarPreferences.emojiBrowserRowID")
-                && actionEntriesCode.contains("id: CommandBarPreferences.killProcessBrowserRowID"),
-               "the app's own actions build all four rows that open another category, and the actions list names every one of them")
+                && actionEntriesCode.contains("id: CommandBarPreferences.killProcessBrowserRowID")
+                && actionEntriesCode.contains("id: CommandBarPreferences.calculatorHistoryBrowserRowID"),
+               "the app's own actions build all five rows that open another category, and the actions list names every one of them")
         suite.expect(Set(actionBrowseIDs.map(CommandBarPreferences.source(ofRowID:)))
-                    == [.uninstallApps, .emoji, .killProcess]
+                    == [.uninstallApps, .emoji, .killProcess, .calculatorHistory]
                 && actionBrowseIDs.allSatisfy(CommandBarPreferences.isActionRow),
                "a row is filed under the category it opens, so the actions list has to admit a navigation row by name and not by prefix")
         suite.expect(CommandBarPreferences.isActionRow("action.cleaner")
@@ -623,10 +625,12 @@ enum CommandBarFeatureTests {
         suite.expect(actionBrowseIDs.allSatisfy {
             CommandBarPreferences.isActionRow($0, disabled: emojiSwitchedOff)
                 || CommandBarPreferences.isActionRow($0, disabled: killSwitchedOff)
+                || CommandBarPreferences.isActionRow(
+                    $0, disabled: CommandBarPreferences.disabledSources(from: "calculatorHistory"))
         } && !actionBrowseIDs.contains {
             CommandBarPreferences.isActionRow(
                 $0, disabled: CommandBarPreferences.disabledSources(
-                    from: "uninstallApps,emoji,killProcess"))
+                    from: "uninstallApps,emoji,killProcess,calculatorHistory"))
         },
                "a navigation row whose destination is still on stays in the actions list, and a category whose navigation rows are all switched off is left with nothing to show")
         // The rule above only reaches the bar if the Actions list and its chip
