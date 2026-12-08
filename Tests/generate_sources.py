@@ -35,6 +35,14 @@ def declaration(path, prefix, scope=None, *, closing="}"):
     return f'#sourceLocation(file: {json.dumps(path)}, line: {start + 1})\n{body}\n#sourceLocation()\n'
 
 
+def single_line(path, prefix):
+    lines = (ROOT / path).read_text().splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+    if len(starts) != 1:
+        raise ValueError(f"Expected one declaration {prefix!r} in {path}")
+    return f'#sourceLocation(file: {json.dumps(path)}, line: {starts[0] + 1})\n{lines[starts[0]]}#sourceLocation()\n'
+
+
 def write(name, text):
     path = OUTPUT / name
     if not path.exists() or path.read_text() != text:
@@ -949,6 +957,7 @@ def main():
               "    private func refreshQuickLayout(", "    private func panelMinimumContentSize(",
               "    private func preferredPanelSize(", "    private func savePanelSize(",
               "    private func position(", "    private func resize("])
+          + single_line(clipboard, "    private static let panelLevel =").replace("private static", "static", 1)
           + "}\nextension ClipboardFeatureTests {\n"
           + declaration(clipboard, "private final class ClipboardPanelSizeLimit").replace(
               "private final class", "final class", 1)
