@@ -85,7 +85,10 @@ final class NotchTrackpadSwipeService {
             phase: event.getIntegerValueField(Support.Field.phase),
             progress: event.getDoubleValueField(Support.Field.progress),
             velocityY: event.getDoubleValueField(Support.Field.velocityY),
-            islandOpen: notch.expanded && notch.acceptsUserInteraction,
+            islandOpen: notch.expanded,
+            // Mission Control and App Exposé conceal the island; their own
+            // swipes (such as the swipe down that leaves them) stay theirs.
+            islandUsable: notch.acceptsUserInteraction,
             now: ProcessInfo.processInfo.systemUptime
         )
         if let action = decision.action {

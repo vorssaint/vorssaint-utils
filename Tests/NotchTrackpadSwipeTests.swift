@@ -74,6 +74,22 @@ enum NotchTrackpadSwipeTests {
         suite.expect(decisions.map(\.action) == [nil, .open],
                "a quick flick that ends without movement is judged by its velocity")
 
+        decisions = [
+            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false, islandUsable: false, now: clock()),
+            swipe.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: false, islandUsable: false, now: clock()),
+            // Mission Control is gone by now and the island usable again; the swipe stays macOS's.
+            swipe.handleSwipe(phase: changed, progress: down * 2, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: ended, progress: down * 2, velocityY: 300, islandOpen: false, now: clock())
+        ]
+        suite.expect(decisions.allSatisfy { $0 == .pass } && swipe.passesCompanionGesture(now: clock()),
+               "the swipe down that leaves Mission Control does not also open the island")
+        let afterMissionControl = [
+            swipe.handleSwipe(phase: began, progress: 0, velocityY: 0, islandOpen: false, now: clock()),
+            swipe.handleSwipe(phase: changed, progress: down, velocityY: 0, islandOpen: false, now: clock())
+        ]
+        suite.expect(afterMissionControl.map(\.action) == [nil, .open],
+               "the next swipe down on the desktop opens the island again")
+
         var late = Support()
         let unseenStart = [
             late.handleSwipe(phase: changed, progress: up, velocityY: 0, islandOpen: true, now: clock()),

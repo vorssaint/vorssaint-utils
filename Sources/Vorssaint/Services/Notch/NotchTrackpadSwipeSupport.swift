@@ -85,6 +85,10 @@ struct NotchTrackpadSwipeSupport {
 
     /// The open state when the current swipe began; nil between swipes.
     private var islandWasOpen: Bool?
+    /// The current swipe began while the island could not be used (Mission
+    /// Control or App Exposé on screen): it belongs to macOS entirely, so a
+    /// swipe down that leaves Mission Control does not also open the island.
+    private var systemOwned = false
     private var decided = false
     private var lastEvent: TimeInterval = 0
 
@@ -93,7 +97,7 @@ struct NotchTrackpadSwipeSupport {
     /// the island closing halfway through does not hand the rest of the swipe
     /// to Mission Control.
     mutating func handleSwipe(phase rawPhase: Int64, progress: Double, velocityY: Double,
-                              islandOpen: Bool, now: TimeInterval) -> Decision {
+                              islandOpen: Bool, islandUsable: Bool = true, now: TimeInterval) -> Decision {
         // A decision left by a swipe that lost its end must not block the
         // next one, whose start may be unseen too.
         if islandWasOpen == nil, now - lastEvent > Self.staleAfter { decided = false }
@@ -102,9 +106,14 @@ struct NotchTrackpadSwipeSupport {
             return Decision(passes: islandWasOpen != true, action: nil)
         }
         if phase == .began {
-            islandWasOpen = islandOpen
+            systemOwned = !islandUsable
+            islandWasOpen = islandOpen && islandUsable
             decided = false
-            return Decision(passes: !islandOpen, action: nil)
+            return Decision(passes: islandWasOpen != true, action: nil)
+        }
+        if systemOwned || (islandWasOpen == nil && !islandUsable) {
+            if phase == .ended || phase == .cancelled { reset() }
+            return .pass
         }
         // A swipe whose start the island did not see (the tap was just
         // installed or re-armed) already reached the Dock: holding back its
@@ -135,6 +144,7 @@ struct NotchTrackpadSwipeSupport {
     private mutating func reset() {
         islandWasOpen = nil
         decided = false
+        systemOwned = false
     }
 
     private mutating func decide(upward: Bool, wasOpen: Bool) -> Action? {
