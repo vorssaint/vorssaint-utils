@@ -96,6 +96,9 @@ enum CodexAccountUsageError: Error, Equatable {
 struct CodexAccountReading: Equatable {
     let limits: AgentLimits
     let plan: String?
+    /// The address the account is signed in with, shown on the card and kept
+    /// with the account's last reading once another one replaces it.
+    var email: String? = nil
 }
 
 /// Asks the account behind one Codex home for its plan and limits through
@@ -152,7 +155,7 @@ enum CodexAccountUsageReader {
                 if AgentCodexServer.signInFailure(account) != nil { return .failure(.needsSignIn) }
                 return conversation.ask("account/rateLimits/read").mapError(failure).flatMap { result in
                     guard let limits = AgentCodexServer.limits(result, observed: Date()) else { return .failure(.unavailable) }
-                    return .success(CodexAccountReading(limits: limits, plan: plan(account)))
+                    return .success(CodexAccountReading(limits: limits, plan: plan(account), email: email(account)))
                 }
             }
         return cancellation.isCancelled ? .failure(.cancelled) : reading
@@ -165,6 +168,10 @@ enum CodexAccountUsageReader {
         case .outdated: return .outdated
         case .unreachable, .refused: return .unavailable
         }
+    }
+
+    private static func email(_ account: [String: Any]) -> String? {
+        ((account["account"] as? [String: Any])?["email"] as? String).map(AgentAccountLedger.clean).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func plan(_ account: [String: Any]) -> String? {
