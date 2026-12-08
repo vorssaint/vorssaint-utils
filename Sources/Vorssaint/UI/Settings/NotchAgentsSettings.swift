@@ -62,6 +62,7 @@ struct NotchAgentsSettingsControls: View {
             providerRow(.kiro, isOn: $kiro)
             if claude { ClaudeAccountSettings() }
             if codex { CodexAccountsSettings() }
+            if claude || codex { AgentAccountsSettings(showsClaude: claude) }
 
             Divider()
             Text(text.cardsTitle).font(.subheadline.weight(.medium))

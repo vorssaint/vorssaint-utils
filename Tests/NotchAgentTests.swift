@@ -48,6 +48,7 @@ enum NotchAgentTests {
         AgentClaudeServerTests.run(suite)
         ClaudeAccountProfileTests.run(suite)
         CodexAccountLimitsTests.run(suite)
+        AgentAccountsTests.run(suite)
         AgentKiloTests.run(suite)
         AgentTerminalKeysTests.run(suite)
         JobProgressEstimateTests.run(suite)

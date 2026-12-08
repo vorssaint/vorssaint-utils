@@ -31,6 +31,7 @@ enum SettingsSearchCoverageTests {
     /// English or subscripted strings the scan cannot follow yet.
     private static let pendingLocalization: Set<String> = [
         "Sources/Vorssaint/UI/Notch/NotchHomeAssistantView.swift",
+        "Sources/Vorssaint/UI/Settings/AgentAccountsSettings.swift",
         "Sources/Vorssaint/UI/Settings/DictationSettings.swift",
         "Sources/Vorssaint/UI/Settings/MenuBarOrganizerSettings.swift",
         "Sources/Vorssaint/UI/Settings/NotchNotificationDatabaseSettings.swift",

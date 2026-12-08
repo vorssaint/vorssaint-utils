@@ -24,9 +24,13 @@ extension AgentProvider {
 /// Green reads as fine and red as trouble only when it earns it: the agent's
 /// own color while there is room, orange once a window runs low.
 func agentLimitTint(_ provider: AgentProvider, usedFraction: Double) -> Color {
+    agentLimitTint(provider.tint, usedFraction: usedFraction)
+}
+
+func agentLimitTint(_ base: Color, usedFraction: Double) -> Color {
     if usedFraction >= 0.95 { return .red }
     if usedFraction >= 0.8 { return .orange }
-    return provider.tint
+    return base
 }
 
 /// A card on the AI page: the same surface as the island's system cards.
@@ -217,6 +221,10 @@ struct NotchAgentBars: View {
     /// no price, so it cannot share the dollar scale and gets a fixed-scale slice.
     var overlay: [AgentBucket] = []
     var overlayTint: Color = Color(red: 0.96, green: 0.84, blue: 0.2)
+    /// An agent's bar told apart by login: for each bucket's start, the use of
+    /// each account, drawn as that agent's color in one shade per account.
+    var accountParts: [AgentProvider: [Date: [Double]]] = [:]
+    var accountTints: [AgentProvider: [Color]] = [:]
 
     var body: some View {
         let raw = buckets.map { bucket in providers.map { bucket.byProvider[$0]?.use(byCost: byCost) ?? 0 } }
@@ -256,9 +264,27 @@ struct NotchAgentBars: View {
                                 }
                                 ForEach(providers.indices.reversed(), id: \.self) { slot in
                                     if parts[slot] > 0 {
-                                        Rectangle()
-                                            .fill((tint ?? providers[slot].tint).opacity(hovered == nil || hovered == bucket.start ? 0.95 : 0.5))
-                                            .frame(height: max(1, proxy.size.height * parts[slot] / peak))
+                                        let opacity = hovered == nil || hovered == bucket.start ? 0.95 : 0.5
+                                        let height = max(1, proxy.size.height * parts[slot] / peak)
+                                        let pieces = accountParts[providers[slot]]?[bucket.start] ?? []
+                                        let shades = accountTints[providers[slot]] ?? []
+                                        let sum = pieces.reduce(0, +)
+                                        if sum > 0, !shades.isEmpty {
+                                            VStack(spacing: 0) {
+                                                ForEach(pieces.indices.reversed(), id: \.self) { account in
+                                                    if pieces[account] > 0 {
+                                                        Rectangle()
+                                                            .fill(shades[account % shades.count].opacity(opacity))
+                                                            .frame(height: max(0.5, height * pieces[account] / sum))
+                                                    }
+                                                }
+                                            }
+                                            .frame(height: height)
+                                        } else {
+                                            Rectangle()
+                                                .fill((tint ?? providers[slot].tint).opacity(opacity))
+                                                .frame(height: height)
+                                        }
                                     }
                                 }
                             }
@@ -461,5 +487,31 @@ struct NotchAgentMark: View {
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(tint ?? provider.tint)
         }
+    }
+}
+
+/// Names the logins behind a chart's shades: a dot in each shade and the start
+/// of the account's address.
+struct NotchAgentAccountLegend: View {
+    let labels: [String]
+    let tints: [Color]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(labels.indices.prefix(4), id: \.self) { index in
+                HStack(spacing: 2) {
+                    Circle().fill(tints[index % max(1, tints.count)]).frame(width: 4.5, height: 4.5)
+                    Text(Self.short(labels[index]))
+                        .font(.system(size: 8.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .help(labels.joined(separator: " · "))
+    }
+
+    static func short(_ label: String) -> String {
+        String(label.split(separator: "@").first.map(String.init)?.prefix(9) ?? "")
     }
 }
