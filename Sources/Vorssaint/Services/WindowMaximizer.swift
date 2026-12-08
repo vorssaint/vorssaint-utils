@@ -172,10 +172,10 @@ final class WindowMaximizer: ObservableObject {
         var targetSubrole: CFTypeRef?
         guard AXUIElementCopyAttributeValue(target.window, kAXSubroleAttribute as CFString, &targetSubrole) == .success,
               (targetSubrole as? String) == "AXStandardWindow" else { return false }
-        let element = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(element, 0.35)
+        let application = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(application, 0.35)
         var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement] else { return false }
         var targetPresent = false
         for window in windows {
