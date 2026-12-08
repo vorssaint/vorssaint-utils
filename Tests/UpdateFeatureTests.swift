@@ -1444,6 +1444,29 @@ enum UpdateFeatureTests {
                                                   isFromAppStore: false)])
         suite.expect(namedRows.first?.installedVersion == "26.084",
                "a package with no declared app is matched by its catalog name")
+        let hyphenatedRecord = HomebrewCaskRecord(token: "karabiner-elements",
+                                                  displayName: "Karabiner Elements",
+                                                  installedVersion: "16.3.0",
+                                                  appFileNames: [])
+        let hyphenatedApp = AppUpdatesSupport.InstalledApp(
+            name: "Karabiner-Elements", bundleID: "org.pqrs.Karabiner-Elements.Settings",
+            path: "/Applications/Karabiner-Elements.app", version: "16.3.0",
+            isFromAppStore: false)
+        let hyphenatedRows = AppUpdatesSupport.packageUpdates(
+            outdated: [caskUpdate("karabiner-elements", installed: "16.3.0", current: "17.0.0")],
+            installed: [hyphenatedRecord],
+            apps: [hyphenatedApp])
+        suite.expect(hyphenatedRows.first?.token == "karabiner-elements"
+               && hyphenatedRows.first?.installedVersion == "16.3.0"
+               && hyphenatedRows.first?.latestVersion == "17.0.0",
+               "a package with no declared app also matches one hyphenated bundle name")
+        let spacedCopy = AppUpdatesSupport.InstalledApp(
+            name: "Karabiner Elements", bundleID: "org.pqrs.Karabiner-Elements.Settings",
+            path: "/Applications/Karabiner Elements.app", version: "16.3.0",
+            isFromAppStore: false)
+        suite.expect(AppUpdatesSupport.packageBundle(for: hyphenatedRecord,
+                                               apps: [hyphenatedApp, spacedCopy]) == nil,
+               "spaced and hyphenated fallback names never guess between two matching bundles")
         let exactPathRecord = HomebrewCaskRecord(token: "editor", displayName: "Editor",
                                                  installedVersion: "1.0",
                                                  appFileNames: ["Editor.app"],
