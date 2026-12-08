@@ -150,13 +150,47 @@ enum FinderNewFileService {
 
     private static func handle(_ request: FinderNewFileRequest) {
         guard !quitting, enabled, extensionEnabled,
-              let id = request.customID ?? request.kind?.itemID,
-              let item = items.first(where: { $0.id == id && $0.isEnabled }),
               replayGuard.accept(request), let ticket = io.ticket else { return }
+        if let format = request.clipboardFormat {
+            let text = NSPasteboard.general.string(forType: .string)
+            switch FinderNewFileClipboardFormat.clipboardData(from: text) {
+            case .failure(let error):
+                let strings = FeatureStrings.finderNewFile(L10n.shared.language)
+                let message = (error as? CocoaError)?.code == .fileReadNoSuchFile
+                    ? strings.emptyClipboardError
+                    : error.localizedDescription
+                let directory = request.directory
+                DispatchQueue.main.async {
+                    guard !quitting, io.isCurrent(ticket), enabled else { return }
+                    showCreationError(message, in: directory)
+                }
+            case .success(let data):
+                if let directory = request.directory {
+                    enqueueClipboardCreation(data: data, format: format, in: directory, ticket: ticket)
+                } else {
+                    chooseDirectory(
+                        message: "Untitled.\(format.suffix)",
+                        isStillValid: { !quitting && io.isCurrent(ticket) && enabled && extensionEnabled },
+                        completion: { directory in
+                            enqueueClipboardCreation(data: data, format: format, in: directory, ticket: ticket)
+                        }
+                    )
+                }
+            }
+            return
+        }
+        guard let id = request.customID ?? request.kind?.itemID,
+              let item = items.first(where: { $0.id == id && $0.isEnabled }) else { return }
         if let directory = request.directory {
             enqueueCreation(of: item, in: directory, ticket: ticket)
         } else {
-            chooseDirectory(for: item, ticket: ticket)
+            chooseDirectory(
+                message: item.outputName,
+                isStillValid: { !quitting && io.isCurrent(ticket) && enabled && extensionEnabled && items.contains(item) },
+                completion: { directory in
+                    enqueueCreation(of: item, in: directory, ticket: ticket)
+                }
+            )
         }
     }
 
@@ -166,14 +200,16 @@ enum FinderNewFileService {
         if panel?.isVisible == true { panel?.cancel(nil) }
     }
 
-    private static func chooseDirectory(for item: FinderNewFileItem, ticket: UUID) {
+    private static func chooseDirectory(message: String,
+                                        isStillValid: @escaping () -> Bool,
+                                        completion: @escaping (URL) -> Void) {
         cancelDestinationPanel()
         let panel = NSOpenPanel()
         destinationPanel = panel
         let strings = FeatureStrings.finderNewFile(L10n.shared.language)
         panel.title = strings.title
         panel.prompt = strings.create
-        panel.message = item.outputName
+        panel.message = message
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -184,8 +220,7 @@ enum FinderNewFileService {
             let suggestedPath = FinderBridge.insertionLocationPath(requestPermission: false)
             FinderNewFileIO.onMain {
                 guard destinationPanel === panel else { return }
-                guard !quitting, io.isCurrent(ticket), enabled, extensionEnabled,
-                      items.contains(item) else { cancelDestinationPanel(); return }
+                guard isStillValid() else { cancelDestinationPanel(); return }
                 if let suggestedPath {
                     panel.directoryURL = URL(fileURLWithPath: suggestedPath, isDirectory: true)
                 }
@@ -193,12 +228,21 @@ enum FinderNewFileService {
                 panel.begin { [weak panel] response in
                     guard let panel, destinationPanel === panel else { return }
                     destinationPanel = nil
-                    guard response == .OK, let directory = panel.url, !quitting,
+                    guard response == .OK, let directory = panel.url, isStillValid(),
                           FinderNewFileRequest.isLocalDirectoryURL(directory) else { return }
-                    enqueueCreation(of: item, in: directory, ticket: ticket)
+                    completion(directory)
                 }
                 panel.makeKeyAndOrderFront(nil)
             }
+        }
+    }
+
+    private static func enqueueClipboardCreation(data: Data, format: FinderNewFileClipboardFormat,
+                                                 in directory: URL, ticket: UUID) {
+        enqueueFileCreation(in: directory, ticket: ticket, isConfigured: {
+            enabled && extensionEnabled
+        }) { directory in
+            try FinderNewFileCreator.create(data, filename: "Untitled", suffix: format.suffix, in: directory)
         }
     }
 
@@ -206,30 +250,42 @@ enum FinderNewFileService {
         // The immutable request and item travel together. Before starting
         // I/O, recheck the main-thread configuration: a waiting request must
         // not run after disablement, editing or a permission reset.
-        io.enqueueCreation(in: directory, ticket: ticket, isConfigured: {
+        enqueueFileCreation(in: directory, ticket: ticket, isConfigured: {
             enabled && extensionEnabled && items.contains(item)
         }) { directory in
+            try FinderNewFileCreator.create(item, in: directory,
+                templateDirectory: FinderNewFileTemplateStore.directory,
+                bundledTemplates: Bundle.main.resourceURL?.appendingPathComponent("FinderNewFileTemplates", isDirectory: true))
+        }
+    }
+
+    private static func enqueueFileCreation(in directory: URL, ticket: UUID,
+                                            isConfigured: @escaping () -> Bool,
+                                            create: @escaping (URL) throws -> URL) {
+        io.enqueueCreation(in: directory, ticket: ticket, isConfigured: isConfigured) { directory in
             do {
-                _ = try FinderNewFileCreator.create(item, in: directory,
-                    templateDirectory: FinderNewFileTemplateStore.directory,
-                    bundledTemplates: Bundle.main.resourceURL?.appendingPathComponent("FinderNewFileTemplates", isDirectory: true))
+                _ = try create(directory)
             } catch {
                 // Do not open a new modal alert while AppKit is quitting.
                 NSLog("Vorssaint Finder New File: creation failed: %@", error.localizedDescription)
                 FinderNewFileIO.onMain {
                     guard !quitting, io.isCurrent(ticket), enabled else { return }
-                    showCreationError(error, directory: directory)
+                    showCreationError(error.localizedDescription, in: directory)
                 }
             }
         }
     }
 
-    private static func showCreationError(_ error: Error, directory: URL) {
+    private static func showCreationError(_ message: String, in directory: URL?) {
         let strings = FeatureStrings.finderNewFile(L10n.shared.language)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = strings.error
-        alert.informativeText = directory.path + "\n\n" + error.localizedDescription
+        if let directory {
+            alert.informativeText = directory.path + "\n\n" + message
+        } else {
+            alert.informativeText = message
+        }
         alert.addButton(withTitle: strings.cancel)
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
