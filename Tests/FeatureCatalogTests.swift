@@ -386,13 +386,13 @@ enum FeatureCatalogTests {
 
         // MARK: Features hub catalog
 
-        suite.expect(AppFeature.allCases.count == 87, "feature catalog has 87 features")
+        suite.expect(AppFeature.allCases.count == 88, "feature catalog has 88 features")
         suite.expect(Set(AppFeature.allCases.map(\.rawValue)).count == AppFeature.allCases.count,
                "feature ids are unique")
         suite.expect(AppFeature.allCases.map(\.rawValue) == [
             "switcher", "dockPreview", "dockClick", "windowMaximizer", "windowLayout", "autoQuit", "spacesOrder", "scrollInverter",
             "scrollHorizontal", "scrollZoom", "focusFollowsMouse", "smoothScroll", "linearScroll", "scrollSpeed", "mouseAcceleration", "mouseNavigation",
-            "mouseButtonShortcuts", "middleClick", "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection", "clipboardHistory",
+            "mouseButtonShortcuts", "middleClick", "mouseClickDebounce", "keyboardDebounce", "textSnippets", "superKey", "quitWindowProtection", "trackpadEdgeSliders", "clipboardHistory",
             "pastePlain", "finderCutPaste", "finderRename", "shelf", "urlCleaner", "diskImageInstaller", "mixer", "soundOutputSwitcher",
             "audioPriority", "micMute", "musicBlock", "dictation", "keepAwake", "brightness", "extraBrightness", "bluetoothSleep",
             "batteryCare", "menuBarOrganizer", "quickLauncher", "quickToggles", "quitApps", "colorPicker", "screenOCR", "cleaningMode",

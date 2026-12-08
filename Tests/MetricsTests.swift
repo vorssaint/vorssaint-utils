@@ -34,6 +34,7 @@ struct MetricsTests {
                 suite.mark("MouseSpacesGestureTapTests"); MouseSpacesGestureTapTests.run(suite)
                 suite.mark("SmoothScrollRoutingTests"); SmoothScrollRoutingTests.run(suite)
                 suite.mark("KeyboardDebounceTapTests"); KeyboardDebounceTapTests.run(suite)
+                suite.mark("TrackpadEdgeSliderTests"); TrackpadEdgeSliderTests.run(suite)
                 PointerDisplayLookupContract.run(suite)
                 SuperKeyTapContract.run(suite)
                 PointerScreenContract.run(suite)
