@@ -81,14 +81,21 @@ final class NotchTrackpadSwipeService {
         else { return Unmanaged.passUnretained(event) }
 
         let notch = NotchService.shared
+        let phase = event.getIntegerValueField(Support.Field.phase)
+        // Mission Control and App Exposé own the swipes that begin in them,
+        // such as the swipe down that leaves them. The island's own record of
+        // the overview trails by a polling interval, so a swipe's start asks
+        // the window list directly; it costs well under a millisecond.
+        let overview = phase == NotchTrackpadSwipeSupport.Phase.began.rawValue
+            && NotchOverview.isVisible(on: NSScreen.main?.frame ?? .zero)
         let decision = tracker.handleSwipe(
-            phase: event.getIntegerValueField(Support.Field.phase),
+            phase: phase,
             progress: event.getDoubleValueField(Support.Field.progress),
             velocityY: event.getDoubleValueField(Support.Field.velocityY),
             islandOpen: notch.expanded,
             // Mission Control and App Exposé conceal the island; their own
             // swipes (such as the swipe down that leaves them) stay theirs.
-            islandUsable: notch.acceptsUserInteraction,
+            islandUsable: notch.acceptsUserInteraction && !overview,
             now: ProcessInfo.processInfo.systemUptime
         )
         if let action = decision.action {
