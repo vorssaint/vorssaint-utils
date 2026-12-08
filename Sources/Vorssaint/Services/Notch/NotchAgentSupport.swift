@@ -416,14 +416,15 @@ enum NotchAgentSupport {
     }
 
     /// The top block of the page: Claude's card on the left, tall, and two
-    /// half-width cards stacked beside it, the Kilo Code card first (or,
-    /// without it, the Resets card). Nil when the page is too narrow to pair,
+    /// half-width cards stacked beside it, the Codex card first, taller than the
+    /// rest for its details, then the Kilo Code card (or, without it, the Resets
+    /// card). Kilo Code takes the place Codex would have had. Nil when the page is too narrow to pair,
     /// or there are not two cards to stack.
     struct Lead {
         let claude: NotchAgentTile
         let stack: [NotchAgentTile]
         let rest: [NotchAgentTile]
-        var height: CGFloat { stack.map { NotchAgentSupport.height(of: [$0]) }.reduce(0, +) + NotchAgentSupport.spacing }
+        var height: CGFloat { stack.map { NotchAgentSupport.stackedHeight(of: $0) }.reduce(0, +) + NotchAgentSupport.spacing }
     }
 
     static func lead(_ tiles: [NotchAgentTile], width: CGFloat) -> Lead? {
@@ -433,11 +434,34 @@ enum NotchAgentSupport {
         var rest = tiles
         let claude = rest.remove(at: index)
         var stack: [NotchAgentTile] = []
-        if let first = rest.firstIndex(where: { $0.card == .kilo }) ?? rest.firstIndex(where: { $0.card == .resets }) {
+        let isCodex: (NotchAgentTile) -> Bool = { $0.card == .limits && $0.provider == .codex && $0.accountID == nil }
+        if let codex = rest.firstIndex(where: isCodex) {
+            // Codex goes beside Claude; Kilo Code, if shown, takes its old place in the rows.
+            let kilo = rest.firstIndex { $0.card == .kilo }
+            let card = rest.remove(at: codex)
+            if let kilo {
+                let moved = kilo > codex ? kilo - 1 : kilo
+                rest.insert(rest.remove(at: moved), at: min(codex, rest.count))
+            }
+            stack.append(card)
+            if let second = rest.firstIndex(where: { $0.card == .kilo }) ?? rest.firstIndex(where: { $0.card == .resets }) {
+                stack.append(rest.remove(at: second))
+            }
+        } else if let first = rest.firstIndex(where: { $0.card == .kilo }) ?? rest.firstIndex(where: { $0.card == .resets }) {
             stack.append(rest.remove(at: first))
         }
         while stack.count < 2, let next = rest.firstIndex(where: { !$0.card.fullWidth }) { stack.append(rest.remove(at: next)) }
         return stack.count == 2 ? Lead(claude: claude, stack: stack, rest: rest) : nil
+    }
+
+    /// What Codex's card adds under its limits when it sits beside Claude's.
+    static let codexDetailHeight: CGFloat = 64
+
+    /// A card in the stack beside Claude's: Codex's runs taller, for its details.
+    static func stackedHeight(of tile: NotchAgentTile) -> CGFloat {
+        let base = height(of: [tile])
+        return tile.card == .limits && tile.provider == .codex && tile.accountID == nil && tile.pages.count <= 1
+            ? base + codexDetailHeight : base
     }
 
     static func height(of row: [NotchAgentTile]) -> CGFloat {

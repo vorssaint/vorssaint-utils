@@ -152,7 +152,7 @@ struct NotchAgentsView: View {
                     card(lead.claude, now: now, expanded: true)
                     VStack(spacing: NotchAgentSupport.spacing) {
                         ForEach(lead.stack) { tile in
-                            card(tile, now: now).frame(height: NotchAgentSupport.height(of: [tile]))
+                            card(tile, now: now, expanded: tile.provider == .codex).frame(height: NotchAgentSupport.stackedHeight(of: tile))
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -470,6 +470,10 @@ private struct NotchAgentLimitsCard: View {
                 if expanded, provider == .claude, account == nil {
                     Divider().overlay(.white.opacity(0.12))
                     NotchAgentClaudeStatus(now: now)
+                }
+                if expanded, provider == .codex, account == nil {
+                    Divider().overlay(.white.opacity(0.12))
+                    NotchAgentCodexDetails(snapshot: snapshot, text: text)
                 }
             }
         }
@@ -1569,6 +1573,58 @@ private struct NotchAgentResetsCard: View {
 /// The details Claude Code gives its status line, under the limits on
 /// Claude's tall card: the model and branch, how full the context is, what the
 /// session has used and cost, and what it changed.
+/// Codex's tall card: what it did today and over the week, from its own local
+/// sessions, under its limits: the models in use, the tokens in and out, the
+/// share read from cache, the cost and the number of requests.
+private struct NotchAgentCodexDetails: View {
+    let snapshot: AgentUsageSnapshot
+    let text: NotchAgentStrings
+    @Environment(\.locale) private var locale
+
+    private var today: AgentTotals { snapshot.usage(.today).byProvider[.codex] ?? AgentTotals() }
+    private var week: AgentTotals { snapshot.usage(.week).byProvider[.codex] ?? AgentTotals() }
+    private var models: [AgentShare] {
+        Array(snapshot.usage(.week).models.filter { $0.provider == .codex }.prefix(2))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                ForEach(models) { NotchAgentChip(text: $0.name, tint: AgentProvider.codex.tint) }
+                Spacer(minLength: 0)
+                if let rate = today.tokens.cacheHitRate, rate > 0 {
+                    Text(text.cached(AgentFormat.percent(rate))).font(.system(size: 9)).foregroundStyle(.tertiary)
+                }
+            }
+            if today.requests == 0 && week.requests == 0 {
+                Text(text.period(.today) + " · " + text.tokens("0")).font(.system(size: 10)).foregroundStyle(.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8, alignment: .leading),
+                                    GridItem(.flexible(), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 2) {
+                    ForEach(stats, id: \.0) { stat in
+                        HStack(spacing: 4) {
+                            Text(stat.0).foregroundStyle(.secondary)
+                            Text(stat.1).foregroundStyle(.white.opacity(0.9)).monospacedDigit()
+                        }
+                        .font(.system(size: 9.5)).lineLimit(1)
+                    }
+                }
+            }
+        }
+    }
+
+    private var stats: [(String, String)] {
+        var items: [(String, String)] = []
+        items.append(("In", AgentFormat.tokens(today.tokens.input + today.tokens.cacheWrite + today.tokens.cacheRead)))
+        items.append(("Out", AgentFormat.tokens(today.tokens.output)))
+        items.append((text.period(.today), AgentFormat.cost(today.cost, locale: locale)))
+        items.append((text.period(.week), AgentFormat.cost(week.cost, locale: locale)))
+        items.append(("Asks", today.requests.formatted()))
+        if today.tokens.reasoning > 0 { items.append(("Reasoning", AgentFormat.tokens(today.tokens.reasoning))) }
+        return items
+    }
+}
+
 private struct NotchAgentClaudeStatus: View {
     let now: Date
     @Environment(\.locale) private var locale
