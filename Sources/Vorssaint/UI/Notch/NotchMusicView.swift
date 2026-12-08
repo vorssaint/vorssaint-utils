@@ -491,6 +491,8 @@ struct NotchMusicIdleTransport: View {
             button("forward.fill", title: text.mediaNext, size: compact ? 16 : 19).frame(width: slot)
         }
         .frame(height: height)
+        // Like the playing transport, these glyphs never mirror.
+        .unmirroredLayout()
     }
 
     private func button(_ symbol: String, title: String, size: CGFloat) -> some View {
