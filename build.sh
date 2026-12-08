@@ -460,6 +460,7 @@ if (( TEST )); then
         Sources/Vorssaint/Core/AudioTranscriptionExtrasStrings.swift
         Sources/Vorssaint/Core/TranscriptionModelStrings.swift
         Sources/Vorssaint/Core/SummaryProviderStrings.swift
+        Sources/Vorssaint/Core/DictationOverlayStrings.swift
         Sources/Vorssaint/Core/WhatsAppDownloadStrings.swift
         Sources/Vorssaint/Core/WhatsAppOrganizerStrings.swift
         Sources/Vorssaint/Core/ReleaseNotes.swift

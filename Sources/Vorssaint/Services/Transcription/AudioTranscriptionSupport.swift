@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -27,6 +28,7 @@ enum TranscriptionModelChoice: String, CaseIterable, Identifiable, Sendable {
 
 /// Global shortcut trigger behavior for system-wide voice dictation.
 enum DictationTriggerMode: String, CaseIterable, Identifiable, Sendable {
+    case auto
     case toggle
     case holdToTalk
 
@@ -506,6 +508,129 @@ enum AudioTranscriptionSupport {
                 return false
             }
             return true
+        }
+    }
+
+    /// Pure press/release resolver supporting toggle, hold-to-talk, and smart
+    /// auto (short tap toggles, holding >= 0.30s acts as push-to-talk).
+    struct DictationTriggerResolver: Equatable, Sendable {
+        static let autoHoldThresholdSeconds: TimeInterval = 0.30
+
+        enum PressAction: Equatable, Sendable {
+            case start(holdToTalk: Bool)
+            case stop
+            case ignore
+        }
+
+        enum ReleaseAction: Equatable, Sendable {
+            case stop
+            case cancelPending
+            case keepListening
+        }
+
+        private(set) var pressStartedAt: TimeInterval?
+
+        mutating func handlePress(mode: DictationTriggerMode,
+                                  isDictating: Bool,
+                                  now: TimeInterval) -> PressAction {
+            switch mode {
+            case .toggle:
+                pressStartedAt = nil
+                return isDictating ? .stop : .start(holdToTalk: false)
+            case .holdToTalk:
+                guard !isDictating else { return .ignore }
+                pressStartedAt = now
+                return .start(holdToTalk: true)
+            case .auto:
+                if isDictating {
+                    pressStartedAt = nil
+                    return .stop
+                }
+                pressStartedAt = now
+                return .start(holdToTalk: false)
+            }
+        }
+
+        mutating func handleRelease(mode: DictationTriggerMode,
+                                    isDictating: Bool,
+                                    wasPendingHold: Bool,
+                                    now: TimeInterval) -> ReleaseAction {
+            let started = pressStartedAt
+            pressStartedAt = nil
+            switch mode {
+            case .toggle:
+                return .keepListening
+            case .holdToTalk:
+                if isDictating { return .stop }
+                return wasPendingHold ? .cancelPending : .keepListening
+            case .auto:
+                guard let started else { return .keepListening }
+                let heldFor = max(0, now - started)
+                if heldFor >= Self.autoHoldThresholdSeconds {
+                    return isDictating ? .stop : .cancelPending
+                }
+                return .keepListening
+            }
+        }
+
+        mutating func reset() {
+            pressStartedAt = nil
+        }
+    }
+
+    /// Computes the screen-clamped AppKit origin (bottom-left coordinates) for
+    /// the cursor-following dictation pill. Places the pill neatly below and
+    /// slightly right of the pointer, flipping above the pointer near the
+    /// bottom edge so it never clips under the Dock or off-screen.
+    static func dictationCursorPillOrigin(pointer: CGPoint,
+                                          panelSize: CGSize,
+                                          visibleFrame: CGRect,
+                                          horizontalOffset: CGFloat = 16,
+                                          verticalOffset: CGFloat = 14,
+                                          edgeInset: CGFloat = 8) -> CGPoint {
+        var x = pointer.x + horizontalOffset
+        var y = pointer.y - panelSize.height - verticalOffset
+
+        // Flip above the cursor if placing below would hit the bottom edge.
+        if y < visibleFrame.minY + edgeInset {
+            y = pointer.y + verticalOffset + 6
+        }
+        // Flip to the left of the cursor if placing right would hit the right edge.
+        if x + panelSize.width > visibleFrame.maxX - edgeInset {
+            x = pointer.x - panelSize.width - horizontalOffset
+        }
+
+        let minX = visibleFrame.minX + edgeInset
+        let maxX = max(minX, visibleFrame.maxX - panelSize.width - edgeInset)
+        let minY = visibleFrame.minY + edgeInset
+        let maxY = max(minY, visibleFrame.maxY - panelSize.height - edgeInset)
+
+        return CGPoint(
+            x: min(max(x, minX), maxX),
+            y: min(max(y, minY), maxY)
+        )
+    }
+
+    /// Generates symmetric, lively normalized bar heights (0.18...1.0) for the
+    /// floating dictation waveform capsule from the live mic RMS level and an
+    /// animation phase in radians.
+    static func dictationWaveformBarHeights(level: Float,
+                                            phase: Double,
+                                            barCount: Int = 7) -> [CGFloat] {
+        guard barCount > 0 else { return [] }
+        let clampedLevel = Double(min(1, max(0, level)))
+        let boosted = pow(clampedLevel, 0.72)
+        let center = Double(barCount - 1) / 2.0
+        return (0..<barCount).map { idx in
+            let distance = center > 0 ? abs(Double(idx) - center) / center : 0
+            // Center bars are naturally taller like a classic voice waveform pill.
+            let envelope = 1.0 - 0.45 * distance * distance
+            // Gentle travelling ripple so the pill feels alive even between words.
+            let ripple = 0.5 + 0.5 * sin(phase + Double(idx) * 0.85)
+            let idleHeight = 0.18 + 0.10 * ripple * envelope
+            let activeBoost = boosted * envelope * (0.58 + 0.42 * (0.5 + 0.5 * sin(phase * 1.9 + Double(idx) * 1.15)))
+            let value = min(1.0, max(0.18, idleHeight + activeBoost * 0.78))
+            return CGFloat(value)
         }
     }
 

@@ -834,6 +834,7 @@ enum DefaultsKey {
     static let audioTranscriptionDictationEnabled = "audioTranscriptionDictationEnabled"
     static let audioTranscriptionDictationShortcut = "audioTranscriptionDictationShortcut"
     static let audioTranscriptionDictationMode = "audioTranscriptionDictationMode"
+    static let audioTranscriptionDictationCursorIndicator = "audioTranscriptionDictationCursorIndicator"
 
     // Window Layout — snapping, global shortcuts and optional pointer gestures.
     static let windowLayoutShortcutsEnabled = "windowLayoutShortcutsEnabled"
@@ -2031,6 +2032,7 @@ enum Defaults {
         DefaultsKey.audioTranscriptionDictationEnabled: false,
         DefaultsKey.audioTranscriptionDictationShortcut: GlobalShortcut.voiceDictationDefault.storageValue,
         DefaultsKey.audioTranscriptionDictationMode: DictationTriggerMode.toggle.rawValue,
+        DefaultsKey.audioTranscriptionDictationCursorIndicator: true,
         DefaultsKey.screenshotShowCaptureMenuOnShortcut: true,
         DefaultsKey.recorderShowCaptureMenuOnShortcut: true,
         DefaultsKey.screenOCRShowCaptureMenuOnShortcut: false,

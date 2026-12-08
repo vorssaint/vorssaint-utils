@@ -557,6 +557,61 @@ enum UtilitiesFeatureTests {
                && !gate.shouldBeginCapture(token: toggleToken, featureAvailable: true, dictationEnabled: true, modelReady: false, alreadyDictating: false),
                "pending dictation capture rechecks feature availability, enablement, and installed model before opening mic")
 
+        // Smart (tap-or-hold), Toggle, and Hold-to-talk dictation trigger resolver.
+        var resolver = AudioTranscriptionSupport.DictationTriggerResolver()
+        suite.expect(resolver.handlePress(mode: .auto, isDictating: false, now: 10.0) == .start(holdToTalk: false)
+               && resolver.handleRelease(mode: .auto, isDictating: true, wasPendingHold: false, now: 10.12) == .keepListening
+               && resolver.handlePress(mode: .auto, isDictating: true, now: 12.0) == .stop
+               && resolver.handleRelease(mode: .auto, isDictating: false, wasPendingHold: false, now: 12.08) == .keepListening,
+               "smart auto dictation mode treats a quick tap as toggle on/off")
+        suite.expect(resolver.handlePress(mode: .auto, isDictating: false, now: 20.0) == .start(holdToTalk: false)
+               && resolver.handleRelease(mode: .auto, isDictating: true, wasPendingHold: false, now: 20.45) == .stop
+               && resolver.handlePress(mode: .auto, isDictating: false, now: 30.0) == .start(holdToTalk: false)
+               && resolver.handleRelease(mode: .auto, isDictating: false, wasPendingHold: false, now: 30.40) == .cancelPending,
+               "smart auto dictation mode treats holding past the threshold as push-to-talk")
+        suite.expect(resolver.handlePress(mode: .holdToTalk, isDictating: false, now: 40.0) == .start(holdToTalk: true)
+               && resolver.handlePress(mode: .holdToTalk, isDictating: true, now: 40.1) == .ignore
+               && resolver.handleRelease(mode: .holdToTalk, isDictating: true, wasPendingHold: false, now: 40.15) == .stop
+               && resolver.handlePress(mode: .toggle, isDictating: false, now: 50.0) == .start(holdToTalk: false)
+               && resolver.handleRelease(mode: .toggle, isDictating: true, wasPendingHold: false, now: 51.0) == .keepListening
+               && resolver.handlePress(mode: .toggle, isDictating: true, now: 52.0) == .stop,
+               "explicit hold-to-talk and toggle trigger modes resolve presses and releases deterministically")
+
+        // Cursor-following dictation indicator geometry, waveform bars, and preference default.
+        let screenRect = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let pillSize = CGSize(width: 120, height: 34)
+        let normalOrigin = AudioTranscriptionSupport.dictationCursorPillOrigin(
+            pointer: CGPoint(x: 500, y: 500),
+            panelSize: pillSize,
+            visibleFrame: screenRect
+        )
+        let bottomEdgeOrigin = AudioTranscriptionSupport.dictationCursorPillOrigin(
+            pointer: CGPoint(x: 500, y: 20),
+            panelSize: pillSize,
+            visibleFrame: screenRect
+        )
+        let rightEdgeOrigin = AudioTranscriptionSupport.dictationCursorPillOrigin(
+            pointer: CGPoint(x: 1420, y: 500),
+            panelSize: pillSize,
+            visibleFrame: screenRect
+        )
+        suite.expect(normalOrigin.x > 500 && normalOrigin.y < 500
+               && bottomEdgeOrigin.y > 20
+               && rightEdgeOrigin.x + pillSize.width <= screenRect.maxX - 8
+               && rightEdgeOrigin.x < 1420,
+               "cursor-following dictation pill stays beside the pointer and flips away from screen edges")
+
+        let silentBars = AudioTranscriptionSupport.dictationWaveformBarHeights(level: 0.0, phase: 0.4, barCount: 7)
+        let loudBars = AudioTranscriptionSupport.dictationWaveformBarHeights(level: 0.9, phase: 0.4, barCount: 7)
+        suite.expect(silentBars.count == 7 && loudBars.count == 7
+               && silentBars.allSatisfy { $0 >= 0.18 && $0 <= 1.0 }
+               && loudBars.allSatisfy { $0 >= 0.18 && $0 <= 1.0 }
+               && (loudBars.max() ?? 0) > (silentBars.max() ?? 0),
+               "dictation waveform bars stay bounded and rise visibly with microphone input")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.audioTranscriptionDictationCursorIndicator] as? Bool == true
+               && SettingsBackupSupport.exportKeys().contains(DefaultsKey.audioTranscriptionDictationCursorIndicator),
+               "cursor-following dictation indicator defaults on and exports in settings backups")
+
         // Focus-bound dictation delivery: never pastes if focus moved to another app/field
         // or if the original or current focused UI element could not be identified.
         suite.expect(AudioTranscriptionSupport.shouldInsertAtFocus(axTrusted: true, capturedAppPID: 42, currentAppPID: 42, hasCapturedElement: true, hasCurrentElement: true, elementsEqual: true)
@@ -603,14 +658,17 @@ enum UtilitiesFeatureTests {
             let extras = FeatureStrings.audioTranscriptionExtras(lang)
             let models = FeatureStrings.transcriptionModels(lang)
             let providers = FeatureStrings.summaryProviders(lang)
+            let overlay = FeatureStrings.dictationOverlay(lang)
             suite.expect(!ts.title.isEmpty && !ts.hubDescription.isEmpty
                    && !ts.dropTitle.isEmpty && !ts.autoTranscribeToggle.isEmpty
                    && !ts.downloadModelButton.isEmpty
                    && !extras.summaryToggle.isEmpty && !extras.summaryPromptLabel.isEmpty
                    && !extras.dictationToggle.isEmpty && !extras.startDictationButton.isEmpty
                    && !models.modelAuto.isEmpty && !models.ivritModelTitle.isEmpty
-                   && !providers.dictationModeHold.isEmpty && !providers.summaryProviderClaude.isEmpty && !providers.openSummaryTooltip.isEmpty,
-                   "audio transcription, extras, model, and summary provider strings are populated in \(lang)")
+                   && !providers.dictationModeHold.isEmpty && !providers.summaryProviderClaude.isEmpty && !providers.openSummaryTooltip.isEmpty
+                   && !overlay.dictationModeAuto.isEmpty && !overlay.cursorIndicatorToggle.isEmpty
+                   && !overlay.pillTranscribing.isEmpty && !overlay.pillInserted.isEmpty,
+                   "audio transcription, extras, model, summary provider, and dictation overlay strings are populated in \(lang)")
         }
 
         // MARK: Port manager row numbers

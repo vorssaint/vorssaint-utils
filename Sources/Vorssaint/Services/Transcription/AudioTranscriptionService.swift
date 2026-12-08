@@ -82,7 +82,10 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     private var dictationTimer: Timer?
     private var dictationStartedAt: Date?
     private var dictationGate = AudioTranscriptionSupport.DictationStartGate()
+    private var dictationTriggerResolver = AudioTranscriptionSupport.DictationTriggerResolver()
     private var dictationFocusTarget: DictationFocusTarget?
+    private var dictationEscapeGlobalMonitor: Any?
+    private var dictationEscapeLocalMonitor: Any?
     private var pendingDropURL: URL?
 
     private init() {
@@ -109,9 +112,13 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         )
         if !available || !enabled {
             dictationGate.invalidatePending()
+            dictationTriggerResolver.reset()
         }
         if !available, isDictating {
-            cancelDictation()
+            cancelDictation(showFeedback: false)
+        }
+        if !dictationCursorIndicatorEnabled {
+            DictationCursorIndicator.shared.hideImmediately()
         }
     }
 
@@ -137,6 +144,10 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     var dictationTriggerMode: DictationTriggerMode {
         let raw = UserDefaults.standard.string(forKey: DefaultsKey.audioTranscriptionDictationMode) ?? ""
         return DictationTriggerMode(rawValue: raw) ?? .toggle
+    }
+
+    var dictationCursorIndicatorEnabled: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.audioTranscriptionDictationCursorIndicator)
     }
 
     var modelDirectory: URL {
@@ -1092,24 +1103,67 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     // MARK: - System-Wide Voice Dictation
 
     private func handleDictationHotkeyPressed() {
-        switch dictationTriggerMode {
-        case .toggle:
-            toggleSystemDictation(fromHotkey: true)
-        case .holdToTalk:
-            guard !isDictating else { return }
-            startSystemDictation(holdToTalk: true, fromHotkey: true)
+        let action = dictationTriggerResolver.handlePress(
+            mode: dictationTriggerMode,
+            isDictating: isDictating,
+            now: ProcessInfo.processInfo.systemUptime
+        )
+        switch action {
+        case .start(let holdToTalk):
+            startSystemDictation(holdToTalk: holdToTalk, fromHotkey: true)
+        case .stop:
+            finishDictationAndInsert()
+        case .ignore:
+            break
         }
     }
 
     private func handleDictationHotkeyReleased() {
         let wasHolding = dictationGate.holdKeyDown
         dictationGate.noteHoldReleased()
-        guard dictationTriggerMode == .holdToTalk else { return }
-        if isDictating {
+        let action = dictationTriggerResolver.handleRelease(
+            mode: dictationTriggerMode,
+            isDictating: isDictating,
+            wasPendingHold: wasHolding,
+            now: ProcessInfo.processInfo.systemUptime
+        )
+        switch action {
+        case .stop:
             finishDictationAndInsert()
-        } else if wasHolding {
-            // Releasing hold-to-talk before download/permission finished cancels the pending start.
+        case .cancelPending:
             dictationGate.invalidatePending()
+        case .keepListening:
+            break
+        }
+    }
+
+    private func installDictationEscapeMonitors() {
+        removeDictationEscapeMonitors()
+        dictationEscapeGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { // Escape
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isDictating else { return }
+                    self.cancelDictation(showFeedback: true)
+                }
+            }
+        }
+        dictationEscapeLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53, let self, self.isDictating {
+                self.cancelDictation(showFeedback: true)
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeDictationEscapeMonitors() {
+        if let monitor = dictationEscapeGlobalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dictationEscapeGlobalMonitor = nil
+        }
+        if let monitor = dictationEscapeLocalMonitor {
+            NSEvent.removeMonitor(monitor)
+            dictationEscapeLocalMonitor = nil
         }
     }
 
@@ -1228,7 +1282,11 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         do {
             try dictationRecorder.start { [weak self] level in
                 DispatchQueue.main.async {
-                    self?.dictationLevel = level
+                    guard let self else { return }
+                    self.dictationLevel = level
+                    if self.dictationCursorIndicatorEnabled {
+                        DictationCursorIndicator.shared.updateLevel(level)
+                    }
                 }
             }
             dictationGate.markCaptureStarted()
@@ -1236,27 +1294,54 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             isDictating = true
             dictationStartedAt = Date()
             dictationElapsedSeconds = 0
+            installDictationEscapeMonitors()
             dictationTimer?.invalidate()
             let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
                 guard let self, let started = self.dictationStartedAt else { return }
-                self.dictationElapsedSeconds = max(0, Int(Date().timeIntervalSince(started).rounded(.down)))
+                let elapsed = max(0, Int(Date().timeIntervalSince(started).rounded(.down)))
+                self.dictationElapsedSeconds = elapsed
+                if self.dictationCursorIndicatorEnabled {
+                    DictationCursorIndicator.shared.updateElapsed(seconds: elapsed)
+                }
             }
             RunLoop.main.add(timer, forMode: .common)
             dictationTimer = timer
-            let hudMessage = dictationTriggerMode == .holdToTalk
-                ? FeatureStrings.summaryProviders(L10n.shared.language).dictationHoldListeningHUD
-                : extras.dictationListeningHUD
-            QuickToolHUD.show(icon: "mic.fill", message: hudMessage)
+            if dictationCursorIndicatorEnabled {
+                DictationCursorIndicator.shared.showListening(elapsedSeconds: 0)
+            } else {
+                let hudMessage: String
+                switch dictationTriggerMode {
+                case .holdToTalk:
+                    hudMessage = FeatureStrings.summaryProviders(L10n.shared.language).dictationHoldListeningHUD
+                case .auto:
+                    hudMessage = FeatureStrings.dictationOverlay(L10n.shared.language).dictationAutoListeningHUD
+                case .toggle:
+                    hudMessage = extras.dictationListeningHUD
+                }
+                QuickToolHUD.show(icon: "mic.fill", message: hudMessage)
+            }
         } catch {
+            removeDictationEscapeMonitors()
+            dictationTriggerResolver.reset()
             isDictating = false
             dictationFocusTarget = nil
             dictationGate.invalidatePending()
             dictationLevel = 0
             errorMessage = error.localizedDescription
+            if dictationCursorIndicatorEnabled {
+                let overlayStrings = FeatureStrings.dictationOverlay(L10n.shared.language)
+                DictationCursorIndicator.shared.showFeedback(
+                    icon: "exclamationmark.triangle.fill",
+                    message: overlayStrings.pillError,
+                    accent: .error
+                )
+            }
         }
     }
 
-    func cancelDictation() {
+    func cancelDictation(showFeedback: Bool = false) {
+        let wasDictating = isDictating
+        removeDictationEscapeMonitors()
         dictationTimer?.invalidate()
         dictationTimer = nil
         dictationStartedAt = nil
@@ -1265,16 +1350,30 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         isDictating = false
         dictationFocusTarget = nil
         dictationGate.invalidatePending()
+        dictationTriggerResolver.reset()
         dictationRecorder.stopAndDiscard()
+        if showFeedback, wasDictating, dictationCursorIndicatorEnabled {
+            let overlayStrings = FeatureStrings.dictationOverlay(L10n.shared.language)
+            DictationCursorIndicator.shared.showFeedback(
+                icon: "xmark",
+                message: overlayStrings.pillCancelled,
+                accent: .neutral,
+                duration: 0.85
+            )
+        } else {
+            DictationCursorIndicator.shared.hideImmediately()
+        }
     }
 
     private func finishDictationAndInsert() {
+        removeDictationEscapeMonitors()
         dictationTimer?.invalidate()
         dictationTimer = nil
         dictationStartedAt = nil
         dictationElapsedSeconds = 0
         dictationLevel = 0
         isDictating = false
+        dictationTriggerResolver.reset()
         let capturedFocus = dictationFocusTarget
         dictationFocusTarget = nil
 
@@ -1282,9 +1381,23 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         let strings = FeatureStrings.audioTranscription(L10n.shared.language)
         let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
         let providerStrings = FeatureStrings.summaryProviders(L10n.shared.language)
+        let overlayStrings = FeatureStrings.dictationOverlay(L10n.shared.language)
+        let useCursorPill = dictationCursorIndicatorEnabled
         guard samples.count >= Int(AudioTranscriptionSupport.sampleRate * 0.15) else {
-            QuickToolHUD.show(icon: "waveform", message: strings.noSpeechDetected)
+            if useCursorPill {
+                DictationCursorIndicator.shared.showFeedback(
+                    icon: "waveform",
+                    message: overlayStrings.pillNoSpeech,
+                    accent: .neutral
+                )
+            } else {
+                QuickToolHUD.show(icon: "waveform", message: strings.noSpeechDetected)
+            }
             return
+        }
+
+        if useCursorPill {
+            DictationCursorIndicator.shared.showTranscribing()
         }
 
         transcribeTask?.cancel()
@@ -1331,7 +1444,15 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                     self.lastProcessingSeconds = result.elapsedSeconds
                     if text.isEmpty {
                         self.errorMessage = strings.noSpeechDetected
-                        QuickToolHUD.show(icon: "waveform", message: strings.noSpeechDetected)
+                        if useCursorPill {
+                            DictationCursorIndicator.shared.showFeedback(
+                                icon: "waveform",
+                                message: overlayStrings.pillNoSpeech,
+                                accent: .neutral
+                            )
+                        } else {
+                            QuickToolHUD.show(icon: "waveform", message: strings.noSpeechDetected)
+                        }
                     } else {
                         self.recordRecent(
                             title: extras.dictationTitle,
@@ -1344,7 +1465,15 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                             let pb = NSPasteboard.general
                             pb.clearContents()
                             pb.setString(text, forType: .string)
-                            QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                            if useCursorPill {
+                                DictationCursorIndicator.shared.showFeedback(
+                                    icon: "doc.on.doc",
+                                    message: overlayStrings.pillCopied,
+                                    accent: .success
+                                )
+                            } else {
+                                QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
+                            }
                         } else if self.isFocusTargetStillActive(capturedFocus) {
                             let started = TransientPaste.shared.paste(
                                 text,
@@ -1352,23 +1481,55 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                                     self?.isFocusTargetStillActive(capturedFocus) ?? false
                                 },
                                 didPostShortcut: {
-                                    QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
+                                    if useCursorPill {
+                                        DictationCursorIndicator.shared.showFeedback(
+                                            icon: "checkmark",
+                                            message: overlayStrings.pillInserted,
+                                            accent: .success
+                                        )
+                                    } else {
+                                        QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
+                                    }
                                 },
                                 didFail: {
                                     // Focus moved during the modifier/pasteboard wait or paste could
                                     // not be delivered safely: keep the transcript available to copy
                                     // in Audio Transcription without overwriting the user's clipboard.
-                                    QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
+                                    if useCursorPill {
+                                        DictationCursorIndicator.shared.showFeedback(
+                                            icon: "captions.bubble",
+                                            message: overlayStrings.pillKeptInPanel,
+                                            accent: .neutral
+                                        )
+                                    } else {
+                                        QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
+                                    }
                                 }
                             )
                             if !started {
-                                QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
+                                if useCursorPill {
+                                    DictationCursorIndicator.shared.showFeedback(
+                                        icon: "captions.bubble",
+                                        message: overlayStrings.pillKeptInPanel,
+                                        accent: .neutral
+                                    )
+                                } else {
+                                    QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
+                                }
                             }
                         } else {
                             // Focus moved to a different app or field, or the original field
                             // could not be confirmed: keep the transcript available to copy
                             // in Audio Transcription instead of pasting elsewhere.
-                            QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
+                            if useCursorPill {
+                                DictationCursorIndicator.shared.showFeedback(
+                                    icon: "captions.bubble",
+                                    message: overlayStrings.pillKeptInPanel,
+                                    accent: .neutral
+                                )
+                            } else {
+                                QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
+                            }
                         }
                         if self.summaryEnabled {
                             self.generateSummary(for: text, saveDestination: nil)
@@ -1379,22 +1540,32 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil
+                    if useCursorPill { DictationCursorIndicator.shared.hideImmediately() }
                 }
             } catch ParakeetCoreMLTranscriber.TranscriberError.cancelled {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil
+                    if useCursorPill { DictationCursorIndicator.shared.hideImmediately() }
                 }
             } catch WhisperCoreMLTranscriber.TranscriberError.cancelled {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil
+                    if useCursorPill { DictationCursorIndicator.shared.hideImmediately() }
                 }
             } catch {
                 await MainActor.run {
                     self.isTranscribing = false
                     self.transcribeTask = nil
                     self.errorMessage = error.localizedDescription
+                    if useCursorPill {
+                        DictationCursorIndicator.shared.showFeedback(
+                            icon: "exclamationmark.triangle.fill",
+                            message: overlayStrings.pillError,
+                            accent: .error
+                        )
+                    }
                 }
             }
         }

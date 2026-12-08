@@ -22,6 +22,7 @@ struct TranscriptionSettings: View {
     @AppStorage(DefaultsKey.audioTranscriptionSummaryProviderUpdateChecks) private var providerUpdateChecks = true
     @AppStorage(DefaultsKey.audioTranscriptionDictationEnabled) private var dictationEnabled = false
     @AppStorage(DefaultsKey.audioTranscriptionDictationMode) private var dictationModeRaw = DictationTriggerMode.toggle.rawValue
+    @AppStorage(DefaultsKey.audioTranscriptionDictationCursorIndicator) private var cursorIndicatorEnabled = true
     @AppStorage(DefaultsKey.panelUtilityAudioTranscription) private var showInPanel = true
     @State private var isDropTargeted = false
 
@@ -36,6 +37,9 @@ struct TranscriptionSettings: View {
     }
     private var providerStrings: SummaryProviderStrings {
         FeatureStrings.summaryProviders(l10n.language)
+    }
+    private var overlayStrings: DictationOverlayStrings {
+        FeatureStrings.dictationOverlay(l10n.language)
     }
 
     var body: some View {
@@ -266,12 +270,29 @@ struct TranscriptionSettings: View {
                     service.syncWithPreferences()
                 }
 
+                if dictationEnabled && service.dictationShortcutRegistrationFailed {
+                    Label(overlayStrings.shortcutConflictWarning, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
                 Picker(providerStrings.dictationModeLabel, selection: $dictationModeRaw) {
+                    Text(overlayStrings.dictationModeAuto).tag(DictationTriggerMode.auto.rawValue)
                     Text(providerStrings.dictationModeToggle).tag(DictationTriggerMode.toggle.rawValue)
                     Text(providerStrings.dictationModeHold).tag(DictationTriggerMode.holdToTalk.rawValue)
                 }
                 .pickerStyle(.menu)
                 .disabled(!dictationEnabled)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(overlayStrings.cursorIndicatorToggle, isOn: $cursorIndicatorEnabled)
+                        .onChange(of: cursorIndicatorEnabled) { _, _ in
+                            service.syncWithPreferences()
+                        }
+                    Text(overlayStrings.cursorIndicatorCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
                 HStack(spacing: 10) {
                     if service.isDictating {

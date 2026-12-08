@@ -14,6 +14,7 @@ struct PanelTranscriptionView: View {
     @AppStorage(DefaultsKey.audioTranscriptionSummaryEnabled) private var summaryEnabled = false
     @AppStorage(DefaultsKey.audioTranscriptionSummaryProvider) private var summaryProviderRaw = SummaryInferenceProvider.auto.rawValue
     @AppStorage(DefaultsKey.audioTranscriptionModelChoice) private var modelChoiceRaw = TranscriptionModelChoice.auto.rawValue
+    @AppStorage(DefaultsKey.audioTranscriptionDictationEnabled) private var dictationEnabled = false
     @AppStorage(DefaultsKey.audioTranscriptionDictationMode) private var dictationModeRaw = DictationTriggerMode.toggle.rawValue
     @State private var isDropTargeted = false
 
@@ -30,6 +31,9 @@ struct PanelTranscriptionView: View {
     }
     private var providerStrings: SummaryProviderStrings {
         FeatureStrings.summaryProviders(l10n.language)
+    }
+    private var overlayStrings: DictationOverlayStrings {
+        FeatureStrings.dictationOverlay(l10n.language)
     }
 
     var body: some View {
@@ -231,7 +235,18 @@ struct PanelTranscriptionView: View {
                 }
             }
 
+            Toggle(isOn: $dictationEnabled) {
+                Text(extras.dictationToggle)
+                    .font(.system(size: 11))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .onChange(of: dictationEnabled) { _, _ in
+                service.syncWithPreferences()
+            }
+
             Picker(providerStrings.dictationModeLabel, selection: $dictationModeRaw) {
+                Text(overlayStrings.dictationModeAuto).tag(DictationTriggerMode.auto.rawValue)
                 Text(providerStrings.dictationModeToggle).tag(DictationTriggerMode.toggle.rawValue)
                 Text(providerStrings.dictationModeHold).tag(DictationTriggerMode.holdToTalk.rawValue)
             }

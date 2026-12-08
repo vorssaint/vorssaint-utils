@@ -125,6 +125,10 @@ enum FeatureStrings {
         SummaryProviderStrings.localized(language)
     }
 
+    static func dictationOverlay(_ language: AppLanguage) -> DictationOverlayStrings {
+        DictationOverlayStrings.localized(language)
+    }
+
     static func telemetryPolicy(_ language: AppLanguage) -> TelemetryPolicyStrings {
         TelemetryPolicyStrings.localized(language)
     }
