@@ -20,6 +20,7 @@ enum WindowLayoutFeatureTests {
         WindowEdgeSnapRestoreTests.run(suite)
         WindowGestureApplyRuntimeTests.run(suite)
         WindowGestureTargetRuntimeTests.run(suite)
+        WindowFullScreenDisplayMoveTests.run(suite)
         let leftButton: [CGEventType] = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
         let rightButton: [CGEventType] = [.rightMouseDown, .rightMouseDragged, .rightMouseUp]
         let pointerCases: [(demand: WindowLayoutPointerDemand, events: [CGEventType])] = [

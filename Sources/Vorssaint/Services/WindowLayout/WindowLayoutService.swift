@@ -91,6 +91,7 @@ final class WindowLayoutService: ObservableObject {
     private var edgeSnapPreviewGeneration = 0
     private var assistiveModeSuspensions: [CGWindowID: EnhancedUserInterfaceSuspension] = [:]
     private var settleTimers: [CGWindowID: Timer] = [:]
+    private var fullScreenDisplayMoves: [CGWindowID: FullScreenDisplayMoveSession] = [:]
     private var gestureAssistiveMode: EnhancedUserInterfaceSuspension?
     private var ignoredAppsActivationObserver: NSObjectProtocol?
     /// Stamped on the press this service gives back to the system so none of
@@ -211,6 +212,7 @@ final class WindowLayoutService: ObservableObject {
         }
         for timer in settleTimers.values { timer.invalidate() }
         settleTimers.removeAll()
+        cancelAllFullScreenDisplayMoves()
         let suspensions = assistiveModeSuspensions.values
         assistiveModeSuspensions.removeAll()
         // With the grant already revoked there is no safe way to touch the
@@ -261,6 +263,10 @@ final class WindowLayoutService: ObservableObject {
         }
         pruneWindowState(keeping: target.key)
 
+        if action != .previousDisplay && action != .nextDisplay {
+            cancelFullScreenDisplayMove(for: target.windowID)
+        }
+
         if action == .restore {
             guard let previous = frameHistory.popPrevious(for: target.key,
                                                           current: target.frame) else {
@@ -308,6 +314,18 @@ final class WindowLayoutService: ObservableObject {
         }
         let currentRect = appKitFrame(fromAX: target.frame)
         if action == .previousDisplay || action == .nextDisplay {
+            if let retargeted = retargetFullScreenDisplayMove(for: target.windowID,
+                                                              screens: screens,
+                                                              movingForward: action == .nextDisplay) {
+                return retargeted
+            }
+            if target.isFullScreen {
+                return moveFullScreenWindow(target,
+                                            from: screen,
+                                            screens: screens,
+                                            movingForward: action == .nextDisplay)
+            }
+            cancelFullScreenDisplayMove(for: target.windowID)
             guard let destination = adjacentScreen(to: screen,
                                                    screens: screens,
                                                    movingForward: action == .nextDisplay) else {
@@ -506,17 +524,11 @@ final class WindowLayoutService: ObservableObject {
               frame.size.height > 80
         else { return nil }
         let isFullScreen = boolAttribute(window, "AXFullScreen")
-        guard capability == .fullScreen || !isFullScreen else { return nil }
-        let hasRequiredCapability: Bool
-        switch capability {
-        case .position:
-            hasRequiredCapability = canSetPosition(on: window)
-        case .frame:
-            hasRequiredCapability = canSetFrame(on: window)
-        case .fullScreen:
-            hasRequiredCapability = canSetFullScreen(on: window)
-        }
-        guard hasRequiredCapability else { return nil }
+        guard capability.accepts(isFullScreen: isFullScreen,
+                                 canSetPosition: { canSetPosition(on: window) },
+                                 canSetFrame: { canSetFrame(on: window) },
+                                 canSetFullScreen: { canSetFullScreen(on: window) })
+        else { return nil }
         let key = WindowLayoutWindowKey(
             processID: app.processIdentifier,
             processLaunchTime: WindowLayoutProcessStartTime(of: app.processIdentifier),
@@ -524,7 +536,7 @@ final class WindowLayoutService: ObservableObject {
             application: app,
             element: window
         )
-        return WindowLayoutTarget(window: window, key: key, frame: frame)
+        return WindowLayoutTarget(window: window, key: key, frame: frame, isFullScreen: isFullScreen)
     }
 
     private func onScreenWindowIDs() -> Set<CGWindowID>? {
@@ -783,6 +795,182 @@ final class WindowLayoutService: ObservableObject {
 
     private func cancelSettle(for windowID: CGWindowID) {
         settleTimers.removeValue(forKey: windowID)?.invalidate()
+    }
+
+    private func moveFullScreenWindow(_ target: WindowLayoutTarget,
+                                      from sourceScreen: NSScreen,
+                                      screens: [NSScreen],
+                                      movingForward: Bool) -> WindowLayoutResult {
+        guard let destination = adjacentScreen(to: sourceScreen,
+                                               screens: screens,
+                                               movingForward: movingForward) else {
+            return finish(.failure(.failed))
+        }
+        let sourceDisplayID = sourceScreen.displayID
+        let destinationDisplayID = destination.displayID
+        guard sourceDisplayID != 0,
+              destinationDisplayID != 0,
+              destinationDisplayID != sourceDisplayID else {
+            return finish(.failure(.failed))
+        }
+        let windowID = target.windowID
+        cancelSettle(for: windowID)
+        cancelFullScreenDisplayMove(for: windowID)
+        assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
+
+        guard AXUIElementSetAttributeValue(target.window,
+                                           "AXFullScreen" as CFString,
+                                           kCFBooleanFalse as CFTypeRef) == .success else {
+            return finish(.failure(.failed))
+        }
+
+        let result = finish(.success(restored: false))
+        let state = WindowFullScreenDisplayMoveState(sourceDisplayID: sourceDisplayID,
+                                                     destinationDisplayID: destinationDisplayID)
+        let timer = Timer(timeInterval: WindowFullScreenDisplayMoveState.pollInterval,
+                          repeats: true) { [weak self] _ in
+            self?.tickFullScreenDisplayMove(windowID: windowID)
+        }
+        fullScreenDisplayMoves[windowID] = FullScreenDisplayMoveSession(
+            window: target.window,
+            windowKey: target.key,
+            processID: target.key.processID,
+            sourceVisibleFrame: sourceScreen.windowLayoutVisibleFrame,
+            resultGeneration: resultGeneration,
+            state: state,
+            timer: timer,
+            lastTickUptime: ProcessInfo.processInfo.systemUptime
+        )
+        RunLoop.main.add(timer, forMode: .common)
+        return result
+    }
+
+    private func retargetFullScreenDisplayMove(for windowID: CGWindowID,
+                                               screens: [NSScreen],
+                                               movingForward: Bool) -> WindowLayoutResult? {
+        guard var session = fullScreenDisplayMoves[windowID],
+              let plannedScreen = screens.first(where: { $0.displayID == session.state.destinationDisplayID }),
+              let nextDestination = adjacentScreen(to: plannedScreen,
+                                                   screens: screens,
+                                                   movingForward: movingForward),
+              nextDestination.displayID != 0,
+              session.state.retarget(to: nextDestination.displayID)
+        else { return nil }
+        let result = finish(.success(restored: false))
+        session.resultGeneration = resultGeneration
+        fullScreenDisplayMoves[windowID] = session
+        return result
+    }
+
+    private func tickFullScreenDisplayMove(windowID: CGWindowID) {
+        guard var session = fullScreenDisplayMoves[windowID] else { return }
+        guard AXIsProcessTrusted() else {
+            cancelFullScreenDisplayMove(for: windowID)
+            return
+        }
+        guard let app = NSRunningApplication(processIdentifier: session.processID),
+              !app.isTerminated else {
+            let generation = session.resultGeneration
+            cancelFullScreenDisplayMove(for: windowID)
+            if generation == resultGeneration {
+                lastResult = .failure(.failed)
+            }
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let delta = max(0, now - session.lastTickUptime)
+        session.lastTickUptime = now
+
+        let screens = NSScreen.screens
+        let destinationScreen = screens.first { $0.displayID == session.state.destinationDisplayID }
+        let isOnFullScreenSpace: Bool?
+        if SpaceWindowBridge.canResolveSpaces,
+           let topology = SpaceWindowBridge.topology() {
+            isOnFullScreenSpace = SpaceHopSupport.isOnFullscreenSpace(
+                windowSpaces: SpaceWindowBridge.spaces(of: windowID),
+                fullscreenSpaces: topology.fullscreenSpaces)
+        } else {
+            isOnFullScreenSpace = nil
+        }
+
+        let observation = WindowFullScreenDisplayMoveState.Observation(
+            isFullScreen: boolAttribute(session.window, "AXFullScreen"),
+            isOnFullScreenSpace: isOnFullScreenSpace,
+            canSetPosition: canSetPosition(on: session.window),
+            currentAppKitFrame: frame(of: session.window).map(appKitFrame(fromAX:)),
+            destinationFrame: destinationScreen?.frame,
+            allScreenFrames: screens.map(\.frame)
+        )
+
+        let step = session.state.advance(by: delta, observation: observation)
+        fullScreenDisplayMoves[windowID] = session
+
+        switch step {
+        case .wait:
+            if case .settlingBeforeFullScreen = session.state.phase {
+                assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
+            }
+
+        case .applyDestinationFrame:
+            guard let destinationScreen else {
+                let generation = session.resultGeneration
+                cancelFullScreenDisplayMove(for: windowID)
+                if generation == resultGeneration {
+                    lastResult = .failure(.failed)
+                }
+                return
+            }
+            if assistiveModeSuspensions[windowID] == nil {
+                assistiveModeSuspensions[windowID] =
+                    EnhancedUserInterfaceSuspension.suspend(forAppOf: session.window)
+            }
+            let currentRect = observation.currentAppKitFrame ?? session.sourceVisibleFrame
+            let targetRect = WindowLayoutGeometry.rectForDisplay(
+                current: currentRect,
+                sourceVisibleFrame: session.sourceVisibleFrame,
+                destinationVisibleFrame: destinationScreen.windowLayoutVisibleFrame)
+            applyFrame(axFrame(fromAppKit: targetRect), on: session.window)
+
+        case .requestEnterFullScreen:
+            assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
+            _ = AXUIElementPerformAction(session.window, kAXRaiseAction as CFString)
+            _ = app.activate(options: [])
+            _ = AXUIElementSetAttributeValue(session.window,
+                                             "AXFullScreen" as CFString,
+                                             kCFBooleanTrue as CFTypeRef)
+
+        case .completed:
+            cancelFullScreenDisplayMove(for: windowID)
+            lastActions[session.windowKey] = .fullScreen
+            settledFrames.removeValue(forKey: session.windowKey)
+            restoreFrames.removeValue(forKey: session.windowKey)
+
+        case .failed:
+            let generation = session.resultGeneration
+            cancelFullScreenDisplayMove(for: windowID)
+            if generation == resultGeneration {
+                lastResult = .failure(.failed)
+            }
+        }
+    }
+
+    private func cancelFullScreenDisplayMove(for windowID: CGWindowID) {
+        if let session = fullScreenDisplayMoves.removeValue(forKey: windowID) {
+            session.timer?.invalidate()
+        }
+        if AXIsProcessTrusted() {
+            assistiveModeSuspensions.removeValue(forKey: windowID)?.resume()
+        } else {
+            assistiveModeSuspensions.removeValue(forKey: windowID)
+        }
+    }
+
+    private func cancelAllFullScreenDisplayMoves() {
+        for session in fullScreenDisplayMoves.values {
+            session.timer?.invalidate()
+        }
+        fullScreenDisplayMoves.removeAll()
     }
 
     private func attempt(_ frame: WindowLayoutFrame,
@@ -2881,8 +3069,20 @@ private struct WindowLayoutTarget {
     let window: AXUIElement
     let key: WindowLayoutWindowKey
     let frame: WindowLayoutFrame
+    var isFullScreen: Bool = false
 
     var windowID: CGWindowID { key.windowID }
+}
+
+private struct FullScreenDisplayMoveSession {
+    let window: AXUIElement
+    let windowKey: WindowLayoutWindowKey
+    let processID: pid_t
+    let sourceVisibleFrame: NSRect
+    var resultGeneration: Int
+    var state: WindowFullScreenDisplayMoveState
+    var timer: Timer?
+    var lastTickUptime: TimeInterval
 }
 
 private struct WindowDirectionalSession {
