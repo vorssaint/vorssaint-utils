@@ -136,11 +136,20 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if panel.ignoresMouseEvents != effective { panel.ignoresMouseEvents = effective }
     }
 
-    /// An animation reserves the old wings until it settles. Release that
-    /// actual window frame as soon as a native menu item needs its place.
-    func yieldToHostedStatusItems(overlaps: (CGRect) -> Bool) {
-        if isAnimating, !hidesWhenSettled, overlaps(panel.frame) { settle() }
-        setMouseEventsIgnored(overlaps(panel.frame))
+    /// An animation reserves the departing bounds until it settles. Pass
+    /// mouse events through while that transient frame overlaps a hosted
+    /// menu bar item without cutting the close animation short, then
+    /// re-evaluate once the window settles to its resting frame.
+    func yieldToHostedStatusItems(overlaps: @escaping (CGRect) -> Bool) {
+        let overlapping = overlaps(panel.frame)
+        setMouseEventsIgnored(overlapping)
+        guard isAnimating, !hidesWhenSettled, overlapping else { return }
+        let generation = animationGeneration
+        whenSettled { [weak self] in
+            guard let self, !self.isAnimating, !self.hidesWhenSettled,
+                  self.animationGeneration == generation else { return }
+            self.setMouseEventsIgnored(overlaps(self.panel.frame))
+        }
     }
 
     func setOutline(enabled: Bool, color: NSColor) {

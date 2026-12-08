@@ -125,7 +125,22 @@ enum NotchPresentationRefreshContract {
         var targetSize: CGSize = .zero
         var frame: CGRect = .zero { didSet { panel.frame = frame } }
         var isAnimating: Bool { animatingFrame != nil }
-        func settle() { animatingFrame = nil; panel.frame = frame }
+        var animationGeneration = 0
+        var settledActions: [() -> Void] = []
+        func whenSettled(_ action: @escaping () -> Void) {
+            settledActions.append(action)
+            if !isAnimating { runSettledActions() }
+        }
+        private func runSettledActions() {
+            let actions = settledActions
+            settledActions.removeAll()
+            for action in actions { action() }
+        }
+        func settle() {
+            animatingFrame = nil
+            panel.frame = frame
+            runSettledActions()
+        }
         var animatingFrame: CGRect?
         var activationRect = CGRect.zero
         var willPress: (() -> Void)?
@@ -155,7 +170,18 @@ enum NotchPresentationRefreshContract {
             self.revealFromHidden = revealFromHidden
             onPresent?(size)
             targetSize = size
-            frame = geometry.frame(for: size)
+            let nextFrame = geometry.frame(for: size)
+            if nextFrame != frame { animationGeneration += 1 }
+            if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                && panel.isVisible && frame != .zero && nextFrame != frame {
+                animatingFrame = frame.union(nextFrame)
+                frame = nextFrame
+                panel.frame = animatingFrame!
+            } else {
+                animatingFrame = nil
+                frame = nextFrame
+                runSettledActions()
+            }
         }
         func setActivationArea(_ rect: CGRect, title: String, willPress: @escaping () -> Void, activate: @escaping () -> Void) {
             activationRect = rect
@@ -702,6 +728,50 @@ enum NotchPresentationRefreshContract {
         resting.refreshPresentation(animated: false)
         suite.expect(resting.panel?.level == NotchPanel.normalLevel && resting.panel?.ignoresMouseEvents == false,
                      "the expanded panel regains normal interaction over a hosted status item")
+
+        let expandedFrame = resting.panel?.frame ?? .zero
+        let restingFrame = resting.geometry.frame(for: resting.geometry.collapsed)
+        let besideResting = CGRect(x: restingFrame.maxX + 24, y: expandedFrame.maxY - 24, width: 24, height: 24)
+        let onRestingWing = CGRect(x: restingFrame.maxX - 24, y: restingFrame.maxY - 24, width: 24, height: 24)
+        suite.expect(expandedFrame.intersects(besideResting) && !restingFrame.intersects(besideResting)
+                     && restingFrame.intersects(onRestingWing)
+                     && resting.geometry.physicalCamera?.contains(onRestingWing) != true,
+                     "the hosted status item fixtures match the expanded envelope and resting wing outside the camera")
+        resting.hostedStatusFrames = [1: [besideResting]]
+        resting.expanded = false
+        resting.refreshPresentation(animated: true, transitionContent: .dismiss)
+        suite.expect(resting.windowHost?.isAnimating == true && resting.panel?.ignoresMouseEvents == true,
+                     "closing over a hosted status item outside the resting notch keeps the close animation running and lets clicks pass through")
+        resting.windowHost?.settle()
+        suite.expect(resting.windowHost?.isAnimating == false && resting.panel?.frame == restingFrame
+                     && resting.panel?.ignoresMouseEvents == false,
+                     "after the close animation settles off the hosted status item, the resting notch accepts clicks again")
+
+        resting.hostedStatusFrames = [1: [onRestingWing]]
+        resting.expanded = true
+        resting.refreshPresentation(animated: false)
+        resting.expanded = false
+        resting.refreshPresentation(animated: true, transitionContent: .dismiss)
+        suite.expect(resting.windowHost?.isAnimating == true && resting.panel?.ignoresMouseEvents == true,
+                     "closing over a hosted status item inside the resting notch keeps the close animation running and yields clicks")
+        resting.windowHost?.settle()
+        suite.expect(resting.windowHost?.isAnimating == false && resting.panel?.ignoresMouseEvents == true,
+                     "after settling over a hosted status item inside the resting notch, clicks stay yielded")
+
+        resting.hostedStatusFrames = [1: [besideResting]]
+        resting.expanded = true
+        resting.refreshPresentation(animated: false)
+        resting.expanded = false
+        resting.refreshPresentation(animated: true, transitionContent: .dismiss)
+        suite.expect(resting.windowHost?.isAnimating == true && resting.panel?.ignoresMouseEvents == true,
+                     "reopening test starts with an animated close yielding to the hosted item")
+        resting.expanded = true
+        resting.refreshPresentation(animated: true)
+        suite.expect(resting.panel?.ignoresMouseEvents == false,
+                     "reopening mid-close restores mouse events immediately")
+        resting.windowHost?.settle()
+        suite.expect(resting.panel?.ignoresMouseEvents == false,
+                     "settling after reopening mid-close does not re-ignore mouse events")
 
         let missionControl = Service()
         missionControl.windowHost?.concealedForMissionControl = true

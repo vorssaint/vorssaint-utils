@@ -65,6 +65,7 @@ enum NotchMirrorContract {
         var presented: [(size: CGSize, geometry: NotchGeometry, animated: Bool, transition: NotchContentTransition)] = []
         let isAnimating = false
         let hidesWhenSettled = false
+        var animationGeneration = 0
         func settle() {}
         func setMouseEventsIgnored(_ ignored: Bool) { panel.ignoresMouseEvents = ignored }
         var hides = 0, closes = 0

@@ -3482,8 +3482,9 @@ final class NotchService: ObservableObject {
             mirror.host.panel.setPresentationLevel(activity == nil ? NotchPanel.restingLevel : NotchPanel.normalLevel)
             defer {
                 if activity == nil {
-                    mirror.host.yieldToHostedStatusItems {
-                        hostedStatusItemOverlaps($0, geometry: base, displayID: id)
+                    mirror.host.yieldToHostedStatusItems { [weak self] frame in
+                        guard let self else { return false }
+                        return self.hostedStatusItemOverlaps(frame, geometry: base, displayID: id)
                     }
                 } else { mirror.host.setMouseEventsIgnored(false) }
             }
@@ -3999,8 +4000,9 @@ final class NotchService: ObservableObject {
         }
         // A hosted item shares the menu bar's background window. Give it
         // the native click even if a bare physical cutout stays visible.
-        host.yieldToHostedStatusItems {
-            hostedStatusItemOverlaps($0, geometry: geometry, displayID: displayID)
+        host.yieldToHostedStatusItems { [weak self] frame in
+            guard let self, self.restingMenuSpaceFrame != nil else { return false }
+            return self.hostedStatusItemOverlaps(frame, geometry: self.geometry, displayID: displayID)
         }
     }
 
