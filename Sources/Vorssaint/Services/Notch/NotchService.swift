@@ -4862,6 +4862,12 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
     }
 
+    private lazy var finishTone = NSSound(contentsOfFile: "/System/Library/Sounds/Glass.aiff", byReference: false)
+
+    private func playFinishSound() {
+        if let finishTone { finishTone.stop(); finishTone.play() } else { NSSound.beep() }
+    }
+
     private func showAgentEvent(_ event: AgentUsageEvent) {
         let text = FeatureStrings.notchAgents(L10n.shared.language)
         let locale = L10n.shared.language.formattingLocale()
@@ -4875,6 +4881,9 @@ final class NotchService: ObservableObject {
         }
         switch event {
         case .finished(let provider, let duration, let cost, _, _):
+            // The sound does not wait on the notice: an island hidden over a
+            // full-screen app shows nothing, and that is when it is needed.
+            if NotchAgentSupport.playsFinishSound() { playFinishSound() }
             show(NotchNotice(event: .agents, title: text.finished(provider.displayName),
                              detail: [AgentFormat.duration(duration, locale: locale), cost > 0 ? AgentFormat.cost(cost) : ""]
                                 .filter { !$0.isEmpty }.joined(separator: " · "),
