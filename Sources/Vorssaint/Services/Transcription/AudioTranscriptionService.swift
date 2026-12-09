@@ -83,7 +83,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     private var dictationStartedAt: Date?
     private var dictationGate = AudioTranscriptionSupport.DictationStartGate()
     private var dictationTriggerResolver = AudioTranscriptionSupport.DictationTriggerResolver()
-    private var dictationFocusTarget: DictationFocusTarget?
     private var dictationEscapeGlobalMonitor: Any?
     private var dictationEscapeLocalMonitor: Any?
     private var pendingDropURL: URL?
@@ -1277,7 +1276,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     private func startDictationCapture(token: UInt64) {
         guard canBeginDictation(for: token) else { return }
         let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
-        let capturedFocus = captureCurrentFocusTarget()
         errorMessage = nil
         do {
             try dictationRecorder.start { [weak self] level in
@@ -1290,7 +1288,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                 }
             }
             dictationGate.markCaptureStarted()
-            dictationFocusTarget = capturedFocus
             isDictating = true
             dictationStartedAt = Date()
             dictationElapsedSeconds = 0
@@ -1324,7 +1321,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
             removeDictationEscapeMonitors()
             dictationTriggerResolver.reset()
             isDictating = false
-            dictationFocusTarget = nil
             dictationGate.invalidatePending()
             dictationLevel = 0
             errorMessage = error.localizedDescription
@@ -1348,7 +1344,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         dictationElapsedSeconds = 0
         dictationLevel = 0
         isDictating = false
-        dictationFocusTarget = nil
         dictationGate.invalidatePending()
         dictationTriggerResolver.reset()
         dictationRecorder.stopAndDiscard()
@@ -1374,8 +1369,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         dictationLevel = 0
         isDictating = false
         dictationTriggerResolver.reset()
-        let capturedFocus = dictationFocusTarget
-        dictationFocusTarget = nil
 
         let samples = dictationRecorder.stop()
         let strings = FeatureStrings.audioTranscription(L10n.shared.language)
@@ -1474,11 +1467,14 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                             } else {
                                 QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
                             }
-                        } else if self.isFocusTargetStillActive(capturedFocus) {
+                        } else if case let pasteFocus = self.captureCurrentFocusTarget(),
+                                  self.isFocusTargetStillActive(pasteFocus) {
+                            // Paste into whatever field is focused now (the user may have moved
+                            // focus while speaking), but abort if focus moves during the paste.
                             let started = TransientPaste.shared.paste(
                                 text,
                                 shouldPostShortcut: { [weak self] in
-                                    self?.isFocusTargetStillActive(capturedFocus) ?? false
+                                    self?.isFocusTargetStillActive(pasteFocus) ?? false
                                 },
                                 didPostShortcut: {
                                     if useCursorPill {
@@ -1518,9 +1514,8 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                                 }
                             }
                         } else {
-                            // Focus moved to a different app or field, or the original field
-                            // could not be confirmed: keep the transcript available to copy
-                            // in Audio Transcription instead of pasting elsewhere.
+                            // No focused element could be confirmed: keep the transcript
+                            // available to copy in Audio Transcription.
                             if useCursorPill {
                                 DictationCursorIndicator.shared.showFeedback(
                                     icon: "captions.bubble",
