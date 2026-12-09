@@ -703,7 +703,9 @@ final class AppVolumeMixer: ObservableObject {
 
     /// A key reads the output before stepping. Keys wait for the previous
     /// write and its readback, so a USB device's rounded level becomes the
-    /// starting point for the next press. `level` receives zero while muted.
+    /// starting point for the next press. Like macOS, a muted output steps
+    /// from its stored level and unmutes; `level` receives zero only when
+    /// that stored level is itself silent.
     func requestOutputStep(level: @escaping (Double) -> Double, raises: Bool = false,
                            completion: @escaping (OutputKeyResult) -> Void = { _ in }) {
         if let monitor = monitorOutput {
@@ -796,7 +798,7 @@ final class AppVolumeMixer: ObservableObject {
         guard !hasCurrentOutputAdjustment, !queuedOutputSteps.isEmpty else { return }
         let step = queuedOutputSteps.removeFirst()
         if let level = step.level, let volume = coreAudioOutputVolume {
-            let target = level(coreAudioOutputMuted == true ? 0 : volume)
+            let target = level(MixerRoutingSupport.outputKeyStart(volume: volume, muted: coreAudioOutputMuted))
             guard target.isFinite else {
                 step.completion(.fallback)
                 applyQueuedOutputSteps()
@@ -967,11 +969,6 @@ final class AppVolumeMixer: ObservableObject {
                 finishOutputAdjustment(adjustment, result: .fallback)
                 return
             }
-            // Down while muted must not turn the stored level into sound.
-            if muted == true, level(0) == 0 {
-                finishOutputAdjustment(adjustment, result: .applied, volume: volume, muted: muted)
-                return
-            }
             guard let target = Self.outputKeyVolumeTarget(for: device, from: volume, muted: muted, level: level) else {
                 finishOutputAdjustment(adjustment, result: .fallback)
                 return
@@ -1067,7 +1064,7 @@ final class AppVolumeMixer: ObservableObject {
                                               muted: Bool?, level: (Double) -> Double)
         -> (volume: Double, muted: Bool?, usesScalar: Bool)? {
         guard volume.isFinite, (0...1).contains(volume) else { return nil }
-        let from = muted == true ? 0 : volume
+        let from = MixerRoutingSupport.outputKeyStart(volume: volume, muted: muted)
         let requested = level(from)
         guard requested.isFinite else { return nil }
         let first = min(1, max(0, requested))

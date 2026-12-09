@@ -257,9 +257,29 @@ enum MixerOutputAdjustmentContract {
         Hardware.muted = true
         mixer.requestOutputStep(level: step(0.1)) { completions.append($0.handled) }
         finish(mixer)
+        suite.expect(Hardware.writes.first?.volume.map { ($0 * 10).rounded() } == 5
+                     && mixer.systemOutputMuted == false,
+                     "volume up on a muted output steps from its stored level and unmutes, as macOS does")
+
+        mixer = make()
+        completions = []
+        Hardware.volume = 0.4
+        Hardware.muted = true
+        mixer.requestOutputStep(level: step(-0.1)) { completions.append($0.handled) }
+        finish(mixer)
+        suite.expect(Hardware.writes.first?.volume.map { ($0 * 10).rounded() } == 3
+                     && Hardware.muted == false && mixer.systemOutputMuted == false && completions == [true],
+                     "volume down on a muted output steps from its stored level and unmutes, as macOS does")
+
+        mixer = make()
+        completions = []
+        Hardware.volume = 0
+        Hardware.muted = true
+        mixer.requestOutputStep(level: step(0.1)) { completions.append($0.handled) }
+        finish(mixer)
         suite.expect(Hardware.writes.first?.volume.map { ($0 * 10).rounded() } == 1
                      && mixer.systemOutputMuted == false,
-                     "a key on a muted output steps up from silence and unmutes")
+                     "a key on an output muted at a silent level steps up from silence and unmutes")
 
         // An output that takes only a few levels, like USB speakers that step
         // in 3 dB: a write lands on the nearest one, so a key's step can come
@@ -717,21 +737,21 @@ enum MixerOutputAdjustmentContract {
         var keyResult: Mixer.OutputKeyResult?
         mixer.requestOutputStep(level: step(1.0 / 64)) { keyResult = $0 }
         finish(mixer)
-        suite.expect(keyResult == .applied && Hardware.volume == 0.05 && Hardware.muted == false,
-                     "one fine key from muted nonzero volume reaches the first audible coarse level")
-        suite.expect(Hardware.writes.compactMap(\.volume) == [0.05] && Hardware.scalarWrites == 1
+        suite.expect(keyResult == .applied && Hardware.volume == 0.45 && Hardware.muted == false,
+                     "one fine key from a muted stored level reaches the next audible coarse level")
+        suite.expect(Hardware.writes.compactMap(\.volume) == [0.45] && Hardware.scalarWrites == 1
                      && Hardware.writes.last?.muted == false,
                      "coarse unmute plans its level before the only volume write")
 
         mixer = make()
-        Hardware.volume = 0.3
+        Hardware.volume = 0
         Hardware.muted = true
         keyResult = nil
         mixer.requestOutputStep(level: step(-1.0 / 64)) { keyResult = $0 }
         finish(mixer)
-        suite.expect(keyResult == .applied && Hardware.volume == 0.3 && Hardware.muted == true
+        suite.expect(keyResult == .applied && Hardware.volume == 0 && Hardware.muted == true
                      && Hardware.writes.isEmpty,
-                     "volume down while muted preserves the stored level without another write")
+                     "volume down while muted at a silent level stays muted without another write")
 
         mixer = make()
         Hardware.volume = 0.05
@@ -799,7 +819,7 @@ enum MixerOutputAdjustmentContract {
         }
 
         mixer = make()
-        Hardware.volume = 0.5
+        Hardware.volume = 0
         Hardware.muted = true
         Hardware.accepts = { ($0 * 100).rounded() / 100 }
         keyResult = nil

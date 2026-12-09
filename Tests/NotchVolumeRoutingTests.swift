@@ -417,11 +417,24 @@ enum NotchVolumeRoutingTests {
             let roundedKey = CGEvent()
             _ = press(.volumeUp, service: service, event: roundedKey)
             drain()
-            let expectedPercent = initiallyMuted ? 6.0 : 56.0
             suite.expect(Hardware.muted == false && roundedKey.posts == 0
                          && Hardware.writes.compactMap(\.volume).count == 1
-                         && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [expectedPercent],
-                         "a regular output reporting whole percentages confirms its accepted level, including unmuting")
+                         && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [56],
+                         "a regular output reporting whole percentages confirms its accepted level, including unmuting from the stored level")
+        }
+        for key in [PreciseVolumeMediaKey.volumeUp, .volumeDown] {
+            service = reset()
+            Hardware.muted = true
+            AppVolumeMixer.shared.selectOutput(1, volume: 0.5, muted: true)
+            let mutedKey = CGEvent()
+            _ = press(key, service: service, event: mutedKey)
+            drain()
+            let expected: Double = key == .volumeUp ? 0.5625 : 0.4375
+            suite.expect(Hardware.muted == false && mutedKey.posts == 0
+                         && AppVolumeMixer.shared.systemOutputVolume == expected
+                         && AppVolumeMixer.shared.systemOutputMuted == false
+                         && NotchService.shared.shownLevels == [expected],
+                         "\(key) on a muted output steps from the stored level and unmutes, as macOS does")
         }
         service = reset()
         Hardware.volume = 0.3
@@ -458,10 +471,10 @@ enum NotchVolumeRoutingTests {
         fineUnmute.flags = [.maskAlternate, .maskShift]
         _ = press(.volumeUp, service: service, event: fineUnmute)
         drain()
-        suite.expect(Hardware.volume == 0.05 && Hardware.muted == false && fineUnmute.posts == 0
+        suite.expect(Hardware.volume == 0.45 && Hardware.muted == false && fineUnmute.posts == 0
                      && Hardware.writes.compactMap(\.volume).count == 1
-                     && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [5],
-                     "one fine USB key leaves muted stored volume at the first audible step and announces it")
+                     && NotchService.shared.shownLevels.map { ($0 * 100).rounded() } == [45],
+                     "one fine USB key steps muted stored volume to the next audible level and announces it")
 
         service = reset()
         Hardware.requiresQuantizedKeys = true
