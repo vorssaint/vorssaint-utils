@@ -6,7 +6,7 @@ import Foundation
 import IOKit
 import IOKit.pwr_mgt
 
-/// Serialized by the fan helper's queue. The ownership lock also excludes
+/// Serialized on the battery-control queue. The ownership lock also excludes
 /// another installation of this helper, such as Developer beside Release.
 final class BatteryController {
     private static let path = "/private/var/db/vorssaint-battery-control.json"

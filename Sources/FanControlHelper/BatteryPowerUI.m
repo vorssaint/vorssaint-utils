@@ -43,7 +43,9 @@ int VorssaintBatteryReadLimit(int *choices, int capacity) {
                 (void *)implementation(client, enabled, "Q24@0:8^@16");
             SEL limit = NSSelectorFromString(@"getMCLLimitWithError:");
             unsigned char (*getLimit)(id, SEL, NSError **) = (void *)implementation(client, limit, "C24@0:8^@16");
-            if (!supports || !supports(client, supported) || !getChoices || !isEnabled || !getLimit) return -1;
+            if (!supports || !supports(client, supported) || !getChoices || !isEnabled || !getLimit ||
+                !implementation(client, NSSelectorFromString(@"setMCLLimit:error:"), "B28@0:8C16^@20") ||
+                !implementation(client, NSSelectorFromString(@"disableMCL:"), "B24@0:8^@16")) return -1;
             NSError *error = nil;
             id available = getChoices(client, values, &error);
             if (error || ![available isKindOfClass:[NSArray class]] || [available count] == 0 ||

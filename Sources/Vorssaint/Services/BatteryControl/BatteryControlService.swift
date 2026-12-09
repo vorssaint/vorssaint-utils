@@ -63,10 +63,11 @@ final class BatteryControlService: ObservableObject {
                 self.requestID = nil
                 self.busy = false
                 if let response, let value = try? JSONDecoder().decode(BatteryControlSnapshot.self, from: response) {
+                    let recovered = self.snapshot == nil
                     self.snapshot = value
                     // Keep a rejected write visible through subsequent read-only polls.
                     if case .status = request {
-                        if value.failed { self.failed = true }
+                        if recovered || value.failed { self.failed = value.failed }
                     } else {
                         self.failed = value.failed
                     }

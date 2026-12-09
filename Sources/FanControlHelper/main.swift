@@ -84,7 +84,11 @@ private final class FanControlController {
     private let log = Logger(subsystem: FanControlIdentifiers.helperID, category: "FanControl")
     private let queue = DispatchQueue(label: "com.vorssaint.fan-control.helper")
     private let ownership = FanControlOwnership()
-    private lazy var battery = BatteryController(queue: queue)
+    private let batteryQueue = DispatchQueue(label: "com.vorssaint.battery-control.helper")
+    private lazy var battery = BatteryController(queue: batteryQueue)
+    private var batteryBusy = false
+    private var batteryRequests = 0
+    private var batteryIdle: Bool { !batteryBusy && batteryRequests == 0 }
     private var hardware: FanControlHardware?
     private var owner: UUID?
     private var unregisterSession: UUID?
@@ -105,8 +109,16 @@ private final class FanControlController {
     init() {
         queue.async { [weak self] in
             guard let self else { return }
-            self.battery.didBecomeIdle = { [weak self] in self?.scheduleExitIfIdle() }
-            self.battery.recoverIfNeeded()
+            self.runBatteryWork { [weak self] battery in
+                battery.didBecomeIdle = { [weak self] in
+                    guard let self else { return }
+                    self.queue.async {
+                        self.batteryBusy = false
+                        self.scheduleExitIfIdle()
+                    }
+                }
+                battery.recoverIfNeeded()
+            } completion: { _ in }
             self.recoverAbandonedControlIfNeeded()
         }
     }
@@ -124,16 +136,35 @@ private final class FanControlController {
             if self.owner == id, self.isCooling {
                 _ = self.performRestore(reason: .appDisconnected)
             }
-            self.battery.disconnected(id)
             if self.unregisterSession == id { self.unregisterSession = nil }
-            self.scheduleExitIfIdle()
+            self.runBatteryWork({ $0.disconnected(id) }) { _ in }
         }
     }
 
     func batteryRequest(_ data: Data, session: UUID, reply: @escaping (Data) -> Void) {
         queue.async {
-            let snapshot = self.battery.request(data, from: session, withdrawing: self.unregisterSession != nil)
-            reply((try? JSONEncoder().encode(snapshot)) ?? Data())
+            let withdrawing = self.unregisterSession != nil
+            self.runBatteryWork({ $0.request(data, from: session, withdrawing: withdrawing) }) { snapshot in
+                reply((try? JSONEncoder().encode(snapshot)) ?? Data())
+            }
+        }
+    }
+
+    // PowerUI can call other macOS services. Keep those calls off the queue
+    // that runs the fan watchdog, while fencing helper replacement against
+    // queued battery requests and outstanding recovery.
+    private func runBatteryWork<Result>(_ work: @escaping (BatteryController) -> Result,
+                                        completion: @escaping (Result) -> Void) {
+        batteryRequests += 1
+        batteryQueue.async {
+            let result = work(self.battery)
+            let busy = self.battery.isBusy
+            self.queue.async {
+                self.batteryRequests -= 1
+                self.batteryBusy = busy
+                completion(result)
+                self.scheduleExitIfIdle()
+            }
         }
     }
 
@@ -148,7 +179,7 @@ private final class FanControlController {
     func prepareForUnregister(session id: UUID, reply: @escaping (Data) -> Void) {
         queue.async {
             guard self.unregisterSession == nil || self.unregisterSession == id,
-                  !self.isCooling, !self.isRecovering, !self.battery.isBusy, self.ownership.acquire() else {
+                  !self.isCooling, !self.isRecovering, self.batteryIdle, self.ownership.acquire() else {
                 reply(FanControlIPC.encode(.failure(.alreadyControlled)))
                 return
             }
@@ -225,13 +256,12 @@ private final class FanControlController {
 
     func shutdown(completion: @escaping (Bool) -> Void) {
         queue.async {
-            let batteryRestored = self.battery.shutdown()
-            guard self.isCooling || self.isRecovering || self.ownership.isHeld else {
-                completion(batteryRestored)
-                return
+            if self.unregisterSession == nil { self.unregisterSession = UUID() }
+            let hasFanControl = self.isCooling || self.isRecovering || self.ownership.isHeld
+            let fanRestored = !hasFanControl || self.performRestore(reason: .appDisconnected)
+            self.runBatteryWork({ $0.shutdown() }) { batteryRestored in
+                completion(fanRestored && batteryRestored)
             }
-            let restored = self.performRestore(reason: .appDisconnected)
-            completion(restored && batteryRestored)
         }
     }
 
@@ -576,12 +606,12 @@ private final class FanControlController {
     }
 
     private func scheduleExitIfIdle() {
-        guard connectionCount == 0, !isCooling, !isRecovering, !battery.isBusy else { return }
+        guard connectionCount == 0, !isCooling, !isRecovering, batteryIdle else { return }
         idleGeneration += 1
         let generation = idleGeneration
         queue.asyncAfter(deadline: .now() + 1) {
             guard generation == self.idleGeneration,
-                  self.connectionCount == 0, !self.isCooling, !self.isRecovering, !self.battery.isBusy else { return }
+                  self.connectionCount == 0, !self.isCooling, !self.isRecovering, self.batteryIdle else { return }
             exit(EXIT_SUCCESS)
         }
     }

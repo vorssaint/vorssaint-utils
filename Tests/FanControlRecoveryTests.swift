@@ -135,6 +135,18 @@ enum FanControlRecoveryContract {
     }
 
     class Fixture {
+        var batteryIdle = true
+
+        final class Battery {
+            func disconnected(_ id: UUID) {}
+            func shutdown() -> Bool { true }
+        }
+
+        func runBatteryWork<Result>(_ work: (Battery) -> Result, completion: (Result) -> Void) {
+            completion(work(Battery()))
+            scheduleExitIfIdle()
+        }
+
         let log = Log()
         let queue = ImmediateQueue()
         var connectionCount = 1
