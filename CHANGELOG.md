@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The window switcher keeps ⌘Tab during secure input even when “Replace macOS ⌘Tab and ⌘`” is off, for example while a locked Safari private window is in front. macOS gets its shortcuts back as soon as secure input ends.
+
 ## [3.4.6] - 2026-12-05
 
 ### Summary

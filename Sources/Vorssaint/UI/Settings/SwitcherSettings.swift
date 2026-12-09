@@ -34,10 +34,11 @@ struct SwitcherSettings: View {
     private var pages: SettingsPageStrings { FeatureStrings.settingsPages(l10n.language) }
     private var switcherEngaged: Bool { switcherEnabled && AppFeature.switcher.isAvailable }
     /// Only then does the macOS switcher on ⌘Tab need explaining: without the
-    /// take-over, or without the Accessibility grant the tap needs, it answers
-    /// anyway and keeps answering after secure input ends.
+    /// Accessibility grant the tap needs, it answers anyway and keeps
+    /// answering after secure input ends. The take-over does not matter here:
+    /// the secure input stand-in covers the shortcut with it on or off.
     private var switcherReplacesSystemShortcuts: Bool {
-        switcherEngaged && switcherTakeOverSystemShortcuts && permissions.accessibility
+        switcherEngaged && permissions.accessibility
     }
     private var switcherWindowlessAppsSelection: Binding<String> {
         Binding(
