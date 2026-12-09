@@ -83,6 +83,7 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
     private var dictationStartedAt: Date?
     private var dictationGate = AudioTranscriptionSupport.DictationStartGate()
     private var dictationTriggerResolver = AudioTranscriptionSupport.DictationTriggerResolver()
+    private var didRequestDictationAccessibility = false
     private var dictationEscapeGlobalMonitor: Any?
     private var dictationEscapeLocalMonitor: Any?
     private var pendingDropURL: URL?
@@ -1255,6 +1256,25 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         return DictationFocusTarget(appPID: appPID, focusedElement: focusedElement)
     }
 
+    /// Types `text` at the caret of `element` through Accessibility. Returns true only
+    /// when the field's value visibly changed, because some apps (Electron, web views)
+    /// accept the write but ignore it; callers then fall back to pasting.
+    private static func insertAtCaret(_ text: String, in element: AXUIElement) -> Bool {
+        func value() -> String? {
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &ref) == .success else { return nil }
+            return ref as? String
+        }
+        var settable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &settable) == .success,
+              settable.boolValue,
+              let before = value(),
+              AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString) == .success else {
+            return false
+        }
+        return value().map { $0 != before } ?? false
+    }
+
     private func isFocusTargetStillActive(_ captured: DictationFocusTarget?) -> Bool {
         let current = captureCurrentFocusTarget()
         let elementsEqual: Bool
@@ -1373,7 +1393,6 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
         let samples = dictationRecorder.stop()
         let strings = FeatureStrings.audioTranscription(L10n.shared.language)
         let extras = FeatureStrings.audioTranscriptionExtras(L10n.shared.language)
-        let providerStrings = FeatureStrings.summaryProviders(L10n.shared.language)
         let overlayStrings = FeatureStrings.dictationOverlay(L10n.shared.language)
         let useCursorPill = dictationCursorIndicatorEnabled
         guard samples.count >= Int(AudioTranscriptionSupport.sampleRate * 0.15) else {
@@ -1454,7 +1473,19 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                             text: text,
                             duration: result.audioDurationSeconds
                         )
-                        if !AXIsProcessTrusted() {
+                        let showInserted = {
+                            if useCursorPill {
+                                DictationCursorIndicator.shared.showFeedback(
+                                    icon: "checkmark",
+                                    message: overlayStrings.pillInserted,
+                                    accent: .success
+                                )
+                            } else {
+                                QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
+                            }
+                        }
+                        // No confirmed text field to type into: leave the transcript on the clipboard.
+                        let copyToClipboard = {
                             let pb = NSPasteboard.general
                             pb.clearContents()
                             pb.setString(text, forType: .string)
@@ -1467,64 +1498,34 @@ final class AudioTranscriptionService: ObservableObject, @unchecked Sendable {
                             } else {
                                 QuickToolHUD.show(icon: "doc.on.doc", message: extras.dictationCopiedHUD)
                             }
+                        }
+                        if !AXIsProcessTrusted() {
+                            // Inserting at the caret needs Accessibility; ask once per launch.
+                            copyToClipboard()
+                            if !self.didRequestDictationAccessibility {
+                                self.didRequestDictationAccessibility = true
+                                Permissions.shared.requestAccessibility()
+                            }
                         } else if case let pasteFocus = self.captureCurrentFocusTarget(),
                                   self.isFocusTargetStillActive(pasteFocus) {
-                            // Paste into whatever field is focused now (the user may have moved
-                            // focus while speaking), but abort if focus moves during the paste.
-                            let started = TransientPaste.shared.paste(
+                            // Insert into whatever field is focused now (the user may have moved
+                            // focus while speaking). Prefer typing at the caret directly; fall back
+                            // to a transient ⌘V that aborts if focus moves during the paste.
+                            if let element = pasteFocus.focusedElement,
+                               Self.insertAtCaret(text, in: element) {
+                                showInserted()
+                            } else if !TransientPaste.shared.paste(
                                 text,
                                 shouldPostShortcut: { [weak self] in
                                     self?.isFocusTargetStillActive(pasteFocus) ?? false
                                 },
-                                didPostShortcut: {
-                                    if useCursorPill {
-                                        DictationCursorIndicator.shared.showFeedback(
-                                            icon: "checkmark",
-                                            message: overlayStrings.pillInserted,
-                                            accent: .success
-                                        )
-                                    } else {
-                                        QuickToolHUD.show(icon: "text.cursor", message: extras.dictationInsertedHUD)
-                                    }
-                                },
-                                didFail: {
-                                    // Focus moved during the modifier/pasteboard wait or paste could
-                                    // not be delivered safely: keep the transcript available to copy
-                                    // in Audio Transcription without overwriting the user's clipboard.
-                                    if useCursorPill {
-                                        DictationCursorIndicator.shared.showFeedback(
-                                            icon: "captions.bubble",
-                                            message: overlayStrings.pillKeptInPanel,
-                                            accent: .neutral
-                                        )
-                                    } else {
-                                        QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
-                                    }
-                                }
-                            )
-                            if !started {
-                                if useCursorPill {
-                                    DictationCursorIndicator.shared.showFeedback(
-                                        icon: "captions.bubble",
-                                        message: overlayStrings.pillKeptInPanel,
-                                        accent: .neutral
-                                    )
-                                } else {
-                                    QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
-                                }
+                                didPostShortcut: showInserted,
+                                didFail: copyToClipboard
+                            ) {
+                                copyToClipboard()
                             }
                         } else {
-                            // No focused element could be confirmed: keep the transcript
-                            // available to copy in Audio Transcription.
-                            if useCursorPill {
-                                DictationCursorIndicator.shared.showFeedback(
-                                    icon: "captions.bubble",
-                                    message: overlayStrings.pillKeptInPanel,
-                                    accent: .neutral
-                                )
-                            } else {
-                                QuickToolHUD.show(icon: "captions.bubble", message: providerStrings.dictationFocusChangedHUD)
-                            }
+                            copyToClipboard()
                         }
                         if self.summaryEnabled {
                             self.generateSummary(for: text, saveDestination: nil)
