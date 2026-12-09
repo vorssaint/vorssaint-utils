@@ -2447,7 +2447,7 @@ final class BrightnessService: ObservableObject {
                 let writeOnlyPaths = writeOnlyDDCPaths()
                 let rememberedWriteOnly = !BrightnessSupport.shouldProbeLuminance(
                     pathKey: pathKey, writeOnlyPaths: writeOnlyPaths,
-                    probesAudio: probesAudio, recheckedPaths: recheckedWriteOnlyPaths)
+                    recheckedPaths: recheckedWriteOnlyPaths)
                 let probe: DDCProbe
                 if rememberedWriteOnly {
                     probe = .writeOnly

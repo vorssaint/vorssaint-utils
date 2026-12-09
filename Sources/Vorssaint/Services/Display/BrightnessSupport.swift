@@ -268,12 +268,15 @@ enum BrightnessSupport {
         return !rememberedPaths.contains(pathKey)
     }
 
-    /// Recheck a remembered write-only brightness path once after waking or
-    /// changing displays while speaker discovery is running.
+    /// Recheck a remembered write-only brightness path once after launch, a
+    /// wake or a display change. One failed read, such as an HDMI link still
+    /// renegotiating after a wake, would otherwise keep a monitor that answers
+    /// on the write-only route for good, without its reading or the choices
+    /// of a readable monitor.
     static func shouldProbeLuminance(pathKey: String?, writeOnlyPaths: Set<String>,
-                                     probesAudio: Bool, recheckedPaths: Set<String>) -> Bool {
+                                     recheckedPaths: Set<String>) -> Bool {
         guard let pathKey, writeOnlyPaths.contains(pathKey) else { return true }
-        return probesAudio && !recheckedPaths.contains(pathKey)
+        return !recheckedPaths.contains(pathKey)
     }
 
     /// Whether a preference sync has to force a scan for the speaker setting:
