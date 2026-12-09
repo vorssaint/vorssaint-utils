@@ -32,6 +32,20 @@ enum ClaudeAccountProfileTests {
             let discovered = ClaudeAccountProfile.discover(home: home)
             suite.expect(discovered == [work],
                          "profile discovery preserves the work folder: \(discovered.map(\.directory)); expected \(work.directory)")
+            // Logins kept together in one folder, such as ~/.claude-accounts/<name>,
+            // are found one level down; a folder there without a login is not.
+            let grouped = home.appending(path: ".claude-accounts", directoryHint: .isDirectory)
+            let second = ClaudeAccountProfile(directory: grouped.appending(path: "account2").path)
+            try manager.createDirectory(at: second.configurationURL(home: home), withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+            try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: grouped.path)
+            try saveAccount("second", to: second.profileURL(home: home))
+            try manager.createDirectory(at: grouped.appending(path: "empty"), withIntermediateDirectories: true,
+                                        attributes: [.posixPermissions: 0o700])
+            let nested = ClaudeAccountProfile.discover(home: home)
+            suite.expect(nested == [second, work],
+                         "profile discovery finds logins grouped one folder down: \(nested.map(\.directory))")
+            try manager.removeItem(at: grouped)
             let defaultRoots = AgentLogRoot.all(home: home)
             let workRoots = AgentLogRoot.all(home: home, claudeProfile: work)
             suite.expect(workRoots.filter { $0.provider == .claude }.map(\.url)
