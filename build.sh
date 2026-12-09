@@ -279,7 +279,7 @@ if (( TEST )); then
     TEST_SOURCES=(
         Sources/Vorssaint/Services/Finder/FinderSupport.swift
         Sources/Vorssaint/Services/Metrics/MetricsSupport.swift
-        Sources/Vorssaint/Core/FeatureDetailStrings.swift
+        Sources/Vorssaint/Core/FeatureTopicStrings.swift
         Sources/Vorssaint/Services/Media/MediaSupport.swift
         Sources/Vorssaint/Services/EventTapSupport.swift
         Sources/Vorssaint/Services/EventTap.swift

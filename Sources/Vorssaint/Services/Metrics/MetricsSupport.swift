@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 //
-// Consolidated feature-local declarations. Contents moved verbatim from the
-// former one-topic files (Phase B file-count reduction); the TEST_SOURCES list
-// in build.sh tracks this single path instead of the old ones.
+// Consolidated feature-local declarations. Bodies moved verbatim from the
+// former one-topic files (Phase B file-count reduction; imports collected at
+// the top). The TEST_SOURCES list in build.sh tracks one path per file.
 
+import Combine
+import Darwin
 import Foundation
+import SystemConfiguration
+import VMStatisticsCompat
+
+// MARK: - Battery power
 
 /// How the power connection is read for display. Kept apart from the views and
 /// the menu bar renderer so the states they have to tell apart can be checked
@@ -52,7 +58,9 @@ enum BatteryPowerSupport {
     }
 }
 
-import Foundation
+
+
+// MARK: - Battery time
 
 enum BatteryTimeSupport {
     static func remainingSeconds(timeToEmptyMinutes: Int?,
@@ -72,7 +80,6 @@ enum BatteryTimeSupport {
     }
 }
 
-import Foundation
 
 /// Decides when a reading over its limit deserves a notification.
 ///
@@ -80,6 +87,9 @@ import Foundation
 /// sensor or the CPU load past the limit and be gone again before the panel
 /// is even open. The alert waits for the reading to hold across separate
 /// samples, one gate per metric.
+
+// MARK: - Sustained alert gate
+
 struct SustainedAlertGate {
     /// How long the reading has to hold.
     static let sustainedSeconds: TimeInterval = 12
@@ -114,8 +124,9 @@ struct SustainedAlertGate {
     }
 }
 
-import Darwin
-import VMStatisticsCompat
+
+
+// MARK: - VM statistics
 
 struct VMStatisticsSnapshot: Equatable {
     let wiredPages: UInt64
@@ -159,13 +170,12 @@ enum VMStatisticsDecoder {
     }
 }
 
-import Combine
-import Darwin
-import Foundation
-import SystemConfiguration
 
 /// View-owned. Every reading comes from the local interface list, so no
 /// request leaves the machine and there is no provider to name.
+
+// MARK: - Network address
+
 final class NetworkAddressService: ObservableObject {
     @Published private(set) var localAddresses: [String] = []
 

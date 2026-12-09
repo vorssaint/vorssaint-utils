@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 //
-// Consolidated feature-local declarations. Contents moved verbatim from the
-// former one-topic files (Phase B file-count reduction); the TEST_SOURCES list
-// in build.sh tracks this single path instead of the old ones.
+// Consolidated feature-local declarations. Bodies moved verbatim from the
+// former one-topic files (Phase B file-count reduction; imports collected at
+// the top). The TEST_SOURCES list in build.sh tracks one path per file.
 
 import Foundation
+
+// MARK: - Notch gesture
 
 struct NotchGestureStrings {
     let title: String
@@ -79,6 +81,9 @@ extension FeatureStrings {
         }
     }
 }
+
+
+// MARK: - Notch low battery
 
 struct NotchLowBatteryStrings {
     let title: String
@@ -170,7 +175,9 @@ struct NotchLowBatteryStrings {
     }
 }
 
-import Foundation
+
+
+// MARK: - Notch tour
 
 struct NotchTourStrings {
     let preview: String
@@ -214,7 +221,9 @@ extension FeatureStrings {
     }
 }
 
-import Foundation
+
+
+// MARK: - Port manager
 
 struct PortManagerFeatureStrings {
     let title: String
@@ -289,6 +298,9 @@ extension PortManagerFeatureStrings {
     static let zhHK = PortManagerFeatureStrings(title: "連接埠管理員", filter: "按連接埠、程序或 PID 篩選", openFormat: "%d 個開啟", empty: "找不到監聽中的連接埠", emptyHint: "請嘗試重新整理或變更搜尋條件。", listeningCaption: "您的監聽中連接埠", kill: "結束", forceKill: "強制結束", loadFailed: "無法讀取監聽中的連接埠。請嘗試重新整理。", refresh: "重新整理", copyPort: "複製連接埠", copyAddress: "複製位址:連接埠", terminateFormat: "要結束 %@ 嗎？", terminateMessageFormat: "結束 PID %2$d 會關閉連接埠 %1$d。", hubDescription: "檢視使用中的監聽連接埠，並在已安裝「結束處理程序」時結束使用它們的程序", allInterfaces: "所有介面", allInterfacesHelp: "正在所有網絡介面上監聽，同一網絡中的其他裝置可能可以連線。")
 }
 
+
+// MARK: - Mixer screen sharing
+
 struct MixerScreenSharingStrings {
     let allowVolumeControl: String
     let protectedCaption: String
@@ -360,6 +372,9 @@ struct MixerScreenSharingStrings {
     }
 }
 
+
+// MARK: - Graph scale
+
 struct GraphScaleStrings {
     let title: String
 
@@ -384,7 +399,9 @@ struct GraphScaleStrings {
     }
 }
 
-import Foundation
+
+
+// MARK: - Recorder export
 
 struct RecorderExportStrings {
     let speed: String
@@ -460,6 +477,9 @@ extension FeatureStrings {
     }
 }
 
+
+// MARK: - Settings navigation
+
 struct SettingsNavigationStrings {
     let go: String
     let back: String
@@ -515,6 +535,9 @@ struct SettingsNavigationStrings {
         }
     }
 }
+
+
+// MARK: - Switcher shortcut
 
 struct SwitcherShortcutStrings {
     let allWindows: String
@@ -573,6 +596,9 @@ extension FeatureStrings {
     }
 }
 
+
+// MARK: - Window directional
+
 struct WindowDirectionalStrings {
     let title: String
     let caption: String
@@ -597,6 +623,9 @@ struct WindowDirectionalStrings {
         }
     }
 }
+
+
+// MARK: - Window Stage Manager
 
 struct WindowStageManagerStrings {
     let title: String
@@ -623,6 +652,9 @@ struct WindowStageManagerStrings {
     }
 }
 
+
+// MARK: - Window edge snap restore
+
 struct WindowEdgeSnapRestoreStrings {
     let title: String
     let caption: String
@@ -647,6 +679,9 @@ struct WindowEdgeSnapRestoreStrings {
         }
     }
 }
+
+
+// MARK: - Pointer display
 
 struct PointerDisplayStrings {
     let title: String
@@ -673,7 +708,9 @@ struct PointerDisplayStrings {
     }
 }
 
-import Foundation
+
+
+// MARK: - Window layout ignored apps
 
 struct WindowLayoutIgnoredAppsStrings {
     let sectionTitle: String

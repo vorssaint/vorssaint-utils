@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 //
-// Consolidated feature-local declarations. Contents moved verbatim from the
-// former one-topic files (Phase B file-count reduction); the TEST_SOURCES list
-// in build.sh tracks this single path instead of the old ones.
+// Consolidated feature-local declarations. Bodies moved verbatim from the
+// former one-topic files (Phase B file-count reduction; imports collected at
+// the top). The TEST_SOURCES list in build.sh tracks one path per file.
 
 import Foundation
+import UniformTypeIdentifiers
+
+// MARK: - Rename
 
 enum FinderRenameSupport {
     private static let editableRoles: Set<String> = [
@@ -18,8 +21,9 @@ enum FinderRenameSupport {
     }
 }
 
-import Foundation
-import UniformTypeIdentifiers
+
+
+// MARK: - Paste image
 
 enum FinderPasteImageSupport {
     private static let fileURLType = "public.file-url"
@@ -45,11 +49,13 @@ enum FinderPasteImageSupport {
     }
 }
 
-import Foundation
 
 /// Pure decisions behind the move-progress HUD (issue #168). Progress only
 /// appears for moves that actually take time: same-volume moves are renames
 /// and finish instantly, so they stay silent.
+
+// MARK: - Cut/paste progress
+
 enum CutPasteProgressSupport {
     /// How often the destination file size is sampled during a cross-volume
     /// move. Sampling is a single stat call, so this can stay snappy.
@@ -81,7 +87,9 @@ enum CutPasteProgressSupport {
     }
 }
 
-import Foundation
+
+
+// MARK: - Cut/paste privilege
 
 enum CutPastePrivilegeSupport {
     /// Cancellation can follow a partial move. Only retain items that have not
