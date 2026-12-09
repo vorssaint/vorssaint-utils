@@ -23,6 +23,8 @@ struct NotchAgentsSettingsControls: View {
     @AppStorage(DefaultsKey.notchAgentsFinishAlert) private var finishAlert = true
     @AppStorage(DefaultsKey.notchAgentsFinishMinimum) private var finishMinimum = NotchAgentSupport.defaultFinishMinimum
     @AppStorage(DefaultsKey.notchAgentsFinishSound) private var finishSound = false
+    @AppStorage(DefaultsKey.notchAgentsFinishSoundName) private var finishSoundName = Defaults.defaultAgentFinishSoundName
+    @AppStorage(DefaultsKey.notchAgentsFinishSoundPath) private var finishSoundPath = ""
     @AppStorage(DefaultsKey.notchAgentsLimitAlert) private var limitAlert = true
     @AppStorage(DefaultsKey.notchAgentsLimitThreshold) private var limitThreshold = NotchAgentSupport.defaultLimitThreshold
     @AppStorage(DefaultsKey.notchAgentsDailyBudget) private var dailyBudget = 0.0
@@ -121,6 +123,10 @@ struct NotchAgentsSettingsControls: View {
                 .padding(.leading, settingsRowTextInset)
                 switchRow("speaker.wave.2", text.finishSound, isOn: $finishSound)
                     .padding(.leading, settingsRowTextInset)
+                if finishSound {
+                    finishSoundRow
+                        .padding(.leading, settingsRowTextInset)
+                }
             }
             switchRow("exclamationmark.triangle", text.limitAlert, isOn: $limitAlert)
             if limitAlert {
@@ -274,6 +280,57 @@ struct NotchAgentsSettingsControls: View {
     private func findRoots() {
         let found = AgentLogRoot.all(claudeProfile: ClaudeAccountProfile(directory: claudeProfile)).filter(\.exists).map(\.provider)
         roots = Dictionary(uniqueKeysWithValues: AgentProvider.allCases.map { ($0, found.contains($0)) })
+    }
+
+    /// The snippet sound menu, or a file of one's own chosen the way the
+    /// Music replacement app is.
+    private var finishSoundRow: some View {
+        let sounds = FeatureStrings.snippets(l10n.language)
+        return SettingsRow(symbol: "music.note", title: sounds.soundPickerLabel) {
+            HStack(spacing: 8) {
+                if finishSoundPath.isEmpty {
+                    Picker(sounds.soundPickerLabel, selection: $finishSoundName) {
+                        ForEach(AlertSoundStrings.sortedNames(TextSnippetSupport.alertSoundNames, language: l10n.language),
+                                id: \.self) { name in
+                            Text(AlertSoundStrings.displayName(for: name, language: l10n.language)).tag(name)
+                        }
+                        if TextSnippetSupport.resolvedSoundName(stored: finishSoundName,
+                                                                fallback: Defaults.defaultAgentFinishSoundName) != finishSoundName {
+                            Text(sounds.soundUnavailable).tag(finishSoundName)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .onChange(of: finishSoundName) { _, _ in NotchService.shared.playFinishSound() }
+                } else {
+                    Text(FileManager.default.isReadableFile(atPath: finishSoundPath)
+                         ? (FileManager.default.displayName(atPath: finishSoundPath) as NSString).deletingPathExtension
+                         : sounds.soundUnavailable)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Button {
+                        finishSoundPath = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                }
+                Button(FeatureStrings.radialMenu(l10n.language).chooseButton) { chooseFinishSound() }
+            }
+        }
+    }
+
+    private func chooseFinishSound() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.audio]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        finishSoundPath = url.path
+        NotchService.shared.playFinishSound()
     }
 
     private func switchRow(_ symbol: String, _ title: String, isOn: Binding<Bool>) -> some View {

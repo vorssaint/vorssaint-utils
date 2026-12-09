@@ -298,6 +298,8 @@ enum SettingsDirectory {
                    notchAgents.limitAlert, notchAgents.budget, notchAgents.priceUpdates], feature: .notchAgents, notch: .module(.agents)),
             .init([notchAgents.readout], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLiveActivity)),
             .init([notchAgents.finishAfter, notchAgents.finishSound], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsFinishAlert)),
+            .init([FeatureStrings.snippets(language).soundPickerLabel], feature: .notchAgents, notch: .module(.agents),
+                  when: state.on(DefaultsKey.notchAgentsFinishAlert) && state.on(DefaultsKey.notchAgentsFinishSound)),
             .init([notchAgents.limitAt], feature: .notchAgents, notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsLimitAlert)),
             .init([FeatureStrings.claudeAccount(language).title], feature: .notchAgents,
                   notch: .module(.agents), when: state.on(DefaultsKey.notchAgentsClaude)),

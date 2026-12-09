@@ -969,6 +969,8 @@ enum DefaultsKey {
     static let notchAgentsFinishAlert = "notchAgentsFinishAlert"
     static let notchAgentsFinishMinimum = "notchAgentsFinishMinimum"
     static let notchAgentsFinishSound = "notchAgentsFinishSound"
+    static let notchAgentsFinishSoundName = "notchAgentsFinishSoundName"
+    static let notchAgentsFinishSoundPath = "notchAgentsFinishSoundPath"
     static let notchAgentsLimitAlert = "notchAgentsLimitAlert"
     static let notchAgentsLimitThreshold = "notchAgentsLimitThreshold"
     static let notchAgentsDailyBudget = "notchAgentsDailyBudget"
@@ -1249,6 +1251,7 @@ enum Defaults {
     static let allowedMonitorIntervals = [1, 2, 5]
     static let defaultKeyboardDebounceWindowMs = 5
     static let defaultSnippetSoundName = "Tink"
+    static let defaultAgentFinishSoundName = "Glass"
     static let allowedKeyboardDebounceWindowRange = 0...500
     /// Stepper increment for the keyboard debounce window. Kept at 1 ms so
     /// magnetic-keyboard users can pick values below the old 5 ms UI step
@@ -1590,6 +1593,8 @@ enum Defaults {
         DefaultsKey.notchAgentsFinishAlert: true,
         DefaultsKey.notchAgentsFinishMinimum: NotchAgentSupport.defaultFinishMinimum,
         DefaultsKey.notchAgentsFinishSound: false,
+        DefaultsKey.notchAgentsFinishSoundName: defaultAgentFinishSoundName,
+        DefaultsKey.notchAgentsFinishSoundPath: "",
         DefaultsKey.notchAgentsLimitAlert: true,
         DefaultsKey.notchAgentsLimitThreshold: NotchAgentSupport.defaultLimitThreshold,
         DefaultsKey.notchAgentsDailyBudget: 0.0,

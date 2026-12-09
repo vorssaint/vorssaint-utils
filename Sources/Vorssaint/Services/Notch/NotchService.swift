@@ -4862,10 +4862,14 @@ final class NotchService: ObservableObject {
         if NotchSupport.routes(.battery) || idleContent == .battery || NotchMascotSupport.isEnabled() { startPower() }
     }
 
-    private lazy var finishTone = NSSound(contentsOfFile: "/System/Library/Sounds/Glass.aiff", byReference: false)
+    /// Loaded again only when the chosen sound changes.
+    private var finishTone: (url: URL, sound: NSSound?)?
 
-    private func playFinishSound() {
-        if let finishTone { finishTone.stop(); finishTone.play() } else { NSSound.beep() }
+    /// The finished notice's sound, and the preview Settings plays when one is picked.
+    func playFinishSound() {
+        guard let url = NotchAgentSupport.finishSoundURL() else { NSSound.beep(); return }
+        if finishTone?.url != url { finishTone = (url, NSSound(contentsOf: url, byReference: true)) }
+        if let sound = finishTone?.sound { sound.stop(); sound.play() } else { NSSound.beep() }
     }
 
     private func showAgentEvent(_ event: AgentUsageEvent) {

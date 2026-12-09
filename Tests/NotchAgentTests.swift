@@ -3305,19 +3305,38 @@ enum NotchAgentTests {
                         && NotchAgentSupport.dailyBudget(in: defaults) == nil,
                      "alerts follow their switches and a budget must be positive")
         suite.expect(!NotchAgentSupport.playsFinishSound(in: defaults), "turning finish alerts off silences their sound too")
+        let sounds = ["Glass", "Ping"]
+        let glass = TextSnippetSupport.soundFileURL(for: "Glass"), ping = TextSnippetSupport.soundFileURL(for: "Ping")
+        suite.expect(NotchAgentSupport.finishSoundURL(in: defaults, available: sounds) == glass,
+                     "a finished task rings Glass until another sound is chosen")
+        defaults.set("Ping", forKey: DefaultsKey.notchAgentsFinishSoundName)
+        suite.expect(NotchAgentSupport.finishSoundURL(in: defaults, available: sounds) == ping,
+                     "the chosen system sound is the one that plays")
+        suite.expect(NotchAgentSupport.finishSoundURL(in: defaults, available: ["Glass"]) == glass,
+                     "a system sound this Mac lacks falls back to Glass instead of going silent")
+        let file = "/Users/me/Sounds/done.mp3"
+        defaults.set(file, forKey: DefaultsKey.notchAgentsFinishSoundPath)
+        suite.expect(NotchAgentSupport.finishSoundURL(in: defaults, available: sounds, fileExists: { $0 == file })
+                        == URL(fileURLWithPath: file),
+                     "a chosen sound file plays in place of the system sound")
+        suite.expect(NotchAgentSupport.finishSoundURL(in: defaults, available: sounds, fileExists: { _ in false }) == ping,
+                     "a chosen sound file that is gone falls back to the system sound")
 
         let keys = [DefaultsKey.notchAgentsEnabled, DefaultsKey.notchAgentsClaude, DefaultsKey.notchAgentsCodex,
                     DefaultsKey.notchAgentsOpenCode, DefaultsKey.notchAgentsCopilot, DefaultsKey.notchAgentsCursor,
                     DefaultsKey.notchAgentsCardOrder, DefaultsKey.notchAgentsHiddenCards, DefaultsKey.notchAgentsPeriod,
                     DefaultsKey.notchAgentsLimitDisplay, DefaultsKey.notchAgentsLimitFocus, DefaultsKey.notchAgentsLiveActivity, DefaultsKey.notchAgentsReadout,
                     DefaultsKey.notchAgentsFinishAlert, DefaultsKey.notchAgentsFinishMinimum, DefaultsKey.notchAgentsFinishSound,
-                    DefaultsKey.notchAgentsLimitAlert, DefaultsKey.notchAgentsLimitThreshold, DefaultsKey.notchAgentsDailyBudget,
-                    DefaultsKey.notchAgentsPriceUpdates]
+                    DefaultsKey.notchAgentsFinishSoundName, DefaultsKey.notchAgentsLimitAlert, DefaultsKey.notchAgentsLimitThreshold,
+                    DefaultsKey.notchAgentsDailyBudget, DefaultsKey.notchAgentsPriceUpdates]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil } && SettingsBackupSupport.exportKeys().isSuperset(of: keys)
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsEnabled] as? Bool == false
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsFinishSound] as? Bool == false
                         && Defaults.registeredDefaults[DefaultsKey.notchAgentsPriceUpdates] as? Bool == true,
                      "AI preferences travel in backups, with Agents and the finish sound opt-in and prices kept current when enabled")
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchAgentsFinishSoundPath] as? String == ""
+                        && !SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchAgentsFinishSoundPath),
+                     "a sound file chosen on this Mac stays out of backups, as its path means nothing on another")
         suite.expect(NotchAgentSupport.updatesPrices(in: defaults), "prices stay current unless turned off")
         defaults.set(false, forKey: DefaultsKey.notchAgentsPriceUpdates)
         suite.expect(!NotchAgentSupport.updatesPrices(in: defaults), "turning price updates off stops the download")
