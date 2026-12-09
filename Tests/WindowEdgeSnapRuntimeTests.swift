@@ -346,6 +346,7 @@ enum WindowEdgeSnapRuntimeTests {
 
         func syncWithPreferences() {}
         func setCustomZoneShiftDown(_ held: Bool) { customZonesShiftDown = held && customZonesEnabled }
+        func syncCustomZoneOverlaysForDrag() {}
         func customZoneTarget(atQuartzPoint: CGPoint) -> WindowCustomZoneTarget? { nil }
         func setCustomZoneHighlight(_ target: WindowCustomZoneTarget?) {}
         func applyCustomZone(_ drag: WindowEdgeSnapDrag, target: WindowCustomZoneTarget) {}

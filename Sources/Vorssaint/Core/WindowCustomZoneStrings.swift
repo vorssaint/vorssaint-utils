@@ -46,8 +46,8 @@ struct WindowCustomZoneStrings {
 
 extension WindowCustomZoneStrings {
     static let enUS = Self(
-        section: "Custom tiles by display", enabled: "Show tile zones while holding Shift (⇧)",
-        instructions: "Hold Shift to show the zones, drag a window into a tile and release. Each display has its own layout.",
+        section: "Custom tiles by display", enabled: "Show tile zones while Shift-dragging (⇧)",
+        instructions: "Hold Shift while dragging a window, then drop it on a zone. Each display has its own layout.",
         preset: "Preset", twoColumns: "Two columns", threeColumns: "Three columns",
         fourColumns: "Four columns", fourTiles: "Four tiles (2 × 2)", sixTiles: "Six tiles (3 × 2)",
         tile: "Tile", addTile: "Add tile", remove: "Remove",

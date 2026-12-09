@@ -1778,7 +1778,7 @@ final class WindowLayoutService: ObservableObject {
             edgeSnapDrag = nil
             edgeSnapFollowsMoveGesture = false
             hideEdgeSnapPreview(immediately: false)
-            setCustomZoneHighlight(nil)
+            syncCustomZoneOverlaysForDrag()
             let generation = edgeSnapSequenceGeneration
             guard let completed else {
                 // A window whose lookup already came back empty at release is
@@ -2045,6 +2045,8 @@ final class WindowLayoutService: ObservableObject {
             }
         }
 
+        edgeSnapDrag = drag
+        syncCustomZoneOverlaysForDrag()
         let customTarget = customZonesShiftDown ? customZoneTarget(atQuartzPoint: location) : nil
         setCustomZoneHighlight(customTarget)
         let target = customZonesShiftDown
@@ -2197,17 +2199,26 @@ final class WindowLayoutService: ObservableObject {
         let allowed = held && customZonesEnabled && pointerTapDemand.contains(.edgeSnap) && AXIsProcessTrusted()
         guard customZonesShiftDown != allowed else { return }
         customZonesShiftDown = allowed
+        syncCustomZoneOverlaysForDrag()
+        if allowed, let location = edgeSnapLastPointer {
+            setCustomZoneHighlight(customZoneTarget(atQuartzPoint: location))
+        }
+    }
+
+    private func syncCustomZoneOverlaysForDrag() {
+        let shouldShow = customZonesShiftDown && edgeSnapDrag?.isMoving == true
+        guard shouldShow != !customZonePanels.isEmpty else { return }
         setCustomZoneHighlight(nil)
         refreshCustomZoneOverlays()
     }
 
-    /// A modifier by itself shows the targets. The panels accept no mouse
-    /// events, and no window is touched until a confirmed move is released.
+    /// The panels accept no mouse events and only appear during a confirmed move.
     func refreshCustomZoneOverlays() {
         customZonePanels.values.forEach { $0.orderOut(nil) }
         customZonePanels.removeAll()
         customZoneTargets.removeAll()
-        guard customZonesShiftDown, customZonesEnabled, pointerTapDemand.contains(.edgeSnap) else { return }
+        guard customZonesShiftDown, edgeSnapDrag?.isMoving == true,
+              customZonesEnabled, pointerTapDemand.contains(.edgeSnap) else { return }
         let layouts = WindowCustomZoneLayouts(
             storageValue: UserDefaults.standard.string(forKey: DefaultsKey.windowCustomZoneLayouts))
         for screen in NSScreen.screens {
@@ -2330,7 +2341,7 @@ final class WindowLayoutService: ObservableObject {
         edgeSnapDrag = nil
         edgeSnapFollowsMoveGesture = false
         hideEdgeSnapPreview(immediately: false)
-        setCustomZoneHighlight(nil)
+        syncCustomZoneOverlaysForDrag()
     }
 
     /// Whether a new native drag or modifier move may be tracked toward an edge.
