@@ -1290,7 +1290,8 @@ enum MetricsFeatureTests {
             let strings = FeatureStrings.connectedDevices(language)
             suite.expect(!strings.title.isEmpty && !strings.hubDescription.isEmpty
                     && !strings.noDevices.isEmpty && !strings.unnamedDevice.isEmpty
-                    && !strings.menuBarLabel.isEmpty && !strings.oneConnected.isEmpty,
+                    && !strings.menuBarLabel.isEmpty && !strings.oneConnected.isEmpty
+                    && !strings.usbDebugging.isEmpty && !strings.bluetooth.isEmpty,
                          "connected device strings are complete for \(language.rawValue)")
         }
 

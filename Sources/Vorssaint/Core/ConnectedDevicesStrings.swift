@@ -11,6 +11,10 @@ struct ConnectedDevicesFeatureStrings {
     let menuBarLabel: String
     let oneConnected: String
     let devicesConnectedFormat: String
+    /// Beside an Android phone that exposes the ADB interface.
+    let usbDebugging: String
+    /// Beside a Bluetooth device, where a USB one shows its vendor.
+    let bluetooth: String
 
     func formattedCount(_ count: Int) -> String {
         if count == 1 {
@@ -45,169 +49,194 @@ extension FeatureStrings {
 private extension ConnectedDevicesFeatureStrings {
     static let enUS = ConnectedDevicesFeatureStrings(
         title: "Connected Devices",
-        hubDescription: "Count connected USB and Bluetooth devices, and phones in USB debugging",
+        hubDescription: "Count connected USB and Bluetooth devices",
         noDevices: "No external devices connected",
         unnamedDevice: "USB Device",
         menuBarLabel: "USB",
         oneConnected: "1 device connected",
-        devicesConnectedFormat: "%d devices connected"
+        devicesConnectedFormat: "%d devices connected",
+        usbDebugging: "USB debugging",
+        bluetooth: "Bluetooth"
     )
 
     static let ptBR = ConnectedDevicesFeatureStrings(
         title: "Dispositivos conectados",
-        hubDescription: "Contar periféricos USB externos conectados",
+        hubDescription: "Contar dispositivos USB e Bluetooth conectados",
         noDevices: "Nenhum dispositivo externo conectado",
         unnamedDevice: "Dispositivo USB",
         menuBarLabel: "USB",
         oneConnected: "1 dispositivo conectado",
-        devicesConnectedFormat: "%d dispositivos conectados"
+        devicesConnectedFormat: "%d dispositivos conectados",
+        usbDebugging: "Depuração USB",
+        bluetooth: "Bluetooth"
     )
 
     static let tr = ConnectedDevicesFeatureStrings(
         title: "Bağlı Aygıtlar",
-        hubDescription: "Bağlı harici USB çevre birimlerini say",
+        hubDescription: "Bağlı USB ve Bluetooth aygıtlarını say",
         noDevices: "Bağlı harici aygıt yok",
         unnamedDevice: "USB Aygıtı",
         menuBarLabel: "USB",
         oneConnected: "1 aygıt bağlı",
-        devicesConnectedFormat: "%d aygıt bağlı"
+        devicesConnectedFormat: "%d aygıt bağlı",
+        usbDebugging: "USB hata ayıklama",
+        bluetooth: "Bluetooth"
     )
 
     static let ru = ConnectedDevicesFeatureStrings(
         title: "Подключенные устройства",
-        hubDescription: "Подсчет подключенных внешних USB-устройств",
+        hubDescription: "Считать подключённые USB- и Bluetooth-устройства",
         noDevices: "Нет подключенных внешних устройств",
         unnamedDevice: "USB-устройство",
         menuBarLabel: "USB",
         oneConnected: "Подключено 1 устройство",
-        devicesConnectedFormat: "Подключено устройств: %d"
+        devicesConnectedFormat: "Подключено устройств: %d",
+        usbDebugging: "Отладка по USB",
+        bluetooth: "Bluetooth"
     )
 
     static let es = ConnectedDevicesFeatureStrings(
         title: "Dispositivos conectados",
-        hubDescription: "Contar periféricos USB externos conectados",
+        hubDescription: "Contar dispositivos USB y Bluetooth conectados",
         noDevices: "No hay dispositivos externos conectados",
         unnamedDevice: "Dispositivo USB",
         menuBarLabel: "USB",
         oneConnected: "1 dispositivo conectado",
-        devicesConnectedFormat: "%d dispositivos conectados"
+        devicesConnectedFormat: "%d dispositivos conectados",
+        usbDebugging: "Depuración USB",
+        bluetooth: "Bluetooth"
     )
     static let sk = ConnectedDevicesFeatureStrings(
         title: "Pripojené zariadenia",
-        hubDescription: "Počíta pripojené externé zariadenia USB",
+        hubDescription: "Počítať pripojené zariadenia USB a Bluetooth",
         noDevices: "Nie sú pripojené žiadne externé zariadenia",
         unnamedDevice: "Zariadenie USB",
         menuBarLabel: "USB",
         oneConnected: "1 pripojené zariadenie",
-        devicesConnectedFormat: "Pripojené zariadenia: %d"
+        devicesConnectedFormat: "Pripojené zariadenia: %d",
+        usbDebugging: "Ladenie cez USB",
+        bluetooth: "Bluetooth"
     )
 
     static let de = ConnectedDevicesFeatureStrings(
         title: "Verbundene Geräte",
-        hubDescription: "Angeschlossene externe USB-Geräte zählen",
+        hubDescription: "Verbundene USB- und Bluetooth-Geräte zählen",
         noDevices: "Keine externen Geräte verbunden",
         unnamedDevice: "USB-Gerät",
         menuBarLabel: "USB",
         oneConnected: "1 Gerät verbunden",
-        devicesConnectedFormat: "%d Geräte verbunden"
+        devicesConnectedFormat: "%d Geräte verbunden",
+        usbDebugging: "USB-Debugging",
+        bluetooth: "Bluetooth"
     )
 
     static let fr = ConnectedDevicesFeatureStrings(
         title: "Appareils connectés",
-        hubDescription: "Compter les périphériques USB externes connectés",
+        hubDescription: "Compter les appareils USB et Bluetooth connectés",
         noDevices: "Aucun appareil externe connecté",
         unnamedDevice: "Appareil USB",
         menuBarLabel: "USB",
         oneConnected: "1 appareil connecté",
-        devicesConnectedFormat: "%d appareils connectés"
+        devicesConnectedFormat: "%d appareils connectés",
+        usbDebugging: "Débogage USB",
+        bluetooth: "Bluetooth"
     )
 
     static let it = ConnectedDevicesFeatureStrings(
         title: "Dispositivi collegati",
-        hubDescription: "Conta le periferiche USB esterne collegate",
+        hubDescription: "Conta i dispositivi USB e Bluetooth collegati",
         noDevices: "Nessun dispositivo esterno collegato",
         unnamedDevice: "Dispositivo USB",
         menuBarLabel: "USB",
         oneConnected: "1 dispositivo collegato",
-        devicesConnectedFormat: "%d dispositivi collegati"
+        devicesConnectedFormat: "%d dispositivi collegati",
+        usbDebugging: "Debug USB",
+        bluetooth: "Bluetooth"
     )
 
     static let ja = ConnectedDevicesFeatureStrings(
         title: "接続されたデバイス",
-        hubDescription: "接続されている外部USB周辺機器をカウント",
+        hubDescription: "接続中のUSBおよびBluetoothデバイスを数える",
         noDevices: "接続されている外部デバイスはありません",
         unnamedDevice: "USBデバイス",
         menuBarLabel: "USB",
         oneConnected: "1台のデバイスが接続中",
-        devicesConnectedFormat: "%d台のデバイスが接続中"
+        devicesConnectedFormat: "%d台のデバイスが接続中",
+        usbDebugging: "USBデバッグ",
+        bluetooth: "Bluetooth"
     )
 
     static let ko = ConnectedDevicesFeatureStrings(
         title: "연결된 기기",
-        hubDescription: "연결된 외부 USB 주변기기 수 측정",
+        hubDescription: "연결된 USB 및 블루투스 기기 수 세기",
         noDevices: "연결된 외부 기기 없음",
         unnamedDevice: "USB 기기",
         menuBarLabel: "USB",
         oneConnected: "기기 1개 연결됨",
-        devicesConnectedFormat: "기기 %d개 연결됨"
+        devicesConnectedFormat: "기기 %d개 연결됨",
+        usbDebugging: "USB 디버깅",
+        bluetooth: "블루투스"
     )
     static let uk = ConnectedDevicesFeatureStrings(
         title: "Підключені пристрої",
-        hubDescription: "Підраховує підключені зовнішні USB-пристрої",
+        hubDescription: "Рахувати підключені USB- і Bluetooth-пристрої",
         noDevices: "Немає підключених зовнішніх пристроїв",
         unnamedDevice: "USB-пристрій",
         menuBarLabel: "USB",
         oneConnected: "Підключено 1 пристрій",
-        devicesConnectedFormat: "Підключено пристроїв: %d"
+        devicesConnectedFormat: "Підключено пристроїв: %d",
+        usbDebugging: "Налагодження USB",
+        bluetooth: "Bluetooth"
     )
 
     static let zhHans = ConnectedDevicesFeatureStrings(
         title: "已连接设备",
-        hubDescription: "统计连接的外接 USB 设备数量",
+        hubDescription: "统计已连接的 USB 和蓝牙设备",
         noDevices: "未连接外接设备",
         unnamedDevice: "USB 设备",
         menuBarLabel: "USB",
         oneConnected: "已连接 1 台设备",
-        devicesConnectedFormat: "已连接 %d 台设备"
+        devicesConnectedFormat: "已连接 %d 台设备",
+        usbDebugging: "USB 调试",
+        bluetooth: "蓝牙"
     )
 
     static let zhHK = ConnectedDevicesFeatureStrings(
         title: "已連接裝置",
-        hubDescription: "統計連接的外接 USB 裝置數量",
+        hubDescription: "統計已連接的 USB 及藍牙裝置",
         noDevices: "未連接外接裝置",
         unnamedDevice: "USB 裝置",
         menuBarLabel: "USB",
         oneConnected: "已連接 1 部裝置",
-        devicesConnectedFormat: "已連接 %d 部裝置"
+        devicesConnectedFormat: "已連接 %d 部裝置",
+        usbDebugging: "USB 偵錯",
+        bluetooth: "藍牙"
     )
 
     static let zhTW = ConnectedDevicesFeatureStrings(
         title: "已連接裝置",
-        hubDescription: "統計連接的外接 USB 裝置數量",
+        hubDescription: "統計已連接的 USB 與藍牙裝置",
         noDevices: "未連接外接裝置",
         unnamedDevice: "USB 裝置",
         menuBarLabel: "USB",
         oneConnected: "已連接 1 部裝置",
-        devicesConnectedFormat: "已連接 %d 部裝置"
+        devicesConnectedFormat: "已連接 %d 部裝置",
+        usbDebugging: "USB 偵錯",
+        bluetooth: "藍牙"
     )
 }
 
-/// The newer parts of the list in plain English for now, like other newer settings.
-enum ConnectedDeviceText {
-    static let usbDebugging = "USB debugging"
-    static let bluetooth = "Bluetooth"
-    static let usb = "USB"
-
+extension ConnectedUSBDevice {
     /// What shows beside the name: the debugging mode, the vendor, or the link.
-    static func detail(_ device: ConnectedUSBDevice) -> String {
-        if device.debugging { return usbDebugging }
-        if device.transport == .bluetooth { return bluetooth }
-        return device.vendorName ?? usb
+    func detail(_ strings: ConnectedDevicesFeatureStrings) -> String {
+        if debugging { return strings.usbDebugging }
+        if transport == .bluetooth { return strings.bluetooth }
+        return vendorName ?? ""
     }
 
-    static func symbol(_ device: ConnectedUSBDevice) -> String {
-        if device.debugging { return "ladybug" }
-        switch device.kind {
+    var symbolName: String {
+        if debugging { return "ladybug" }
+        switch kind {
         case .headphones: return "headphones"
         case .speaker: return "hifispeaker"
         case .mouse: return "computermouse"
@@ -218,7 +247,7 @@ enum ConnectedDeviceText {
         case .tablet: return "ipad"
         case .computer: return "laptopcomputer"
         case .watch: return "applewatch"
-        case .other: return device.transport == .bluetooth ? "dot.radiowaves.left.and.right" : "cable.connector"
+        case .other: return transport == .bluetooth ? "dot.radiowaves.left.and.right" : "cable.connector"
         }
     }
 }
