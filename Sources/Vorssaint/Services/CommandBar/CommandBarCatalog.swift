@@ -386,7 +386,8 @@ enum CommandBarCatalog {
                 trouble: Permissions.shared.screenRecording ? nil : .needsPermission,
                 run: { _ in afterBeat { ScreenRecorderService.shared.toggle() } }))
             let audio = RecorderSelectionAudioOptions()
-            let recordingAudio = ScreenRecorderService.shared.isRecordingAudio
+            let audioTakeID = ScreenRecorderService.shared.activeAudioTakeID
+            let recordingAudio = audioTakeID != nil
             let audioTrouble: CommandBarEntry.Trouble?
             if recordingAudio {
                 audioTrouble = nil
@@ -411,8 +412,11 @@ enum CommandBarCatalog {
                 isActive: recordingAudio,
                 trouble: audioTrouble,
                 run: { _ in afterBeat {
-                    ScreenRecorderService.shared.toggleAudioRecording(allowsStarting: !recordingAudio,
-                                                                     allowsStopping: recordingAudio)
+                    if let audioTakeID {
+                        ScreenRecorderService.shared.stopAudioRecording(takeID: audioTakeID)
+                    } else {
+                        ScreenRecorderService.shared.toggleAudioRecording(allowsStarting: true, allowsStopping: false)
+                    }
                 } }))
         }
         if AppFeature.screenshot.isAvailable || AppFeature.screenRecorder.isAvailable {

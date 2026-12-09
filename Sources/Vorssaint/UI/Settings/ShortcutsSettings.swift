@@ -9,10 +9,13 @@ import SwiftUI
 struct ShortcutsSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var features = FeatureRuntime.shared
+    @ObservedObject private var capture = ScreenCaptureService.shared
     @ObservedObject private var superKey = SuperKeyService.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.keyboardBrightnessShortcutsEnabled) private var keyboardBrightnessShortcutsEnabled = false
     @AppStorage(DefaultsKey.commandBarDisabledSources) private var commandBarDisabledSources = ""
+    @AppStorage(DefaultsKey.audioRecorderShortcut) private var audioRecorderShortcut = GlobalShortcutRole.clearedShortcutStorageValue
+    @AppStorage(DefaultsKey.audioRecorderShortcutEnabled) private var audioRecorderShortcutEnabled = false
     @AppStorage(DefaultsKey.keepAwakeShortcut) private var keepAwakeShortcut = GlobalShortcut.keepAwakeDefault.storageValue
     @AppStorage(DefaultsKey.snippetLibraryShortcut) private var snippetLibraryShortcut = GlobalShortcut.snippetLibraryDefault.storageValue
     /// Keyed by group too: brightness has a row in two groups, and each opens on its own.
@@ -238,7 +241,8 @@ struct ShortcutsSettings: View {
             label: title,
             symbolName: symbolName(for: role),
             contextLabel: showsFeatureContext && title != featureTitle ? featureTitle : nil,
-            statusText: active ? text.active : text.inactive,
+            statusText: shortcutRegistrationFailed(role) ? l10n.s.shortcutUnavailable
+                : (active ? text.active : text.inactive),
             statusIsActive: active,
             showsSuperKeyAlternative: superKey.isRunning,
             superKeyModifiers: superKey.modifiers,
@@ -277,8 +281,16 @@ struct ShortcutsSettings: View {
         return roles.contains(where: shortcutIsActive)
     }
 
+    private func shortcutRegistrationFailed(_ role: GlobalShortcutRole) -> Bool {
+        role == .audioRecorder && capture.toolShortcutRegistrationFailures.contains(.audioRecording)
+    }
+
     private func shortcutIsActive(_ role: GlobalShortcutRole) -> Bool {
-        role.isActive(storedValue: { key in
+        guard !shortcutRegistrationFailed(role) else { return false }
+        if role == .audioRecorder {
+            return audioRecorderShortcutEnabled && role.assignedShortcut(storedValue: { _ in audioRecorderShortcut }) != nil
+        }
+        return role.isActive(storedValue: { key in
             switch key {
             case DefaultsKey.keepAwakeShortcut: return keepAwakeShortcut
             case DefaultsKey.snippetLibraryShortcut: return snippetLibraryShortcut

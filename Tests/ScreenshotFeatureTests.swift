@@ -13,7 +13,170 @@ import SwiftUI
 import VMStatisticsCompat
 
 enum ScreenshotFeatureTests {
+    private static func captureShortcutReconciliation(_ suite: TestSuite) {
+        final class Registrar {
+            var keys: [String: GlobalShortcut] = [:]
+            var registrations = 0
+
+            func register(_ owner: String, _ key: GlobalShortcut) -> Bool {
+                registrations += 1
+                guard !keys.values.contains(key) else { return false }
+                keys[owner] = key
+                return true
+            }
+        }
+
+        let shared = GlobalShortcut.screenRecorderDefault
+        let separate = GlobalShortcut.screenshotDefault
+        let unrelated = GlobalShortcut.screenshotScrollingDefault
+        for order: [ScreenCaptureTool] in [[.recording, .audioRecording], [.audioRecording, .recording]] {
+            let registrar = Registrar()
+            registrar.keys["other"] = unrelated
+            func sync(_ wanted: [ScreenCaptureTool: GlobalShortcut]) -> Set<ScreenCaptureTool> {
+                CaptureShortcutReconciliation.apply(
+                    tools: order, desired: wanted,
+                    registered: { registrar.keys[$0.rawValue] },
+                    release: { registrar.keys.removeValue(forKey: $0.rawValue) },
+                    register: { registrar.register($0.rawValue, $1) })
+            }
+            suite.expect(sync([.audioRecording: shared]).isEmpty
+                         && registrar.keys["audioRecording"] == shared,
+                         "audio starts with a saved key while video is disabled")
+            suite.expect(sync([.recording: shared]).isEmpty
+                         && registrar.keys["recording"] == shared && registrar.keys["audioRecording"] == nil,
+                         "both processing orders release audio before giving its key to video")
+            suite.expect(sync([.recording: separate, .audioRecording: shared]).isEmpty
+                         && registrar.keys["recording"] == separate && registrar.keys["audioRecording"] == shared,
+                         "reassignment lets audio recover while video remains enabled")
+            suite.expect(sync([.audioRecording: shared]).isEmpty
+                         && registrar.keys["recording"] == nil && registrar.keys["other"] == unrelated,
+                         "disabling video and resyncing preserves audio and unrelated registrations")
+            let registrations = registrar.registrations
+            suite.expect(sync([.audioRecording: shared]).isEmpty && registrar.registrations == registrations,
+                         "unchanged keys do not cycle through registration")
+            suite.expect(sync([.audioRecording: unrelated]) == [.audioRecording]
+                         && registrar.keys["audioRecording"] == nil && registrar.keys["other"] == unrelated,
+                         "a registry collision reports failure without altering the unrelated owner")
+            registrar.keys["other"] = nil
+            suite.expect(sync([.audioRecording: unrelated]).isEmpty
+                         && registrar.keys["audioRecording"] == unrelated,
+                         "a refused key can be registered after the true owner releases it")
+        }
+
+        // Each lifecycle operation recomputes the competing owner's next
+        // binding and completes its unregister/register pass before audio retries.
+        for change in ["clear", "reassign", "disable", "remove", "uninstall"] {
+            let registrar = Registrar()
+            registrar.keys = ["audio": shared, "other": unrelated]
+            var failed = false
+            func update(_ desired: GlobalShortcut?) {
+                CaptureShortcutReconciliation.updateCompetingOwner(
+                    conflicts: desired == shared, isRegistered: registrar.keys["audio"] != nil,
+                    needsRetry: failed, release: { registrar.keys["audio"] = nil },
+                    markConflict: { failed = true },
+                    update: {
+                        registrar.keys["layout"] = nil
+                        if let desired { _ = registrar.register("layout", desired) }
+                    },
+                    retry: { failed = !registrar.register("audio", shared) })
+            }
+            update(shared)
+            suite.expect(failed && registrar.keys["audio"] == nil && registrar.keys["layout"] == shared,
+                         "enabling a saved conflict gives the competing owner its combination")
+            update(change == "reassign" ? separate : nil)
+            suite.expect(!failed && registrar.keys["audio"] == shared && registrar.keys["other"] == unrelated,
+                         "\(change) releases the combination and restores audio without restarting")
+        }
+
+        for role: GlobalShortcutRole in [.screenshotFullScreen, .recentCaptures, .micMute, .keepAwake,
+                                         .shelf, .clipboard, .soundOutputSwitcher] {
+            let registrar = Registrar()
+            let audio = GlobalShortcutRole.audioRecorder
+            let values = [role.storageKey: shared.storageValue, audio.storageKey: shared.storageValue]
+            let active = Set(audio.requiredEnableKeys)
+            var failed = false
+            func flip(_ enabled: Bool) {
+                let enabledKeys = enabled ? active.union(role.requiredEnableKeys) : active
+                let conflict = GlobalShortcutRole.conflict(for: shared, excluding: audio,
+                    isOn: enabledKeys.contains, isAvailable: { _ in true },
+                    radialMenuShortcuts: { [] }, storedValue: { values[$0] })
+                CaptureShortcutReconciliation.updateCompetingOwner(
+                    conflicts: conflict != nil, isRegistered: registrar.keys["audio"] != nil,
+                    needsRetry: failed, release: { registrar.keys["audio"] = nil },
+                    markConflict: { failed = true },
+                    update: {
+                        registrar.keys["competing"] = nil
+                        if enabled { _ = registrar.register("competing", shared) }
+                    },
+                    retry: { failed = !registrar.register("audio", shared) })
+            }
+            _ = registrar.register("audio", shared)
+            flip(true)
+            suite.expect(failed && registrar.keys["competing"] == shared,
+                         "enabling a saved sibling capture shortcut yields audio")
+            flip(false)
+            suite.expect(!failed && registrar.keys["audio"] == shared && registrar.keys["competing"] == nil,
+                         "disabling the sibling capture shortcut restores audio immediately")
+        }
+    }
+
+    private static func deferredAudioShortcutRecovery(_ suite: TestSuite) {
+        let shortcut = GlobalShortcut.screenRecorderDefault
+        for preferencesFirst in [true, false] {
+            var registrations = ["mute": shortcut]
+            var blocked = true
+            var failed = true
+            func reconcile(releasedAssignedKey: Bool) {
+                guard CaptureShortcutReconciliation.shouldRetryAudio(
+                    conflicts: false, wasBlocked: blocked, registrationFailed: failed,
+                    releasedAssignedKey: releasedAssignedKey) else { return }
+                blocked = false
+                failed = registrations.values.contains(shortcut)
+                if !failed { registrations["audio"] = shortcut }
+            }
+            if preferencesFirst { reconcile(releasedAssignedKey: false) }
+            registrations["mute"] = nil
+            reconcile(releasedAssignedKey: true)
+            if !preferencesFirst { reconcile(releasedAssignedKey: false) }
+            suite.expect(registrations == ["audio": shortcut] && !blocked && !failed,
+                         "audio registers regardless of preference notification and owner release order")
+        }
+
+        var registrations: Set<GlobalShortcut> = []
+        func sync(capturingShortcut: Bool) {
+            guard CaptureShortcutReconciliation.registrationAllowed(capturingShortcut: capturingShortcut) else { return }
+            registrations.insert(shortcut)
+        }
+        sync(capturingShortcut: false)
+        registrations.removeAll()
+        sync(capturingShortcut: true)
+        suite.expect(registrations.isEmpty, "a preference or permission sync keeps shortcuts suspended while editing")
+        sync(capturingShortcut: false)
+        suite.expect(registrations == [shortcut], "the normal sync restores registration after editing")
+
+        let switcher = GlobalShortcut(keyCode: Int64(kVK_ANSI_K), modifiers: [.control, .option])
+        let reverse = GlobalShortcut(keyCode: switcher.keyCode, modifiers: switcher.modifiers.union(.shift))
+        let switcherConflict = GlobalShortcutRole.conflict(for: reverse, excluding: .audioRecorder,
+            isOn: { $0 == DefaultsKey.switcherEnabled }, isAvailable: { _ in true },
+            radialMenuShortcuts: { [] },
+            storedValue: { $0 == DefaultsKey.switcherShortcut ? switcher.storageValue : nil })
+        let audioConflict = GlobalShortcutRole.conflict(for: switcher, excluding: .switcher,
+            isOn: { $0 == DefaultsKey.audioRecorderShortcutEnabled }, isAvailable: { _ in true },
+            radialMenuShortcuts: { [] },
+            storedValue: { $0 == DefaultsKey.audioRecorderShortcut ? reverse.storageValue : nil })
+        suite.expect(switcherConflict == .switcher && audioConflict == .audioRecorder,
+                     "settings reserve the Shift variant both when assigning audio and when assigning Switcher")
+
+        let narrow = CaptureOverlayPaletteLayout(guideWidth: 368, toolCount: 7)
+        let wide = CaptureOverlayPaletteLayout(guideWidth: 680, toolCount: 7)
+        suite.expect(narrow.columnCount == 4 && narrow.rowCount == 2 && narrow.tileWidth >= 60
+                     && narrow.height == 106 && wide.rowCount == 1 && wide.height == 56,
+                     "the ordinary chooser wraps the narrow seven-tool palette and reserves both rows")
+    }
+
     static func run(_ suite: TestSuite) {
+        captureShortcutReconciliation(suite)
+        deferredAudioShortcutRecovery(suite)
         let registrationDomain = UserDefaults.standard.volatileDomain(
             forName: UserDefaults.registrationDomain)
         defer {
@@ -1478,8 +1641,9 @@ enum ScreenshotFeatureTests {
         suite.expect(serviceBody("    private func teardownSurfaces() {").contains("invalidateLatestCaptureUploads()")
                 && routeStatements.dropFirst().first == "beginLatestCapture(capture)",
                "turning screenshots off invalidates pending shortcut uploads, and every capture starts as the latest one")
-        suite.expect(serviceBody("    func syncWithPreferences() {")
-                    .contains("enabled: ScreenshotSharingSupport.uploadShortcutEnabled(in: defaults),"),
+        suite.expect(serviceBody("    func syncWithPreferences() {").contains("syncScreenshotShortcuts()")
+                    && serviceBody("    private func syncScreenshotShortcuts() {")
+                        .contains("enabled: ScreenshotSharingSupport.uploadShortcutEnabled(in: defaults),"),
                "the upload shortcut is registered only while it and temporary links are both on")
         suite.expect(serviceBody("    private func route(_ capture:").contains("latestCapture: latestCaptureToken)")
                 && serviceBody("    func restorePreview(").contains("latestCapture: nil)")
@@ -3523,6 +3687,18 @@ enum ScreenshotFeatureTests {
                     && GlobalShortcut.layoutKeyLabel(for: one.keyCode, usesCommand: false, usesShift: true) == "1"
                     && Tool.shortcutDigit(shiftedOne) == 1 && Tool.shortcutDigit(one) == nil,
                        "AZERTY reads 1 from Shift on the & key and leaves bare & as a key")
+                let windowKey = GlobalShortcut(keyCode: Int64(kVK_ANSI_Keypad1), modifiers: .control)
+                let audioKey = GlobalShortcut(keyCode: Int64(kVK_ANSI_1), modifiers: [.control, .shift])
+                let windowConflict = GlobalShortcutRole.conflict(for: audioKey, excluding: .audioRecorder,
+                    isOn: { $0 == DefaultsKey.switcherEnabled }, isAvailable: { _ in true },
+                    radialMenuShortcuts: { [] },
+                    storedValue: { $0 == DefaultsKey.switcherWindowShortcut ? windowKey.storageValue : nil })
+                let audioConflict = GlobalShortcutRole.conflict(for: windowKey, excluding: .switcherWindow,
+                    isOn: { $0 == DefaultsKey.audioRecorderShortcutEnabled }, isAvailable: { _ in true },
+                    radialMenuShortcuts: { [] },
+                    storedValue: { $0 == DefaultsKey.audioRecorderShortcut ? audioKey.storageValue : nil })
+                suite.expect(windowConflict == .switcherWindow && audioConflict == .audioRecorder,
+                             "AZERTY keys which type the same digit conflict in either assignment direction")
                 let ampersand = Tool.bindingsStorage([.text: one])
                 suite.expect(Tool.bindings(from: ampersand)[.text] == one
                     && Tool.activeBindings(from: Tool.bindingsStorage([.text: shiftedOne])).isEmpty

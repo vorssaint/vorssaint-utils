@@ -37,6 +37,12 @@ final class RecentCaptureService: ObservableObject {
     }
 
     func syncWithPreferences() {
+        ScreenCaptureService.updateConflictingShortcuts {
+            syncRecentCaptureShortcut()
+        }
+    }
+
+    private func syncRecentCaptureShortcut() {
         let available = AppFeature.screenshot.isAvailable || AppFeature.screenRecorder.isAvailable
         let enabled = available
             && UserDefaults.standard.bool(forKey: DefaultsKey.recentCapturesShortcutEnabled)

@@ -6,6 +6,67 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
+enum CaptureShortcutReconciliation {
+    static func registrationAllowed(capturingShortcut: Bool) -> Bool { !capturingShortcut }
+
+    static func shouldRetryAudio(conflicts: Bool, wasBlocked: Bool,
+                                 registrationFailed: Bool, releasedAssignedKey: Bool) -> Bool {
+        conflicts != wasBlocked || (!conflicts && registrationFailed && releasedAssignedKey)
+    }
+
+    /// Free changed registrations before claiming any of the desired keys.
+    static func apply(
+        tools: [ScreenCaptureTool], desired: [ScreenCaptureTool: GlobalShortcut],
+        registered: (ScreenCaptureTool) -> GlobalShortcut?,
+        release: (ScreenCaptureTool) -> Void,
+        register: (ScreenCaptureTool, GlobalShortcut) -> Bool
+    ) -> Set<ScreenCaptureTool> {
+        for tool in tools {
+            if let current = registered(tool), current != desired[tool] { release(tool) }
+        }
+        var failures: Set<ScreenCaptureTool> = []
+        for tool in tools {
+            if let shortcut = desired[tool], registered(tool) != shortcut, !register(tool, shortcut) {
+                failures.insert(tool)
+            }
+        }
+        return failures
+    }
+
+    static func updateCompetingOwner(
+        conflicts: Bool, isRegistered: Bool, needsRetry: Bool, release: () -> Void,
+        markConflict: () -> Void, update: () -> Void, retry: () -> Void
+    ) {
+        if conflicts {
+            if isRegistered { release() }
+            if !needsRetry { markConflict() }
+        }
+        update()
+        if !conflicts && needsRetry { retry() }
+    }
+}
+
+struct CaptureOverlayPaletteLayout {
+    static let spacing: CGFloat = 2
+    static let tileHeight: CGFloat = 48
+    let rowCount: Int
+    let columnCount: Int
+    let tileWidth: CGFloat
+
+    var height: CGFloat {
+        CGFloat(rowCount) * Self.tileHeight + CGFloat(rowCount - 1) * Self.spacing + 8
+    }
+
+    init(guideWidth: CGFloat, toolCount: Int) {
+        let available = max(60, guideWidth - 80)
+        let count = max(1, toolCount)
+        let capacity = max(1, Int((available + Self.spacing) / (60 + Self.spacing)))
+        rowCount = (count + capacity - 1) / capacity
+        columnCount = (count + rowCount - 1) / rowCount
+        tileWidth = min(116, (available - CGFloat(columnCount - 1) * Self.spacing) / CGFloat(columnCount))
+    }
+}
+
 /// The actions that share the screen-selection surface. Availability is read
 /// when the chooser opens, so an uninstalled feature never leaves a dead mode
 /// behind.

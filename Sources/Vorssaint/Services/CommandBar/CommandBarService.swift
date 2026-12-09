@@ -299,16 +299,14 @@ final class CommandBarService: ObservableObject {
             && UserDefaults.standard.bool(forKey: DefaultsKey.commandBarShortcutEnabled)
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.commandBarShortcut,
                                             fallback: .commandBarDefault)
-        shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
-                                                  storageKey: DefaultsKey.commandBarShortcut)
-        syncEmojiShortcut()
-        reloadPreferenceCaches()
-        syncRowHotkeys()
+        ScreenCaptureService.updateConflictingShortcuts {
+            shortcutRegistrationFailed = !hotkey.sync(enabled: enabled, shortcut: shortcut,
+                                                      storageKey: DefaultsKey.commandBarShortcut)
+            syncEmojiShortcut()
+            reloadPreferenceCaches()
+            registerRowHotkeys()
+        }
         if !available {
-            if GlobalShortcutRole.audioRecorder.isActive(),
-               ScreenCaptureService.shared.toolShortcutRegistrationFailures.contains(.audioRecording) {
-                ScreenCaptureService.shared.syncWithPreferences()
-            }
             hide()
             panel = nil
             // Uninstalled means uninstalled: the catalog, the app scan and the
@@ -921,11 +919,6 @@ final class CommandBarService: ObservableObject {
         UserDefaults.standard.set(CommandBarRowShortcuts.encode(next),
                                   forKey: DefaultsKey.commandBarRowShortcuts)
         syncRowHotkeys()
-        if let released = previous[key], released != next[key],
-           released == GlobalShortcutRole.audioRecorder.assignedShortcut(),
-           ScreenCaptureService.shared.toolShortcutRegistrationFailures.contains(.audioRecording) {
-            ScreenCaptureService.shared.syncWithPreferences()
-        }
         refreshAfterPreferenceChange()
     }
 
@@ -955,6 +948,12 @@ final class CommandBarService: ObservableObject {
     /// One Carbon key per binding, and not one more. Ids start well past the
     /// quick tools so the two can never collide.
     private func syncRowHotkeys() {
+        ScreenCaptureService.updateConflictingShortcuts {
+            registerRowHotkeys()
+        }
+    }
+
+    private func registerRowHotkeys() {
         let wanted = AppFeature.commandBar.isAvailable ? rowShortcuts : [:]
         for hotkey in rowHotkeys.values { hotkey.unregister() }
         rowHotkeys = [:]

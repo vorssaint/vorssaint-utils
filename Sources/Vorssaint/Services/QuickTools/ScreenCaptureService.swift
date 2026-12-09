@@ -35,6 +35,8 @@ final class ScreenCaptureSelectionOptions: ObservableObject {
         self.dedicatedTextCapture = dedicatedTextCapture
     }
 
+    var displayedTools: [ScreenCaptureTool] { showsCaptureMenu ? availableTools : [selectedTool] }
+
     func select(_ tool: ScreenCaptureTool) {
         guard availableTools.contains(tool), selectedTool != tool,
               canSelectTool?(tool) ?? true else { return }
@@ -61,6 +63,12 @@ final class ScreenCaptureService: ObservableObject {
     private var countdown: DispatchWorkItem?
     private var countdownTools: [ScreenCaptureTool]?
     private var countdownRemaining = 0
+    private var observesToolShortcuts = false
+    private var audioShortcutHasAppConflict = false
+    private static var temporaryAudioShortcutReservations: Set<GlobalShortcut> = []
+    private var shortcutPreferenceChanges: AnyCancellable?
+    private var shortcutReleases: AnyCancellable?
+    private var keyboardLayoutChanges: AnyCancellable?
 
     var canStartAudioCapture: Bool {
         selection == nil && countdown == nil && !ScreenshotSelectionController.isSessionOnScreen
@@ -75,11 +83,25 @@ final class ScreenCaptureService: ObservableObject {
         for (tool, hotkey) in toolHotkeys {
             hotkey.onPress = { [weak self] in self?.capture(initial: tool, fromShortcut: true) }
         }
+        // Some shortcut owners have their own settings entry point. Observe the
+        // resulting preference transition after that owner has applied it.
+        shortcutPreferenceChanges = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reconcileAudioShortcutPreferenceChange() }
+        shortcutReleases = NotificationCenter.default.publisher(for: SystemShortcutTakeover.didReleaseShortcut)
+            .compactMap { $0.object as? GlobalShortcut }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] shortcut in self?.reconcileAudioShortcutPreferenceChange(releasedShortcut: shortcut) }
+        keyboardLayoutChanges = NotificationCenter.default.publisher(for: GlobalShortcut.keyboardLayoutDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.reconcileAudioShortcutPreferenceChange() }
     }
 
     func syncWithPreferences() {
+        observesToolShortcuts = true
         let availableTools = ScreenCaptureTool.available()
         guard !availableTools.isEmpty else {
+            audioShortcutHasAppConflict = false
             toolShortcutRegistrationFailures = []
             toolHotkeys.values.forEach { $0.unregister() }
             cancelSelection()
@@ -98,27 +120,110 @@ final class ScreenCaptureService: ObservableObject {
     /// whatever else wants it.
     private func syncToolShortcuts(availableTools: [ScreenCaptureTool],
                                    defaults: UserDefaults) {
-        var failures: Set<ScreenCaptureTool> = []
-        for (tool, hotkey) in toolHotkeys {
+        guard CaptureShortcutReconciliation.registrationAllowed(capturingShortcut: ShortcutCapture.isCapturing)
+        else { return }
+        var desired: [ScreenCaptureTool: GlobalShortcut] = [:]
+        var conflicts: Set<ScreenCaptureTool> = []
+        var appConflict = false
+        for tool in availableTools {
             let keys = tool.dedicatedShortcut
-            let enabled = availableTools.contains(tool) && defaults.bool(forKey: keys.enabledKey)
-            guard let shortcut = keys.role.assignedShortcut(storedValue: defaults.string(forKey:)) else {
-                hotkey.unregister()
-                continue
+            guard defaults.bool(forKey: keys.enabledKey),
+                  let shortcut = keys.role.assignedShortcut(storedValue: defaults.string(forKey:)) else { continue }
+            if tool == .audioRecording {
+                appConflict = audioShortcutConflictsInApp(shortcut, defaults: defaults)
+                if appConflict || shortcut.conflictsWithSystemShortcut(for: keys.role) {
+                    conflicts.insert(tool)
+                    continue
+                }
             }
-            if enabled, tool == .audioRecording,
-               GlobalShortcutRole.conflict(for: shortcut, excluding: keys.role) != nil
-                || audioShortcutConflictTitle(shortcut, defaults: defaults) != nil
-                || shortcut.conflictsWithSystemShortcut(for: keys.role) {
-                hotkey.unregister()
-                failures.insert(tool)
-                continue
-            }
-            if !hotkey.sync(enabled: enabled, shortcut: shortcut, storageKey: keys.role.storageKey) {
-                failures.insert(tool)
-            }
+            desired[tool] = shortcut
         }
-        toolShortcutRegistrationFailures = failures
+        audioShortcutHasAppConflict = appConflict
+        let failed = CaptureShortcutReconciliation.apply(
+            tools: ScreenCaptureTool.allCases, desired: desired,
+            registered: { self.toolHotkeys[$0]?.registeredShortcut },
+            release: { self.toolHotkeys[$0]?.unregister() },
+            register: { tool, shortcut in
+                self.toolHotkeys[tool]?.sync(enabled: true, shortcut: shortcut,
+                                             storageKey: tool.dedicatedShortcut.role.storageKey) ?? false
+            })
+        let failures = conflicts.union(failed)
+        if failures != toolShortcutRegistrationFailures {
+            toolShortcutRegistrationFailures = failures
+        }
+    }
+
+    private func reconcileAudioShortcutPreferenceChange(releasedShortcut: GlobalShortcut? = nil) {
+        guard observesToolShortcuts, !ShortcutCapture.isCapturing, AppFeature.screenRecorder.isAvailable,
+              GlobalShortcutRole.audioRecorder.isActive(),
+              let shortcut = GlobalShortcutRole.audioRecorder.assignedShortcut(),
+              releasedShortcut == nil || releasedShortcut == shortcut else { return }
+        let defaults = UserDefaults.standard
+        guard CaptureShortcutReconciliation.shouldRetryAudio(
+            conflicts: audioShortcutConflictsInApp(shortcut, defaults: defaults),
+            wasBlocked: audioShortcutHasAppConflict,
+            registrationFailed: toolShortcutRegistrationFailures.contains(.audioRecording),
+            releasedAssignedKey: releasedShortcut == shortcut) else { return }
+        syncToolShortcuts(availableTools: ScreenCaptureTool.available(), defaults: defaults)
+    }
+
+    /// An owner registering through Carbon can claim the combination on the
+    /// same settings update, before the queued preference reconciliation.
+    static func yieldAudioShortcut(to shortcut: GlobalShortcut, storageKey: String, temporary: Bool = false) {
+        if temporary { temporaryAudioShortcutReservations.insert(shortcut) }
+        let role = GlobalShortcutRole.audioRecorder
+        guard storageKey != role.storageKey, !ShortcutCapture.isCapturing,
+              AppFeature.screenRecorder.isAvailable, role.isActive(),
+              role.assignedShortcut() == shortcut else { return }
+        let capture = shared
+        guard capture.observesToolShortcuts else { return }
+        guard capture.audioShortcutConflictsInApp(shortcut, defaults: .standard) else { return }
+        capture.toolHotkeys[.audioRecording]?.unregister()
+        capture.audioShortcutHasAppConflict = true
+        if !capture.toolShortcutRegistrationFailures.contains(.audioRecording) {
+            capture.toolShortcutRegistrationFailures.insert(.audioRecording)
+        }
+    }
+
+    static func releaseTemporaryAudioShortcut(_ shortcut: GlobalShortcut) {
+        guard temporaryAudioShortcutReservations.remove(shortcut) != nil else { return }
+        SystemShortcutTakeover.reportRelease(shortcut)
+    }
+
+    private func audioShortcutConflictsInApp(_ shortcut: GlobalShortcut, defaults: UserDefaults) -> Bool {
+        Self.temporaryAudioShortcutReservations.contains(shortcut)
+            || GlobalShortcutRole.conflict(for: shortcut, excluding: .audioRecorder) != nil
+            || audioShortcutConflictTitle(shortcut, defaults: defaults) != nil
+    }
+
+    /// The other owner keeps its priority when acquiring a saved combination.
+    /// Retry audio after that owner has finished releasing its old keys.
+    static func updateConflictingShortcuts(_ update: () -> Void) {
+        guard !ShortcutCapture.isCapturing, AppFeature.screenRecorder.isAvailable,
+              GlobalShortcutRole.audioRecorder.isActive(),
+              let shortcut = GlobalShortcutRole.audioRecorder.assignedShortcut()
+        else {
+            update()
+            return
+        }
+        shared.updateAudioShortcut(shortcut, during: update)
+    }
+
+    private func updateAudioShortcut(_ shortcut: GlobalShortcut, during update: () -> Void) {
+        guard observesToolShortcuts else { update(); return }
+        let tool = ScreenCaptureTool.audioRecording
+        let defaults = UserDefaults.standard
+        let conflicts = audioShortcutConflictsInApp(shortcut, defaults: defaults)
+        let wasBlocked = audioShortcutHasAppConflict
+        audioShortcutHasAppConflict = conflicts
+        CaptureShortcutReconciliation.updateCompetingOwner(
+            conflicts: conflicts,
+            isRegistered: toolHotkeys[tool]?.isRegistered == true,
+            needsRetry: wasBlocked,
+            release: { self.toolHotkeys[tool]?.unregister() },
+            markConflict: { self.toolShortcutRegistrationFailures.insert(tool) },
+            update: update,
+            retry: { self.syncToolShortcuts(availableTools: ScreenCaptureTool.available(), defaults: defaults) })
     }
 
     func audioShortcutConflictTitle(_ shortcut: GlobalShortcut, defaults: UserDefaults = .standard) -> String? {
@@ -132,6 +237,7 @@ final class ScreenCaptureService: ObservableObject {
     }
 
     func suspend() {
+        observesToolShortcuts = false
         toolHotkeys.values.forEach { $0.unregister() }
         cancelSelection()
     }

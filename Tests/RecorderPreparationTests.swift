@@ -36,6 +36,10 @@ enum RecorderPreparationTests {
             Self.microphoneReplies.append(completion)
         }
     }
+    enum NSSound {
+        static var beeps = 0
+        static func beep() { beeps += 1 }
+    }
     enum QuickToolHUD {
         static var messages = 0
         static func show(icon: String, message: String) { messages += 1 }
@@ -52,6 +56,7 @@ enum RecorderPreparationTests {
             }
         }
         struct Take: Equatable {
+            let id = UUID()
             let videoURL: URL
         }
         static let shared = RecorderTakeStore()
@@ -78,11 +83,13 @@ enum RecorderPreparationTests {
         func cancel() { cancelled = true }
     }
     final class RecorderSession {
+        let take: RecorderTakeStore.Take
         let writer: RecorderWriter
         let isAudioOnly: Bool
         init(take: RecorderTakeStore.Take, region: RecorderSupport.Region?,
              writer: RecorderWriter, pauseClock: RecorderPauseClock,
              capturesSystemAudio: Bool, capturesMicrophone: Bool) {
+            self.take = take
             self.writer = writer
             isAudioOnly = region == nil
         }
@@ -101,6 +108,7 @@ enum RecorderPreparationTests {
         var countdown: DispatchWorkItem?
         var pendingStartGeneration = 1
         var starts = 0
+        var stops = 0
         struct Strings { let recordFailed = "failed" }
         let strings = Strings()
         func startPreparedRecording(_ session: RecorderSession, frameRate: Int,
@@ -108,7 +116,7 @@ enum RecorderPreparationTests {
             self.session = session
             starts += 1
         }
-        func stop() {}
+        func stop() { stops += 1 }
         func refreshRecoverableAudio() {}
         func reportNoSpace() {}
         func report(_ failure: RecorderFailure) { QuickToolHUD.messages += 1 }
@@ -128,6 +136,7 @@ enum RecorderPreparationTests {
             RecorderTakeStore.shared.made = []
             RecorderTakeStore.shared.deleted = []
             QuickToolHUD.messages = 0
+            NSSound.beeps = 0
         }
         defer { reset() }
 
@@ -146,8 +155,31 @@ enum RecorderPreparationTests {
         ScreenCaptureService.shared.canStartAudioCapture = false
         let occupied = Service()
         occupied.recordAudio(systemAudio: true, microphone: false)
-        suite.expect(!occupied.hasActiveCapture && RecorderTakeStore.shared.made.isEmpty,
-                     "another capture or chooser prevents the canonical audio start from reserving a take")
+        suite.expect(!occupied.hasActiveCapture && RecorderTakeStore.shared.made.isEmpty
+                     && NSSound.beeps == 1 && QuickToolHUD.messages == 0,
+                     "a busy chooser rejects the settings audio action audibly without replacing its countdown HUD")
+        ScreenCaptureService.shared.canStartAudioCapture = true
+        occupied.recordAudio(systemAudio: true, microphone: false)
+        suite.expect(occupied.hasActiveCapture && RecorderWriter.replies.count == 1 && NSSound.beeps == 1,
+                     "the same settings action can start immediately after capture releases admission")
+
+        reset()
+        let active = Service()
+        active.recordAudio(systemAudio: true, microphone: false)
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+        active.isRecording = true
+        let previousTake = active.activeAudioTakeID!
+        active.isRecording = false
+        active.session = nil
+        active.recordAudio(systemAudio: true, microphone: false)
+        RecorderWriter.replies.removeFirst()(RecorderWriter())
+        active.isRecording = true
+        let currentTake = active.activeAudioTakeID!
+        active.stopAudioRecording(takeID: previousTake)
+        suite.expect(active.stops == 0 && currentTake != previousTake,
+                     "the retained stop request cannot stop a later audio take")
+        active.stopAudioRecording(takeID: currentTake)
+        suite.expect(active.stops == 1, "the current take accepts its own stop request")
 
         reset()
         let noSources = Service()

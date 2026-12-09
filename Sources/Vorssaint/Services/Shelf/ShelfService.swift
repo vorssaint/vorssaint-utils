@@ -410,7 +410,7 @@ final class ShelfService: ObservableObject {
     func syncHotkey() {
         let wanted = UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled)
             && UserDefaults.standard.bool(forKey: DefaultsKey.shelfShortcutEnabled)
-        if wanted { registerHotkey() } else { unregisterHotkey() }
+        if wanted && !ShortcutCapture.isCapturing { registerHotkey() } else { unregisterHotkey() }
     }
 
     private func registerHotkey() {
@@ -441,6 +441,7 @@ final class ShelfService: ObservableObject {
         }
         let id = EventHotKeyID(signature: 0x5655_5348, id: 2) // 'VUSH'
         var ref: EventHotKeyRef?
+        ScreenCaptureService.yieldAudioShortcut(to: shortcut, storageKey: DefaultsKey.shelfShortcut)
         let status = RegisterEventHotKey(shortcut.carbonKeyCode,
                                          shortcut.carbonModifiers,
                                          id, GetEventDispatcherTarget(), 0, &ref)

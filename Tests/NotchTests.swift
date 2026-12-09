@@ -372,6 +372,38 @@ enum NotchTests {
         let audio = NotchCaptureControlsLayout(geometry: roomy, titleWidth: titleWidth(.enUS), capturesAudio: true)
         let silent = NotchCaptureControlsLayout(geometry: roomy, titleWidth: titleWidth(.enUS), capturesAudio: false)
         suite.expect(audio.size.height == silent.size.height + 40, "recording keeps room for its audio switches")
+        for width: CGFloat in [360, 408, 520] {
+            let geometry = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 210,
+                                         layout: .custom, customWidth: width)
+            for language in AppLanguage.allCases {
+                for toolCount in [1, 5, 7] {
+                    let titles = ScreenCaptureTool.allCases.prefix(toolCount).map {
+                        $0.settingsTitle(Strings.localized(language), language: language)
+                    }
+                    let layout = NotchCaptureControlsLayout(
+                        geometry: geometry, titleWidth: titleWidth(language), capturesAudio: true,
+                        toolTitles: titles, showsAudioStart: true)
+                    let usableWidth = width - 2 * NotchCaptureControlsLayout.tileInset
+                    let tileWidth = (usableWidth - CGFloat(layout.toolColumns - 1)
+                                     * NotchCaptureControlsLayout.buttonSpacing) / CGFloat(layout.toolColumns)
+                    let allTitlesFit = titles.allSatisfy {
+                        NotchCaptureControlsLayout.toolTitleFits($0, tileWidth: tileWidth)
+                    }
+                    suite.expect(layout.toolRows * layout.toolColumns >= toolCount
+                                 && tileWidth >= NotchCaptureControlsLayout.tileMinimumWidth
+                                 && allTitlesFit,
+                                 "all \(toolCount) \(language.rawValue) labels fit at \(width) points")
+                    let base = NotchCaptureControlsLayout(geometry: geometry, titleWidth: titleWidth(language),
+                                                         capturesAudio: false)
+                    suite.expect(layout.size.height == base.size.height + 40 + 34
+                                 + CGFloat(layout.toolRows - 1) * (NotchLayout.shortcutHeight + 6),
+                                 "the surface reserves space for the actual tile, switches and start rows")
+                    if language == .ja, width == 408, toolCount == 7 {
+                        suite.expect(layout.toolRows > 1, "Japanese scrolling screenshot needs more than a 48-point tile")
+                    }
+                }
+            }
+        }
         let simulated = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, layout: .spacious)
         let top = NotchCaptureControlsLayout(geometry: simulated, titleWidth: titleWidth(.es), capturesAudio: false)
         suite.expect(top.headerTop == 0 && top.cameraGap == 0 && top.headerHeight == NotchLayout.headerHeight

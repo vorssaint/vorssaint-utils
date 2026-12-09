@@ -77,8 +77,16 @@ enum ScreenshotCountdownTests {
         suite.expect(QuickToolHUD.ticks == [3, 3] && chooser.countdown == nil
                      && chooser.selections.isEmpty && screenshot.captures == 0,
                      "full-screen and scrolling actions cancel each other's countdown in either order")
+        suite.expect(chooser.canStartAudioCapture, "audio can start before a screenshot countdown")
         screenshot.captureScrolling()
+        suite.expect(!chooser.canStartAudioCapture, "audio admission closes when a real screenshot countdown starts")
         for _ in 0..<3 { Clock.main.advance() }
+        suite.expect(chooser.canStartAudioCapture, "audio admission reopens when the countdown completes")
+        screenshot.captureFullScreen()
+        suite.expect(!chooser.canStartAudioCapture && chooser.cancelCountdownIfActive()
+                     && chooser.canStartAudioCapture,
+                     "cancelling an active screenshot countdown immediately reopens audio admission")
+        Clock.main.advance()
         screenshot.captureFullScreen()
         for _ in 0..<3 { Clock.main.advance() }
         suite.expect(chooser.selections == [.scrolling] && screenshot.captures == 1

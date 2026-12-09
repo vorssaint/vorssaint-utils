@@ -21,12 +21,17 @@ enum RecorderFeatureTests {
         final class ScreenRecorderService {
             static let shared = ScreenRecorderService()
             var isRecording = false
-            var isRecordingAudio = false
+            var activeAudioTakeID: UUID?
+            var audioStopRequests: [UUID] = []
             var hasActiveCapture = false
             var videoCalls = 0
             var audioStarts = 0
             var audioStops = 0
             func toggle() { videoCalls += 1 }
+            func stopAudioRecording(takeID: UUID) {
+                audioStopRequests.append(takeID)
+                if activeAudioTakeID == takeID { audioStops += 1 }
+            }
             func toggleAudioRecording(allowsStarting: Bool, allowsStopping: Bool) {
                 if allowsStarting { audioStarts += 1 }
                 if allowsStopping { audioStops += 1 }
@@ -134,17 +139,26 @@ enum RecorderFeatureTests {
             } else {
                 suite.expect(false, "a busy recorder produces a warning")
             }
-            recorder.isRecordingAudio = true
+            let originalTake = UUID()
+            recorder.activeAudioTakeID = originalTake
             let stop = entries(language: .enUS).last
             suite.expect(audioTrouble() == nil && stop?.isActive == true
                          && stop?.title == FeatureStrings.recorder(.enUS).stopButton
                          && idleAudio?.subtitle == "Screen Recorder"
                          && stop?.subtitle == idleAudio?.subtitle,
                          "the active audio action can stop and stays grouped with the recorder")
-            recorder.isRecordingAudio = false
+            recorder.activeAudioTakeID = nil
             stop?.run(nil)
-            suite.expect(recorder.audioStarts == 1 && recorder.audioStops == 1,
+            suite.expect(recorder.audioStarts == 1 && recorder.audioStops == 0,
                          "a stale stop row never routes to start")
+            let replacementTake = UUID()
+            recorder.activeAudioTakeID = replacementTake
+            stop?.run(nil)
+            suite.expect(recorder.audioStopRequests == [originalTake, originalTake] && recorder.audioStops == 0,
+                         "a stale stop row keeps its original take ID when another take is recording")
+            entries(language: .enUS).last?.run(nil)
+            suite.expect(recorder.audioStopRequests.last == replacementTake && recorder.audioStops == 1,
+                         "the current stop row carries the replacement take ID")
             installed = false
             suite.expect(entries(language: .enUS).isEmpty,
                          "both recorder actions follow feature availability")

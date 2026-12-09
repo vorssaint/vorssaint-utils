@@ -387,24 +387,36 @@ struct GlobalShortcut: Equatable, Hashable {
     func matchesByCharacter(event: CGEvent,
                             tolerating extra: GlobalShortcutModifiers = []) -> Bool {
         let actual = GlobalShortcutModifiers(cgFlags: event.flags)
-        // The shortcut's own modifiers must be down; Shift or Option on top is
-        // tolerated because many layouts need them to produce the character,
-        // and the caller may tolerate more (a session's held modifiers). Asked
-        // before the label, since this runs for every key the tap sees.
-        guard actual.intersection(modifiers) == modifiers,
-              actual.subtracting(modifiers).subtracting([.shift, .option])
-                  .subtracting(extra).isEmpty
-        else { return false }
-        guard let label = keyLabel, label.count == 1 else { return false }
+        guard allowsCharacterMatch(modifiers: actual, tolerating: extra) else { return false }
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
         event.keyboardGetUnicodeString(maxStringLength: chars.count,
                                        actualStringLength: &length,
                                        unicodeString: &chars)
         guard length > 0 else { return false }
-        let typed = String(utf16CodeUnits: chars, count: length)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return matchesCharacter(String(utf16CodeUnits: chars, count: length))
+    }
+
+    private func allowsCharacterMatch(modifiers actual: GlobalShortcutModifiers,
+                                      tolerating extra: GlobalShortcutModifiers = []) -> Bool {
+        actual.intersection(modifiers) == modifiers
+            && actual.subtracting(modifiers).subtracting([.shift, .option]).subtracting(extra).isEmpty
+    }
+
+    private func matchesCharacter(_ character: String) -> Bool {
+        guard let label = keyLabel, label.count == 1 else { return false }
+        let typed = character.trimmingCharacters(in: .whitespacesAndNewlines)
         return !typed.isEmpty && typed.uppercased() == label.uppercased()
+    }
+
+    func matchesBindingByCharacter(_ chord: GlobalShortcut) -> Bool {
+        guard allowsCharacterMatch(modifiers: chord.modifiers) else { return false }
+        return [false, true].contains { capsLock in
+            guard let label = Self.layoutKeyLabel(for: chord.keyCode, usesCommand: chord.modifiers.contains(.command),
+                                                 usesShift: chord.modifiers.contains(.shift), capsLockOn: capsLock,
+                                                 usesOption: chord.modifiers.contains(.option)) else { return false }
+            return matchesCharacter(label)
+        }
     }
 
     private func modifiersMatch(event: CGEvent,
@@ -564,15 +576,15 @@ struct GlobalShortcut: Equatable, Hashable {
     /// which traps the process off the main thread, and the Switcher's tap
     /// asks for one on every key from its own (issue #578).
     static func layoutKeyLabel(for keyCode: Int64, usesCommand: Bool,
-                               usesShift: Bool = false, capsLockOn: Bool = false) -> String? {
+                               usesShift: Bool = false, capsLockOn: Bool = false, usesOption: Bool = false) -> String? {
         let cacheKey = LayoutLabelKey(keyCode: keyCode, usesCommand: usesCommand,
-                                      usesShift: usesShift, capsLockOn: capsLockOn)
+                                      usesShift: usesShift, capsLockOn: capsLockOn, usesOption: usesOption)
         if let cached = (layoutLabelLock.withLock { layoutLabels[cacheKey] }) {
             return cached
         }
         if Thread.isMainThread {
             let label = derivedLayoutKeyLabel(for: keyCode, usesCommand: usesCommand,
-                                              usesShift: usesShift, capsLockOn: capsLockOn)
+                                              usesShift: usesShift, capsLockOn: capsLockOn, usesOption: usesOption)
             layoutLabelLock.withLock { layoutLabels[cacheKey] = label }
             return label
         }
@@ -584,6 +596,7 @@ struct GlobalShortcut: Equatable, Hashable {
         let usesCommand: Bool
         let usesShift: Bool
         let capsLockOn: Bool
+        let usesOption: Bool
     }
 
     private static let layoutLabelLock = NSLock()
@@ -624,7 +637,7 @@ struct GlobalShortcut: Equatable, Hashable {
                             labels[LayoutLabelKey(keyCode: Int64(keyCode),
                                                   usesCommand: usesCommand,
                                                   usesShift: usesShift,
-                                                  capsLockOn: capsLockOn)] = label
+                                                  capsLockOn: capsLockOn, usesOption: false)] = label
                         }
                     }
                 }
@@ -635,13 +648,13 @@ struct GlobalShortcut: Equatable, Hashable {
 
     private static func derivedLayoutKeyLabel(for keyCode: Int64,
                                               usesCommand: Bool,
-                                              usesShift: Bool, capsLockOn: Bool) -> String? {
+                                              usesShift: Bool, capsLockOn: Bool, usesOption: Bool) -> String? {
         guard let code = UInt16(exactly: keyCode),
               let layoutData = currentLayoutData()
         else { return nil }
         return derivedLayoutKeyLabel(for: code, layoutData: layoutData,
                                      usesCommand: usesCommand, usesShift: usesShift,
-                                     capsLockOn: capsLockOn)
+                                     capsLockOn: capsLockOn, usesOption: usesOption)
     }
 
     /// The layout the keycaps are read from. An input method answers the
@@ -674,7 +687,7 @@ struct GlobalShortcut: Equatable, Hashable {
     private static func derivedLayoutKeyLabel(for code: UInt16,
                                               layoutData: Data,
                                               usesCommand: Bool,
-                                              usesShift: Bool, capsLockOn: Bool) -> String? {
+                                              usesShift: Bool, capsLockOn: Bool, usesOption: Bool = false) -> String? {
         var deadKeyState: UInt32 = 0
         var chars = [UniChar](repeating: 0, count: 4)
         var length = 0
@@ -683,6 +696,7 @@ struct GlobalShortcut: Equatable, Hashable {
         let modifierState = (usesCommand ? UInt32((cmdKey >> 8) & 0xFF) : 0)
             | (usesShift ? UInt32((shiftKey >> 8) & 0xFF) : 0)
             | (capsLockOn ? UInt32((alphaLock >> 8) & 0xFF) : 0)
+            | (usesOption ? UInt32((optionKey >> 8) & 0xFF) : 0)
         let status = layoutData.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> OSStatus in
             guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress
             else { return OSStatus(paramErr) }
@@ -948,8 +962,26 @@ enum GlobalShortcutRole: CaseIterable, Identifiable {
             // The radial menu's role key only seeds the first wheel. Every
             // wheel registers its own combination, so those are the ones taken.
             if candidate == .radialMenu { return radialMenuShortcuts().contains(shortcut) }
-            return candidate.assignedShortcut(storedValue: storedValue) == shortcut
+            guard let assigned = candidate.assignedShortcut(storedValue: storedValue) else { return false }
+            if assigned == shortcut { return true }
+            // The switcher routes Shift as backward navigation through both
+            // its normal event tap and its Secure Input Carbon stand-in.
+            let switcherRoles: [GlobalShortcutRole] = [.switcher, .switcherWindow, .switcherAllWindows]
+            if role == .audioRecorder, switcherRoles.contains(candidate) {
+                return switcherBackShortcut(assigned) == shortcut
+                    || (candidate == .switcherWindow && assigned.matchesBindingByCharacter(shortcut))
+            }
+            if candidate == .audioRecorder, let role, switcherRoles.contains(role) {
+                return switcherBackShortcut(shortcut) == assigned
+                    || (role == .switcherWindow && shortcut.matchesBindingByCharacter(assigned))
+            }
+            return false
         }
+    }
+
+    private static func switcherBackShortcut(_ shortcut: GlobalShortcut) -> GlobalShortcut? {
+        guard shortcut.shiftIsNavigationModifier else { return nil }
+        return GlobalShortcut(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers.union(.shift))
     }
 
     /// The defaults keys that must ALL be true for this role's shortcut to be

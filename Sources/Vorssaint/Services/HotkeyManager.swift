@@ -24,7 +24,7 @@ final class HotkeyManager: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
-        enabled ? register() : unregister()
+        enabled && !ShortcutCapture.isCapturing ? register() : unregister()
     }
 
     private func register() {
@@ -61,6 +61,7 @@ final class HotkeyManager: ObservableObject {
         }
         let hotKeyID = EventHotKeyID(signature: 0x5655_544C, id: 1) // 'VUTL'
         var ref: EventHotKeyRef?
+        ScreenCaptureService.yieldAudioShortcut(to: shortcut, storageKey: DefaultsKey.keepAwakeShortcut)
         let status = RegisterEventHotKey(shortcut.carbonKeyCode,
                                          shortcut.carbonModifiers,
                                          hotKeyID,

@@ -451,15 +451,22 @@ final class ScreenRecorderService: ObservableObject {
         ScreenCaptureService.shared.capture(initial: .recording)
     }
 
-    var isRecordingAudio: Bool { isRecording && session?.isAudioOnly == true && !isFinishing }
+    var isRecordingAudio: Bool {
+        isRecording && session?.isAudioOnly == true && !isFinishing
+    }
+
+    var activeAudioTakeID: UUID? {
+        isRecordingAudio ? session?.take.id : nil
+    }
+
+    func stopAudioRecording(takeID: UUID) {
+        guard activeAudioTakeID == takeID, !isTerminating else { return }
+        stop()
+    }
 
     func toggleAudioRecording(allowsStarting: Bool = true, allowsStopping: Bool = true) {
         guard AppFeature.screenRecorder.isAvailable, !isTerminating else { return }
-        if allowsStarting, !hasActiveCapture, !ScreenCaptureService.shared.canStartAudioCapture {
-            // Report the rejected shortcut without covering the chooser or replacing its countdown.
-            NSSound.beep()
-            return
-        }
+        if allowsStarting, !hasActiveCapture, !checkAudioCaptureAvailability() { return }
         let audio = RecorderSelectionAudioOptions()
         switch RecorderSupport.audioShortcutAction(isActive: hasActiveCapture,
                                                     isRecordingAudio: isRecordingAudio,
@@ -477,10 +484,19 @@ final class ScreenRecorderService: ObservableObject {
         }
     }
 
+    private func checkAudioCaptureAvailability() -> Bool {
+        guard ScreenCaptureService.shared.canStartAudioCapture else {
+            // Keep the current chooser or countdown visible.
+            NSSound.beep()
+            return false
+        }
+        return true
+    }
+
     func recordAudio(systemAudio: Bool, microphone: Bool) {
         guard !isTerminating, AppFeature.screenRecorder.isAvailable, !hasActiveCapture,
-              ScreenCaptureService.shared.canStartAudioCapture,
               RecorderSupport.hasAudioSource(systemAudio: systemAudio, microphone: microphone) else { return }
+        guard checkAudioCaptureAvailability() else { return }
         guard RecorderSupport.canStart(freeBytes: RecorderTakeStore.shared.freeBytes()) else {
             reportNoSpace()
             return

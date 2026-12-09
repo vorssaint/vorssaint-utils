@@ -1194,9 +1194,14 @@ private final class ScreenshotOverlayView: NSView {
         super.layout()
         let wideGuide = screenCaptureOptions == nil || screenCaptureOptions?.availableTools.contains(.audioRecording) == true
         let width = min(wideGuide ? 680 : 620, max(280, bounds.width - 32))
-        let height: CGFloat = screenCaptureOptions != nil
-            ? (screenCaptureOptions?.showsCaptureMenu == false ? 82 : 146)
-            : 72
+        let height: CGFloat
+        if let options = screenCaptureOptions {
+            height = options.showsCaptureMenu
+                ? 90 + CaptureOverlayPaletteLayout(guideWidth: width, toolCount: options.availableTools.count).height
+                : 82
+        } else {
+            height = 72
+        }
         guideHost.frame = CGRect(x: bounds.midX - width / 2,
                                  y: bounds.maxY - height - 32,
                                  width: width,
@@ -2041,32 +2046,28 @@ private struct UnifiedCaptureGuideContent: View {
     @State private var hoveredTool: ScreenCaptureTool?
 
     var body: some View {
-        VStack(spacing: 8) {
-            if options.showsCaptureMenu {
-                GeometryReader { geometry in
-                    let count = CGFloat(options.availableTools.count)
-                    let spacing = 2 * (count - 1)
-                    // Leave room for the Escape key, both gaps and the palette padding.
-                    let tileWidth = max(24, min(116, (geometry.size.width - 80 - spacing) / count))
+        GeometryReader { geometry in
+            let layout = CaptureOverlayPaletteLayout(guideWidth: geometry.size.width,
+                                                     toolCount: options.availableTools.count)
+            VStack(spacing: 8) {
+                if options.showsCaptureMenu {
                     HStack(spacing: 8) {
-                        captureModePalette(tileWidth: tileWidth)
+                        captureModePalette(layout: layout)
                         escapeHint
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(height: layout.height)
                 }
-                .frame(height: 56)
-            }
-            HStack(spacing: 8) {
-                if options.selectedTool.requiresScreenSelection { contextualGuide }
-                if !options.showsCaptureMenu {
-                    escapeHint
+                HStack(spacing: 8) {
+                    if options.selectedTool.requiresScreenSelection { contextualGuide }
+                    if !options.showsCaptureMenu { escapeHint }
                 }
+                RecorderSelectionAudioControls(options: options.recorderAudio,
+                                               start: options.selectedTool == .audioRecording ? options.onStartAudio : nil)
+                    .opacity(options.selectedTool.capturesAudio ? 1 : 0)
+                    .allowsHitTesting(options.selectedTool.capturesAudio)
+                    .accessibilityHidden(!options.selectedTool.capturesAudio)
             }
-            RecorderSelectionAudioControls(options: options.recorderAudio,
-                                           start: options.selectedTool == .audioRecording ? options.onStartAudio : nil)
-                .opacity(options.selectedTool.capturesAudio ? 1 : 0)
-                .allowsHitTesting(options.selectedTool.capturesAudio)
-                .accessibilityHidden(!options.selectedTool.capturesAudio)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -2132,12 +2133,15 @@ private struct UnifiedCaptureGuideContent: View {
         .shadow(color: .black.opacity(0.18), radius: 12, y: 5)
     }
 
-    private func captureModePalette(tileWidth: CGFloat) -> some View {
-        HStack(spacing: 2) {
+    private func captureModePalette(layout: CaptureOverlayPaletteLayout) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(layout.tileWidth),
+                                                    spacing: CaptureOverlayPaletteLayout.spacing),
+                                  count: layout.columnCount), spacing: CaptureOverlayPaletteLayout.spacing) {
             ForEach(options.availableTools, id: \.self) { tool in
-                captureModeButton(tool, width: tileWidth)
+                captureModeButton(tool, width: layout.tileWidth)
             }
         }
+        .fixedSize(horizontal: true, vertical: true)
         .padding(4)
         .background(CaptureChromeBackdrop(
             material: .regularMaterial,
@@ -2175,11 +2179,12 @@ private struct UnifiedCaptureGuideContent: View {
                 }
                 Text(title)
                     .font(.system(size: 10, weight: selected ? .semibold : .medium))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .minimumScaleFactor(0.72)
             }
             .foregroundStyle(selected ? Color.primary : Color.primary.opacity(0.78))
-            .frame(width: width, height: 48)
+            .frame(width: width, height: CaptureOverlayPaletteLayout.tileHeight)
             .background(selected ? Color.accentColor.opacity(0.16)
                         : Color.primary.opacity(hovered ? 0.08 : 0.035),
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous))
