@@ -475,6 +475,10 @@ struct MenuPanelView: View {
                          horizontalPadding: 7) {
                 NSApp.terminate(nil)
             }
+            // Closes the panel; a click anywhere else does the same.
+            footerButton("Close", systemImage: "xmark", horizontalPadding: 7) {
+                appDelegate()?.closePopover()
+            }
         }
         .frame(maxWidth: .infinity)
         .frame(height: 30)
