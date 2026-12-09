@@ -1161,14 +1161,19 @@ enum FeatureCatalogTests {
                "a resumed manual speed or curve comes back exactly as the user applied it")
         let activationKey = DefaultsKey.fanControlActivationEnabled
         let temperatureKey = DefaultsKey.fanControlActivationTemperature
-        let fanSettings: [String: Any] = [activationKey: true, temperatureKey: 65]
+        let deltaKey = DefaultsKey.fanControlHandoffDelta
+        let fanSettings: [String: Any] = [activationKey: true, temperatureKey: 65, deltaKey: 5]
         let fanBackup = SettingsBackupSupport.payload(appVersion: "test", valueFor: { fanSettings[$0] })
         let restoredFanSettings = SettingsBackupSupport.sanitizedSettings(from: fanBackup)
         suite.expect(Defaults.registeredDefaults[activationKey] as? Bool == false
+                && Defaults.registeredDefaults[deltaKey] as? Int == 2
                 && restoredFanSettings?[activationKey] as? Bool == true
                 && restoredFanSettings?[temperatureKey] as? Int == 65
+                && restoredFanSettings?[deltaKey] as? Int == 5
                 && !SettingsBackupSupport.valueLooksRight(temperatureKey, 125)
                 && !SettingsBackupSupport.valueLooksRight(temperatureKey, true)
+                && !SettingsBackupSupport.valueLooksRight(deltaKey, 0)
+                && !SettingsBackupSupport.valueLooksRight(deltaKey, true)
                 && !SettingsBackupSupport.valueLooksRight(activationKey, 1),
                "curve activation defaults off and its validated preferences round-trip through backups")
         suite.expect(FanControlConfiguration.encodeResume(
@@ -1554,6 +1559,8 @@ enum FeatureCatalogTests {
                          "target fan speed format stays valid for \(language.rawValue)")
             expectFormat(strings.curveActivationTemperaturesFormat, ["@", "@"],
                          "curve activation and release temperatures stay valid for \(language.rawValue)")
+            expectFormat(strings.curveHandoffDeltaFormat, ["@"],
+                         "the handoff delta format stays valid for \(language.rawValue)")
         }
         suite.expect(FanControlFeatureStrings.ru.rpmFormat == "%d об/мин"
                 && FanControlFeatureStrings.de.rpmFormat == "%d U/min"

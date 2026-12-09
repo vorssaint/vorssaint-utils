@@ -277,6 +277,22 @@ enum FanControlRecoveryContract {
         suite.expect(controller.hardware?.updates == [20, 20] && controller.ownership.marker,
                      "a later crossing reacquires manual control in the same session")
 
+        let custom = FanControlConfiguration.curve(configuration.curves, activationTemperature: 60, handoffDelta: 5)
+        setTemperature(57, on: controller)
+        let updated = controller.applyConfiguration(session: session, configuration: custom, duration: nil)
+        suite.expect(updated.succeeded && updated.snapshot.coolingLevel == 20 && updated.snapshot.configuration == custom,
+                     "applying a wider handoff delta keeps the active curve between the new and old boundaries")
+        setTemperature(55, on: controller)
+        controller.watchdogTick()
+        setTemperature(59.9, on: controller)
+        controller.watchdogTick()
+        suite.expect(controller.currentSnapshot().isWaitingForCurveActivation && controller.hardware?.restores == 2,
+                     "the custom delta returns control at 55°C and holds it through 59.9°C")
+        setTemperature(60, on: controller)
+        controller.watchdogTick()
+        suite.expect(controller.coolingLevel == 20 && controller.ownership.marker,
+                     "the custom delta preserves the 60°C activation threshold")
+
         let (disconnecting, _) = start(at: 55)
         disconnecting.connectionClosed(session)
         suite.expect(!disconnecting.isCooling && disconnecting.owner == nil && !disconnecting.ownership.isHeld
@@ -336,6 +352,11 @@ enum FanControlRecoveryContract {
             let mode: FanControlMode
             let manualLevel: Int
             let curves: [FanControlCurve]
+            let activationTemperature: Int?
+        }
+
+        struct FixedDeltaRequest: Decodable {
+            let thresholdCurve: LegacyConfiguration
         }
 
         let curves = [FanControlConfiguration.defaultCurve]
@@ -350,9 +371,25 @@ enum FanControlRecoveryContract {
         suite.expect((try? decoder.decode(LegacyConfiguration.self, from: newRequest)) == nil
                         && FanControlIPC.decodeConfiguration(newRequest) == threshold,
                      "an older helper rejects a threshold request before applying a continuous curve")
+        let defaultDelta = FanControlConfiguration.curve(curves, activationTemperature: 65, handoffDelta: 2)
+        let defaultRequest = FanControlIPC.encode(defaultDelta) ?? Data()
+        let custom = FanControlConfiguration.curve(curves, activationTemperature: 65, handoffDelta: 5)
+        let customRequest = FanControlIPC.encode(custom) ?? Data()
+        suite.expect((try? decoder.decode(FixedDeltaRequest.self, from: defaultRequest))?.thresholdCurve.activationTemperature == 65
+                        && FanControlIPC.decodeConfiguration(defaultRequest) == threshold,
+                     "a two-degree delta keeps the request compatible with helpers that use the fixed delta")
+        suite.expect((try? decoder.decode(FixedDeltaRequest.self, from: customRequest)) == nil
+                        && (try? decoder.decode(LegacyConfiguration.self, from: customRequest)) == nil
+                        && FanControlIPC.decodeConfiguration(customRequest) == custom,
+                     "older helpers reject a custom delta and the new helper preserves it")
         let invalid = FanControlConfiguration.curve(curves, activationTemperature: 125)
         suite.expect(FanControlIPC.encode(invalid).flatMap(FanControlIPC.decodeConfiguration) == nil,
                      "the helper rejects activation temperatures outside the editor's range")
+        let invalidDeltas = [FanControlConfiguration.curve(curves, handoffDelta: 5),
+                             .curve(curves, activationTemperature: 65, handoffDelta: 0),
+                             .curve(curves, activationTemperature: 65, handoffDelta: 11)]
+        suite.expect(invalidDeltas.allSatisfy { FanControlIPC.encode($0).flatMap(FanControlIPC.decodeConfiguration) == nil },
+                     "the helper rejects out-of-range deltas and deltas without an activation temperature")
     }
 
     static func run(_ suite: TestSuite) {

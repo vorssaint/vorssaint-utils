@@ -90,6 +90,11 @@ enum FanControlIPC {
         let thresholdCurve: FanControlConfiguration
     }
 
+    // Helpers that use the fixed handoff delta must reject a custom delta.
+    private struct CustomHandoffCurveRequest: Codable {
+        let curveWithCustomHandoff: FanControlConfiguration
+    }
+
     static func encode(_ response: FanControlResponse) -> Data {
         // Every value in this closed response model is JSON encodable. Keeping
         // one deterministic fallback avoids ever violating the XPC reply shape.
@@ -103,6 +108,9 @@ enum FanControlIPC {
 
     static func encode(_ configuration: FanControlConfiguration) -> Data? {
         let encoder = JSONEncoder()
+        if configuration.handoffDelta != nil {
+            return try? encoder.encode(CustomHandoffCurveRequest(curveWithCustomHandoff: configuration))
+        }
         if configuration.activationTemperature != nil {
             return try? encoder.encode(ThresholdCurveRequest(thresholdCurve: configuration))
         }
@@ -113,6 +121,7 @@ enum FanControlIPC {
         let decoder = JSONDecoder()
         let configuration = (try? decoder.decode(FanControlConfiguration.self, from: data))
             ?? (try? decoder.decode(ThresholdCurveRequest.self, from: data))?.thresholdCurve
+            ?? (try? decoder.decode(CustomHandoffCurveRequest.self, from: data))?.curveWithCustomHandoff
         guard let configuration,
               FanControlPolicy.validConfiguration(configuration) else { return nil }
         return configuration

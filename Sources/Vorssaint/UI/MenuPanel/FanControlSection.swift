@@ -14,6 +14,7 @@ struct FanControlSection: View {
     @AppStorage(DefaultsKey.fanControlActivationEnabled) private var activationEnabled = false
     @AppStorage(DefaultsKey.fanControlActivationTemperature) private var activationTemperature =
         FanControlPolicy.defaultActivationTemperature
+    @AppStorage(DefaultsKey.fanControlHandoffDelta) private var handoffDelta = FanControlPolicy.defaultHandoffDelta
     @AppStorage(DefaultsKey.fanControlResume) private var resume = false
     @AppStorage(DefaultsKey.temperatureUnit) private var temperatureUnit =
         TemperatureUnit.celsius.rawValue
@@ -40,6 +41,7 @@ struct FanControlSection: View {
                                   curves: curvesBinding,
                                   activationEnabled: $activationEnabled,
                                   activationTemperature: $activationTemperature,
+                                  handoffDelta: $handoffDelta,
                                   resume: $resume,
                                   temperatureUnit: displayTemperatureUnit,
                                   authorize: service.authorize,
@@ -96,6 +98,7 @@ struct FanControlCardContent: View {
     @Binding var curves: [FanControlCurve]
     @Binding var activationEnabled: Bool
     @Binding var activationTemperature: Int
+    @Binding var handoffDelta: Int
     @Binding var resume: Bool
     let temperatureUnit: TemperatureUnit
     let authorize: () -> Void
@@ -334,8 +337,11 @@ struct FanControlCardContent: View {
                 .frame(maxWidth: .infinity)
             case .curve:
                 Button(strings.applyCurve) {
-                    applyConfiguration(.curve(curves, activationTemperature: activationEnabled
-                                              ? activationTemperatureBinding.wrappedValue : nil))
+                    applyConfiguration(.curve(
+                        curves,
+                        activationTemperature: activationEnabled ? activationTemperatureBinding.wrappedValue : nil,
+                        handoffDelta: activationEnabled ? handoffDeltaBinding.wrappedValue : nil
+                    ))
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
@@ -437,6 +443,14 @@ struct FanControlCardContent: View {
         )
     }
 
+    private var handoffDeltaBinding: Binding<Int> {
+        let range = FanControlPolicy.handoffDeltaRange
+        return Binding(
+            get: { min(max(handoffDelta, range.lowerBound), range.upperBound) },
+            set: { handoffDelta = $0 }
+        )
+    }
+
     @ViewBuilder
     private var curveActivationControl: some View {
         Toggle(strings.curveSystemControlWhenCool, isOn: $activationEnabled)
@@ -446,8 +460,9 @@ struct FanControlCardContent: View {
             .disabled(isWorking)
         if activationEnabled {
             let temperature = activationTemperatureBinding.wrappedValue
+            let delta = handoffDeltaBinding.wrappedValue
             let start = MetricFormat.temperature(Double(temperature), unit: temperatureUnit)
-            let release = MetricFormat.temperature(Double(temperature - FanControlPolicy.activationHysteresis),
+            let release = MetricFormat.temperature(Double(temperature - delta),
                                                    unit: temperatureUnit)
             Stepper(value: activationTemperatureBinding, in: FanControlPolicy.activationTemperatureRange) {
                 Text(String(format: strings.curveActivationTemperaturesFormat, start, release))
@@ -456,6 +471,15 @@ struct FanControlCardContent: View {
             }
             .controlSize(.mini)
             .accessibilityValue(start)
+            .disabled(isWorking)
+
+            let difference = MetricFormat.temperatureDifference(Double(delta), unit: temperatureUnit)
+            Stepper(value: handoffDeltaBinding, in: FanControlPolicy.handoffDeltaRange) {
+                Text(String(format: strings.curveHandoffDeltaFormat, difference))
+                    .font(.system(size: 10))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .controlSize(.mini)
             .disabled(isWorking)
         }
     }

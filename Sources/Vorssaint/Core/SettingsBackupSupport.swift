@@ -609,6 +609,9 @@ enum SettingsBackupSupport {
         case DefaultsKey.fanControlActivationTemperature:
             guard isInteger(value), let temperature = value as? Int else { return false }
             return FanControlPolicy.activationTemperatureRange.contains(temperature)
+        case DefaultsKey.fanControlHandoffDelta:
+            guard isInteger(value), let delta = value as? Int else { return false }
+            return FanControlPolicy.handoffDeltaRange.contains(delta)
         default: break
         }
         guard let expected = Defaults.registeredDefaults[key] else {

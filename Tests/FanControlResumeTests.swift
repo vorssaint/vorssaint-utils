@@ -887,6 +887,7 @@ enum FanControlResumeContract {
                 curves: .constant([FanControlConfiguration.defaultCurve]),
                 activationEnabled: .constant(false),
                 activationTemperature: .constant(FanControlPolicy.defaultActivationTemperature),
+                handoffDelta: .constant(FanControlPolicy.defaultHandoffDelta),
                 resume: .constant(defaults.bool(forKey: DefaultsKey.fanControlResume)),
                 temperatureUnit: .celsius, authorize: {}, applyConfiguration: apply ?? service.applyConfiguration,
                 stopCooling: service.returnToSystem
@@ -1901,7 +1902,8 @@ enum FanControlResumeContract {
         let helper = idleHelper()
         let service = Service.shared
         let session = UUID()
-        let curve = FanControlConfiguration.curve([FanControlConfiguration.defaultCurve], activationTemperature: 65)
+        let curve = FanControlConfiguration.curve([FanControlConfiguration.defaultCurve],
+                                                  activationTemperature: 65, handoffDelta: 5)
         let defaults = UserDefaults.standard
         defaults.set(FanControlMode.curve.rawValue, forKey: DefaultsKey.fanControlMode)
         connect(service, to: helper, session: session)

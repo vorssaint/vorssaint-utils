@@ -55,6 +55,7 @@ struct FanControlConfiguration: Codable, Equatable, Sendable {
     var manualLevel: Int
     var curves: [FanControlCurve]
     var activationTemperature: Int? = nil
+    var handoffDelta: Int? = nil
 
     static let defaultCurve = FanControlCurve(
         sensor: .hottestSoC,
@@ -70,11 +71,13 @@ struct FanControlConfiguration: Codable, Equatable, Sendable {
     }
 
     static func curve(_ curves: [FanControlCurve],
-                      activationTemperature: Int? = nil) -> FanControlConfiguration {
+                      activationTemperature: Int? = nil,
+                      handoffDelta: Int? = nil) -> FanControlConfiguration {
         FanControlConfiguration(mode: .curve,
                                 manualLevel: FanControlPolicy.defaultCoolingLevel,
                                 curves: curves,
-                                activationTemperature: activationTemperature)
+                                activationTemperature: activationTemperature,
+                                handoffDelta: handoffDelta == FanControlPolicy.defaultHandoffDelta ? nil : handoffDelta)
     }
 
     static func encodeCurves(_ curves: [FanControlCurve]) -> String? {
@@ -196,7 +199,8 @@ enum FanControlPolicy {
     static let curveHysteresis = 2.0
     static let activationTemperatureRange = minimumCurveTemperature...maximumCurveTemperature
     static let defaultActivationTemperature = 60
-    static let activationHysteresis = 2
+    static let handoffDeltaRange = 1...10
+    static let defaultHandoffDelta = 2
 
     static func isAutomaticMode(_ mode: UInt8) -> Bool {
         mode == 0 || mode == 3
@@ -245,6 +249,11 @@ enum FanControlPolicy {
     static func validConfiguration(_ configuration: FanControlConfiguration) -> Bool {
         if let temperature = configuration.activationTemperature {
             guard configuration.mode == .curve, activationTemperatureRange.contains(temperature) else {
+                return false
+            }
+        }
+        if let delta = configuration.handoffDelta {
+            guard configuration.activationTemperature != nil, handoffDeltaRange.contains(delta) else {
                 return false
             }
         }
@@ -369,7 +378,8 @@ enum FanControlPolicy {
         if let activation = configuration.activationTemperature {
             guard let temperature = sample.readings.first(where: { $0.source == .hottestSoC })?.celsius,
                   validTemperature(temperature) else { return nil }
-            let threshold = Double(activation) - (hasManualControl ? Double(activationHysteresis) : 0)
+            let handoffDelta = configuration.handoffDelta ?? defaultHandoffDelta
+            let threshold = Double(activation) - (hasManualControl ? Double(handoffDelta) : 0)
             if hasManualControl ? temperature <= threshold : temperature < threshold { return .system }
         }
         return .cooling(level)

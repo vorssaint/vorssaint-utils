@@ -34,6 +34,8 @@ enum MetricsFeatureTests {
         expectEqual(MetricFormat.bytes(1536), "1,5 KB", "a comma region reads its own decimal")
         expectEqual(MetricFormat.temperature(21.4, unit: .celsius), "21 °C",
                     "a whole number is untouched by the region")
+        expectEqual(MetricFormat.temperatureDifference(2, unit: .fahrenheit), "3,6 °F",
+                    "a Fahrenheit temperature difference uses the local decimal separator")
         MetricFormat.locale = Locale(identifier: "en_US_POSIX")
         expectEqual(MetricFormat.bytes(10 * 1024), "10 KB", "bytes 10K drops decimal")
         expectEqual(MetricFormat.bytes(1024 * 1024), "1.0 MB", "bytes 1M")
@@ -620,6 +622,8 @@ enum MetricsFeatureTests {
         expectEqual(MetricFormat.temperature(0, unit: .celsius), "0 °C", "celsius freezing")
         expectEqual(MetricFormat.temperature(0, unit: .fahrenheit), "32 °F", "fahrenheit freezing")
         expectEqual(MetricFormat.temperature(41, unit: .fahrenheit), "106 °F", "fahrenheit rounds")
+        expectEqual(MetricFormat.temperatureDifference(2, unit: .celsius), "2 °C", "celsius temperature difference")
+        expectEqual(MetricFormat.temperatureDifference(2, unit: .fahrenheit), "3.6 °F", "fahrenheit temperature difference")
         expectEqual(MetricFormat.temperatureCompact(49.6, unit: .celsius), "50°", "compact celsius rounds")
         expectEqual(MetricFormat.temperatureCompact(49.6, unit: .fahrenheit), "121°", "compact fahrenheit rounds")
         expectEqual(MetricFormat.temperatureUnitSuffix(.celsius), "°C", "celsius suffix is explicit")

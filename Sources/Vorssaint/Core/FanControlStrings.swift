@@ -54,6 +54,7 @@ struct FanControlFeatureStrings {
     let resumeAfterRestart: String
     let curveSystemControlWhenCool: String
     let curveActivationTemperaturesFormat: String
+    let curveHandoffDeltaFormat: String
     let curveWaitingForActivation: String
 }
 
@@ -131,6 +132,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Resume after restart or sleep",
         curveSystemControlWhenCool: "Let macOS control fans when cool",
         curveActivationTemperaturesFormat: "Curve starts when the hottest SoC reading reaches %1$@. macOS takes over at %2$@.",
+        curveHandoffDeltaFormat: "Return to macOS after cooling by %@",
         curveWaitingForActivation: "Curve waiting · macOS controls fans"
     )
 
@@ -185,6 +187,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Retomar depois de reiniciar ou repousar",
         curveSystemControlWhenCool: "Deixar o macOS controlar as ventoinhas quando o chip estiver frio",
         curveActivationTemperaturesFormat: "A curva começa quando a maior temperatura do SoC chega a %1$@. O macOS assume em %2$@.",
+        curveHandoffDeltaFormat: "Passar o controle ao macOS após uma queda de %@",
         curveWaitingForActivation: "Curva em espera · Controle pelo macOS"
     )
 
@@ -239,6 +242,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Yeniden başlatma veya uykudan sonra sürdür",
         curveSystemControlWhenCool: "Çip serinken fanları macOS yönetsin",
         curveActivationTemperaturesFormat: "En yüksek SoC sıcaklığı %1$@ değerine ulaşınca eğri devreye girer. %2$@ değerinde macOS devralır.",
+        curveHandoffDeltaFormat: "Sıcaklık %@ düştüğünde denetimi macOS’a bırak",
         curveWaitingForActivation: "Eğri beklemede · Fanları macOS yönetiyor"
     )
 
@@ -293,6 +297,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Возобновлять после перезагрузки или сна",
         curveSystemControlWhenCool: "Передавать управление вентиляторами macOS при низкой температуре",
         curveActivationTemperaturesFormat: "Кривая включается, когда максимальная температура SoC достигает %1$@. При %2$@ управление переходит к macOS.",
+        curveHandoffDeltaFormat: "Передать управление macOS при снижении температуры на %@",
         curveWaitingForActivation: "Кривая в ожидании · Вентиляторами управляет macOS"
     )
 
@@ -347,6 +352,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Reanudar tras reiniciar o salir del reposo",
         curveSystemControlWhenCool: "Dejar que macOS controle los ventiladores a baja temperatura",
         curveActivationTemperaturesFormat: "La curva se activa cuando la temperatura más alta del SoC alcanza %1$@. macOS toma el control a %2$@.",
+        curveHandoffDeltaFormat: "Ceder el control a macOS al enfriarse %@",
         curveWaitingForActivation: "Curva en espera · Control de macOS"
     )
 
@@ -401,6 +407,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Pokračovať po reštarte alebo spánku",
         curveSystemControlWhenCool: "Pri nízkej teplote prenechať ventilátory systému macOS",
         curveActivationTemperaturesFormat: "Krivka sa aktivuje, keď najvyššia teplota SoC dosiahne %1$@. Pri %2$@ prevezme riadenie macOS.",
+        curveHandoffDeltaFormat: "Odovzdať riadenie macOS po poklese o %@",
         curveWaitingForActivation: "Krivka čaká · Ventilátory riadi macOS"
     )
 
@@ -455,6 +462,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Nach Neustart oder Ruhezustand fortsetzen",
         curveSystemControlWhenCool: "Bei niedriger Temperatur macOS die Lüfter steuern lassen",
         curveActivationTemperaturesFormat: "Die Kurve greift, sobald die höchste SoC-Temperatur %1$@ erreicht. Bei %2$@ übernimmt macOS.",
+        curveHandoffDeltaFormat: "Bei einer Abkühlung um %@ an macOS übergeben",
         curveWaitingForActivation: "Lüfterkurve wartet · macOS steuert"
     )
 
@@ -509,6 +517,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Reprendre après un redémarrage ou la veille",
         curveSystemControlWhenCool: "Laisser macOS gérer les ventilateurs à basse température",
         curveActivationTemperaturesFormat: "La courbe s’active quand la température maximale du SoC atteint %1$@. macOS reprend la main à %2$@.",
+        curveHandoffDeltaFormat: "Rendre la main à macOS après une baisse de %@",
         curveWaitingForActivation: "Courbe en attente · Contrôle par macOS"
     )
 
@@ -563,6 +572,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Riprendi dopo il riavvio o lo stop",
         curveSystemControlWhenCool: "Lascia che macOS controlli le ventole a basse temperature",
         curveActivationTemperaturesFormat: "La curva si attiva quando la temperatura massima del SoC raggiunge %1$@. A %2$@ il controllo passa a macOS.",
+        curveHandoffDeltaFormat: "Passa il controllo a macOS dopo un calo di %@",
         curveWaitingForActivation: "Curva in attesa · Controllo di macOS"
     )
 
@@ -617,6 +627,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "再起動やスリープのあとに再開",
         curveSystemControlWhenCool: "低温時は macOS にファンの制御を任せる",
         curveActivationTemperaturesFormat: "SoC の最高温度が %1$@ に達するとカーブが有効になります。%2$@ まで下がると macOS が制御します。",
+        curveHandoffDeltaFormat: "温度が %@ 下がると macOS に切り替え",
         curveWaitingForActivation: "カーブは待機中 · macOS がファンを制御"
     )
 
@@ -671,6 +682,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "재시작 또는 잠자기 후 다시 적용",
         curveSystemControlWhenCool: "온도가 낮을 때 macOS가 팬 제어",
         curveActivationTemperaturesFormat: "SoC 최고 온도가 %1$@에 도달하면 곡선이 활성화됩니다. %2$@까지 내려가면 macOS가 팬을 제어합니다.",
+        curveHandoffDeltaFormat: "온도가 %@ 내려가면 macOS로 제어 전환",
         curveWaitingForActivation: "곡선 대기 중 · macOS가 팬 제어"
     )
 
@@ -725,6 +737,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "重新启动或睡眠后恢复",
         curveSystemControlWhenCool: "低温时由 macOS 控制风扇",
         curveActivationTemperaturesFormat: "SoC 最高温度达到 %1$@ 时启用曲线，降至 %2$@ 时由 macOS 接管。",
+        curveHandoffDeltaFormat: "温度下降 %@ 后交由 macOS 控制",
         curveWaitingForActivation: "曲线待命 · macOS 控制风扇"
     )
 
@@ -779,6 +792,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "重新開機或睡眠後恢復",
         curveSystemControlWhenCool: "低溫時由 macOS 控制風扇",
         curveActivationTemperaturesFormat: "SoC 最高溫度達到 %1$@ 時啟用曲線，降至 %2$@ 時由 macOS 接手。",
+        curveHandoffDeltaFormat: "溫度下降 %@ 後交由 macOS 控制",
         curveWaitingForActivation: "曲線待命 · macOS 控制風扇"
     )
 
@@ -833,6 +847,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "重新啟動或睡眠後恢復",
         curveSystemControlWhenCool: "低溫時由 macOS 控制風扇",
         curveActivationTemperaturesFormat: "SoC 最高溫度達到 %1$@ 時啟用曲線，降至 %2$@ 時由 macOS 接管。",
+        curveHandoffDeltaFormat: "溫度下降 %@ 後交由 macOS 控制",
         curveWaitingForActivation: "曲線待命 · macOS 控制風扇"
     )
     static let uk = FanControlFeatureStrings(
@@ -886,6 +901,7 @@ extension FanControlFeatureStrings {
         resumeAfterRestart: "Відновлювати після перезавантаження або сну",
         curveSystemControlWhenCool: "Дозволити macOS керувати вентиляторами за низької температури",
         curveActivationTemperaturesFormat: "Крива вмикається, коли найвища температура SoC досягає %1$@. За %2$@ керування перебирає macOS.",
+        curveHandoffDeltaFormat: "Передати керування macOS після зниження температури на %@",
         curveWaitingForActivation: "Крива очікує · Вентиляторами керує macOS"
     )
 }
