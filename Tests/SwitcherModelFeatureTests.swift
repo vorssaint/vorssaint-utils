@@ -314,18 +314,17 @@ enum SwitcherModelFeatureTests {
         suite.expect(duplicates == [commandTab, commandShiftTab],
             "shared all-windows and Shift combinations register exactly once")
 
-        let registrationCases: [(canStart: Bool, capturing: Bool, takeOver: Bool, secure: Bool, failed: Bool, wanted: Bool)] = [
-            (true, false, true, true, false, true),
-            (true, true, true, true, false, false),
-            (false, false, true, true, false, false),
-            (true, false, false, true, false, false),
-            (true, false, true, false, false, false),
-            (true, false, true, true, true, false),
+        let registrationCases: [(canStart: Bool, capturing: Bool, secure: Bool, failed: Bool, wanted: Bool)] = [
+            (true, false, true, false, true),
+            (true, true, true, false, false),
+            (false, false, true, false, false),
+            (true, false, false, false, false),
+            (true, false, true, true, false),
         ]
         for scenario in registrationCases {
             suite.expect(SwitcherSupport.secureInputHotKeysWanted(
                 canStartSession: scenario.canStart, capturingShortcut: scenario.capturing,
-                takeOverSystemShortcuts: scenario.takeOver, secureInputEnabled: scenario.secure,
+                secureInputEnabled: scenario.secure,
                 registrationFailed: scenario.failed) == scenario.wanted,
                 "Carbon yields during recording, disablement and failed registration, and resumes only when usable")
         }
@@ -6602,6 +6601,32 @@ enum SwitcherModelFeatureTests {
                                                windowShortcut: .switcherWindowDefault,
                                                liveEntries: liveSwitcherEntries).isEmpty,
                "while Secure Event Input hides every key from the tap, ⌘Tab and ⌘` stay with macOS")
+        // A locked Safari private window holds secure input while it is in
+        // front. With the take-over off the tap still owns ⌘Tab, so the
+        // stand-in must hold macOS's colliding keys or the macOS switcher
+        // answers instead of the one the user chose.
+        suite.expect(SwitcherSupport.nativeHotkeyIDs(takeOverSystemShortcuts: false,
+                                               secureInputEnabled: false,
+                                               secureInputStandIn: true,
+                                               appsShortcut: .switcherDefault,
+                                               windowShortcut: .switcherWindowDefault,
+                                               liveEntries: liveSwitcherEntries) == [1, 2, 27, 220],
+               "a registered secure input stand-in holds the colliding macOS keys without the take-over")
+        suite.expect(SwitcherSupport.nativeHotkeyIDs(takeOverSystemShortcuts: false,
+                                               secureInputEnabled: false,
+                                               secureInputStandIn: true,
+                                               appsShortcut: GlobalShortcut(keyCode: Int64(kVK_Tab), modifiers: [.option]),
+                                               windowShortcut: GlobalShortcut(keyCode: Int64(kVK_ANSI_Grave), modifiers: [.option]),
+                                               liveEntries: liveSwitcherEntries).isEmpty,
+               "a stand-in for shortcuts macOS does not use leaves every macOS key alone")
+        suite.expect(SwitcherSupport.nativeHotkeyIDs(takeOverSystemShortcuts: false,
+                                               secureInputEnabled: false,
+                                               secureInputStandIn: true,
+                                               exclusiveFullscreen: true,
+                                               appsShortcut: .switcherDefault,
+                                               windowShortcut: .switcherWindowDefault,
+                                               liveEntries: liveSwitcherEntries).isEmpty,
+               "a full-screen game still gets macOS's keys back while a stand-in is registered")
         // That rule reaches macOS only through the switcher's two callers of
         // the shared take-over, and stays right only while a watch tells the
         // switcher about each change for exactly as long as it takes keys over.
@@ -6664,9 +6689,15 @@ enum SwitcherModelFeatureTests {
         let secureInputSuspend = sourceBody(of: secureInputSwitcher, from: "func suspend() {",
                                             to: "\n    }")
         suite.expect(secureInputSuspend.contains("secureInputWatch.stop()")
-               && secureInputSwitcher.components(separatedBy: "secureInputWatch.stop()").count == 4
+               && secureInputSwitcher.components(separatedBy: "secureInputWatch.stop()").count == 3
                && secureInputSwitcher.components(separatedBy: "secureInputWatch.start()").count == 2,
-               "the secure input watch runs only while the switcher takes macOS's keys over")
+               "the secure input watch runs whenever the switcher's tap is wanted, take-over or not")
+        let takeoverOffSync = sourceBody(of: secureInputSwitcher,
+                                         from: "if !UserDefaults.standard.bool(forKey: DefaultsKey.switcherTakeOverSystemShortcuts) {",
+                                         to: "} else {\n                exclusiveFullscreenWatch.start()")
+        suite.expect(takeoverOffSync.contains("if IsSecureEventInputEnabled() {")
+               && takeoverOffSync.contains("applyNativeHotkeySuppressionIfTapLive()"),
+               "a preference sync under secure input keeps the stand-in without the take-over")
 
         // The shared take-over works on raw WindowServer ids. Same transition
         // rule as the switcher had: suppress only what is enabled now, restore

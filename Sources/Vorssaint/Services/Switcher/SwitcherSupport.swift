@@ -2195,10 +2195,18 @@ enum SwitcherSupport {
     /// nothing then keeps ⌘Tab working instead of leaving it dead until the
     /// app holding it lets go.
     ///
+    /// While a Carbon stand-in is registered the colliding native keys are
+    /// held even without the take-over: macOS answers its own ⌘Tab before
+    /// any Carbon hotkey (measured on 26.7), and the tap that normally beats
+    /// it is blind. Without this, a switcher already bound to ⌘Tab gave way
+    /// to the macOS one whenever an app held secure input, such as a locked
+    /// Safari private window. They go back the moment secure input ends.
+    ///
     /// Full-screen games that can cover the panel also release the native
     /// shortcuts so the user can switch apps through macOS.
     static func nativeHotkeyIDs(takeOverSystemShortcuts: Bool,
                                 secureInputEnabled: Bool,
+                                secureInputStandIn: Bool = false,
                                 exclusiveFullscreen: Bool = false,
                                 appsShortcut: GlobalShortcut,
                                 windowShortcut: GlobalShortcut,
@@ -2210,7 +2218,7 @@ enum SwitcherSupport {
                 SwitcherNativeSymbolicHotKey(rawValue: entry.id).map { ($0, entry.shortcut) }
             },
             uniquingKeysWith: { first, _ in first })
-        return Set(nativeHotkeysToSuppress(takeOverSystemShortcuts: takeOverSystemShortcuts,
+        return Set(nativeHotkeysToSuppress(takeOverSystemShortcuts: takeOverSystemShortcuts || secureInputStandIn,
                                            appsShortcut: appsShortcut,
                                            windowShortcut: windowShortcut,
                                            allWindowsShortcut: allWindowsShortcut,
@@ -2235,11 +2243,13 @@ enum SwitcherSupport {
         }
     }
 
+    /// Independent of the take-over: the tap owns the shortcut either way,
+    /// so secure input must not hand it to macOS just because the user left
+    /// macOS's own keys alone the rest of the time.
     static func secureInputHotKeysWanted(canStartSession: Bool, capturingShortcut: Bool,
-                                         takeOverSystemShortcuts: Bool, secureInputEnabled: Bool,
+                                         secureInputEnabled: Bool,
                                          registrationFailed: Bool) -> Bool {
-        canStartSession && !capturingShortcut && takeOverSystemShortcuts
-            && secureInputEnabled && !registrationFailed
+        canStartSession && !capturingShortcut && secureInputEnabled && !registrationFailed
     }
 
     static func secureInputHotKeyShortcuts(appsShortcut: GlobalShortcut,

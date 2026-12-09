@@ -128,7 +128,7 @@ final class AppSwitcher: ObservableObject {
     private var tapLifecycleGeneration: UInt = 0
     /// Alive only while the Switcher's tap needs layout labels off main.
     private var keyboardLayoutObserver: NSObjectProtocol?
-    /// Registered only while the switcher takes macOS's keys over.
+    /// Registered while the switcher's tap is wanted, take-over or not.
     private lazy var secureInputWatch = SecureInputWatch { [weak self] enabled in
         self?.secureInputChanged(enabled)
     }
@@ -288,13 +288,18 @@ final class AppSwitcher: ObservableObject {
             startObservingWake()
             installTap()
             // A live tap can pick up a shortcut change without rebuilding;
-            // apply here so the native hotkeys follow immediately.
+            // apply here so the native hotkeys follow immediately. Secure
+            // input blinds the tap whether or not macOS's keys are taken over,
+            // so its watch runs either way.
+            secureInputWatch.start()
             if !UserDefaults.standard.bool(forKey: DefaultsKey.switcherTakeOverSystemShortcuts) {
-                secureInputWatch.stop()
                 stopObservingExclusiveFullscreen()
-                restoreNativeHotkeys()
+                if IsSecureEventInputEnabled() {
+                    applyNativeHotkeySuppressionIfTapLive()
+                } else {
+                    restoreNativeHotkeys()
+                }
             } else {
-                secureInputWatch.start()
                 exclusiveFullscreenWatch.start()
                 applyNativeHotkeySuppressionIfTapLive()
             }
@@ -577,6 +582,7 @@ final class AppSwitcher: ObservableObject {
                 // Recording uses the focused AppKit field, even under secure
                 // input. Keep native keys out of its way while Carbon yields.
                 secureInputEnabled: IsSecureEventInputEnabled() && secureInputHotKeys.isEmpty && !capturing,
+                secureInputStandIn: IsSecureEventInputEnabled() && !secureInputHotKeys.isEmpty && !capturing,
                 exclusiveFullscreen: yieldsToExclusiveFullscreen,
                 appsShortcut: apps,
                 windowShortcut: windows,
@@ -656,7 +662,6 @@ final class AppSwitcher: ObservableObject {
         let (canStart, capturing) = routeLock.withLock { (routeCanStartSession, routeCapturing) }
         let wanted = SwitcherSupport.secureInputHotKeysWanted(
             canStartSession: canStart, capturingShortcut: capturing,
-            takeOverSystemShortcuts: UserDefaults.standard.bool(forKey: DefaultsKey.switcherTakeOverSystemShortcuts),
             secureInputEnabled: IsSecureEventInputEnabled(),
             registrationFailed: secureInputRegistrationFailed)
         // No Carbon stand-in either while a game owns the display: macOS's
