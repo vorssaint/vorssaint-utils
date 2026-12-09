@@ -818,5 +818,4 @@ enum RecorderSupport {
     static func shouldStopForDisk(freeBytes: Int64) -> Bool {
         freeBytes < minimumFreeBytesToContinue
     }
-
 }
